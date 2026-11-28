@@ -3,7 +3,7 @@ import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
-const contents = Object.create(null);
+const contents = {};
 // ZIP stores a local wall time, not a timestamp with a time-zone offset.
 const archiveTime = new Date(2000, 0, 1, 12, 0, 0);
 async function collect(directory, prefix = '') {
