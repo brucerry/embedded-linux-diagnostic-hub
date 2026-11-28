@@ -1,0 +1,50 @@
+name: Portable Web archive repeatability (fixture only)
+
+'on':
+  push:
+    branches: [ci/v060-web-archive-repeatability]
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Check exact writer on inputs reordered across time zones
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          base=8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          test "$(git rev-parse HEAD~3)" = "$base"
+          diff -u <(printf '%s\n' .github/workflows/web-archive-repeatability.yml scripts/package-web.mjs tests/package-web-deterministic.test.mjs) <(git diff --name-only "$base" HEAD)
+          work="$(mktemp -d "$RUNNER_TEMP/web-archive-test.XXXXXXXX")"
+          url=https://registry.npmjs.org/fflate/-/fflate-0.8.3.tgz
+          sha=tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==
+          node -e 'const p=require("./package-lock.json").packages["node_modules/fflate"]; if(p.resolved!==process.argv[1]||p.integrity!=="sha512-"+process.argv[2]) process.exit(1)' "$url" "$sha"
+          curl --silent --show-error --fail --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 173034 --output "$work/fflate.tgz" "$url"
+          test "$(stat -c %s "$work/fflate.tgz")" -eq 173034
+          test "$(openssl dgst -sha512 -binary "$work/fflate.tgz" | base64 -w0)" = "$sha"
+          mkdir -p node_modules/fflate/esm
+          tar -xOzf "$work/fflate.tgz" package/package.json > node_modules/fflate/package.json
+          tar -xOzf "$work/fflate.tgz" package/esm/index.mjs > node_modules/fflate/esm/index.mjs
+          node tests/package-web-deterministic.test.mjs
+          mkdir -p "$work/original"/{scripts,tests,node_modules}
+          cp -r node_modules/fflate "$work/original/node_modules/"
+          cp tests/package-web-deterministic.test.mjs "$work/original/tests/"
+          git show "$base:scripts/package-web.mjs" > "$work/original/scripts/package-web.mjs"
+          if node "$work/original/tests/package-web-deterministic.test.mjs" > "$work/original-result.txt" 2>&1; then
+              echo 'Original writer unexpectedly passed archive byte equality.'
+              exit 1
+          fi
+          grep -Fq 'AssertionError [ERR_ASSERTION]: portable ZIP bytes diverged' "$work/original-result.txt"
