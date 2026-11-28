@@ -1,0 +1,80 @@
+name: "Linux native helper: pinned Node, build only"
+
+'on':
+  push:
+    branches: [ci/v060-linux-native-helper-pinned-node-depth2]
+    paths: [.github/workflows/linux-native-helper-pinned-node.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  compile_and_inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Compile unchanged helper with authenticated Node headers and inspect ELF
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD^)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/linux-native-helper-pinned-node.yml
+          root="$(mktemp -d "$HOME/hub-node-helper.XXXXXXXX")"
+          export HELPER_SDK="$root/sdk"
+          python3 -B - <<'PY'
+          import hashlib
+          import importlib.util
+          import json
+          import os
+          from pathlib import Path
+
+          module = Path("scripts/ci/linux-native-inputs.py").resolve()
+          spec = importlib.util.spec_from_file_location("pinned_inputs", module)
+          inputs = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(inputs)
+          profile = json.loads(module.with_suffix(".json").read_text())
+          members = inputs.inspect_node(inputs.fetch_exact(profile["nodeDistribution"]), profile)
+          sdk = Path(os.environ["HELPER_SDK"])
+          for name in ["bin/node", *(p["path"] for p in profile["headers"])]:
+              target = sdk / name
+              target.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+              body = members[name]
+              target.write_bytes(body)
+              target.chmod(0o700 if name == "bin/node" else 0o600)
+              if name == "bin/node":
+                  assert hashlib.sha256(target.read_bytes()).hexdigest() == profile["node"]["sha256"]
+          PY
+          export HELPER_OUT="$root/compiled"
+          env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C HOME="$HOME" \
+            "$HELPER_SDK/bin/node" scripts/build-linux-native.mjs --output-dir "$HELPER_OUT"
+          python3 -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          out = Path(os.environ["HELPER_OUT"])
+          receipt = json.loads((out / "build-info.json").read_text())
+          profile = json.loads(Path("scripts/ci/linux-native-inputs.json").read_text())
+          binary = out / "diagnostic_hub_rename_noreplace.node"
+          body = binary.read_bytes()
+          assert receipt["filename"] == binary.name
+          assert (receipt["platform"], receipt["arch"], receipt["napiVersion"]) == ("linux", "x64", 8)
+          assert receipt["sha256"] == hashlib.sha256(body).hexdigest() and receipt["bytes"] == len(body)
+          assert receipt["headerHashes"] == {Path(p["path"]).name: p["sha256"] for p in profile["headers"]}
+          for field, source in [("sourceSHA256", "rename-noreplace.c"), ("bindingSHA256", "binding.gyp")]:
+              assert receipt[field] == hashlib.sha256((Path("native/linux-rename-noreplace") / source).read_bytes()).hexdigest()
+          elf = subprocess.check_output(["/usr/bin/readelf", "-h", "-d", "--wide", "--dyn-syms", str(binary)], text=True)
+          assert re.search(r"Type:\s+DYN", elf) and "X86-64" in elf
+          assert re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", elf) == ["libc.so.6"]
+          assert not re.search(r"\((?:RPATH|RUNPATH)\)", elf)
+          for function in ("napi_register_module_v1", "node_api_module_get_api_version_v1"):
+              assert re.search(r"FUNC\s+GLOBAL\s+DEFAULT\s+[0-9]+\s+" + function + r"$", elf, re.M)
+          PY
