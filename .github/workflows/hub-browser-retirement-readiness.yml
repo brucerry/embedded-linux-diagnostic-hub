@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          test "$(git rev-parse HEAD^)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          test "$(git rev-parse HEAD~2)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
           test "$(id -u)" -ne 0
           work="$(mktemp -d "$RUNNER_TEMP/hub-browser-input.XXXXXXXX")"
           export HUB_BROWSER_WORK="$work"

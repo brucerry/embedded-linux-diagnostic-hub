@@ -55,6 +55,25 @@ def read_small(path):
     return json.loads(raw)
 
 
+ALLOWED_STAGES = (
+    "driver-entered", "scope-verified", "input-pins-verified", "launch-requested",
+    "launch-returned", "browser-identity-verified", "connected-version-verified",
+    "page-observed", "sandbox-startup-refused", "browser-library-unavailable",
+    "browser-launch-rejected",
+)
+def report_startup_failure(root, code, cause):
+    seen = []
+    for stage in ALLOWED_STAGES:
+        path = root / ("stage-" + stage + ".json")
+        try:
+            if read_small(path) == {"name": stage}:
+                seen.append(stage)
+        except (OSError, ValueError):
+            continue
+    print(json.dumps({"kind":"bounded-browser-start-diagnostic", "cause":cause,
+                      "service_returncode":code, "last_fixed_stage":seen[-1] if seen else None},
+                     sort_keys=True), flush=True)
+
 def run(root, node, driver):
     need(os.getuid() > 0 and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
          "requires non-root GitHub-hosted execution")
@@ -68,7 +87,13 @@ def run(root, node, driver):
         proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         deadline = time.monotonic() + 18
         while not (root / "browser-ready.json").is_file():
-            need(proc.poll() is None and time.monotonic() < deadline, "browser ready not observed")
+            result = proc.poll()
+            if result is not None:
+                report_startup_failure(root, result, "service-exited-before-ready")
+                raise ValueError("browser service exited before readiness")
+            if time.monotonic() >= deadline:
+                report_startup_failure(root, None, "readiness-deadline")
+                raise ValueError("browser readiness deadline exceeded")
             time.sleep(.03)
         data = read_small(root / "browser-ready.json")
         pid = data["browserPID"]
@@ -91,8 +116,10 @@ def run(root, node, driver):
                  "same owned cgroup was not populated")
             waiter = select.poll()
             waiter.register(fd, select.POLLPRI | select.POLLERR)
-            with (root / "normal-close-request").open("x", encoding="ascii") as request:
+            pending = root / "normal-close-request.complete"
+            with pending.open("x", encoding="ascii") as request:
                 request.write("close\n")
+            os.link(pending, root / "normal-close-request")
             end, empty = time.monotonic() + 10, False
             while time.monotonic() < end and not empty:
                 if waiter.poll(60):
