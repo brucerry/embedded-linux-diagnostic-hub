@@ -1,0 +1,82 @@
+[
+  {
+    "bytes": 46080,
+    "path": "app-icon.ico",
+    "sha256": "c933382810af20c87d406e15f639d0f5bf02ea16a4cdb2fce94d61aafd60826d"
+  },
+  {
+    "bytes": 24583,
+    "path": "app-icon.png",
+    "sha256": "d022375d1b59ea9af3a23b9b8f54d03b23281a592e99a28b520d28337d1cd85a"
+  },
+  {
+    "bytes": 823,
+    "path": "app-icon.svg",
+    "sha256": "4011a7c0e74b142cbe942212ec739ee1a8fc684ada9bcbebd2acd84ea3abdafd"
+  },
+  {
+    "bytes": 172276,
+    "path": "assets/AutomationPage-CYFkCH2j.js",
+    "sha256": "23e00bab0e3dd36c2e25fc5fd1f88c85394f2f4544c49cd43b2ea45f1254bec0"
+  },
+  {
+    "bytes": 3016,
+    "path": "assets/AutomationPage-I1PSVs6b.css",
+    "sha256": "862f6d50247c0f684bd5848f59b361a0a5bf46b3e9fac5a894e25e58177abbf9"
+  },
+  {
+    "bytes": 16292,
+    "path": "assets/FlowViewer-DPvdIAz5.js",
+    "sha256": "6d5668ec7346b17d61b142bc6b2f7674fc4253c589759bb85c2a16b34f2b8346"
+  },
+  {
+    "bytes": 4495,
+    "path": "assets/FlowViewer-DiDJwVUL.css",
+    "sha256": "24b69bc8a40a60d6e6f2382a2b017def2878e29bca88fb9ca30629ca1a65d8be"
+  },
+  {
+    "bytes": 20940,
+    "path": "assets/SerialPage-eElpt493.js",
+    "sha256": "55ede7a50ae46267247b68a08ca611c68efaffe4d3889aef91c6649309bfb9cf"
+  },
+  {
+    "bytes": 10624,
+    "path": "assets/TerminalPage-d1I3g3sL.js",
+    "sha256": "d6615f9a7576f7761303ed2118bbcc0b9b347121170dd99bca90df44e6f3c2fb"
+  },
+  {
+    "bytes": 456222,
+    "path": "assets/index-BOTk93c1.js",
+    "sha256": "085dfc62cec2f591e27e912f4aed668dd41f33bd1f6728ebfdffe17fd481fda6"
+  },
+  {
+    "bytes": 60960,
+    "path": "assets/index-CxtNePV0.css",
+    "sha256": "106095e2ebe62b14da92246d08228e3e702c7cc74a836407837dc48767ef83cf"
+  },
+  {
+    "bytes": 10031,
+    "path": "assets/jsx-runtime-Bhn1Bml_.js",
+    "sha256": "1c59b5333dd39e70309e849b41063ff7cb4633a834d6c5d2e648d8f152e05a5a"
+  },
+  {
+    "bytes": 11401,
+    "path": "assets/raster-C14cjsD0.js",
+    "sha256": "6bc26040f60110c228ec250521c53f0e1c4ab36f4a01af1eaabc12e8ebd4367a"
+  },
+  {
+    "bytes": 340232,
+    "path": "assets/xterm-C1cvIOax.js",
+    "sha256": "f17c88b19ec392c1b5a24c31ce4d8a18943689e6bd819bd50b3cdd0f77f41041"
+  },
+  {
+    "bytes": 4302,
+    "path": "assets/xterm-Vw7-o8cH.css",
+    "sha256": "213103ee1f1bdf3b968bd596a9f6ea7667c08d5ff418913e0895bb83024ff6b7"
+  },
+  {
+    "bytes": 1070,
+    "path": "index.html",
+    "sha256": "8f9f9bc19bc5be80b4d76ce15c109da7c4512d3d3af78644089f4766d99e51ca"
+  }
+]
