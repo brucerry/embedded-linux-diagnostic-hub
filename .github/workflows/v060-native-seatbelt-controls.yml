@@ -1,0 +1,119 @@
+name: Mac native Seatbelt observer controls
+on:
+    push:
+        branches: [review/v060-macos-seatbelt-controls]
+permissions: {}
+jobs:
+    seatbelt-controls:
+        runs-on: macos-15
+        timeout-minutes: 5
+        steps:
+            - name: Build owned inert controls with the system compiler
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(/usr/bin/uname -m)" = arm64
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/seatbelt-controls.XXXXXXXX")"
+                  printf 'SEATBELT_CONTROL_ROOT=%s\n' "$work" >> "$GITHUB_ENV"
+                  cat > "$work/control.c" <<'OWNED_FIXTURE'
+                  #define _DARWIN_C_SOURCE
+                  #include <dlfcn.h>
+                  #include <errno.h>
+                  #include <poll.h>
+                  #include <signal.h>
+                  #include <stdio.h>
+                  #include <stdlib.h>
+                  #include <string.h>
+                  #include <sys/types.h>
+                  #include <sys/wait.h>
+                  #include <unistd.h>
+                  #ifdef __APPLE__
+                  #include <libproc.h>
+                  #endif
+
+                  typedef int (*query_fn)(pid_t, const char *, int, ...);
+
+                  static int run_control(const char *fixture, const char *profile, int expected, query_fn query) {
+                      int ready[2], done[2];
+                      if (pipe(ready) || pipe(done)) return 2;
+                      pid_t child = fork();
+                      if (child < 0) return 2;
+                      if (!child) {
+                          close(ready[0]);
+                          close(done[1]);
+                          if (dup2(ready[1], STDOUT_FILENO) < 0 || dup2(done[0], STDIN_FILENO) < 0) _exit(3);
+                          close(ready[1]);
+                          close(done[0]);
+                          if (profile) execl("/usr/bin/sandbox-exec", "sandbox-exec", "-f", profile, fixture, (char *)NULL);
+                          else execl(fixture, fixture, (char *)NULL);
+                          _exit(3);
+                      }
+                      close(ready[1]);
+                      close(done[0]);
+                      struct pollfd fd = { .fd = ready[0], .events = POLLIN };
+                      char value = '\0';
+                      int state = -1, result = 2;
+                  #ifdef __APPLE__
+                      if (poll(&fd, 1, 3000) == 1 && read(ready[0], &value, 1) == 1 && value == 'R' &&
+                          waitpid(child, &state, WNOHANG) == 0) {
+                          char image[PROC_PIDPATHINFO_MAXSIZE] = {0};
+                          if (proc_pidpath(child, image, sizeof image) > 0) {
+                              char *resolved = realpath(fixture, NULL);
+                              if (resolved && !strcmp(image, resolved)) {
+                                  // The controlled child blocks on its own private pipe during the read-only query.
+                                  const int actual = query(child, NULL, 0);
+                                  if (actual == expected && waitpid(child, &state, WNOHANG) == 0) result = 0;
+                              }
+                              free(resolved);
+                          }
+                      }
+                  #endif
+                      close(done[1]);
+                      close(ready[0]);
+                      if (waitpid(child, &state, 0) != child || !WIFEXITED(state) || WEXITSTATUS(state)) result = 2;
+                      return result;
+                  }
+
+                  int main(int argc, char **argv) {
+                      if (argc != 4) return 2;
+                      const int wanted = !strcmp(argv[3], "restricted");
+                      if (!wanted && strcmp(argv[3], "ordinary")) return 2;
+                      query_fn query = (query_fn)dlsym(RTLD_DEFAULT, "sandbox_check");
+                      if (!query) {
+                          void *library = dlopen("/usr/lib/libsandbox.1.dylib", RTLD_LAZY | RTLD_LOCAL);
+                          if (library) query = (query_fn)dlsym(library, "sandbox_check");
+                      }
+                      if (!query) return 2;
+                      if (run_control(argv[1], wanted ? argv[2] : NULL, wanted, query)) return 2;
+                      printf("Owned child program verified: expected sandbox state %d, normal exit.\n", wanted);
+                      return 0;
+                  }
+                  OWNED_FIXTURE
+                  cat > "$work/fixture.c" <<'OWNED_FIXTURE'
+                  #include <unistd.h>
+                  int main(void) {
+                      if (write(STDOUT_FILENO, "R", 1) != 1) return 2;
+                      char byte;
+                      return read(STDIN_FILENO, &byte, 1) == 0 ? 0 : 2;
+                  }
+                  OWNED_FIXTURE
+                  cat > "$work/control.sb" <<'OWNED_FIXTURE'
+                  (version 1)
+                  (allow default)
+                  (deny network*)
+                  OWNED_FIXTURE
+                  /usr/bin/clang -Wall -Wextra -Werror "$work/fixture.c" -o "$work/fixture"
+                  /usr/bin/clang -Wall -Wextra -Werror "$work/control.c" -o "$work/query"
+            - name: Require zero for one exact owned unsandboxed child and verify normal exit
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  p="$SEATBELT_CONTROL_ROOT"
+                  "$p/query" "$p/fixture" "$p/control.sb" ordinary
+            - name: Require one for one exact owned sandboxed child and verify normal exit
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  p="$SEATBELT_CONTROL_ROOT"
+                  "$p/query" "$p/fixture" "$p/control.sb" restricted
