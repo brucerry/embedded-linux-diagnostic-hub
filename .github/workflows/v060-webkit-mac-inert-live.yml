@@ -1,0 +1,57 @@
+name: Observe pinned native Mac WebKit on inert content
+on:
+    push:
+        branches: [review/v060-macos-webkit-inert-live]
+permissions:
+    contents: read
+jobs:
+    inert-webkit:
+        runs-on: macos-15
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Bind exact signed browser input and selected SDK on native Apple Silicon
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(/usr/bin/uname -m)" = arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  umask 077
+                  w="$(mktemp -d "$RUNNER_TEMP/mac-webkit-owned.XXXXXXXX")"
+                  printf 'WEBKIT_WORK=%s\n' "$w" >> "$GITHUB_ENV"
+                  mkdir "$w/home" "$w/temp"
+                  /usr/bin/curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 81302462 --output "$w/input.zip" 'https://playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/webkit/2359/webkit-mac-15-arm64.zip'
+                  test "$(/usr/bin/stat -f %z "$w/input.zip")" = 81302462
+                  printf '%s  %s\n' 33902c98fc0442f916eaa1e006af775f03c65c554eacba78e446581ba2f71ffd "$w/input.zip" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/ditto -x -k "$w/input.zip" "$w/browser"
+                  (cd "$w/browser"; /usr/bin/shasum -a 256 -c <<'INPUTS'
+                  a85baad3d8c07173ac387a59b41500c382b21ed692afe0964d29aac247ccc63b  pw_run.sh
+                  1c57be4eacf92a7b7819fd179913ca0d0bca8dc47572dd89956991c53564512d  Playwright.app/Contents/MacOS/Playwright
+                  9f7fed3052f353ae9f96027920ca47caaa2c5ac6dcc16b627a3c58b0b65ffcba  com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent.Development
+                  f99a3f0257c455a3f754261f8808262f362acb5a0eabddab99ff291f583bad1d  WebKit.framework/Versions/A/WebKit
+                  INPUTS
+                  for f in Playwright.app com.apple.WebKit.WebContent.xpc; do /usr/bin/codesign --verify --strict "$f"; done)
+                  /usr/bin/curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 3123044 --output "$w/sdk.tgz" https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz
+                  python3 -IB .github/ci/web-same-job/stage-sdk.py "$w/sdk.tgz" "$w/sdk"
+                  /usr/bin/clang -Wall -Wextra -Werror .github/ci/web-mac-inert/witness.c -o "$w/witness"
+            - name: Open one inert offline page and record observed conditions
+              run: node .github/ci/web-mac-inert/driver.mjs "$WEBKIT_WORK"
+            - name: Require inert WebKit page readiness
+              run: node -e 'require("node:assert").strictEqual(require(process.argv[1]).page_ready,true)' "$WEBKIT_WORK/result.json"
+            - name: Require exact WebContent process runtime sandbox and mapped framework
+              if: always()
+              run: |
+                  test -s "$WEBKIT_WORK/result.json"
+                  node -e 'const a=require(process.argv[1]);require("node:assert").deepStrictEqual([a.seatbelt,a.framework_mapping],[true,true])' "$WEBKIT_WORK/result.json"
+            - name: Require normal browser exit and exact owned image retirement
+              if: always()
+              run: |
+                  test -s "$WEBKIT_WORK/result.json"
+                  node -e 'const a=require(process.argv[1]);require("node:assert").deepStrictEqual([a.normal_exit,a.exact_images_retired],[true,true])' "$WEBKIT_WORK/result.json"
