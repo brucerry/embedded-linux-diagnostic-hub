@@ -1,0 +1,28 @@
+name: Verify native Mac Web compiler scope controls
+on:
+    push:
+        branches: [review/v060-web-mac-compiler-scope]
+permissions:
+    contents: read
+jobs:
+    compiler-scope:
+        runs-on: macos-15
+        timeout-minutes: 6
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Prove native child and descendant network and filesystem write bounds
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/web-compiler-scope.XXXXXXXX")"
+                  node .github/ci/web-mac-compiler-scope/run.mjs \
+                      .github/ci/web-mac-compiler-scope/control.mjs "$work"
