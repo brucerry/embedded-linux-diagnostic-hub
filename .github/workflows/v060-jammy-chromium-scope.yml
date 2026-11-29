@@ -1,0 +1,29 @@
+name: v0.6.0 direct-host isolated Chromium check
+on:
+    push:
+        branches: [review/v060-jammy-chromium-scope]
+permissions:
+    contents: read
+jobs:
+    jammy-chromium:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 7
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Check read-only private host scope and nested user namespace
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  bash .github/ci/web-browser-image/jammy-scope.sh --preflight
+            - name: Stage exactly pinned official archive and executable
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  download="$(mktemp "$RUNNER_TEMP/hub-cft.XXXXXXXX")"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 100 --max-filesize 119809080 --output "$download" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
+                  python3 -IB .github/ci/web-browser-image/stage-cft.py "$download" "$RUNNER_TEMP/hub-cft-staged"
+            - name: Render inert page and observe natural process retirement
+              run: bash .github/ci/web-browser-image/jammy-scope.sh --render
