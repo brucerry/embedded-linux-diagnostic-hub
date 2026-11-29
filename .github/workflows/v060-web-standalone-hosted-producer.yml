@@ -33,7 +33,7 @@ jobs:
                   set -euo pipefail
                   mkdir "$RUNNER_TEMP/hub-web-inputs"
                   python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
-            - name: Build Web on isolated runner and verify local diagnostic record
+            - name: Build ZIP and hosted build record under isolated process observation
               shell: bash
               run: |
                   set -euo pipefail
@@ -42,7 +42,10 @@ jobs:
                   tree=$("$git_path" rev-parse 'HEAD^{tree}')
                   scratch=$(mktemp -d "$RUNNER_TEMP/web-producer.XXXXXXXX")
                   mkdir "$scratch/out" "$scratch/vite" validation node_modules/.vite-temp
-                  timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC                     unshare --user --map-root-user --net --pid --fork --mount --mount-proc                     /bin/bash .github/ci/web-standalone/namespace.sh                     "$GITHUB_WORKSPACE" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch"
-                  out="$scratch/out/local-web-hosted-diagnostic"
+                  timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC                     unshare --user --map-root-user --net --pid --fork --mount --mount-proc                     /bin/bash .github/ci/web-standalone/namespace.sh                     "$GITHUB_WORKSPACE" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch" hosted
+                    GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+                    GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
+                    GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_JOB="$GITHUB_JOB" \
+                  out="$scratch/out/hosted-web-record"
                   (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
-                  test -s "$out/local-web-build.json"
+                  node .github/ci/web-standalone/readback.mjs "$out" "$tree"

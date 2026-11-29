@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Only call from a fresh unprivileged user/net/PID/mount namespace.
 set -euo pipefail
-root=$1; node=$2; git=$3; commit=$4; tree=$5; scratch=$6
+root=$1; node=$2; git=$3; commit=$4; tree=$5; scratch=$6; mode=${7:-local}
 test "$$" -eq 1
 test "$(readlink /proc/self)" != ""
 awk -F: 'NR>2 && $1 !~ /^[[:space:]]*lo[[:space:]]*$/ {exit 1}' /proc/net/dev
@@ -13,4 +13,4 @@ mount --options remount,bind,ro "$root"
 mount --bind "$scratch/out" "$root/validation"
 mount --bind "$scratch/vite" "$root/node_modules/.vite-temp"
 test -z "$(find "$root/validation" -maxdepth 1 -mindepth 1 -print -quit)"
-exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" -- "$node" "$root/.github/ci/web-standalone/run.mjs" "$root" "$commit" "$tree" "$git"
+exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" -- "$node" "$root/.github/ci/web-standalone/run.mjs" "$root" "$commit" "$tree" "$git" "$mode"
