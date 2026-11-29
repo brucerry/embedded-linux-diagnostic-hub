@@ -37,15 +37,21 @@ jobs:
         with:
           artifact-ids: ${{ steps.binding.outputs.artifact-id }}
           path: rehearsal-readback
-      - env:
+          merge-multiple: true # v4 otherwise nests downloads selected by ID
+      - name: Verify exact fixture directory and independent inner digests
+        env:
           RECEIPT: ${{ needs.website.outputs.handoff }}
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          import {readFileSync,readdirSync} from 'node:fs';
+          import {lstatSync,readFileSync,readdirSync} from 'node:fs';
           import {checkWebJobHandoff} from './scripts/lib/select-web-job-handoff.mjs';
           const ev=process.env;
           assert.deepEqual(readdirSync('rehearsal-readback').sort(),['payload.txt','record.json']);
+          for (const file of ['payload.txt','record.json']) {
+            const fileInfo=lstatSync('rehearsal-readback/'+file);
+            assert.ok(fileInfo.isFile()&&fileInfo.nlink===1);
+          }
           const result=checkWebJobHandoff(JSON.parse(ev.RECEIPT),{
               runId:ev.GITHUB_RUN_ID,attempt:ev.GITHUB_RUN_ATTEMPT,
               sourceCommit:ev.GITHUB_SHA,repository:ev.GITHUB_REPOSITORY },
