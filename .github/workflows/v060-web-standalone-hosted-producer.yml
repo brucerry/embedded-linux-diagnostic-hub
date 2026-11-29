@@ -1,0 +1,48 @@
+name: v0.6.0 standalone hosted Web producer rehearsal
+on:
+    push:
+        branches: [review/v060-web-hosted-producer]
+permissions:
+    contents: read
+jobs:
+    hosted-web:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 8
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Verify exact source, runner Git, and isolation before staging
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  git ls-files --stage --sparse -z >/dev/null
+                  timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control
+            - name: Stage only 24 lock-selected Web and source-observer inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir "$RUNNER_TEMP/hub-web-inputs"
+                  python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
+            - name: Build Web on isolated runner and verify local diagnostic record
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  git_path=$(realpath "$(command -v git)")
+                  node_path=$(realpath "$(command -v node)")
+                  tree=$("$git_path" rev-parse 'HEAD^{tree}')
+                  scratch=$(mktemp -d "$RUNNER_TEMP/web-producer.XXXXXXXX")
+                  mkdir "$scratch/out" "$scratch/vite" validation node_modules/.vite-temp
+                  timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC                     unshare --user --map-root-user --net --pid --fork --mount --mount-proc                     /bin/bash .github/ci/web-standalone/namespace.sh                     "$GITHUB_WORKSPACE" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch"
+                  out="$scratch/out/local-web-hosted-diagnostic"
+                  (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
+                  test -s "$out/local-web-build.json"
