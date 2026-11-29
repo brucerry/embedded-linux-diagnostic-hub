@@ -7,6 +7,7 @@ import path from 'node:path';
 import { listPackage, extractFile } from '@electron/asar';
 import { validateLinuxReviewCapability, reviewBundleHash } from './lib/linux-review-package.mjs';
 import { LINUX_ASSET, LINUX_ARCHIVE } from './lib/release-assets.mjs';
+import { parseLinuxPackageVerificationMode } from './lib/linux-package-verification-mode.mjs';
 import { verifyDesktopPackageBundles } from './lib/desktop-package-bundles.mjs';
 import {
     readLinuxTarPermanentMembers,
@@ -19,8 +20,9 @@ function mark(condition) {
     if (reportPhases) process.stdout.write(`HUB_LINUX_VERIFY_PHASE ${condition}\n`);
 }
 
+const mode = parseLinuxPackageVerificationMode(process.argv.slice(2));
 mark('prepare');
-const directory = path.resolve(process.argv[2] ?? 'release');
+const { directory } = mode;
 const temporary = await mkdtemp(path.join(tmpdir(), 'diagnostic-hub-linux-package-'));
 const unpacked = path.join(directory, 'linux-unpacked');
 const launcher = await readFile('scripts/linux-launcher.sh');
@@ -96,26 +98,32 @@ try {
             mark('tar_final_identity');
         },
     });
-    mark('appimage_extract');
-    const image = path.join(directory, LINUX_ASSET);
-    const extraction = spawnSync(image, ['--appimage-extract'], {
-        cwd: temporary,
-        encoding: 'utf8',
-    });
-    assert.equal(extraction.status, 0, extraction.stderr);
-    mark('appimage_contents');
-    const appdir = path.join(temporary, 'squashfs-root');
-    assert.ok(
-        (await readFile(path.join(appdir, 'AppRun'))).equals(launcher),
-        'AppImage launcher must match the reviewed launcher.',
-    );
-    await verifyLinuxPermanentDirectoryModes(appdir);
-    await verifyBundle(appdir);
-    console.log(
-        'Linux AppImage/archive verified: current renderer/backend/icons, ELF64 architecture, permanent-installer modes and sandbox-preserving launcher.',
-    );
-    mark('inner_cleanup');
+    if (!mode.verifyAppImage) {
+        console.log(
+            'Linux tar.gz diagnostic passed; AppImage, native lifecycle and release checks not performed.',
+        );
+    } else {
+        mark('appimage_extract');
+        const image = path.join(directory, LINUX_ASSET);
+        const extraction = spawnSync(image, ['--appimage-extract'], {
+            cwd: temporary,
+            encoding: 'utf8',
+        });
+        assert.equal(extraction.status, 0, extraction.stderr);
+        mark('appimage_contents');
+        const appdir = path.join(temporary, 'squashfs-root');
+        assert.ok(
+            (await readFile(path.join(appdir, 'AppRun'))).equals(launcher),
+            'AppImage launcher must match the reviewed launcher.',
+        );
+        await verifyLinuxPermanentDirectoryModes(appdir);
+        await verifyBundle(appdir);
+        console.log(
+            'Linux AppImage/archive verified: current renderer/backend/icons, ELF64 architecture, permanent-installer modes and sandbox-preserving launcher.',
+        );
+        mark('inner_cleanup');
+    }
 } finally {
     await rm(temporary, { recursive: true, force: true });
 }
-mark('complete');
+mark(mode.finalPhase);
