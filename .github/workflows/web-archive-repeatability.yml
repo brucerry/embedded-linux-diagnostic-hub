@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 4
+          fetch-depth: 6
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -26,8 +26,8 @@ jobs:
           set -euo pipefail
           umask 077
           base=8078fb5f83b4d87c70e9806b1f90881a5c26da05
-          test "$(git rev-parse HEAD~3)" = "$base"
-          diff -u <(printf '%s\n' .github/workflows/web-archive-repeatability.yml scripts/package-web.mjs tests/package-web-deterministic.test.mjs) <(git diff --name-only "$base" HEAD)
+          test "$(git rev-parse HEAD~5)" = "$base"
+          diff -u <(printf '%s\n' .github/workflows/web-archive-repeatability.yml scripts/lib/deterministic-web-zip.mjs scripts/lib/web-archive-producer.mjs scripts/package-web.mjs tests/package-web-deterministic.test.mjs) <(git diff --name-only "$base" HEAD)
           work="$(mktemp -d "$RUNNER_TEMP/web-archive-test.XXXXXXXX")"
           url=https://registry.npmjs.org/fflate/-/fflate-0.8.3.tgz
           sha=tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==
@@ -39,12 +39,17 @@ jobs:
           tar -xOzf "$work/fflate.tgz" package/package.json > node_modules/fflate/package.json
           tar -xOzf "$work/fflate.tgz" package/esm/index.mjs > node_modules/fflate/esm/index.mjs
           node tests/package-web-deterministic.test.mjs
-          mkdir -p "$work/original"/{scripts,tests,node_modules}
+          mkdir -p "$work/original"/{scripts,dist-site,node_modules}
           cp -r node_modules/fflate "$work/original/node_modules/"
-          cp tests/package-web-deterministic.test.mjs "$work/original/tests/"
           git show "$base:scripts/package-web.mjs" > "$work/original/scripts/package-web.mjs"
-          if node "$work/original/tests/package-web-deterministic.test.mjs" > "$work/original-result.txt" 2>&1; then
-              echo 'Original writer unexpectedly passed archive byte equality.'
-              exit 1
+          printf '{"version":"0.0.0"}' > "$work/original/package.json"
+          printf '<!doctype html><title>Fixture</title>' > "$work/original/dist-site/index.html"
+          date=$(date +%s)
+          (cd "$work/original"; TZ=UTC node scripts/package-web.mjs)
+          mv "$work/original/release/Diagnostic-Hub-Web-0.0.0.zip" "$work/original-first.zip"
+          (cd "$work/original"; TZ=Asia/Taipei node scripts/package-web.mjs)
+          test "$(date +%s)" -lt "$((date + 60))"
+          if cmp -s "$work/original-first.zip" "$work/original/release/Diagnostic-Hub-Web-0.0.0.zip"; then
+            echo 'Original writer unexpectedly produced equal archives.'
+            exit 1
           fi
-          grep -Fq 'AssertionError [ERR_ASSERTION]: portable ZIP bytes diverged' "$work/original-result.txt"
