@@ -3,7 +3,8 @@ set -euo pipefail
 fixture=$GITHUB_WORKSPACE/.github/ci/web-browser-image
 uid="$(id -u)"; gid="$(id -g)"
 test "$uid" -ne 0
-test -x /usr/bin/bwrap
+bwrap=${HUB_BWRAP:-/usr/bin/bwrap}
+test -x "$bwrap" && test ! -u "$bwrap" && test ! -g "$bwrap"
 names=$(mktemp -d "$RUNNER_TEMP/hub-scope-names.XXXXXXXX")
 printf 'probe:x:%s:%s:Probe:/tmp/home:/bin/false\n' "$uid" "$gid" > "$names/passwd"
 printf 'probe:x:%s:\n' "$gid" > "$names/group"
@@ -19,4 +20,4 @@ case "${1:-}" in
     --render) args+=(--ro-bind "$RUNNER_TEMP/hub-cft-staged/chrome-headless-shell-linux64" /browser) ;;
     *) exit 64 ;;
 esac
-timeout --kill-after=3s 30s bwrap "${args[@]}" /usr/bin/python3 -IB /fixture/jammy-scope.py "$1"
+timeout --kill-after=3s 30s "$bwrap" "${args[@]}" /usr/bin/python3 -IB /fixture/jammy-scope.py "$1"

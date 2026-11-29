@@ -17,16 +17,23 @@ jobs:
                   set -euo pipefail
                   test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            - name: Detect stock Bubblewrap executable on runner
-              run: test -x /usr/bin/bwrap
             - name: Confirm plain unprivileged user and network namespaces on runner
-              if: ${{ !cancelled() }}
               run: |
                   set -euo pipefail
-                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
-                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(id -u)" -ne 0
                   timeout 7s unshare --user --map-root-user --net /usr/bin/true
+            - name: Stage hash-pinned Ubuntu Bubblewrap in the job workspace
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  out="$RUNNER_TEMP/hub-v060-bwrap"
+                  mkdir "$out"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 1000000 --output "$out/input.deb" 'https://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1ubuntu0.3_amd64.deb'
+                  printf '%s  %s\n' 706763714e5d19fc7ab2572a6418506e3a4a5d5960e99309707b58117e6b40cb "$out/input.deb" | sha256sum -c -
+                  dpkg-deb --fsys-tarfile "$out/input.deb" | tar -xOf - ./usr/bin/bwrap > "$out/bwrap"
+                  printf '%s  %s\n' bf6cf3d4456665f5d80c14eb79a76e0ce87b39a0883e614a161658b4ec33492c "$out/bwrap" | sha256sum -c -
+                  chmod 500 "$out/bwrap"
+                  printf 'HUB_BWRAP=%s\n' "$out/bwrap" >> "$GITHUB_ENV"
             - name: Confirm private host scope and nested user namespace
               run: bash .github/ci/web-browser-image/jammy-scope.sh --preflight
             - name: Stage exactly pinned official archive and executable
