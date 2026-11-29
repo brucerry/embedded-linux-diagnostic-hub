@@ -1,0 +1,28 @@
+name: v0.6.0 Web alternate hosted scope
+on:
+    push:
+        branches: [review/v060-web-native-alternate]
+permissions:
+    contents: read
+jobs:
+    private-scope:
+        strategy:
+            fail-fast: false
+            matrix:
+                runner: [ubuntu-22.04, ubuntu-26.04]
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Require exact head and a standard GitHub-hosted Linux x64 runner
+              shell: bash
+              run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+            - name: Observe a private loopback-only namespace and inert orphan retirement
+              run: timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control
