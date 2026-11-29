@@ -1,0 +1,60 @@
+name: Verify exact Apple Silicon Chromium and Firefox inputs
+on:
+    push:
+        branches: [review/v060-web-mac-peer-inputs]
+permissions:
+    contents: read
+jobs:
+    browser-inputs:
+        runs-on: macos-15
+        timeout-minutes: 8
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Bind exact public archive bytes and selected Apple Silicon binaries
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  test "$(uname -m)" = arm64
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/web-mac-peer-inputs.XXXXXXXX")"
+                  printf 'INPUT_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  cd "$work"
+                  /usr/bin/curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 100 \
+                      --max-redirs 0 --max-filesize 98831293 -o chrome.zip \
+                      'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/mac-arm64/chrome-headless-shell-mac-arm64.zip?generation=1787699221973647'
+                  /usr/bin/curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 100 \
+                      --max-redirs 0 --max-filesize 109388736 -o firefox.zip \
+                      'https://playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/firefox/1543/firefox-mac-arm64.zip'
+                  test "$(/usr/bin/stat -f %z chrome.zip)" = 98831293
+                  test "$(/usr/bin/stat -f %z firefox.zip)" = 109388736
+                  /usr/bin/shasum -a 256 -c <<'ARCHIVES'
+                  89d80a6d26ccd0ccfd51e22d9e1297283862af2b0cd91dce07459b35ca0059f2  chrome.zip
+                  12798eac57cad33a466d7315ddae1350a326dedd167ee4ac73307425f4fa8f28  firefox.zip
+                  ARCHIVES
+                  /usr/bin/ditto -x -k chrome.zip "$work/chrome-in"
+                  /usr/bin/ditto -x -k firefox.zip "$work/firefox-in"
+                  /usr/bin/shasum -a 256 -c <<'BINARIES'
+                  a0bfe7b4da4787b66058477d696cd1d09065d25f06a548947722b9af77ee8282  chrome-in/chrome-headless-shell-mac-arm64/chrome-headless-shell
+                  e75d92f6f3210c9c31056d10b912f43c139f0cf7a2a3d0f2e002e88c1c7fbf5a  firefox-in/firefox/Nightly.app/Contents/MacOS/firefox
+                  781c2e9189a46fe0a0efd7db410b127fd8abf5b35c67532e32c7ecc13495f430  firefox-in/firefox/Nightly.app/Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container
+                  36406f2b2c1f41884a56a623cfc209bc71f2af1a98a22728310dbf54ad717f78  firefox-in/firefox/Nightly.app/Contents/MacOS/XUL
+                  BINARIES
+            - name: Verify exact Chrome headless shell code signature
+              if: success()
+              run: /usr/bin/codesign --verify --strict "$INPUT_WORK/chrome-in/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+            - name: Verify exact Playwright Firefox bundle code signature
+              if: always()
+              run: |
+                  test -n "${INPUT_WORK:-}" && /usr/bin/codesign --verify --strict "$INPUT_WORK/firefox-in/firefox/Nightly.app"
+            - name: Verify exact Firefox content executable and runtime code signatures
+              if: always()
+              run: |
+                  set -euo pipefail
+                  test -n "${INPUT_WORK:-}"
+                  dir="$INPUT_WORK/firefox-in/firefox/Nightly.app/Contents/MacOS"
+                  /usr/bin/codesign --verify --strict "$dir/plugin-container.app"
+                  /usr/bin/codesign --verify --strict "$dir/XUL"
