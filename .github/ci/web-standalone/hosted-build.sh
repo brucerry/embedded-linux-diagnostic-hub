@@ -8,7 +8,7 @@ test "$RUNNER_ARCH" = X64
 test "$GITHUB_JOB" = hosted-web
 test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
 case "$GITHUB_REF" in
-    refs/heads/review/v060-web-hosted-producer|refs/heads/review/v060-web-same-job-chromium) ;;
+    refs/heads/review/v060-web-hosted-producer|refs/heads/review/v060-web-same-job-chromium|refs/heads/review/v060-web-same-job-firefox) ;;
     *) exit 1 ;;
 esac
 test "$(id -u)" -ne 0

@@ -2,7 +2,13 @@
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
-test "$GITHUB_REF" = refs/heads/review/v060-web-same-job-chromium
+case "$GITHUB_REF:${1:-chromium}" in
+    refs/heads/review/v060-web-same-job-chromium:chromium)
+        browser="$RUNNER_TEMP/hub-cft-staged/chrome-headless-shell-linux64"; driver=driver.mjs ;;
+    refs/heads/review/v060-web-same-job-firefox:firefox)
+        browser="$RUNNER_TEMP/hub-firefox-staged"; driver=firefox-driver.mjs ;;
+    *) exit 1 ;;
+esac
 test "$GITHUB_JOB" = hosted-web
 root=$(realpath "$GITHUB_WORKSPACE")
 test "$(git -C "$root" rev-parse HEAD)" = "$GITHUB_SHA"
@@ -26,8 +32,8 @@ exec timeout --kill-after=3s 40s "$bwrap" --unshare-user --uid "$uid" --gid "$gi
     --ro-bind "$names/passwd" /etc/passwd --ro-bind "$names/group" /etc/group \
     --ro-bind "$names/hosts" /etc/hosts --ro-bind "$names/nsswitch.conf" /etc/nsswitch.conf \
     --ro-bind "$node" /runtime/node --ro-bind "$D" /diagnostic \
-    --ro-bind "$RUNNER_TEMP/hub-cft-staged/chrome-headless-shell-linux64" /browser \
+    --ro-bind "$browser" /browser \
     --ro-bind "$RUNNER_TEMP/hub-pw-core" /sdk --ro-bind "$RUNNER_TEMP/hub-web-selected" /case \
     --bind "$scratch" /scratch --setenv PATH /usr/bin --setenv HOME /scratch/home \
     --setenv XDG_CACHE_HOME /scratch/home --setenv XDG_CONFIG_HOME /scratch/home \
-    /usr/bin/python3 -IB /diagnostic/supervise.py -- /runtime/node /diagnostic/driver.mjs
+    /usr/bin/python3 -IB /diagnostic/supervise.py -- /runtime/node "/diagnostic/$driver"
