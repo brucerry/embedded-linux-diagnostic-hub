@@ -16,7 +16,7 @@ jobs:
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 8
         steps:
-            - name: Build, sign, and verify an inert nested bundle with OS tools
+            - name: Verify OS-only versioned framework signing and ZIP readback
               shell: bash
               env:
                   EXPECTED_ARCH: ${{ matrix.arch }}
@@ -51,6 +51,36 @@ jobs:
                   }
                   stage "$root" 'Local Fixture' dev.diagnostichub.fixture.local
                   stage "$nested" 'Fixture Helper' dev.diagnostichub.fixture.helper
+                  framework="$root/Contents/Frameworks/Local Kit.framework"
+                  inner="$framework/Versions/A"
+                  mkdir -p "$inner/Resources" "$inner/Libraries"
+                  printf 'int fixture_value(void) { return 2; }\n' > "$work/library.c"
+                  /usr/bin/clang -arch "$EXPECTED_ARCH" -mmacosx-version-min=13.0 \
+                      -dynamiclib "$work/library.c" -o "$inner/Local Kit"
+                  /usr/bin/clang -arch "$EXPECTED_ARCH" -mmacosx-version-min=13.0 \
+                      -dynamiclib "$work/library.c" -o "$inner/Libraries/libfixture.dylib"
+                  cat > "$inner/Resources/Info.plist" <<PLIST
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                  <plist version="1.0"><dict>
+                  <key>CFBundleExecutable</key><string>Local Kit</string>
+                  <key>CFBundleIdentifier</key><string>dev.diagnostichub.fixture.framework</string>
+                  <key>CFBundlePackageType</key><string>FMWK</string>
+                  <key>CFBundleShortVersionString</key><string>0.0.1</string>
+                  <key>CFBundleVersion</key><string>1</string>
+                  </dict></plist>
+                  PLIST
+                  /usr/bin/plutil -lint "$inner/Resources/Info.plist"
+                  ln -s A "$framework/Versions/Current"
+                  ln -s 'Versions/Current/Local Kit' "$framework/Local Kit"
+                  ln -s Versions/Current/Resources "$framework/Resources"
+                  ln -s Versions/Current/Libraries "$framework/Libraries"
+                  for code in "$root/Contents/MacOS/Local Fixture" "$nested/Contents/MacOS/Fixture Helper" \
+                      "$inner/Local Kit" "$inner/Libraries/libfixture.dylib"; do
+                      /usr/bin/xcrun vtool -show-build "$code" | /usr/bin/grep -E '^[[:space:]]*minos 13\.0(\.0)?([[:space:]]|$)'
+                  done
+                  /usr/bin/codesign --force --sign - "$inner/Libraries/libfixture.dylib"
+                  /usr/bin/codesign --force --sign - "$framework"
                   /usr/bin/codesign --force --sign - "$nested"
                   /usr/bin/codesign --force --sign - "$root"
                   verify() {
@@ -59,13 +89,20 @@ jobs:
                   }
                   verify "$root"
                   verify "$nested"
+                  verify "$framework"
                   /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$root" "$work/fixture.zip"
                   /usr/bin/ditto -x -k "$work/fixture.zip" "$work/reopened"
                   roundtrip="$work/reopened/Local Fixture.app"
                   verify "$roundtrip"
                   verify "$roundtrip/Contents/Frameworks/Fixture Helper.app"
+                  reopened_framework="$roundtrip/Contents/Frameworks/Local Kit.framework"
+                  verify "$reopened_framework"
+                  test "$(readlink "$reopened_framework/Versions/Current")" = A
+                  test "$(readlink "$reopened_framework/Local Kit")" = 'Versions/Current/Local Kit'
+                  /usr/bin/cmp "$inner/Local Kit" "$reopened_framework/Versions/A/Local Kit"
+                  /usr/bin/cmp "$inner/Libraries/libfixture.dylib" "$reopened_framework/Versions/A/Libraries/libfixture.dylib"
                   /usr/bin/cmp "$root/Contents/MacOS/Local Fixture" "$roundtrip/Contents/MacOS/Local Fixture"
-                  printf 'local negative control\n' >> "$roundtrip/Contents/Resources/note.txt"
+                  printf 'local negative control\n' >> "$reopened_framework/Versions/A/Libraries/libfixture.dylib"
                   if /usr/bin/codesign --verify --deep --strict "$roundtrip" >/dev/null 2>&1; then
                       echo 'Modified fixture was incorrectly accepted.'
                       exit 1
