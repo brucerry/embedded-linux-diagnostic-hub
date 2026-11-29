@@ -1,0 +1,73 @@
+name: Mac system signing preflight
+on:
+    push:
+        branches: [review/v060-mac-system-signing-fixture]
+permissions: {}
+jobs:
+    inert-native-adhoc:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x86_64
+                    - runner: macos-15
+                      arch: arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 8
+        steps:
+            - name: Build, sign, and verify an inert nested bundle with OS tools
+              shell: bash
+              env:
+                  EXPECTED_ARCH: ${{ matrix.arch }}
+              run: |
+                  set -euo pipefail
+                  test "$(/usr/bin/uname -m)" = "$EXPECTED_ARCH"
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/mac-system-signing.XXXXXXXX")"
+                  trap 'rm -rf "$work"' EXIT
+                  root="$work/Local Fixture.app"
+                  nested="$root/Contents/Frameworks/Fixture Helper.app"
+                  stage() {
+                      path="$1" leaf="$2" id="$3"
+                      mkdir -p "$path/Contents/MacOS" "$path/Contents/Resources"
+                      printf 'int main(void) { return 0; }\n' > "$work/fixture.c"
+                      /usr/bin/clang -arch "$EXPECTED_ARCH" -mmacosx-version-min=13.0 \
+                          "$work/fixture.c" -o "$path/Contents/MacOS/$leaf"
+                      cat > "$path/Contents/Info.plist" <<PLIST
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                  <plist version="1.0"><dict>
+                  <key>CFBundleExecutable</key><string>$leaf</string>
+                  <key>CFBundleIdentifier</key><string>$id</string>
+                  <key>CFBundlePackageType</key><string>APPL</string>
+                  <key>CFBundleShortVersionString</key><string>0.0.1</string>
+                  <key>CFBundleVersion</key><string>1</string>
+                  <key>LSMinimumSystemVersion</key><string>13.0</string>
+                  </dict></plist>
+                  PLIST
+                      /usr/bin/plutil -lint "$path/Contents/Info.plist"
+                      printf '%s\n' 'Inert fixture; not Diagnostic Hub and not launched.' > "$path/Contents/Resources/note.txt"
+                  }
+                  stage "$root" 'Local Fixture' dev.diagnostichub.fixture.local
+                  stage "$nested" 'Fixture Helper' dev.diagnostichub.fixture.helper
+                  /usr/bin/codesign --force --sign - "$nested"
+                  /usr/bin/codesign --force --sign - "$root"
+                  verify() {
+                      /usr/bin/codesign --verify --deep --strict "$1"
+                      /usr/bin/codesign --display --verbose=4 "$1" 2>&1 | /usr/bin/grep -Fx 'Signature=adhoc'
+                  }
+                  verify "$root"
+                  verify "$nested"
+                  /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$root" "$work/fixture.zip"
+                  /usr/bin/ditto -x -k "$work/fixture.zip" "$work/reopened"
+                  roundtrip="$work/reopened/Local Fixture.app"
+                  verify "$roundtrip"
+                  verify "$roundtrip/Contents/Frameworks/Fixture Helper.app"
+                  /usr/bin/cmp "$root/Contents/MacOS/Local Fixture" "$roundtrip/Contents/MacOS/Local Fixture"
+                  printf 'local negative control\n' >> "$roundtrip/Contents/Resources/note.txt"
+                  if /usr/bin/codesign --verify --deep --strict "$roundtrip" >/dev/null 2>&1; then
+                      echo 'Modified fixture was incorrectly accepted.'
+                      exit 1
+                  fi
+                  printf 'Native %s: system-only ad-hoc signing and ZIP readback; mutation refused. No Hub artifacts.\n' "$EXPECTED_ARCH"
