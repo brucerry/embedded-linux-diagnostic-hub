@@ -1,0 +1,37 @@
+name: Check isolated native Web process observation
+on:
+  push:
+    branches: [ci/v060-web-native-scope]
+permissions:
+  contents: read
+jobs:
+  scope-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-web-native-scope'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Check a private network and process namespace is available
+        run: unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control
+      - name: Observe only a real inert build child and its grandchild
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e node_modules
+          spec=tests/fixtures/web-native-scope
+          tarball="$RUNNER_TEMP/semver-7.8.5.tgz"
+          curl --fail --silent --show-error --proto '=https' --max-time 20 --max-filesize 300000 https://registry.npmjs.org/semver/-/semver-7.8.5.tgz -o "$tarball"
+          test "$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)" = 'Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=='
+          mkdir -p node_modules/semver
+          tar -xzf "$tarball" --strip-components=1 -C node_modules/semver
+          scratch=$(mktemp -d "$RUNNER_TEMP/web-inert-scope.XXXXXXXX")
+          mkdir -p "$scratch/node_modules/vite/bin" "$scratch/validation/test/site"
+          cp "$spec/inert-child.cjs" "$scratch/node_modules/vite/bin/vite.js"
+          node=$(realpath "$(command -v node)")
+          timeout 22 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B "$spec/supervise.py" -- "$node" "$spec/run.mjs" "$scratch"
