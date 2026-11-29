@@ -1,3 +1,4 @@
+import { deterministicWebZip } from './deterministic-web-zip.mjs';
 import { readStableArtifactFile } from './stable-artifact-file.mjs';
 export { readStableArtifactFile } from './stable-artifact-file.mjs';
 import assert from 'node:assert/strict';
@@ -184,9 +185,7 @@ async function produceArchive(expected, sourceProvider, io, local) {
     assert.deepEqual(builder(await io.builder()), observedBuilder, 'Builder identity changed.');
     // Read-only consumers of this module do not need the producer's ZIP encoder.
     const { zipSync, unzipSync } = await import('fflate');
-    // ZIP DOS dates are local-wall fields; select one representable fixed local timestamp.
-    const archiveTime = new Date(2000, 0, 1, 12, 0, 0);
-    const archive = Buffer.from(zipSync(before.values, { mtime: archiveTime }));
+    const archive = Buffer.from(deterministicWebZip(before.values, zipSync));
     assert.ok(archive.length > 0 && archive.length <= WEB_ARCHIVE_LIMITS.archive);
     const decoded = unzipSync(archive);
     assert.deepEqual(
