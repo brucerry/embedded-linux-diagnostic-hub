@@ -1,0 +1,42 @@
+name: Inspect pinned Mac WebKit without launching it
+on:
+    push:
+        branches: [review/v060-webkit-mac-arm-signed-static]
+permissions: {}
+jobs:
+    inspect-browser:
+        runs-on: macos-15
+        timeout-minutes: 8
+        steps:
+            - name: Stage exact official WebKit ARM64 input in private storage
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(/usr/bin/uname -m)" = arm64
+                  test "$(/usr/bin/sw_vers -productVersion | cut -d. -f1)" = 15
+                  umask 077
+                  scope="$(mktemp -d "$RUNNER_TEMP/webkit-static.XXXXXXXX")"
+                  test -d "$scope"
+                  printf 'WEBKIT_SCOPE=%s\n' "$scope" >> "$GITHUB_ENV"
+                  /usr/bin/curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 81302462 --output "$scope/input.zip" 'https://playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/webkit/2359/webkit-mac-15-arm64.zip'
+                  test "$(/usr/bin/stat -f %z "$scope/input.zip")" = 81302462
+                  printf '%s  %s\n' 33902c98fc0442f916eaa1e006af775f03c65c554eacba78e446581ba2f71ffd "$scope/input.zip" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/ditto -x -k "$scope/input.zip" "$scope/files"
+            - name: Verify package signatures on app and process services without launching
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd "$WEBKIT_SCOPE/files"
+                  for object in Playwright.app com.apple.WebKit.WebContent.xpc com.apple.WebKit.Networking.xpc com.apple.WebKit.GPU.xpc; do
+                      test -d "$object"
+                      /usr/bin/codesign --verify --strict "$object"
+                  done
+            - name: Inspect default WebContent sandbox entitlement without launching
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd "$WEBKIT_SCOPE/files"
+                  /usr/bin/codesign -d --entitlements - com.apple.WebKit.WebContent.xpc > "$WEBKIT_SCOPE/webcontent.plist"
+                  /usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$WEBKIT_SCOPE/webcontent.plist" > "$WEBKIT_SCOPE/entitlement.txt"
+                  /usr/bin/grep -Fx true "$WEBKIT_SCOPE/entitlement.txt"
+                  echo 'Signed entitlement only. No WebKit process or live sandbox was assessed.'
