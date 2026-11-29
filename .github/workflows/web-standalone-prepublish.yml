@@ -1,0 +1,46 @@
+name: Verify standalone Web producer prerequisites
+on:
+  push:
+    branches: [review/v060-web-native-producer]
+permissions:
+  contents: read
+jobs:
+  web_archive:
+    name: Verify same-source Web prerequisites (no release)
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/review/v060-web-native-producer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Match event source and index support before initializing any packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          tree=$(/usr/bin/git rev-parse "${GITHUB_SHA}^{tree}")
+          bash scripts/ci/check-web-event-source.sh "$GITHUB_WORKSPACE" "$tree"
+          /usr/bin/git ls-files --stage --sparse -z >/dev/null
+      - name: Run deterministic writer and sole launch contract fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e node_modules
+          stage() {
+            local package=$1 version=$2 integrity=$3
+            local file="$RUNNER_TEMP/$package-$version.tgz"
+            curl --fail --silent --show-error --proto '=https' --max-time 20 --max-filesize 800000 \
+              "https://registry.npmjs.org/$package/-/$package-$version.tgz" -o "$file"
+            test "$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)" = "$integrity"
+            mkdir -p "node_modules/$package"
+            tar -xzf "$file" --strip-components=1 -C "node_modules/$package"
+          }
+          stage semver 7.8.5 'Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=='
+          stage fflate 0.8.3 'tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=='
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/web-archive-producer.test.ts
+          node tests/selected-web-launch.test.mjs
