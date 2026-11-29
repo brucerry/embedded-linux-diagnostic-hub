@@ -12,12 +12,23 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   persist-credentials: false
-            - name: Check read-only private host scope and nested user namespace
+            - name: Confirm exact Jammy checkout and architecture
               run: |
                   set -euo pipefail
                   test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  bash .github/ci/web-browser-image/jammy-scope.sh --preflight
+            - name: Detect stock Bubblewrap executable on runner
+              run: test -x /usr/bin/bwrap
+            - name: Confirm plain unprivileged user and network namespaces on runner
+              if: ${{ !cancelled() }}
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(id -u)" -ne 0
+                  timeout 7s unshare --user --map-root-user --net /usr/bin/true
+            - name: Confirm private host scope and nested user namespace
+              run: bash .github/ci/web-browser-image/jammy-scope.sh --preflight
             - name: Stage exactly pinned official archive and executable
               run: |
                   set -euo pipefail
