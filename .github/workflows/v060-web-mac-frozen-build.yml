@@ -1,0 +1,47 @@
+name: Compile frozen Hub Web startup on Apple Silicon
+on:
+    push:
+        branches: [review/v060-web-mac-frozen-build]
+permissions:
+    contents: read
+jobs:
+    frozen-web:
+        runs-on: macos-15
+        timeout-minutes: 8
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Stage the exact frozen Hub source and Mac dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(uname -m)" = arm64
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  c=8078fb5f83b4d87c70e9806b1f90881a5c26da05
+                  test "$(git rev-parse "$c^{tree}")" = e2b3d22a30a5a20be0c299a337dcf2144c13603d
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/web-mac-frozen.XXXXXXXX")"
+                  printf 'BUILD_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  mkdir "$work/candidate" "$work/cache" "$work/scope"
+                  git archive "$c" | /usr/bin/tar -xf - -C "$work/candidate"
+                  python3 -IB .github/ci/web-mac-build/stage.py "$work/candidate" "$work/cache" --fetch
+            - name: Verify restrictions again on this exact runner
+              shell: bash
+              run: node .github/ci/web-mac-compiler-scope/run.mjs .github/ci/web-mac-compiler-scope/control.mjs "$BUILD_WORK/scope"
+            - name: Compile native and match immutable startup contents
+              shell: bash
+              run: |
+                  python3 -IB .github/ci/web-mac-build/compile.py "$BUILD_WORK/candidate" "$BUILD_WORK" "$(command -v node)" .github/ci/web-same-job/startup-pins.json
+            - name: Verify compiler exited with no process group remaining
+              if: always()
+              run: test -n "${BUILD_WORK:-}" && test -f "$BUILD_WORK/compile-complete"
+            - name: Verify all 16 expected startup files matched
+              if: always()
+              run: test -n "${BUILD_WORK:-}" && test -f "$BUILD_WORK/startup-matched"
