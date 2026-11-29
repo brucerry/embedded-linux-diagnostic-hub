@@ -33,19 +33,12 @@ jobs:
                   set -euo pipefail
                   mkdir "$RUNNER_TEMP/hub-web-inputs"
                   python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
-            - name: Build ZIP and hosted build record under isolated process observation
+            - name: Build ZIP and hosted record and observe process retirement
+              run: bash .github/ci/web-standalone/hosted-build.sh
+            - name: Read back ZIP checksum and record in the same job
               shell: bash
               run: |
                   set -euo pipefail
-                  git_path=$(realpath "$(command -v git)")
-                  node_path=$(realpath "$(command -v node)")
-                  tree=$("$git_path" rev-parse 'HEAD^{tree}')
-                  scratch=$(mktemp -d "$RUNNER_TEMP/web-producer.XXXXXXXX")
-                  mkdir "$scratch/out" "$scratch/vite" validation node_modules/.vite-temp
-                  timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC                     unshare --user --map-root-user --net --pid --fork --mount --mount-proc                     /bin/bash .github/ci/web-standalone/namespace.sh                     "$GITHUB_WORKSPACE" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch" hosted
-                    GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
-                    GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_SHA="$GITHUB_SHA" \
-                    GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_JOB="$GITHUB_JOB" \
-                  out="$scratch/out/hosted-web-record"
+                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
                   (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
-                  node .github/ci/web-standalone/readback.mjs "$out" "$tree"
+                  node .github/ci/web-standalone/readback.mjs "$out" "$(git rev-parse 'HEAD^{tree}')"
