@@ -1,0 +1,49 @@
+name: Observe exact Apple Silicon Chromium with inert content
+on:
+    push:
+        branches: [review/v060-web-mac-chrome-inert]
+permissions:
+    contents: read
+jobs:
+    chromium-inert:
+        runs-on: macos-15
+        timeout-minutes: 8
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Stage exact signed Chrome shell and pinned Playwright SDK
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(uname -m)" = arm64
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/web-mac-chrome-inert.XXXXXXXX")"
+                  printf 'CHROME_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  mkdir "$work/home" "$work/tmp"
+                  /usr/bin/curl --proto '=https' --fail --silent --show-error --max-time 90 --max-filesize 98831293 \
+                      -o "$work/chrome.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/mac-arm64/chrome-headless-shell-mac-arm64.zip?generation=1787699221973647'
+                  test "$(/usr/bin/stat -f %z "$work/chrome.zip")" = 98831293
+                  printf '%s  %s\n' 89d80a6d26ccd0ccfd51e22d9e1297283862af2b0cd91dce07459b35ca0059f2 "$work/chrome.zip" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/ditto -x -k "$work/chrome.zip" "$work/chrome-in"
+                  f="$work/chrome-in/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+                  printf '%s  %s\n' a0bfe7b4da4787b66058477d696cd1d09065d25f06a548947722b9af77ee8282 "$f" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/codesign --verify --strict "$f"
+                  /usr/bin/curl --proto '=https' --fail --silent --show-error --max-time 30 --max-filesize 3123044 \
+                      -o "$work/sdk.tgz" https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz
+                  python3 -IB .github/ci/web-same-job/stage-sdk.py "$work/sdk.tgz" "$work/sdk"
+                  /usr/bin/clang -Wall -Wextra -Werror .github/ci/web-mac-inert/witness.c -o "$work/witness"
+            - name: Run the no-network-page startup and witness the exact renderer
+              run: node .github/ci/web-mac-chrome/inert.mjs "$CHROME_WORK"
+            - name: Require inert readiness and active sandbox on an exact renderer
+              if: always()
+              run: node -e 'const r=require(process.argv[1]);require("node:assert").deepStrictEqual([r.startup,r.selected_renderer_sandbox],[true,true])' "$CHROME_WORK/result.json"
+            - name: Require clean exit and retirement of the exact Chrome shell image
+              if: always()
+              run: node -e 'const r=require(process.argv[1]);require("node:assert").deepStrictEqual([r.normal_exit,r.exact_image_retired],[true,true])' "$CHROME_WORK/result.json"
