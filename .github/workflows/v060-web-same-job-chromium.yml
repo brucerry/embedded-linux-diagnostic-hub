@@ -1,0 +1,77 @@
+name: v0.6.0 Web ZIP and same-job Chromium rehearsal
+on:
+    push:
+        branches: [review/v060-web-same-job-chromium]
+permissions:
+    contents: read
+jobs:
+    hosted-web:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Verify exact source, runner Git, and isolation before staging
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  git ls-files --stage --sparse -z >/dev/null
+                  timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control
+            - name: Stage only 24 lock-selected Web and source-observer inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir "$RUNNER_TEMP/hub-web-inputs"
+                  python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
+            - name: Build ZIP and hosted record and observe process retirement
+              run: bash .github/ci/web-standalone/hosted-build.sh
+            - name: Read back ZIP checksum and record in the same job
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
+                  (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
+                  node .github/ci/web-standalone/readback.mjs "$out" "$(git rev-parse 'HEAD^{tree}')"
+            - name: Stage hash-pinned Ubuntu Bubblewrap in the job workspace
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  out="$RUNNER_TEMP/hub-v060-bwrap"
+                  mkdir "$out"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 1000000 --output "$out/input.deb" 'https://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1ubuntu0.3_amd64.deb'
+                  printf '%s  %s\n' 706763714e5d19fc7ab2572a6418506e3a4a5d5960e99309707b58117e6b40cb "$out/input.deb" | sha256sum -c -
+                  dpkg-deb --fsys-tarfile "$out/input.deb" | tar -xOf - ./usr/bin/bwrap > "$out/bwrap"
+                  printf '%s  %s\n' bf6cf3d4456665f5d80c14eb79a76e0ce87b39a0883e614a161658b4ec33492c "$out/bwrap" | sha256sum -c -
+                  chmod 500 "$out/bwrap"
+                  printf 'HUB_BWRAP=%s\n' "$out/bwrap" >> "$GITHUB_ENV"
+            - name: Confirm private host scope and nested user namespace
+              run: bash .github/ci/web-browser-image/jammy-scope.sh --preflight
+            - name: Stage exactly pinned official archive and executable
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  download="$(mktemp "$RUNNER_TEMP/hub-cft.XXXXXXXX")"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 100 --max-filesize 119809080 --output "$download" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
+                  python3 -IB .github/ci/web-browser-image/stage-cft.py "$download" "$RUNNER_TEMP/hub-cft-staged"
+            - name: Stage checksum-pinned Playwright Core only
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  download="$(mktemp "$RUNNER_TEMP/hub-pw-core.XXXXXXXX")"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 3123044 --output "$download" 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz'
+                  python3 -IB .github/ci/web-same-job/stage-sdk.py "$download" "$RUNNER_TEMP/hub-pw-core"
+            - name: Bind startup files to exact same-job archive and producer record
+              run: node .github/ci/web-same-job/selection.mjs "$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record" "$(git rev-parse 'HEAD^{tree}')" "$RUNNER_TEMP/hub-web-selected"
+            - name: Verify scoped Chromium startup reload and natural retirement
+              run: bash .github/ci/web-same-job/run.sh
