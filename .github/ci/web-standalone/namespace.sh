@@ -13,4 +13,7 @@ mount --options remount,bind,ro "$root"
 mount --bind "$scratch/out" "$root/validation"
 mount --bind "$scratch/vite" "$root/node_modules/.vite-temp"
 test -z "$(find "$root/validation" -maxdepth 1 -mindepth 1 -print -quit)"
+if [[ ${GITHUB_REF:-} = refs/heads/review/v060-web-cross-os-browsers ]]; then
+    touch "$root/validation/.probe-mounts"
+fi
 exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" -- "$node" "$root/.github/ci/web-standalone/run.mjs" "$root" "$commit" "$tree" "$git" "$mode"

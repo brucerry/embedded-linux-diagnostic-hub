@@ -17,6 +17,10 @@ const environment = { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8',
 assert.ok(['local', 'hosted'].includes(mode));
 const output = mode === 'hosted' ? 'validation/hosted-web-record' : 'validation/local-web-hosted-diagnostic';
 const outDir = sourceRoot + '/' + output + '/site';
+const probe = process.env.GITHUB_REF === 'refs/heads/review/v060-web-cross-os-browsers'
+    ? (id)=>fs.writeFile(sourceRoot+'/validation/.probe-'+id,'ok',{flag:'wx',mode:0o600})
+    : async ()=>{};
+await probe('node');
 const capability = createOwnedWebCapabilities({ gitPath, gitSHA256, environment }, {
     filesystem: fs,
     launch: selectedWebLaunch({ gitPath, nodePath, sourceRoot, outDir,
@@ -38,9 +42,21 @@ if (mode === 'hosted') {
         'refs/heads/review/v060-web-cross-os-browsers',
     ].includes(process.env.GITHUB_REF), 'unexpected hosted Web review branch');
     assert.equal(process.env.GITHUB_JOB, 'hosted-web');
-    await main(['--scope=web', ...common, '--run-id=' + process.env.GITHUB_RUN_ID,
-        '--run-attempt=' + process.env.GITHUB_RUN_ATTEMPT, '--job-key=' + process.env.GITHUB_JOB],
-        capability);
+    await probe('context');
+    try {
+        await main(['--scope=web', ...common, '--run-id=' + process.env.GITHUB_RUN_ID,
+            '--run-attempt=' + process.env.GITHUB_RUN_ATTEMPT, '--job-key=' + process.env.GITHUB_JOB],
+            capability);
+        await probe('encoded');
+    } catch (err) {
+        // Persist only a fixed classification, never error text or source data.
+        const e=String(err?.message??'');
+        const key=/source|worktree|git|index|HEAD|closure|tree/i.test(e)?'source':
+            /runtime|spawn|process|builder|retire|Vite|deadline/i.test(e)?'process':
+            /payload|archive|ZIP|archive write|checksum/i.test(e)?'archive':'other';
+        await probe('failure-'+key);
+        throw err;
+    }
 } else {
     await mainLocal(['--scope=local-web-diagnostic', ...common,
         '--diagnostic-id=' + createHash('sha256').update(commit + ':' + tree).digest('hex').slice(0, 32)],

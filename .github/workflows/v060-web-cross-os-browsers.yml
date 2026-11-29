@@ -96,6 +96,28 @@ jobs:
                   out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
                   python3 -IB .github/ci/web-cross-os/producer.py "$out" >> "$GITHUB_OUTPUT"
 
+            - name: Diagnose producer event and workspace admission
+              if: failure()
+              run: test -f "$RUNNER_TEMP/hub-web-probe-event" && test -f "$RUNNER_TEMP/hub-web-probe-work"
+            - name: Diagnose producer namespace readiness
+              if: failure()
+              run: test -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-mounts"
+            - name: Diagnose Node and producer context admission
+              if: failure()
+              run: test -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-node" && test -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-context"
+            - name: Check whether archive encoding completed before outer retirement check
+              if: failure()
+              run: test -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-encoded"
+            - name: Check producer source classification
+              if: failure()
+              run: test ! -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-failure-source"
+            - name: Check producer process classification
+              if: failure()
+              run: test ! -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-failure-process"
+            - name: Check producer archive classification
+              if: failure()
+              run: test ! -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-failure-archive"
+
     mac-observer:
         needs: hosted-web
         runs-on: macos-15
