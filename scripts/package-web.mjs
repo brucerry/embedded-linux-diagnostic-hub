@@ -1,11 +1,10 @@
 import { zipSync } from 'fflate';
 import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { deterministicWebZip } from './lib/deterministic-web-zip.mjs';
 
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
-const contents = {};
-// ZIP stores a local wall time, not a timestamp with a time-zone offset.
-const archiveTime = new Date(2000, 0, 1, 12, 0, 0);
+const contents = Object.create(null);
 async function collect(directory, prefix = '') {
     const entries = await readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -19,5 +18,5 @@ async function collect(directory, prefix = '') {
 await collect('dist-site');
 await mkdir('release', { recursive: true });
 const destination = `release/Diagnostic-Hub-Web-${version}.zip`;
-await writeFile(destination, zipSync(contents, { mtime: archiveTime }));
+await writeFile(destination, deterministicWebZip(contents, zipSync));
 console.log(`Portable website: ${destination}`);
