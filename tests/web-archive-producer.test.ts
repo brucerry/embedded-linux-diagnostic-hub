@@ -594,3 +594,34 @@ test('build-record byte reader rejects BOM, duplicate keys, malformed UTF8 and p
     ])
         assert.throws(() => parseWebArchiveBuildRecord(bytes, f.context));
 });
+
+test('formal Web ZIP and checksum repeat across timezones, preserving distinct run records', async () => {
+    const original = process.env.TZ;
+    const produced = [];
+    try {
+        for (const [i, tz] of ['UTC', 'Asia/Taipei', 'America/Los_Angeles'].entries()) {
+            process.env.TZ = tz;
+            const f = fixture();
+            f.context.runId = String(123 + i);
+            if (i % 2) {
+                const reversed = [...f.output].reverse();
+                f.output.clear();
+                for (const [key, value] of reversed) f.output.set(key, value);
+            }
+            const record = await produceWebArchive(f.context, f.provider, f.io);
+            const zip = f.archives.get(record.archive.name)!;
+            assert.equal(sourceDigest(zip), record.archive.sha256);
+            assert.equal(sourceDigest(Buffer.from(record.archive.sha256 + '  ' + record.archive.name + '\n')),
+                record.checksum.sha256);
+            assert.equal(record.context.runId, f.context.runId);
+            validateWebArchiveBuildRecord(record, f.context);
+            produced.push({zip, checksum:record.checksum.sha256, run:record.context.runId});
+        }
+    } finally {
+        if (original === undefined) delete process.env.TZ;
+        else process.env.TZ = original;
+    }
+    assert.equal(new Set(produced.map(x=>x.run)).size, 3);
+    assert.equal(new Set(produced.map(x=>x.checksum)).size, 1);
+    assert.ok(produced.every(x=>x.zip.equals(produced[0].zip)));
+});

@@ -1,0 +1,30 @@
+name: Check formal Web ZIP repeatability
+on:
+  push:
+    branches: [ci/v060-formal-web-zip-repro]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-formal-web-zip-repro'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Verify fixture-only dependency and run formal writer tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e node_modules
+          path="$RUNNER_TEMP/fflate-0.8.3.tgz"
+          curl --fail --silent --show-error --proto '=https' --max-time 20 --max-filesize 800000 https://registry.npmjs.org/fflate/-/fflate-0.8.3.tgz -o "$path"
+          printf '%s  %s\n' 38c2cd824402407b43153c782274aec2ea83ea688e4aa0b743c5f2c305857d92 "$path" | sha256sum -c -
+          mkdir -p node_modules/fflate
+          tar -xzf "$path" --strip-components=1 -C node_modules/fflate
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/web-archive-producer.test.ts
