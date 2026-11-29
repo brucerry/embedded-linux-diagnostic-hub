@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+const run=process.env.GITHUB_RUN_ID;
+const attempt=process.env.GITHUB_RUN_ATTEMPT;
+const source=process.env.GITHUB_SHA;
+for(const n of [run,attempt])assert.match(n,/^[1-9][0-9]{0,31}$/);
+assert.match(source,/^[a-f0-9]{40}$/);
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+assert.equal(process.env.GITHUB_JOB,'hosted-web');
+assert.equal(process.env.GITHUB_REF,'refs/heads/review/v060-web-cross-os-browser-diagnostic');
+const r=readFileSync(path.join(process.argv[2],'selected.json'));
+const selected=JSON.parse(r);
+assert.equal(selected.releaseAcceptance,false);
+assert.equal(selected.sourceCommit,source);
+const digests=[selected.archiveSHA256,selected.checksumSHA256,selected.inventorySHA256,
+    createHash('sha256').update(r).digest('hex')];
+for(const digest of digests)assert.match(digest,/^[a-f0-9]{64}$/);
+console.log('selected='+[run,attempt,source,...digests].join(':'));

@@ -1,0 +1,256 @@
+name: Diagnose three browsers on independently matching Hub Web ZIPs
+on:
+    push:
+        branches: [review/v060-web-cross-os-browser-diagnostic]
+permissions:
+    contents: read
+jobs:
+    hosted-web:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        outputs:
+            selected: ${{ steps.diagnostic-digests.outputs.selected }}
+        env:
+            LANE: linux
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Bind exact deterministic-writer source and stage pinned Web compiler inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  c="$GITHUB_SHA"
+                  work="$(mktemp -d "$RUNNER_TEMP/web-cross-os.XXXXXXXX")"
+                  mkdir -m 700 "$work/candidate" "$work/cache" "$work/scope"
+                  printf 'COMPARE_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  git archive "$c" | tar -xf - -C "$work/candidate"
+                  case "$LANE:$(uname -m)" in
+                    linux:x86_64) stage=.github/ci/web-standalone/stage.py ;;
+                    mac:arm64) stage=.github/ci/web-mac-build/stage.py ;;
+                    *) exit 1 ;;
+                  esac
+                  python3 -IB "$stage" "$work/candidate" "$work/cache" --fetch
+            - name: Verify selected native compiler scope control
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  case "$LANE" in
+                    linux) timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control ;;
+                    mac) node .github/ci/web-mac-compiler-scope/run.mjs .github/ci/web-mac-compiler-scope/control.mjs "$COMPARE_WORK/scope" ;;
+                    *) exit 1 ;;
+                  esac
+            - name: Compile and check reviewed startup files
+              shell: bash
+              run: |
+                  python3 -IB .github/ci/web-cross-os/compile.py "$COMPARE_WORK/candidate" "$COMPARE_WORK" "$(command -v node)" .github/ci/web-same-job/startup-pins.json
+            - name: Package and validate all exact ZIP members
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node=$(command -v node)
+                  (
+                    cd "$COMPARE_WORK/candidate"
+                    test ! -e dist-site && test ! -e release
+                    mv "$COMPARE_WORK/out" dist-site
+                    case "$LANE" in
+                      linux) export TZ=Asia/Taipei ;;
+                      mac) export TZ=America/Los_Angeles ;;
+                    esac
+                    env -i PATH=/usr/bin:/bin TZ="$TZ" "$node" scripts/package-web.mjs
+                  )
+                  python3 -IB .github/ci/web-mac-build/zip_check.py "$COMPARE_WORK" .github/ci/web-same-job/startup-pins.json "$GITHUB_SHA"
+
+            - name: Stage hash-pinned Ubuntu Bubblewrap in the job workspace
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  out="$RUNNER_TEMP/hub-v060-bwrap"
+                  mkdir "$out"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 1000000 --output "$out/input.deb" 'https://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1ubuntu0.3_amd64.deb'
+                  printf '%s  %s\n' 706763714e5d19fc7ab2572a6418506e3a4a5d5960e99309707b58117e6b40cb "$out/input.deb" | sha256sum -c -
+                  dpkg-deb --fsys-tarfile "$out/input.deb" | tar -xOf - ./usr/bin/bwrap > "$out/bwrap"
+                  printf '%s  %s\n' bf6cf3d4456665f5d80c14eb79a76e0ce87b39a0883e614a161658b4ec33492c "$out/bwrap" | sha256sum -c -
+                  chmod 500 "$out/bwrap"
+                  printf 'HUB_BWRAP=%s\n' "$out/bwrap" >> "$GITHUB_ENV"
+            - name: Confirm private host scope and nested user namespace
+              run: bash .github/ci/web-browser-image/jammy-scope.sh --preflight
+            - name: Stage only the exact pinned Microsoft Playwright Firefox layer
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  timeout 90s python3 -IB .github/ci/web-same-job/stage-firefox.py "$RUNNER_TEMP/hub-firefox-layer.tar.gz" "$RUNNER_TEMP/hub-firefox-staged" --fetch
+            - name: Stage checksum-pinned Playwright Core only
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  download="$(mktemp "$RUNNER_TEMP/hub-pw-core.XXXXXXXX")"
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 3123044 --output "$download" 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz'
+                  python3 -IB .github/ci/web-same-job/stage-sdk.py "$download" "$RUNNER_TEMP/hub-pw-core"
+            - name: Bind Firefox to only the byte-verified startup members
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  selected="$RUNNER_TEMP/hub-web-selected"
+                  mkdir -m 700 "$selected"
+                  cp -R "$COMPARE_WORK/members" "$selected/members"
+                  node -e 'const s=require(process.argv[1]);require("node:assert").equal(s.releaseAcceptance,false);process.stdout.write(JSON.stringify({...s,tag:"v0.6.0-hosted-diagnostic"})+"\n")' "$COMPARE_WORK/selected.json" > "$selected/selected.json"
+                  { sha256sum "$COMPARE_WORK/candidate/release/Diagnostic-Hub-Web-0.6.0.zip" "$COMPARE_WORK/web.zip.sha256" "$COMPARE_WORK/selected.json" "$selected/selected.json";
+                    find "$selected/members" -type f -print0 | sort -z | xargs -0 -r sha256sum;
+                  } > "$RUNNER_TEMP/hub-diagnostic-before.sha256"
+            - name: Verify scoped Linux Firefox startup reload and retirement
+              run: bash .github/ci/web-same-job/run.sh firefox
+            - name: Verify the private ZIP and diagnostic record remained byte-identical
+              run: sha256sum -c "$RUNNER_TEMP/hub-diagnostic-before.sha256"
+            - name: Export exact diagnostic ZIP and custody digests only
+              id: diagnostic-digests
+              run: node .github/ci/web-cross-os/diagnostic-digests.mjs "$COMPARE_WORK" >> "$GITHUB_OUTPUT"
+
+    mac-observer:
+        needs: hosted-web
+        runs-on: macos-15
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Stage the exact frozen Hub source and Mac dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(uname -m)" = arm64
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  c="$GITHUB_SHA"
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/web-mac-frozen.XXXXXXXX")"
+                  printf 'BUILD_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  mkdir "$work/candidate" "$work/cache" "$work/scope"
+                  git archive "$c" | /usr/bin/tar -xf - -C "$work/candidate"
+                  python3 -IB .github/ci/web-mac-build/stage.py "$work/candidate" "$work/cache" --fetch
+            - name: Verify restrictions again on this exact runner
+              shell: bash
+              run: node .github/ci/web-mac-compiler-scope/run.mjs .github/ci/web-mac-compiler-scope/control.mjs "$BUILD_WORK/scope"
+            - name: Compile native and match immutable startup contents
+              shell: bash
+              run: |
+                  python3 -IB .github/ci/web-mac-build/compile.py "$BUILD_WORK/candidate" "$BUILD_WORK" "$(command -v node)" .github/ci/web-same-job/startup-pins.json
+            - name: Verify compiler exited with no process group remaining
+              if: always()
+              run: test -n "${BUILD_WORK:-}" && test -f "$BUILD_WORK/compile-complete"
+            - name: Verify all 16 expected startup files matched
+              if: always()
+              run: test -n "${BUILD_WORK:-}" && test -f "$BUILD_WORK/startup-matched"
+
+            - name: Package private ZIP using the frozen project packager
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node=$(command -v node)
+                  cd "$BUILD_WORK/candidate"
+                  test ! -e dist-site && test ! -e release
+                  mv "$BUILD_WORK/out" dist-site
+                  env -i PATH=/usr/bin:/bin TZ=UTC "$node" scripts/package-web.mjs
+            - name: Verify complete ZIP inventory and re-read exact startup bytes
+              run: python3 -IB .github/ci/web-mac-build/zip_check.py "$BUILD_WORK" .github/ci/web-same-job/startup-pins.json "$GITHUB_SHA"
+            - name: Require full Mac archive and review inventory match to the selected Linux diagnostic
+              env:
+                  SELECTED_LINUX: ${{ needs.hosted-web.outputs.selected }}
+              run: node .github/ci/web-cross-os/match-producer.mjs "$BUILD_WORK" before
+            - name: Bind exact signed browser input and selected SDK on native Apple Silicon
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(/usr/bin/uname -m)" = arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  umask 077
+                  w="$(mktemp -d "$RUNNER_TEMP/mac-webkit-owned.XXXXXXXX")"
+                  printf 'WEBKIT_WORK=%s\n' "$w" >> "$GITHUB_ENV"
+                  mkdir "$w/home" "$w/temp"
+                  /usr/bin/curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 81302462 --output "$w/input.zip" 'https://playwright.download.prss.microsoft.com/dbazure/download/playwright/builds/webkit/2359/webkit-mac-15-arm64.zip'
+                  test "$(/usr/bin/stat -f %z "$w/input.zip")" = 81302462
+                  printf '%s  %s\n' 33902c98fc0442f916eaa1e006af775f03c65c554eacba78e446581ba2f71ffd "$w/input.zip" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/ditto -x -k "$w/input.zip" "$w/browser"
+                  (cd "$w/browser"; /usr/bin/shasum -a 256 -c <<'INPUTS'
+                  a85baad3d8c07173ac387a59b41500c382b21ed692afe0964d29aac247ccc63b  pw_run.sh
+                  1c57be4eacf92a7b7819fd179913ca0d0bca8dc47572dd89956991c53564512d  Playwright.app/Contents/MacOS/Playwright
+                  9f7fed3052f353ae9f96027920ca47caaa2c5ac6dcc16b627a3c58b0b65ffcba  com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent.Development
+                  f99a3f0257c455a3f754261f8808262f362acb5a0eabddab99ff291f583bad1d  WebKit.framework/Versions/A/WebKit
+                  INPUTS
+                  for f in Playwright.app com.apple.WebKit.WebContent.xpc; do /usr/bin/codesign --verify --strict "$f"; done)
+                  /usr/bin/curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 3123044 --output "$w/sdk.tgz" https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz
+                  python3 -IB .github/ci/web-same-job/stage-sdk.py "$w/sdk.tgz" "$w/sdk"
+                  /usr/bin/clang -Wall -Wextra -Werror .github/ci/web-mac-inert/witness.c -o "$w/witness"
+
+            - name: Load and reload the Hub ZIP startup in the selected WebKit
+              run: node .github/ci/web-mac-build/webkit.mjs "$WEBKIT_WORK" "$BUILD_WORK"
+            - name: Require Hub UI startup and distinct reloads
+              if: always()
+              run: |
+                  test -n "${WEBKIT_WORK:-}" && test -s "$WEBKIT_WORK/result.json"
+                  node -e 'const r=require(process.argv[1]); require("node:assert").deepStrictEqual([r.page_ready,r.reload],[true,true])' "$WEBKIT_WORK/result.json"
+            - name: Require live WebContent sandbox and mapped framework
+              if: always()
+              run: |
+                  test -n "${WEBKIT_WORK:-}" && test -s "$WEBKIT_WORK/result.json"
+                  node -e 'const r=require(process.argv[1]); require("node:assert").deepStrictEqual([r.seatbelt,r.framework_mapping],[true,true])' "$WEBKIT_WORK/result.json"
+            - name: Require exact image retirement and immutable ZIP record
+              if: always()
+              run: |
+                  test -n "${WEBKIT_WORK:-}" && test -s "$WEBKIT_WORK/result.json"
+                  node -e 'const r=require(process.argv[1]); require("node:assert").deepStrictEqual([r.normal_exit,r.exact_images_retired,r.archive_unchanged],[true,true,true])' "$WEBKIT_WORK/result.json"
+
+            - name: Stage exact signed Chrome shell and pinned Playwright SDK
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(uname -m)" = arm64
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/web-mac-chrome-inert.XXXXXXXX")"
+                  printf 'CHROME_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  mkdir "$work/home" "$work/tmp"
+                  /usr/bin/curl --proto '=https' --fail --silent --show-error --max-time 90 --max-filesize 98831293 \
+                      -o "$work/chrome.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/mac-arm64/chrome-headless-shell-mac-arm64.zip?generation=1787699221973647'
+                  test "$(/usr/bin/stat -f %z "$work/chrome.zip")" = 98831293
+                  printf '%s  %s\n' 89d80a6d26ccd0ccfd51e22d9e1297283862af2b0cd91dce07459b35ca0059f2 "$work/chrome.zip" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/ditto -x -k "$work/chrome.zip" "$work/chrome-in"
+                  f="$work/chrome-in/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+                  printf '%s  %s\n' a0bfe7b4da4787b66058477d696cd1d09065d25f06a548947722b9af77ee8282 "$f" | /usr/bin/shasum -a 256 -c -
+                  /usr/bin/codesign --verify --strict "$f"
+                  /usr/bin/curl --proto '=https' --fail --silent --show-error --max-time 30 --max-filesize 3123044 \
+                      -o "$work/sdk.tgz" https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz
+                  python3 -IB .github/ci/web-same-job/stage-sdk.py "$work/sdk.tgz" "$work/sdk"
+                  /usr/bin/clang -Wall -Wextra -Werror .github/ci/web-mac-inert/witness.c -o "$work/witness"
+            - name: Load and reload the same Hub ZIP startup in selected Chromium
+              run: node .github/ci/web-mac-build/chromium.mjs "$CHROME_WORK" "$BUILD_WORK"
+            - name: Require Chromium UI startup and reload, live sandbox and normal retirement
+              if: always()
+              run: |
+                  test -n "${CHROME_WORK:-}" && test -s "$CHROME_WORK/result.json"
+                  node -e 'const r=require(process.argv[1]);require("node:assert").deepStrictEqual([r.page_ready,r.reload,r.renderer_sandbox,r.normal_exit,r.retired,r.archive_unchanged],[true,true,true,true,true,true])' "$CHROME_WORK/result.json"
+            - name: Bind both browser results to the exact same immutable archive and record
+              if: always()
+              run: |
+                  test -n "${CHROME_WORK:-}" && test -n "${WEBKIT_WORK:-}"
+                  node -e 'const [a,b]=process.argv.slice(1).map(f=>require(f));const s=require("node:assert").strict; for(const k of ["archiveSHA256","recordSHA256"]){s.match(a[k],/^[0-9a-f]{64}$/);s.equal(a[k],b[k])}s.deepStrictEqual([a.archive_unchanged,b.archive_unchanged],[true,true])' "$WEBKIT_WORK/result.json" "$CHROME_WORK/result.json"
+
+            - name: Bind the successful Mac startup and reload checks to the selected Linux diagnostic digest
+              env:
+                  SELECTED_LINUX: ${{ needs.hosted-web.outputs.selected }}
+              run: node .github/ci/web-cross-os/match-producer.mjs "$BUILD_WORK" after "$WEBKIT_WORK/result.json" "$CHROME_WORK/result.json"

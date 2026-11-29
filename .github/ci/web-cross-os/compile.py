@@ -63,6 +63,7 @@ for p in sorted(out.rglob("*")):
     assert re.fullmatch(r"[A-Za-z0-9_./-]{1,300}", rel)
     data = p.read_bytes()
     inventory.append({"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+inventory.sort(key=lambda row: row["path"])
 (work / "inventory.json").write_text(json.dumps(inventory, sort_keys=True) + "\n")
 expected = json.loads(pins.read_text())
 actual = {p["path"]: p for p in inventory}
