@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { sourceDigest } from './committed-source-bridge.mjs';
 import { parseWebArchiveBuildRecord, WEB_ARCHIVE_LIMITS } from './web-archive-producer.mjs';
-import { parseGatewayArchiveBuildRecord } from './gateway-build-record.mjs';
 import { inspectArtifactCarrier, CARRIER_LIMIT } from './artifact-carrier-zip.mjs';
 import { inspectInnerArchive } from './inner-archive-inspection.mjs';
 
@@ -324,7 +323,10 @@ export async function observeArchiveReadback(selection, ports) {
             record =
                 scope === 'web'
                     ? parseWebArchiveBuildRecord(recordBytes, expected.context)
-                    : parseGatewayArchiveBuildRecord(recordBytes, expected.context),
+                    : (await import('./gateway-build-record.mjs')).parseGatewayArchiveBuildRecord(
+                          recordBytes,
+                          expected.context,
+                      ),
             archive = files.get(name),
             checksum = files.get(name + '.sha256');
         assert.equal(archive.length, record.archive.bytes);

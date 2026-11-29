@@ -1,0 +1,24 @@
+name: Validate Web archive reader handoff fixtures
+on:
+  push:
+    branches: [ci/v060-web-reader-handoff]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-web-reader-handoff'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Test handoff selection and dependency-free import without any package installation
+        run: |
+          test ! -e node_modules
+          node tests/web-carrier-reader-no-install.test.mjs
+          node tests/select-web-job-handoff.test.mjs
