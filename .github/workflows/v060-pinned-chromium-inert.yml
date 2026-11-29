@@ -1,0 +1,28 @@
+name: v0.6.0 pinned Chromium inert startup
+on:
+    push:
+        branches: [review/v060-pinned-chromium-inert]
+permissions:
+    contents: read
+jobs:
+    chromium-inert:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 8
+        env:
+            IMAGE: mcr.microsoft.com/playwright@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Verify source and pinned image identity
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  docker pull --platform linux/amd64 "$IMAGE"
+                  test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
+                  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | grep -Fx "$IMAGE"
+            - name: Check whether the locked container permits a nested user namespace
+              run: bash .github/ci/web-browser-image/inert-container.sh --namespace-only
+            - name: Render the inert fixture with Chromium sandboxing left enabled
+              run: bash .github/ci/web-browser-image/inert-container.sh --render
