@@ -46,8 +46,9 @@ try {
     fs.unlinkSync(path.join(outside, 'marker'));
     const digestBefore = fs.readFileSync(fixture);
     const tool = '/usr/bin/sandbox-exec';
-    const check = spawnSync('/usr/bin/test', ['-x', tool], { env });
-    assert.equal(check.status, 0);
+    // Use Node's native access check rather than depending on a second utility path.
+    assert.ok(fs.statSync(tool).isFile());
+    fs.accessSync(tool, fs.constants.X_OK);
     fs.writeFileSync(path.join(p, 'tool-ok'), 'ok', { flag: 'wx' });
     const checkProfile = spawnSync(tool, ['-f', profile, '/usr/bin/true'], { env, timeout: 4000 });
     assert.ifError(checkProfile.error);
