@@ -1,0 +1,38 @@
+name: Test Web source bridge on native Git
+on:
+  push:
+    branches: [ci/v060-web-source-bridge]
+permissions:
+  contents: read
+jobs:
+  source-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-web-source-bridge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          path: selected-candidate
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Check selected native Git supports sparse index observation
+        run: /usr/bin/git -C selected-candidate ls-files --stage --sparse -z >/dev/null
+      - name: Observe exact committed source with verified fixture dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e node_modules
+          tarball="$RUNNER_TEMP/semver-7.8.5.tgz"
+          curl --fail --silent --show-error --proto '=https' --max-time 20 --max-filesize 300000 https://registry.npmjs.org/semver/-/semver-7.8.5.tgz -o "$tarball"
+          got=$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)
+          test "$got" = 'Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=='
+          mkdir -p node_modules/semver
+          tar -xzf "$tarball" --strip-components=1 -C node_modules/semver
+          timeout 60 node scripts/ci/check-web-source-bridge.mjs selected-candidate
