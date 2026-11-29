@@ -1,0 +1,39 @@
+name: v0.6.0 pinned Web browser image preflight
+on:
+    push:
+        branches: [review/v060-browser-image-preflight]
+permissions:
+    contents: read
+jobs:
+    browser-image-preflight:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 8
+        env:
+            IMAGE: mcr.microsoft.com/playwright@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42bb0753f8e2a30efc70db054c7
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Check exact checkout and fixture regression
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  node --test .github/ci/web-browser-image/preflight.test.mjs
+            - name: Pull and verify the pinned official image identity
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  docker pull --platform linux/amd64 "$IMAGE"
+                  test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
+                  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | grep -Fx "$IMAGE"
+            - name: Check live immutable layout without launching any browser
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  docker run --rm --pull never --platform linux/amd64 --user 1000:1000 \
+                    --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+                    --ipc private --shm-size 128m --pids-limit 64 \
+                    --mount "type=bind,src=$GITHUB_WORKSPACE/.github/ci/web-browser-image/preflight.mjs,dst=/preflight.mjs,readonly" \
+                    --entrypoint /usr/bin/node "$IMAGE" /preflight.mjs
