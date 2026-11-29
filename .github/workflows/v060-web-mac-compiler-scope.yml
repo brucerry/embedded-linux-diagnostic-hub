@@ -24,5 +24,34 @@ jobs:
                   test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
                   umask 077
                   work="$(mktemp -d "$RUNNER_TEMP/web-compiler-scope.XXXXXXXX")"
+                  printf 'SCOPE_WORK=%s\n' "$work" >> "$GITHUB_ENV"
                   node .github/ci/web-mac-compiler-scope/run.mjs \
                       .github/ci/web-mac-compiler-scope/control.mjs "$work"
+            - name: Verify unconfined controls had a reachable socket and writable marker
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/baseline-ok"
+            - name: Verify operating-system launcher was available
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/tool-ok"
+            - name: Verify the exact compiler profile started an inert process
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/profile-ok"
+            - name: Verify restricted process was denied the outside write
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/allowed/restricted-outside-denied"
+            - name: Verify restricted process was denied the socket
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/allowed/restricted-net-denied"
+            - name: Verify descendant was denied the outside write
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/allowed/descendant-outside-denied"
+            - name: Verify descendant was denied the socket
+              if: always()
+              shell: bash
+              run: test -n "${SCOPE_WORK:-}" && test -s "$SCOPE_WORK/allowed/descendant-net-denied"

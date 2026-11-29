@@ -42,13 +42,20 @@ try {
     };
     await invoke(process.execPath, [control, 'baseline', ...args]);
     assert.equal(fs.readFileSync(path.join(outside, 'marker'), 'utf8'), 'baseline');
+    fs.writeFileSync(path.join(p, 'baseline-ok'), 'ok', { flag: 'wx' });
     fs.unlinkSync(path.join(outside, 'marker'));
     const digestBefore = fs.readFileSync(fixture);
     const tool = '/usr/bin/sandbox-exec';
     const check = spawnSync('/usr/bin/test', ['-x', tool], { env });
     assert.equal(check.status, 0);
+    fs.writeFileSync(path.join(p, 'tool-ok'), 'ok', { flag: 'wx' });
+    const checkProfile = spawnSync(tool, ['-f', profile, '/usr/bin/true'], { env, timeout: 4000 });
+    assert.ifError(checkProfile.error);
+    assert.equal(checkProfile.status, 0);
+    fs.writeFileSync(path.join(p, 'profile-ok'), 'ok', { flag: 'wx' });
     await invoke(tool, ['-f', profile, process.execPath, control, 'restricted', ...args]);
     assert.deepEqual(fs.readFileSync(fixture), digestBefore);
     assert.deepEqual(fs.readdirSync(outside), []);
-    assert.deepEqual(fs.readdirSync(allowed).sort(), ['baseline', 'descendant', 'restricted']);
+    assert.deepEqual(fs.readdirSync(allowed).sort(),         ['baseline', 'descendant', 'descendant-net-denied', 'descendant-outside-denied',
+            'restricted', 'restricted-net-denied', 'restricted-outside-denied']);
 } finally { server.close(); }
