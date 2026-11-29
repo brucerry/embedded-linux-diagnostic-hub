@@ -1,6 +1,7 @@
 """In-namespace diagnostic observer; does not signal or qualify browser processes."""
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -49,6 +50,12 @@ def controlled_orphan():
 
 if __name__ == "__main__":
     require_pid1()
+    assert os.getuid() == os.geteuid() != 0
+    caps = dict(l.split(":",1) for l in Path("/proc/self/status").read_text().splitlines() if ":" in l)
+    assert all(int(caps[key].strip(),16)==0 for key in ("CapEff","CapPrm","CapAmb"))
+    assert not Path("/proc/net/route").read_text().splitlines()[1:]
+    assert [l.split(":",1)[0].strip() for l in Path("/proc/net/dev").read_text().splitlines()[2:]] == ["lo"]
+    assert not any(Path(p).exists() for p in ("/home/runner","/run/docker.sock","/.ssh",".git"))
     if sys.argv[1:] == ["--control"]:
         controlled_orphan()
         print(json.dumps({"control_pending": True, "natural_empty": True, "releaseAcceptance": False}))
