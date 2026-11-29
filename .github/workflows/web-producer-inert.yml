@@ -1,0 +1,51 @@
+# Review-only synthetic fixture. No release, native package, or security grant.
+name: Rehearse a Web producer handoff with inert bytes
+on:
+  workflow_call:
+    outputs:
+      handoff:
+        value: ${{ jobs.produce.outputs.handoff }}
+permissions:
+  contents: read
+jobs:
+  produce:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/review/v060-web-inert-transfer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      handoff: ${{ steps.handoff.outputs.receipt }}
+    steps:
+      - name: Write inert source and companion bytes
+        run: |
+          mkdir rehearsal
+          printf '%s\n' 'fixture payload; not an application archive' > rehearsal/payload.txt
+          printf '%s\n' '{"fixture":true,"releaseAcceptance":false}' > rehearsal/record.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: upload
+        with:
+          name: inert-web-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rehearsal/
+          if-no-files-found: error
+          retention-days: 1
+      - id: handoff
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          TRANSPORT_SHA: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          ev = os.environ
+          artifact = ev["ARTIFACT_ID"]
+          transport = ev["TRANSPORT_SHA"]
+          assert re.fullmatch("[1-9][0-9]{0,19}", artifact)
+          assert re.fullmatch("[a-f0-9]{64}", transport)
+          def sha(name):
+              return hashlib.sha256(Path("rehearsal",name).read_bytes()).hexdigest()
+          value = dict(artifactId=artifact, transportSHA256=transport,
+                       runId=ev["GITHUB_RUN_ID"], attempt=ev["GITHUB_RUN_ATTEMPT"],
+                       sourceCommit=ev["GITHUB_SHA"], repository=ev["GITHUB_REPOSITORY"],
+                       archiveSHA256=sha("payload.txt"), recordSHA256=sha("record.json"))
+          with open(ev["GITHUB_OUTPUT"], "a", encoding="utf8") as f:
+              f.write("receipt=" + json.dumps(value, separators=(",",":")) + "\n")
+          PY
