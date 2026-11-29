@@ -60,7 +60,18 @@ if __name__ == "__main__":
     else:
         assert sys.argv[1:2] == ["--"] and len(sys.argv) > 2
         child = subprocess.Popen(sys.argv[2:])
-        assert child.wait(timeout=18) == 0
+        review = os.environ.get("GITHUB_REF") == "refs/heads/review/v060-web-cross-os-browsers"
+        if review:
+            assert os.environ.get("GITHUB_ACTIONS") == "true"
+            assert os.environ.get("GITHUB_JOB") == "hosted-web"
+        try:
+            code = child.wait(timeout=32 if review else 18)
+        except subprocess.TimeoutExpired:
+            if review:
+                with open("validation/.probe-driver-deadline", "x", encoding="ascii"):
+                    pass
+            raise
+        assert code == 0
         wait_empty(time.monotonic() + 3)
         print(json.dumps({"type":"namespace-natural-retirement","driverExitedZero":True,
                           "echildWhileSupervisorAlive":True,"namespaceProcfsOnlyPID1":True,

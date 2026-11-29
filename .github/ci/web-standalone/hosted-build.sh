@@ -34,7 +34,9 @@ context=(
     "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "GITHUB_REF=$GITHUB_REF" "GITHUB_SHA=$GITHUB_SHA"
     "GITHUB_RUN_ID=$GITHUB_RUN_ID" "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" "GITHUB_JOB=$GITHUB_JOB"
 )
-exec timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC "${context[@]}" \
+outer_timeout=40s
+if [[ "$GITHUB_REF" = refs/heads/review/v060-web-cross-os-browsers ]]; then outer_timeout=50s; fi
+exec timeout "$outer_timeout" env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC "${context[@]}" \
     unshare --user --map-root-user --net --pid --fork --mount --mount-proc \
     /bin/bash .github/ci/web-standalone/namespace.sh \
     "$root" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch" hosted

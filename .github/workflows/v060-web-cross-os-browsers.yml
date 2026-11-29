@@ -118,6 +118,10 @@ jobs:
               if: failure()
               run: test ! -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-failure-archive"
 
+            - name: Check whether the review Node driver exceeded its bounded deadline
+              if: failure()
+              run: test ! -f "$RUNNER_TEMP/hub-web-owned-work/out/.probe-driver-deadline"
+
     mac-observer:
         needs: hosted-web
         runs-on: macos-15
