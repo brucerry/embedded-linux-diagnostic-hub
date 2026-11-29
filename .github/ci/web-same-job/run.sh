@@ -3,9 +3,9 @@ set -euo pipefail
 test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
 case "$GITHUB_REF:${1:-chromium}" in
-    refs/heads/review/v060-web-same-job-chromium:chromium)
+    refs/heads/review/v060-web-same-job-chromium:chromium|refs/heads/review/v060-web-one-zip-dual-browser:chromium)
         browser="$RUNNER_TEMP/hub-cft-staged/chrome-headless-shell-linux64"; driver=driver.mjs ;;
-    refs/heads/review/v060-web-same-job-firefox:firefox)
+    refs/heads/review/v060-web-same-job-firefox:firefox|refs/heads/review/v060-web-one-zip-dual-browser:firefox)
         browser="$RUNNER_TEMP/hub-firefox-staged"; driver=firefox-driver.mjs ;;
     *) exit 1 ;;
 esac

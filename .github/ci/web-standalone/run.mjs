@@ -34,6 +34,7 @@ if (mode === 'hosted') {
         'refs/heads/review/v060-web-hosted-producer',
         'refs/heads/review/v060-web-same-job-chromium',
         'refs/heads/review/v060-web-same-job-firefox',
+        'refs/heads/review/v060-web-one-zip-dual-browser',
     ].includes(process.env.GITHUB_REF), 'unexpected hosted Web review branch');
     assert.equal(process.env.GITHUB_JOB, 'hosted-web');
     await main(['--scope=web', ...common, '--run-id=' + process.env.GITHUB_RUN_ID,
