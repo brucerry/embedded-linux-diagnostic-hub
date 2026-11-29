@@ -6,7 +6,8 @@ import stat
 import sys
 import zipfile
 
-work, startup_path = map(Path, sys.argv[1:])
+work, startup_path = map(Path, sys.argv[1:3])
+source_commit = sys.argv[3] if len(sys.argv) == 4 else "8078fb5f83b4d87c70e9806b1f90881a5c26da05"
 work = work.resolve(strict=True)
 archive = work / "candidate/release/Diagnostic-Hub-Web-0.6.0.zip"
 assert archive.is_file() and not archive.is_symlink() and 0 < archive.stat().st_size <= 32 * 1024**2
@@ -38,7 +39,7 @@ with zipfile.ZipFile(archive) as z:
             target.chmod(0o400)
 side = work / "web.zip.sha256"
 side.write_text(f"{archive_sha}  {archive.name}\n", encoding="ascii")
-result = {"kind": "mac_same_job_web_zip_review", "sourceCommit": "8078fb5f83b4d87c70e9806b1f90881a5c26da05",
+result = {"kind": "mac_same_job_web_zip_review", "sourceCommit": source_commit,
           "archiveSHA256": archive_sha, "archiveBytes": archive.stat().st_size,
           "checksumSHA256": digest(side.read_bytes()), "inventorySHA256": digest((work / "inventory.json").read_bytes()),
           "files": startup, "releaseAcceptance": False}

@@ -1,0 +1,99 @@
+name: Compare independently built Hub Web ZIP bytes
+on:
+    push:
+        branches: [review/v060-web-cross-os-zip]
+permissions:
+    contents: read
+jobs:
+    package-local:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: ubuntu-22.04
+                      lane: linux
+                    - runner: macos-15
+                      lane: mac
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 10
+        outputs:
+            linux: ${{ steps.digests.outputs.linux }}
+            mac: ${{ steps.digests.outputs.mac }}
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Bind exact deterministic-writer source and stage pinned Web compiler inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  c=75bc92b06394c79cb663f300dd80a2f3341fa83f
+                  test "$(git rev-parse "$c^{tree}")" = a84c2af218b2baab934cc8282ec013eda37778ba
+                  work="$(mktemp -d "$RUNNER_TEMP/web-cross-os.XXXXXXXX")"
+                  mkdir -m 700 "$work/candidate" "$work/cache" "$work/scope"
+                  printf 'COMPARE_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+                  git archive "$c" | tar -xf - -C "$work/candidate"
+                  case "$LANE:$(uname -m)" in
+                    linux:x86_64) stage=.github/ci/web-standalone/stage.py ;;
+                    mac:arm64) stage=.github/ci/web-mac-build/stage.py ;;
+                    *) exit 1 ;;
+                  esac
+                  python3 -IB "$stage" "$work/candidate" "$work/cache" --fetch
+            - name: Verify selected native compiler scope control
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  case "$LANE" in
+                    linux) timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control ;;
+                    mac) node .github/ci/web-mac-compiler-scope/run.mjs .github/ci/web-mac-compiler-scope/control.mjs "$COMPARE_WORK/scope" ;;
+                    *) exit 1 ;;
+                  esac
+            - name: Compile and check reviewed startup files
+              shell: bash
+              run: |
+                  python3 -IB .github/ci/web-cross-os/compile.py "$COMPARE_WORK/candidate" "$COMPARE_WORK" "$(command -v node)" .github/ci/web-same-job/startup-pins.json
+            - name: Package and validate all exact ZIP members
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node=$(command -v node)
+                  (
+                    cd "$COMPARE_WORK/candidate"
+                    test ! -e dist-site && test ! -e release
+                    mv "$COMPARE_WORK/out" dist-site
+                    case "$LANE" in
+                      linux) export TZ=Asia/Taipei ;;
+                      mac) export TZ=America/Los_Angeles ;;
+                    esac
+                    env -i PATH=/usr/bin:/bin TZ="$TZ" "$node" scripts/package-web.mjs
+                  )
+                  python3 -IB .github/ci/web-mac-build/zip_check.py "$COMPARE_WORK" .github/ci/web-same-job/startup-pins.json 75bc92b06394c79cb663f300dd80a2f3341fa83f
+            - name: Export only archive checksum and full inventory digests
+              id: digests
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node -e 'const a=require(process.argv[1]);const s=require("node:assert").strict;const lane=process.env.LANE;s.match(lane,/^(linux|mac)$/);const h=["archiveSHA256","checksumSHA256","inventorySHA256"].map(k=>{s.match(a[k],/^[a-f0-9]{64}$/);return a[k]});console.log(lane+"="+h.join(":"))' "$COMPARE_WORK/selected.json" >> "$GITHUB_OUTPUT"
+    compare:
+        needs: package-local
+        runs-on: ubuntu-22.04
+        timeout-minutes: 2
+        steps:
+            - name: Require independent full archives and sidecars to match exactly
+              env:
+                  LINUX_DIGESTS: ${{ needs.package-local.outputs.linux }}
+                  MAC_DIGESTS: ${{ needs.package-local.outputs.mac }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  [[ "$LINUX_DIGESTS" =~ ^[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$ ]]
+                  test "$LINUX_DIGESTS" = "$MAC_DIGESTS"
