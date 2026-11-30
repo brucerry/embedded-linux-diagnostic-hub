@@ -5,40 +5,8 @@ on:
 permissions:
     contents: read
 jobs:
-    hosted-web:
-        runs-on: ubuntu-22.04
-        timeout-minutes: 8
-        steps:
-            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-              with:
-                  persist-credentials: false
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-              with:
-                  node-version: '24.21.0'
-                  package-manager-cache: false
-            - name: Verify exact source, runner Git, and isolation before staging
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  test "$RUNNER_ENVIRONMENT" = github-hosted
-                  test "$RUNNER_ARCH" = X64
-                  test "$(id -u)" -ne 0
-                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test -z "$(git status --porcelain --untracked-files=all)"
-                  git ls-files --stage --sparse -z >/dev/null
-                  timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control
-            - name: Stage only 24 lock-selected Web and source-observer inputs
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  mkdir "$RUNNER_TEMP/hub-web-inputs"
-                  python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
-            - name: Build ZIP and hosted record and observe process retirement
-              run: bash .github/ci/web-standalone/hosted-build.sh
-            - name: Read back ZIP checksum and record in the same job
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
-                  (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
-                  node .github/ci/web-standalone/readback.mjs "$out" "$(git rev-parse 'HEAD^{tree}')"
+    web-review:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-hosted-producer' && github.run_attempt == 1
+        uses: ./.github/workflows/v060-web-build-review-only.yml
+        permissions:
+            contents: read
