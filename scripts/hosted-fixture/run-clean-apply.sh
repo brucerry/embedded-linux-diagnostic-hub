@@ -19,6 +19,8 @@ cd "$case_dir/operations/install"
 printf '%s\n' '{"appData":"/work/pty-home/case/config","dataHome":"/work/pty-home/case/data","envelope":"/work/pty-home/case/envelope-a","fixtureRoot":"/work/pty-home/case","operation":"install","schema":1,"sourceCommit":"8078fb5f83b4d87c70e9806b1f90881a5c26da05","target":"/work/pty-home/case/installed","uid":65532,"version":"0.6.0-qualification.0"}' > request.json
 sha256sum request.json | cut -d' ' -f1 > request.sha256
 printf '%s\n' 'Fixture checksums and ownership verified in private tmpfs.'
+# Refuse insufficient reserve before any terminal prompt or consent.
+/usr/bin/python3 -I -B /tmp/capacity.py
 env -i HOME=/work/pty-home PATH=/usr/bin:/bin LC_ALL=C \
     /usr/bin/python3 -I -B /work/apply-probe.py --request "$PWD/request.json" --sha256 "$(cat request.sha256)"
 /usr/bin/python3 -I -B /work/check-install.py /work

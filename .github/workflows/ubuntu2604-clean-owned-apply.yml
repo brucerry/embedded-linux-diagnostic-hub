@@ -1,7 +1,7 @@
 name: One clean nonroot no-launch install
 on:
   push:
-    branches: [ci/v060-clean-owned-apply-20261130]
+    branches: [ci/v060-clean-owned-apply-capacity-20261130]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     name: Check official Ubuntu container process visibility
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-      github.ref == 'refs/heads/ci/v060-clean-owned-apply-20261130' &&
+      github.ref == 'refs/heads/ci/v060-clean-owned-apply-capacity-20261130' &&
       github.run_attempt == 1 && github.sha == github.workflow_sha
     runs-on: ubuntu-26.04
     timeout-minutes: 12
@@ -204,8 +204,9 @@ jobs:
         run: |
           docker run --rm -i --pull=never --platform linux/amd64 --user 65532:65532 \
             --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
-            --pids-limit 32 --memory 1152m \
-            --tmpfs /work:rw,exec,nosuid,nodev,size=650m,mode=0700,uid=65532,gid=65532 \
+            --pids-limit 32 --memory 1536m \
+            --tmpfs /work:rw,exec,nosuid,nodev,size=1200m,mode=0700,uid=65532,gid=65532 \
             --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/run-clean-apply.sh,dst=/tmp/apply-check.sh,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/check-clean-capacity.py,dst=/tmp/capacity.py,readonly" \
             --entrypoint /bin/bash hub-clean-runtime:diagnostic /tmp/apply-check.sh \
             < "$RUNNER_TEMP/helper-only/container-review.tar"
