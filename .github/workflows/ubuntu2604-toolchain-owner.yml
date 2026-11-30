@@ -1,4 +1,4 @@
-name: Diagnostic Ubuntu 26.04 helper build only
+name: Diagnostic Ubuntu 26.04 helper build and load
 on:
   push:
     branches: [ci/v060-ubuntu2604-toolchain-owner-20261130]
@@ -26,3 +26,5 @@ jobs:
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py acquire "$RUNNER_TEMP/helper-only"
       - name: Build with the selected linker and inspect the diagnostic ELF
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py build "$RUNNER_TEMP/helper-only"
+      - name: Verify exact Electron and load the same-job helper
+        run: /usr/bin/python3 -I -B scripts/hosted-electron-load.py "$RUNNER_TEMP/helper-only"

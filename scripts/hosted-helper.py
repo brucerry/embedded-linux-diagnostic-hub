@@ -126,7 +126,9 @@ def build(root):
     output=query("/usr/bin/readelf","--dyn-syms","--wide",str(binary))
     assert re.search(r"\bGLOBAL\s+DEFAULT\s+[0-9]+\s+napi_register_module_v1\b",output)
     print("Diagnostic helper built with verified GNU linker; ELF64 x86-64 and Node registration export verified")
-    print("Diagnostic helper SHA-256:", hashlib.sha256(elf).hexdigest())
+    with (root/"helper-build.sha256").open("x", encoding="ascii") as f:
+        f.write(hashlib.sha256(elf).hexdigest() + "\n")
+    print("Recorded exact same-job helper SHA-256")
 
 
 assert len(sys.argv)==3 and sys.argv[1] in ("toolchain", "acquire", "build")
