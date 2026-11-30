@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Preserve real hosted event context for the producer, not for Vite/Git.
 set -euo pipefail
+mode=${1:?Specify prepare, probe, or build}
+[[ "$mode" == prepare || "$mode" == probe || "$mode" == build ]]
+test "$#" -eq 1
 test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$RUNNER_OS" = Linux
@@ -17,8 +20,16 @@ test "$PWD" = "$root"
 test "$("$git_path" rev-parse HEAD)" = "$GITHUB_SHA"
 tree=$("$git_path" rev-parse 'HEAD^{tree}')
 scratch="$RUNNER_TEMP/hub-web-owned-work"
-mkdir -m 700 "$scratch"
-mkdir -m 700 "$scratch/out" "$scratch/vite" validation node_modules/.vite-temp
+if [[ "$mode" == prepare ]]; then
+    mkdir -m 700 "$scratch"
+    mkdir -m 700 "$scratch/out" "$scratch/vite" validation node_modules/.vite-temp
+    printf '%s\n%s\n' "$GITHUB_SHA" "$tree" > "$scratch/source"
+    exit
+fi
+test -d "$scratch/out" && test -d "$scratch/vite"
+cmp -s "$scratch/source" <(printf '%s\n%s\n' "$GITHUB_SHA" "$tree")
+ns_mode=hosted
+if [[ "$mode" == probe ]]; then ns_mode=probe; fi
 context=(
     "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT"
     "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "GITHUB_REF=$GITHUB_REF" "GITHUB_SHA=$GITHUB_SHA"
@@ -27,4 +38,4 @@ context=(
 exec timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC "${context[@]}" \
     unshare --user --map-root-user --net --pid --fork --mount --mount-proc \
     /bin/bash .github/ci/web-standalone/namespace.sh \
-    "$root" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch" hosted
+    "$root" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch" "$ns_mode"

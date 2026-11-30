@@ -13,4 +13,15 @@ mount --options remount,bind,ro "$root"
 mount --bind "$scratch/out" "$root/validation"
 mount --bind "$scratch/vite" "$root/node_modules/.vite-temp"
 test -z "$(find "$root/validation" -maxdepth 1 -mindepth 1 -print -quit)"
+if [[ "$mode" == probe ]]; then
+    /usr/bin/python3 -B - "$root" <<'PYPROBE'
+import os
+import sys
+root=sys.argv[1]
+assert os.statvfs(root).f_flag & os.ST_RDONLY
+assert not os.statvfs(root+'/validation').f_flag & os.ST_RDONLY
+assert not os.statvfs(root+'/node_modules/.vite-temp').f_flag & os.ST_RDONLY
+PYPROBE
+    exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" --control
+fi
 exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" -- "$node" "$root/.github/ci/web-standalone/run.mjs" "$root" "$commit" "$tree" "$git" "$mode"

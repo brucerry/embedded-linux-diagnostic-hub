@@ -33,8 +33,12 @@ jobs:
                   set -euo pipefail
                   mkdir "$RUNNER_TEMP/hub-web-inputs"
                   python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
+            - name: Allocate Web scratch for the exact checked-out source
+              run: bash .github/ci/web-standalone/hosted-build.sh prepare
+            - name: Verify network isolation, read-only source and writable scratch mounts
+              run: bash .github/ci/web-standalone/hosted-build.sh probe
             - name: Build ZIP and hosted record and observe process retirement
-              run: bash .github/ci/web-standalone/hosted-build.sh
+              run: bash .github/ci/web-standalone/hosted-build.sh build
             - name: Match exact Web ZIP and 23 member hashes against independent baseline
               shell: bash
               run: |
