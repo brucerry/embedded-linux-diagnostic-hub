@@ -125,7 +125,7 @@ jobs:
         with:
           node-version: "24.21.0"
           package-manager-cache: false
-      - name: Build the exact native helper without loading it
+      - name: Verify exact candidate and runner
         shell: bash
         run: |
           set -euo pipefail
@@ -136,11 +136,46 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)"
           test ! -e node_modules
           test "$(node --version)" = v24.21.0
+      - name: Verify isolated build output parent
+        shell: bash
+        run: |
+          set -euo pipefail
           umask 077
           out="$(mktemp -d "$RUNNER_TEMP/hub-native-helper.XXXXXXXX")"
-          node scripts/build-linux-native.mjs --output-dir "$out/compile"
-          helper="$out/compile/diagnostic_hub_rename_noreplace.node"
+          node --input-type=module - "$out" <<'JS'
+          import assert from 'node:assert/strict';
+          import {linuxNativeBuildAncestorCategory as classify} from './scripts/lib/linux-native-build-ancestors.mjs';
+          assert.equal(classify(process.argv[2], process.getuid()), 'accepted');
+          JS
+          printf 'HUB_HELPER_OUT=%s\n' "$out" >> "$GITHUB_ENV"
+      - name: Verify pinned Node header ancestry
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import path from 'node:path';
+          import fs from 'node:fs';
+          import {linuxNativeBuildAncestorCategory as classify} from './scripts/lib/linux-native-build-ancestors.mjs';
+          const headers = path.resolve(path.dirname(process.execPath), '../include/node');
+          assert.equal(classify(headers, process.getuid()), 'accepted');
+          for (const name of ['node_api.h', 'node_api_types.h', 'js_native_api.h', 'js_native_api_types.h']) {
+              const stat = fs.lstatSync(path.join(headers, name));
+              assert.ok(stat.isFile() && stat.nlink === 1 && (stat.mode & 0o7022) === 0);
+          }
+          JS
+      - name: Compile the exact native helper without loading it
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/build-linux-native.mjs --output-dir "${HUB_HELPER_OUT:?}/compile"
+      - name: Inspect x64 shared object without loading it
+        shell: bash
+        run: |
+          set -euo pipefail
+          helper="${HUB_HELPER_OUT:?}/compile/diagnostic_hub_rename_noreplace.node"
           test -s "$helper"
-          readelf -h "$helper" | grep -E 'Type:.*DYN'
-          readelf -h "$helper" | grep -E 'Machine:.*X86-64'
+          header="$(LC_ALL=C readelf -h "$helper")"
+          grep -E 'Type:.*DYN' <<< "$header"
+          grep -E 'Machine:.*X86-64' <<< "$header"
           test ! -e node_modules
