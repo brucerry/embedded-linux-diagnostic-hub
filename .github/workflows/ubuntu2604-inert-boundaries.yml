@@ -1,0 +1,69 @@
+name: Inert isolated stage handoff
+on:
+  push:
+    branches: [ci/v060-inert-stage-handoff-20261130]
+permissions:
+  contents: read
+jobs:
+  inert:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.ref == 'refs/heads/ci/v060-inert-stage-handoff-20261130' &&
+      github.run_attempt == 1 && github.sha == github.workflow_sha
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    env:
+      IMAGE: docker.io/library/ubuntu@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6
+    steps:
+      - name: Acquire pinned Ubuntu image
+        run: |
+          docker pull --platform linux/amd64 "$IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
+      - name: Start private dummy container
+        run: |
+          id=$(docker run --rm -d --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 8 --memory 64m \
+            --tmpfs /work:rw,noexec,nosuid,nodev,size=4m,mode=0700,uid=65532,gid=65532 \
+            --entrypoint /usr/bin/sleep "$IMAGE" 180)
+          [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+          printf 'DUMMY_ID=%s\n' "$id" >> "$GITHUB_ENV"
+      - name: Stage a dummy file in the owned tmpfs
+        run: |
+          docker exec "$DUMMY_ID" /bin/bash -euc '
+            test "$UID:$EUID" = 65532:65532
+            test "$(stat -c %u:%a /work)" = 65532:700
+            test "$(stat -f -c %T /work)" = tmpfs
+            test -z "$(ls -A /work)"
+            umask 077
+            echo inert-input > /work/dummy
+          '
+      - name: Check free space after dummy staging
+        run: |
+          docker exec "$DUMMY_ID" /bin/bash -euc '
+            test "$(cat /work/dummy)" = inert-input
+            test "$(stat -f -c %a /work)" -ge 2
+            test ! -e /work/result
+          '
+      - name: Write dummy result without any installer
+        run: |
+          docker exec "$DUMMY_ID" /bin/bash -euc '
+            test "$(cat /work/dummy)" = inert-input
+            umask 077
+            echo inert-output > /work/result
+          '
+      - name: Read back the result in the same private filesystem
+        run: |
+          docker exec "$DUMMY_ID" /bin/bash -euc '
+            test "$(cat /work/dummy)" = inert-input
+            test "$(cat /work/result)" = inert-output
+            test "$(stat -c %d /work/dummy)" = "$(stat -c %d /work/result)"
+            test "$(stat -c %u:%a /work/result)" = 65532:600
+          '
+      - name: Prove a new private tmpfs does not contain those files
+        run: |
+          docker run --rm --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 8 --memory 64m \
+            --tmpfs /work:rw,noexec,nosuid,nodev,size=4m,mode=0700,uid=65532,gid=65532 \
+            --entrypoint /bin/bash "$IMAGE" -euc 'test -z "$(ls -A /work)"'
