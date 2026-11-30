@@ -10,7 +10,7 @@ test "$RUNNER_OS" = Linux
 test "$RUNNER_ARCH" = X64
 test "$GITHUB_JOB" = hosted-web
 test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
-test "$GITHUB_REF" = refs/heads/review/v060-web-hosted-producer
+test "$GITHUB_REF" = refs/heads/review/v060-web-unsigned-transfer
 test "$(id -u)" -ne 0
 [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
 git_path=$(realpath "$(command -v git)")

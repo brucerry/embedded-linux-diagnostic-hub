@@ -1,0 +1,150 @@
+name: Hub unsigned Web review handoff
+on:
+    push:
+        branches: [review/v060-web-unsigned-transfer]
+        paths: [.github/workflows/v060-web-unsigned-transfer.yml]
+permissions: {}
+jobs:
+    hosted-web:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-unsigned-transfer' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 8
+        outputs:
+            artifact-id: ${{ steps.upload.outputs.artifact-id }}
+            carrier-sha256: ${{ steps.upload.outputs.artifact-digest }}
+            record-sha256: ${{ steps.stage.outputs.record-sha256 }}
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Verify exact source, runner Git, and isolation before staging
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  git ls-files --stage --sparse -z >/dev/null
+                  timeout 12s unshare --user --map-root-user --net --pid --fork --mount-proc /usr/bin/python3 -B tests/fixtures/web-native-scope/supervise.py --control
+            - name: Stage only 24 lock-selected Web and source-observer inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir "$RUNNER_TEMP/hub-web-inputs"
+                  python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
+            - name: Allocate Web scratch for the exact checked-out source
+              run: bash .github/ci/web-standalone/hosted-build.sh prepare
+            - name: Verify network isolation, read-only source and writable scratch mounts
+              run: bash .github/ci/web-standalone/hosted-build.sh probe
+            - name: Build ZIP and hosted record and observe process retirement
+              run: bash .github/ci/web-standalone/hosted-build.sh build
+            - name: Match exact Web ZIP and 23 member hashes against independent baseline
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
+                  (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
+                  node .github/ci/web-standalone/readback.mjs "$out" "$(git rev-parse 'HEAD^{tree}')"
+            - name: Stage only the verified unsigned Web ZIP, checksum, and build record
+              id: stage
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
+                  dest="$RUNNER_TEMP/web-transfer-fixture"
+                  mkdir -m 700 "$dest"
+                  for file in Diagnostic-Hub-Web-0.6.0.zip Diagnostic-Hub-Web-0.6.0.zip.sha256 web-build.json; do
+                      test -f "$out/$file" && test ! -L "$out/$file"
+                      install -m 600 "$out/$file" "$dest/$file"
+                      cmp -- "$out/$file" "$dest/$file"
+                  done
+                  node .github/ci/web-standalone/readback.mjs "$dest" "$(git rev-parse 'HEAD^{tree}')"
+                  printf 'record-sha256=%s\n' "$(sha256sum "$dest/web-build.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+            - name: Upload exactly the unsigned Web review triplet
+              id: upload
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              with:
+                  name: Hub Unsigned Web Review Handoff
+                  path: ${{ runner.temp }}/web-transfer-fixture/
+                  retention-days: 1
+                  overwrite: false
+                  if-no-files-found: error
+    verify-unsigned-web:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/review/v060-web-unsigned-transfer' && github.run_attempt == 1
+        needs: [hosted-web]
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Verify the selected exact artifact and transport metadata
+              shell: bash
+              env:
+                  ARTIFACT_ID: ${{ needs.hosted-web.outputs.artifact-id }}
+                  CARRIER_SHA256: ${{ needs.hosted-web.outputs.carrier-sha256 }}
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+                  [[ "$CARRIER_SHA256" =~ ^[a-f0-9]{64}$ ]]
+                  gh api "repos/brucerry/embedded-linux-diagnostic-hub/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/web-transfer-metadata.json"
+                  python3 -B - "$RUNNER_TEMP/web-transfer-metadata.json" <<'PY'
+                  import json,os,sys
+                  from pathlib import Path
+                  p=Path(sys.argv[1])
+                  assert 0<p.stat().st_size<65536
+                  x=json.loads(p.read_bytes())
+                  assert str(x['id'])==os.environ['ARTIFACT_ID']
+                  assert x['name']=='Hub Unsigned Web Review Handoff'
+                  assert x['expired'] is False and 0<x['size_in_bytes']<=2097152
+                  assert x['digest']=='sha256:'+os.environ['CARRIER_SHA256']
+                  w=x['workflow_run']
+                  assert str(w['id'])==os.environ['GITHUB_RUN_ID']
+                  assert str(w['repository_id'])==os.environ['GITHUB_REPOSITORY_ID']
+                  assert str(w['head_repository_id'])==os.environ['GITHUB_REPOSITORY_ID']
+                  assert w['head_sha']==os.environ['GITHUB_SHA']
+                  PY
+            - name: Download one exact artifact ID with hard digest failure
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ needs.hosted-web.outputs.artifact-id }}
+                  digest-mismatch: error
+                  path: ${{ runner.temp }}/web-transfer-readback
+            - name: Match exact received ZIP, checksum, record, and selected source
+              env:
+                  RECORD_SHA256: ${{ needs.hosted-web.outputs.record-sha256 }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  [[ "$RECORD_SHA256" =~ ^[a-f0-9]{64}$ ]]
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  out="$RUNNER_TEMP/web-transfer-readback"
+                  python3 -B - "$out" <<'PY'
+                  from pathlib import Path
+                  import sys
+                  p=Path(sys.argv[1])
+                  expected=['Diagnostic-Hub-Web-0.6.0.zip','Diagnostic-Hub-Web-0.6.0.zip.sha256','web-build.json']
+                  assert sorted(x.name for x in p.iterdir())==expected
+                  for name in expected:
+                      x=p/name
+                      assert x.is_file() and not x.is_symlink()
+                  PY
+                  (cd "$out"; printf '%s  %s\n' "$RECORD_SHA256" web-build.json | sha256sum --check --strict)
+                  node .github/ci/web-standalone/readback.mjs "$out" "$(git rev-parse 'HEAD^{tree}')"

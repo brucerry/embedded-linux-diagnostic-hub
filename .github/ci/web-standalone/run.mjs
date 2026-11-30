@@ -30,7 +30,7 @@ const common = ['--version=0.6.0', '--source-commit=' + commit,
 if (mode === 'hosted') {
     assert.equal(process.env.GITHUB_ACTIONS, 'true');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/review/v060-web-hosted-producer');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/review/v060-web-unsigned-transfer');
     assert.equal(process.env.GITHUB_JOB, 'hosted-web');
     await main(['--scope=web', ...common, '--run-id=' + process.env.GITHUB_RUN_ID,
         '--run-attempt=' + process.env.GITHUB_RUN_ATTEMPT, '--job-key=' + process.env.GITHUB_JOB],

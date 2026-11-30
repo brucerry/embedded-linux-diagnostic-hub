@@ -6,10 +6,13 @@ import {verifyExpectedWebPayload} from './verify-payload.mjs';
 import {inspectInnerArchive} from '../../../scripts/lib/inner-archive-inspection.mjs';
 
 const [target, tree] = process.argv.slice(2);
+const receiver = process.env.GITHUB_JOB === 'verify-unsigned-web';
+if (receiver) assert.equal(process.env.GITHUB_REF,'refs/heads/review/v060-web-unsigned-transfer');
+assert.ok(receiver || process.env.GITHUB_JOB === 'hosted-web');
 const root = await fs.realpath(target);
 const context = {scope:'web', version:'0.6.0', sourceCommit:process.env.GITHUB_SHA,
     sourceTree:tree, runId:process.env.GITHUB_RUN_ID, runAttempt:process.env.GITHUB_RUN_ATTEMPT,
-    jobKey:process.env.GITHUB_JOB};
+    jobKey:receiver ? "hosted-web" : process.env.GITHUB_JOB};
 const read = async (name, cap) => (await readStableArtifactFile(root, name, cap, fs)).bytes;
 const bytes = await read('web-build.json', 16 * 1024 ** 2);
 const record = parseWebArchiveBuildRecord(bytes, context);
