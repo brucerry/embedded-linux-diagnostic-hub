@@ -40,33 +40,43 @@ if (require.main === module) void (async () => {
     assert.deepEqual(fs.readdirSync(caseDir).sort(), ['config','data','envelope-a','operations']);
     assert.deepEqual(fs.readdirSync(request.appData), []);
     assert.deepEqual(fs.readdirSync(request.dataHome), []);
-    const { linuxPermanentArguments, runLinuxPermanentSetup, linuxPermanentSetupDiagnostics } =
-        require(path.join(envelope, 'app/resources/electron/linux-permanent-setup.mjs'));
+    const resources = path.join(envelope, 'app/resources/electron');
+    const { linuxPermanentArguments } = require(path.join(resources, 'linux-permanent-setup.mjs'));
+    const { createLinuxNativeHost } = require(path.join(resources, 'linux-native-host.mjs'));
+    const { prepareLinuxNativeDriver } = require(path.join(resources, 'linux-native-driver.mjs'));
+    const { validateInstallationManifest } = require(path.join(envelope, 'app/resources/shared/installation.mjs'));
+    const manifest = validateInstallationManifest(JSON.parse(fs.readFileSync(path.join(envelope,'diagnostic-hub-setup-payload.json'))));
+    assert.equal(manifest.version, VERSION);
+    assert.equal(manifest.sourceCommit, COMMIT);
     const choices = linuxPermanentArguments(['--install-directory', request.target,
         '--version', VERSION, '--operation', 'install', '--terminal','--no-menu','--no-launch']);
-    let calls = 0, promptMatched = false;
-    const result = await runLinuxPermanentSetup({
-        platform: 'linux', arch: 'x64', uid: request.uid, euid: request.uid,
-        home, appData: request.appData, sourceRoot: envelope, version: VERSION
-    }, choices, request.dataHome, {
-        terminal: { hasPending: () => false, review: async value => {
-            ++calls;
-            promptMatched = value.menu === false && value.confirmation === 'apply' && exact(request, value.detail);
-            return { status: 'cancelled' };
-        }},
-        gui: { hasPending: () => false, review: async () => { throw Error('UNEXPECTED_GUI'); } },
-        now: () => performance.now()
-    }, {});
-    const diag = linuxPermanentSetupDiagnostics(result.owner);
+    const startedMs = performance.now();
+    let native, driver, view, text, reason;
+    try {
+        native = await createLinuxNativeHost(envelope, manifest);
+        driver = prepareLinuxNativeDriver({
+            host: { platform:'linux',arch:'x64',uid:request.uid,euid:request.uid,home,
+                appData:request.appData,sourceRoot:envelope,version:VERSION },
+            root: choices.root, action: choices.operation, dataHome: request.dataHome, menu: choices.menu,
+        }, {startedMs,deadlineMs:startedMs+120000}, native.operations, native.owner);
+        view = await driver.inspect();
+        text = driver.describe(view);
+    } catch (error) {
+        const known = new Map([
+            ['source parent binding differs','model-source-parent'],
+            ['source version','model-source-version'],
+            ['NATIVE_DIRECTORY_IDENTITY','directory-identity'],
+            ['NATIVE_IO_UNKNOWN','io-unknown'],
+            ['NATIVE_REFUSAL','native-refusal'],
+            ['NATIVE_PARENT_CHANGED','parent-changed'],
+        ]);
+        reason = known.get(error?.message) ?? 'other';
+    }
     const unchanged = JSON.stringify(fs.readdirSync(caseDir).sort()) === JSON.stringify(['config','data','envelope-a','operations'])
         && fs.readdirSync(request.appData).length === 0 && fs.readdirSync(request.dataHome).length === 0;
-    const backend = diag.backend?.backend;
-    const known = new Set(['NATIVE_DIRECTORY_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_HOST_IDENTITY',
-        'NATIVE_IO_UNKNOWN','NATIVE_REFUSAL','NATIVE_DEADLINE','NATIVE_PAYLOAD_CHECKSUM','NATIVE_PAYLOAD_CHANGED',
-        'NATIVE_SOURCE_VERSION','NATIVE_SOURCE_CHANGED','NATIVE_LAYOUT','NATIVE_REGULAR_IDENTITY']);
-    const backendCode = known.has(backend?.code) ? backend.code : backend?.failed ? 'OTHER_REFUSAL' : 'NONE';
-    const receipt = { backendCode, calls, promptMatched, unchanged, result: result.status, nativeHostReady: !!diag.native,
-        driverPrepared: !!diag.backend, phase: diag.phase, primarySet: diag.primarySet, affirmativeConsent: false };
+    const receipt = { unchanged, nativeHostReady:!!native, driverPrepared:!!driver, inspected:!!view,
+        described:typeof text==='string', promptMatched:typeof text==='string'&&exact(request,text),
+        reason:reason??'none', affirmativeConsent:false };
     fs.writeFileSync('no-consent-readback.json', JSON.stringify(receipt)+'\n', {flag:'wx',mode:0o600});
     console.log(JSON.stringify(receipt));
 })().catch(() => { process.exitCode = 1; });

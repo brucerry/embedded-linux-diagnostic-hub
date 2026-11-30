@@ -22,35 +22,17 @@ elif check == "native":
 elif check == "driver":
     assert data["driverPrepared"] is True
 elif check == "reason":
-    codes = {
-        "NATIVE_DIRECTORY_IDENTITY":"directory-identity",
-        "NATIVE_PARENT_CHANGED":"parent-changed",
-        "NATIVE_HOST_IDENTITY":"host-identity",
-        "NATIVE_IO_UNKNOWN":"io-unknown",
-        "NATIVE_REFUSAL":"refusal",
-        "NATIVE_DEADLINE":"deadline",
-        "NATIVE_PAYLOAD_CHECKSUM":"payload-checksum",
-        "NATIVE_PAYLOAD_CHANGED":"payload-changed",
-        "NATIVE_SOURCE_VERSION":"source-version",
-        "NATIVE_SOURCE_CHANGED":"source-changed",
-        "NATIVE_LAYOUT":"layout",
-        "NATIVE_REGULAR_IDENTITY":"regular-identity",
-        "OTHER_REFUSAL":"other-refusal",
-        "NONE":"none",
-    }
-    code = codes[data["backendCode"]]
-    calls = data["calls"]
-    assert type(calls) is int and 0 <= calls <= 2
+    cause = data["reason"]
+    assert cause in {"model-source-parent", "model-source-version", "directory-identity", "io-unknown",
+                     "native-refusal", "parent-changed", "other", "none"}
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
-        out.write("code=" + code + "\n")
-        out.write("zero_calls=" + ("yes" if calls == 0 else "no") + "\n")
-elif check == "callback":
-    assert type(data["calls"]) is int and data["calls"] == 1
+        out.write("code=" + cause + "\n")
+elif check == "inspect":
+    assert data["inspected"] is True
+elif check == "describe":
+    assert data["described"] is True
 elif check == "prompt":
     assert data["promptMatched"] is True
-elif check == "cancelled":
-    assert data["result"] == data["phase"] == "cancelled"
-    assert data["primarySet"] is False
 else:
     raise ValueError("unrecognized preprompt check")
 print("Verified " + check + " observation; never approved an install.")
