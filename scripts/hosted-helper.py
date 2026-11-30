@@ -14,19 +14,23 @@ import json
 import re
 import tarfile
 
-def verify_stock(raw, expected_package=None):
+def verify_stock(raw, expected_package=None, through="bytes"):
     p = pathlib.Path(raw).resolve(strict=True)
     desc = str(p)
     assert desc.startswith(("/usr/bin/", "/usr/lib/gcc/", "/usr/libexec/gcc/"))
     meta = p.lstat()
     assert stat.S_ISREG(meta.st_mode) and meta.st_uid == 0 and not meta.st_mode & 0o7022
     assert 0 < meta.st_size <= 128 * 1024 * 1024
+    if through == "path":
+        return p
     owners = query("/usr/bin/dpkg-query", "-S", desc).splitlines()
     assert len(owners) == 1
     name, recorded = owners[0].rsplit(": ", 1)
     assert recorded == desc
     if expected_package: assert name.split(":")[0] == expected_package
     assert query("/usr/bin/dpkg-query", "-W", "-f=${Status}", name) == "install ok installed"
+    if through == "package":
+        return p
     db = query("/usr/bin/dpkg-query", "--control-path", name, "md5sums")
     matches = [l.split(maxsplit=1)[0] for l in pathlib.Path(db).read_text(encoding="ascii").splitlines()
                if l.split(maxsplit=1)[-1] == desc.lstrip("/")]
@@ -143,6 +147,9 @@ def build(root):
 
 checks = {
     "host": check_host,
+    "gcc-path": lambda _root: verify_stock("/usr/bin/cc", through="path"),
+    "gcc-package": lambda _root: verify_stock("/usr/bin/cc", through="package"),
+    "gcc-bytes": lambda _root: verify_stock("/usr/bin/cc"),
     "compiler": check_compiler,
     "cc1": lambda _root: verify_stock(gcc_path("cc1")),
     "collect2": lambda _root: verify_stock(gcc_path("collect2")),
