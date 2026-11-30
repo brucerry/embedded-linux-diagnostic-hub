@@ -108,3 +108,39 @@ jobs:
       - name: Scratch is ReFS
         if: steps.volumes.outputs.scratch == 'refs'
         run: Write-Output 'ReFS scratch observed; no installer ran.'
+
+  linux-helper-compile-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-source-only-8078fb5' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.21.0"
+          package-manager-cache: false
+      - name: Build the exact native helper without loading it
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = X64
+          test "$(git rev-parse HEAD)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          test "$(git rev-parse 'HEAD^{tree}')" = e2b3d22a30a5a20be0c299a337dcf2144c13603d
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e node_modules
+          test "$(node --version)" = v24.21.0
+          umask 077
+          out="$(mktemp -d "$RUNNER_TEMP/hub-native-helper.XXXXXXXX")"
+          node scripts/build-linux-native.mjs --output-dir "$out/compile"
+          helper="$out/compile/diagnostic_hub_rename_noreplace.node"
+          test -s "$helper"
+          readelf -h "$helper" | grep -E 'Type:.*DYN'
+          readelf -h "$helper" | grep -E 'Machine:.*X86-64'
+          test ! -e node_modules
