@@ -56,3 +56,55 @@ jobs:
           bash -n scripts/linux-launcher.sh
           node tests/linux-staged-renderer-status.test.mts
           node --test-name-pattern='Linux prerequisite' tests/downloaders.test.ts
+
+  windows-volume-context:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-source-only-8078fb5' && github.run_attempt == 1
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Observe workspace and isolated scratch filesystems
+        id: volumes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Unexpected runner.' }
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Unexpected source.' }
+          $base = Join-Path $env:RUNNER_TEMP ('hub-volume-test-' + $env:GITHUB_RUN_ID)
+          if (Test-Path -LiteralPath $base) { throw 'Test directory already exists.' }
+          $null = New-Item -ItemType Directory -Path $base
+          try {
+            $scratch = Join-Path $base 'scratch.txt'
+            $null = New-Item -ItemType File -Path $scratch
+            $workspace = (Get-Item -LiteralPath 'package.json').FullName
+            function Read-Filesystem([string]$File) {
+              $v = @(Get-Volume -FilePath $File)
+              if ($v.Count -ne 1 -or $v[0].FileSystem -notin @('NTFS', 'ReFS')) {
+                throw 'Cannot classify selected file volume.'
+              }
+              return ([string]$v[0].FileSystem).ToLowerInvariant()
+            }
+            ('workspace=' + (Read-Filesystem $workspace)) >> $env:GITHUB_OUTPUT
+            ('scratch=' + (Read-Filesystem $scratch)) >> $env:GITHUB_OUTPUT
+          } finally {
+            if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch }
+            Remove-Item -LiteralPath $base
+          }
+      - name: Workspace is NTFS
+        if: steps.volumes.outputs.workspace == 'ntfs'
+        run: Write-Output 'NTFS workspace observed; no installer ran.'
+      - name: Workspace is ReFS
+        if: steps.volumes.outputs.workspace == 'refs'
+        run: Write-Output 'ReFS workspace observed; no installer ran.'
+      - name: Scratch is NTFS
+        if: steps.volumes.outputs.scratch == 'ntfs'
+        run: Write-Output 'NTFS scratch observed; no installer ran.'
+      - name: Scratch is ReFS
+        if: steps.volumes.outputs.scratch == 'refs'
+        run: Write-Output 'ReFS scratch observed; no installer ran.'
