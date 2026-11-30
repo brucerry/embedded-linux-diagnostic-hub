@@ -78,5 +78,15 @@ jobs:
           cd "$HOME/case/operations/install"
           /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C ELECTRON_RUN_AS_NODE=1 \
             "$HOME/case/envelope-a/app/diagnostic-hub" "$probe" "$root"
-      - name: Verify review content and unchanged directories after cancellation
-        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only"
+      - name: Confirm no affirmative consent and no target or profile effects
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" unchanged
+      - name: Confirm native installer host initialized
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" native
+      - name: Confirm the installer review driver prepared
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" driver
+      - name: Confirm the review callback occurred exactly once
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" callback
+      - name: Match exact review content and no-menu selection
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" prompt
+      - name: Confirm cancellation was returned without an internal error
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" cancelled
