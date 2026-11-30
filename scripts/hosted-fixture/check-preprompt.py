@@ -24,9 +24,13 @@ elif check == "driver":
 elif check == "reason":
     cause = data["reason"]
     assert cause in {"model-source-parent", "model-source-version", "directory-identity", "io-unknown",
-                     "native-refusal", "parent-changed", "other", "none"}
+                     "native-refusal", "parent-changed", "other", "none", "model-slots", "model-parent-count",
+                     "model-unsafe-parent", "model-parent-alias"}
+    slot = data["slotActivity"]
+    assert slot in {"unknown", "active", "inactive", "unclassified", "no-view"}
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
         out.write("code=" + cause + "\n")
+        out.write("activity=" + slot + "\n")
 elif check == "inspect":
     assert data["inspected"] is True
 elif check == "describe":

@@ -64,6 +64,10 @@ if (require.main === module) void (async () => {
     } catch (error) {
         const known = new Map([
             ['source parent binding differs','model-source-parent'],
+            ['busy or uninspectable model slot','model-slots'],
+            ['complete parent identities required','model-parent-count'],
+            ['unsafe model parent','model-unsafe-parent'],
+            ['aliased model parents','model-parent-alias'],
             ['source version','model-source-version'],
             ['NATIVE_DIRECTORY_IDENTITY','directory-identity'],
             ['NATIVE_IO_UNKNOWN','io-unknown'],
@@ -74,7 +78,11 @@ if (require.main === module) void (async () => {
     }
     const unchanged = JSON.stringify(fs.readdirSync(caseDir).sort()) === JSON.stringify(['config','data','envelope-a','operations'])
         && fs.readdirSync(request.appData).length === 0 && fs.readdirSync(request.dataHome).length === 0;
-    const receipt = { unchanged, nativeHostReady:!!native, driverPrepared:!!driver, inspected:!!view,
+    const slotStates = view ? ['root', 'stage', 'previous'].map(key => view.activity?.[key]) : [];
+    const slotActivity = !view ? 'no-view' : slotStates.some(x=>x==='unknown') ? 'unknown'
+        : slotStates.some(x=>x==='active') ? 'active'
+        : slotStates.every(x=>x==='inactive') ? 'inactive' : 'unclassified';
+    const receipt = { slotActivity, unchanged, nativeHostReady:!!native, driverPrepared:!!driver, inspected:!!view,
         described:typeof text==='string', promptMatched:typeof text==='string'&&exact(request,text),
         reason:reason??'none', affirmativeConsent:false };
     fs.writeFileSync('no-consent-readback.json', JSON.stringify(receipt)+'\n', {flag:'wx',mode:0o600});
