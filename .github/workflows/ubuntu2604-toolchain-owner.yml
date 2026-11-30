@@ -45,5 +45,7 @@ jobs:
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py acquire "$RUNNER_TEMP/helper-only"
       - name: Build with the selected linker and inspect the diagnostic ELF
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py build "$RUNNER_TEMP/helper-only"
+      - name: Pin same-job helper ELF dependencies and symbol versions
+        run: /usr/bin/python3 -I -B scripts/hosted-helper-abi.py "$RUNNER_TEMP/helper-only"
       - name: Verify exact Electron and load the same-job helper
         run: /usr/bin/python3 -I -B scripts/hosted-electron-load.py "$RUNNER_TEMP/helper-only"
