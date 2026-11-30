@@ -60,7 +60,12 @@ if (require.main === module) void (async () => {
     const diag = linuxPermanentSetupDiagnostics(result.owner);
     const unchanged = JSON.stringify(fs.readdirSync(caseDir).sort()) === JSON.stringify(['config','data','envelope-a','operations'])
         && fs.readdirSync(request.appData).length === 0 && fs.readdirSync(request.dataHome).length === 0;
-    const receipt = { calls, promptMatched, unchanged, result: result.status, nativeHostReady: !!diag.native,
+    const backend = diag.backend?.backend;
+    const known = new Set(['NATIVE_DIRECTORY_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_HOST_IDENTITY',
+        'NATIVE_IO_UNKNOWN','NATIVE_REFUSAL','NATIVE_DEADLINE','NATIVE_PAYLOAD_CHECKSUM','NATIVE_PAYLOAD_CHANGED',
+        'NATIVE_SOURCE_VERSION','NATIVE_SOURCE_CHANGED','NATIVE_LAYOUT','NATIVE_REGULAR_IDENTITY']);
+    const backendCode = known.has(backend?.code) ? backend.code : backend?.failed ? 'OTHER_REFUSAL' : 'NONE';
+    const receipt = { backendCode, calls, promptMatched, unchanged, result: result.status, nativeHostReady: !!diag.native,
         driverPrepared: !!diag.backend, phase: diag.phase, primarySet: diag.primarySet, affirmativeConsent: false };
     fs.writeFileSync('no-consent-readback.json', JSON.stringify(receipt)+'\n', {flag:'wx',mode:0o600});
     console.log(JSON.stringify(receipt));

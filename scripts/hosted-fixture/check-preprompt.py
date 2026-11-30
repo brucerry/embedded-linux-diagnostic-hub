@@ -21,6 +21,29 @@ elif check == "native":
     assert data["nativeHostReady"] is True
 elif check == "driver":
     assert data["driverPrepared"] is True
+elif check == "reason":
+    codes = {
+        "NATIVE_DIRECTORY_IDENTITY":"directory-identity",
+        "NATIVE_PARENT_CHANGED":"parent-changed",
+        "NATIVE_HOST_IDENTITY":"host-identity",
+        "NATIVE_IO_UNKNOWN":"io-unknown",
+        "NATIVE_REFUSAL":"refusal",
+        "NATIVE_DEADLINE":"deadline",
+        "NATIVE_PAYLOAD_CHECKSUM":"payload-checksum",
+        "NATIVE_PAYLOAD_CHANGED":"payload-changed",
+        "NATIVE_SOURCE_VERSION":"source-version",
+        "NATIVE_SOURCE_CHANGED":"source-changed",
+        "NATIVE_LAYOUT":"layout",
+        "NATIVE_REGULAR_IDENTITY":"regular-identity",
+        "OTHER_REFUSAL":"other-refusal",
+        "NONE":"none",
+    }
+    code = codes[data["backendCode"]]
+    calls = data["calls"]
+    assert type(calls) is int and 0 <= calls <= 2
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+        out.write("code=" + code + "\n")
+        out.write("zero_calls=" + ("yes" if calls == 0 else "no") + "\n")
 elif check == "callback":
     assert type(data["calls"]) is int and data["calls"] == 1
 elif check == "prompt":
