@@ -194,8 +194,11 @@ jobs:
       - name: Prepare a verified local stream for the clean review container
         run: |
           umask 077
+          root="$RUNNER_TEMP/helper-only"
+          /usr/bin/python3 -I -B scripts/hosted-fixture/derive-cancel-probe.py \
+            "$root/installer-stage/source/scripts/linux-owned-installation-pty.py" "$root/cancel-probe.py"
           /usr/bin/python3 -I -B scripts/hosted-fixture/write-clean-review-packet.py \
-            "$RUNNER_TEMP/helper-only" scripts/hosted-fixture/preprompt.cjs
+            "$root" scripts/hosted-fixture/preprompt.cjs "$root/cancel-probe.py"
       - name: Verify the owned fixture and render review text without consent
         run: |
           docker run --rm -i --pull=never --platform linux/amd64 --user 65532:65532 \
@@ -204,4 +207,13 @@ jobs:
             --tmpfs /work:rw,exec,nosuid,nodev,size=320m,mode=0700,uid=65532,gid=65532 \
             --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/run-clean-review.sh,dst=/tmp/review-check.sh,readonly" \
             --entrypoint /bin/bash hub-clean-runtime:diagnostic /tmp/review-check.sh \
+            < "$RUNNER_TEMP/helper-only/container-review.tar"
+      - name: Verify exact terminal prompt and cancel without installing
+        run: |
+          docker run --rm -i --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 32 --memory 768m \
+            --tmpfs /work:rw,exec,nosuid,nodev,size=320m,mode=0700,uid=65532,gid=65532 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/run-clean-review.sh,dst=/tmp/review-check.sh,readonly" \
+            --entrypoint /bin/bash hub-clean-runtime:diagnostic /tmp/review-check.sh cancel \
             < "$RUNNER_TEMP/helper-only/container-review.tar"

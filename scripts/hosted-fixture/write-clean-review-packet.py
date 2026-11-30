@@ -9,12 +9,12 @@ import stat
 import sys
 import tarfile
 
-assert len(sys.argv) == 3
-root, probe = (Path(x).resolve(strict=True) for x in sys.argv[1:])
+assert len(sys.argv) == 4
+root, probe, cancel = (Path(x).resolve(strict=True) for x in sys.argv[1:])
 assert root == Path(os.environ["RUNNER_TEMP"]).resolve() / "helper-only"
 source = root / "checked-envelope"
 assert source.is_dir() and not source.is_symlink()
-assert probe.name == "preprompt.cjs"
+assert probe.name == "preprompt.cjs" and cancel.name == "cancel-probe.py"
 receipt = json.loads((root/"fixture-receipt.json").read_bytes())
 assert receipt["installerRan"] is False and receipt["qualification"] is False
 assert receipt["fileCount"] == 92
@@ -72,6 +72,9 @@ with target.open("xb") as archive_file, tarfile.open(fileobj=archive_file,mode="
     code=probe.read_bytes()
     assert len(code)<16_384
     add_bytes("review-probe.cjs",code)
+    control=cancel.read_bytes()
+    assert 0<len(control)<65536
+    add_bytes("cancel-probe.py",control)
     add_bytes("transport.sha256",("\n".join(sums)+"\n").encode())
 assert 230_000_000 < target.stat().st_size < 300_000_000
 print("Exact 92-member envelope staged as a private stream; not uploaded.")

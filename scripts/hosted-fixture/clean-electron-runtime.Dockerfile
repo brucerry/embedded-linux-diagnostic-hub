@@ -19,7 +19,7 @@ RUN printf '%s\n' \
         libglib2.0-0t64 libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 \
         libcups2t64 libdbus-1-3 libcairo2 libgtk-3-0t64 libpango-1.0-0 \
         libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 \
-        libexpat1 libxcb1 libxkbcommon0 libudev1 libasound2t64 libatspi2.0-0t64 \
+        python3 libexpat1 libxcb1 libxkbcommon0 libudev1 libasound2t64 libatspi2.0-0t64 \
     && dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort > /usr/share/diagnostic-runtime-packages.tsv \
     && sha256sum /usr/share/diagnostic-runtime-packages.tsv > /usr/share/diagnostic-runtime-packages.sha256
 USER 65532:65532
