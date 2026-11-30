@@ -69,14 +69,14 @@ jobs:
         run: |
           umask 077
           /usr/bin/python3 -I -B scripts/hosted-fixture/prepare-pty.py "$RUNNER_TEMP/helper-only"
-      - name: Run pinned terminal install with no menu or app launch
+      - name: Reach the native review boundary without giving consent
         run: |
           umask 077
           root="$RUNNER_TEMP/helper-only"
+          probe="$GITHUB_WORKSPACE/scripts/hosted-fixture/preprompt.cjs"
           export HOME="$root/pty-home"
           cd "$HOME/case/operations/install"
-          /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
-            /usr/bin/python3 -I -B "$root/installer-stage/source/scripts/linux-owned-installation-pty.py" \
-            --request "$PWD/request.json" --sha256 "$(cat request.sha256)"
-      - name: Verify retired installer and installed ownership records
-        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-install.py "$RUNNER_TEMP/helper-only"
+          /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C ELECTRON_RUN_AS_NODE=1 \
+            "$HOME/case/envelope-a/app/diagnostic-hub" "$probe" "$root"
+      - name: Verify review content and unchanged directories after cancellation
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only"
