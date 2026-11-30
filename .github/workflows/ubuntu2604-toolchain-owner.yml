@@ -23,6 +23,33 @@ jobs:
           mkdir -m700 "$RUNNER_TEMP/helper-only"
       - name: Verify Ubuntu release and runner identity
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py host "$RUNNER_TEMP/helper-only"
+      - name: Sample process census safety without running the installer
+        id: process_census_probe
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/classify-proc.py
+      - name: 'Process census diagnostic: stable sample'
+        if: steps.process_census_probe.outputs.result == 'stable'
+        run: 'true'
+      - name: 'Process census diagnostic: process count exceeded bound'
+        if: steps.process_census_probe.outputs.result == 'cap'
+        run: 'true'
+      - name: 'Process census diagnostic: process vanished before inspection'
+        if: steps.process_census_probe.outputs.result == 'pid-vanished'
+        run: 'true'
+      - name: 'Process census diagnostic: same-user executable unavailable'
+        if: steps.process_census_probe.outputs.result == 'exe-unavailable'
+        run: 'true'
+      - name: 'Process census diagnostic: same-user executable path not canonical'
+        if: steps.process_census_probe.outputs.result == 'exe-path'
+        run: 'true'
+      - name: 'Process census diagnostic: process identity changed during sample'
+        if: steps.process_census_probe.outputs.result == 'identity-changed'
+        run: 'true'
+      - name: 'Process census diagnostic: PID set changed during sample'
+        if: steps.process_census_probe.outputs.result == 'pid-set-changed'
+        run: 'true'
+      - name: 'Process census diagnostic: process metadata read refused'
+        if: steps.process_census_probe.outputs.result == 'proc-read-failure'
+        run: 'true'
       - name: Verify explicit GCC 15 canonical path and file metadata
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-path "$RUNNER_TEMP/helper-only"
       - name: Query the installed package database for the compiler path
