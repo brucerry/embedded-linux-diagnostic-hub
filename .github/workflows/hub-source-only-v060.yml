@@ -184,3 +184,48 @@ jobs:
           grep -E 'Type:.*DYN' <<< "$header"
           grep -E 'Machine:.*X86-64' <<< "$header"
           test ! -e node_modules
+      - name: Bind fresh helper receipt to private Linux resource staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -B -I - "${HUB_HELPER_OUT:?}" <<'PY'
+          import hashlib
+          import io
+          import json
+          import pathlib
+          import sys
+          import tarfile
+
+          root = pathlib.Path(sys.argv[1])
+          assert root.is_absolute() and root.resolve() == root
+          name = 'diagnostic_hub_rename_noreplace.node'
+          member_name = 'resources/' + name
+          source = root / 'compile' / name
+          metadata = root / 'compile' / 'build-info.json'
+          assert not source.is_symlink() and not metadata.is_symlink()
+          assert 0 < source.stat().st_size <= 32 * 1024**2
+          assert 0 < metadata.stat().st_size <= 65536
+          receipt = json.loads(metadata.read_bytes())
+          binary = source.read_bytes()
+          digest = lambda b: hashlib.sha256(b).hexdigest()
+          for k, v in dict(schemaVersion=1, abiVersion=2, napiVersion=8, statusVersion=1,
+                           platform='linux', arch='x64', filename=name,
+                           bytes=len(binary), sha256=digest(binary)).items():
+              assert receipt[k] == v
+          assert receipt['sourceSHA256'] == digest(pathlib.Path('native/linux-rename-noreplace/rename-noreplace.c').read_bytes())
+          assert receipt['bindingSHA256'] == digest(pathlib.Path('native/linux-rename-noreplace/binding.gyp').read_bytes())
+          inventory = root / 'private-helper-resource-only.tar'
+          with tarfile.open(inventory, 'x', format=tarfile.USTAR_FORMAT) as archive:
+              info = tarfile.TarInfo(member_name)
+              info.mode = 0o644
+              info.size = len(binary)
+              archive.addfile(info, io.BytesIO(binary))
+          with tarfile.open(inventory, 'r:') as archive:
+              item = archive.next()
+              assert item.isfile() and item.name == member_name and item.mode == 0o644
+              assert item.size == len(binary) and archive.next() is None
+              with archive.extractfile(item) as readback:
+                  assert digest(readback.read(len(binary) + 1)) == receipt['sha256']
+          print('Fresh helper resource round-trip verified; no native loading, installer, or release asset.')
+          PY
