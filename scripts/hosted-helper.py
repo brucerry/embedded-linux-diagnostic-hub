@@ -42,8 +42,13 @@ def verify_stock(raw, expected_package=None, through="bytes"):
     return p, hashlib.sha256(data).hexdigest()
 
 
+GCC = "/usr/bin/x86_64-linux-gnu-gcc-15"
+GCC_PACKAGE = "gcc-15-x86-64-linux-gnu"
+
+
 def gcc_path(name):
-    p = query("/usr/bin/cc", "-print-prog-name=" + name)
+    cc, _ = verify_stock(GCC, GCC_PACKAGE)
+    p = query(str(cc), "-print-prog-name=" + name)
     return p if "/" in p else "/usr/bin/" + p
 
 
@@ -53,7 +58,7 @@ def check_host(_root):
 
 
 def check_compiler(_root):
-    cc, _ = verify_stock("/usr/bin/cc")
+    cc, _ = verify_stock(GCC, GCC_PACKAGE)
     assert query(str(cc), "-dumpmachine") == "x86_64-linux-gnu"
 
 
@@ -64,7 +69,7 @@ def check_bfd():
 
 
 def toolchain(root):
-    cc, _ = verify_stock("/usr/bin/cc")
+    cc, cc_digest = verify_stock(GCC, GCC_PACKAGE)
     ld, digest = check_bfd()
     tool = root/"tools"
     tool.mkdir(mode=0o700)
@@ -76,7 +81,7 @@ def toolchain(root):
     wrapper.chmod(0o700)
     flags = ["-B" + str(tool) + "/", "-fuse-ld=bfd"]
     assert pathlib.Path(query(str(cc), *flags, "-print-prog-name=ld.bfd")) == wrapper
-    (root/"selection.json").write_text(json.dumps({"cc":str(cc),"ld":str(ld),"ldSha256":digest,
+    (root/"selection.json").write_text(json.dumps({"cc":str(cc),"ccSha256":cc_digest,"ld":str(ld),"ldSha256":digest,
         "wrapperSha256":hashlib.sha256(wrapper.read_bytes()).hexdigest()}))
     print("Compiled test will select the verified GNU BFD linker through the private prefix")
 
@@ -121,6 +126,9 @@ def acquire(root):
 
 def build(root):
     s=json.loads((root/"selection.json").read_text())
+    cc, digest = verify_stock(GCC, GCC_PACKAGE)
+    assert str(cc) == s["cc"] and digest == s["ccSha256"]
+    assert query(str(cc), "-dumpmachine") == "x86_64-linux-gnu"
     tools=root/"tools"
     wrapper=tools/"ld.bfd"
     assert hashlib.sha256(wrapper.read_bytes()).hexdigest()==s["wrapperSha256"]
@@ -147,9 +155,9 @@ def build(root):
 
 checks = {
     "host": check_host,
-    "gcc-path": lambda _root: verify_stock("/usr/bin/cc", through="path"),
-    "gcc-package": lambda _root: verify_stock("/usr/bin/cc", through="package"),
-    "gcc-bytes": lambda _root: verify_stock("/usr/bin/cc"),
+    "gcc-path": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="path"),
+    "gcc-package": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="package"),
+    "gcc-bytes": lambda _root: verify_stock(GCC, GCC_PACKAGE),
     "compiler": check_compiler,
     "cc1": lambda _root: verify_stock(gcc_path("cc1")),
     "collect2": lambda _root: verify_stock(gcc_path("collect2")),

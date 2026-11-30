@@ -23,9 +23,9 @@ jobs:
           mkdir -m700 "$RUNNER_TEMP/helper-only"
       - name: Verify Ubuntu release and runner identity
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py host "$RUNNER_TEMP/helper-only"
-      - name: Verify GCC canonical path and file metadata
+      - name: Verify explicit GCC 15 canonical path and file metadata
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-path "$RUNNER_TEMP/helper-only"
-      - name: Verify installed GCC package owns the canonical path
+      - name: Verify named Ubuntu GCC 15 package owns the canonical path
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-package "$RUNNER_TEMP/helper-only"
       - name: Verify GCC bytes match the package checksum
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-bytes "$RUNNER_TEMP/helper-only"
