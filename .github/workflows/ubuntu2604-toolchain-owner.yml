@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/ci/v060-ubuntu2604-toolchain-owner-20261130' &&
       github.run_attempt == 1 && github.sha == github.workflow_sha
     runs-on: ubuntu-26.04
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -61,3 +61,18 @@ jobs:
           "$RUNNER_TEMP/helper-only/fixture-node" scripts/hosted-fixture/assemble.mjs "$RUNNER_TEMP/helper-only"
       - name: Verify all diagnostic members and helper provenance independently
         run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-envelope.py "$RUNNER_TEMP/helper-only"
+      - name: Admit one digest-bound disposable terminal request
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/prepare-pty.py "$RUNNER_TEMP/helper-only"
+      - name: Run pinned terminal install with no menu or app launch
+        run: |
+          umask 077
+          root="$RUNNER_TEMP/helper-only"
+          export HOME="$root/pty-home"
+          cd "$HOME/case/operations/install"
+          /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LC_ALL=C \
+            /usr/bin/python3 -I -B "$root/installer-stage/source/scripts/linux-owned-installation-pty.py" \
+            --request "$PWD/request.json" --sha256 "$(cat request.sha256)"
+      - name: Verify retired installer and installed ownership records
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-install.py "$RUNNER_TEMP/helper-only"
