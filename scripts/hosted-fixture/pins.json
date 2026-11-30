@@ -1,0 +1,173 @@
+{
+  "npm": {
+    "node_modules/@electron/asar": {
+      "dependencies": {
+        "commander": "node_modules/commander",
+        "glob": "node_modules/glob",
+        "minimatch": "node_modules/@electron/asar/node_modules/minimatch"
+      },
+      "integrity": "sha512-i4/rNPRS84t0vSRa2HorerGRXWyF4vThfHesw0dmcWHp+cspK743UanA0suA5Q5y8kzY2y6YKrvbIUn69BCAiA==",
+      "url": "https://registry.npmjs.org/@electron/asar/-/asar-3.4.1.tgz",
+      "version": "3.4.1"
+    },
+    "node_modules/@electron/asar/node_modules/balanced-match": {
+      "dependencies": {},
+      "integrity": "sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==",
+      "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+      "version": "1.0.2"
+    },
+    "node_modules/@electron/asar/node_modules/brace-expansion": {
+      "dependencies": {
+        "balanced-match": "node_modules/@electron/asar/node_modules/balanced-match",
+        "concat-map": "node_modules/concat-map"
+      },
+      "integrity": "sha512-9zeA+KLZNNzglF2TPKRQEDyx6Yby7daAkuy8MiPzpXPsYDWi/DRM8jmwUDxokQjYqBpv5DgPiwD4h4ZZSy1Ujw==",
+      "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.21.tgz",
+      "version": "1.1.21"
+    },
+    "node_modules/@electron/asar/node_modules/minimatch": {
+      "dependencies": {
+        "brace-expansion": "node_modules/@electron/asar/node_modules/brace-expansion"
+      },
+      "integrity": "sha512-VgjWUsnnT6n+NUk6eZq77zeFdpW2LWDzP6zFGrCbHXiYNul5Dzqk2HHQ5uFH2DNW5Xbp8+jVzaeNt94ssEEl4w==",
+      "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+      "version": "3.1.5"
+    },
+    "node_modules/commander": {
+      "dependencies": {},
+      "integrity": "sha512-P0CysNDQ7rtVw4QIQtm+MRxV66vKFSvlsQvGYXZWR3qFU0jlMKHZZZgw8e+8DSah4UDKMqnknRDQz+xuQXQ/Zg==",
+      "url": "https://registry.npmjs.org/commander/-/commander-5.1.0.tgz",
+      "version": "5.1.0"
+    },
+    "node_modules/concat-map": {
+      "dependencies": {},
+      "integrity": "sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==",
+      "url": "https://registry.npmjs.org/concat-map/-/concat-map-0.0.1.tgz",
+      "version": "0.0.1"
+    },
+    "node_modules/fs.realpath": {
+      "dependencies": {},
+      "integrity": "sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==",
+      "url": "https://registry.npmjs.org/fs.realpath/-/fs.realpath-1.0.0.tgz",
+      "version": "1.0.0"
+    },
+    "node_modules/glob": {
+      "dependencies": {
+        "fs.realpath": "node_modules/fs.realpath",
+        "inflight": "node_modules/inflight",
+        "inherits": "node_modules/inherits",
+        "minimatch": "node_modules/glob/node_modules/minimatch",
+        "once": "node_modules/once",
+        "path-is-absolute": "node_modules/path-is-absolute"
+      },
+      "integrity": "sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==",
+      "url": "https://registry.npmjs.org/glob/-/glob-7.2.3.tgz",
+      "version": "7.2.3"
+    },
+    "node_modules/glob/node_modules/balanced-match": {
+      "dependencies": {},
+      "integrity": "sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==",
+      "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz",
+      "version": "1.0.2"
+    },
+    "node_modules/glob/node_modules/brace-expansion": {
+      "dependencies": {
+        "balanced-match": "node_modules/glob/node_modules/balanced-match",
+        "concat-map": "node_modules/concat-map"
+      },
+      "integrity": "sha512-9zeA+KLZNNzglF2TPKRQEDyx6Yby7daAkuy8MiPzpXPsYDWi/DRM8jmwUDxokQjYqBpv5DgPiwD4h4ZZSy1Ujw==",
+      "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-1.1.21.tgz",
+      "version": "1.1.21"
+    },
+    "node_modules/glob/node_modules/minimatch": {
+      "dependencies": {
+        "brace-expansion": "node_modules/glob/node_modules/brace-expansion"
+      },
+      "integrity": "sha512-VgjWUsnnT6n+NUk6eZq77zeFdpW2LWDzP6zFGrCbHXiYNul5Dzqk2HHQ5uFH2DNW5Xbp8+jVzaeNt94ssEEl4w==",
+      "url": "https://registry.npmjs.org/minimatch/-/minimatch-3.1.5.tgz",
+      "version": "3.1.5"
+    },
+    "node_modules/inflight": {
+      "dependencies": {
+        "once": "node_modules/once",
+        "wrappy": "node_modules/wrappy"
+      },
+      "integrity": "sha512-k92I/b08q4wvFscXCLvqfsHCrjrF7yiXsQuIVvVE7N82W3+aqpzuUdBbfhWcy/FZR3/4IgflMgKLOsvPDrGCJA==",
+      "url": "https://registry.npmjs.org/inflight/-/inflight-1.0.6.tgz",
+      "version": "1.0.6"
+    },
+    "node_modules/inherits": {
+      "dependencies": {},
+      "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==",
+      "url": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz",
+      "version": "2.0.4"
+    },
+    "node_modules/once": {
+      "dependencies": {
+        "wrappy": "node_modules/wrappy"
+      },
+      "integrity": "sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==",
+      "url": "https://registry.npmjs.org/once/-/once-1.4.0.tgz",
+      "version": "1.4.0"
+    },
+    "node_modules/path-is-absolute": {
+      "dependencies": {},
+      "integrity": "sha512-AVbw3UJ2e9bq64vSaS9Am0fje1Pa8pbGqTTsmXfaIiMpnr5DlDhfJOuLj9Sf95ZPVDAUerDfEk88MPmPe7UCQg==",
+      "url": "https://registry.npmjs.org/path-is-absolute/-/path-is-absolute-1.0.1.tgz",
+      "version": "1.0.1"
+    },
+    "node_modules/semver": {
+      "dependencies": {},
+      "integrity": "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==",
+      "url": "https://registry.npmjs.org/semver/-/semver-7.8.5.tgz",
+      "version": "7.8.5"
+    },
+    "node_modules/typescript": {
+      "dependencies": {},
+      "integrity": "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==",
+      "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "version": "5.9.3"
+    },
+    "node_modules/wrappy": {
+      "dependencies": {},
+      "integrity": "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==",
+      "url": "https://registry.npmjs.org/wrappy/-/wrappy-1.0.2.tgz",
+      "version": "1.0.2"
+    }
+  },
+  "source": {
+    "commit": "8078fb5f83b4d87c70e9806b1f90881a5c26da05",
+    "directFilePins": {
+      "electron/installation-maintenance.ts": "f94b7dec9e8faeb4be39d6ffcb7a93c5a56155dcffb63d9f829a1ad26c171fd0",
+      "electron/linux-initial-uninstall.ts": "3cca642cb79d20b369e1c43f8f308c50383d1654706972ab07c11333b992d184",
+      "electron/linux-menu-ownership.ts": "f1ed8e5c7db942edc67628733e7c52e55a0cb79e3bb320d4460d740f138a3eeb",
+      "electron/linux-native-backend.ts": "89c4e988a04116652528d3cece2ba4455e5d55f0dad77c6bd3c2c0d01cd97e07",
+      "electron/linux-native-driver.ts": "dee05610e2a3e079aff655b979263d6d6af102b56ce6745fb8fc6f60e27a049f",
+      "electron/linux-native-host.ts": "08b45b4b80fee4fcf584f9f8af6ea0536c361ce6aea89a5b5fe6313ce1a63caa",
+      "electron/linux-owned-launch.ts": "a71dca03287975f18ff43dc713c544f219e473e53289fefd07155a21fd43935c",
+      "electron/linux-permanent-setup.ts": "4c7f8a672121556d7b03e6d82a4ef4a062d0f829416fbeffcbc5371844d8d9f5",
+      "electron/linux-rename-noreplace.ts": "9ec569ac2b4e639b0cfaeeb2c64842af115c34c45d204460e4635ec1a263513c",
+      "electron/linux-retained-cleanup.ts": "0bfabaee24cf6c64dd20a0f3b16a41eb579b30641a3d5ade5c014693bc762113",
+      "electron/linux-setup-prompts.ts": "45ab4537ad96ae5b1b250f703a0147c32d21dad23be7a748de5bc8bebb2b4aa6",
+      "electron/linux-setup-readback-native.ts": "5798509d3566e63cda75bfd2fc7f33b91c6a9b28fd0bffe6e8b98e9ea11ee17d",
+      "electron/linux-setup-readback.ts": "2b044705a63f6447519e6f9f82e597396c97f370034c79c07ff111fbf9d020ee",
+      "electron/linux-setup-readiness.ts": "1b31626f4f0ee0f3e72728bb18caa6e631ced7e15ff0f5215c27ca6ccc7448d9",
+      "electron/linux-setup-review.ts": "ac3d540b4ba2392d565a2a7d3863ec2d984ab9f0f4b116472eb1ad95c6493903",
+      "electron/linux-setup-ui.ts": "88f59b2bdb3bfc59b60f6651e70227d5ee316d24e516638c67514203a1059573",
+      "electron/linux-transaction-model.ts": "28b174204047d2132a35e13414f7dfeb3ea4391151382d0d1626a358112d872a",
+      "electron/linux-window-identity.ts": "60f8081393253b7694fec923ebc3b6defd6c169a32b72aaec58057b66da044e6",
+      "electron/physical-fs.ts": "ca6918302148d1c6a7f17a072b1aad7610d7addcaa57089f1759c58365d02dd1",
+      "electron/setup-paths.ts": "6d9dfa9362c95025b3f4fcdaf06fcc515265cdbf86b6952e5fb1bd68763d11fc",
+      "scripts/lib/linux-review-package.mjs": "d4c50b7c92b68870ed91d2fd4f117dfed3d92828478a1fa1beadf88d6aa21563",
+      "scripts/lib/linux-setup-envelope.ts": "7afbdaf57a822edfbe8b8044732928553c4c77d4529f037571f3f41e71a9e3b8",
+      "scripts/linux-installed-launcher.sh": "a6af1c5643ed017386ff7bf14d564249034049e257119ed54438f5035a785710",
+      "scripts/linux-launcher.sh": "4559c391eaa2a9dee7aeae4eede24effad21a0493897232d41f465f1dae6d5fc",
+      "scripts/linux-owned-installation-pty.py": "905e047c66bdb7367205c610a0e43fd3e90b5ea4fa03d9256c3c889e36971a2a",
+      "scripts/linux-setup-install.cts": "b378ac9329b83ad498e90623bddceb0e9ba1c820f770f20bbaf6ac21d5f8a861",
+      "scripts/linux-setup-install.sh": "fa0a24c65187a2029b1dcb1e1083936b132af7cce19f6ad45cb18380fc0f9211",
+      "shared/installation.ts": "0959e80f9916ed08c2ff6f2c54f750bdc2a1e19c2dc988b9a83b4c567d166a7d",
+      "shared/setup-boot-identity.ts": "9427214a6aca1e1efc8040b486674a6b26125790b2603e6a3f11cb0a8f43cc3b"
+    },
+    "tree": "e2b3d22a30a5a20be0c299a337dcf2144c13603d"
+  }
+}
