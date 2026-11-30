@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/ci/v060-clean-process-venue-20261130' &&
       github.run_attempt == 1 && github.sha == github.workflow_sha
     runs-on: ubuntu-26.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     env:
       IMAGE: docker.io/library/ubuntu@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6
     steps:
@@ -82,3 +82,126 @@ jobs:
         env:
           CLOSURE: ${{ steps.closure.outputs.closure }}
         run: test "$CLOSURE" = present
+      - name: Verify checkout and create private workspace
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m700 "$RUNNER_TEMP/helper-only"
+      - name: Verify Ubuntu release and runner identity
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py host "$RUNNER_TEMP/helper-only"
+      - name: Sample process census safety without running the installer
+        id: process_census_probe
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/classify-proc.py
+      - name: 'Process census diagnostic: stable sample'
+        if: steps.process_census_probe.outputs.result == 'stable'
+        run: 'true'
+      - name: 'Process census diagnostic: process count exceeded bound'
+        if: steps.process_census_probe.outputs.result == 'cap'
+        run: 'true'
+      - name: 'Process census diagnostic: process vanished before inspection'
+        if: steps.process_census_probe.outputs.result == 'pid-vanished'
+        run: 'true'
+      - name: 'Process census diagnostic: same-user executable unavailable'
+        if: steps.process_census_probe.outputs.result == 'exe-unavailable'
+        run: 'true'
+      - name: 'Process census diagnostic: same-user executable path not canonical'
+        if: steps.process_census_probe.outputs.result == 'exe-path'
+        run: 'true'
+      - name: 'Process census diagnostic: process identity changed during sample'
+        if: steps.process_census_probe.outputs.result == 'identity-changed'
+        run: 'true'
+      - name: 'Process census diagnostic: PID set changed during sample'
+        if: steps.process_census_probe.outputs.result == 'pid-set-changed'
+        run: 'true'
+      - name: 'Process census diagnostic: process metadata read refused'
+        if: steps.process_census_probe.outputs.result == 'proc-read-failure'
+        run: 'true'
+      - name: Verify explicit GCC 15 canonical path and file metadata
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-path "$RUNNER_TEMP/helper-only"
+      - name: Query the installed package database for the compiler path
+        id: gcc_lookup
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-lookup "$RUNNER_TEMP/helper-only"
+      - name: 'Package lookup: record returned within five seconds'
+        if: steps.gcc_lookup.outputs.result == 'record-within-five-seconds'
+        run: 'true'
+      - name: 'Package lookup: record returned after five seconds'
+        if: steps.gcc_lookup.outputs.result == 'record-after-five-seconds'
+        run: 'true'
+      - name: 'Package lookup: no output with zero exit'
+        if: steps.gcc_lookup.outputs.result == 'empty-output'
+        run: 'true'
+      - name: 'Package lookup: exceeded fifteen seconds'
+        if: steps.gcc_lookup.outputs.result == 'timed-out'
+        run: 'true'
+      - name: 'Package lookup: dpkg-query exited one'
+        if: steps.gcc_lookup.outputs.result == 'not-found-or-query-error'
+        run: 'true'
+      - name: 'Package lookup: dpkg-query returned another nonzero status'
+        if: steps.gcc_lookup.outputs.result == 'query-error'
+        run: 'true'
+      - name: Require successful package lookup before verifying its owner
+        env:
+          LOOKUP: ${{ steps.gcc_lookup.outputs.result }}
+        run: test "$LOOKUP" = record-within-five-seconds || test "$LOOKUP" = record-after-five-seconds
+      - name: Require exactly one recorded owner matching the named GCC package
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-owner "$RUNNER_TEMP/helper-only"
+      - name: Verify the recorded GCC owner is fully installed
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-package "$RUNNER_TEMP/helper-only"
+      - name: Verify GCC bytes match the package checksum
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-bytes "$RUNNER_TEMP/helper-only"
+      - name: Recheck GCC package bytes and verify target triplet
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py compiler "$RUNNER_TEMP/helper-only"
+      - name: Verify GCC cc1 path and package bytes
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py cc1 "$RUNNER_TEMP/helper-only"
+      - name: Verify GCC collect2 path and package bytes
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py collect2 "$RUNNER_TEMP/helper-only"
+      - name: Verify assembler path and package bytes
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py assembler "$RUNNER_TEMP/helper-only"
+      - name: Verify explicit GNU BFD linker package and version
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py bfd "$RUNNER_TEMP/helper-only"
+      - name: Verify GCC selects the private BFD wrapper
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py toolchain "$RUNNER_TEMP/helper-only"
+      - name: Verify official source and SDK header bytes
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py acquire "$RUNNER_TEMP/helper-only"
+      - name: Build with the selected linker and inspect the diagnostic ELF
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py build "$RUNNER_TEMP/helper-only"
+      - name: Pin same-job helper ELF dependencies and symbol versions
+        run: /usr/bin/python3 -I -B scripts/hosted-helper-abi.py "$RUNNER_TEMP/helper-only"
+      - name: Verify exact Electron and load the same-job helper
+        run: /usr/bin/python3 -I -B scripts/hosted-electron-load.py "$RUNNER_TEMP/helper-only"
+      - name: Download the 29 frozen fixture source members
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only" source
+      - name: Download the 18 allowlisted npm archives without running them
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only" npm
+      - name: Verify fixture source digests and npm archive integrity
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only" verify
+      - name: Reverify the Node archive and extract only its compiler runtime
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/stage-node.py "$RUNNER_TEMP/helper-only"
+      - name: Emit installer code and assemble the nonshipping envelope
+        run: |
+          umask 077
+          "$RUNNER_TEMP/helper-only/fixture-node" scripts/hosted-fixture/emit-installer.cjs "$RUNNER_TEMP/helper-only/installer-stage"
+          "$RUNNER_TEMP/helper-only/fixture-node" scripts/hosted-fixture/assemble.mjs "$RUNNER_TEMP/helper-only"
+      - name: Verify all diagnostic members and helper provenance independently
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-envelope.py "$RUNNER_TEMP/helper-only"
+      - name: Prepare a verified local stream for the clean review container
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/write-clean-review-packet.py \
+            "$RUNNER_TEMP/helper-only" scripts/hosted-fixture/preprompt.cjs
+      - name: Verify the owned fixture and render review text without consent
+        run: |
+          docker run --rm -i --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 32 --memory 768m \
+            --tmpfs /work:rw,exec,nosuid,nodev,size=320m,mode=0700,uid=65532,gid=65532 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/run-clean-review.sh,dst=/tmp/review-check.sh,readonly" \
+            --entrypoint /bin/bash hub-clean-runtime:diagnostic /tmp/review-check.sh \
+            < "$RUNNER_TEMP/helper-only/container-review.tar"
