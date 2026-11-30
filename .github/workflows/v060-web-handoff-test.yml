@@ -1,0 +1,101 @@
+name: Hub Web inert artifact handoff
+on:
+    push:
+        branches: [review/v060-web-handoff-test]
+        paths: [.github/workflows/v060-web-handoff-test.yml]
+permissions: {}
+jobs:
+    produce-test-zip:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/review/v060-web-handoff-test' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+        outputs:
+            artifact-id: ${{ steps.upload.outputs.artifact-id }}
+            carrier-sha256: ${{ steps.upload.outputs.artifact-digest }}
+        steps:
+            - name: Generate fixed test-only ZIP
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  mkdir -m 700 "$RUNNER_TEMP/web-transfer-fixture"
+                  python3 -B - "$RUNNER_TEMP/web-transfer-fixture/Hub-Test-Only-Web.zip" <<'PY'
+                  import stat,sys,zipfile
+                  r=zipfile.ZipInfo('TEST-ONLY.txt',(2026,1,1,0,0,0))
+                  r.create_system=3;r.external_attr=(stat.S_IFREG|0o644)<<16
+                  with zipfile.ZipFile(sys.argv[1],'x',compression=zipfile.ZIP_STORED) as z:
+                      z.writestr(r,b'Hub Web transfer fixture. Not a release artifact.\n')
+                  PY
+                  cd "$RUNNER_TEMP/web-transfer-fixture"
+                  printf '%s  %s\n' 68d7e4d0e21f5a6620fc5349185d652b89fff18cc013f1ddd1beb65656c7ae51 Hub-Test-Only-Web.zip | sha256sum --check --strict
+            - name: Upload the test-only ZIP
+              id: upload
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              with:
+                  name: Hub Test-Only Web Handoff
+                  path: ${{ runner.temp }}/web-transfer-fixture/Hub-Test-Only-Web.zip
+                  retention-days: 1
+                  overwrite: false
+                  if-no-files-found: error
+    verify-test-zip:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/review/v060-web-handoff-test' && github.run_attempt == 1
+        needs: [produce-test-zip]
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - name: Verify the selected exact artifact and transport metadata
+              shell: bash
+              env:
+                  ARTIFACT_ID: ${{ needs.produce-test-zip.outputs.artifact-id }}
+                  CARRIER_SHA256: ${{ needs.produce-test-zip.outputs.carrier-sha256 }}
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+                  [[ "$CARRIER_SHA256" =~ ^[a-f0-9]{64}$ ]]
+                  gh api "repos/brucerry/embedded-linux-diagnostic-hub/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/web-transfer-metadata.json"
+                  python3 -B - "$RUNNER_TEMP/web-transfer-metadata.json" <<'PY'
+                  import json,os,sys
+                  from pathlib import Path
+                  p=Path(sys.argv[1])
+                  assert 0<p.stat().st_size<65536
+                  x=json.loads(p.read_bytes())
+                  assert str(x['id'])==os.environ['ARTIFACT_ID']
+                  assert x['name']=='Hub Test-Only Web Handoff'
+                  assert x['expired'] is False and 0<x['size_in_bytes']<=65536
+                  assert x['digest']=='sha256:'+os.environ['CARRIER_SHA256']
+                  w=x['workflow_run']
+                  assert str(w['id'])==os.environ['GITHUB_RUN_ID']
+                  assert str(w['repository_id'])==os.environ['GITHUB_REPOSITORY_ID']
+                  assert str(w['head_repository_id'])==os.environ['GITHUB_REPOSITORY_ID']
+                  assert w['head_sha']==os.environ['GITHUB_SHA']
+                  PY
+            - name: Download one exact artifact ID with hard digest failure
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ needs.produce-test-zip.outputs.artifact-id }}
+                  digest-mismatch: error
+                  path: ${{ runner.temp }}/web-transfer-readback
+            - name: Verify the inner test ZIP independently
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd "$RUNNER_TEMP/web-transfer-readback"
+                  printf '%s  %s\n' 68d7e4d0e21f5a6620fc5349185d652b89fff18cc013f1ddd1beb65656c7ae51 Hub-Test-Only-Web.zip | sha256sum --check --strict
+                  python3 -B - <<'PY'
+                  from pathlib import Path
+                  import zipfile
+                  assert sorted(p.name for p in Path('.').iterdir())==['Hub-Test-Only-Web.zip']
+                  p=Path('Hub-Test-Only-Web.zip')
+                  assert p.is_file() and not p.is_symlink()
+                  with zipfile.ZipFile(p) as z:
+                      assert z.namelist()==['TEST-ONLY.txt']
+                      assert z.read('TEST-ONLY.txt')==b'Hub Web transfer fixture. Not a release artifact.\n'
+                  PY
