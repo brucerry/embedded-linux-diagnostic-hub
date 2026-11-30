@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, mkdtemp, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { sandboxedLinuxRendererStatus } from './linux-staged-renderer-status.mts';
 
 const executable = process.env.HUB_TEST_EXECUTABLE;
 const destination = process.env.HUB_STAGED_IDENTITY;
@@ -86,8 +87,19 @@ try {
         '__stagedQualification_' + randomUUID().replaceAll('-', ''),
     );
     if (process.platform === 'linux') {
-        const status = await readFile(`/proc/${identity.rendererPID}/status`, 'utf8');
-        identity.osSandboxed = /^NoNewPrivs:\s+1$/m.test(status) && /^Seccomp:\s+2$/m.test(status);
+        const processDirectory = `/proc/${identity.rendererPID}`;
+        const start = (stat: string) => {
+            const delimiter = stat.lastIndexOf(') ');
+            assert.ok(delimiter >= 0, 'Invalid Linux renderer proc stat');
+            const startTime = stat.slice(delimiter + 2).trim().split(/\s+/)[19];
+            assert.match(startTime ?? '', /^\d+$/, 'Invalid Linux renderer start identity');
+            return startTime;
+        };
+        const before = start(await readFile(`${processDirectory}/stat`, 'utf8'));
+        const status = await readFile(`${processDirectory}/status`, 'utf8');
+        const after = start(await readFile(`${processDirectory}/stat`, 'utf8'));
+        identity.osSandboxed =
+            before === after && sandboxedLinuxRendererStatus(status, identity.rendererPID);
     }
     identity.sandbox = identity.sandbox && identity.osSandboxed === true;
     assert.equal(identity.packaged, true);

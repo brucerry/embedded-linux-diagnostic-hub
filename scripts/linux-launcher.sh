@@ -14,7 +14,10 @@ fi
 missing_libraries() {
     local report missing status=0
     report=$(LC_ALL=C ldd "$binary" 2>&1) || status=$?
-    missing=$(printf '%s\n' "$report" | awk '/=> not found/ { print $1 }' | sort -u)
+    if ! missing=$(printf '%s\n' "$report" | awk '/=> not found/ { print $1 }' | sort -u); then
+        printf '%s\n' 'Could not parse the Diagnostic Hub executable library check.' >&2
+        return 1
+    fi
     if [[ $status != 0 && -z $missing ]]; then
         printf 'Could not check the Diagnostic Hub executable libraries:\n%s\n' "$report" >&2
         return 1

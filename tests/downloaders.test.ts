@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { downloaderTestCustody } from './fixtures/downloader-test-custody.ts';
 
 const launcher = path.resolve('public/download-run.sh');
+const linuxLauncher = path.resolve('scripts/linux-launcher.sh');
 
 async function closeFixture(
     root: string,
@@ -22,14 +23,20 @@ test(
     'Linux prerequisite installation requires explicit consent and rechecks libraries before launch',
     { skip: process.platform !== 'linux' },
     async (t) => {
-        for (const answer of ['n', 'y']) {
+        for (const [answer, failRecheck] of [
+            ['n', false],
+            ['y', false],
+            ['y', true],
+        ] as const) {
             const root = await mkdtemp(path.join(tmpdir(), 'hub-install-consent-'));
             const custody = downloaderTestCustody();
             try {
                 const bin = path.join(root, 'bin');
                 await mkdir(bin);
+                await writeFile(path.join(root, 'AppRun'), await readFile(linuxLauncher));
                 const scripts = {
                     ldd: '[ -f "$HUB_TEST_ROOT/installed" ] || { echo "libnss3.so => not found"; exit 1; }',
+                    awk: 'if [ "$HUB_TEST_FAIL_RECHECK" = 1 ] && [ -f "$HUB_TEST_ROOT/installed" ]; then exit 19; fi; exec "$HUB_TEST_AWK" "$@"',
                     sudo: 'exec "$@"',
                     'apt-get': 'printf "%s" "$*" > "$HUB_TEST_ROOT/installed"',
                 };
@@ -45,7 +52,7 @@ test(
                 const result = custody.run(() =>
                     spawnSync(
                         'script',
-                        ['-q', '-e', '-c', 'bash scripts/linux-launcher.sh', '/dev/null'],
+                        ['-q', '-e', '-c', 'bash "$HUB_TEST_ROOT/AppRun"', '/dev/null'],
                         {
                             input: answer + '\n',
                             encoding: 'utf8',
@@ -54,20 +61,33 @@ test(
                             env: {
                                 ...process.env,
                                 PATH: bin + path.delimiter + process.env.PATH,
-                                APPDIR: root,
                                 HUB_TEST_ROOT: root,
+                                HUB_TEST_FAIL_RECHECK: failRecheck ? '1' : '0',
+                                HUB_TEST_AWK: '/usr/bin/awk',
                             },
                         },
                     ),
                 );
                 assert.match(result.stdout, /Install these prerequisites now\? \[y\/N\]/);
                 if (answer === 'y') {
-                    assert.equal(result.status, 0, result.stdout + result.stderr);
+                    assert.equal(
+                        result.status,
+                        failRecheck ? 1 : 0,
+                        result.stdout + result.stderr,
+                    );
                     assert.equal(
                         await readFile(path.join(root, 'installed'), 'utf8'),
                         'install libnss3',
                     );
-                    await readFile(path.join(root, 'launched'));
+                    if (failRecheck) {
+                        assert.match(
+                            result.stdout,
+                            /Could not parse the Diagnostic Hub executable library check/,
+                        );
+                        await assert.rejects(readFile(path.join(root, 'launched')));
+                    } else {
+                        await readFile(path.join(root, 'launched'));
+                    }
                 } else {
                     assert.notEqual(result.status, 0);
                     await assert.rejects(readFile(path.join(root, 'installed')));
@@ -231,6 +251,8 @@ test(
         try {
             const bin = path.join(root, 'bin');
             await mkdir(bin);
+            await writeFile(path.join(root, 'AppRun'), await readFile(linuxLauncher));
+            await writeFile(path.join(root, 'diagnostic-hub'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
             await writeFile(
                 path.join(bin, 'ldd'),
                 '#!/bin/sh\necho "libnss3.so => not found"; exit 1\n',
@@ -257,12 +279,11 @@ test(
                 env: {
                     ...process.env,
                     PATH: bin + path.delimiter + process.env.PATH,
-                    APPDIR: root,
                     HUB_TEST_INSTALL_MARKER: path.join(root, 'installed'),
                 },
             };
             const result = custody.run(() =>
-                spawnSync('bash', [path.resolve('scripts/linux-launcher.sh')], options),
+                spawnSync('bash', [path.join(root, 'AppRun')], options),
             );
             assert.notEqual(result.status, 0);
             assert.match(result.stderr, /libnss3.so/);
