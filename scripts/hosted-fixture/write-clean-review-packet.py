@@ -9,8 +9,9 @@ import stat
 import sys
 import tarfile
 
-assert len(sys.argv) == 4
-root, probe, cancel = (Path(x).resolve(strict=True) for x in sys.argv[1:])
+assert len(sys.argv) in (4, 6)
+root, probe, cancel = (Path(x).resolve(strict=True) for x in sys.argv[1:4])
+apply = tuple(Path(x).resolve(strict=True) for x in sys.argv[4:])
 assert root == Path(os.environ["RUNNER_TEMP"]).resolve() / "helper-only"
 source = root / "checked-envelope"
 assert source.is_dir() and not source.is_symlink()
@@ -75,6 +76,15 @@ with target.open("xb") as archive_file, tarfile.open(fileobj=archive_file,mode="
     control=cancel.read_bytes()
     assert 0<len(control)<65536
     add_bytes("cancel-probe.py",control)
+    if apply:
+        companion, checker = apply
+        assert companion.name == "linux-owned-installation-pty.py" and checker.name == "check-install.py"
+        exact_companion = companion.read_bytes()
+        assert hashlib.sha256(exact_companion).hexdigest() == "905e047c66bdb7367205c610a0e43fd3e90b5ea4fa03d9256c3c889e36971a2a"
+        acceptance = checker.read_bytes()
+        assert 0 < len(acceptance) < 65536
+        add_bytes("apply-probe.py",exact_companion)
+        add_bytes("check-install.py",acceptance)
     add_bytes("transport.sha256",("\n".join(sums)+"\n").encode())
 assert 230_000_000 < target.stat().st_size < 300_000_000
 print("Exact 92-member envelope staged as a private stream; not uploaded.")
