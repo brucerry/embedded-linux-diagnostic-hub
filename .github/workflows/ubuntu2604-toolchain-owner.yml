@@ -5,7 +5,11 @@ on:
 permissions: {}
 jobs:
   toolchain:
-    name: Verify compiler and linker package ownership
+    name: Verify stock ${{ matrix.role }}
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [cc, cc1, collect2, as, ld]
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.ref == 'refs/heads/ci/v060-ubuntu2604-toolchain-owner-20261130' &&
@@ -13,7 +17,17 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
-      - name: Verify installed GCC, cc1, collect2, assembler and linker bytes
+      - name: Check Ubuntu 26.04 runner and GCC target
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          grep -Fx 'VERSION_ID="26.04"' /etc/os-release
+          test "$(uname -m)" = x86_64
+          test "$(id -u)" != 0
+          test ! -e /.dockerenv
+          test "$(/usr/bin/cc -dumpmachine)" = x86_64-linux-gnu
+      - name: Verify selected tool package ownership and checksum
+        env:
+          TOOL_ROLE: ${{ matrix.role }}
         shell: bash --noprofile --norc -euo pipefail {0}
         run: |
           /usr/bin/python3 -I -B - <<'PY'
@@ -50,16 +64,13 @@ jobs:
               assert matches == [hashlib.md5(data, usedforsecurity=False).hexdigest()], name
               print(name + ": verified against the installed package inventory")
 
-          assert 'VERSION_ID="26.04"' in pathlib.Path("/etc/os-release").read_text().splitlines()
           assert platform.system() == "Linux" and platform.machine() == "x86_64" and os.getuid() > 0
-          assert not pathlib.Path("/.dockerenv").exists()
           cc = "/usr/bin/cc"
-          verify("cc", cc)
-          assert query(cc, "-dumpmachine") == "x86_64-linux-gnu"
-          for tool in ("cc1", "collect2", "as", "ld"):
-              location = query(cc, "-print-prog-name=" + tool)
-              assert location
-              if "/" not in location:
-                  location = "/usr/bin/" + location
-              verify(tool, location)
+          tool = os.environ["TOOL_ROLE"]
+          assert tool in ("cc", "cc1", "collect2", "as", "ld")
+          location = cc if tool == "cc" else query(cc, "-print-prog-name=" + tool)
+          assert location
+          if "/" not in location:
+              location = "/usr/bin/" + location
+          verify(tool, location)
           PY
