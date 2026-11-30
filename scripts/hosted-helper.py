@@ -5,10 +5,11 @@ import platform
 import stat
 import subprocess
 import sys
+import time
 
-def query(*argv):
+def query(*argv, timeout=5):
     return subprocess.check_output(argv, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
-                                   stdin=subprocess.DEVNULL, text=True, timeout=5).strip()
+                                   stdin=subprocess.DEVNULL, text=True, timeout=timeout).strip()
 
 import json
 import re
@@ -23,7 +24,7 @@ def verify_stock(raw, expected_package=None, through="bytes"):
     assert 0 < meta.st_size <= 128 * 1024 * 1024
     if through == "path":
         return p
-    output = query("/usr/bin/dpkg-query", "-S", desc)
+    output = query("/usr/bin/dpkg-query", "-S", desc, timeout=15)
     if through == "lookup":
         return p
     owners = output.splitlines()
@@ -50,6 +51,21 @@ def verify_stock(raw, expected_package=None, through="bytes"):
 
 GCC = "/usr/bin/x86_64-linux-gnu-gcc-15"
 GCC_PACKAGE = "gcc-15-x86-64-linux-gnu"
+
+
+def gcc_lookup(_root):
+    desc = str(verify_stock(GCC, GCC_PACKAGE, through="path"))
+    started = time.monotonic()
+    try:
+        output = query("/usr/bin/dpkg-query", "-S", desc, timeout=15)
+        result = ("record-within-five-seconds" if time.monotonic() - started <= 5
+                  else "record-after-five-seconds") if output else "empty-output"
+    except subprocess.TimeoutExpired:
+        result = "timed-out"
+    except subprocess.CalledProcessError as error:
+        result = "not-found-or-query-error" if error.returncode == 1 else "query-error"
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+        out.write("result=" + result + "\n")
 
 
 def gcc_path(name):
@@ -162,7 +178,7 @@ def build(root):
 checks = {
     "host": check_host,
     "gcc-path": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="path"),
-    "gcc-lookup": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="lookup"),
+    "gcc-lookup": gcc_lookup,
     "gcc-owner": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="owner"),
     "gcc-package": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="package"),
     "gcc-bytes": lambda _root: verify_stock(GCC, GCC_PACKAGE),

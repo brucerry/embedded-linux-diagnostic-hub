@@ -26,7 +26,30 @@ jobs:
       - name: Verify explicit GCC 15 canonical path and file metadata
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-path "$RUNNER_TEMP/helper-only"
       - name: Query the installed package database for the compiler path
+        id: gcc_lookup
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-lookup "$RUNNER_TEMP/helper-only"
+      - name: 'Package lookup: record returned within five seconds'
+        if: steps.gcc_lookup.outputs.result == 'record-within-five-seconds'
+        run: 'true'
+      - name: 'Package lookup: record returned after five seconds'
+        if: steps.gcc_lookup.outputs.result == 'record-after-five-seconds'
+        run: 'true'
+      - name: 'Package lookup: no output with zero exit'
+        if: steps.gcc_lookup.outputs.result == 'empty-output'
+        run: 'true'
+      - name: 'Package lookup: exceeded fifteen seconds'
+        if: steps.gcc_lookup.outputs.result == 'timed-out'
+        run: 'true'
+      - name: 'Package lookup: dpkg-query exited one'
+        if: steps.gcc_lookup.outputs.result == 'not-found-or-query-error'
+        run: 'true'
+      - name: 'Package lookup: dpkg-query returned another nonzero status'
+        if: steps.gcc_lookup.outputs.result == 'query-error'
+        run: 'true'
+      - name: Require successful package lookup before verifying its owner
+        env:
+          LOOKUP: ${{ steps.gcc_lookup.outputs.result }}
+        run: test "$LOOKUP" = record-within-five-seconds || test "$LOOKUP" = record-after-five-seconds
       - name: Require exactly one recorded owner matching the named GCC package
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py gcc-owner "$RUNNER_TEMP/helper-only"
       - name: Verify the recorded GCC owner is fully installed
