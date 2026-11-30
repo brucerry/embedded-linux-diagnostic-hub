@@ -43,15 +43,25 @@ def gcc_path(name):
     return p if "/" in p else "/usr/bin/" + p
 
 
-def toolchain(root):
+def check_host(_root):
     assert 'VERSION_ID="26.04"' in pathlib.Path("/etc/os-release").read_text().splitlines()
     assert platform.system() == "Linux" and platform.machine() == "x86_64" and os.getuid() > 0
+
+
+def check_compiler(_root):
     cc, _ = verify_stock("/usr/bin/cc")
     assert query(str(cc), "-dumpmachine") == "x86_64-linux-gnu"
-    for role in ("cc1", "collect2", "as"):
-        verify_stock(gcc_path(role))
+
+
+def check_bfd():
     ld, digest = verify_stock("/usr/bin/x86_64-linux-gnu-ld.bfd", "binutils-x86-64-linux-gnu")
     assert query(str(ld), "--version").startswith("GNU ld")
+    return ld, digest
+
+
+def toolchain(root):
+    cc, _ = verify_stock("/usr/bin/cc")
+    ld, digest = check_bfd()
     tool = root/"tools"
     tool.mkdir(mode=0o700)
     # This one closed wrapper is only on this command's private -B search path.
@@ -131,8 +141,19 @@ def build(root):
     print("Recorded exact same-job helper SHA-256")
 
 
-assert len(sys.argv)==3 and sys.argv[1] in ("toolchain", "acquire", "build")
+checks = {
+    "host": check_host,
+    "compiler": check_compiler,
+    "cc1": lambda _root: verify_stock(gcc_path("cc1")),
+    "collect2": lambda _root: verify_stock(gcc_path("collect2")),
+    "assembler": lambda _root: verify_stock(gcc_path("as")),
+    "bfd": lambda _root: check_bfd(),
+    "toolchain": toolchain,
+    "acquire": acquire,
+    "build": build,
+}
+assert len(sys.argv) == 3 and sys.argv[1] in checks
 r=pathlib.Path(sys.argv[2]).resolve(strict=True)
 assert r.parent==pathlib.Path(os.environ["RUNNER_TEMP"]).resolve() and r.name=="helper-only"
 assert r.stat().st_uid==os.getuid() and r.stat().st_mode&0o777==0o700
-{"toolchain":toolchain,"acquire":acquire,"build":build}[sys.argv[1]](r)
+checks[sys.argv[1]](r)
