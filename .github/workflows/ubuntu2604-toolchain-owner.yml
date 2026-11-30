@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [cc1, collect2, ld]
+        role: [ld-bfd]
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.ref == 'refs/heads/ci/v060-ubuntu2604-toolchain-owner-20261130' &&
@@ -47,8 +47,8 @@ jobs:
           task = sys.argv[1]
           assert task in ("path", "package", "bytes")
           name = os.environ["TOOL_ROLE"]
-          assert name in ("cc1", "collect2", "ld")
-          raw = query("/usr/bin/cc", "-print-prog-name=" + name)
+          assert name == "ld-bfd"
+          raw = "/usr/bin/x86_64-linux-gnu-ld.bfd"
           assert raw and len(raw) < 512
           if "/" not in raw:
               raw = "/usr/bin/" + raw
@@ -65,7 +65,7 @@ jobs:
           owners = query("/usr/bin/dpkg-query", "-S", path).splitlines()
           assert len(owners) == 1
           package, recorded = owners[0].rsplit(": ", 1)
-          assert recorded == path
+          assert recorded == path and package.split(":")[0] == "binutils-x86-64-linux-gnu"
           assert query("/usr/bin/dpkg-query", "-W", "-f=${Status}", package) == "install ok installed"
           if task == "package":
               print("Exact installed package owner verified")
@@ -82,7 +82,8 @@ jobs:
               assert stable(before) == stable(after) == stable(meta) == stable(selected.lstat())
               assert len(data) == meta.st_size
           assert matches == [hashlib.md5(data, usedforsecurity=False).hexdigest()]
-          print("Same executable bytes match the installed package inventory")
+          assert query(path, "--version").splitlines()[0].startswith("GNU ld")
+          print("Selected GNU BFD linker bytes match the installed package inventory")
           PY
       - name: Resolve selected executable path
         run: /usr/bin/python3 -I -B "$RUNNER_TEMP/toolcheck/check.py" path
