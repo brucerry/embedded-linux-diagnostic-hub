@@ -1,0 +1,33 @@
+name: Nonroot clean Ubuntu process venue
+on:
+  push:
+    branches: [ci/v060-clean-process-venue-20261130]
+permissions:
+  contents: read
+jobs:
+  clean-proc:
+    name: Check official Ubuntu container process visibility
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.ref == 'refs/heads/ci/v060-clean-process-venue-20261130' &&
+      github.run_attempt == 1 && github.sha == github.workflow_sha
+    runs-on: ubuntu-26.04
+    timeout-minutes: 4
+    env:
+      IMAGE: docker.io/library/ubuntu@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Acquire the pinned official Ubuntu 26.04 image
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          docker pull --platform linux/amd64 "$IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = linux/amd64
+      - name: Verify process visibility as a nonroot user with no extra privileges
+        run: |
+          docker run --rm --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 32 --memory 128m \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/clean-process-sample.sh,dst=/tmp/proc-sample.sh,readonly" \
+            --entrypoint /bin/bash "$IMAGE" /tmp/proc-sample.sh
