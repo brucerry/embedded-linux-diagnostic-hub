@@ -1,0 +1,65 @@
+name: Ubuntu 26.04 stock C toolchain preflight
+on:
+  push:
+    branches: [ci/v060-ubuntu2604-toolchain-owner-20261130]
+permissions: {}
+jobs:
+  toolchain:
+    name: Verify compiler and linker package ownership
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.ref == 'refs/heads/ci/v060-ubuntu2604-toolchain-owner-20261130' &&
+      github.run_attempt == 1 && github.sha == github.workflow_sha
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Verify installed GCC, cc1, collect2, assembler and linker bytes
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          /usr/bin/python3 -I -B - <<'PY'
+          import hashlib
+          import os
+          import pathlib
+          import platform
+          import stat
+          import subprocess
+
+          def query(*argv):
+              return subprocess.check_output(argv, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                                             stdin=subprocess.DEVNULL, text=True, timeout=5).strip()
+
+          def verify(name, selected):
+              path = pathlib.Path(selected).resolve(strict=True)
+              assert str(path).startswith(("/usr/bin/", "/usr/lib/gcc/")), name
+              fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+              with os.fdopen(fd, "rb") as stream:
+                  st = os.fstat(stream.fileno())
+                  assert stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o7022
+                  assert 0 < st.st_size <= 128 * 1024 * 1024
+                  data = stream.read(st.st_size + 1)
+                  after = os.fstat(stream.fileno())
+                  assert len(data) == st.st_size and all(getattr(after, k) == getattr(st, k) for k in ("st_dev","st_ino","st_mode","st_size","st_mtime_ns","st_ctime_ns"))
+              owners = query("/usr/bin/dpkg-query", "-S", str(path)).splitlines()
+              assert len(owners) == 1
+              package, recorded = owners[0].rsplit(": ", 1)
+              assert recorded == str(path)
+              assert query("/usr/bin/dpkg-query", "-W", "-f=${Status}", package) == "install ok installed"
+              db = query("/usr/bin/dpkg-query", "--control-path", package, "md5sums")
+              matches = [l.split(maxsplit=1)[0] for l in pathlib.Path(db).read_text(encoding="ascii").splitlines()
+                         if l.split(maxsplit=1)[-1] == str(path).lstrip("/")]
+              assert matches == [hashlib.md5(data, usedforsecurity=False).hexdigest()], name
+              print(name + ": verified against the installed package inventory")
+
+          assert 'VERSION_ID="26.04"' in pathlib.Path("/etc/os-release").read_text().splitlines()
+          assert platform.system() == "Linux" and platform.machine() == "x86_64" and os.getuid() > 0
+          assert not pathlib.Path("/.dockerenv").exists()
+          cc = "/usr/bin/cc"
+          verify("cc", cc)
+          assert query(cc, "-dumpmachine") == "x86_64-linux-gnu"
+          for tool in ("cc1", "collect2", "as", "ld"):
+              location = query(cc, "-print-prog-name=" + tool)
+              assert location
+              if "/" not in location:
+                  location = "/usr/bin/" + location
+              verify(tool, location)
+          PY
