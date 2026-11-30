@@ -35,7 +35,7 @@ jobs:
                   python3 -B .github/ci/web-standalone/stage.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/hub-web-inputs" --fetch
             - name: Build ZIP and hosted record and observe process retirement
               run: bash .github/ci/web-standalone/hosted-build.sh
-            - name: Read back ZIP checksum and record in the same job
+            - name: Match exact Web ZIP and 23 member hashes against independent baseline
               shell: bash
               run: |
                   set -euo pipefail

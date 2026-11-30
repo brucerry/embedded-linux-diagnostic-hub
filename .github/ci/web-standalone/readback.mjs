@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import {parseWebArchiveBuildRecord, readStableArtifactFile} from '../../../scripts/lib/web-archive-producer.mjs';
+import {verifyExpectedWebPayload} from './verify-payload.mjs';
 import {inspectInnerArchive} from '../../../scripts/lib/inner-archive-inspection.mjs';
 
 const [target, tree] = process.argv.slice(2);
@@ -21,3 +22,7 @@ assert.equal(createHash('sha256').update(archive).digest('hex'), record.archive.
 inspectInnerArchive(archive, record, 'web');
 assert.equal(record.releaseAcceptance,false);
 console.log('Exact hosted-run ZIP, checksum and build record passed same-job readback; not release acceptance.');
+
+const expected = JSON.parse(await fs.readFile(new URL('./expected-review-web-payload.json', import.meta.url), 'utf8'));
+const match = verifyExpectedWebPayload(archive, record, expected);
+console.log(`Independent private baseline matched exact hosted ZIP and ${match.memberCount} file hashes; not release acceptance.`);
