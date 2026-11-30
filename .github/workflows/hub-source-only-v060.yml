@@ -148,11 +148,16 @@ jobs:
           assert.equal(classify(process.argv[2], process.getuid()), 'accepted');
           JS
           printf 'HUB_HELPER_OUT=%s\n' "$out" >> "$GITHUB_ENV"
+      - name: Prepare checksum-pinned private Node SDK
+        shell: bash
+        run: python3 -B -I scripts/prepare-linux-private-sdk.py
       - name: Verify pinned Node header ancestry
         shell: bash
         run: |
           set -euo pipefail
-          node --input-type=module - <<'JS'
+          test "$(command -v node)" = "${HUB_PRIVATE_NODE:?}"
+          test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+          "$HUB_PRIVATE_NODE" --input-type=module - <<'JS'
           import assert from 'node:assert/strict';
           import path from 'node:path';
           import fs from 'node:fs';
@@ -168,7 +173,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/build-linux-native.mjs --output-dir "${HUB_HELPER_OUT:?}/compile"
+          "${HUB_PRIVATE_NODE:?}" scripts/build-linux-native.mjs --output-dir "${HUB_HELPER_OUT:?}/compile"
       - name: Inspect x64 shared object without loading it
         shell: bash
         run: |
