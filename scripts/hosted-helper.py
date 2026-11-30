@@ -23,11 +23,17 @@ def verify_stock(raw, expected_package=None, through="bytes"):
     assert 0 < meta.st_size <= 128 * 1024 * 1024
     if through == "path":
         return p
-    owners = query("/usr/bin/dpkg-query", "-S", desc).splitlines()
+    output = query("/usr/bin/dpkg-query", "-S", desc)
+    if through == "lookup":
+        return p
+    owners = output.splitlines()
     assert len(owners) == 1
     name, recorded = owners[0].rsplit(": ", 1)
     assert recorded == desc
-    if expected_package: assert name.split(":")[0] == expected_package
+    if expected_package:
+        assert name.split(":")[0] == expected_package
+    if through == "owner":
+        return p
     assert query("/usr/bin/dpkg-query", "-W", "-f=${Status}", name) == "install ok installed"
     if through == "package":
         return p
@@ -156,6 +162,8 @@ def build(root):
 checks = {
     "host": check_host,
     "gcc-path": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="path"),
+    "gcc-lookup": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="lookup"),
+    "gcc-owner": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="owner"),
     "gcc-package": lambda _root: verify_stock(GCC, GCC_PACKAGE, through="package"),
     "gcc-bytes": lambda _root: verify_stock(GCC, GCC_PACKAGE),
     "compiler": check_compiler,
