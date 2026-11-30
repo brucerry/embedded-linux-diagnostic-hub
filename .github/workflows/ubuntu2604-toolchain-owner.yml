@@ -1,4 +1,4 @@
-name: Diagnostic Ubuntu 26.04 toolchain preflight
+name: Diagnostic Ubuntu 26.04 helper build and load
 on:
   push:
     branches: [ci/v060-ubuntu2604-toolchain-owner-20261130]
@@ -6,13 +6,13 @@ permissions:
   contents: read
 jobs:
   native-helper:
-    name: Isolate the toolchain preflight failure
+    name: Verify toolchain, build and load one diagnostic helper
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.ref == 'refs/heads/ci/v060-ubuntu2604-toolchain-owner-20261130' &&
       github.run_attempt == 1 && github.sha == github.workflow_sha
     runs-on: ubuntu-26.04
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -35,3 +35,9 @@ jobs:
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py bfd "$RUNNER_TEMP/helper-only"
       - name: Verify GCC selects the private BFD wrapper
         run: /usr/bin/python3 -I -B scripts/hosted-helper.py toolchain "$RUNNER_TEMP/helper-only"
+      - name: Verify official source and SDK header bytes
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py acquire "$RUNNER_TEMP/helper-only"
+      - name: Build with the selected linker and inspect the diagnostic ELF
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py build "$RUNNER_TEMP/helper-only"
+      - name: Verify exact Electron and load the same-job helper
+        run: /usr/bin/python3 -I -B scripts/hosted-electron-load.py "$RUNNER_TEMP/helper-only"
