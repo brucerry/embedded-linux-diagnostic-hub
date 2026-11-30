@@ -185,6 +185,21 @@ jobs:
       - name: 'Driver diagnostic: slot activity unclassified'
         if: steps.preprompt_reason.outputs.activity == 'unclassified'
         run: 'true'
+      - name: Read the installer executable lookup categories
+        id: installer_proc_exe
+        run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" proc-exe
+      - name: "Installer process scan: executable access denied"
+        if: steps.installer_proc_exe.outputs.denied == 'yes'
+        run: 'true'
+      - name: "Installer process scan: executable disappeared"
+        if: steps.installer_proc_exe.outputs.vanished == 'yes'
+        run: 'true'
+      - name: "Installer process scan: another executable lookup error"
+        if: steps.installer_proc_exe.outputs.other == 'yes'
+        run: 'true'
+      - name: "Installer process scan: no executable lookup error"
+        if: steps.installer_proc_exe.outputs.denied == 'no' && steps.installer_proc_exe.outputs.vanished == 'no' && steps.installer_proc_exe.outputs.other == 'no'
+        run: 'true'
       - name: Confirm native inspection returned a view
         run: /usr/bin/python3 -I -B scripts/hosted-fixture/check-preprompt.py "$RUNNER_TEMP/helper-only" inspect
       - name: Confirm model validation returned review text

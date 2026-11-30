@@ -31,6 +31,13 @@ elif check == "reason":
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
         out.write("code=" + cause + "\n")
         out.write("activity=" + slot + "\n")
+elif check == "proc-exe":
+    outcome = data["procExe"]
+    assert set(outcome) == {"denied", "vanished", "other"}
+    assert all(type(value) is bool for value in outcome.values())
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+        for label, value in sorted(outcome.items()):
+            out.write(label + "=" + ("yes" if value else "no") + "\n")
 elif check == "inspect":
     assert data["inspected"] is True
 elif check == "describe":

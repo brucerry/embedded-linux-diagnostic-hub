@@ -15,7 +15,26 @@ const exact = (request, detail) => {
     return detail.startsWith(prefix) && detail.endsWith(tail)
         && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(detail.slice(prefix.length, -tail.length));
 };
-module.exports = { exact };
+function traceProcExe(fsPort) {
+    const outcome = { denied: false, vanished: false, other: false };
+    const readlink = fsPort.readlinkSync;
+    return {
+        outcome,
+        fsPort: Object.freeze({ ...fsPort, readlinkSync(...args) {
+            try {
+                return Reflect.apply(readlink, fsPort, args);
+            } catch (error) {
+                if (typeof args[0] === 'string' && /^\/proc\/[1-9][0-9]*\/exe$/.test(args[0])) {
+                    if (error?.code === 'EACCES' || error?.code === 'EPERM') outcome.denied = true;
+                    else if (error?.code === 'ENOENT') outcome.vanished = true;
+                    else outcome.other = true;
+                }
+                throw error;
+            }
+        }}),
+    };
+}
+module.exports = { exact, traceProcExe };
 
 if (require.main === module) void (async () => {
     assert.equal(process.argv.length, 3);
@@ -51,14 +70,15 @@ if (require.main === module) void (async () => {
     const choices = linuxPermanentArguments(['--install-directory', request.target,
         '--version', VERSION, '--operation', 'install', '--terminal','--no-menu','--no-launch']);
     const startedMs = performance.now();
-    let native, driver, view, text, reason;
+    let native, driver, view, text, reason, traced;
     try {
         native = await createLinuxNativeHost(envelope, manifest);
+        traced = traceProcExe(native.operations.fs);
         driver = prepareLinuxNativeDriver({
             host: { platform:'linux',arch:'x64',uid:request.uid,euid:request.uid,home,
                 appData:request.appData,sourceRoot:envelope,version:VERSION },
             root: choices.root, action: choices.operation, dataHome: request.dataHome, menu: choices.menu,
-        }, {startedMs,deadlineMs:startedMs+120000}, native.operations, native.owner);
+        }, {startedMs,deadlineMs:startedMs+120000}, Object.freeze({ ...native.operations, fs: traced.fsPort }), native.owner);
         view = await driver.inspect();
         text = driver.describe(view);
     } catch (error) {
@@ -82,7 +102,7 @@ if (require.main === module) void (async () => {
     const slotActivity = !view ? 'no-view' : slotStates.some(x=>x==='unknown') ? 'unknown'
         : slotStates.some(x=>x==='active') ? 'active'
         : slotStates.every(x=>x==='inactive') ? 'inactive' : 'unclassified';
-    const receipt = { slotActivity, unchanged, nativeHostReady:!!native, driverPrepared:!!driver, inspected:!!view,
+    const receipt = { procExe: traced?.outcome ?? null, slotActivity, unchanged, nativeHostReady:!!native, driverPrepared:!!driver, inspected:!!view,
         described:typeof text==='string', promptMatched:typeof text==='string'&&exact(request,text),
         reason:reason??'none', affirmativeConsent:false };
     fs.writeFileSync('no-consent-readback.json', JSON.stringify(receipt)+'\n', {flag:'wx',mode:0o600});
