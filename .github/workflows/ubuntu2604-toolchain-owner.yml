@@ -103,10 +103,21 @@ jobs:
         run: /usr/bin/python3 -I -B scripts/hosted-helper-abi.py "$RUNNER_TEMP/helper-only"
       - name: Verify exact Electron and load the same-job helper
         run: /usr/bin/python3 -I -B scripts/hosted-electron-load.py "$RUNNER_TEMP/helper-only"
-      - name: Verify pinned fixture inputs and prepare the isolated compiler
+      - name: Download the 29 frozen fixture source members
         run: |
           umask 077
-          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only"
+          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only" source
+      - name: Download the 18 allowlisted npm archives without running them
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only" npm
+      - name: Verify fixture source digests and npm archive integrity
+        run: |
+          umask 077
+          /usr/bin/python3 -I -B scripts/hosted-fixture/acquire-inputs.py "$RUNNER_TEMP/helper-only" verify
+      - name: Reverify the Node archive and extract only its compiler runtime
+        run: |
+          umask 077
           /usr/bin/python3 -I -B scripts/hosted-fixture/stage-node.py "$RUNNER_TEMP/helper-only"
       - name: Emit installer code and assemble the nonshipping envelope
         run: |
