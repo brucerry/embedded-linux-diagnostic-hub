@@ -1,93 +1,28 @@
-name: Ubuntu 26.04 stock C toolchain preflight
+name: Diagnostic Ubuntu 26.04 helper build only
 on:
   push:
     branches: [ci/v060-ubuntu2604-toolchain-owner-20261130]
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  toolchain:
-    name: Verify stock ${{ matrix.role }}
-    strategy:
-      fail-fast: false
-      matrix:
-        role: [ld-bfd]
+  native-helper:
+    name: Build and inspect one diagnostic Node helper
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.ref == 'refs/heads/ci/v060-ubuntu2604-toolchain-owner-20261130' &&
       github.run_attempt == 1 && github.sha == github.workflow_sha
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    env:
-      TOOL_ROLE: ${{ matrix.role }}
+    timeout-minutes: 4
     steps:
-      - name: Check Ubuntu 26.04 runner and GCC target
-        shell: bash --noprofile --norc -euo pipefail {0}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify private toolchain selection
         run: |
-          grep -Fx 'VERSION_ID="26.04"' /etc/os-release
-          test "$(uname -m)" = x86_64
-          test "$(id -u)" != 0
-          test ! -e /.dockerenv
-          test "$(/usr/bin/cc -dumpmachine)" = x86_64-linux-gnu
-      - name: Prepare bounded read-only verifier
-        shell: bash --noprofile --norc -euo pipefail {0}
-        run: |
-          umask 077
-          mkdir "$RUNNER_TEMP/toolcheck"
-          cat > "$RUNNER_TEMP/toolcheck/check.py" <<'PY'
-          import hashlib
-          import os
-          import pathlib
-          import stat
-          import subprocess
-          import sys
-
-          def query(*argv):
-              return subprocess.check_output(argv, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
-                                             stdin=subprocess.DEVNULL, text=True, timeout=5).strip()
-
-          task = sys.argv[1]
-          assert task in ("path", "package", "bytes")
-          name = os.environ["TOOL_ROLE"]
-          assert name == "ld-bfd"
-          raw = "/usr/bin/x86_64-linux-gnu-ld.bfd"
-          assert raw and len(raw) < 512
-          if "/" not in raw:
-              raw = "/usr/bin/" + raw
-          assert raw.startswith("/")
-          selected = pathlib.Path(raw).resolve(strict=True)
-          path = str(selected)
-          assert path.startswith(("/usr/bin/", "/usr/lib/gcc/", "/usr/libexec/gcc/"))
-          meta = selected.lstat()
-          assert stat.S_ISREG(meta.st_mode) and meta.st_uid == 0 and not meta.st_mode & 0o7022
-          assert 0 < meta.st_size <= 128 * 1024 * 1024
-          if task == "path":
-              print("Canonical executable path and root ownership verified")
-              raise SystemExit(0)
-          owners = query("/usr/bin/dpkg-query", "-S", path).splitlines()
-          assert len(owners) == 1
-          package, recorded = owners[0].rsplit(": ", 1)
-          assert recorded == path and package.split(":")[0] == "binutils-x86-64-linux-gnu"
-          assert query("/usr/bin/dpkg-query", "-W", "-f=${Status}", package) == "install ok installed"
-          if task == "package":
-              print("Exact installed package owner verified")
-              raise SystemExit(0)
-          db = query("/usr/bin/dpkg-query", "--control-path", package, "md5sums")
-          matches = [l.split(maxsplit=1)[0] for l in pathlib.Path(db).read_text(encoding="ascii").splitlines()
-                     if l.split(maxsplit=1)[-1] == path.lstrip("/")]
-          fd = os.open(selected, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-          with os.fdopen(fd, "rb") as stream:
-              before = os.fstat(stream.fileno())
-              data = stream.read(meta.st_size + 1)
-              after = os.fstat(stream.fileno())
-              stable = lambda x: (x.st_dev, x.st_ino, x.st_uid, x.st_mode, x.st_size, x.st_mtime_ns, x.st_ctime_ns)
-              assert stable(before) == stable(after) == stable(meta) == stable(selected.lstat())
-              assert len(data) == meta.st_size
-          assert matches == [hashlib.md5(data, usedforsecurity=False).hexdigest()]
-          assert query(path, "--version").splitlines()[0].startswith("GNU ld")
-          print("Selected GNU BFD linker bytes match the installed package inventory")
-          PY
-      - name: Resolve selected executable path
-        run: /usr/bin/python3 -I -B "$RUNNER_TEMP/toolcheck/check.py" path
-      - name: Resolve installed package owner
-        run: /usr/bin/python3 -I -B "$RUNNER_TEMP/toolcheck/check.py" package
-      - name: Verify stable executable bytes against package inventory
-        run: /usr/bin/python3 -I -B "$RUNNER_TEMP/toolcheck/check.py" bytes
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m700 "$RUNNER_TEMP/helper-only"
+          /usr/bin/python3 -I -B scripts/hosted-helper.py toolchain "$RUNNER_TEMP/helper-only"
+      - name: Verify official source and SDK header bytes
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py acquire "$RUNNER_TEMP/helper-only"
+      - name: Build with the selected linker and inspect the diagnostic ELF
+        run: /usr/bin/python3 -I -B scripts/hosted-helper.py build "$RUNNER_TEMP/helper-only"
