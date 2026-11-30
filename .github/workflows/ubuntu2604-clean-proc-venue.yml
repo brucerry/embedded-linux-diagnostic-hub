@@ -12,7 +12,7 @@ jobs:
       github.ref == 'refs/heads/ci/v060-clean-process-venue-20261130' &&
       github.run_attempt == 1 && github.sha == github.workflow_sha
     runs-on: ubuntu-26.04
-    timeout-minutes: 4
+    timeout-minutes: 8
     env:
       IMAGE: docker.io/library/ubuntu@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6
     steps:
@@ -40,6 +40,18 @@ jobs:
             --max-time 60 --max-filesize 122932200 --output "$d/electron.zip" \
             https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip
           /usr/bin/python3 -I -B scripts/hosted-fixture/clean-electron-input.py "$d/electron.zip" "$d/vendor"
+      - name: Build disposable runtime image from signed Ubuntu packages
+        run: |
+          docker build --platform linux/amd64 --pull=false --no-cache \
+            --tag hub-clean-runtime:diagnostic - < scripts/hosted-fixture/clean-electron-runtime.Dockerfile
+      - name: Verify the staged package inventory and nonroot process visibility
+        run: |
+          docker run --rm --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 32 --memory 128m \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/clean-process-sample.sh,dst=/tmp/proc-sample.sh,readonly" \
+            --entrypoint /bin/bash hub-clean-runtime:diagnostic \
+            -c 'sha256sum --check --status /usr/share/diagnostic-runtime-packages.sha256 && exec /bin/bash /tmp/proc-sample.sh'
       - name: Inspect the exact Electron dependency closure as nonroot
         id: closure
         run: |
@@ -48,19 +60,19 @@ jobs:
             --pids-limit 32 --memory 256m \
             --mount "type=bind,src=$RUNNER_TEMP/clean-electron-check/vendor,dst=/verified,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/clean-electron-loader.sh,dst=/tmp/loader-check.sh,readonly" \
-            --entrypoint /bin/bash "$IMAGE" /tmp/loader-check.sh)"
+            --entrypoint /bin/bash hub-clean-runtime:diagnostic /tmp/loader-check.sh)"
           case "$outcome" in
             closure=present|closure=missing-glib|closure=missing-gtk|closure=missing-other|closure=loader-refused)
               printf '%s\n' "$outcome" >> "$GITHUB_OUTPUT" ;;
             *) exit 1 ;;
           esac
-      - name: "Loader diagnosis: GLib missing in the base image"
+      - name: "Loader diagnosis: GLib missing in the derived image"
         if: steps.closure.outputs.closure == 'missing-glib'
         run: 'true'
-      - name: "Loader diagnosis: GTK missing in the base image"
+      - name: "Loader diagnosis: GTK missing in the derived image"
         if: steps.closure.outputs.closure == 'missing-gtk'
         run: 'true'
-      - name: "Loader diagnosis: another library missing in the base image"
+      - name: "Loader diagnosis: another library missing in the derived image"
         if: steps.closure.outputs.closure == 'missing-other'
         run: 'true'
       - name: "Loader diagnosis: non-dependency refusal"
