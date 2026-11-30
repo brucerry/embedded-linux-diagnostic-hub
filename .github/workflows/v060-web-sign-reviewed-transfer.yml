@@ -1,0 +1,117 @@
+name: Hub Web signing-only review
+on:
+    push:
+        branches: [review/v060-web-sign-reviewed-transfer]
+        paths: [.github/workflows/v060-web-sign-reviewed-transfer.yml]
+permissions: {}
+jobs:
+    sign-reviewed-archive:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-sign-reviewed-transfer' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 6
+        permissions:
+            contents: read
+            actions: read
+            id-token: write
+            attestations: write
+        env:
+            ARTIFACT_ID: '15356244382'
+            CARRIER_SHA256: 1f26eea741ba9c74355b37bfded7cdc7753ec7c84948e6fd598f5177fe2b3b24
+        steps:
+            - name: Verify independently selected exact artifact metadata
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,14}$ ]]
+                  [[ "$CARRIER_SHA256" =~ ^[a-f0-9]{64}$ && "$RECORD_SHA256" =~ ^[a-f0-9]{64}$ ]]
+                  gh api "repos/brucerry/embedded-linux-diagnostic-hub/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/selected.json"
+                  python3 -B - "$RUNNER_TEMP/selected.json" <<'PY'
+                  import os,json,sys
+                  from pathlib import Path
+                  p=Path(sys.argv[1])
+                  assert 0<p.stat().st_size<65536
+                  a=json.loads(p.read_bytes())
+                  assert str(a['id'])==os.environ['ARTIFACT_ID']
+                  assert a['name']=='Hub Unsigned Web Review Handoff'
+                  assert a['expired'] is False and 0<a['size_in_bytes']<=2097152
+                  assert a['digest']=='sha256:'+os.environ['CARRIER_SHA256']
+                  w=a['workflow_run']
+                  assert str(w['id'])=='46377137653'
+                  assert w['head_sha']=='071b89ba02495d08937f1722b0afcf0976e36e72'
+                  assert str(w['repository_id'])==str(w['head_repository_id'])==os.environ['GITHUB_REPOSITORY_ID']=='1405501450'
+                  PY
+            - name: Retrieve the sole exact carrier ID with strict digest verification
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: '15356244382'
+                  run-id: '46377137653'
+                  github-token: ${{ github.token }}
+                  path: ${{ runner.temp }}/web-signer-custody
+                  digest-mismatch: error
+            - name: Check only the three expected files and source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  python3 -B - "$RUNNER_TEMP/web-signer-custody" <<'PY'
+                  import hashlib,json,os,sys
+                  from pathlib import Path
+                  from stat import S_ISREG
+                  p=Path(sys.argv[1])
+                  name='Diagnostic-Hub-Web-0.6.0.zip'
+                  sha='52d999bc69ee212064e8a77a21f8b60a2c9b1b336da4595363665c7e867f6a43'
+                  expected={name:(474308,sha),name+'.sha256':(256,None),'web-build.json':(16*1048576,None)}
+                  assert sorted(x.name for x in p.iterdir())==sorted(expected)
+                  for file,(cap,digest) in expected.items():
+                      f=p/file; m=f.lstat()
+                      assert S_ISREG(m.st_mode) and m.st_nlink==1 and 0<m.st_size<=cap
+                      b=f.read_bytes()
+                      if digest is not None: assert hashlib.sha256(b).hexdigest()==digest
+                  assert (p/(name+'.sha256')).read_bytes()==f'{sha}  {name}\n'.encode()
+                  raw=(p/'web-build.json').read_bytes()
+                  def unique(items):
+                      d={}
+                      for k,v in items:
+                          assert k not in d
+                          d[k]=v
+                      return d
+                  r=json.loads(raw,object_pairs_hook=unique)
+                  assert r['context']['sourceCommit']=='071b89ba02495d08937f1722b0afcf0976e36e72'
+                  assert r['context']['sourceTree']=='9221e37cef239ca86cc9aa5551c5d3bfa4613759'
+                  assert r['context']['scope']=='web' and r['context']['version']=='0.6.0'
+                  assert str(r['context']['runId'])=='46377137653'
+                  assert r['context']['runAttempt']=='1' and r['context']['jobKey']=='hosted-web'
+                  assert r['kind']=='web-source-build-archive' and r['status']=='built'
+                  assert r['releaseAcceptance'] is False and len(r['payload'])==23
+                  assert r['archive']=={'name':name,'bytes':474308,'sha256':sha}
+                  PY
+            - name: Attest only the exact reviewed unsigned ZIP
+              id: attest
+              uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+              with:
+                  subject-path: ${{ runner.temp }}/web-signer-custody/Diagnostic-Hub-Web-0.6.0.zip
+                  push-to-registry: false
+            - name: Verify the exact reviewed ZIP and signer workflow identity
+              shell: bash
+              env:
+                  BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+                  GH_TOKEN: ${{ github.token }}
+                  GH_PROMPT_DISABLED: 1
+                  GH_NO_UPDATE_NOTIFIER: 1
+              run: |
+                  set -euo pipefail
+                  cd "$RUNNER_TEMP/web-signer-custody"
+                  test -f "$BUNDLE" && test ! -L "$BUNDLE"
+                  sha256sum --check --strict Diagnostic-Hub-Web-0.6.0.zip.sha256
+                  curl --disable --fail --silent --show-error --location --max-redirs 2 --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 35 --max-filesize 20000000 --output gh.tar.gz https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz
+                  printf '%s  %s\n' a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033 gh.tar.gz | sha256sum --check --strict
+                  tar -xOzf gh.tar.gz gh_2.106.0_linux_amd64/bin/gh > gh
+                  printf '%s  %s\n' 8b9e0e460b7373a42296b83d2683b12af7f2c6e0c7007d01252fc066acbf83cb gh | sha256sum --check --strict
+                  chmod 500 gh
+                  timeout 40s ./gh attestation verify Diagnostic-Hub-Web-0.6.0.zip --bundle "$BUNDLE" \
+                    --repo brucerry/embedded-linux-diagnostic-hub --hostname github.com \
+                    --cert-identity "https://github.com/brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-web-sign-reviewed-transfer.yml@refs/heads/review/v060-web-sign-reviewed-transfer" \
+                    --cert-oidc-issuer https://token.actions.githubusercontent.com \
+                    --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-digest "$GITHUB_SHA" \
+                    --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
