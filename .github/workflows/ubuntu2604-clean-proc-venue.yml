@@ -31,3 +31,42 @@ jobs:
             --pids-limit 32 --memory 128m \
             --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/clean-process-sample.sh,dst=/tmp/proc-sample.sh,readonly" \
             --entrypoint /bin/bash "$IMAGE" /tmp/proc-sample.sh
+      - name: Stage the exact Electron ELF and its matching ffmpeg library
+        run: |
+          umask 077
+          d="$RUNNER_TEMP/clean-electron-check"
+          mkdir -m700 "$d"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 60 --max-filesize 122932200 --output "$d/electron.zip" \
+            https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip
+          /usr/bin/python3 -I -B scripts/hosted-fixture/clean-electron-input.py "$d/electron.zip" "$d/vendor"
+      - name: Inspect the exact Electron dependency closure as nonroot
+        id: closure
+        run: |
+          outcome="$(docker run --rm --pull=never --platform linux/amd64 --user 65532:65532 \
+            --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 32 --memory 256m \
+            --mount "type=bind,src=$RUNNER_TEMP/clean-electron-check/vendor,dst=/verified,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/hosted-fixture/clean-electron-loader.sh,dst=/tmp/loader-check.sh,readonly" \
+            --entrypoint /bin/bash "$IMAGE" /tmp/loader-check.sh)"
+          case "$outcome" in
+            closure=present|closure=missing-glib|closure=missing-gtk|closure=missing-other|closure=loader-refused)
+              printf '%s\n' "$outcome" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+      - name: "Loader diagnosis: GLib missing in the base image"
+        if: steps.closure.outputs.closure == 'missing-glib'
+        run: 'true'
+      - name: "Loader diagnosis: GTK missing in the base image"
+        if: steps.closure.outputs.closure == 'missing-gtk'
+        run: 'true'
+      - name: "Loader diagnosis: another library missing in the base image"
+        if: steps.closure.outputs.closure == 'missing-other'
+        run: 'true'
+      - name: "Loader diagnosis: non-dependency refusal"
+        if: steps.closure.outputs.closure == 'loader-refused'
+        run: 'true'
+      - name: Require the complete runtime dependency closure before review
+        env:
+          CLOSURE: ${{ steps.closure.outputs.closure }}
+        run: test "$CLOSURE" = present
