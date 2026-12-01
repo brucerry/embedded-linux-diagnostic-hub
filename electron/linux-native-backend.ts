@@ -173,6 +173,15 @@ export function linuxProcIdentity(text: string, pid: number) {
     return { state: fields[0], startTicks: fields[19] };
 }
 
+export const LINUX_SETUP_STANDARD_WINDOW_MS = 120_000;
+
+/** Full-inventory predecessor cleanup repeats guarded hashes for each ledger effect. */
+export function linuxSetupExecutionLimit(plan: LinuxModelPlan): number {
+    return plan.action === 'finalize' && (plan.review.previous || plan.review.history?.cleanup)
+        ? 15 * 60_000
+        : LINUX_SETUP_STANDARD_WINDOW_MS;
+}
+
 /** Concrete built-in operations, inert until invoked. No native driver/production registration. */
 export function createLinuxNativeBackend(
     input: LinuxModelPlan,
@@ -189,6 +198,7 @@ export function createLinuxNativeBackend(
         Boolean(plan.review.history),
         undefined,
         sealInterruptionSelection,
+        linuxSetupExecutionLimit(plan),
     );
 }
 /** Own a real read-only preparation before a prompt. No fabricated review or consent is supplied. */
@@ -215,6 +225,7 @@ function createBackend(
     retainedHistory = false,
     menuDataHome?: string,
     sealInterruptionSelection?: LinuxSealInterruptionSelection,
+    limitMs = LINUX_SETUP_STANDARD_WINDOW_MS,
 ) {
     let plan = selected;
     const continuation = preparing || retainedHistory;
@@ -225,7 +236,7 @@ function createBackend(
         !Number.isFinite(window.startedMs) ||
         !Number.isFinite(window.deadlineMs) ||
         window.deadlineMs <= window.startedMs ||
-        window.deadlineMs - window.startedMs > 120000
+        window.deadlineMs - window.startedMs > limitMs
     )
         throw Error('NATIVE_WINDOW');
     window = { ...window };

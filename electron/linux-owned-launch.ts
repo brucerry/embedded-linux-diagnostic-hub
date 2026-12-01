@@ -11,6 +11,7 @@ import { LINUX_SETUP_READBACK_ENV, LINUX_SETUP_QUIT_ENV } from './linux-setup-re
 import { captureLinuxNativeHost } from './linux-native-driver.ts';
 import {
     createLinuxNativeBackend,
+    linuxSetupExecutionLimit,
     isLinuxSealInterruption,
     type LinuxSealInterruptionSelection,
     type LinuxSealInterruption,
@@ -549,7 +550,7 @@ export function createLinuxOwnedLaunch(
                 }
                 gate();
                 const remaining = bounded.deadlineMs - ops.now();
-                if (!Number.isFinite(remaining) || remaining <= 0 || remaining > 120000)
+                if (!Number.isFinite(remaining) || remaining <= 0 || remaining > linuxSetupExecutionLimit(plan))
                     throw Error('LINUX_LAUNCH_TIMER');
                 timerOwned = true;
                 timer = ops.later(() => {
