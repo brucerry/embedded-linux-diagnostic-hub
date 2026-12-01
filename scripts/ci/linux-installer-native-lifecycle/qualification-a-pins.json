@@ -1,0 +1,29 @@
+{
+  "archive": {
+    "bytes": 131885813,
+    "sha256": "f4436c5c0b22db37196a634b994712cfaa6994ffff081f22abcd29bb14674971"
+  },
+  "changedMembers": {
+    "resources/app.asar": {
+      "bytes": 56622131,
+      "mode": 420,
+      "sha256": "fc37ecd0925ff517020433a634b5fbda756843bf8128ac0d0b48c5cdc3745ed1"
+    },
+    "resources/linux-setup-review.json": {
+      "bytes": 344,
+      "mode": 384,
+      "sha256": "931c1e16f21968b870bf65adf89f14becce921f901fa7bc4f10e3a90ab71edcf"
+    }
+  },
+  "descriptor": "a0642b7260972b2d769eb345b94503cbe16314513b6060e06332138c1f2cbc0d",
+  "entries": {
+    "linux-setup-bootstrap.cjs": "7990e62e7331be994e9d5a203581fe5f93cdff59c1446560f5c087c0ffea309c",
+    "linux-setup-install.cjs": "3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7",
+    "linux-setup-review.cjs": "b24354ece18453d1066ae9af9fc89f113218f5d86854b380efba3d53c1cad8e7",
+    "main.cjs": "f7eeec0f15e2b5612976642a59313708df861de5a4e32be28c9a2ec3e3631a6e",
+    "preload.cjs": "58ff8b0b88e66eff5df61c1a993cf07f9539c44a30320a7ba896c141a4beeb5c"
+  },
+  "source": "f30d8780919ea777fd72952b3e4442bb896e39d2",
+  "tree": "801fd7156dba1d9a058cabd5d294ef218c7faaf3",
+  "version": "0.6.0-qualification.0"
+}

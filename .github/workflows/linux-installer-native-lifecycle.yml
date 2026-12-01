@@ -1,7 +1,7 @@
-name: Linux installer fresh-home first-boot qualification
+name: Linux installer native update and rollback qualification
 on:
   push:
-    branches: [ci/linux-installer-fresh-home-20261201]
+    branches: [ci/linux-installer-update-rollback-20261201]
     paths:
       - .github/workflows/linux-installer-native-lifecycle.yml
       - scripts/ci/linux-installer-native-lifecycle/**
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 24
+          fetch-depth: 29
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -32,6 +32,7 @@ jobs:
           git merge-base --is-ancestor 3963e56656922081b27a703e4c134689ea9b2b2e HEAD
           git merge-base --is-ancestor 22e1e67fbae3a30c579701db13194b718364187e HEAD
           git merge-base --is-ancestor d3fd92afaabe519b1b5998e7a46699d37c3aa7d7 HEAD
+          git merge-base --is-ancestor f30d8780919ea777fd72952b3e4442bb896e39d2 HEAD
           git merge-base --is-ancestor 8078fb5f83b4d87c70e9806b1f90881a5c26da05 HEAD
           root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
           umask 077
@@ -44,6 +45,27 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           umask 077
           "$HUB_NATIVE_REBUILD/sdk/bin/node" scripts/ci/linux-installer-native-lifecycle/prepare.mjs "$HUB_NATIVE_REBUILD" "$HUB_NATIVE_REBUILD/src"
+      - name: Compile and verify separate private predecessor without uploads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          low=$(mktemp -d "$HOME/.hub-rebuild.predecessor.XXXXXXXX")
+          node="$HUB_NATIVE_REBUILD/sdk/bin/node"
+          L="$PWD/scripts/ci/linux-installer-native-lifecycle"
+          test "$(git rev-parse 'f30d8780919ea777fd72952b3e4442bb896e39d2^{tree}')" = 801fd7156dba1d9a058cabd5d294ef218c7faaf3
+          git show f30d8780919ea777fd72952b3e4442bb896e39d2:package.json | "$node" -e 'const d=JSON.parse(require("node:fs").readFileSync(0));if(d.version!=="0.6.0-qualification.0")process.exit(1)'
+          offline() {
+            sudo -n unshare --net -- /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs -- /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC CI=true NODE_DISABLE_COMPILE_CACHE=1 NPM_CONFIG_OFFLINE=true NPM_CONFIG_IGNORE_SCRIPTS=true PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 "$node" "$@"
+          }
+          offline "$L/qualification-a.cjs" prepare "$HUB_NATIVE_REBUILD" "$low"
+          (cd "$low/src"; offline node_modules/vite/bin/vite.js build; offline scripts/build-desktop-rolldown.mjs)
+          offline "$L/qualification-a.cjs" assemble "$HUB_NATIVE_REBUILD" "$low"
+          offline "$PWD/scripts/ci/linux-installer-rebuild/tar.cjs" "$low"
+          offline "$L/qualification-a.cjs" verify "$HUB_NATIVE_REBUILD" "$low"
+          offline "$L/prepare-a.mjs" "$low" "$low/src"
+          printf 'HUB_PREDECESSOR=%s\n' "$low" >> "$GITHUB_ENV"
       - name: Set up disposable ordinary user and verify dynamic libraries
         shell: bash
         run: |
@@ -57,8 +79,13 @@ jobs:
           gid=$(id -g hub-install-ci)
           sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
           sudo -n cp -a "$HUB_NATIVE_REBUILD/envelope" "$work/envelope"
-          sudo -n chown -R "$uid:$gid" "$work/envelope"
-          sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/smoke.py "$work/smoke.py"
+          sudo -n cp -a "$HUB_PREDECESSOR/envelope" "$work/envelope-a"
+          sudo -n chown -R "$uid:$gid" "$work/envelope" "$work/envelope-a"
+          generated=$(mktemp -d "$RUNNER_TEMP/hub-predecessor-drivers.XXXXXXXX")
+          /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/make-qualification-drivers.py "$generated"
+          for f in smoke.py firstboot.py; do
+            sudo -n install -m0400 -o "$uid" -g "$gid" "$generated/$f" "$work/$f"
+          done
           printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
           sudo -n chown "$uid:$gid" "$work/config/sentinel"
           sudo -n chmod 0600 "$work/config/sentinel"
@@ -102,7 +129,7 @@ jobs:
           test "$(sudo -n cat "$work/result/stage.txt")" = passed
           test ! -e "$work/.cache" && test ! -L "$work/.cache"
 
-          for name in firstboot.sh firstboot.py window-close.py; do
+          for name in firstboot.sh window-close.py; do
               sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$name" "$work/$name"
           done
           outer_netns=$(readlink /proc/self/ns/net)
@@ -120,3 +147,29 @@ jobs:
           STAGE: ${{ steps.firstboot.outputs.stage }}
           CODE: ${{ steps.firstboot.outputs.code }}
         run: test "$STAGE" = firstboot-passed && test "$CODE" = 0
+      - name: Check real update then rollback against the confirmed predecessor
+        id: transition
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          work=/home/hub-install-ci
+          uid=21394
+          gid=$(id -g hub-install-ci)
+          test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
+          sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/transition.py "$work/transition.py"
+          outer_netns=$(readlink /proc/self/ns/net)
+          rc=0
+          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" timeout 285 /usr/bin/python3 -IB "$work/transition.py" || rc=$?
+          stage=$(sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true)
+          case "$stage" in
+            transition-entered|update-started|update-consented|update-retained-after-consent|update-retained-before-consent|update-exit-observed|update-verified|rollback-started|rollback-consented|rollback-retained-after-consent|rollback-retained-before-consent|rollback-exit-observed|transition-passed) ;;
+            *) stage=transition-preflight-failed ;;
+          esac
+          printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Update and rollback witness / ${{ steps.transition.outputs.stage }} / exit ${{ steps.transition.outputs.code }}
+        shell: bash
+        env:
+          STAGE: ${{ steps.transition.outputs.stage }}
+          CODE: ${{ steps.transition.outputs.code }}
+        run: test "$STAGE" = transition-passed && test "$CODE" = 0
