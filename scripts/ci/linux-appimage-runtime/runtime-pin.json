@@ -21,8 +21,8 @@
       "sha256": "db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3"
     },
     "pins/main/x86_64/APKINDEX.tar.gz": {
-      "bytes": 487535,
-      "sha256": "b0dc66f6455c1741edd98f2fbe353fc8a4c0cd14f007a4e35e0f32fa7707cfb9"
+      "bytes": 487533,
+      "sha256": "ca77873d0dda79df4da48b4028a28610ddd95535f54c4f928a57728562c6a74f"
     },
     "pins/community/x86_64/APKINDEX.tar.gz": {
       "bytes": 1993561,
