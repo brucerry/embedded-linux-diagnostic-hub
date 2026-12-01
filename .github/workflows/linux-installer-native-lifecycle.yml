@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 9
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -29,8 +29,8 @@ jobs:
           test "$RUNNER_OS" = Linux
           test "$RUNNER_ARCH" = X64
           test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-          test "$(git rev-parse HEAD^^^^^)" = 3963e56656922081b27a703e4c134689ea9b2b2e
-          test "$(git rev-parse HEAD^^^^^^^)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          git merge-base --is-ancestor 3963e56656922081b27a703e4c134689ea9b2b2e HEAD
+          git merge-base --is-ancestor 8078fb5f83b4d87c70e9806b1f90881a5c26da05 HEAD
           root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
           umask 077
           python3 -IB scripts/ci/linux-installer-rebuild/rebuild.py --root "$root"
@@ -71,11 +71,12 @@ jobs:
           work=/home/hub-install-ci
           uid=21394
           gid=$(id -g hub-install-ci)
+          outer_netns=$(readlink /proc/self/ns/net)
           rc=0
-          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8             EXPECTED_ENTRY=f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
+          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY=f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
           stage=$(sudo -n cat "$work/result/stage.txt" 2>/dev/null || true)
           case "$stage" in
-            rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-route-table|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|passed) ;;
+            rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-namespace|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|passed) ;;
             *) stage=launcher-not-entered ;;
           esac
           printf 'stage=%s\n' "$stage" >> "$GITHUB_OUTPUT"

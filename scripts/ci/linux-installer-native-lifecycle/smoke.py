@@ -1,4 +1,4 @@
-import errno,hashlib,json,os,pty,re,select,stat,subprocess,time
+import errno,hashlib,json,os,pty,re,select,socket,stat,subprocess,time
 from pathlib import Path
 root=Path('/home/hub-install-ci'); env=os.environ.copy()
 def witness(stage):
@@ -18,11 +18,12 @@ entry=envelope/'app/resources/linux-setup-install.sh'; manifest=envelope/'diagno
 h=lambda p:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() if hasattr(hashlib,'file_digest') else hashlib.sha256(p.read_bytes()).hexdigest()
 require(os.getuid()==os.geteuid()==21394 and env['HOME']==str(root), 'identity-home')
 require(Path('/proc').stat().st_uid==0, 'procfs-owner')
-require([r.split(':')[0].strip() for r in Path('/proc/net/dev').read_text().splitlines() if ':' in r]==['lo'], 'network-interfaces')
-def loopback_routes_only(text):
-    rows=[line.split() for line in text.splitlines() if line.strip()]
-    return bool(rows) and rows[0][0]=='Iface' and all(row[0]=='lo' for row in rows[1:])
-require(loopback_routes_only(Path('/proc/net/route').read_text()), 'network-route-table')
+# Fresh namespaces may expose an empty /proc/net/route, even on a healthy
+# kernel. Check the namespace and interface inventory directly instead.
+outer_ns=env.get('OUTER_NETNS','')
+inner_ns=os.readlink('/proc/self/ns/net')
+require(bool(re.fullmatch(r'net:\[[0-9]+\]',outer_ns)) and inner_ns!=outer_ns, 'network-namespace')
+require([name for _,name in socket.if_nameindex()]==['lo'], 'network-interfaces')
 # Ask the kernel for an external route, without sending any packet. A guest may
 # legitimately display loopback routes or blank records without having egress.
 for family, address in [('-4','192.0.2.1'),('-6','2001:db8::1')]:
