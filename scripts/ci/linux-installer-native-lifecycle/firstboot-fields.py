@@ -5,6 +5,8 @@ allowed={
  'launch': {'GUARD_OR_HOST_UNCERTAIN','READBACK_RETAINED','CHILD_ERROR_RETAINED','CHILD_EXIT_RETAINED','CHILD_CLOSE_RETAINED','DEADLINE_RETAINED','PIPE_ERROR_RETAINED','PIPE_CLOSE_RETAINED','PIPE_BOUND_RETAINED','RESERVATION_UNAVAILABLE'},
  'pending': {'spawn','spawn-event','child-identity','setup-readback','initial-finalize','child-and-pipe-close','reservation-release','acquire','guard','initial-review','cancel-deadline'},
  'native': {'NATIVE_DEADLINE','NATIVE_IO_UNKNOWN','NATIVE_REFUSAL','NATIVE_REVIEW_CHANGED','NATIVE_DIRECTORY_IDENTITY','NATIVE_PAYLOAD_CHECKSUM','NATIVE_PARENT_CHANGED','NATIVE_SPACE','NATIVE_RELEASE_UNCERTAIN'},
+ 'guard': {'check-reservation','observe-native','activity-unknown','activity-inactive','activity-other-slot','review-changed','guard-passed'},
+ 'activity': {'process-count-bound','pid-disappeared','executable-unreadable','process-identity-changed','process-set-changed'},
  'child': {'identity-observed','spawn-observed'},
  'confirmed':{'yes','no'},
 }
