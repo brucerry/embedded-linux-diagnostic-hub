@@ -1,0 +1,2 @@
+# Preserve the exact upstream patch, including its unified-diff context.
+mount.c.diff -text -whitespace

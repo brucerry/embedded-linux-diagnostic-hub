@@ -1,0 +1,70 @@
+{
+  "inputs": {
+    "rootfs.tar.gz": {
+      "bytes": 3625402,
+      "sha256": "871d48e9bf6b789a439a4a19c1e152009924d818e60f7c51e498573223cd7cda"
+    },
+    "pins/repositories.arch": {
+      "bytes": 41,
+      "sha256": "ce58a3ab5fa004ffdd584481ad302498d8c0af56c3eb386236fad654ce74a54e"
+    },
+    "offline-inputs-2/apk-byte-lock.json": {
+      "bytes": 34520,
+      "sha256": "d3b4b3af2e93fba12915d3b6bbdb128cddce0d52d43cb55a5b0fcba116fe3b83"
+    },
+    "offline-inputs-2/fuse-3.15.0.tar.xz": {
+      "bytes": 4589124,
+      "sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0"
+    },
+    "offline-inputs-2/squashfuse-0.5.2.tar.gz": {
+      "bytes": 75404,
+      "sha256": "db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3"
+    },
+    "pins/main/x86_64/APKINDEX.tar.gz": {
+      "bytes": 487535,
+      "sha256": "b0dc66f6455c1741edd98f2fbe353fc8a4c0cd14f007a4e35e0f32fa7707cfb9"
+    },
+    "pins/community/x86_64/APKINDEX.tar.gz": {
+      "bytes": 1993561,
+      "sha256": "b8e8e787f42e0c6a368803399407aff9d625db27fc821c3663db68a9a05494eb"
+    }
+  },
+  "source": {
+    "build-driver.sh": {
+      "bytes": 722,
+      "sha256": "895f0bb641dcab734d1624e04d8dd6f6367db633de608d1b72383421825c6bf7"
+    },
+    "patches/libfuse/mount.c.diff": {
+      "bytes": 3060,
+      "sha256": "1c7fd9e26717545a476b226b083a9f9d05676c180edbd71a04bbd8a73599dc44"
+    },
+    "scripts/build-runtime.sh": {
+      "bytes": 1799,
+      "sha256": "97d4dde12492ad62f7345961897ba1585d62e7a856fb606c0f44767a9146677d"
+    },
+    "scripts/common/install-dependencies.sh": {
+      "bytes": 1441,
+      "sha256": "e39762986b538c3a724d7980b2b7949842c8151efbad9fd3d3e8b0e9076f7ca4"
+    },
+    "src/runtime/Makefile": {
+      "bytes": 469,
+      "sha256": "71fd92c0e6c7c10ef5a932f5007e4dc61403ed471330e5841782b4233131b053"
+    },
+    "src/runtime/data_sections.ld": {
+      "bytes": 1671,
+      "sha256": "3d62a1eaa49c62569927a668d1c62d4b6ebf94a14db9b39ef99ea3d14cd79ab2"
+    },
+    "src/runtime/runtime.c": {
+      "bytes": 63456,
+      "sha256": "09b1a3d42d23712f5a43a2bc9ff9336e48fab58b4dae60b793d9b242a3cd774f"
+    },
+    "src/runtime/version": {
+      "bytes": 41,
+      "sha256": "c7eb194e339767ad577143ecc14d9f1eeb5cb5f8dd5ac35e7cbcd683e917a0e9"
+    }
+  },
+  "output": {
+    "bytes": 870904,
+    "sha256": "a2ec544005ca424d2262b1379e39abef4c21d310b8190aadbbcae8ea9c28f57e"
+  }
+}

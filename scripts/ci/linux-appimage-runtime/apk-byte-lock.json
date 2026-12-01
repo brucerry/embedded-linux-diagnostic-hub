@@ -1,0 +1,975 @@
+{
+  "packages": [
+    {
+      "name": "zlib",
+      "version": "1.4-r0",
+      "repo": "main",
+      "archiveBytes": 56213,
+      "apkIndexId": "Q1FIUlUHu70nAYKrYWsag1vxxxpK4=",
+      "file": "zlib-1.4-r0.apk",
+      "sha256": "a88ff332b239e7efa688a04832da72687fe3701a952b92c9422b3dc985a3c220",
+      "path": "pins/main/x86_64/zlib-1.4-r0.apk"
+    },
+    {
+      "name": "libcap2",
+      "version": "2.78-r0",
+      "repo": "main",
+      "archiveBytes": 21603,
+      "apkIndexId": "Q1SDUMX/HrDmUvmgGdTVpwSUbYrI4=",
+      "file": "libcap2-2.78-r0.apk",
+      "sha256": "a2160f94232206985c3656fe4108bb7b25cf56cfda83b8488791b225cc6e7ed1",
+      "path": "pins/main/x86_64/libcap2-2.78-r0.apk"
+    },
+    {
+      "name": "libcap-getcap",
+      "version": "2.78-r0",
+      "repo": "main",
+      "archiveBytes": 4278,
+      "apkIndexId": "Q18Vy1WWmwy7kS35hXWse7K0ejHeA=",
+      "file": "libcap-getcap-2.78-r0.apk",
+      "sha256": "c7d1be9c5677e2043bb0bc14a1c473cde038cb207152d4eb3463b1d852fe25cf",
+      "path": "pins/main/x86_64/libcap-getcap-2.78-r0.apk"
+    },
+    {
+      "name": "fakeroot",
+      "version": "1.37.1.1-r0",
+      "repo": "main",
+      "archiveBytes": 27709,
+      "apkIndexId": "Q1zWxu98Zozz6L4YxCHWRxeg54TB8=",
+      "file": "fakeroot-1.37.1.1-r0.apk",
+      "sha256": "f392b61e8365bf88ff6835b67f390d3fb6236e35aed0c34955f00f4d47d98de7",
+      "path": "pins/main/x86_64/fakeroot-1.37.1.1-r0.apk"
+    },
+    {
+      "name": "libgcc",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 81487,
+      "apkIndexId": "Q1uHWWmqc39Tzyj4tdULsmbXk6VmQ=",
+      "file": "libgcc-14.2.0-r4.apk",
+      "sha256": "8675867db77b5af11b88fd19186450333202d94cccd84a76a066dccd5b6e8cf1",
+      "path": "pins/main/x86_64/libgcc-14.2.0-r4.apk"
+    },
+    {
+      "name": "libstdc++",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 942494,
+      "apkIndexId": "Q1OjH10Hhk6gsyOjxtdjrmB57xyR8=",
+      "file": "libstdc++-14.2.0-r4.apk",
+      "sha256": "5899f66390aba2ac908f0912fc62a49775830f523fa38fab406c1761821dfb07",
+      "path": "pins/main/x86_64/libstdc++-14.2.0-r4.apk"
+    },
+    {
+      "name": "lzip",
+      "version": "1.24.1-r1",
+      "repo": "main",
+      "archiveBytes": 40187,
+      "apkIndexId": "Q1S0BA3IUeKEcMnQJfz+RBwlFIwLw=",
+      "file": "lzip-1.24.1-r1.apk",
+      "sha256": "872b9758faaa44021d13a2ff6989b6946f72b6dd8be7458f4de2c7180bb82b39",
+      "path": "pins/main/x86_64/lzip-1.24.1-r1.apk"
+    },
+    {
+      "name": "openssl",
+      "version": "3.3.7-r2",
+      "repo": "main",
+      "archiveBytes": 328739,
+      "apkIndexId": "Q1FHfi/twMe/79RognLMqAQvDdCF8=",
+      "file": "openssl-3.3.7-r2.apk",
+      "sha256": "a444f449e2993d6b37fd5c9d9928b4378bb33a2362c0d0084ac940f564aaeb97",
+      "path": "pins/main/x86_64/openssl-3.3.7-r2.apk"
+    },
+    {
+      "name": "patch",
+      "version": "2.7.6-r10",
+      "repo": "main",
+      "archiveBytes": 81762,
+      "apkIndexId": "Q1kOzsC/F8auswDWihwDKt+8LnN60=",
+      "file": "patch-2.7.6-r10.apk",
+      "sha256": "c0c7b135ac7e08379bde9bd7ac89661dd70d83c924c7455b6f20d91997cb5595",
+      "path": "pins/main/x86_64/patch-2.7.6-r10.apk"
+    },
+    {
+      "name": "pkgconf",
+      "version": "2.3.0-r0",
+      "repo": "main",
+      "archiveBytes": 49880,
+      "apkIndexId": "Q1z/Qxme0yHfCcIEu+qma4bhJfczY=",
+      "file": "pkgconf-2.3.0-r0.apk",
+      "sha256": "df410a0e485d40a2bd0bf9b36d1e26f7577c5fe60e25b99906a7d63a426e0d29",
+      "path": "pins/main/x86_64/pkgconf-2.3.0-r0.apk"
+    },
+    {
+      "name": "acl-libs",
+      "version": "2.3.2-r1",
+      "repo": "main",
+      "archiveBytes": 14317,
+      "apkIndexId": "Q1IBUByzGUNXBEPusHOgbkPSXtKGU=",
+      "file": "acl-libs-2.3.2-r1.apk",
+      "sha256": "97aa6d629b26a4329757aa82629ce283710e78b0edc4ac26117246bac037591d",
+      "path": "pins/main/x86_64/acl-libs-2.3.2-r1.apk"
+    },
+    {
+      "name": "tar",
+      "version": "1.35-r2",
+      "repo": "main",
+      "archiveBytes": 211877,
+      "apkIndexId": "Q1x6EKz9eol/PJ03YUkuhlM/w03iQ=",
+      "file": "tar-1.35-r2.apk",
+      "sha256": "9013cb0ec7a6acf84698a462e0ec903b634da1dbeb5a7b4f613aa9b639a737c6",
+      "path": "pins/main/x86_64/tar-1.35-r2.apk"
+    },
+    {
+      "name": "abuild",
+      "version": "3.14.1-r4",
+      "repo": "main",
+      "archiveBytes": 80009,
+      "apkIndexId": "Q1pNSTj+JeAWW0FixE1EcBHduo3Zg=",
+      "file": "abuild-3.14.1-r4.apk",
+      "sha256": "728bec6c2fce11e0c293255c8c46865290168a92220bc51538137d9dad295232",
+      "path": "pins/main/x86_64/abuild-3.14.1-r4.apk"
+    },
+    {
+      "name": "abuild-sudo",
+      "version": "3.14.1-r4",
+      "repo": "main",
+      "archiveBytes": 4436,
+      "apkIndexId": "Q1neeXMZqbTTF8xGobf7TVWGbavHg=",
+      "file": "abuild-sudo-3.14.1-r4.apk",
+      "sha256": "cdb78ea5a1b34eeb2f8dcf9d79debe24885f50623587d7d66944c68ed5b3c67f",
+      "path": "pins/main/x86_64/abuild-sudo-3.14.1-r4.apk"
+    },
+    {
+      "name": "jansson",
+      "version": "2.14-r4",
+      "repo": "main",
+      "archiveBytes": 24902,
+      "apkIndexId": "Q1h78JfzJAQ5pgElJkmWgDKzr5nBw=",
+      "file": "jansson-2.14-r4.apk",
+      "sha256": "ccfcfbe5940220c2224c1d5b4ee282994ebf1419af6455041fa850413e58632d",
+      "path": "pins/main/x86_64/jansson-2.14-r4.apk"
+    },
+    {
+      "name": "zstd-libs",
+      "version": "1.6.0-r1",
+      "repo": "main",
+      "archiveBytes": 349339,
+      "apkIndexId": "Q1V6wcWsigbgzXT1uJYhX+l7BorCE=",
+      "file": "zstd-libs-1.6.0-r1.apk",
+      "sha256": "0e16941227acaa16f40c3cfa1a89ee5c9c8b765bff47d6b908e2d3f5379b70af",
+      "path": "pins/main/x86_64/zstd-libs-1.6.0-r1.apk"
+    },
+    {
+      "name": "binutils",
+      "version": "2.43.1-r3",
+      "repo": "main",
+      "archiveBytes": 3190603,
+      "apkIndexId": "Q1dwtpJUSvGfMG/na3ifMtVgiyJuk=",
+      "file": "binutils-2.43.1-r3.apk",
+      "sha256": "eb1ae53b03b13c8e1ba7a97c23b7b64ef27c71080b9da5a21e7365188f48d361",
+      "path": "pins/main/x86_64/binutils-2.43.1-r3.apk"
+    },
+    {
+      "name": "libmagic",
+      "version": "5.46-r2",
+      "repo": "main",
+      "archiveBytes": 512517,
+      "apkIndexId": "Q1xKxJr3SpOe1gFcsV0U7bUxmOzn4=",
+      "file": "libmagic-5.46-r2.apk",
+      "sha256": "43422ba328180757224cfb7f3d23d48e42c6b6b0e873a55189c5fc4dc3100620",
+      "path": "pins/main/x86_64/libmagic-5.46-r2.apk"
+    },
+    {
+      "name": "file",
+      "version": "5.46-r2",
+      "repo": "main",
+      "archiveBytes": 9663,
+      "apkIndexId": "Q1qKhdBrNljXzABnwQuiVsz/bGDbY=",
+      "file": "file-5.46-r2.apk",
+      "sha256": "72e5c72162439b067ad3e5060e27754eb7bad287db5d6978aef217d36aa1a9c6",
+      "path": "pins/main/x86_64/file-5.46-r2.apk"
+    },
+    {
+      "name": "libgomp",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 149473,
+      "apkIndexId": "Q1tEL+HQq8U1/PZZFOON6dw/LAvsM=",
+      "file": "libgomp-14.2.0-r4.apk",
+      "sha256": "86720fd442c4e48964d169769ad904fe3fc895b728767a9f2f79f2fb86bd3acb",
+      "path": "pins/main/x86_64/libgomp-14.2.0-r4.apk"
+    },
+    {
+      "name": "libatomic",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 10130,
+      "apkIndexId": "Q1m17PeNlXT2p+VZPv5vLQtypYJx0=",
+      "file": "libatomic-14.2.0-r4.apk",
+      "sha256": "888fc0cd460a584258cbec9a9d5cdea31060a23f18cdc9c75ff0fb9d35ff7fc5",
+      "path": "pins/main/x86_64/libatomic-14.2.0-r4.apk"
+    },
+    {
+      "name": "gmp",
+      "version": "6.3.0-r2",
+      "repo": "main",
+      "archiveBytes": 221446,
+      "apkIndexId": "Q1peLNExDRKreT6ggMey7xSqxySkU=",
+      "file": "gmp-6.3.0-r2.apk",
+      "sha256": "4b2790276c2a652883302a4f43712f18a666bfa50edccd95b71ae5d5b9520591",
+      "path": "pins/main/x86_64/gmp-6.3.0-r2.apk"
+    },
+    {
+      "name": "isl26",
+      "version": "0.26-r1",
+      "repo": "main",
+      "archiveBytes": 885904,
+      "apkIndexId": "Q1Wu3xZK0+lETSx8v9NkIBHpLeNA0=",
+      "file": "isl26-0.26-r1.apk",
+      "sha256": "fad45095620e08c1410260cfef6723cc318dc9e554821cced49d263a9d1b4064",
+      "path": "pins/main/x86_64/isl26-0.26-r1.apk"
+    },
+    {
+      "name": "mpfr4",
+      "version": "4.2.1-r0",
+      "repo": "main",
+      "archiveBytes": 315230,
+      "apkIndexId": "Q15BTpgB84V7c/Cd4CHLuiC5eHrow=",
+      "file": "mpfr4-4.2.1-r0.apk",
+      "sha256": "2493390b05fcaed445ca4fdbf3508422cd9a0af5b7051c6a63a832a65b549ff2",
+      "path": "pins/main/x86_64/mpfr4-4.2.1-r0.apk"
+    },
+    {
+      "name": "mpc1",
+      "version": "1.3.1-r1",
+      "repo": "main",
+      "archiveBytes": 48515,
+      "apkIndexId": "Q1KijTG4TMJnymzTpIMJrkgMuJ0YE=",
+      "file": "mpc1-1.3.1-r1.apk",
+      "sha256": "a63431b3ae86d2b376d7b3a48bf3ead220983cf1d172b3339cfc899dbfdc6d2a",
+      "path": "pins/main/x86_64/mpc1-1.3.1-r1.apk"
+    },
+    {
+      "name": "gcc",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 53056269,
+      "apkIndexId": "Q1so4Nwbpz4Vh1odkv4QnWrBBtaLE=",
+      "file": "gcc-14.2.0-r4.apk",
+      "sha256": "6727367ddd0c58203ac4e9b96a30d371e92da64c4b0f7b1b2afbd512c80a61be",
+      "path": "pins/main/x86_64/gcc-14.2.0-r4.apk"
+    },
+    {
+      "name": "libstdc++-dev",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 3989583,
+      "apkIndexId": "Q1i7rNn8WORMYTwGD3LvbxyMuMjtM=",
+      "file": "libstdc++-dev-14.2.0-r4.apk",
+      "sha256": "8a2c14b49e5b3d75ec32d6f62966df8b1abad200ab9479172805ddc0f221e1df",
+      "path": "pins/main/x86_64/libstdc++-dev-14.2.0-r4.apk"
+    },
+    {
+      "name": "musl-dev",
+      "version": "1.2.5-r12",
+      "repo": "main",
+      "archiveBytes": 3429770,
+      "apkIndexId": "Q1KNMTgwasuesLKnphXgZzuVPw3Ns=",
+      "file": "musl-dev-1.2.5-r12.apk",
+      "sha256": "0b0357736d51253ddf82a4338378848cfbbe6d695aba60cf7790423670d61b2a",
+      "path": "pins/main/x86_64/musl-dev-1.2.5-r12.apk"
+    },
+    {
+      "name": "g++",
+      "version": "14.2.0-r4",
+      "repo": "main",
+      "archiveBytes": 16683543,
+      "apkIndexId": "Q1wuXFYVY/eNNALoZeyIR8ZfV1LMQ=",
+      "file": "g++-14.2.0-r4.apk",
+      "sha256": "49e912e85f0b7cbc26e812f4f92d5d86c7e6e4d8de4e20c980d6ac148ed8cc57",
+      "path": "pins/main/x86_64/g++-14.2.0-r4.apk"
+    },
+    {
+      "name": "make",
+      "version": "4.4.1-r2",
+      "repo": "main",
+      "archiveBytes": 117686,
+      "apkIndexId": "Q1Ac4ZqP48IWuUQKuNfcSa+s37pPQ=",
+      "file": "make-4.4.1-r2.apk",
+      "sha256": "a61bf1442fa3cdee6ea7188e28673dba7b36bf2f469ccaa6b119cb95c3338b43",
+      "path": "pins/main/x86_64/make-4.4.1-r2.apk"
+    },
+    {
+      "name": "fortify-headers",
+      "version": "1.1-r5",
+      "repo": "main",
+      "archiveBytes": 6757,
+      "apkIndexId": "Q1ZQ4tt9ayRHYd6mkuyRnZ/kLBKxQ=",
+      "file": "fortify-headers-1.1-r5.apk",
+      "sha256": "133599cbec77b30b58cef7e6e78c65568c205efbac373565b4fdda6c3ac13649",
+      "path": "pins/main/x86_64/fortify-headers-1.1-r5.apk"
+    },
+    {
+      "name": "build-base",
+      "version": "0.5-r3",
+      "repo": "main",
+      "archiveBytes": 1250,
+      "apkIndexId": "Q1Lx4uIARVjL2Ygc+V4SCZZsS1Ejs=",
+      "file": "build-base-0.5-r3.apk",
+      "sha256": "4749180b35754cb803b643db52e5bb2fefe0ce65411ca12fdf94d8e32302a7e7",
+      "path": "pins/main/x86_64/build-base-0.5-r3.apk"
+    },
+    {
+      "name": "brotli-libs",
+      "version": "1.1.1-r0",
+      "repo": "main",
+      "archiveBytes": 414515,
+      "apkIndexId": "Q1UD8Jlf7ef6rwowXB8SPnLoVFLz8=",
+      "file": "brotli-libs-1.1.1-r0.apk",
+      "sha256": "b38110a0f60022d20f0e9c9263cc932547f3e8e82931291d937f1f370137a4a2",
+      "path": "pins/main/x86_64/brotli-libs-1.1.1-r0.apk"
+    },
+    {
+      "name": "c-ares",
+      "version": "1.34.9-r0",
+      "repo": "main",
+      "archiveBytes": 111823,
+      "apkIndexId": "Q1+d5mJek+LRyc5FFe0+HJZG2YA6k=",
+      "file": "c-ares-1.34.9-r0.apk",
+      "sha256": "2b4f030297c96c8c69b6f19bacb55a4c0ba8e502c6200f09a77a9160e78b8fe4",
+      "path": "pins/main/x86_64/c-ares-1.34.9-r0.apk"
+    },
+    {
+      "name": "libunistring",
+      "version": "1.2-r0",
+      "repo": "main",
+      "archiveBytes": 659192,
+      "apkIndexId": "Q1earAgh704U/GzqrPv3wqdwqAz3g=",
+      "file": "libunistring-1.2-r0.apk",
+      "sha256": "81be06ee6cab58c1b44dd72cd10036457c031a0186a4f915befebb22989b9802",
+      "path": "pins/main/x86_64/libunistring-1.2-r0.apk"
+    },
+    {
+      "name": "libidn2",
+      "version": "2.3.7-r0",
+      "repo": "main",
+      "archiveBytes": 104380,
+      "apkIndexId": "Q1rjtkE0rSpjcYJp2sKCa8UUo0ReI=",
+      "file": "libidn2-2.3.7-r0.apk",
+      "sha256": "3625d1123662203440cd25c09325c7d7891809ec68ad420ba7d8dd0173a737a6",
+      "path": "pins/main/x86_64/libidn2-2.3.7-r0.apk"
+    },
+    {
+      "name": "nghttp2-libs",
+      "version": "1.69.0-r0",
+      "repo": "main",
+      "archiveBytes": 63141,
+      "apkIndexId": "Q1ihMzkXIPyy/289ITUia9W261EYY=",
+      "file": "nghttp2-libs-1.69.0-r0.apk",
+      "sha256": "341724304e3b4bb5ae0ec9021f55da2ef27a19b78ef7873d1a865bdf72dbef0c",
+      "path": "pins/main/x86_64/nghttp2-libs-1.69.0-r0.apk"
+    },
+    {
+      "name": "libpsl",
+      "version": "0.21.5-r3",
+      "repo": "main",
+      "archiveBytes": 54649,
+      "apkIndexId": "Q1nSGpzyDRZepo6vx1ZqXaFs6eq/w=",
+      "file": "libpsl-0.21.5-r3.apk",
+      "sha256": "693c1743c6204b9307a539a20d048060350531e50dad4059bdd04feaf4acdc58",
+      "path": "pins/main/x86_64/libpsl-0.21.5-r3.apk"
+    },
+    {
+      "name": "libcurl",
+      "version": "8.14.1-r3",
+      "repo": "main",
+      "archiveBytes": 331242,
+      "apkIndexId": "Q1fvPg7KSWfmJyx08p6Y3wDdaUnvM=",
+      "file": "libcurl-8.14.1-r3.apk",
+      "sha256": "ce11750996550c732eec37c6ed25a4f97f5be1863b3b0fe93bee4596f4832c53",
+      "path": "pins/main/x86_64/libcurl-8.14.1-r3.apk"
+    },
+    {
+      "name": "libexpat",
+      "version": "2.11.0-r0",
+      "repo": "main",
+      "archiveBytes": 65321,
+      "apkIndexId": "Q1iQtBJLorXn8PpNHG/P+irjDiAO4=",
+      "file": "libexpat-2.11.0-r0.apk",
+      "sha256": "7a0c6266c5678de8e0a254c4c932bfc1feed2298b4f131091b9822e59dd50e0b",
+      "path": "pins/main/x86_64/libexpat-2.11.0-r0.apk"
+    },
+    {
+      "name": "pcre2",
+      "version": "10.43-r1",
+      "repo": "main",
+      "archiveBytes": 286527,
+      "apkIndexId": "Q166dghKrk4ATpwGATqu53IGARaoY=",
+      "file": "pcre2-10.43-r1.apk",
+      "sha256": "1d00d2d746d81977271576965242222d1ae6b0d8a48166e1e4692ba95293550f",
+      "path": "pins/main/x86_64/pcre2-10.43-r1.apk"
+    },
+    {
+      "name": "git",
+      "version": "2.47.3-r0",
+      "repo": "main",
+      "archiveBytes": 3372664,
+      "apkIndexId": "Q1aGo2wwmVUXK5U5L1uKuCtY92Ges=",
+      "file": "git-2.47.3-r0.apk",
+      "sha256": "1d3696aaf8b7afdbd3fff8cf0954145ff79a9763a602aaa93d249482ef4114bc",
+      "path": "pins/main/x86_64/git-2.47.3-r0.apk"
+    },
+    {
+      "name": "git-init-template",
+      "version": "2.47.3-r0",
+      "repo": "main",
+      "archiveBytes": 10327,
+      "apkIndexId": "Q1GosB0iOx2j2WpHlN2ffn65S3ODk=",
+      "file": "git-init-template-2.47.3-r0.apk",
+      "sha256": "451af5557bab28a0afaf1718543c13285d8d6588a22cbd022deb47d03e78355a",
+      "path": "pins/main/x86_64/git-init-template-2.47.3-r0.apk"
+    },
+    {
+      "name": "alpine-sdk",
+      "version": "1.1-r0",
+      "repo": "main",
+      "archiveBytes": 1228,
+      "apkIndexId": "Q1fpCHnlSrOGeLOhtifoqzvjNSdGQ=",
+      "file": "alpine-sdk-1.1-r0.apk",
+      "sha256": "fc6dd4a51ecdb67cadb8f12b207db366c6a94a479d7ea6c62b2939b1be14414a",
+      "path": "pins/main/x86_64/alpine-sdk-1.1-r0.apk"
+    },
+    {
+      "name": "m4",
+      "version": "1.4.19-r3",
+      "repo": "main",
+      "archiveBytes": 106863,
+      "apkIndexId": "Q1EQhK4lFlygROJBS38R5KZXzY+28=",
+      "file": "m4-1.4.19-r3.apk",
+      "sha256": "d2ffe67c64e12601536a488d1dff3202c5ccb00ea81a6be0bf9530048406aba3",
+      "path": "pins/main/x86_64/m4-1.4.19-r3.apk"
+    },
+    {
+      "name": "libbz2",
+      "version": "1.0.8-r6",
+      "repo": "main",
+      "archiveBytes": 32791,
+      "apkIndexId": "Q1VPiLUY6S45YW9Vv/IeDDwe7EREY=",
+      "file": "libbz2-1.0.8-r6.apk",
+      "sha256": "9d8305edec09baad972ed5ec904ab2a111a38f306e71332113799d170c1fe4fe",
+      "path": "pins/main/x86_64/libbz2-1.0.8-r6.apk"
+    },
+    {
+      "name": "perl",
+      "version": "5.40.4-r0",
+      "repo": "main",
+      "archiveBytes": 9712211,
+      "apkIndexId": "Q1RM1xrcM6ZVeZg9VQlyRlo4NWx2M=",
+      "file": "perl-5.40.4-r0.apk",
+      "sha256": "25d29d18dea18b4e8ccc681643d7eec9b154e4ad2ed76cd039052e13804a7fca",
+      "path": "pins/main/x86_64/perl-5.40.4-r0.apk"
+    },
+    {
+      "name": "perl-error",
+      "version": "0.17029-r2",
+      "repo": "main",
+      "archiveBytes": 11931,
+      "apkIndexId": "Q1SyWqzHp8IWN8ZS6TdT43z3Kofyo=",
+      "file": "perl-error-0.17029-r2.apk",
+      "sha256": "9b3d3f90da61c646959f4f0d00c3a00b8adb4c9740ccd32d016bf1b8ce57a9ac",
+      "path": "pins/main/x86_64/perl-error-0.17029-r2.apk"
+    },
+    {
+      "name": "perl-git",
+      "version": "2.47.3-r0",
+      "repo": "main",
+      "archiveBytes": 32937,
+      "apkIndexId": "Q1q5mg4+w98qloJrCdXQr6augYvHo=",
+      "file": "perl-git-2.47.3-r0.apk",
+      "sha256": "3856fd0f5f4c7e6279abfe849fd2da83013efcae0e8778dce1a9991fbffdfba0",
+      "path": "pins/main/x86_64/perl-git-2.47.3-r0.apk"
+    },
+    {
+      "name": "git-perl",
+      "version": "2.47.3-r0",
+      "repo": "main",
+      "archiveBytes": 15252,
+      "apkIndexId": "Q1cP8aFhnjSpNY4HRsJJ5PlFCdrF0=",
+      "file": "git-perl-2.47.3-r0.apk",
+      "sha256": "7080a4cd4b0a8daa5ffda6403e7892c630f4c865409fc262cdd17d879e6e5fce",
+      "path": "pins/main/x86_64/git-perl-2.47.3-r0.apk"
+    },
+    {
+      "name": "autoconf",
+      "version": "2.72-r0",
+      "repo": "main",
+      "archiveBytes": 591663,
+      "apkIndexId": "Q1gMFXgU2h7bLBluGQksG74+jjO1o=",
+      "file": "autoconf-2.72-r0.apk",
+      "sha256": "e5933488956c39b18fbfdd9aa9e23d111ccf1cb0dece612860f289e387447f9d",
+      "path": "pins/main/x86_64/autoconf-2.72-r0.apk"
+    },
+    {
+      "name": "automake",
+      "version": "1.17-r0",
+      "repo": "main",
+      "archiveBytes": 408801,
+      "apkIndexId": "Q1VCPXkpdwP0PXSZ1KwiBqZF4cffU=",
+      "file": "automake-1.17-r0.apk",
+      "sha256": "d16119b95e8ba0194bc788265f20778522a2147289952fefd0794e6ee8f40ba0",
+      "path": "pins/main/x86_64/automake-1.17-r0.apk"
+    },
+    {
+      "name": "ncurses-terminfo-base",
+      "version": "6.5_p20241006-r3",
+      "repo": "main",
+      "archiveBytes": 21319,
+      "apkIndexId": "Q1oryCojXnFyYF8GmjbDcflVvJ2Pw=",
+      "file": "ncurses-terminfo-base-6.5_p20241006-r3.apk",
+      "sha256": "46402464710d165a8fed4b843b3a20d9950e1e9a20923c3869241014bf6b2f51",
+      "path": "pins/main/x86_64/ncurses-terminfo-base-6.5_p20241006-r3.apk"
+    },
+    {
+      "name": "libncursesw",
+      "version": "6.5_p20241006-r3",
+      "repo": "main",
+      "archiveBytes": 158593,
+      "apkIndexId": "Q1H0oLVnmQp1aZ3pkqqR2nW62RSlc=",
+      "file": "libncursesw-6.5_p20241006-r3.apk",
+      "sha256": "3919cf673e841d91865213799ccfd5f77a48f5f9f5402723167470295ee32a49",
+      "path": "pins/main/x86_64/libncursesw-6.5_p20241006-r3.apk"
+    },
+    {
+      "name": "readline",
+      "version": "8.2.13-r0",
+      "repo": "main",
+      "archiveBytes": 120509,
+      "apkIndexId": "Q1uZ5Cdm0tN6qLaYINqggKtQwooVA=",
+      "file": "readline-8.2.13-r0.apk",
+      "sha256": "fa4ff2347886f5516d021b9064a00259b29fc6e2608eac5588a339de244acf12",
+      "path": "pins/main/x86_64/readline-8.2.13-r0.apk"
+    },
+    {
+      "name": "bash",
+      "version": "5.2.37-r0",
+      "repo": "main",
+      "archiveBytes": 447002,
+      "apkIndexId": "Q1dK1ny/LSCI6wZLdON3p+XFqF2Ps=",
+      "file": "bash-5.2.37-r0.apk",
+      "sha256": "0d58acbe43dd345a274a74e333f78af583b612229fc003dfb9fdee5dfc9149ff",
+      "path": "pins/main/x86_64/bash-5.2.37-r0.apk"
+    },
+    {
+      "name": "clang19-headers",
+      "version": "19.1.4-r0",
+      "repo": "main",
+      "archiveBytes": 961810,
+      "apkIndexId": "Q15ST8aSpZU4/ePlF2HPvwxkTk5wI=",
+      "file": "clang19-headers-19.1.4-r0.apk",
+      "sha256": "6686a5ced76e53e4a6ac150833b2590545a884122c86c3abe2c3a7ed529b514b",
+      "path": "pins/main/x86_64/clang19-headers-19.1.4-r0.apk"
+    },
+    {
+      "name": "libffi",
+      "version": "3.8.2-r0",
+      "repo": "main",
+      "archiveBytes": 21268,
+      "apkIndexId": "Q1qc06RGuy4uOtZTISaosWuldx4L0=",
+      "file": "libffi-3.8.2-r0.apk",
+      "sha256": "58a53efb17ce950a65818b6fb22b8a548d88c0b2347c4a7ceb815b879e65c425",
+      "path": "pins/main/x86_64/libffi-3.8.2-r0.apk"
+    },
+    {
+      "name": "xz-libs",
+      "version": "5.8.4-r0",
+      "repo": "main",
+      "archiveBytes": 118236,
+      "apkIndexId": "Q1njRMHlmJy1dN2V+LZbj8/p4+9Wg=",
+      "file": "xz-libs-5.8.4-r0.apk",
+      "sha256": "6f5303a049a23f68659205eda4840865370340905e0481ba5266c19e2f49b585",
+      "path": "pins/main/x86_64/xz-libs-5.8.4-r0.apk"
+    },
+    {
+      "name": "libxml2",
+      "version": "2.13.9-r2",
+      "repo": "main",
+      "archiveBytes": 497048,
+      "apkIndexId": "Q1oVeuEStHmrCu7KTVsISih2dgSpM=",
+      "file": "libxml2-2.13.9-r2.apk",
+      "sha256": "2341f7b99892433bd9d998b864ba61b213cf1b8c6aee44ae002eea7ce3a5a30b",
+      "path": "pins/main/x86_64/libxml2-2.13.9-r2.apk"
+    },
+    {
+      "name": "llvm19-libs",
+      "version": "19.1.4-r1",
+      "repo": "main",
+      "archiveBytes": 58613139,
+      "apkIndexId": "Q11ki+0qIuWS0pxFad8VRDaTFut60=",
+      "file": "llvm19-libs-19.1.4-r1.apk",
+      "sha256": "5cca50343cc5dcbfed31cd2208602272f95f6acee33ba109751060383a5ce031",
+      "path": "pins/main/x86_64/llvm19-libs-19.1.4-r1.apk"
+    },
+    {
+      "name": "clang19-libs",
+      "version": "19.1.4-r0",
+      "repo": "main",
+      "archiveBytes": 37658363,
+      "apkIndexId": "Q1T1LJDCkHO48G9VzILkLzSHlV0UY=",
+      "file": "clang19-libs-19.1.4-r0.apk",
+      "sha256": "946d59e7476d738921e6cb32806cfbf7043a405d324e665a6c2902221fe67193",
+      "path": "pins/main/x86_64/clang19-libs-19.1.4-r0.apk"
+    },
+    {
+      "name": "llvm19-linker-tools",
+      "version": "19.1.4-r1",
+      "repo": "main",
+      "archiveBytes": 79397,
+      "apkIndexId": "Q1AMBcOeR8F2a0wIV2oKVjqLzgWCA=",
+      "file": "llvm19-linker-tools-19.1.4-r1.apk",
+      "sha256": "baf97d77747f60da0d0aa557161426da96af87f543b7cdffa6bbe95b2c74ad97",
+      "path": "pins/main/x86_64/llvm19-linker-tools-19.1.4-r1.apk"
+    },
+    {
+      "name": "clang19",
+      "version": "19.1.4-r0",
+      "repo": "main",
+      "archiveBytes": 632572,
+      "apkIndexId": "Q1cuArTVmMwFCfn/txrsC9/OAFOQM=",
+      "file": "clang19-19.1.4-r0.apk",
+      "sha256": "9c3c3761e5f06bcf857ffa6b42a097ceefe782a349283d766e895f1898a4c322",
+      "path": "pins/main/x86_64/clang19-19.1.4-r0.apk"
+    },
+    {
+      "name": "eudev-libs",
+      "version": "3.2.14-r5",
+      "repo": "main",
+      "archiveBytes": 26419,
+      "apkIndexId": "Q1Q2GMFFWTE0d+m0riUhbFXS1alNQ=",
+      "file": "eudev-libs-3.2.14-r5.apk",
+      "sha256": "c916b361b6485bcef80f8631ad4b507f9a761495f609359aa94bd3ddfd123a58",
+      "path": "pins/main/x86_64/eudev-libs-3.2.14-r5.apk"
+    },
+    {
+      "name": "eudev-dev",
+      "version": "3.2.14-r5",
+      "repo": "main",
+      "archiveBytes": 885195,
+      "apkIndexId": "Q1lOnCAPxvunvtav6ifTKvXZNr1bM=",
+      "file": "eudev-dev-3.2.14-r5.apk",
+      "sha256": "e2af9b55124fc6b27d88615998716681aa9c307d40d98ad25465f062641a19c4",
+      "path": "pins/main/x86_64/eudev-dev-3.2.14-r5.apk"
+    },
+    {
+      "name": "xz",
+      "version": "5.8.4-r0",
+      "repo": "main",
+      "archiveBytes": 64535,
+      "apkIndexId": "Q1j/LlBob6VwAzoMHmfaUjXhCcQCA=",
+      "file": "xz-5.8.4-r0.apk",
+      "sha256": "f58a7606d22f3afb0aed68e4829cf18ea0bc96ea0ba6451fd685ea2a69f29fca",
+      "path": "pins/main/x86_64/xz-5.8.4-r0.apk"
+    },
+    {
+      "name": "gettext-asprintf",
+      "version": "0.22.5-r0",
+      "repo": "main",
+      "archiveBytes": 8585,
+      "apkIndexId": "Q1aem8l5xTUwQ4GDJltkRg36YBp2Q=",
+      "file": "gettext-asprintf-0.22.5-r0.apk",
+      "sha256": "eaecbc22afff72a41d4eb9ae589f54d43cb0ee1d098e257d5793c5852b60236f",
+      "path": "pins/main/x86_64/gettext-asprintf-0.22.5-r0.apk"
+    },
+    {
+      "name": "libintl",
+      "version": "0.22.5-r0",
+      "repo": "main",
+      "archiveBytes": 31093,
+      "apkIndexId": "Q1w/GDpV9zgBiQMDY0VAzxyEUwzBc=",
+      "file": "libintl-0.22.5-r0.apk",
+      "sha256": "ac62447a8dc879dc52c6b42af7a604d8b5fbf2aab9338ca40e15bab8f93810f7",
+      "path": "pins/main/x86_64/libintl-0.22.5-r0.apk"
+    },
+    {
+      "name": "gettext-libs",
+      "version": "0.22.5-r0",
+      "repo": "main",
+      "archiveBytes": 354857,
+      "apkIndexId": "Q1RZuKON7Ktz7oPCVW5f2iTDr8kDs=",
+      "file": "gettext-libs-0.22.5-r0.apk",
+      "sha256": "6c9d36dfe07d310c7939d948dd156d12cfffc292a84e9fad032383af8b5b3b99",
+      "path": "pins/main/x86_64/gettext-libs-0.22.5-r0.apk"
+    },
+    {
+      "name": "gettext-envsubst",
+      "version": "0.22.5-r0",
+      "repo": "main",
+      "archiveBytes": 18606,
+      "apkIndexId": "Q1SPWhbg+j7CzNF4vEWU1w+zpjswU=",
+      "file": "gettext-envsubst-0.22.5-r0.apk",
+      "sha256": "03405a85c2982bf1c6cb859e9522337fa16ed83213fa8ca8418043b870a41124",
+      "path": "pins/main/x86_64/gettext-envsubst-0.22.5-r0.apk"
+    },
+    {
+      "name": "gettext",
+      "version": "0.22.5-r0",
+      "repo": "main",
+      "archiveBytes": 565344,
+      "apkIndexId": "Q1Y2CLBFHMbOAQ/ndPxeZzqnS4GBc=",
+      "file": "gettext-0.22.5-r0.apk",
+      "sha256": "7b6cb8e3133087485e0e77250df482e934f48df6a81879da85ad284f0263cd42",
+      "path": "pins/main/x86_64/gettext-0.22.5-r0.apk"
+    },
+    {
+      "name": "gettext-dev",
+      "version": "0.22.5-r0",
+      "repo": "main",
+      "archiveBytes": 696413,
+      "apkIndexId": "Q1QIxO01F6Pzj0gwoh853NSeUqE2c=",
+      "file": "gettext-dev-0.22.5-r0.apk",
+      "sha256": "fa47d9753904569a8b275a353e2241eea0c75dc04fb1d5a7aefdd15bd89a3145",
+      "path": "pins/main/x86_64/gettext-dev-0.22.5-r0.apk"
+    },
+    {
+      "name": "libltdl",
+      "version": "2.4.7-r3",
+      "repo": "main",
+      "archiveBytes": 16560,
+      "apkIndexId": "Q1ypKGcQGpByGrYHEA4AVVkXzvyIo=",
+      "file": "libltdl-2.4.7-r3.apk",
+      "sha256": "2613d2169354172f645178eccbb026ba9c0c6814a43db4acafa316093a2feef5",
+      "path": "pins/main/x86_64/libltdl-2.4.7-r3.apk"
+    },
+    {
+      "name": "libtool",
+      "version": "2.4.7-r3",
+      "repo": "main",
+      "archiveBytes": 535155,
+      "apkIndexId": "Q1NMtkOgEBJQ8kMDLVPmE+1XcnEy0=",
+      "file": "libtool-2.4.7-r3.apk",
+      "sha256": "9e604c47eadffa8bfe99a956150792c8d82a1d61a76c6fa6154b8b78fdb4a204",
+      "path": "pins/main/x86_64/libtool-2.4.7-r3.apk"
+    },
+    {
+      "name": "linux-headers",
+      "version": "6.6-r1",
+      "repo": "main",
+      "archiveBytes": 1597809,
+      "apkIndexId": "Q1e8kNQdS7TOZZXDqKzI0XWFsPkGU=",
+      "file": "linux-headers-6.6-r1.apk",
+      "sha256": "775cfa57ca5475d6dd87527a9889f6934e1dda11331060b7aee761d54a7c9949",
+      "path": "pins/main/x86_64/linux-headers-6.6-r1.apk"
+    },
+    {
+      "name": "samurai",
+      "version": "1.2-r6",
+      "repo": "main",
+      "archiveBytes": 29020,
+      "apkIndexId": "Q1H7hZxq8K7uHJddKAaVq/fPxSlpc=",
+      "file": "samurai-1.2-r6.apk",
+      "sha256": "c8ea6ea3303c60dae5254afef6217e8e426f80d2bce8b6c62a7101925ededdc6",
+      "path": "pins/main/x86_64/samurai-1.2-r6.apk"
+    },
+    {
+      "name": "gdbm",
+      "version": "1.24-r0",
+      "repo": "main",
+      "archiveBytes": 30998,
+      "apkIndexId": "Q1BodqT+jaXKHlkw2qCKr5BinDUHQ=",
+      "file": "gdbm-1.24-r0.apk",
+      "sha256": "261f792e3bd65c0c1859417e324643a49e8a804ddb92ed197b58e7f6606af090",
+      "path": "pins/main/x86_64/gdbm-1.24-r0.apk"
+    },
+    {
+      "name": "mpdecimal",
+      "version": "4.0.0-r0",
+      "repo": "main",
+      "archiveBytes": 75070,
+      "apkIndexId": "Q1EjZSAyIRwjpJ4d3llh52j2u6c4w=",
+      "file": "mpdecimal-4.0.0-r0.apk",
+      "sha256": "022349ca371423bf80d45e7f8bd11fa1f8e115d103b8bd8674c8f8dfdcc48286",
+      "path": "pins/main/x86_64/mpdecimal-4.0.0-r0.apk"
+    },
+    {
+      "name": "libpanelw",
+      "version": "6.5_p20241006-r3",
+      "repo": "main",
+      "archiveBytes": 5594,
+      "apkIndexId": "Q1t5KLdR1ILT7hku8csPS43huqCyA=",
+      "file": "libpanelw-6.5_p20241006-r3.apk",
+      "sha256": "f89752780981d11707e7eee3ca7b5a7f52e91e60ee28bd9e1815c7da05741c4a",
+      "path": "pins/main/x86_64/libpanelw-6.5_p20241006-r3.apk"
+    },
+    {
+      "name": "sqlite-libs",
+      "version": "3.48.0-r4",
+      "repo": "main",
+      "archiveBytes": 841211,
+      "apkIndexId": "Q1ITVrt8QSREoQMXhw8Q1grW653Lo=",
+      "file": "sqlite-libs-3.48.0-r4.apk",
+      "sha256": "56b55029cce8d43a67f5076e07c96b68b80b26dc412b205b7f0b5c63704ab234",
+      "path": "pins/main/x86_64/sqlite-libs-3.48.0-r4.apk"
+    },
+    {
+      "name": "python3",
+      "version": "3.12.16-r0",
+      "repo": "main",
+      "archiveBytes": 8132166,
+      "apkIndexId": "Q1NWFMBZvnFuJBJFtzkY5zVETgIPs=",
+      "file": "python3-3.12.16-r0.apk",
+      "sha256": "ad4aca4c7af3f21d260295f38fa000c8ef70d5f6a62c58e8a7dc778456ce23e9",
+      "path": "pins/main/x86_64/python3-3.12.16-r0.apk"
+    },
+    {
+      "name": "python3-pycache-pyc0",
+      "version": "3.12.16-r0",
+      "repo": "main",
+      "archiveBytes": 4182781,
+      "apkIndexId": "Q1dMcBrJoR6mFIgn01zIYke0r815c=",
+      "file": "python3-pycache-pyc0-3.12.16-r0.apk",
+      "sha256": "d2873a1fd7bcde8d14f3220a45a08ce4749b3c606d4b2e189e4d715a0ce79357",
+      "path": "pins/main/x86_64/python3-pycache-pyc0-3.12.16-r0.apk"
+    },
+    {
+      "name": "pyc",
+      "version": "3.12.16-r0",
+      "repo": "main",
+      "archiveBytes": 1212,
+      "apkIndexId": "Q1LIl4WzjfHqQ9UXPePXjnUSCEHxk=",
+      "file": "pyc-3.12.16-r0.apk",
+      "sha256": "180390d4ab3b1872cc1fd70790af1067ad12d252725eb42965964943ebce44a2",
+      "path": "pins/main/x86_64/pyc-3.12.16-r0.apk"
+    },
+    {
+      "name": "meson-pyc",
+      "version": "1.6.1-r0",
+      "repo": "main",
+      "archiveBytes": 1816239,
+      "apkIndexId": "Q1dOlOm2GpGlVYQ26XolkYiictieE=",
+      "file": "meson-pyc-1.6.1-r0.apk",
+      "sha256": "de3040ebdfcb9aea5414015a25f7e6f8d69f99c6b4761c7121cb2772902ebd9f",
+      "path": "pins/main/x86_64/meson-pyc-1.6.1-r0.apk"
+    },
+    {
+      "name": "python3-pyc",
+      "version": "3.12.16-r0",
+      "repo": "main",
+      "archiveBytes": 1260,
+      "apkIndexId": "Q1AwSzWSKXvWAeee2Kks4PQVj6Ce0=",
+      "file": "python3-pyc-3.12.16-r0.apk",
+      "sha256": "1b34ba0d7ea33a7203f19c6a3247e13ecaa856a76629f6d284657bd156f25a3c",
+      "path": "pins/main/x86_64/python3-pyc-3.12.16-r0.apk"
+    },
+    {
+      "name": "meson",
+      "version": "1.6.1-r0",
+      "repo": "main",
+      "archiveBytes": 851474,
+      "apkIndexId": "Q1QNb+zsSEKIsoQGLVwW+4420xm2I=",
+      "file": "meson-1.6.1-r0.apk",
+      "sha256": "47fa573cb2d211689be8368e4a65e7c2cfa34de02ddcebf5b241e0d6799e3167",
+      "path": "pins/main/x86_64/meson-1.6.1-r0.apk"
+    },
+    {
+      "name": "abuild-meson",
+      "version": "1.6.1-r0",
+      "repo": "main",
+      "archiveBytes": 2302,
+      "apkIndexId": "Q1CL2wkH2KpUCl46gZAizojSoQQwQ=",
+      "file": "abuild-meson-1.6.1-r0.apk",
+      "sha256": "be9af1fe3be40e28b0bfb90b37fb0a6f4d3c0ada601c2f4e45e399ba04c5e197",
+      "path": "pins/main/x86_64/abuild-meson-1.6.1-r0.apk"
+    },
+    {
+      "name": "mimalloc2-debug",
+      "version": "2.1.7-r0",
+      "repo": "community",
+      "archiveBytes": 199821,
+      "apkIndexId": "Q11ZddoAvA+87zHVrheP2/6+E9zy8=",
+      "file": "mimalloc2-debug-2.1.7-r0.apk",
+      "sha256": "7a565661d54e925ecc04ca874a9d666b5dd63677063a527d9adabb023ca36e2d",
+      "path": "pins/community/x86_64/mimalloc2-debug-2.1.7-r0.apk"
+    },
+    {
+      "name": "mimalloc2-insecure",
+      "version": "2.1.7-r0",
+      "repo": "community",
+      "archiveBytes": 64301,
+      "apkIndexId": "Q1uYRH32HhBbCYQBEDHWLNrKkaNuk=",
+      "file": "mimalloc2-insecure-2.1.7-r0.apk",
+      "sha256": "078b69f8cd6734b49e23da7f92538639bc7f651e0eb5bf6a7023e3af1548a72d",
+      "path": "pins/community/x86_64/mimalloc2-insecure-2.1.7-r0.apk"
+    },
+    {
+      "name": "mimalloc2",
+      "version": "2.1.7-r0",
+      "repo": "community",
+      "archiveBytes": 70677,
+      "apkIndexId": "Q1OMcwgj4CD/2qdUlsWJoZWJU6Xg8=",
+      "file": "mimalloc2-2.1.7-r0.apk",
+      "sha256": "fb91cf2044e28fd2e6786efa2953d3e371bf949879688da88268db2085099858",
+      "path": "pins/community/x86_64/mimalloc2-2.1.7-r0.apk"
+    },
+    {
+      "name": "mimalloc2-dev",
+      "version": "2.1.7-r0",
+      "repo": "community",
+      "archiveBytes": 479368,
+      "apkIndexId": "Q1tteTPfVH5KM45YzPm956A7axM7A=",
+      "file": "mimalloc2-dev-2.1.7-r0.apk",
+      "sha256": "9b140b549613492ad23a8c0749c17e38d9ad737d7b22b7927e035b03f8c4ac3f",
+      "path": "pins/community/x86_64/mimalloc2-dev-2.1.7-r0.apk"
+    },
+    {
+      "name": "zlib-dev",
+      "version": "1.4-r0",
+      "repo": "main",
+      "archiveBytes": 34725,
+      "apkIndexId": "Q1ErD9vPo7fFCICjh4A/xxPEABGTQ=",
+      "file": "zlib-dev-1.4-r0.apk",
+      "sha256": "fa6aa5fc6432ed0c22301d90249a5deae77ad565fe81f4116e162d237a40e862",
+      "path": "pins/main/x86_64/zlib-dev-1.4-r0.apk"
+    },
+    {
+      "name": "zlib-static",
+      "version": "1.4-r0",
+      "repo": "main",
+      "archiveBytes": 61696,
+      "apkIndexId": "Q1isoz05b0otWoKjbzvURO+EDj7SM=",
+      "file": "zlib-static-1.4-r0.apk",
+      "sha256": "1246caba7a1cbde1bde159b5e959d0a8aef4d7dbfccc353c99a49478eb453db2",
+      "path": "pins/main/x86_64/zlib-static-1.4-r0.apk"
+    },
+    {
+      "name": "zstd",
+      "version": "1.6.0-r1",
+      "repo": "main",
+      "archiveBytes": 132965,
+      "apkIndexId": "Q1Ups6scWq5rj1WScUDjAbs1iX5Tk=",
+      "file": "zstd-1.6.0-r1.apk",
+      "sha256": "ffa45b7e3bf4ed6835aaa6a982272f7086e67e3127196c7aa8cc3fc8397dc8e5",
+      "path": "pins/main/x86_64/zstd-1.6.0-r1.apk"
+    },
+    {
+      "name": "zstd-dev",
+      "version": "1.6.0-r1",
+      "repo": "main",
+      "archiveBytes": 56905,
+      "apkIndexId": "Q1KJHf+aM5OpnIILmbjh1kqnM6+mg=",
+      "file": "zstd-dev-1.6.0-r1.apk",
+      "sha256": "31eea42030daa6f60532b68c3f4274cd3bf8d22a1e69ce63ed6d44c6e2ec7fdb",
+      "path": "pins/main/x86_64/zstd-dev-1.6.0-r1.apk"
+    },
+    {
+      "name": "zstd-static",
+      "version": "1.6.0-r1",
+      "repo": "main",
+      "archiveBytes": 3326555,
+      "apkIndexId": "Q1wR6w9yhAqZCaZuHLTlX1UknmsOw=",
+      "file": "zstd-static-1.6.0-r1.apk",
+      "sha256": "00ed36d1eb0386a4ecd2f9b02c324450c6fbd15fae98b270134a117008cd05ac",
+      "path": "pins/main/x86_64/zstd-static-1.6.0-r1.apk"
+    }
+  ],
+  "basedOnVerifiedSignedArchives": true
+}

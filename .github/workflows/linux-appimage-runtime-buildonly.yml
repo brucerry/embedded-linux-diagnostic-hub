@@ -1,0 +1,53 @@
+name: Linux AppImage runtime build-only qualification
+on:
+  push:
+    branches: [ci/linux-appimage-runtime-buildonly-20261201]
+    paths:
+      - .github/workflows/linux-appimage-runtime-buildonly.yml
+      - scripts/ci/linux-appimage-runtime/**
+permissions:
+  contents: read
+concurrency:
+  group: linux-appimage-runtime-buildonly
+  cancel-in-progress: false
+jobs:
+  runtime:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify runner and required isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if ! command -v bwrap >/dev/null; then
+              sudo -n apt-get update -qq
+              sudo -n apt-get install -y --no-install-recommends bubblewrap
+          fi
+          test -x /usr/bin/bwrap
+          test ! -u /usr/bin/bwrap
+          test ! -g /usr/bin/bwrap
+          /usr/bin/bwrap --unshare-user --uid 0 --gid 0 --unshare-net --unshare-pid --die-with-parent --ro-bind / / --proc /proc /usr/bin/true
+      - name: Verify official public sources and the 97 exact APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          intake=$(mktemp -d "$RUNNER_TEMP/hub-appimage-runtime-inputs.XXXXXXXX")
+          timeout 360 /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime/fetch-inputs.py "$intake"
+          printf 'HUB_RUNTIME_INPUTS=%s\n' "$intake" >> "$GITHUB_ENV"
+      - name: Build offline and match the cleanup-tested runtime digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          output=$(mktemp -d "$RUNNER_TEMP/hub-appimage-runtime-output.XXXXXXXX")
+          bash scripts/ci/linux-appimage-runtime/rebuild-offline.sh "$HUB_RUNTIME_INPUTS" scripts/ci/linux-appimage-runtime/recipe "$output"
+          expected=a2ec544005ca424d2262b1379e39abef4c21d310b8190aadbbcae8ea9c28f57e
+          printf '%s  %s\n' "$expected" "$output/work/out/runtime-x86_64" | sha256sum -c -
