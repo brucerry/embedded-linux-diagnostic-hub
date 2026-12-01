@@ -14,7 +14,7 @@ def require(condition, assertion):
 witness('entered')
 envelope=root/'envelope'; target=root/'apps/Diagnostic-Hub'; config=root/'config'; data=root/'data'
 exe=envelope/'app/diagnostic-hub'; cjs=envelope/'app/resources/linux-setup-install.cjs'
-entry=root/'diagnostic.cjs'; manifest=envelope/'diagnostic-hub-setup-payload.json'
+entry=envelope/'app/resources/linux-setup-install.sh'; manifest=envelope/'diagnostic-hub-setup-payload.json'
 h=lambda p:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() if hasattr(hashlib,'file_digest') else hashlib.sha256(p.read_bytes()).hexdigest()
 require(os.getuid()==os.geteuid()==21394 and env['HOME']==str(root), 'identity-home')
 require(Path('/proc').stat().st_uid==0, 'procfs-owner')
@@ -31,11 +31,11 @@ for family, address in [('-4','192.0.2.1'),('-6','2001:db8::1')]:
                           stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=3)
     blocked=lookup.returncode==2 and not lookup.stdout and b'Network is unreachable' in lookup.stderr
     require(blocked,'network-kernel-route')
-require(env.get('EXPECTED_ENTRY')=='f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76', 'entry-env')
+require(env.get('EXPECTED_ENTRY')=='9d0fb95e8f030a170dee423d3354fd78aba3428132e909b7dab1b6e736abf225', 'entry-env')
 require(root.resolve()==root and not (root.stat().st_mode & 0o077), 'private-home-mode')
 fs=os.statvfs(root/'apps')
 require(fs.f_bavail*fs.f_frsize>=3*1024**3, 'minimum-free-space')
-require(h(manifest)=='80e23624ca75016e66681cd470fcd088dcadc2cde027122c5ef1470c7e1cbc8b', 'manifest-digest')
+require(h(manifest)=='826b8eefd7a8865e98f61f04259f25af2cd71a1b67bb073558eb9475bd862119', 'manifest-digest')
 require(h(exe)=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b', 'binary-digest')
 require(h(cjs)==env['EXPECTED_ENTRY'], 'entry-digest')
 def state():
@@ -52,7 +52,7 @@ witness('inputs-verified')
 sent=False; buf=bytearray(); submitted=time.monotonic(); end=submitted+135; eof=False; status=None; consent_at=None; closed_at=None
 pid,master=pty.fork()
 if not pid:
-    os.execve(str(exe),[str(exe),str(entry),'--install-directory',str(target),'--version','0.6.0','--operation','install','--terminal','--no-menu','--no-launch'],{**env,'ELECTRON_RUN_AS_NODE':'1','LD_LIBRARY_PATH':str(envelope/'app/usr/lib')+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')})
+    os.execve(str(entry),[str(entry),'--install-directory',str(target),'--version','0.6.0','--operation','install','--terminal','--no-menu','--no-launch'],env)
 os.set_blocking(master,False)
 witness('child-submitted')
 with (root/'result/transcript').open('xb') as log:
@@ -88,9 +88,6 @@ with (root/'result/transcript').open('xb') as log:
             sent=True
     if b'Linux setup stopped with retained unresolved ownership.' in buf:
         witness('retained-after-consent' if sent else 'retained-before-consent')
-        records=[line[13:] for line in buf.splitlines() if line.startswith(b'HUB_RETAINED ')]
-        if len(records)==1 and len(records[0])<=220:
-            (root/'result/retained.json').write_bytes(records[0]+b'\n')
     elif b'error while loading shared libraries' in buf:
         witness('runtime-loader-failure')
     elif status is not None and os.waitstatus_to_exitcode(status)!=0:
@@ -104,13 +101,13 @@ with (root/'result/transcript').open('xb') as log:
     assert (config/'sentinel').read_bytes()==b'private profile sentinel\n'
     assert not list(data.rglob('*'))
     assert not Path('/proc',str(pid)).exists()
-    assert h(manifest)=='80e23624ca75016e66681cd470fcd088dcadc2cde027122c5ef1470c7e1cbc8b'
+    assert h(manifest)=='826b8eefd7a8865e98f61f04259f25af2cd71a1b67bb073558eb9475bd862119'
 release=target/'.diagnostic-hub-release.json'
 recordp=target/'.diagnostic-hub-installation.json'
 ownerp=target/'.diagnostic-hub-ownership.json'
 read=lambda p:json.loads(p.read_text())
 raw=read(release); original=read(manifest); rec=read(recordp); owner=read(ownerp)
-assert raw==original and raw['version']=='0.6.0' and raw['sourceCommit']=='8078fb5f83b4d87c70e9806b1f90881a5c26da05'
+assert raw==original and raw['version']=='0.6.0' and raw['sourceCommit']=='22e1e67fbae3a30c579701db13194b718364187e'
 assert rec['manifestSHA256']==h(release) and rec['profile']=='dedicated'
 assert owner['installationId']==rec['installationId'] and owner['root']==str(target)
 witness('installed-metadata-matched')
@@ -134,9 +131,13 @@ work=target.parent/('.DiagnosticHub-maintenance-'+hashlib.sha256(str(target).enc
 j=read(work/'journal.json')
 assert j['phase']=='candidate-active' and j['root']==str(target) and j['uid']==21394
 assert owner['transactionId']==j['transactionId'] and owner['installationId']==j['installationId']
-assert re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',j['transactionId'])
-assert not any((work/(z+'-'+j['transactionId'])).exists() for z in ('stage','previous'))
-p={'installed':True,'helperExit':0,'instrumentedEntry':True,'explicitNoMenuConsent':True,'appLaunched':False,'childWaitedAndPTYEOF':True,'filesIndependentlyVerified':len(seen),'durablePhase':j['phase'],'metadataMatchesSource':True,'profileSentinelPreserved':True,'noMenuOutput':True,'originalManifestUnchanged':True,'consentSeconds':round(consent_at-submitted,3),'installerExitSeconds':round(closed_at-submitted,3),'releaseAcceptance':False,'transcriptSHA256':hashlib.sha256(buf).hexdigest()}
+assert not any(x.name.startswith(('stage-','previous-')) for x in work.iterdir())
+with socket.socket(socket.AF_UNIX) as check:
+    key=hashlib.sha256((str(os.getuid())+'\0'+str(target)).encode()).hexdigest()
+    check.bind('\0dh-linux-'+key)
+    check.listen(1)
+
+p={'installed':True,'helperExit':0,'realPackagedEntry':True,'explicitNoMenuConsent':True,'appLaunched':False,'childWaitedAndPTYEOF':True,'filesIndependentlyVerified':len(seen),'durablePhase':j['phase'],'metadataMatchesSource':True,'profileSentinelPreserved':True,'noMenuOutput':True,'originalManifestUnchanged':True,'consentSeconds':round(consent_at-submitted,3),'installerExitSeconds':round(closed_at-submitted,3),'releaseAcceptance':False,'transcriptSHA256':hashlib.sha256(buf).hexdigest()}
 (root/'result/receipt.json').write_text(json.dumps(p)+'\n')
-witness('diagnostic-install-finished')
+witness('passed')
 print(p)
