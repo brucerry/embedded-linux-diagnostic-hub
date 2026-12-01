@@ -35,7 +35,7 @@ require(env.get('EXPECTED_ENTRY')=='64063eb62c1c7113c2ee0d026baa9ee9ab90c2162077
 require(root.resolve()==root and not (root.stat().st_mode & 0o077), 'private-home-mode')
 fs=os.statvfs(root/'apps')
 require(fs.f_bavail*fs.f_frsize>=3*1024**3, 'minimum-free-space')
-require(h(manifest)=='58caa05d8a7739c08a93836e71565a64d081b4dcca2b181a23cfb718c9e97882', 'manifest-digest')
+require(h(manifest)=='0bd6b0a1a9056fc0eb469455aaf68a0fa01d7b6f4936c9959317f0c34726e1ca', 'manifest-digest')
 require(h(exe)=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b', 'binary-digest')
 require(h(cjs)==env['EXPECTED_ENTRY'], 'entry-digest')
 def state():
@@ -101,13 +101,13 @@ with (root/'result/transcript').open('xb') as log:
     assert (config/'sentinel').read_bytes()==b'private profile sentinel\n'
     assert not list(data.rglob('*'))
     assert not Path('/proc',str(pid)).exists()
-    assert h(manifest)=='58caa05d8a7739c08a93836e71565a64d081b4dcca2b181a23cfb718c9e97882'
+    assert h(manifest)=='0bd6b0a1a9056fc0eb469455aaf68a0fa01d7b6f4936c9959317f0c34726e1ca'
 release=target/'.diagnostic-hub-release.json'
 recordp=target/'.diagnostic-hub-installation.json'
 ownerp=target/'.diagnostic-hub-ownership.json'
 read=lambda p:json.loads(p.read_text())
 raw=read(release); original=read(manifest); rec=read(recordp); owner=read(ownerp)
-assert raw==original and raw['version']=='0.6.0' and raw['sourceCommit']=='c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8'
+assert raw==original and raw['version']=='0.6.0' and raw['sourceCommit']=='87169ec9ec7f904f84c62136fd0417f2c526902b'
 assert rec['manifestSHA256']==h(release) and rec['profile']=='dedicated'
 assert owner['installationId']==rec['installationId'] and owner['root']==str(target)
 witness('installed-metadata-matched')
