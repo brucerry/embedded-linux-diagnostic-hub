@@ -59,7 +59,16 @@ def main():
     fetch(out, 'rootfs.tar.gz', 'https://registry-1.docker.io/v2/library/alpine/blobs/sha256:'+blob['sha256'], blob, bearer)
     for repo in ('main','community'):
         index = f'pins/{repo}/x86_64/APKINDEX.tar.gz'
-        fetch(out, index, f'{CDN}/{repo}/x86_64/APKINDEX.tar.gz', pins[index])
+        # The upstream index rotates independently of these frozen package bytes.
+        # Preserve its original signature and still verify the pinned snapshot bytes.
+        pin = pins[index]
+        with (HERE/'signed-indexes'/f'{repo}.tar.gz').open('rb') as snapshot:
+            index_bytes = snapshot.read(pin['bytes'] + 1)
+        if len(index_bytes) != pin['bytes'] or hashlib.sha256(index_bytes).hexdigest() != pin['sha256']:
+            raise ValueError(f'frozen Alpine index digest/size mismatch: {repo}')
+        (out/index).parent.mkdir(parents=True)
+        with (out/index).open('xb') as staged:
+            staged.write(index_bytes)
         shutil.copyfile(out/index, out/f'pins/{repo}/APKINDEX.tar.gz')
     for rel, url in (
         ('offline-inputs-2/fuse-3.15.0.tar.xz','https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz'),

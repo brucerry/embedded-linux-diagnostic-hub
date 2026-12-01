@@ -9,6 +9,11 @@ the runtime source, not to the libraries it statically links. Distribution and c
 source obligations are separate from this build-only test.
 
 The exact Alpine x86-64 layer, APK indexes, 97 APK archives, and source archives are verified
-before the offline build. Binding both indexes to observed digests makes this a fail-closed
-qualification of one snapshot; if Alpine rotates either index, repeat the closure review before
-changing the digests. No dependency archives or binary outputs are committed or uploaded.
+before the offline build. The two original signed index archives under `signed-indexes/`
+are frozen repository metadata, not installation packages. They came from the official
+Alpine v3.21 x86-64 main and community CDN paths. The input manifest pins both archives;
+the offline build verifies their signatures as before. Unrelated changes to the live indexes
+cannot change the selected snapshot. Each of the 97 APKs still downloads from the official
+package repository and must match its byte lock. If a pinned APK disappears, stop and review the
+dependency closure instead of silently replacing it. No APK archives or build outputs are committed
+or uploaded.
