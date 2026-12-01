@@ -1,0 +1,36 @@
+name: Linux installer native rebuild
+on:
+  push:
+    branches: [ci/linux-installer-rebuild-20261201]
+    paths:
+      - .github/workflows/linux-installer-native-rebuild.yml
+      - scripts/ci/linux-installer-rebuild/**
+permissions:
+  contents: read
+concurrency:
+  group: linux-installer-native-rebuild
+  cancel-in-progress: false
+jobs:
+  rebuild:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Rebuild input under pinned compilation and compare byte for byte
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD^)" = 4bcfbe1bb0cacc3dbe1784fb8ebdff124648e58d
+          test "$(git rev-parse HEAD^^)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
+          umask 077
+          python3 -IB scripts/ci/linux-installer-rebuild/rebuild.py --root "$root"

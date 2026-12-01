@@ -1,0 +1,46 @@
+{
+  "name": "embedded-linux-diagnostic-hub",
+  "productName": "Diagnostic Hub",
+  "desktopName": "diagnostic-hub.desktop",
+  "version": "0.6.0",
+  "private": true,
+  "description": "A portable SSH diagnostic workbench for embedded Linux",
+  "author": "Diagnostic Hub contributors",
+  "license": "MIT",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "typecheck": "tsc --noEmit --project tsconfig.linux.json",
+    "build": "npm run typecheck && vite build && npm run build:desktop",
+    "build:desktop": "node scripts/build-desktop-rolldown.mjs"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "semver": "^7.8.5",
+    "@automattic/ssh2": "file:vendor/automattic-ssh2-1.17.1-registry-5de9abc4ff0d.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/semver": "^7.8.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "fflate": "0.8.3",
+    "rolldown": "1.2.12",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.2",
+    "@playwright/test": "^1.58.2",
+    "@types/ssh2": "^1.15.5"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "overrides": {
+    "jake": {
+      "filelist": "file:vendor/filelist-1.0.6-source-derived-df765ed95a03.tgz"
+    }
+  }
+}

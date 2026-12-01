@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.linux.json",
+  "include": [
+    "src",
+    "shared",
+    "backend",
+    "electron",
+    "scripts/linux-setup-review.cts",
+    "scripts/linux-setup-install.cts",
+    "scripts/linux-setup-bootstrap.cts",
+    "vite.config.mts"
+  ]
+}
