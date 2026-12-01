@@ -144,6 +144,7 @@ payload_rows = [(name, wanted[name]['bytes'], wanted[name]['sha256'], modes[name
 p.update({
     'schemaVersion': 1,
     'sourceCommit': raw['sourceCommit'],
+    'preparedDescriptorSHA256': h(manifest),
     'installedManifestSHA256': h(release),
     'installedPayloadSHA256': hashlib.sha256(
         json.dumps(payload_rows, separators=(',', ':')).encode('utf-8')).hexdigest(),

@@ -12,7 +12,10 @@ import sys
 CASE = 'linux-folder:install'
 BUILD_SOURCE = '87169ec9ec7f904f84c62136fd0417f2c526902b'
 ARCHIVE = '55c5d7ec2e5e9600a7eaed64cc11910fdc5bdf86bcfb40afdc91a7c56430da0f'
-MANIFEST = '0bd6b0a1a9056fc0eb469455aaf68a0fa01d7b6f4936c9959317f0c34726e1ca'
+# The preparer writes indented JSON with a newline; the installer writes compact JSON.
+# Treat them as distinct byte identities even though their normalized content agrees.
+DESCRIPTOR = '0bd6b0a1a9056fc0eb469455aaf68a0fa01d7b6f4936c9959317f0c34726e1ca'
+INSTALLED_MANIFEST = '0713a8877f09d6b0649c1d942a68d4ae8c90ff12438adcfdc102fa4cdb861850'
 EXE = '9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
 HEX = re.compile(r'[a-f0-9]{64}')
 GITHUB_NUMBER = re.compile(r'[1-9][0-9]{0,31}')
@@ -55,10 +58,11 @@ def bind(raw, archive, env, head, tree, source_tree):
     p = json.loads(raw)
     require(isinstance(p, dict) and type(p.get('schemaVersion')) is int and p['schemaVersion'] == 1
             and p.get('sourceCommit') == BUILD_SOURCE
-            and p.get('installedManifestSHA256') == MANIFEST
             and p.get('installedExecutableSHA256') == EXE
             and p.get('filesIndependentlyVerified') == 80 and p.get('durablePhase') == 'candidate-active'
             and type(p.get('helperExit')) is int and p['helperExit'] == 0, 'install metadata mismatch')
+    require(p.get('preparedDescriptorSHA256') == DESCRIPTOR, 'prepared descriptor digest mismatch')
+    require(p.get('installedManifestSHA256') == INSTALLED_MANIFEST, 'installed manifest digest mismatch')
     require(all(p.get(k) is True for k in (
         'installed', 'realPackagedEntry', 'explicitNoMenuConsent', 'childWaitedAndPTYEOF',
         'childReaped', 'ownershipEndpointReusable', 'metadataMatchesSource',
@@ -72,7 +76,8 @@ def bind(raw, archive, env, head, tree, source_tree):
         'schemaVersion': 1, 'kind': 'linux-folder-install-diagnostic', 'caseId': CASE,
         'workflowCommit': head, 'workflowTree': tree, 'buildSourceCommit': BUILD_SOURCE,
         'buildSourceTree': source_tree, 'runId': ids[0], 'runAttempt': ids[1],
-        'package': archive, 'manifestSHA256': MANIFEST, 'executableSHA256': EXE,
+        'package': archive, 'preparedDescriptorSHA256': DESCRIPTOR,
+        'installedManifestSHA256': INSTALLED_MANIFEST, 'executableSHA256': EXE,
         'installedPayloadSHA256': p['installedPayloadSHA256'],
         'transcriptSHA256': p['transcriptSHA256'], 'nativeObservationSHA256': hashlib.sha256(raw).hexdigest(),
         'installedFiles': 80, 'installerExit': 0, 'processRetired': True,
