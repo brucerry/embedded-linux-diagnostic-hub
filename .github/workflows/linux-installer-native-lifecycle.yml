@@ -157,27 +157,38 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          phase=verify-hosted-runner
+          trap 'rc=$?; printf "stage=%s\ncode=%s\n" "$phase" "$rc" >> "$GITHUB_OUTPUT"; exit "$rc"' ERR
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          phase=verify-display-tools
           command -v Xvfb xauth
           work=/home/hub-install-ci
           uid=21394
+          phase=resolve-fixture-account
           gid=$(id -g hub-install-ci)
+          phase=verify-initial-install
           test "$(sudo -n cat "$work/result/stage.txt")" = passed
-          test ! -e "$work/.cache" && test ! -L "$work/.cache"
-
+          phase=verify-clean-profile
+          if test -e "$work/.cache" || test -L "$work/.cache"; then
+              false
+          fi
+          phase=stage-display-drivers
           for name in firstboot.sh window-close.py; do
               sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$name" "$work/$name"
           done
+          phase=record-outer-namespace
           outer_netns=$(readlink /proc/self/ns/net)
+          phase=launch-isolated-firstboot
           rc=0
           bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/firstboot.sh" || rc=$?
           stage=$(sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true)
           case "$stage" in
             display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|firstboot-confirmation-archived|ordinary-window-close-requested|retained-after-confirmation|retained-before-app-observed|retained-before-ledger|retained-before-state|retained-ledger-unreadable|retained-state-unreadable|retained-cleanup-prepared|retained-cleanup-previous-issued|retained-cleanup-previous-retained|retained-cleanup-deleting|retained-cleanup-complete|retained-before-finalize-consent|firstboot-passed) ;;
-            *) stage=firstboot-preflight-failed ;;
+            *) if (( rc != 0 )); then stage=isolation-entry-or-early-exit; else stage=firstboot-preflight-failed; fi ;;
           esac
           printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
       - name: First-boot witness / ${{ steps.firstboot.outputs.stage }} / exit ${{ steps.firstboot.outputs.code }}
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           STAGE: ${{ steps.firstboot.outputs.stage }}
