@@ -64,6 +64,7 @@ jobs:
           printf 'HUB_EXACT_APPDIR=%s\n' "$root/Diagnostic-Hub-linux-x64" >> "$GITHUB_ENV"
           printf 'HUB_EXACT_TAR=%s\n' "$root/Diagnostic-Hub-linux-x64.tar.gz" >> "$GITHUB_ENV"
           printf 'HUB_EXACT_NODE_BIN=%s\n' "$root/sdk/bin" >> "$GITHUB_ENV"
+          printf 'HUB_EXACT_BUILD_SOURCE=%s\n' "$root/src" >> "$GITHUB_ENV"
       - name: Assemble offline and match the complete AppImage digest
         shell: bash
         run: |
@@ -94,4 +95,4 @@ jobs:
           set -euo pipefail
           export PATH="$HUB_EXACT_NODE_BIN:$PATH"
           work=$(mktemp -d "$RUNNER_TEMP/hub-linux-release-staging.XXXXXXXX")
-          bash scripts/ci/linux-appimage-runtime/stage-private.sh "$HUB_EXACT_APPIMAGE" "$HUB_EXACT_TAR" "$work"
+          bash scripts/ci/linux-appimage-runtime/stage-private.sh "$HUB_EXACT_APPIMAGE" "$HUB_EXACT_TAR" "$work" "$HUB_EXACT_BUILD_SOURCE"

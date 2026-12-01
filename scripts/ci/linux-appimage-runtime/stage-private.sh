@@ -1,12 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-test "$#" -eq 3
+test "$#" -eq 4
 here=$(CDPATH= cd -P -- "${BASH_SOURCE[0]%/*}" && pwd -P)
 project=$(git -C "$here" rev-parse --show-toplevel)
 image=$(realpath -e -- "$1")
 archive=$(realpath -e -- "$2")
 out=$(realpath -e -- "$3")
+build_source=$(realpath -e -- "$4")
 test -d "$out" && test ! -L "$3"
 test -z "$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)"
 source=c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8
@@ -38,7 +39,12 @@ source={'schema':1,'kind':'private-linux-build-source','repository':'brucerry/em
 PY
 source_pin=$(sha256sum "$out/source.json" | awk '{print $1}')
 (cd "$out"; env GITHUB_SHA="$source" node "$project/scripts/record-linux-build.mjs" --mode=private-build --source-record=source.json --source-record-sha256="$source_pin")
-node "$project/scripts/checksums.mjs" "$out/release"
+# The reusable checksum script imports semver from the verified build dependency tree,
+# not from this workflow checkout (where no npm installation has taken place).
+for module in scripts/checksums.mjs scripts/lib/release-assets.mjs; do
+  git -C "$project" show "$source:$module" | cmp - "$build_source/$module"
+done
+node "$build_source/scripts/checksums.mjs" "$out/release"
 (cd "$out/release"; sha256sum -c "$img.sha256" "$tar.sha256")
 python3 -IB - "$out/release" "$source" "$tree" "$tar_hash" <<'PY'
 from pathlib import Path
