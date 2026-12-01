@@ -125,6 +125,18 @@ def main():
         lock.bind('\0dh-linux-'+key); lock.listen(1)
     cache_stat=cache.lstat()
     assert stat.S_ISDIR(cache_stat.st_mode) and cache_stat.st_uid==uid and stat.S_IMODE(cache_stat.st_mode)==0o700
+    assert not (Path('/proc')/str(pid)).exists()
+    digest=lambda b:hashlib.sha256(b).hexdigest()
+    receipt={
+        'schemaVersion':1, 'manifestSHA256':digest(owned_bytes(target/'.diagnostic-hub-release.json',65536)),
+        'installationRecordSHA256':digest(original), 'completedJournalSHA256':digest(before),
+        'transcriptSHA256':digest(transcript), 'offlineLoopbackOnly':True, 'installedAppObserved':True,
+        'helperReaped':True, 'appExited':True, 'ordinaryCloseObserved':True,
+        'journalArchivedUnchanged':True, 'profileSentinelPreserved':True, 'helperExit':code,
+        'releaseAcceptance':False,
+    }
+    with (result/'firstboot-receipt.json').open('x') as output:
+        json.dump(receipt,output)
     witness('firstboot-passed')
 
 if __name__=='__main__':main()

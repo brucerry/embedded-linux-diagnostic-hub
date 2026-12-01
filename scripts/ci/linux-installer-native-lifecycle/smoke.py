@@ -146,6 +146,7 @@ p.update({
     'sourceCommit': raw['sourceCommit'],
     'preparedDescriptorSHA256': h(manifest),
     'installedManifestSHA256': h(release),
+    'installationRecordSHA256': h(recordp),
     'installedPayloadSHA256': hashlib.sha256(
         json.dumps(payload_rows, separators=(',', ':')).encode('utf-8')).hexdigest(),
     'installedExecutableSHA256': wanted['app/diagnostic-hub']['sha256'],

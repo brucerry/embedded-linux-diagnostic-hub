@@ -70,7 +70,7 @@ def bind(raw, archive, env, head, tree, source_tree):
         'missing installation or process retirement observation')
     require(p.get('releaseAcceptance') is False and p.get('appLaunched') is False,
             'unexpected observation scope')
-    for name in ('installedPayloadSHA256', 'transcriptSHA256'):
+    for name in ('installedPayloadSHA256', 'transcriptSHA256', 'installationRecordSHA256'):
         require(isinstance(p.get(name), str) and HEX.fullmatch(p[name]), 'invalid observation digest')
     return {
         'schemaVersion': 1, 'kind': 'linux-folder-install-diagnostic', 'caseId': CASE,
@@ -79,9 +79,54 @@ def bind(raw, archive, env, head, tree, source_tree):
         'package': archive, 'preparedDescriptorSHA256': DESCRIPTOR,
         'installedManifestSHA256': INSTALLED_MANIFEST, 'executableSHA256': EXE,
         'installedPayloadSHA256': p['installedPayloadSHA256'],
+        'installationRecordSHA256': p['installationRecordSHA256'],
         'transcriptSHA256': p['transcriptSHA256'], 'nativeObservationSHA256': hashlib.sha256(raw).hexdigest(),
         'installedFiles': 80, 'installerExit': 0, 'processRetired': True,
         'releaseAcceptance': False, 'publicationAllowed': False,
+    }
+
+
+def bind_firstboot(raw, install, archive, env, head, tree, source_tree):
+    require(0 < len(raw) <= 8192 and 0 < len(install) <= 8192, 'receipt byte bound')
+    previous = json.loads(install)
+    require(isinstance(previous, dict) and previous.get('kind') == 'linux-folder-install-diagnostic'
+            and previous.get('caseId') == CASE and previous.get('package') == archive
+            and previous.get('workflowCommit') == head == env.get('GITHUB_SHA')
+            and previous.get('workflowTree') == tree
+            and previous.get('buildSourceCommit') == BUILD_SOURCE
+            and previous.get('buildSourceTree') == source_tree
+            and previous.get('runId') == env.get('GITHUB_RUN_ID')
+            and previous.get('runAttempt') == env.get('GITHUB_RUN_ATTEMPT')
+            and env.get('GITHUB_REF') == 'refs/heads/ci/linux-installer-preflight-20261201'
+            and previous.get('processRetired') is True
+            and previous.get('publicationAllowed') is False
+            and previous.get('releaseAcceptance') is False, 'wrong install evidence context')
+    p = json.loads(raw)
+    require(type(p) is dict and type(p.get('schemaVersion')) is int and p['schemaVersion'] == 1
+            and type(p.get('helperExit')) is int and p['helperExit'] == 0
+            and p.get('releaseAcceptance') is False, 'bad first boot observation')
+    for field in ('installationRecordSHA256', 'completedJournalSHA256', 'transcriptSHA256'):
+        require(isinstance(p.get(field), str) and HEX.fullmatch(p[field]), 'invalid first boot digest')
+    require(p.get('manifestSHA256') == previous.get('installedManifestSHA256') == INSTALLED_MANIFEST
+            and p['installationRecordSHA256'] == previous.get('installationRecordSHA256'),
+            'first boot belongs to another installation')
+    require(all(p.get(k) is True for k in (
+        'offlineLoopbackOnly', 'installedAppObserved', 'helperReaped', 'appExited',
+        'ordinaryCloseObserved', 'journalArchivedUnchanged', 'profileSentinelPreserved')),
+        'missing first boot or process retirement observation')
+    return {
+        'schemaVersion': 1, 'kind': 'linux-folder-firstboot-diagnostic',
+        'caseId': 'linux-folder:offline-launch', 'workflowCommit': head, 'workflowTree': tree,
+        'buildSourceCommit': BUILD_SOURCE, 'buildSourceTree': source_tree,
+        'runId': previous['runId'], 'runAttempt': previous['runAttempt'], 'package': archive,
+        'installedManifestSHA256': INSTALLED_MANIFEST,
+        'installationRecordSHA256': p['installationRecordSHA256'],
+        'installReceiptSHA256': hashlib.sha256(install).hexdigest(),
+        'completedJournalSHA256': p['completedJournalSHA256'],
+        'transcriptSHA256': p['transcriptSHA256'],
+        'nativeObservationSHA256': hashlib.sha256(raw).hexdigest(),
+        'helperExit': 0, 'processesRetired': True, 'releaseAcceptance': False,
+        'publicationAllowed': False,
     }
 
 
@@ -89,17 +134,24 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('archive', type=Path)
     cli.add_argument('output', type=Path)
+    cli.add_argument('--firstboot-from', type=Path)
     args = cli.parse_args()
     require(args.archive.name == 'Diagnostic-Hub-linux-x64.tar.gz', 'archive name differs')
     def git(*words):
         return subprocess.check_output(['/usr/bin/git', *words], text=True, timeout=8).strip()
     archive = hash_archive(args.archive)
-    result = bind(sys.stdin.buffer.read(8193), archive, os.environ, git('rev-parse', 'HEAD'),
-                  git('rev-parse', 'HEAD^{tree}'), git('rev-parse', BUILD_SOURCE + '^{tree}'))
+    raw = sys.stdin.buffer.read(8193)
+    context = (archive, os.environ, git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}'),
+               git('rev-parse', BUILD_SOURCE + '^{tree}'))
+    if args.firstboot_from:
+        with args.firstboot_from.open('rb') as previous:
+            result = bind_firstboot(raw, previous.read(8193), *context)
+    else:
+        result = bind(raw, *context)
     with args.output.open('x', encoding='utf-8') as dst:
         json.dump(result, dst, sort_keys=True, indent=2)
         dst.write('\n')
-    print('Bound real folder install receipt to the build-only run; publication remains disabled.')
+    print('Bound real folder lifecycle receipt to the build-only run; publication remains disabled.')
 
 
 if __name__ == '__main__':

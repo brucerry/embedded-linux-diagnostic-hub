@@ -151,6 +151,7 @@ jobs:
             /home/hub-install-ci/result/receipt.json | \
             /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
               "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/diagnostic.json"
+          printf 'HUB_FOLDER_INSTALL_EVIDENCE=%s\n' "$record" >> "$GITHUB_ENV"
       - name: Run real first-boot confirmation on a private display
         id: firstboot
         shell: bash
@@ -182,6 +183,20 @@ jobs:
           STAGE: ${{ steps.firstboot.outputs.stage }}
           CODE: ${{ steps.firstboot.outputs.code }}
         run: test "$STAGE" = firstboot-passed && test "$CODE" = 0
+      - name: Bind real first boot to the same installed payload and retired processes
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_JOB" = first_install
+          record="$HUB_FOLDER_INSTALL_EVIDENCE"
+          test -d "$record" && test ! -L "$record"
+          /usr/bin/sudo -n -u hub-install-ci -- /usr/bin/head -c 8193 \
+            /home/hub-install-ci/result/firstboot-receipt.json | \
+            /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
+              --firstboot-from "$record/diagnostic.json" \
+              "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/firstboot.json"
       - name: Verify same-version repair using the exact confirmed package
         id: repair
         shell: bash
