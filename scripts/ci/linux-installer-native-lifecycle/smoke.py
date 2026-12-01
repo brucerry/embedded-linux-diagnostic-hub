@@ -1,4 +1,4 @@
-import errno,hashlib,json,os,pty,re,select,stat,time
+import errno,hashlib,json,os,pty,re,select,stat,subprocess,time
 from pathlib import Path
 root=Path('/home/hub-install-ci'); env=os.environ.copy()
 def witness(stage):
@@ -19,7 +19,17 @@ h=lambda p:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() if hasattr(has
 require(os.getuid()==os.geteuid()==21394 and env['HOME']==str(root), 'identity-home')
 require(Path('/proc').stat().st_uid==0, 'procfs-owner')
 require([r.split(':')[0].strip() for r in Path('/proc/net/dev').read_text().splitlines() if ':' in r]==['lo'], 'network-interfaces')
-require(len(Path('/proc/net/route').read_text().splitlines())==1, 'network-route-table')
+def loopback_routes_only(text):
+    rows=[line.split() for line in text.splitlines() if line.strip()]
+    return bool(rows) and rows[0][0]=='Iface' and all(row[0]=='lo' for row in rows[1:])
+require(loopback_routes_only(Path('/proc/net/route').read_text()), 'network-route-table')
+# Ask the kernel for an external route, without sending any packet. A guest may
+# legitimately display loopback routes or blank records without having egress.
+for family, address in [('-4','192.0.2.1'),('-6','2001:db8::1')]:
+    lookup=subprocess.run(['/usr/sbin/ip',family,'route','get',address],env={'LANG':'C','PATH':'/usr/sbin:/usr/bin'},
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=3)
+    blocked=lookup.returncode==2 and not lookup.stdout and b'Network is unreachable' in lookup.stderr
+    require(blocked,'network-kernel-route')
 require(env.get('EXPECTED_ENTRY')=='f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76', 'entry-env')
 require(root.resolve()==root and not (root.stat().st_mode & 0o077), 'private-home-mode')
 fs=os.statvfs(root/'apps')
