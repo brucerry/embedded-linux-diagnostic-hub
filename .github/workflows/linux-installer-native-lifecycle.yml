@@ -139,6 +139,18 @@ jobs:
           STAGE: ${{ steps.first_install.outputs.stage }}
           CODE: ${{ steps.first_install.outputs.code }}
         run: test "$STAGE" = passed && test "$CODE" = 0
+      - name: Bind real folder install, exact archive and retired helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_JOB" = first_install
+          record=$(mktemp -d "$RUNNER_TEMP/hub-folder-install.XXXXXXXX")
+          /usr/bin/sudo -n -u hub-install-ci -- /usr/bin/head -c 8193 \
+            /home/hub-install-ci/result/receipt.json | \
+            /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
+              "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/diagnostic.json"
       - name: Run real first-boot confirmation on a private display
         id: firstboot
         shell: bash

@@ -1,0 +1,101 @@
+"""Bind one real folder-install observation to its build-only GitHub job."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+CASE = 'linux-folder:install'
+BUILD_SOURCE = '87169ec9ec7f904f84c62136fd0417f2c526902b'
+ARCHIVE = '55c5d7ec2e5e9600a7eaed64cc11910fdc5bdf86bcfb40afdc91a7c56430da0f'
+MANIFEST = '0bd6b0a1a9056fc0eb469455aaf68a0fa01d7b6f4936c9959317f0c34726e1ca'
+EXE = '9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
+HEX = re.compile(r'[a-f0-9]{64}')
+GITHUB_NUMBER = re.compile(r'[1-9][0-9]{0,31}')
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def hash_archive(path):
+    h = hashlib.sha256()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as src:
+        before = os.fstat(src.fileno())
+        require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+                and 0 < before.st_size <= 512 * 1024**2, 'archive type or size')
+        count = 0
+        for data in iter(lambda: src.read(1 << 20), b''):
+            count += len(data)
+            require(count <= before.st_size, 'archive grew')
+            h.update(data)
+        def identity(s):
+            return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+        require(count == before.st_size and
+                identity(before) == identity(os.fstat(src.fileno())) ==
+                identity(path.stat(follow_symlinks=False)), 'archive changed while reading')
+    require(h.hexdigest() == ARCHIVE, 'archive pin mismatch')
+    return {'name': path.name, 'bytes': count, 'sha256': h.hexdigest()}
+
+
+def bind(raw, archive, env, head, tree, source_tree):
+    require(0 < len(raw) <= 8192, 'receipt byte bound')
+    require(env.get('GITHUB_REF') == 'refs/heads/ci/linux-installer-preflight-20261201'
+            and env.get('GITHUB_SHA') == head and re.fullmatch(r'[a-f0-9]{40}', head)
+            and re.fullmatch(r'[a-f0-9]{40}', tree)
+            and re.fullmatch(r'[a-f0-9]{40}', source_tree),
+            'unexpected test branch or source')
+    ids = [env.get(k, '') for k in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')]
+    require(all(GITHUB_NUMBER.fullmatch(v) for v in ids), 'unexpected CI run identity')
+    p = json.loads(raw)
+    require(isinstance(p, dict) and type(p.get('schemaVersion')) is int and p['schemaVersion'] == 1
+            and p.get('sourceCommit') == BUILD_SOURCE
+            and p.get('installedManifestSHA256') == MANIFEST
+            and p.get('installedExecutableSHA256') == EXE
+            and p.get('filesIndependentlyVerified') == 80 and p.get('durablePhase') == 'candidate-active'
+            and type(p.get('helperExit')) is int and p['helperExit'] == 0, 'install metadata mismatch')
+    require(all(p.get(k) is True for k in (
+        'installed', 'realPackagedEntry', 'explicitNoMenuConsent', 'childWaitedAndPTYEOF',
+        'childReaped', 'ownershipEndpointReusable', 'metadataMatchesSource',
+        'profileSentinelPreserved', 'noMenuOutput', 'originalManifestUnchanged')),
+        'missing installation or process retirement observation')
+    require(p.get('releaseAcceptance') is False and p.get('appLaunched') is False,
+            'unexpected observation scope')
+    for name in ('installedPayloadSHA256', 'transcriptSHA256'):
+        require(isinstance(p.get(name), str) and HEX.fullmatch(p[name]), 'invalid observation digest')
+    return {
+        'schemaVersion': 1, 'kind': 'linux-folder-install-diagnostic', 'caseId': CASE,
+        'workflowCommit': head, 'workflowTree': tree, 'buildSourceCommit': BUILD_SOURCE,
+        'buildSourceTree': source_tree, 'runId': ids[0], 'runAttempt': ids[1],
+        'package': archive, 'manifestSHA256': MANIFEST, 'executableSHA256': EXE,
+        'installedPayloadSHA256': p['installedPayloadSHA256'],
+        'transcriptSHA256': p['transcriptSHA256'], 'nativeObservationSHA256': hashlib.sha256(raw).hexdigest(),
+        'installedFiles': 80, 'installerExit': 0, 'processRetired': True,
+        'releaseAcceptance': False, 'publicationAllowed': False,
+    }
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('archive', type=Path)
+    cli.add_argument('output', type=Path)
+    args = cli.parse_args()
+    require(args.archive.name == 'Diagnostic-Hub-linux-x64.tar.gz', 'archive name differs')
+    def git(*words):
+        return subprocess.check_output(['/usr/bin/git', *words], text=True, timeout=8).strip()
+    archive = hash_archive(args.archive)
+    result = bind(sys.stdin.buffer.read(8193), archive, os.environ, git('rev-parse', 'HEAD'),
+                  git('rev-parse', 'HEAD^{tree}'), git('rev-parse', BUILD_SOURCE + '^{tree}'))
+    with args.output.open('x', encoding='utf-8') as dst:
+        json.dump(result, dst, sort_keys=True, indent=2)
+        dst.write('\n')
+    print('Bound real folder install receipt to the build-only run; publication remains disabled.')
+
+
+if __name__ == '__main__':
+    main()

@@ -138,6 +138,19 @@ with socket.socket(socket.AF_UNIX) as check:
     check.listen(1)
 
 p={'installed':True,'helperExit':0,'realPackagedEntry':True,'explicitNoMenuConsent':True,'appLaunched':False,'childWaitedAndPTYEOF':True,'filesIndependentlyVerified':len(seen),'durablePhase':j['phase'],'metadataMatchesSource':True,'profileSentinelPreserved':True,'noMenuOutput':True,'originalManifestUnchanged':True,'consentSeconds':round(consent_at-submitted,3),'installerExitSeconds':round(closed_at-submitted,3),'releaseAcceptance':False,'transcriptSHA256':hashlib.sha256(buf).hexdigest()}
+# Bind observed installed bytes and modes without exporting paths or transaction identifiers.
+payload_rows = [(name, wanted[name]['bytes'], wanted[name]['sha256'], modes[name])
+                for name in sorted(seen)]
+p.update({
+    'schemaVersion': 1,
+    'sourceCommit': raw['sourceCommit'],
+    'installedManifestSHA256': h(release),
+    'installedPayloadSHA256': hashlib.sha256(
+        json.dumps(payload_rows, separators=(',', ':')).encode('utf-8')).hexdigest(),
+    'installedExecutableSHA256': wanted['app/diagnostic-hub']['sha256'],
+    'childReaped': not Path('/proc', str(pid)).exists(),
+    'ownershipEndpointReusable': True,
+})
 (root/'result/receipt.json').write_text(json.dumps(p)+'\n')
 witness('passed')
 print(p)
