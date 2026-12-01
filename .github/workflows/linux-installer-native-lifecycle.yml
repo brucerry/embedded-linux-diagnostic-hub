@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/linux-installer-native-lifecycle.yml
       - scripts/ci/linux-installer-native-lifecycle/**
+      - scripts/ci/linux-appimage-runtime/**
+      - tests/ci/appimage_runtime_fetch_test.py
 permissions:
   contents: read
 concurrency:
@@ -197,6 +199,9 @@ jobs:
           CODE: ${{ steps.repair.outputs.code }}
         run: test "$STAGE" = repair-passed && test "$CODE" = 0
 
+      - name: Verify pinned AppImage fetch recovery
+        shell: bash
+        run: python3 -IB tests/ci/appimage_runtime_fetch_test.py
       - name: Rebuild the pinned AppImage runtime with offline inputs
         shell: bash
         run: |
