@@ -2449,6 +2449,18 @@ function createBackend(
         } satisfies LinuxModelKernel,
         effects,
         scope: copy(fixed),
+        /** Keep the launch barrier stable when Electron initializes its standard cache. */
+        prepareLaunchCache: (scope: LinuxModelScope) =>
+            protect(async () => {
+                scopeCheck(scope);
+                if (!lease || (plan.action !== 'launch' && plan.action !== 'finalize'))
+                    return fail('NATIVE_CACHE_SELECTION');
+                await kernel.current(lease.handle);
+                const cache = path.posix.join(plan.host.home, '.cache');
+                // Existing cache locations are neither followed nor modified by this preparation.
+                if (maybeStat(cache)) return;
+                mkdirNew(cache); // Exclusive, no-follow pinned parent with exact link-count acknowledgement.
+            }),
         /** Explicit Finalize owner calls this after its live private-channel confirmation. */
         finalizeInitial: (
             scope: LinuxModelScope,

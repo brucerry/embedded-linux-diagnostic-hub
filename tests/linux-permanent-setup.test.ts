@@ -34,7 +34,7 @@ const fixtureSource = readFileSync(
 );
 assert.equal(
     createHash('sha256').update(fixtureSource).digest('hex'),
-    '5f6234ec22e17b462e4e4501b0673777086024087b3a0c5dafaa4c0e5ab1012e',
+    '71455164af9dfdd1cd977212ad434946c1076b1e9eead887ef1ebda208da3dce',
 );
 const fixtureTree = ts.createSourceFile(
     'fixed-linux-backend-fixture.ts',
