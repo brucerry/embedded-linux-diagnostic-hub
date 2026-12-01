@@ -7,22 +7,26 @@ def witness(stage):
         f.write(stage+'\n')
         f.flush()
         os.fsync(f.fileno())
+def require(condition, assertion):
+    if not condition:
+        witness('rejected-'+assertion)
+        raise AssertionError(assertion)
 witness('entered')
 envelope=root/'envelope'; target=root/'apps/Diagnostic-Hub'; config=root/'config'; data=root/'data'
 exe=envelope/'app/diagnostic-hub'; cjs=envelope/'app/resources/linux-setup-install.cjs'
 entry=envelope/'app/resources/linux-setup-install.sh'; manifest=envelope/'diagnostic-hub-setup-payload.json'
 h=lambda p:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() if hasattr(hashlib,'file_digest') else hashlib.sha256(p.read_bytes()).hexdigest()
-assert os.getuid()==os.geteuid()==21394 and env['HOME']==str(root)
-assert Path('/proc').stat().st_uid==0
-assert [r.split(':')[0].strip() for r in Path('/proc/net/dev').read_text().splitlines() if ':' in r]==['lo']
-assert len(Path('/proc/net/route').read_text().splitlines())==1
-assert env.get('EXPECTED_ENTRY')=='f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76'
-assert root.resolve()==root and not (root.stat().st_mode & 0o077)
+require(os.getuid()==os.geteuid()==21394 and env['HOME']==str(root), 'identity-home')
+require(Path('/proc').stat().st_uid==0, 'procfs-owner')
+require([r.split(':')[0].strip() for r in Path('/proc/net/dev').read_text().splitlines() if ':' in r]==['lo'], 'network-interfaces')
+require(len(Path('/proc/net/route').read_text().splitlines())==1, 'network-route-table')
+require(env.get('EXPECTED_ENTRY')=='f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76', 'entry-env')
+require(root.resolve()==root and not (root.stat().st_mode & 0o077), 'private-home-mode')
 fs=os.statvfs(root/'apps')
-assert fs.f_bavail*fs.f_frsize>=3*1024**3
-assert h(manifest)=='80e23624ca75016e66681cd470fcd088dcadc2cde027122c5ef1470c7e1cbc8b'
-assert h(exe)=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
-assert h(cjs)==env['EXPECTED_ENTRY']
+require(fs.f_bavail*fs.f_frsize>=3*1024**3, 'minimum-free-space')
+require(h(manifest)=='80e23624ca75016e66681cd470fcd088dcadc2cde027122c5ef1470c7e1cbc8b', 'manifest-digest')
+require(h(exe)=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b', 'binary-digest')
+require(h(cjs)==env['EXPECTED_ENTRY'], 'entry-digest')
 def state():
     out={}
     for base in (root/'apps',config,data):
@@ -31,6 +35,7 @@ def state():
             st=f.lstat(); assert stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)
             out[str(f)]=(st.st_ino,st.st_mode,st.st_uid,0 if f.is_dir() else st.st_size,None if f.is_dir() else h(f))
     return out
+witness('checking-input-tree')
 before=state(); assert not target.exists()
 witness('inputs-verified')
 sent=False; buf=bytearray(); submitted=time.monotonic(); end=submitted+135; eof=False; status=None; consent_at=None; closed_at=None
