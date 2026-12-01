@@ -1,0 +1,38 @@
+name: Linux installer native preflight
+on:
+  push:
+    branches: [ci/linux-installer-native-preflight-20261201]
+    paths:
+      - .github/workflows/linux-installer-native-preflight.yml
+      - scripts/ci/linux-installer-native-preflight.py
+permissions:
+  contents: read
+concurrency:
+  group: linux-installer-native-preflight
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check native runner and measure real disk/hash baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -n1)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          sandbox=$(mktemp -d /tmp/hub-installer-preflight.XXXXXXXX)
+          uid=21394
+          ! getent passwd "$uid"
+          sudo -n useradd --system --uid "$uid" --home-dir "$sandbox" --shell /usr/sbin/nologin hub-install-ci
+          sudo -n install -o "$uid" -g "$(id -g hub-install-ci)" -m 0400 scripts/ci/linux-installer-native-preflight.py "$sandbox/probe.py"
+          sudo -n chown "$uid:$(id -g hub-install-ci)" "$sandbox"
+          sudo -n -u hub-install-ci -- env -i PATH=/usr/bin:/bin HOME="$sandbox" LANG=C.UTF-8 /usr/bin/python3 -IB "$sandbox/probe.py"
