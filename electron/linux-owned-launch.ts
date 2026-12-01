@@ -434,6 +434,9 @@ export function createLinuxOwnedLaunch(
                     retainedLaunches.delete(controller);
                     return summary();
                 }
+                pending = 'launch-cache';
+                await backend.prepareLaunchCache(backend.scope);
+                gate();
                 const readyPromise = new Promise<boolean>((resolve) => {
                         ready = resolve;
                     }),
