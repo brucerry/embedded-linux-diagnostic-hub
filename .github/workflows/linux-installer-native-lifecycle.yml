@@ -1,4 +1,4 @@
-name: Linux installer native first-boot verification
+name: Linux installer native first-boot diagnosis
 on:
   push:
     branches: [ci/linux-installer-firstboot-20261201]
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 15
+          fetch-depth: 16
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -99,7 +99,7 @@ jobs:
           uid=21394
           gid=$(id -g hub-install-ci)
           test "$(sudo -n cat "$work/result/stage.txt")" = passed
-          for name in firstboot.sh firstboot.py window-close.py; do
+          for name in firstboot.sh firstboot.py window-close.py firstboot-entry.cjs firstboot-diagnostic.cjs firstboot-fields.py; do
               sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$name" "$work/$name"
           done
           outer_netns=$(readlink /proc/self/ns/net)
@@ -107,13 +107,15 @@ jobs:
           sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/firstboot.sh" || rc=$?
           stage=$(sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true)
           case "$stage" in
-            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|firstboot-confirmation-archived|ordinary-window-close-requested|retained-after-confirmation|retained-after-finalize-consent|retained-before-finalize-consent|firstboot-passed) ;;
+            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|firstboot-confirmation-archived|ordinary-window-close-requested|retained-after-confirmation|retained-after-finalize-consent|retained-before-finalize-consent|diagnostic-firstboot-complete) ;;
             *) stage=firstboot-preflight-failed ;;
           esac
+          detail=$(sudo -n -u hub-install-ci -- /usr/bin/python3 -IB "$work/firstboot-fields.py" "$work/result/firstboot-retained.json")
+          printf 'detail=%s\n' "$detail" >> "$GITHUB_OUTPUT"
           printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
-      - name: First-boot witness / ${{ steps.firstboot.outputs.stage }} / exit ${{ steps.firstboot.outputs.code }}
+      - name: First-boot diagnostic only / ${{ steps.firstboot.outputs.stage }} / ${{ steps.firstboot.outputs.detail }} / exit ${{ steps.firstboot.outputs.code }}
         shell: bash
         env:
           STAGE: ${{ steps.firstboot.outputs.stage }}
           CODE: ${{ steps.firstboot.outputs.code }}
-        run: test "$STAGE" = firstboot-passed && test "$CODE" = 0
+        run: test "$STAGE" = diagnostic-firstboot-complete && test "$CODE" = 0

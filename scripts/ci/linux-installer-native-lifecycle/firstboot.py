@@ -68,8 +68,10 @@ def main():
     watcher=runpy.run_path(str(root/'window-close.py'))['request_close']
     pid,master=pty.fork()
     if not pid:
-        os.execve(str(entry),[str(entry),'--install-directory',str(target),'--version','0.6.0',
-                  '--operation','finalize','--terminal','--no-menu'],env)
+        args=['--install-directory',str(target),'--version','0.6.0','--operation','finalize','--terminal','--no-menu']
+        runtime=root/'envelope/app/diagnostic-hub'
+        os.execve(str(runtime),[str(runtime),str(root/'firstboot-entry.cjs'),*args],
+                  {**env,'ELECTRON_RUN_AS_NODE':'1','LD_LIBRARY_PATH':str(root/'envelope/app/usr/lib')})
     os.set_blocking(master,False)
     witness('finalize-started')
     limit=time.monotonic()+134
@@ -89,6 +91,9 @@ def main():
             assert len(transcript)<=32768
         elif eof:time.sleep(.03)
         if b'Linux setup stopped with retained unresolved ownership.' in transcript:
+            rows=[row[14:] for row in transcript.splitlines() if row.startswith(b'HUB_FIRSTBOOT ')]
+            if len(rows)==1 and len(rows[0])<=512:
+                (result/'firstboot-retained.json').write_bytes(rows[0]+b'\n')
             witness('retained-after-confirmation' if confirmed_at is not None else
                     'retained-after-finalize-consent' if consent else 'retained-before-finalize-consent')
             break
@@ -120,6 +125,6 @@ def main():
     key=hashlib.sha256((str(uid)+'\0'+str(target)).encode()).hexdigest()
     with socket.socket(socket.AF_UNIX) as lock:
         lock.bind('\0dh-linux-'+key); lock.listen(1)
-    witness('firstboot-passed')
+    witness('diagnostic-firstboot-complete')
 
 if __name__=='__main__':main()
