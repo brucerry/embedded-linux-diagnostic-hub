@@ -1224,10 +1224,14 @@ function createBackend(
             state.pending = 'server-close-state';
             let closed: boolean;
             try {
-                closed =
-                    state.sockets.size === 0 &&
-                    !(handle as Server).listening &&
-                    (handle as Server).address() === null;
+                const server = handle as Server;
+                closed = state.sockets.size === 0 && !server.listening;
+                if (closed) {
+                    // Node retains a pipe's last address as metadata after a successful close.
+                    // Only null or the exact abstract endpoint verified before close is admissible.
+                    const address = server.address();
+                    closed = address === null || address === '\0' + fixed.key;
+                }
             } catch (error) {
                 if (!state.primarySet) {
                     state.primarySet = true;
