@@ -1,7 +1,7 @@
-name: Linux installer same-version repair
+name: Linux build-only installer preflight and lifecycle
 on:
   push:
-    branches: [ci/linux-installer-same-version-repair-20261201]
+    branches: [ci/linux-installer-preflight-20261201]
     paths:
       - .github/workflows/linux-installer-native-lifecycle.yml
       - scripts/ci/linux-installer-native-lifecycle/**
@@ -38,6 +38,14 @@ jobs:
           umask 077
           python3 -IB scripts/ci/linux-installer-rebuild/rebuild.py --root "$root"
           printf 'HUB_NATIVE_REBUILD=%s\n' "$root" >> "$GITHUB_ENV"
+      - name: Preflight exact tar bytes and modes using the production reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=09e1b6acbcae1dcc1ea9b3290627502b8436e87834ae9816485d562e6350b2b9
+          inventory=scripts/ci/linux-installer-rebuild/appdir-pins.json
+          "$HUB_NATIVE_REBUILD/sdk/bin/node" scripts/ci/linux-installer-native-lifecycle/verify-portable-tar.mjs \
+            "$GITHUB_WORKSPACE" "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$expected" "$inventory"
       - name: Prepare and verify exact folder payload using pinned build modules
         shell: bash
         run: |
@@ -80,7 +88,7 @@ jobs:
           expected_entry=$(/usr/bin/python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["entryOutputs"]["linux-setup-install.cjs"])' scripts/ci/linux-installer-rebuild/pins.json)
           [[ "$expected_entry" =~ ^[0-9a-f]{64}$ ]]
           rc=0
-          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY="$expected_entry"             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
+          bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY="$expected_entry"             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
           stage=$(sudo -n cat "$work/result/stage.txt" 2>/dev/null || true)
           case "$stage" in
             rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-namespace|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|passed) ;;
@@ -112,7 +120,7 @@ jobs:
           done
           outer_netns=$(readlink /proc/self/ns/net)
           rc=0
-          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/firstboot.sh" || rc=$?
+          bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/firstboot.sh" || rc=$?
           stage=$(sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true)
           case "$stage" in
             display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|firstboot-confirmation-archived|ordinary-window-close-requested|retained-after-confirmation|retained-before-app-observed|retained-before-ledger|retained-before-state|retained-ledger-unreadable|retained-state-unreadable|retained-cleanup-prepared|retained-cleanup-previous-issued|retained-cleanup-previous-retained|retained-cleanup-deleting|retained-cleanup-complete|retained-before-finalize-consent|firstboot-passed) ;;
@@ -140,7 +148,7 @@ jobs:
           done
           outer_netns=$(readlink /proc/self/ns/net)
           rc=0
-          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" timeout 150 /usr/bin/python3 -IB "$work/repair.py" || rc=$?
+          bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" timeout 150 /usr/bin/python3 -IB "$work/repair.py" || rc=$?
           stage=$(sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true)
           case "$stage" in
             repair-entered|repair-started|repair-retained-after-consent|repair-retained-before-consent|repair-consented|repair-exit-observed|repair-passed) ;;
