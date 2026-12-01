@@ -17,6 +17,7 @@ check c5d6de49768693b91a312eb697a3ef7ea359af746c59dfd7c3810d0d55f6fdb1 "$base"
 check 1f7a0f84e960a4ea9797cd4941b261acd60e7c289129b1ea95c04a96b29cdec8 "$future"
 check 904a6d3484241d466989f9df9ba3aab822b1496191bdb28230eb491a55c32a52 "$node"
 test "$("$node" -p 'require(process.argv[1]+"/package.json").version' "$pw")" = 1.63.0
+printf "%s\n" inputs-verified > "$work/phase.txt"
 mkdir -m0700 "$work/base" "$work/future"
 name=Diagnostic-Hub-linux-x64.AppImage
 install -m0500 "$base" "$work/base/$name"

@@ -223,12 +223,26 @@ jobs:
             "$HUB_INTEGRATED_APPIMAGE_RUNTIME" "$out" "$GITHUB_WORKSPACE"
           printf 'HUB_INTEGRATED_UPDATER_PAIR=%s\n' "$out" >> "$GITHUB_ENV"
       - name: Verify real AppImage update and cleanup on that exact pair
+        id: exact_updater
         shell: bash
         run: |
           set -euo pipefail
           work=$(mktemp -d "$RUNNER_TEMP/hub-exact-updater.XXXXXXXX")
           lane=scripts/ci/linux-installer-native-lifecycle/integrated
+          rc=0
           bash "$lane/native-updater/run.sh" "$HUB_INTEGRATED_UPDATER_PAIR/current.AppImage" \
             "$HUB_INTEGRATED_UPDATER_PAIR/future.AppImage" "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64" \
             "$HUB_NATIVE_REBUILD/sdk/bin/node" "$HUB_INTEGRATED_INPUTS/node_modules/playwright-core" \
-            "$work" "$(command -v Xvfb)"
+            "$work" "$(command -v Xvfb)" || rc=$?
+          phase=$(head -c 40 "$work/phase.txt" 2>/dev/null || true)
+          case "$phase" in
+            inputs-verified|namespace-entered|network-verified|display-verified|base-launching|base-window|invalid-rejected|updated-port-ready|handoff-verified|app-closed|cleanup-verified|display-closed) ;;
+            *) phase=preflight ;;
+          esac
+          printf 'phase=%s\ncode=%s\n' "$phase" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Integrated updater witness / ${{ steps.exact_updater.outputs.phase }} / exit ${{ steps.exact_updater.outputs.code }}
+        shell: bash
+        env:
+          PHASE: ${{ steps.exact_updater.outputs.phase }}
+          CODE: ${{ steps.exact_updater.outputs.code }}
+        run: test "$PHASE" = display-closed && test "$CODE" = 0
