@@ -12,6 +12,7 @@ work=$(realpath -e -- "$6")
 xvfb=$(realpath -e -- "$7")
 test "$(id -u)" != 0 && test ! -u /usr/bin/bwrap && test ! -g /usr/bin/bwrap
 test -x "$xvfb" && test -z "$(find "$work" -mindepth 1 -maxdepth 1 -print -quit)"
+for binary in xauth xdpyinfo xprop xwininfo; do test -x "/usr/bin/$binary"; done
 check() { printf '%s  %s\n' "$1" "$2" | sha256sum -c - >/dev/null; }
 check c5d6de49768693b91a312eb697a3ef7ea359af746c59dfd7c3810d0d55f6fdb1 "$base"
 check 1f7a0f84e960a4ea9797cd4941b261acd60e7c289129b1ea95c04a96b29cdec8 "$future"

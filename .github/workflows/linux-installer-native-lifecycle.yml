@@ -222,6 +222,17 @@ jobs:
             "$HUB_INTEGRATED_INPUTS/node_modules" "$HUB_NATIVE_REBUILD/sdk/bin/node" \
             "$HUB_INTEGRATED_APPIMAGE_RUNTIME" "$out" "$GITHUB_WORKSPACE"
           printf 'HUB_INTEGRATED_UPDATER_PAIR=%s\n' "$out" >> "$GITHUB_ENV"
+      - name: Verify private updater display prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! (for name in Xvfb xauth xdpyinfo xprop xwininfo; do
+            test -x "/usr/bin/$name" || exit 1
+          done); then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+          fi
+          for name in Xvfb xauth xdpyinfo xprop xwininfo; do test -x "/usr/bin/$name"; done
       - name: Verify real AppImage update and cleanup on that exact pair
         id: exact_updater
         shell: bash
