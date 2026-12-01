@@ -197,6 +197,31 @@ jobs:
             /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
               --firstboot-from "$record/diagnostic.json" \
               "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/firstboot.json"
+      - name: Verify maintenance refusal while the exact installed Hub is open
+        id: busy
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          work=/home/hub-install-ci
+          uid=21394
+          gid=$(id -g hub-install-ci)
+          sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/busy.py "$work/busy.py"
+          outer_netns=$(readlink /proc/self/ns/net)
+          rc=0
+          bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/firstboot.sh" busy || rc=$?
+          stage=$(sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true)
+          case "$stage" in
+            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|busy-started|busy-app-observed|busy-maintenance-submitted|busy-refused-without-mutation|busy-passed) ;;
+            *) stage=busy-preflight-failed ;;
+          esac
+          printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Busy refusal witness / ${{ steps.busy.outputs.stage }} / exit ${{ steps.busy.outputs.code }}
+        shell: bash
+        env:
+          STAGE: ${{ steps.busy.outputs.stage }}
+          CODE: ${{ steps.busy.outputs.code }}
+        run: test "$STAGE" = busy-passed && test "$CODE" = 0
       - name: Verify same-version repair using the exact confirmed package
         id: repair
         shell: bash
