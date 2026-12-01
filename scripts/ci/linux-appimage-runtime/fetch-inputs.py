@@ -2,6 +2,8 @@
 import hashlib, json, re, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.error import HTTPError
+from uuid import uuid4
 from urllib.request import Request, HTTPRedirectHandler, build_opener
 from urllib.parse import urlsplit
 
@@ -10,6 +12,7 @@ HOSTS = {'registry-1.docker.io','auth.docker.io','production.cloudflare.docker.c
          'production.cloudfront.docker.com','docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com',
          'dl-cdn.alpinelinux.org','github.com','release-assets.githubusercontent.com','codeload.github.com'}
 CDN = 'https://dl-cdn.alpinelinux.org/alpine/v3.21'
+LIBFUSE_ASSET = 'https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz'
 
 def allowed(url):
     u = urlsplit(url)
@@ -31,12 +34,30 @@ def open_public(url, bearer=None):
     request = Request(url, headers={'Authorization': 'Bearer ' + bearer} if bearer else {})
     return build_opener(Redirect()).open(request, timeout=20)
 
+def open_input(rel, url, bearer=None):
+    try:
+        return open_public(url, bearer)
+    except HTTPError as error:
+        if (url == LIBFUSE_ASSET and bearer is None and error.code == 618
+                and urlsplit(error.url).hostname == 'release-assets.githubusercontent.com'
+                and str(error.reason).strip().lower() == 'jwt:expired'):
+            error.close()
+            # Request a fresh redirect from GitHub, never replay the expired signed URL.
+            print(f'{rel}: expired GitHub release redirect; requesting a fresh one', file=sys.stderr)
+            try:
+                return open_public(f'{url}?hub-fresh={uuid4().hex}')
+            except HTTPError as fresh:
+                fresh.close()
+                raise RuntimeError(f'{rel}: fresh redirect request failed (HTTP {fresh.code})') from None
+        error.close()
+        raise RuntimeError(f'{rel}: download failed (HTTP {error.code})') from None
+
 def fetch(out, rel, url, pin, bearer=None):
     dest = out / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     h = hashlib.sha256()
     count = 0
-    with open_public(url, bearer) as response, dest.open('xb') as f:
+    with open_input(rel, url, bearer) as response, dest.open('xb') as f:
         assert allowed(response.url)
         for data in iter(lambda: response.read(1<<20), b''):
             count += len(data)
@@ -71,7 +92,7 @@ def main():
             staged.write(index_bytes)
         shutil.copyfile(out/index, out/f'pins/{repo}/APKINDEX.tar.gz')
     for rel, url in (
-        ('offline-inputs-2/fuse-3.15.0.tar.xz','https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz'),
+        ('offline-inputs-2/fuse-3.15.0.tar.xz', LIBFUSE_ASSET),
         ('offline-inputs-2/squashfuse-0.5.2.tar.gz','https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz'),
     ):
         fetch(out, rel, url, pins[rel])
