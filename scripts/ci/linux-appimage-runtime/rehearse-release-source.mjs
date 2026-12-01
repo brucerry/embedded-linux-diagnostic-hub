@@ -6,6 +6,8 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import {inspectLinuxReleaseSource} from './release-source-fence.mjs';
 
+import {recordTaggedSource} from './record-tagged-source.mjs';
+
 const [stagingArg,outArg]=process.argv.slice(2);
 assert.equal(process.argv.length,4);
 const root=process.cwd(), staging=await fs.realpath(stagingArg), out=await fs.realpath(outArg);
@@ -46,7 +48,23 @@ assert.equal(approved.readinessOnly,true);
 assert.equal(approved.publicationAllowed,false);
 await assert.rejects(()=>inspectLinuxReleaseSource({...args,env:{...env,GITHUB_REF_TYPE:'branch'}}),/LINUX_RELEASE_PLAN_SOURCE/);
 await assert.rejects(()=>inspectLinuxReleaseSource({...args,env:{...env,GITHUB_SHA:'1'.repeat(40)}}),/LINUX_RELEASE_PLAN_SOURCE/);
+// This receipt exists only to test the handoff; it never travels to release jobs.
+const runEnv={...env,GITHUB_RUN_ID:'1',GITHUB_RUN_ATTEMPT:'1'};
+const receipt={schema:1,kind:'linux-tagged-producer-receipt',version:meta.version,commit:meta.commit,
+    tree:meta.sourceTree,runId:runEnv.GITHUB_RUN_ID,runAttempt:runEnv.GITHUB_RUN_ATTEMPT,planSHA256,assets:plan.assets};
+const receiptFile=path.join(out,'test-only-receipt.json'), receiptBytes=Buffer.from(JSON.stringify(receipt));
+const receiptSHA256=createHash('sha256').update(receiptBytes).digest('hex');
+await fs.writeFile(receiptFile,receiptBytes,{flag:'wx'});
+const handoffFile=path.join(out,'test-only-handoff.json');
+const handoffArgs={...args,receiptFile,receiptSHA256,out:handoffFile,env:runEnv};
+await assert.rejects(()=>recordTaggedSource({...handoffArgs,env:{...runEnv,GITHUB_RUN_ATTEMPT:'2'}}),/LINUX_PRODUCER_RECEIPT_SOURCE/);
+await assert.rejects(()=>fs.stat(handoffFile),{code:'ENOENT'});
+const handoff=await recordTaggedSource(handoffArgs);
+assert.equal(handoff.publicationAllowed,false);
+assert.equal(handoff.producerReceiptSHA256,receiptSHA256);
+assert.equal(JSON.parse(await fs.readFile(handoffFile,'utf8')).commit,meta.commit);
+await assert.rejects(()=>recordTaggedSource(handoffArgs),{code:'EEXIST'});
 await fs.appendFile(path.join(releaseDir,'Diagnostic-Hub-linux-x64.AppImage.sha256'),'invalid\n');
 await assert.rejects(()=>inspectLinuxReleaseSource(args),/LINUX_RELEASE_SIDECAR/);
 assert.equal(JSON.parse(await fs.readFile(path.join(original,'linux-build-info.json'),'utf8')).kind,'private-linux-build');
-console.log('Read-only source rehearsal passed: exact package shape accepted; private records, untagged source, incorrect source and changed sidecar refused. Publication disabled.');
+console.log('Read-only source rehearsal passed: exact package shape accepted; private records, untagged source, incorrect source, wrong attempt and changed sidecar refused; source handoff remained non-publishing.');
