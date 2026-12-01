@@ -51,6 +51,9 @@ def main():
     assert Path('/proc').stat().st_uid==0
     assert os.readlink('/proc/self/ns/net')!=env['OUTER_NETNS'] and [n for _,n in socket.if_nameindex()]==['lo']
     assert (result/'stage.txt').read_text().strip()=='passed'
+    cache=root/'.cache'
+    assert not cache.exists() and not cache.is_symlink()
+
     original=owned_bytes(target/'.diagnostic-hub-installation.json',8192)
     installation=json.loads(original)
     token=installation['installationId']
@@ -120,6 +123,8 @@ def main():
     key=hashlib.sha256((str(uid)+'\0'+str(target)).encode()).hexdigest()
     with socket.socket(socket.AF_UNIX) as lock:
         lock.bind('\0dh-linux-'+key); lock.listen(1)
+    cache_stat=cache.lstat()
+    assert stat.S_ISDIR(cache_stat.st_mode) and cache_stat.st_uid==uid and stat.S_IMODE(cache_stat.st_mode)==0o700
     witness('firstboot-passed')
 
 if __name__=='__main__':main()
