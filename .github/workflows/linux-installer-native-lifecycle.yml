@@ -14,7 +14,7 @@ jobs:
   first_install:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -33,6 +33,7 @@ jobs:
           git merge-base --is-ancestor 22e1e67fbae3a30c579701db13194b718364187e HEAD
           git merge-base --is-ancestor c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8 HEAD
           git merge-base --is-ancestor 87169ec9ec7f904f84c62136fd0417f2c526902b HEAD
+          git merge-base --is-ancestor 3f91802b70cc3a0651da6ac90c83aea29ed63612 HEAD
           git merge-base --is-ancestor f30d8780919ea777fd72952b3e4442bb896e39d2 HEAD
           git merge-base --is-ancestor 8078fb5f83b4d87c70e9806b1f90881a5c26da05 HEAD
       - name: Rebuild the pinned Linux runtime base without uploads
@@ -195,3 +196,39 @@ jobs:
           STAGE: ${{ steps.repair.outputs.stage }}
           CODE: ${{ steps.repair.outputs.code }}
         run: test "$STAGE" = repair-passed && test "$CODE" = 0
+
+      - name: Rebuild the pinned AppImage runtime with offline inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if ! command -v mksquashfs >/dev/null; then
+              sudo -n apt-get update -qq
+              sudo -n apt-get install -y --no-install-recommends squashfs-tools
+          fi
+          inputs=$(mktemp -d "$RUNNER_TEMP/hub-appimage-input.XXXXXXXX")
+          output=$(mktemp -d "$RUNNER_TEMP/hub-appimage-runtime.XXXXXXXX")
+          lane=scripts/ci/linux-appimage-runtime
+          timeout 360 python3 -IB "$lane/fetch-inputs.py" "$inputs"
+          bash "$lane/rebuild-offline.sh" "$inputs" "$lane/recipe" "$output"
+          printf 'HUB_INTEGRATED_APPIMAGE_RUNTIME=%s\n' "$output/work/out/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: Assemble and match both current and future AppImages
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d "$RUNNER_TEMP/hub-appimage-pair.XXXXXXXX")
+          lane=scripts/ci/linux-installer-native-lifecycle/integrated
+          bash "$lane/build-pair.sh" "$GITHUB_WORKSPACE" "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64" \
+            "$HUB_INTEGRATED_INPUTS/node_modules" "$HUB_NATIVE_REBUILD/sdk/bin/node" \
+            "$HUB_INTEGRATED_APPIMAGE_RUNTIME" "$out" "$GITHUB_WORKSPACE"
+          printf 'HUB_INTEGRATED_UPDATER_PAIR=%s\n' "$out" >> "$GITHUB_ENV"
+      - name: Verify real AppImage update and cleanup on that exact pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/hub-exact-updater.XXXXXXXX")
+          lane=scripts/ci/linux-installer-native-lifecycle/integrated
+          bash "$lane/native-updater/run.sh" "$HUB_INTEGRATED_UPDATER_PAIR/current.AppImage" \
+            "$HUB_INTEGRATED_UPDATER_PAIR/future.AppImage" "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64" \
+            "$HUB_NATIVE_REBUILD/sdk/bin/node" "$HUB_INTEGRATED_INPUTS/node_modules/playwright-core" \
+            "$work" "$(command -v Xvfb)"
