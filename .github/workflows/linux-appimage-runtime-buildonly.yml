@@ -80,6 +80,7 @@ jobs:
           /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime-admission.py "$output/Diagnostic-Hub-linux-x64.AppImage"
           printf 'HUB_EXACT_APPIMAGE=%s\n' "$output/Diagnostic-Hub-linux-x64.AppImage" >> "$GITHUB_ENV"
       - name: Launch the same AppImage without FUSE and verify extraction cleanup
+        id: native_launch
         shell: bash
         run: |
           set -euo pipefail
@@ -88,7 +89,20 @@ jobs:
               sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
           fi
           work=$(mktemp -d "$RUNNER_TEMP/hub-appimage-native.XXXXXXXX")
-          bash scripts/ci/linux-appimage-runtime/native-smoke/run.sh "$HUB_EXACT_APPIMAGE" "$HUB_EXACT_APPDIR" "$work" "$(command -v Xvfb)"
+          rc=0
+          bash scripts/ci/linux-appimage-runtime/native-smoke/run.sh "$HUB_EXACT_APPIMAGE" "$HUB_EXACT_APPDIR" "$work" "$(command -v Xvfb)" || rc=$?
+          phase=$(head -c 40 "$work/native-phase.txt" 2>/dev/null || true)
+          case "$phase" in
+            sandbox-entered|network-isolated|display-authenticated|image-admitted|app-started|window-verified|renderer-verified|close-requested|app-exited|cleanup-verified|display-closed) ;;
+            *) phase=preflight ;;
+          esac
+          printf 'phase=%s\ncode=%s\n' "$phase" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Native launch witness / ${{ steps.native_launch.outputs.phase }} / exit ${{ steps.native_launch.outputs.code }}
+        shell: bash
+        env:
+          PHASE: ${{ steps.native_launch.outputs.phase }}
+          CODE: ${{ steps.native_launch.outputs.code }}
+        run: test "$PHASE" = display-closed && test "$CODE" = 0
       - name: Verify the private Linux release staging contract without uploads
         shell: bash
         run: |

@@ -4,6 +4,13 @@ import sys
 sys.path.insert(0, '/work')
 from x11_delete import select, request_delete
 
+def mark(phase):
+    target = Path('/work/native-phase.txt')
+    temp = target.with_suffix('.pending')
+    temp.write_text(phase+'\n')
+    temp.replace(target)
+
+mark('sandbox-entered')
 assert os.getuid() != 0
 assert os.readlink('/proc/self/ns/net') != os.environ['HOST_NETNS']
 ifs = [x.partition(':')[0].strip() for x in Path('/proc/net/dev').read_text().splitlines() if ':' in x]
@@ -13,6 +20,7 @@ with socket.socket() as probe:
     # Reserved documentation address: kernel must refuse before sending anything.
     assert probe.connect_ex(('192.0.2.1',443)) == 101
 
+mark('network-isolated')
 display=':91'
 Path('/tmp/.X11-unix').mkdir(mode=0o1777)
 auth='/work/xauth'
@@ -41,8 +49,9 @@ with open('/work/xvfb.out','xb') as output:
         for table in ('tcp','tcp6'):
             rows=Path('/proc/net',table).read_text().splitlines()[1:]
             assert not any(row.split()[1].endswith(':17CB') and row.split()[3]=='0A' for row in rows)
+        mark('display-authenticated')
         from app_smoke import observe_app
-        app_result=observe_app(env)
+        app_result=observe_app(env,mark)
         (Path('/work')/'app-result.json').write_text(json.dumps(app_result)+'\n')
         (Path('/work')/'display-tested').write_text('ok\n')
         assert server.poll() is None
@@ -50,6 +59,7 @@ with open('/work/xvfb.out','xb') as output:
         if server.poll() is None: server.terminate()
         assert server.wait(timeout=5)==0
 assert not Path('/proc',str(server.pid)).exists()
+mark('display-closed')
 print(json.dumps({'kind':'inert_linux_private_x11_network_control','private_display':True,
                   'authenticated_client_passed':True,'anonymous_refused':True,'x11_tcp_refused':True,
                   'private_network_without_route':True,'normal_server_exit':True,'diagnostic_app_check_complete':True,'installer_executed':False,

@@ -9,7 +9,7 @@ def h(path):
         for part in iter(lambda:f.read(1<<20),b''):out.update(part)
     return out.hexdigest()
 
-def observe_app(env):
+def observe_app(env,mark):
     env={**env,'HOME':'/work/app-home','XDG_CONFIG_HOME':'/work/app-home/config',
          'XDG_CACHE_HOME':'/work/app-home/cache','XDG_DATA_HOME':'/work/app-home/data',
          'DBUS_SESSION_BUS_ADDRESS':'unix:path=/work/no-host-bus'}
@@ -25,10 +25,12 @@ def observe_app(env):
     image='/capsule/Diagnostic-Hub-linux-x64.AppImage'
     imageHash='20486ab2bdc09a40caf6cec3666bd7485e1f5548fa3c67e98071a3dfbb6fd50a'
     assert h(image)==imageHash and not list(Path('/tmp').glob('appimage_extracted_*'))
+    mark('image-admitted')
     args=[image,'--appimage-extract-and-run','--user-data-dir=/work/app-profile']
     with open('/work/app.stdout','xb') as o, open('/work/app.stderr','xb') as e:
         app=subprocess.Popen(args,env=env,cwd='/app',stdin=subprocess.DEVNULL,stdout=o,stderr=e)
         try:
+            mark('app-started')
             until=time.monotonic()+20
             while time.monotonic()<until:
                 assert app.poll() is None, 'private app exited before readiness'
@@ -60,6 +62,7 @@ def observe_app(env):
             assert disk.resolve()==disk and h(owner/'exe')==known
             assert h(disk.parent/'resources/app.asar')==apk
             assert h(disk.parent/'AppRun')==h('/app/AppRun')
+            mark('window-verified')
             start=(owner/'stat').read_text().rsplit(') ',1)[1].split()[19]
             lookup={}
             eligible=[]
@@ -101,9 +104,12 @@ def observe_app(env):
             Path('/work/renderer-evidence.json').write_text(json.dumps({'mainPID':app.pid,'procEntries':count_proc_entries,'rows':lookup,'qualified':eligible},indent=2)+'\n')
             assert eligible,'no sandboxed private renderer was observed'
             assert (owner/'stat').read_text().rsplit(') ',1)[1].split()[19]==start
+            mark('renderer-verified')
             request_delete(env,windows[0])
+            mark('close-requested')
             assert app.wait(timeout=5)==0
             assert not owner.exists() and not windows_for_hub()
+            mark('app-exited')
             assert not disk.parent.exists(), 'runtime left extraction behind'
         finally:
             if app.poll() is None:
@@ -113,6 +119,7 @@ def observe_app(env):
                     app.kill();app.wait(timeout=2)
     assert h('/app/diagnostic-hub')==known and h('/app/resources/app.asar')==apk
     assert h(image)==imageHash
+    mark('cleanup-verified')
     return {'appImageDigest':imageHash,'extractAndRun':True,'extractionRemoved':True,'private_exact_window_pid':True,'native_renderer_sandbox':True,'normal_close_exit':True,
             'input_hashes_unchanged':True,'version':'0.6.0',
             'installer_executed':False,'releaseAcceptance':False}
