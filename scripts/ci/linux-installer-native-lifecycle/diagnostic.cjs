@@ -1,0 +1,22 @@
+'use strict';
+const fs=require('original-fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const Module=require('node:module');
+const {projection}=require('./retained-summary.cjs');
+const root='/home/hub-install-ci';
+const entry=root+'/envelope/app/resources/linux-setup-install.cjs';
+const argv=process.argv.slice(2);
+assert.equal(process.getuid(),21394);
+assert.equal(process.geteuid(),21394);
+assert.equal(process.env.HOME,root);
+assert.deepEqual(argv,['--install-directory',root+'/apps/Diagnostic-Hub','--version','0.6.0','--operation','install','--terminal','--no-menu','--no-launch']);
+const holder=new Module(entry,module);
+holder.filename=entry;
+holder.paths=Module._nodeModulePaths(path.dirname(entry));
+process.argv[1]=entry;
+holder._compile(projection(fs.readFileSync(entry)),entry);
+holder.exports.linuxSetupInstallEntry(argv).then(code=>{process.exitCode=code},()=>{
+ process.stderr.write('Test-only installer diagnostic entry unavailable.\n');
+ process.exitCode=78;
+});

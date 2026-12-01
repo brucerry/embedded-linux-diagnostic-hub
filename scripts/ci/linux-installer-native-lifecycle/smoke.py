@@ -14,7 +14,7 @@ def require(condition, assertion):
 witness('entered')
 envelope=root/'envelope'; target=root/'apps/Diagnostic-Hub'; config=root/'config'; data=root/'data'
 exe=envelope/'app/diagnostic-hub'; cjs=envelope/'app/resources/linux-setup-install.cjs'
-entry=envelope/'app/resources/linux-setup-install.sh'; manifest=envelope/'diagnostic-hub-setup-payload.json'
+entry=root/'diagnostic.cjs'; manifest=envelope/'diagnostic-hub-setup-payload.json'
 h=lambda p:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() if hasattr(hashlib,'file_digest') else hashlib.sha256(p.read_bytes()).hexdigest()
 require(os.getuid()==os.geteuid()==21394 and env['HOME']==str(root), 'identity-home')
 require(Path('/proc').stat().st_uid==0, 'procfs-owner')
@@ -52,7 +52,7 @@ witness('inputs-verified')
 sent=False; buf=bytearray(); submitted=time.monotonic(); end=submitted+135; eof=False; status=None; consent_at=None; closed_at=None
 pid,master=pty.fork()
 if not pid:
-    os.execve(str(entry),[str(entry),'--install-directory',str(target),'--version','0.6.0','--operation','install','--terminal','--no-menu','--no-launch'],env)
+    os.execve(str(exe),[str(exe),str(entry),'--install-directory',str(target),'--version','0.6.0','--operation','install','--terminal','--no-menu','--no-launch'],{**env,'ELECTRON_RUN_AS_NODE':'1','LD_LIBRARY_PATH':str(envelope/'app/usr/lib')+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')})
 os.set_blocking(master,False)
 witness('child-submitted')
 with (root/'result/transcript').open('xb') as log:
@@ -88,6 +88,9 @@ with (root/'result/transcript').open('xb') as log:
             sent=True
     if b'Linux setup stopped with retained unresolved ownership.' in buf:
         witness('retained-after-consent' if sent else 'retained-before-consent')
+        records=[line[13:] for line in buf.splitlines() if line.startswith(b'HUB_RETAINED ')]
+        if len(records)==1 and len(records[0])<=220:
+            (root/'result/retained.json').write_bytes(records[0]+b'\n')
     elif b'error while loading shared libraries' in buf:
         witness('runtime-loader-failure')
     elif status is not None and os.waitstatus_to_exitcode(status)!=0:
@@ -130,8 +133,10 @@ assert modes['app/AppRun']&0o100 and modes['app/diagnostic-hub']&0o100
 work=target.parent/('.DiagnosticHub-maintenance-'+hashlib.sha256(str(target).encode()).hexdigest()[:20])
 j=read(work/'journal.json')
 assert j['phase']=='candidate-active' and j['root']==str(target) and j['uid']==21394
-assert not any((work/z).exists() for z in ('stage','previous'))
-p={'installed':True,'helperExit':0,'realPackagedEntry':True,'explicitNoMenuConsent':True,'appLaunched':False,'childWaitedAndPTYEOF':True,'filesIndependentlyVerified':len(seen),'durablePhase':j['phase'],'metadataMatchesSource':True,'profileSentinelPreserved':True,'noMenuOutput':True,'originalManifestUnchanged':True,'consentSeconds':round(consent_at-submitted,3),'installerExitSeconds':round(closed_at-submitted,3),'releaseAcceptance':False,'transcriptSHA256':hashlib.sha256(buf).hexdigest()}
+assert owner['transactionId']==j['transactionId'] and owner['installationId']==j['installationId']
+assert re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',j['transactionId'])
+assert not any((work/(z+'-'+j['transactionId'])).exists() for z in ('stage','previous'))
+p={'installed':True,'helperExit':0,'instrumentedEntry':True,'explicitNoMenuConsent':True,'appLaunched':False,'childWaitedAndPTYEOF':True,'filesIndependentlyVerified':len(seen),'durablePhase':j['phase'],'metadataMatchesSource':True,'profileSentinelPreserved':True,'noMenuOutput':True,'originalManifestUnchanged':True,'consentSeconds':round(consent_at-submitted,3),'installerExitSeconds':round(closed_at-submitted,3),'releaseAcceptance':False,'transcriptSHA256':hashlib.sha256(buf).hexdigest()}
 (root/'result/receipt.json').write_text(json.dumps(p)+'\n')
-witness('passed')
+witness('diagnostic-install-finished')
 print(p)

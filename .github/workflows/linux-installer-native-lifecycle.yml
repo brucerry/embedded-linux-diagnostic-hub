@@ -1,4 +1,4 @@
-name: Linux installer native lifecycle
+name: Linux installer retained diagnostic (not release qualification)
 on:
   push:
     branches: [ci/linux-installer-native-lifecycle-20261201]
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 9
+          fetch-depth: 10
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -56,13 +56,15 @@ jobs:
           sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
           sudo -n cp -a "$HUB_NATIVE_REBUILD/envelope" "$work/envelope"
           sudo -n chown -R "$uid:$gid" "$work/envelope"
-          sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/smoke.py "$work/smoke.py"
+          for name in smoke.py diagnostic.cjs retained-summary.cjs witness-fd.py retained-fields.py; do
+            sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$name" "$work/$name"
+          done
           printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
           sudo -n chown "$uid:$gid" "$work/config/sentinel"
           sudo -n chmod 0600 "$work/config/sentinel"
           sudo -n -u hub-install-ci -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 ldd "$work/envelope/app/diagnostic-hub" | tee "$RUNNER_TEMP/hub-ldd.txt"
           ! grep -q 'not found' "$RUNNER_TEMP/hub-ldd.txt"
-      - name: Attempt exact unmodified no-menu first install
+      - name: Collect a bounded retained diagnostic on exact unmodified payload
         id: first_install
         shell: bash
         run: |
@@ -76,14 +78,24 @@ jobs:
           sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY=f56412d4874ee73bf19898bad8be6fcc05fd5c9887c71524d62469f824002c76             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
           stage=$(sudo -n cat "$work/result/stage.txt" 2>/dev/null || true)
           case "$stage" in
-            rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-namespace|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|passed) ;;
+            rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-namespace|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|diagnostic-install-finished) ;;
             *) stage=launcher-not-entered ;;
           esac
+          fields=unobserved/unobserved/unobserved/unobserved
+          disk=unobserved
+          case "$stage" in
+            retained-after-consent|retained-before-consent)
+              fields=$(sudo -n -u hub-install-ci -- /usr/bin/python3 -IB "$work/retained-fields.py" "$work/result/retained.json")
+              disk=$(sudo -n -u hub-install-ci -- /usr/bin/python3 -IB "$work/witness-fd.py" "$work") || test "$disk" = unavailable
+              ;;
+          esac
+          printf 'fields=%s\n' "$fields" >> "$GITHUB_OUTPUT"
+          printf 'disk=%s\n' "$disk" >> "$GITHUB_OUTPUT"
           printf 'stage=%s\n' "$stage" >> "$GITHUB_OUTPUT"
           printf 'code=%s\n' "$rc" >> "$GITHUB_OUTPUT"
-      - name: Install witness / ${{ steps.first_install.outputs.stage }} / exit ${{ steps.first_install.outputs.code }}
+      - name: Diagnostic only / ${{ steps.first_install.outputs.stage }} / ${{ steps.first_install.outputs.fields }} / disk ${{ steps.first_install.outputs.disk }} / exit ${{ steps.first_install.outputs.code }}
         shell: bash
         env:
           STAGE: ${{ steps.first_install.outputs.stage }}
           CODE: ${{ steps.first_install.outputs.code }}
-        run: test "$STAGE" = passed && test "$CODE" = 0
+        run: test "$STAGE" = diagnostic-install-finished && test "$CODE" = 0
