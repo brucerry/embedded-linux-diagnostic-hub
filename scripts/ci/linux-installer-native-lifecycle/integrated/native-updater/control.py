@@ -26,20 +26,27 @@ env={'PATH':'/usr/bin:/bin','HOME':'/work','DISPLAY':display,'XAUTHORITY':auth,
      'LANG':'C.UTF-8','TMPDIR':'/tmp'}
 subprocess.run(['/usr/bin/xauth','-f',auth,'add',display,'.',secrets.token_hex(16)],
                env=env,check=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3)
+phase('display-auth-file')
 with open('/work/xvfb.out','xb') as output:
     server=subprocess.Popen(['/runtime/Xvfb',display,'-screen','0','1024x768x24','-nolisten','tcp','-auth',auth],
                             env=env,stdin=subprocess.DEVNULL,stdout=output,stderr=output)
     try:
-        end=time.monotonic()+5
-        while time.monotonic()<end:
-            assert server.poll() is None
-            if Path('/tmp/.X11-unix/X91').exists(): break
-            time.sleep(.04)
-        else:raise RuntimeError('no working private socket')
+        phase('display-started')
         def check(env):
             return subprocess.run(['/usr/bin/xdpyinfo'],env=env,capture_output=True,timeout=3)
-        good=check(env)
-        assert good.returncode==0 and b'1024x768' in good.stdout
+        # Socket creation can precede X11 readiness. Require a successful authenticated
+        # query within the old startup budget, not merely a socket pathname.
+        end=time.monotonic()+5
+        while time.monotonic()<end:
+            assert server.poll() is None, 'private display exited'
+            if Path('/tmp/.X11-unix/X91').is_socket():
+                phase('display-socket')
+                good=check(env)
+                if good.returncode==0 and b'1024x768' in good.stdout:
+                    break
+            time.sleep(.04)
+        else:raise RuntimeError('authenticated private display not ready')
+        phase('display-authenticated')
         bad=check({**env,'XAUTHORITY':'/work/anonymous'})
         assert bad.returncode!=0 and not bad.stdout
         for table in ('tcp','tcp6'):

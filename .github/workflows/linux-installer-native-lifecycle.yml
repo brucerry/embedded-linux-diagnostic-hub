@@ -236,7 +236,7 @@ jobs:
             "$work" "$(command -v Xvfb)" || rc=$?
           phase=$(head -c 40 "$work/phase.txt" 2>/dev/null || true)
           case "$phase" in
-            inputs-verified|namespace-entered|network-verified|display-verified|base-launching|base-window|invalid-rejected|updated-port-ready|handoff-verified|app-closed|cleanup-verified|display-closed) ;;
+            inputs-verified|namespace-entered|network-verified|display-auth-file|display-started|display-socket|display-authenticated|display-verified|base-launching|base-window|invalid-rejected|updated-port-ready|handoff-verified|app-closed|cleanup-verified|display-closed) ;;
             *) phase=preflight ;;
           esac
           printf 'phase=%s\ncode=%s\n' "$phase" "$rc" >> "$GITHUB_OUTPUT"
