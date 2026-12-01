@@ -765,6 +765,23 @@ test('existing staging reserve is checked before mkdir/write and low space retai
     assert.equal(f.nodes.has(f.plan.root), false);
 });
 
+test('a completed close may leave the same abstract socket name in Node address metadata', async () => {
+    const f = fixture(), b = f.backend(), lease = await acquire(f, b);
+    assert.ok(lease);
+    f.server.address = () => f.server.endpoint;
+    assert.equal(await b.kernel.release(lease.handle, lease.identity), true);
+    assert.equal(f.server.listening, false);
+    assert.equal(f.server.closed, 1);
+    assert.equal(b.diagnostics().retainedServers, 0);
+});
+test('a completed close reporting an unexpected address retains reservation custody', async () => {
+    const f = fixture(), b = f.backend(), lease = await acquire(f, b);
+    assert.ok(lease);
+    f.server.address = () => (f.server.listening ? f.server.endpoint : '\0foreign');
+    await assert.rejects(b.kernel.release(lease.handle, lease.identity), /RELEASE_UNCERTAIN/);
+    assert.equal(f.server.closed, 1);
+    assert.equal(b.diagnostics().retainedServers, 1);
+});
 test('a close callback without observed server closure cannot retire reservation custody', async () => {
     const f = fixture(),
         b = f.backend(),
