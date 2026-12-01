@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 38
+          fetch-depth: 42
       - name: Verify runner and required isolation
         shell: bash
         run: |
@@ -96,3 +96,18 @@ jobs:
           export PATH="$HUB_EXACT_NODE_BIN:$PATH"
           work=$(mktemp -d "$RUNNER_TEMP/hub-linux-release-staging.XXXXXXXX")
           bash scripts/ci/linux-appimage-runtime/stage-private.sh "$HUB_EXACT_APPIMAGE" "$HUB_EXACT_TAR" "$work" "$HUB_EXACT_BUILD_SOURCE"
+      - name: Build a distinct future AppImage using the same verified runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          output=$(mktemp -d "$RUNNER_TEMP/hub-appimage-future.XXXXXXXX")
+          /usr/bin/bwrap --unshare-net --unshare-pid --die-with-parent --clearenv \
+            --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --bind "$output" "$output" --chdir "$PWD" \
+            /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime/build-future.py "$HUB_EXACT_NODE_BIN/node" "$HUB_EXACT_BUILD_SOURCE" "${HUB_EXACT_APPIMAGE%/*}/Diagnostic-Hub.AppDir" "$HUB_VERIFIED_RUNTIME" "$output"
+          printf 'HUB_FUTURE_APPIMAGE=%s\n' "$output/future.AppImage" >> "$GITHUB_ENV"
+      - name: Verify local updater refusal, successful relaunch and cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/hub-appimage-updater.XXXXXXXX")
+          bash scripts/ci/linux-appimage-runtime/native-updater/run.sh "$HUB_EXACT_APPIMAGE" "$HUB_FUTURE_APPIMAGE" "$HUB_EXACT_APPDIR" "$HUB_EXACT_NODE_BIN/node" "$HUB_EXACT_BUILD_SOURCE/node_modules/playwright-core" "$work" "$(command -v Xvfb)"
