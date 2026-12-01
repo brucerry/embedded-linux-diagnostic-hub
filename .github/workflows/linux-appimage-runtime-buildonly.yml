@@ -1,4 +1,4 @@
-name: Linux AppImage candidate build-only qualification
+name: Linux AppImage candidate qualification
 on:
   push:
     branches: [ci/linux-appimage-runtime-buildonly-20261201]
@@ -75,3 +75,14 @@ jobs:
             --ro-bind / / --dev /dev --proc /proc --bind "$output" "$output" --chdir "$PWD" \
             /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime/compose-candidate.py "$HUB_VERIFIED_RUNTIME" "$HUB_EXACT_APPDIR" "$output"
           /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime-admission.py "$output/Diagnostic-Hub-linux-x64.AppImage"
+          printf 'HUB_EXACT_APPIMAGE=%s\n' "$output/Diagnostic-Hub-linux-x64.AppImage" >> "$GITHUB_ENV"
+      - name: Launch the same AppImage without FUSE and verify extraction cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! (for name in Xvfb xauth xdpyinfo xprop xwininfo; do command -v "$name" >/dev/null || exit 1; done); then
+              sudo -n apt-get update -qq
+              sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+          fi
+          work=$(mktemp -d "$RUNNER_TEMP/hub-appimage-native.XXXXXXXX")
+          bash scripts/ci/linux-appimage-runtime/native-smoke/run.sh "$HUB_EXACT_APPIMAGE" "$HUB_EXACT_APPDIR" "$work" "$(command -v Xvfb)"
