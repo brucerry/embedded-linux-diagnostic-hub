@@ -109,6 +109,10 @@ def main():
     payload(work/('previous-'+tx),ma)
     assert json.loads(bounded(target/name,8192))['installationId']==t
     mark('update-verified')
+    if env.get('TRANSITION_SCENARIO')=='finalize-update':
+        mark('update-only-passed')
+        return
+    assert 'TRANSITION_SCENARIO' not in env
     operation('rollback',B,profile)
     payload(target,ma)
     payload(work/('stage-'+tx),mb)
