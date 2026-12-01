@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 19
+          fetch-depth: 20
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -99,6 +99,10 @@ jobs:
           uid=21394
           gid=$(id -g hub-install-ci)
           test "$(sudo -n cat "$work/result/stage.txt")" = passed
+          # This disposable account models a normal desktop with an existing cache folder.
+          test ! -e "$work/.cache"
+          sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work/.cache"
+
           for name in firstboot.sh firstboot.py window-close.py firstboot-entry.cjs firstboot-diagnostic.cjs firstboot-fields.py; do
               sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$name" "$work/$name"
           done
