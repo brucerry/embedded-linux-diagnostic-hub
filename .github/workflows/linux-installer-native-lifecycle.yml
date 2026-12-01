@@ -1,7 +1,7 @@
-name: Linux installer fresh-home first-boot qualification
+name: Linux installer confirmed removal qualification
 on:
   push:
-    branches: [ci/linux-installer-fresh-home-20261201]
+    branches: [ci/linux-installer-owned-removal-20261201]
     paths:
       - .github/workflows/linux-installer-native-lifecycle.yml
       - scripts/ci/linux-installer-native-lifecycle/**
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 24
+          fetch-depth: 25
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -120,3 +120,29 @@ jobs:
           STAGE: ${{ steps.firstboot.outputs.stage }}
           CODE: ${{ steps.firstboot.outputs.code }}
         run: test "$STAGE" = firstboot-passed && test "$CODE" = 0
+      - name: Remove only the confirmed disposable install and verify retained data
+        id: removal
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          work=/home/hub-install-ci
+          uid=21394
+          gid=$(id -g hub-install-ci)
+          test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
+          sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/remove.py "$work/remove.py"
+          outer_netns=$(readlink /proc/self/ns/net)
+          rc=0
+          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" timeout 150 /usr/bin/python3 -IB "$work/remove.py" || rc=$?
+          stage=$(sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true)
+          case "$stage" in
+            remove-entered|remove-profile-fixtures-written|remove-started|remove-consented|remove-retained-after-consent|remove-retained-before-consent|remove-exit-observed|remove-passed) ;;
+            *) stage=remove-preflight-failed ;;
+          esac
+          printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Removal witness / ${{ steps.removal.outputs.stage }} / exit ${{ steps.removal.outputs.code }}
+        shell: bash
+        env:
+          STAGE: ${{ steps.removal.outputs.stage }}
+          CODE: ${{ steps.removal.outputs.code }}
+        run: test "$STAGE" = remove-passed && test "$CODE" = 0
