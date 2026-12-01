@@ -130,12 +130,64 @@ def bind_firstboot(raw, install, archive, env, head, tree, source_tree):
     }
 
 
+def bind_repair(raw, install, firstboot, archive, env, head, tree, source_tree):
+    require(all(0 < len(x) <= 8192 for x in (raw, install, firstboot)), 'receipt byte bound')
+    a, b = json.loads(install), json.loads(firstboot)
+    require(type(a) is dict and type(b) is dict
+            and a.get('kind') == 'linux-folder-install-diagnostic'
+            and b.get('kind') == 'linux-folder-firstboot-diagnostic'
+            and a.get('caseId') == CASE and b.get('caseId') == 'linux-folder:offline-launch'
+            and b.get('installReceiptSHA256') == hashlib.sha256(install).hexdigest(),
+            'wrong preceding evidence chain')
+    expected = {'workflowCommit': head, 'workflowTree': tree, 'buildSourceCommit': BUILD_SOURCE,
+                'buildSourceTree': source_tree, 'package': archive, 'installedManifestSHA256': INSTALLED_MANIFEST,
+                'runId': env.get('GITHUB_RUN_ID', ''), 'runAttempt': env.get('GITHUB_RUN_ATTEMPT', ''),
+                'releaseAcceptance': False, 'publicationAllowed': False}
+    require(env.get('GITHUB_REF') == 'refs/heads/ci/linux-installer-preflight-20261201'
+            and env.get('GITHUB_SHA') == head
+            and all(GITHUB_NUMBER.fullmatch(expected[k]) for k in ('runId', 'runAttempt'))
+            and all(record.get(k) == v for record in (a, b) for k, v in expected.items())
+            and all(record.get(k) is False for record in (a, b) for k in ('releaseAcceptance', 'publicationAllowed'))
+            and a.get('processRetired') is True and b.get('processesRetired') is True,
+            'wrong repair run context')
+    p = json.loads(raw)
+    require(type(p) is dict and type(p.get('schemaVersion')) is int and p['schemaVersion'] == 1
+            and type(p.get('helperExit')) is int and p['helperExit'] == 0
+            and p.get('releaseAcceptance') is False, 'bad repair observation')
+    for field in ('preRepairInstallationRecordSHA256', 'repairedInstallationRecordSHA256',
+                  'completedJournalSHA256', 'transcriptSHA256'):
+        require(isinstance(p.get(field), str) and HEX.fullmatch(p[field]), 'invalid repair digest')
+    require(p.get('manifestSHA256') == INSTALLED_MANIFEST
+            and p['preRepairInstallationRecordSHA256'] == a.get('installationRecordSHA256')
+            == b.get('installationRecordSHA256')
+            and p['completedJournalSHA256'] == b.get('completedJournalSHA256'),
+            'repair does not match confirmed installation')
+    require(all(p.get(k) is True for k in (
+        'originalPayloadRetained', 'candidateReplaced', 'installationIdentityPreserved',
+        'exactPayloadsVerified', 'reportPreserved', 'profileSentinelPreserved',
+        'helperRetiredAndEndpointRebound', 'offlineLoopbackOnly')),
+        'missing native repair observations')
+    return {
+        **expected, 'schemaVersion': 1, 'kind': 'linux-folder-repair-diagnostic',
+        'caseId': 'linux-folder:repair', 'firstbootReceiptSHA256': hashlib.sha256(firstboot).hexdigest(),
+        'installReceiptSHA256': hashlib.sha256(install).hexdigest(),
+        'nativeObservationSHA256': hashlib.sha256(raw).hexdigest(),
+        'repairedInstallationRecordSHA256': p['repairedInstallationRecordSHA256'],
+        'completedJournalSHA256': p['completedJournalSHA256'],
+        'transcriptSHA256': p['transcriptSHA256'], 'previousPayloadRetained': True,
+        'profileAndReportPreserved': True, 'processRetired': True, 'helperExit': 0,
+    }
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('archive', type=Path)
     cli.add_argument('output', type=Path)
     cli.add_argument('--firstboot-from', type=Path)
+    cli.add_argument('--repair-after', type=Path)
     args = cli.parse_args()
+    if args.repair_after and not args.firstboot_from:
+        cli.error('--repair-after requires --firstboot-from')
     require(args.archive.name == 'Diagnostic-Hub-linux-x64.tar.gz', 'archive name differs')
     def git(*words):
         return subprocess.check_output(['/usr/bin/git', *words], text=True, timeout=8).strip()
@@ -145,7 +197,12 @@ def main():
                git('rev-parse', BUILD_SOURCE + '^{tree}'))
     if args.firstboot_from:
         with args.firstboot_from.open('rb') as previous:
-            result = bind_firstboot(raw, previous.read(8193), *context)
+            install = previous.read(8193)
+        if args.repair_after:
+            with args.repair_after.open('rb') as preceding:
+                result = bind_repair(raw, install, preceding.read(8193), *context)
+        else:
+            result = bind_firstboot(raw, install, *context)
     else:
         result = bind(raw, *context)
     with args.output.open('x', encoding='utf-8') as dst:

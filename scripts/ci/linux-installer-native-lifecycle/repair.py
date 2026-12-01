@@ -56,6 +56,21 @@ def main():
     assert not stage.exists() and not stage.is_symlink()
     assert bounded(completed, 8192) == original_journal
     assert bounded(report, 128) == original_report and bounded(cfg, 128) == saved_config
+    digest = lambda b: hashlib.sha256(b).hexdigest()
+    receipt = {
+        'schemaVersion': 1, 'releaseAcceptance': False, 'helperExit': 0,
+        'manifestSHA256': digest(bounded(target/'.diagnostic-hub-release.json', 65536)),
+        'preRepairInstallationRecordSHA256': digest(raw),
+        'repairedInstallationRecordSHA256': digest(bounded(target/name, 8192)),
+        'completedJournalSHA256': digest(original_journal),
+        'transcriptSHA256': digest(bounded(result/'repair-transcript', 32768)),
+        'originalPayloadRetained': True, 'candidateReplaced': True,
+        'installationIdentityPreserved': True, 'exactPayloadsVerified': True,
+        'reportPreserved': True, 'profileSentinelPreserved': True,
+        'helperRetiredAndEndpointRebound': True, 'offlineLoopbackOnly': True,
+    }
+    with (result/'repair-receipt.json').open('x') as out:
+        json.dump(receipt, out)
     mark('repair-passed')
 
 if __name__ == '__main__':

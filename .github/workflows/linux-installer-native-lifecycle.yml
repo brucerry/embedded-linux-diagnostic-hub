@@ -226,6 +226,20 @@ jobs:
           CODE: ${{ steps.repair.outputs.code }}
         run: test "$STAGE" = repair-passed && test "$CODE" = 0
 
+      - name: Bind real repair to the same confirmed install and archived journal
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_JOB" = first_install
+          record="$HUB_FOLDER_INSTALL_EVIDENCE"
+          test -d "$record" && test ! -L "$record"
+          /usr/bin/sudo -n -u hub-install-ci -- /usr/bin/head -c 8193 \
+            /home/hub-install-ci/result/repair-receipt.json | \
+            /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
+              --firstboot-from "$record/diagnostic.json" --repair-after "$record/firstboot.json" \
+              "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/repair.json"
       - name: Verify pinned AppImage fetch recovery
         shell: bash
         run: python3 -IB tests/ci/appimage_runtime_fetch_test.py
