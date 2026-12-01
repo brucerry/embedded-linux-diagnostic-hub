@@ -1,0 +1,33 @@
+name: Linux installer input custody
+on:
+  push:
+    branches: [ci/linux-installer-input-custody-20261201]
+    paths:
+      - .github/workflows/linux-installer-input-custody.yml
+      - scripts/ci/linux-installer-input-custody.py
+      - scripts/ci/linux-installer-input-pins.json
+permissions:
+  contents: read
+concurrency:
+  group: linux-installer-input-custody
+  cancel-in-progress: false
+jobs:
+  input_custody:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify exact parent then reacquire pinned public inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -n1)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" LANG=C.UTF-8 RUNNER_ENVIRONMENT=github-hosted RUNNER_ARCH=X64 python3 -IB scripts/ci/linux-installer-input-custody.py
