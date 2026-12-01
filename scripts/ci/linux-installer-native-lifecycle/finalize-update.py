@@ -1,4 +1,4 @@
-"""Real first-boot confirmation. Fixed disposable CI directory, no external display."""
+"""Real upgrade confirmation. Fixed disposable CI directory, no external display."""
 import errno, hashlib, json, os, pty, re, runpy, select, socket, stat, time
 from pathlib import Path
 root=Path('/home/hub-install-ci'); target=root/'apps/Diagnostic-Hub'
@@ -18,6 +18,46 @@ def owned_bytes(path,cap):
         assert len(out)==s.st_size
         return out
     finally:os.close(n)
+
+def retained_stage(ledger, child_seen, confirmed, consent):
+    if confirmed:return 'retained-after-confirmation'
+    if not consent:return 'retained-before-finalize-consent'
+    try:
+        d=os.open(ledger,os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY)
+    except FileNotFoundError:
+        return 'retained-before-ledger' if child_seen else 'retained-before-app-observed'
+    except OSError:
+        return 'retained-ledger-unreadable'
+    try:
+        info=os.fstat(d)
+        if info.st_uid!=uid or stat.S_IMODE(info.st_mode)!=0o700:
+            return 'retained-ledger-unreadable'
+        try:
+            n=os.open('state.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=d)
+        except FileNotFoundError:return 'retained-before-state'
+        try:
+            meta=os.fstat(n)
+            if not (stat.S_ISREG(meta.st_mode) and meta.st_uid==uid and
+                    meta.st_nlink==1 and 0<meta.st_size<=8192):
+                return 'retained-state-unreadable'
+            raw=os.read(n,8193)
+            if len(raw)!=meta.st_size:return 'retained-state-unreadable'
+            state=json.loads(raw)
+        finally:os.close(n)
+    except (OSError,ValueError,RecursionError):
+        return 'retained-state-unreadable'
+    finally:os.close(d)
+    if type(state) is not dict:return 'retained-state-unreadable'
+    phase=state.get('phase')
+    leaf=state.get('leaf')
+    index=state.get('index')
+    if phase not in ('prepared','previous-issued','previous-retained','deleting','complete') or (
+        leaf not in ('source','move-issued','staged','unlink-issued') or
+        type(index) is not int or not 0<=index<=20010
+    ):return 'retained-state-unreadable'
+    # Write enums and a bounded count only, never paths, journal bytes or transcript text.
+    (result/'finalize-update-progress.txt').write_text(f'{leaf}-{index}\n')
+    return 'retained-cleanup-'+phase
 
 def start_identity(pid):
     p=Path('/proc')/str(pid)
@@ -115,8 +155,7 @@ def main():
             assert len(transcript)<=32768
         elif eof:time.sleep(.03)
         if b'Linux setup stopped with retained unresolved ownership.' in transcript:
-            witness('retained-after-confirmation' if confirmed_at is not None else
-                    'retained-after-finalize-consent' if consent else 'retained-before-finalize-consent')
+            witness(retained_stage(ledger,child is not None,confirmed_at is not None,consent))
             break
         if not consent and tail in transcript.replace(b'\r\n',b'\n'):
             assert exact_prompt(transcript,body,tail)

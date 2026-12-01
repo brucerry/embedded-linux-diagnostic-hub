@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 30
+          fetch-depth: 31
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -137,7 +137,7 @@ jobs:
           sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/firstboot.sh" || rc=$?
           stage=$(sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true)
           case "$stage" in
-            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|firstboot-confirmation-archived|ordinary-window-close-requested|retained-after-confirmation|retained-after-finalize-consent|retained-before-finalize-consent|firstboot-passed) ;;
+            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|firstboot-confirmation-archived|ordinary-window-close-requested|retained-after-confirmation|retained-before-app-observed|retained-before-ledger|retained-before-state|retained-ledger-unreadable|retained-state-unreadable|retained-cleanup-prepared|retained-cleanup-previous-issued|retained-cleanup-previous-retained|retained-cleanup-deleting|retained-cleanup-complete|retained-before-finalize-consent|firstboot-passed) ;;
             *) stage=firstboot-preflight-failed ;;
           esac
           printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
@@ -193,11 +193,13 @@ jobs:
           sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns" /bin/bash "$work/finalize-display.sh" || rc=$?
           stage=$(sudo -n cat "$work/result/finalize-update-stage.txt" 2>/dev/null || true)
           case "$stage" in
-            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|upgrade-cleanup-archived|ordinary-window-close-requested|retained-after-confirmation|retained-after-finalize-consent|retained-before-finalize-consent|finalize-update-passed) ;;
+            display-check-slot|display-create-auth|display-await-server|display-server-exited|display-authorize-client|display-reject-unauthed-client|private-display-ready|entered-firstboot|finalize-started|finalize-consented|direct-installed-app-observed|upgrade-cleanup-archived|ordinary-window-close-requested|retained-after-confirmation|retained-before-app-observed|retained-before-ledger|retained-before-state|retained-ledger-unreadable|retained-state-unreadable|retained-cleanup-prepared|retained-cleanup-previous-issued|retained-cleanup-previous-retained|retained-cleanup-deleting|retained-cleanup-complete|retained-before-finalize-consent|finalize-update-passed) ;;
             *) stage=finalize-update-preflight-failed ;;
           esac
-          printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
-      - name: Upgrade confirmation witness / ${{ steps.finalize_update.outputs.stage }} / exit ${{ steps.finalize_update.outputs.code }}
+          progress=$(sudo -n head -c 32 "$work/result/finalize-update-progress.txt" 2>/dev/null || true)
+          if [[ ! "$progress" =~ ^(source|move-issued|staged|unlink-issued)-[0-9]{1,5}$ ]]; then progress=none; fi
+          printf 'stage=%s\ncode=%s\nprogress=%s\n' "$stage" "$rc" "$progress" >> "$GITHUB_OUTPUT"
+      - name: Upgrade confirmation witness / ${{ steps.finalize_update.outputs.stage }} / ${{ steps.finalize_update.outputs.progress }} / exit ${{ steps.finalize_update.outputs.code }}
         shell: bash
         env:
           STAGE: ${{ steps.finalize_update.outputs.stage }}
