@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -29,19 +29,19 @@ jobs:
           test "$RUNNER_OS" = Linux
           test "$RUNNER_ARCH" = X64
           test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-          test "$(git rev-parse HEAD^)" = 3963e56656922081b27a703e4c134689ea9b2b2e
-          test "$(git rev-parse HEAD^^^)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
+          test "$(git rev-parse HEAD^^)" = 3963e56656922081b27a703e4c134689ea9b2b2e
+          test "$(git rev-parse HEAD^^^^)" = 8078fb5f83b4d87c70e9806b1f90881a5c26da05
           root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
           umask 077
           python3 -IB scripts/ci/linux-installer-rebuild/rebuild.py --root "$root"
           printf 'HUB_NATIVE_REBUILD=%s\n' "$root" >> "$GITHUB_ENV"
-      - name: Prepare exact folder payload and verify default cancellation baseline source
+      - name: Prepare and verify exact folder payload using pinned build modules
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           umask 077
-          "$HUB_NATIVE_REBUILD/sdk/bin/node" scripts/ci/linux-installer-native-lifecycle/prepare.mjs "$HUB_NATIVE_REBUILD" "$PWD"
+          "$HUB_NATIVE_REBUILD/sdk/bin/node" scripts/ci/linux-installer-native-lifecycle/prepare.mjs "$HUB_NATIVE_REBUILD" "$HUB_NATIVE_REBUILD/src"
       - name: Run exact unmodified no-menu first install as disposable ordinary user
         shell: bash
         run: |
