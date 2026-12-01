@@ -40,6 +40,17 @@ def children(d,window):
         return list(buf[:n.value]) if ok and n.value<=64 and buf else []
     finally:
         if buf:free(buf)
+class Attributes(c.Structure):
+    _fields_=[('x',I),('y',I),('width',I),('height',I),('border_width',I),('depth',I),
+              ('visual',P),('root',U),('class_',I),('bit_gravity',I),('win_gravity',I),
+              ('backing_store',I),('backing_planes',U),('backing_pixel',U),('save_under',I),
+              ('colormap',U),('map_installed',I),('map_state',I),('all_event_masks',c.c_long),
+              ('your_event_mask',c.c_long),('do_not_propagate_mask',c.c_long),('override_redirect',I),
+              ('screen',P)]
+get_window=bind('XGetWindowAttributes',I,P,U,c.POINTER(Attributes))
+def viewable_application_window(d,window):
+    attrs=Attributes()
+    return bool(get_window(d,window,c.byref(attrs))) and attrs.map_state==2 and not attrs.override_redirect
 def request_close(pid,executable):
     assert re.fullmatch(r':(?:18[1-9]|19[0-9]|20[0-9]|21[0-9]|220)',os.environ['DISPLAY'])
     auth=Path(os.environ['XAUTHORITY'])
@@ -53,7 +64,7 @@ def request_close(pid,executable):
         close_atom=atom(d,b'WM_DELETE_WINDOW',1); card=atom(d,b'CARDINAL',1); a=atom(d,b'ATOM',1)
         assert 0 not in (pid_atom,protocol,close_atom,card,a)
         candidates=[w for w in children(d,root_window(d)) if get_words(d,w,pid_atom,card)==[pid]
-                    and close_atom in get_words(d,w,protocol,a)]
+                    and close_atom in get_words(d,w,protocol,a) and viewable_application_window(d,w)]
         assert len(candidates)==1,'exact owned window unavailable'
         w=candidates[0]
         assert (proc/'exe').readlink()==executable
