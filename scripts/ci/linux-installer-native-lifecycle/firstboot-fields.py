@@ -9,6 +9,8 @@ allowed={
  'activity': {'process-count-bound','pid-disappeared','executable-unreadable','process-identity-changed','process-set-changed'},
  'observation': {'work', 'activity', 'source', 'returned', 'validate-view', 'payload'},
  'failure': set(['NATIVE_CONNECTION_UNKNOWN', 'NATIVE_DEADLINE', 'NATIVE_DIRECTORY_IDENTITY', 'NATIVE_FINALIZE_ANCHOR_ORIGINALS', 'NATIVE_FINALIZE_LEDGER_REQUIRED', 'NATIVE_FOREIGN_MAINTENANCE', 'NATIVE_HOST_IDENTITY', 'NATIVE_IO_UNKNOWN', 'NATIVE_KERNEL_UNKNOWN', 'NATIVE_LATE_EVENT', 'NATIVE_METADATA', 'NATIVE_PARENT_CHANGED', 'NATIVE_PAYLOAD_CHECKSUM', 'NATIVE_PROC_OWNER', 'NATIVE_READ_CHANGED', 'NATIVE_REFUSAL', 'NATIVE_REGULAR_IDENTITY', 'NATIVE_RELEASE_UNCERTAIN', 'NATIVE_REMOVAL_PENDING_OR_RETAINED', 'NATIVE_RESERVATION_ADDRESS', 'NATIVE_RESERVATION_BINDING', 'NATIVE_RESERVATION_CONSUMED', 'NATIVE_RESERVATION_LOST', 'NATIVE_RESERVATION_RELEASE_BINDING', 'NATIVE_RESERVATION_TOKEN', 'NATIVE_RETAINED_CHAIN', 'NATIVE_RETAINED_HISTORY', 'NATIVE_REVIEW_CHANGED', 'NATIVE_SLOT_CHANGED', 'NATIVE_SOURCE_CHANGED', 'NATIVE_TIMER_UNKNOWN']),
+ 'parent': {'proc-root','proc-pid','source-tree','other'},
+ 'mismatch': {'nlink-only','symlink-or-canonical','device-inode-owner-or-mode'},
  'child': {'identity-observed','spawn-observed'},
  'confirmed':{'yes','no'},
 }
