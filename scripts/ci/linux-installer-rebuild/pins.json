@@ -480,7 +480,7 @@
   },
   "entryOutputs": {
     "linux-setup-bootstrap.cjs": "7990e62e7331be994e9d5a203581fe5f93cdff59c1446560f5c087c0ffea309c",
-    "linux-setup-install.cjs": "3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7",
+    "linux-setup-install.cjs": "64063eb62c1c7113c2ee0d026baa9ee9ab90c2162077ac765bb72f27f31c870d",
     "linux-setup-review.cjs": "b24354ece18453d1066ae9af9fc89f113218f5d86854b380efba3d53c1cad8e7",
     "main.cjs": "570cef30309a54876d5ce9c0dbfc5f141c0cab5bd8d3d90fe5176a5232033a43",
     "preload.cjs": "58ff8b0b88e66eff5df61c1a993cf07f9539c44a30320a7ba896c141a4beeb5c"
@@ -492,14 +492,14 @@
     "sha256": "361718c444e49af2ca5a110c83ba6a8901143f23ab285ebbef0341f391f482a9"
   },
   "outputs": {
-    "appASAR": "b138d3e9d58138f29a67c29f862b840da73a843b68f25065e1ad3d876badd129",
+    "appASAR": "345c0311f88423dacc1c88ad0880e0b4f83d54a8dc8d9927dbd2e1808df812be",
     "nativeHelper": "9293ef70e59530b335eb0d861a1d30b9445a76ac6f1b6f98cbea01a859f7a70a",
-    "portableArchive": "53248fff46e8bc6ea82c1fcf4c090dbd1569bedd9fb1c9ec8543937fe434ed28",
-    "preparedDescriptor": "4e57f9140a89a06d7b9347fcc95ba9741a4a41b546a8a5ce2c7d6463ba942da6"
+    "portableArchive": "09e1b6acbcae1dcc1ea9b3290627502b8436e87834ae9816485d562e6350b2b9",
+    "preparedDescriptor": "58caa05d8a7739c08a93836e71565a64d081b4dcca2b181a23cfb718c9e97882"
   },
   "releaseAcceptance": false,
   "runnerExecution": false,
-  "source": "d3fd92afaabe519b1b5998e7a46699d37c3aa7d7",
+  "source": "c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8",
   "sourceProjections": {
     "backend/ssh/owned-client.ts": "623dc26cdbc044f8221dc2a8bd018d93f1764cb8bbcb536cac976d612630ebd9",
     "backend/ssh/scoped-ssh2.d.ts": "55d79dcd470bd3293b0862a4cb83ac787ef49091d6029e784cbdc269bc9bf667",
@@ -510,5 +510,5 @@
     "scripts/lib/desktop-compiler-binding.mjs": "ee8ef25b46387045f99e52d6932764b31030a474a7b400c4efbb159e560eea23",
     "scripts/scoped-ssh-boundary.mjs": "96170acab827fb5c6bb500e0c7670a820681b2595fe673dceed1d267d8242085"
   },
-  "tree": "e9ddc971064ac42573da467ca6d5779b96cf50a4"
+  "tree": "0ee64765dbc3a1c83816e701a4912587992075ed"
 }

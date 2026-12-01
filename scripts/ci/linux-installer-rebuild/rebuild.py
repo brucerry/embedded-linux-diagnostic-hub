@@ -24,8 +24,8 @@ project=here.parents[2]
 pins=json.loads((here/'pins.json').read_bytes())
 archive=json.loads((here/'appdir-pins.json').read_bytes())['files']
 source=pins['source']
-assert source=='d3fd92afaabe519b1b5998e7a46699d37c3aa7d7'
-assert pins['tree']=='e9ddc971064ac42573da467ca6d5779b96cf50a4'
+assert source=='c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8'
+assert pins['tree']=='0ee64765dbc3a1c83816e701a4912587992075ed'
 assert len(archive)==80
 def digest(p):
     with p.open('rb') as f:

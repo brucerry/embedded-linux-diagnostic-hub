@@ -120,7 +120,10 @@ def main():
         try:observed=json.loads(owned_bytes(live,8192))
         except (FileNotFoundError,json.JSONDecodeError):return False
         if observed!={**initial_journal,'phase':'candidate-confirmed'}:return False
-        assert json.loads(owned_bytes(ledger/'state.json',8192))['phase']=='complete'
+        state=json.loads(owned_bytes(ledger/'state.json',8192))
+        snapshot=json.loads(owned_bytes(ledger/'snapshot.json',4*1024*1024))
+        assert state['phase']=='complete' and state['leaf']=='source'
+        assert state['index']==len(snapshot['entries'])==87
         assert owned_bytes(ledger/'original-journal.json',8192)==before
         assert owned_bytes(ledger/'original-completed-journal.json',8192)==saved_baseline
         assert not stage.exists() and not stage.is_symlink()
@@ -138,7 +141,7 @@ def main():
                   '--operation','finalize','--terminal','--no-menu'],env)
     os.set_blocking(master,False)
     witness('finalize-started')
-    limit=time.monotonic()+134
+    limit=time.monotonic()+1030
     code=None; eof=False; transcript=bytearray(); consent=False
     confirmed_at=None; child=None; requested=False
     while time.monotonic()<limit and not (eof and code is not None):

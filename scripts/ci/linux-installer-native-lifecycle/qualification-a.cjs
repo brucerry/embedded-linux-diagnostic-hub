@@ -43,6 +43,11 @@ const h=path=>sha(fs.readFileSync(path));
  const out=lower+'/'+app;
  fs.cpSync(root+'/'+app,out,{recursive:true,preserveTimestamps:true});
  const dest=out+'/resources/app.asar', original=lower+'/asar-tree';
+ // Do not inherit the newer permanent-entry code from the copied package.
+ const standalone=out+'/resources/linux-setup-install.cjs';
+ fs.copyFileSync(src+'/dist-electron/linux-setup-install.cjs',standalone);
+ fs.chmodSync(standalone,0o644);
+ a.equal(h(standalone),q.entries['linux-setup-install.cjs']);
  A.extractAll(root+'/'+app+'/resources/app.asar',original);
  const versioned=original+'/package.json';
  const text=fs.readFileSync(versioned,'utf8');

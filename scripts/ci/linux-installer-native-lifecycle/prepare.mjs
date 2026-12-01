@@ -15,8 +15,8 @@ const {normalizeLinuxPackagerCensus}=await load('linux-release-observation.mts')
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const asset='Diagnostic-Hub-linux-x64.tar.gz';
 const archivePath=root+'/'+asset, bytes=(await fs.stat(archivePath)).size;
-assert.equal(bytes,131884737);
-const sha256='53248fff46e8bc6ea82c1fcf4c090dbd1569bedd9fb1c9ec8543937fe434ed28';
+assert.equal(bytes,131885473);
+const sha256='09e1b6acbcae1dcc1ea9b3290627502b8436e87834ae9816485d562e6350b2b9';
 const startedMs=performance.now(), requestId=randomBytes(16).toString('hex');
 const window=linuxObservationWindow({requestId,startedMs,deadlineMs:startedMs+120000,now:()=>performance.now()});
 const original=await observeLinuxGzipTar(createReadStream(archivePath,{highWaterMark:65536}),{bytes,sha256},window);
@@ -26,9 +26,9 @@ assert.equal(files.length,80);
 const settings={platform:'linux',arch:'x64',uid:process.getuid(),euid:process.geteuid(),home:process.env.HOME,
   sourceRoot:root+'/Diagnostic-Hub-linux-x64',outputRoot:root+'/envelope',archivePath,
   archive:{asset,bytes,sha256},layout:'flat-linux-portable',version:'0.6.0',
-  sourceCommit:'d3fd92afaabe519b1b5998e7a46699d37c3aa7d7',files,inventorySHA256:sha(JSON.stringify(files))};
+  sourceCommit:'c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8',files,inventorySHA256:sha(JSON.stringify(files))};
 const plan=planLinuxPermanentEnvelope(settings);
-assert.equal(plan.descriptorSHA256,'4e57f9140a89a06d7b9347fcc95ba9741a4a41b546a8a5ce2c7d6463ba942da6');
+assert.equal(plan.descriptorSHA256,'58caa05d8a7739c08a93836e71565a64d081b4dcca2b181a23cfb718c9e97882');
 const out=await prepareLinuxPermanentEnvelope(settings,createLinuxEnvelopeDisk());
 assert.equal(out.status,'prepared-install-envelope');
 assert.equal(out.descriptorSHA256,plan.descriptorSHA256);

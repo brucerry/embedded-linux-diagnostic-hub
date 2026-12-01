@@ -1126,7 +1126,7 @@ test('retained cleanup uses fresh one-shot admission without pretending a slow c
         if (first) {
             first = false;
             a.clock.offset = 3000;
-            f.advance(3000);
+            f.advance(120001); // Pass the former cutoff after genuine retained admission.
         }
     };
     try {
@@ -1175,7 +1175,7 @@ test('admitted cleanup still stops on owned-child exit, current-payload change o
             if (mode === 'child') close(f, a);
             if (mode === 'current')
                 f.node(f.plan.root + '/app/diagnostic-hub').bytes = Buffer.from('foreign-current');
-            if (mode === 'deadline') f.advance(120000);
+            if (mode === 'deadline') f.advance(900000);
         };
         try {
             await start(f, a);

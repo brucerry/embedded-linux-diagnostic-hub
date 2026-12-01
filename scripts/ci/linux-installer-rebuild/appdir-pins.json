@@ -107,9 +107,9 @@
       "sha256": "9293ef70e59530b335eb0d861a1d30b9445a76ac6f1b6f98cbea01a859f7a70a"
     },
     "resources/linux-setup-install.cjs": {
-      "bytes": 371624,
+      "bytes": 372491,
       "mode": "0o644",
-      "sha256": "3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7"
+      "sha256": "64063eb62c1c7113c2ee0d026baa9ee9ab90c2162077ac765bb72f27f31c870d"
     },
     "resources/linux-setup-review.json": {
       "bytes": 328,
@@ -122,9 +122,9 @@
       "sha256": "7990e62e7331be994e9d5a203581fe5f93cdff59c1446560f5c087c0ffea309c"
     },
     "resources/app.asar": {
-      "bytes": 56622083,
+      "bytes": 56622950,
       "mode": "0o644",
-      "sha256": "b138d3e9d58138f29a67c29f862b840da73a843b68f25065e1ad3d876badd129"
+      "sha256": "345c0311f88423dacc1c88ad0880e0b4f83d54a8dc8d9927dbd2e1808df812be"
     },
     "locales/it.pak": {
       "bytes": 127474,

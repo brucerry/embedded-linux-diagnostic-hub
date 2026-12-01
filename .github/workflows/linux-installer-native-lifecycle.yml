@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 31
+          fetch-depth: 34
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -31,7 +31,7 @@ jobs:
           test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
           git merge-base --is-ancestor 3963e56656922081b27a703e4c134689ea9b2b2e HEAD
           git merge-base --is-ancestor 22e1e67fbae3a30c579701db13194b718364187e HEAD
-          git merge-base --is-ancestor d3fd92afaabe519b1b5998e7a46699d37c3aa7d7 HEAD
+          git merge-base --is-ancestor c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8 HEAD
           git merge-base --is-ancestor f30d8780919ea777fd72952b3e4442bb896e39d2 HEAD
           git merge-base --is-ancestor 8078fb5f83b4d87c70e9806b1f90881a5c26da05 HEAD
           root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
@@ -60,6 +60,9 @@ jobs:
             sudo -n unshare --net -- /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs -- /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC CI=true NODE_DISABLE_COMPILE_CACHE=1 NPM_CONFIG_OFFLINE=true NPM_CONFIG_IGNORE_SCRIPTS=true PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 "$node" "$@"
           }
           offline "$L/qualification-a.cjs" prepare "$HUB_NATIVE_REBUILD" "$low"
+          for relative in electron/linux-native-backend.ts electron/linux-owned-launch.ts electron/linux-permanent-setup.ts; do
+            git show "f30d8780919ea777fd72952b3e4442bb896e39d2:$relative" > "$low/src/$relative"
+          done
           (cd "$low/src"; offline node_modules/vite/bin/vite.js build; offline scripts/build-desktop-rolldown.mjs)
           offline "$L/qualification-a.cjs" assemble "$HUB_NATIVE_REBUILD" "$low"
           offline "$PWD/scripts/ci/linux-installer-rebuild/tar.cjs" "$low"
@@ -102,7 +105,7 @@ jobs:
           gid=$(id -g hub-install-ci)
           outer_netns=$(readlink /proc/self/ns/net)
           rc=0
-          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY=3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
+          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY=64063eb62c1c7113c2ee0d026baa9ee9ab90c2162077ac765bb72f27f31c870d             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
           stage=$(sudo -n cat "$work/result/stage.txt" 2>/dev/null || true)
           case "$stage" in
             rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-namespace|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|passed) ;;
@@ -185,7 +188,7 @@ jobs:
           test "$(sudo -n cat "$work/result/transition-stage.txt")" = update-only-passed
           sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/finalize-update.py "$work/finalize-update.py"
           # Reuse the delivered display preflight; only the private Python witness changes.
-          sed -e 's/firstboot-stage.txt/finalize-update-stage.txt/g' -e 's/firstboot.py/finalize-update.py/g' scripts/ci/linux-installer-native-lifecycle/firstboot.sh > "$RUNNER_TEMP/finalize-display.sh"
+          sed -e 's/firstboot-stage.txt/finalize-update-stage.txt/g' -e 's/firstboot.py/finalize-update.py/g' -e 's/^timeout 150 /timeout 1040 /' scripts/ci/linux-installer-native-lifecycle/firstboot.sh > "$RUNNER_TEMP/finalize-display.sh"
           bash -n "$RUNNER_TEMP/finalize-display.sh"
           sudo -n install -m0400 -o "$uid" -g "$gid" "$RUNNER_TEMP/finalize-display.sh" "$work/finalize-display.sh"
           outer_netns=$(readlink /proc/self/ns/net)

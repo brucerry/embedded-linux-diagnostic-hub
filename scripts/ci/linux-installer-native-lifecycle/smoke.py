@@ -31,11 +31,11 @@ for family, address in [('-4','192.0.2.1'),('-6','2001:db8::1')]:
                           stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=3)
     blocked=lookup.returncode==2 and not lookup.stdout and b'Network is unreachable' in lookup.stderr
     require(blocked,'network-kernel-route')
-require(env.get('EXPECTED_ENTRY')=='3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7', 'entry-env')
+require(env.get('EXPECTED_ENTRY')=='64063eb62c1c7113c2ee0d026baa9ee9ab90c2162077ac765bb72f27f31c870d', 'entry-env')
 require(root.resolve()==root and not (root.stat().st_mode & 0o077), 'private-home-mode')
 fs=os.statvfs(root/'apps')
 require(fs.f_bavail*fs.f_frsize>=3*1024**3, 'minimum-free-space')
-require(h(manifest)=='4e57f9140a89a06d7b9347fcc95ba9741a4a41b546a8a5ce2c7d6463ba942da6', 'manifest-digest')
+require(h(manifest)=='58caa05d8a7739c08a93836e71565a64d081b4dcca2b181a23cfb718c9e97882', 'manifest-digest')
 require(h(exe)=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b', 'binary-digest')
 require(h(cjs)==env['EXPECTED_ENTRY'], 'entry-digest')
 def state():
@@ -101,13 +101,13 @@ with (root/'result/transcript').open('xb') as log:
     assert (config/'sentinel').read_bytes()==b'private profile sentinel\n'
     assert not list(data.rglob('*'))
     assert not Path('/proc',str(pid)).exists()
-    assert h(manifest)=='4e57f9140a89a06d7b9347fcc95ba9741a4a41b546a8a5ce2c7d6463ba942da6'
+    assert h(manifest)=='58caa05d8a7739c08a93836e71565a64d081b4dcca2b181a23cfb718c9e97882'
 release=target/'.diagnostic-hub-release.json'
 recordp=target/'.diagnostic-hub-installation.json'
 ownerp=target/'.diagnostic-hub-ownership.json'
 read=lambda p:json.loads(p.read_text())
 raw=read(release); original=read(manifest); rec=read(recordp); owner=read(ownerp)
-assert raw==original and raw['version']=='0.6.0' and raw['sourceCommit']=='d3fd92afaabe519b1b5998e7a46699d37c3aa7d7'
+assert raw==original and raw['version']=='0.6.0' and raw['sourceCommit']=='c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8'
 assert rec['manifestSHA256']==h(release) and rec['profile']=='dedicated'
 assert owner['installationId']==rec['installationId'] and owner['root']==str(target)
 witness('installed-metadata-matched')
