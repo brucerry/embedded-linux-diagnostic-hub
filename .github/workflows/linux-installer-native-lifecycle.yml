@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 34
+          fetch-depth: 35
       - name: Rebuild exact Linux package without uploads
         shell: bash
         run: |
@@ -104,8 +104,10 @@ jobs:
           uid=21394
           gid=$(id -g hub-install-ci)
           outer_netns=$(readlink /proc/self/ns/net)
+          expected_entry=$(/usr/bin/python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["entries"]["linux-setup-install.cjs"])' scripts/ci/linux-installer-native-lifecycle/qualification-a-pins.json)
+          [[ "$expected_entry" =~ ^[0-9a-f]{64}$ ]]
           rc=0
-          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY=64063eb62c1c7113c2ee0d026baa9ee9ab90c2162077ac765bb72f27f31c870d             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
+          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY="$expected_entry"             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
           stage=$(sudo -n cat "$work/result/stage.txt" 2>/dev/null || true)
           case "$stage" in
             rejected-identity-home|rejected-procfs-owner|rejected-network-interfaces|rejected-network-namespace|rejected-network-kernel-route|rejected-entry-env|rejected-private-home-mode|rejected-minimum-free-space|rejected-manifest-digest|rejected-binary-digest|rejected-entry-digest|entered|checking-input-tree|inputs-verified|child-submitted|prompt-seen|consent-sent|retained-after-consent|retained-before-consent|runtime-loader-failure|child-nonzero|installer-exited|installed-metadata-matched|installed-files-matched|passed) ;;
