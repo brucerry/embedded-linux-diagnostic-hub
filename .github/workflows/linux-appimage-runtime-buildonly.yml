@@ -1,4 +1,4 @@
-name: Linux AppImage runtime build-only qualification
+name: Linux AppImage candidate build-only qualification
 on:
   push:
     branches: [ci/linux-appimage-runtime-buildonly-20261201]
@@ -14,11 +14,12 @@ jobs:
   runtime:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 17
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 38
       - name: Verify runner and required isolation
         shell: bash
         run: |
@@ -51,3 +52,26 @@ jobs:
           bash scripts/ci/linux-appimage-runtime/rebuild-offline.sh "$HUB_RUNTIME_INPUTS" scripts/ci/linux-appimage-runtime/recipe "$output"
           expected=a2ec544005ca424d2262b1379e39abef4c21d310b8190aadbbcae8ea9c28f57e
           printf '%s  %s\n' "$expected" "$output/work/out/runtime-x86_64" | sha256sum -c -
+          printf 'HUB_VERIFIED_RUNTIME=%s\n' "$output/work/out/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: Rebuild the exact Linux application folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8 HEAD
+          root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
+          umask 077
+          python3 -IB scripts/ci/linux-installer-rebuild/rebuild.py --root "$root"
+          printf 'HUB_EXACT_APPDIR=%s\n' "$root/Diagnostic-Hub-linux-x64" >> "$GITHUB_ENV"
+      - name: Assemble offline and match the complete AppImage digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v mksquashfs >/dev/null || ! command -v desktop-file-validate >/dev/null; then
+              sudo -n apt-get update -qq
+              sudo -n apt-get install -y --no-install-recommends squashfs-tools desktop-file-utils
+          fi
+          output=$(mktemp -d "$RUNNER_TEMP/hub-appimage-compose.XXXXXXXX")
+          /usr/bin/bwrap --unshare-net --unshare-pid --die-with-parent --clearenv \
+            --ro-bind / / --dev /dev --proc /proc --bind "$output" "$output" --chdir "$PWD" \
+            /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime/compose-candidate.py "$HUB_VERIFIED_RUNTIME" "$HUB_EXACT_APPDIR" "$output"
+          /usr/bin/python3 -IB scripts/ci/linux-appimage-runtime-admission.py "$output/Diagnostic-Hub-linux-x64.AppImage"
