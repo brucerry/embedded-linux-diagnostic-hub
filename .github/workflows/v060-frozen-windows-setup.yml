@@ -20,8 +20,8 @@ jobs:
         runs-on: windows-latest
         timeout-minutes: 30
         env:
-            HUB_PRODUCT_SHA: 2192dccd5eb17772f632e64d27ead4a6698a51d1
-            HUB_PRODUCT_TREE: 239e2a4398fe884f7ea3417dbe376baebfdbef67
+            HUB_PRODUCT_SHA: d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
+            HUB_PRODUCT_TREE: fc1592b29dec9cabf4513d0c0d004cd49d88969d
         steps:
             - name: Check the exact runner and source context before checkout
               shell: pwsh
@@ -81,66 +81,14 @@ jobs:
             - name: Install the committed build dependencies
               run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
-            - name: Build application bundles
-              run: npm run build
-            - name: Build the unpacked payload and classify the first packaging error
+            - name: Build the unpacked Windows payload and compile Setup without executing it
+              run: npm run package:win-setup
+            - name: Recheck pinned SSH2 directly in the actual Windows ASAR
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
-                  $program = @'
-                  import path from 'node:path';
-                  import { readFile } from 'node:fs/promises';
-                  import { loadEnv } from 'app-builder-lib/out/util/config/load.js';
-                  import { build } from 'electron-builder';
-                  import { runWindowsPortablePackage } from './scripts/package-windows-portable.mjs';
-                  const readJSON = async name => JSON.parse(await readFile(path.resolve(name), 'utf8'));
-                  function stageOnly(err) {
-                    const stack = typeof err?.stack === 'string' ? err.stack.slice(0, 16384) : '';
-                    const text = typeof err?.message === 'string' ? err.message.slice(0, 4096) : '';
-                    const frames = [
-                      ['shipping-ssh2', /verify-shipping-ssh2\.cjs/i],
-                      ['after-pack', /desktop-after-pack\.cjs/i],
-                      ['asar-lookup', /[\\/]asar[\\/].*(?:filesystem|asar|disk)\.js/i],
-                      ['pe-asar-integrity', /electronWin\.js/i],
-                      ['electron-fuses', /addElectronFuses|@electron[\\/]fuses/i],
-                      ['windows-resource-sign', /winPackager\.js|winCodeSign|rcedit/i],
-                      ['builder-file-copy', /fileMatcher\.js|appFileCopier\.js/i],
-                    ].filter(([, regex]) => regex.test(stack)).map(([label]) => label);
-                    const reason = [
-                      ['asar-file-not-found', /was not found in this archive|not found in this archive/i],
-                      ['ssh-native-addon', /Unreviewed SSH addon/],
-                      ['ssh-install-hook', /SSH install hook must not ship/],
-                      ['ssh-source-pin', /^lib[\\/](?:index\.js|protocol[\\/]crypto[\\/]poly1305\.js)/],
-                      ['missing-file', /\bENOENT\b/],
-                      ['file-access', /\b(?:EPERM|EACCES|EBUSY)\b/],
-                      ['redirect-expired', /jwt:expired|response code 618/i],
-                      ['unsupported-tool', /not supported|unsupported/i],
-                    ].find(([, regex]) => regex.test(text))?.[0] ?? 'unclassified';
-                    const errorType = ['AssertionError','Error','TypeError','RangeError'].includes(err?.name) ? err.name : 'other';
-                    return { kind:'windows-first-failure-observer', frames, reason, errorType };
-                  }
-                  try {
-                    await runWindowsPortablePackage({
-                      loadEnvironment: () => loadEnv(path.resolve('electron-builder.env')),
-                      readInputs: async () => {
-                        const [manifest, lock, installed, checksums] = await Promise.all(
-                          ['package.json','package-lock.json','node_modules/electron/package.json',
-                           'node_modules/electron/checksums.json'].map(readJSON));
-                        return {manifest, lock, installed, checksums};
-                      },
-                      build,
-                      report: (record) => console.error(JSON.stringify(record)),
-                      mode: 'directory'
-                    });
-                  } catch (error) {
-                    console.error(JSON.stringify(stageOnly(error)));
-                    process.exitCode = 1;
-                  }
-                  '@
-                  node --input-type=module -e $program
-                  if ($LASTEXITCODE -ne 0) { throw 'Unpacked Windows payload build failed.' }
-            - name: Compile Setup without executing it
-              run: node node_modules/tsx/dist/cli.mjs scripts/package-windows-setup.mts
+                  node scripts/verify-shipping-ssh2.cjs release/win-unpacked/resources/app.asar
+                  if ($LASTEXITCODE -ne 0) { throw 'Windows ASAR SSH2 verification failed.' }
             - name: Independently measure and validate the three Setup output files
               shell: pwsh
               run: |
