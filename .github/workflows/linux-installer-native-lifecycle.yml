@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lifecycle: [repair_and_update, removal]
+        lifecycle: [repair_and_update, removal, transition]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -58,7 +58,7 @@ jobs:
           root=$(mktemp -d "$HOME/.hub-rebuild.XXXXXXXX")
           umask 077
           python3 -IB scripts/ci/linux-installer-rebuild/rebuild.py --root "$root"
-          printf 'HUB_NATIVE_REBUILD=%s\n' "$root" >> "$GITHUB_ENV"
+          printf 'HUB_NATIVE_REBUILD=%s\nHUB_INSTALLER_BASE=%s\n' "$root" "$root" >> "$GITHUB_ENV"
       - name: Verify and unpack pinned public compiler inputs
         shell: bash
         run: |
@@ -102,6 +102,16 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           umask 077
           "$HUB_NATIVE_REBUILD/sdk/bin/node" scripts/ci/linux-installer-native-lifecycle/prepare.mjs "$HUB_NATIVE_REBUILD" "$HUB_NATIVE_REBUILD/fresh"
+      - name: Build and verify the exact older Linux test package
+        if: ${{ matrix.lifecycle == 'transition' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          predecessor=$(mktemp -d "$HOME/.hub-rebuild.predecessor.XXXXXXXX")
+          bash scripts/ci/linux-installer-native-lifecycle/integrated/build-predecessor.sh \
+            "$GITHUB_WORKSPACE" "$HUB_INSTALLER_BASE" "$HUB_NATIVE_REBUILD/sdk/bin/node" "$predecessor"
+          printf 'HUB_PREDECESSOR=%s\n' "$predecessor" >> "$GITHUB_ENV"
       - name: Set up disposable ordinary user and verify dynamic libraries
         shell: bash
         run: |
@@ -116,8 +126,16 @@ jobs:
           sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
           sudo -n cp -a "$HUB_NATIVE_REBUILD/envelope" "$work/envelope"
           sudo -n chown -R "$uid:$gid" "$work/envelope"
+          drivers=scripts/ci/linux-installer-native-lifecycle
+          if [[ -n "${HUB_PREDECESSOR:-}" ]]; then
+            sudo -n cp -a "$HUB_PREDECESSOR/envelope" "$work/envelope-a"
+            sudo -n chown -R "$uid:$gid" "$work/envelope-a"
+            generated=$(mktemp -d "$RUNNER_TEMP/hub-predecessor-drivers.XXXXXXXX")
+            /usr/bin/python3 -IB "$drivers/make-qualification-drivers.py" "$generated"
+            drivers=$generated
+          fi
           for f in smoke.py firstboot.py; do
-            sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$f" "$work/$f"
+            sudo -n install -m0400 -o "$uid" -g "$gid" "$drivers/$f" "$work/$f"
           done
           printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
           sudo -n chown "$uid:$gid" "$work/config/sentinel"
@@ -135,6 +153,9 @@ jobs:
           gid=$(id -g hub-install-ci)
           outer_netns=$(readlink /proc/self/ns/net)
           expected_entry=$(/usr/bin/python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["files"]["resources/linux-setup-install.cjs"]["sha256"])' scripts/ci/linux-installer-native-lifecycle/integrated/appdir-readback.json)
+          if [[ -n "${HUB_PREDECESSOR:-}" ]]; then
+            expected_entry=$(/usr/bin/python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["entries"]["linux-setup-install.cjs"])' scripts/ci/linux-installer-native-lifecycle/qualification-a-pins.json)
+          fi
           [[ "$expected_entry" =~ ^[0-9a-f]{64}$ ]]
           rc=0
           bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY="$expected_entry"             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?
@@ -152,6 +173,7 @@ jobs:
           CODE: ${{ steps.first_install.outputs.code }}
         run: test "$STAGE" = passed && test "$CODE" = 0
       - name: Bind real folder install, exact archive and retired helper
+        if: ${{ matrix.lifecycle != 'transition' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -207,6 +229,7 @@ jobs:
           CODE: ${{ steps.firstboot.outputs.code }}
         run: test "$STAGE" = firstboot-passed && test "$CODE" = 0
       - name: Bind real first boot to the same installed payload and retired processes
+        if: ${{ matrix.lifecycle != 'transition' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -262,6 +285,36 @@ jobs:
             /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
               --firstboot-from "$record/diagnostic.json" --busy-after "$record/firstboot.json" \
               "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/busy.json"
+      - name: Update from the confirmed older package and then roll back
+        if: ${{ matrix.lifecycle == 'transition' }}
+        id: transition
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -d "$HUB_PREDECESSOR/envelope"
+          work=/home/hub-install-ci
+          uid=21394
+          gid=$(id -g hub-install-ci)
+          sudo -n install -m0400 -o "$uid" -g "$gid" scripts/ci/linux-installer-native-lifecycle/transition.py "$work/transition.py"
+          outer_netns=$(readlink /proc/self/ns/net)
+          rc=0
+          bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i \
+            PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" \
+            LANG=C.UTF-8 OUTER_NETNS="$outer_netns" timeout 285 /usr/bin/python3 -IB "$work/transition.py" || rc=$?
+          stage=$(sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true)
+          case "$stage" in
+            transition-entered|update-started|update-consented|update-retained-after-consent|update-retained-before-consent|update-exit-observed|update-verified|rollback-started|rollback-consented|rollback-retained-after-consent|rollback-retained-before-consent|rollback-exit-observed|transition-passed) ;;
+            *) stage=transition-preflight-failed ;;
+          esac
+          printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Update and rollback witness / ${{ steps.transition.outputs.stage }} / exit ${{ steps.transition.outputs.code }}
+        if: ${{ matrix.lifecycle == 'transition' && !cancelled() }}
+        shell: bash
+        env:
+          STAGE: ${{ steps.transition.outputs.stage }}
+          CODE: ${{ steps.transition.outputs.code }}
+        run: test "$STAGE" = transition-passed && test "$CODE" = 0
       - name: Remove the newly confirmed disposable no-menu installation
         if: ${{ matrix.lifecycle == 'removal' }}
         id: removal
