@@ -343,3 +343,30 @@ test('listener/timer retirement error is retained rather than reported as clean 
     assert.equal(owner.snapshot().failed, true);
     assert.ok(f.timers.some((timer) => !timer.cleared));
 });
+
+test('health readiness accepts only the exact diagnostic launch or the unchanged direct command', async () => {
+    const preload = '/repo/scripts/lib/gateway-installed-js-preload.mjs';
+    const diagnostic = fixture();
+    diagnostic.child.spawnargs.splice(1, 0, '--import', preload);
+    const accepted = startGatewayHealthOnlySmoke(
+        { ...input(), diagnosticPreload: preload }, diagnostic.ports,
+    );
+    diagnostic.ready();
+    assert.deepEqual((await accepted.result).receipt.checks.map((x) => x.status), [200, 401, 403]);
+    await accepted.closed;
+    assert.equal(diagnostic.signals, 1);
+
+    for (const selected of [undefined, preload]) {
+        const wrong = fixture();
+        wrong.child.spawnargs.splice(1, 0, '--import', preload + '.wrong');
+        const denied = startGatewayHealthOnlySmoke(
+            { ...input(), ...(selected ? { diagnosticPreload: selected } : {}) }, wrong.ports,
+        );
+        wrong.ready();
+        await assert.rejects(denied.result, (e) => e.cause?.message === 'Gateway child identity unsupported.');
+        assert.equal(wrong.http.length, 0);
+        assert.equal(wrong.signals, 0);
+        wrong.closeChild();
+        await denied.closed;
+    }
+});

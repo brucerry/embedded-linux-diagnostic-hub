@@ -347,6 +347,7 @@ export async function runSameJobGatewayHealthSmoke(raw, supplied) {
                 nodePath: node.executablePath,
                 version: input.expected.context.version,
                 token: token.toString('hex'),
+                ...(ports.diagnosticPreload ? { diagnosticPreload: ports.diagnosticPreload } : {}),
             },
             { ...ports, observer },
         );

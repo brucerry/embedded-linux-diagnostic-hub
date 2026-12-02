@@ -68,7 +68,17 @@ export function startDiagnosticGatewayRuntime(input, ports, session = null) {
  * Explicit ports only: importing this module cannot launch a child, bind a socket or install code.
  */
 export function startGatewayHealthOnlySmoke(input, ports) {
-    assert.deepEqual(Object.keys(input).sort(), ['nodePath', 'root', 'token', 'version']);
+    const instrumented = input.diagnosticPreload !== undefined;
+    assert.deepEqual(Object.keys(input).sort(),
+        instrumented ? ['diagnosticPreload', 'nodePath', 'root', 'token', 'version']
+            : ['nodePath', 'root', 'token', 'version']);
+    if (instrumented) {
+        const preload = input.diagnosticPreload;
+        assert.ok(typeof preload === 'string' && preload.startsWith('/') &&
+            preload === path.posix.normalize(preload) &&
+            preload.endsWith('/scripts/lib/gateway-installed-js-preload.mjs') &&
+            !preload.startsWith(input.root + '/') && !/[\\\x00-\x20\x7f]/.test(preload));
+    }
     return startRuntime(
         {
             ...input,
@@ -85,7 +95,8 @@ function startRuntime(input, ports, session, healthOnly) {
     assert.deepEqual(
         Object.keys(input).sort(),
         session === null
-            ? ['nodePath', 'port', 'root', 'target', 'token', 'version']
+            ? [...(healthOnly && input.diagnosticPreload !== undefined ? ['diagnosticPreload'] : []),
+               'nodePath', 'port', 'root', 'target', 'token', 'version']
             : ['nodePath', 'port', 'root', 'token', 'version'],
     );
     if (session === null) {
@@ -369,6 +380,7 @@ function startRuntime(input, ports, session, healthOnly) {
                 assert.equal(child.spawnfile, selected.nodePath);
                 assert.deepEqual(child.spawnargs, [
                     selected.nodePath,
+                    ...(selected.diagnosticPreload ? ['--import', selected.diagnosticPreload] : []),
                     selected.root + '/dist-gateway/main.cjs',
                 ]);
                 spawned = true;
