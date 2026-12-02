@@ -29,7 +29,8 @@ jobs:
               with:
                   node-version: '24'
                   cache: npm
-            - run: npm ci
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
             - run: npm run verify
             - name: Test download command with Windows PowerShell 5.1
               run:

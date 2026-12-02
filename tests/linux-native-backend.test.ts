@@ -765,6 +765,27 @@ test('existing staging reserve is checked before mkdir/write and low space retai
     assert.equal(f.nodes.has(f.plan.root), false);
 });
 
+test('a completed close may leave the same abstract socket name in Node address metadata', async () => {
+    const f = fixture(),
+        b = f.backend(),
+        lease = await acquire(f, b);
+    assert.ok(lease);
+    f.server.address = () => f.server.endpoint;
+    assert.equal(await b.kernel.release(lease.handle, lease.identity), true);
+    assert.equal(f.server.listening, false);
+    assert.equal(f.server.closed, 1);
+    assert.equal(b.diagnostics().retainedServers, 0);
+});
+test('a completed close reporting an unexpected address retains reservation custody', async () => {
+    const f = fixture(),
+        b = f.backend(),
+        lease = await acquire(f, b);
+    assert.ok(lease);
+    f.server.address = () => (f.server.listening ? f.server.endpoint : '\0foreign');
+    await assert.rejects(b.kernel.release(lease.handle, lease.identity), /RELEASE_UNCERTAIN/);
+    assert.equal(f.server.closed, 1);
+    assert.equal(b.diagnostics().retainedServers, 1);
+});
 test('a close callback without observed server closure cannot retire reservation custody', async () => {
     const f = fixture(),
         b = f.backend(),
@@ -1182,6 +1203,34 @@ async function launchFixture(enableReadback = false) {
     };
     return { ...f, child, host, requests, desktop, controller, addChild, phase, close, pair };
 }
+test('owned launch initializes only a missing standard cache before spawning', async () => {
+    const f = await launchFixture();
+    assert.equal(f.nodes.has('/home/test/.cache'), false);
+    const run = f.controller.run();
+    await f.phase('spawn-event');
+    assert.equal(f.node('/home/test/.cache').mode & 0o777, 0o700);
+    f.addChild();
+    f.child.emit('spawn');
+    await f.phase('child-and-pipe-close');
+    f.close();
+    assert.equal((await run).verdict, 'DIRECT_CHILD_CLOSED_RETAINED');
+});
+test('owned launch does not follow or modify an existing cache entry during preparation', async () => {
+    const f = await launchFixture();
+    const cache = f.file('/home/test/.cache', '');
+    cache.kind = 'link';
+    cache.target = '/home/test/data/untouched';
+    const run = f.controller.run();
+    await f.phase('spawn-event');
+    assert.equal(f.node('/home/test/.cache'), cache);
+    assert.equal(cache.target, '/home/test/data/untouched');
+    assert.equal(f.nodes.has('/home/test/data/untouched'), false);
+    f.addChild();
+    f.child.emit('spawn');
+    await f.phase('child-and-pipe-close');
+    f.close();
+    assert.equal((await run).verdict, 'DIRECT_CHILD_CLOSED_RETAINED');
+});
 test('owned launch optionally reads its actual channel and rechecks child generation without granting successor authority', async () => {
     const f = await launchFixture(true),
         pending = f.controller.run();

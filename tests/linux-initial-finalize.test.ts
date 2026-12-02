@@ -88,7 +88,7 @@ function definitions(source: string, bindings: Record<string, unknown>) {
 const helperSource = read(new URL('tests/linux-retained-generations.test.ts', root));
 assert.equal(
     hash(helperSource),
-    '705496e44aa6961c110630aec9eab5262396102cb671c9a4fb7837e37bc0251b',
+    'aa958548f715a44c040d0e63819055518ef3cd7f66c3e10f3ea70ef86e444247',
 );
 const helperTree = ts.createSourceFile(
     'fixed-loader.ts',
@@ -230,7 +230,7 @@ const owned = subject(
 const fixtureSource = read(new URL('tests/linux-native-backend.test.ts', root));
 assert.equal(
     hash(fixtureSource),
-    '5f6234ec22e17b462e4e4501b0673777086024087b3a0c5dafaa4c0e5ab1012e',
+    '9527906f2ea594248f8d3d342052127e5ebb3d784a16e522f0f19822e1000183',
 );
 const tree = ts.createSourceFile(
         'fixed-memory-fixture.ts',
@@ -1126,7 +1126,7 @@ test('retained cleanup uses fresh one-shot admission without pretending a slow c
         if (first) {
             first = false;
             a.clock.offset = 3000;
-            f.advance(3000);
+            f.advance(120001); // Pass the former cutoff after genuine retained admission.
         }
     };
     try {
@@ -1175,7 +1175,7 @@ test('admitted cleanup still stops on owned-child exit, current-payload change o
             if (mode === 'child') close(f, a);
             if (mode === 'current')
                 f.node(f.plan.root + '/app/diagnostic-hub').bytes = Buffer.from('foreign-current');
-            if (mode === 'deadline') f.advance(120000);
+            if (mode === 'deadline') f.advance(900000);
         };
         try {
             await start(f, a);

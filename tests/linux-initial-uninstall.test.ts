@@ -153,7 +153,7 @@ const driver = execute(
 const fixtureSource = read('tests/linux-native-backend.test.ts');
 assert.equal(
     hash(fixtureSource),
-    '5f6234ec22e17b462e4e4501b0673777086024087b3a0c5dafaa4c0e5ab1012e',
+    '9527906f2ea594248f8d3d342052127e5ebb3d784a16e522f0f19822e1000183',
 );
 const fixtureTree = ts.createSourceFile(
     'fixed-backend-fixture.ts',
@@ -333,7 +333,14 @@ function memory(classic = false, selectedMenu = false) {
             ['./linux-setup-ui.ts', { linuxReviewArguments }],
             ['./linux-native-driver.ts', driver],
             ['./linux-setup-readback.ts', { createLinuxOwnedQuitSelection: refuse }],
-            ['./linux-native-backend.ts', { createLinuxSealInterruptionSelection: refuse }],
+            [
+                './linux-native-backend.ts',
+                {
+                    createLinuxSealInterruptionSelection: refuse,
+                    LINUX_SETUP_STANDARD_WINDOW_MS: backend.LINUX_SETUP_STANDARD_WINDOW_MS,
+                    linuxSetupExecutionLimit: backend.linuxSetupExecutionLimit,
+                },
+            ],
             [
                 './linux-native-host.ts',
                 {

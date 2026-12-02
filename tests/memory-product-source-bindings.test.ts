@@ -3,7 +3,8 @@ import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { retainedPageReader, retainedPageSource } from './fixtures/memory-product-e5-page';
+import { retainedPageSource } from './fixtures/memory-product-e5-page';
+import { retainedTestSourceReader } from './fixtures/memory-product-retained-read';
 import historical from './fixtures/memory-product-96a-sources.json';
 import {
     decodeHistoricalProductSources,
@@ -55,7 +56,7 @@ test('frozen historical corpus is exact, complete for every legacy pin and rejec
 
 test('retained e5 v2 data checks all 26 targets and carries exact source-only identity through its receipt', async () => {
     const reads: string[] = [];
-    const read = retainedPageReader(process.cwd());
+    const read = retainedTestSourceReader(process.cwd(), 'e5');
     const binding = await verifyCurrentSourceSubset(process.cwd(), async (file) => {
         reads.push(path.relative(process.cwd(), file).split(path.sep).join('/'));
         return read(file);
@@ -81,7 +82,7 @@ test('retained e5 v2 data checks all 26 targets and carries exact source-only id
 });
 
 test('each retained e5 target rejects changed and missing input bytes, while wrong roots and older historical bytes refuse v2', async () => {
-    const read = retainedPageReader(process.cwd());
+    const read = retainedTestSourceReader(process.cwd(), 'e5');
     await verifyCurrentSourceSubset(process.cwd(), read);
     for (const target of currentProductSourceManifest.files) {
         await assert.rejects(
@@ -118,7 +119,7 @@ test('each retained e5 target rejects changed and missing input bytes, while wro
 test('v2 refuses missing, inherited, unassessed, mixed-version and promoted binding or receipt claims', async () => {
     const binding = await verifyCurrentSourceSubset(
         process.cwd(),
-        retainedPageReader(process.cwd()),
+        retainedTestSourceReader(process.cwd(), 'e5'),
     );
     const receipt = sourceSubsetReceipt(binding);
     for (const key of Object.keys(binding)) {
@@ -173,7 +174,7 @@ test('v2 refuses missing, inherited, unassessed, mixed-version and promoted bind
 });
 
 test('retained e5 exact-source data confirms unique insertion boundaries without generating a runtime observer', async () => {
-    const read = retainedPageReader(process.cwd());
+    const read = retainedTestSourceReader(process.cwd(), 'e5');
     await verifyCurrentSourceSubset(process.cwd(), read);
     const checks: [string, string[]][] = [
         [
@@ -227,7 +228,7 @@ test('immutable e5 source subset refuses the live newer Page through its default
     assert.notEqual(createHash('sha256').update(live).digest('hex'), retainedPageSource.sha256);
     await assert.rejects(
         verifyCurrentSourceSubset(process.cwd()),
-        /Current source-subset preimage changed: src\/features\/automation\/AutomationPage\.tsx/,
+        /Current source-subset preimage changed: electron\/main\.ts/,
     );
 });
 
@@ -241,12 +242,15 @@ test('immutable afd source subset and e9 runtime observer refuse this newer sour
 
 test('retained e9 Gateway source guards still admit unchanged source and reject mutation', async () => {
     const current = await import('./fixtures/memory-product-current-observer');
-    const binding = await current.verifyProductHostSources(process.cwd(), 'gateway');
+    const read = retainedTestSourceReader(process.cwd(), 'e9');
+    await assert.rejects(current.verifyProductHostSources(process.cwd(), 'gateway'), /preimage/);
+    const readText = async (file: string) => (await read(file)).toString('utf8');
+    const binding = await current.verifyProductHostSources(process.cwd(), 'gateway', readText);
     assert.equal(binding.production, 'e9bb9bc2c599fc47f7f422d7dcae291337b55478');
     for (const name of Object.keys(current.hostPins('gateway'))) {
         await assert.rejects(
             current.verifyProductHostSources(process.cwd(), 'gateway', async (file) => {
-                const raw = await fs.readFile(file, 'utf8');
+                const raw = await readText(file);
                 return file === path.join(process.cwd(), name) ? raw + '\n' : raw;
             }),
             /preimage/,

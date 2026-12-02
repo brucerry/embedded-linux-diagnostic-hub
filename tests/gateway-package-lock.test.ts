@@ -222,7 +222,8 @@ test('shipping Gateway packager validates the committed dependency closure befor
 
 for (const [name, mutate] of Object.entries({
     version: (lock: any) => {
-        lock.packages['node_modules/ssh2'].version = '1.17.1';
+        const ssh = lock.packages['node_modules/ssh2'];
+        ssh.version = ssh.version === '1.17.1' ? '1.17.0' : '1.17.1';
     },
     url: (lock: any) => {
         lock.packages['node_modules/asn1'].resolved = 'https://example.invalid/foreign.tgz';

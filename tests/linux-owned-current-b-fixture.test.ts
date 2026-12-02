@@ -17,7 +17,7 @@ import {
 const sourceURL = new URL('../scripts/linux-owned-installation-fixture.ts', import.meta.url),
     text = readFileSync(sourceURL, 'utf8'),
     sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
-assert.equal(sha(text), 'dd2e143fa6ef566381d268cbfccb3043227687074703435c6dedd66a1ddb417c');
+assert.equal(sha(text), '30e22f38ab86727c2df273e33b6f75bb1e6a08a6524809243f2c2c26e186f589');
 const source = ts.createSourceFile(
     'actual-owned-fixture.ts',
     text,

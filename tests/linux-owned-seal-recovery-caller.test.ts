@@ -9,6 +9,10 @@ import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import * as installation from '../shared/installation.ts';
 import { linuxModelReviewSHA256 } from '../electron/linux-transaction-model.ts';
+import {
+    linuxSetupExecutionLimit,
+    LINUX_SETUP_STANDARD_WINDOW_MS,
+} from '../electron/linux-native-backend.ts';
 
 const root = new URL('../', import.meta.url),
     source = readFileSync(new URL('electron/linux-permanent-setup.ts', root), 'utf8'),
@@ -332,6 +336,7 @@ function memoryCaller(normalFinalize = false) {
                         },
                         describe: () => 'Closed-memory pending seal review; no native execution.',
                         menuSelected: () => false,
+                        canRefuseKnownActiveRepair: () => false, // This fixture has no active repair.
                         plan(fresh: any, menu: boolean) {
                             state.events.push('plan');
                             assert.equal(menu, false);
@@ -378,6 +383,8 @@ function memoryCaller(normalFinalize = false) {
         [
             './linux-native-backend.ts',
             {
+                linuxSetupExecutionLimit,
+                LINUX_SETUP_STANDARD_WINDOW_MS,
                 createLinuxSealInterruptionSelection() {
                     state.events.push('seal-selection');
                     const selection = Object.freeze({ memoryOnly: true });

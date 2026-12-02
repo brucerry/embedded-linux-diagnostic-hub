@@ -20,6 +20,30 @@ export const GATEWAY_PAYLOAD_FILES = Object.freeze([
     'package-lock.json',
     'package.json',
 ]);
+const reviewedSshSelector = 'npm:@automattic/ssh2@1.17.1';
+
+function gatewayDependencyRange(from, name, range, selected, entry) {
+    if (from === '' && name === 'ssh2' && range === reviewedSshSelector) {
+        assert.equal(selected, 'node_modules/ssh2');
+        assert.equal(entry.name, '@automattic/ssh2');
+        assert.equal(entry.version, '1.17.1');
+        assert.equal(
+            entry.resolved,
+            'https://registry.npmjs.org/@automattic/ssh2/-/ssh2-1.17.1.tgz',
+        );
+        assert.equal(
+            entry.integrity,
+            'sha512-txnpOSlZTLM7u3ek0I+sfK4ny3A6dEpHLJkOL7BMwoGbq7zdZs0M3Ro+0rNKUTr0YUKv4EiJ5DbQns1cpVRvBg==',
+        );
+        return entry.version;
+    }
+    assert.ok(
+        typeof range === 'string' && validRange(range),
+        'Non-semver package selector is unsupported.',
+    );
+    return range;
+}
+
 const classifications = new Set(['dev', 'devOptional', 'optional']);
 const sorted = (value) => {
     if (Array.isArray(value)) return value.map(sorted);
@@ -106,16 +130,15 @@ function closure(packages, root, requiredOnly = false) {
               )
             : { ...current.value.dependencies, ...current.value.optionalDependencies };
         for (const [name, range] of Object.entries(dependencies)) {
-            assert.ok(
-                typeof range === 'string' && validRange(range),
-                'Non-semver package selector is unsupported.',
-            );
             const selected = resolveDependency(packages, current.path, name),
                 entry = packages[selected];
             packagePath(selected);
             identity(entry);
             assert.ok(
-                satisfies(entry.version, range),
+                satisfies(
+                    entry.version,
+                    gatewayDependencyRange(current.path, name, range, selected, entry),
+                ),
                 'Locked version differs from dependency selector.',
             );
             if (!visited.has(selected)) {
@@ -150,7 +173,13 @@ export function gatewayManifest(source, sourceLock) {
     assert.ok(valid(source.version));
     const ssh = sourceLock.packages['node_modules/ssh2'];
     identity(ssh);
-    assert.ok(satisfies(ssh.version, source.dependencies.ssh2));
+    const selector = source.dependencies.ssh2;
+    assert.ok(
+        satisfies(
+            ssh.version,
+            gatewayDependencyRange('', 'ssh2', selector, 'node_modules/ssh2', ssh),
+        ),
+    );
     return {
         name: source.name + '-gateway',
         version: source.version,
@@ -159,7 +188,7 @@ export function gatewayManifest(source, sourceLock) {
         main: 'dist-gateway/main.cjs',
         engines: { node: '>=24' },
         scripts: { start: 'node --env-file=.env.gateway dist-gateway/main.cjs' },
-        dependencies: { ssh2: ssh.version },
+        dependencies: { ssh2: selector === reviewedSshSelector ? selector : ssh.version },
     };
 }
 export function projectGatewayLock(source, sourceLock) {

@@ -20,26 +20,28 @@ jobs:
         timeout-minutes: 30
         steps:
             - uses: actions/checkout@v6
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
-                  node-version: '24'
+                  node-version: '24.22.2'
                   cache: npm
-            - run: npm ci
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
             - run: npm run verify
-            - name: Build isolated JS runtime and require reviewed memory policy
-              # No dependency mutation: the memory launcher derives and verifies its own JS-only SSH bundle.
-              # Policy must still come from final combined-candidate calibration and review.
+            - name: Stage the reviewed policy for the exact JS runtime and check the memory gate
               env:
-                  HUB_MEMORY_POLICY: ${{ vars.HUB_MEMORY_POLICY }}
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
                   HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
               run: |
+                  set -euo pipefail
                   mkdir -p validation/memory
-                  if [ -z "$HUB_MEMORY_POLICY" ] || ! [[ "$HUB_MEMORY_POLICY_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
-                      echo '{"status":"blocked","reason":"Reviewed exact-source/runtime memory policy and independent SHA256 are required"}' > validation/memory/ci-adoption-blocked.json
-                      echo '::error::Memory gate blocked: provide the exact reviewed Ubuntu policy and its independently approved SHA256 first.'
+                  if [ -z "$HUB_MEMORY_POLICY_JSON" ] || ! [[ "$HUB_MEMORY_POLICY_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+                      echo '{"status":"blocked","reason":"Reviewed exact-source/runtime policy bytes and independent SHA256 are required"}' > validation/memory/ci-adoption-blocked.json
                       exit 1
                   fi
-                  npm run test:memory:fast -- --policy="$HUB_MEMORY_POLICY" --policy-sha256="$HUB_MEMORY_POLICY_SHA256"
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/ci-runtime.json
+                  node scripts/memory-runtime.mjs --entry=policy --policy-kind=fast --profile=fast --out=validation/memory/ci-policy-stage.json
+                  policy_path=$(node -e 'const p=JSON.parse(require("node:fs").readFileSync("validation/memory/ci-policy-stage.json","utf8")); if(p.status!=="staged-reviewed-policy-bytes"||p.policySHA256!==process.env.HUB_MEMORY_POLICY_SHA256||typeof p.policyPath!=="string"||!require("node:path").isAbsolute(p.policyPath))process.exit(1);process.stdout.write(p.policyPath)')
+                  npm run test:memory:fast -- --policy="$policy_path" --policy-sha256="$HUB_MEMORY_POLICY_SHA256" --out=validation/memory/ci-fast
               timeout-minutes: 3
             - name: Retain memory diagnostic receipt, including failures
               if: always()
@@ -167,7 +169,7 @@ jobs:
               with:
                   name: Diagnostic-Hub-linux-x64
                   path: release
-            - run: npm ci
+            - run: npm ci --ignore-scripts
             - name: Verify the actual targeted shell and run native qualification
               run: |
                   test "$(gnome-shell --version | sed -E 's/.* ([0-9]+)\..*/\1/')" = '${{ matrix.shell }}'

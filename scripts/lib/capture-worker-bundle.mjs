@@ -26,7 +26,10 @@ export async function bundleCaptureWorker(build, entry, parse) {
     }
     const [chunk] = output.output;
     if (
-        chunk.type !== 'chunk' || !chunk.isEntry || !chunk.code || chunk.imports.length ||
+        chunk.type !== 'chunk' ||
+        !chunk.isEntry ||
+        !chunk.code ||
+        chunk.imports.length ||
         chunk.dynamicImports.some((name) => name !== chunk.fileName)
     ) {
         throw new Error('Capture build emitted a non-standalone script');
@@ -34,7 +37,11 @@ export async function bundleCaptureWorker(build, entry, parse) {
     // Rolldown may list inlined dynamic imports as references to this same chunk.
     // Check the generated JavaScript itself rather than allowing any runtime import.
     const syntax = parse(chunk.fileName, chunk.code);
-    if (syntax.errors.length || syntax.module.hasModuleSyntax || syntax.module.dynamicImports.length) {
+    if (
+        syntax.errors.length ||
+        syntax.module.hasModuleSyntax ||
+        syntax.module.dynamicImports.length
+    ) {
         throw new Error('Capture build emitted runtime imports or invalid syntax');
     }
     return Buffer.from(chunk.code, 'utf8');

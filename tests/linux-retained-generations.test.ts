@@ -167,7 +167,7 @@ const fixtureUrl = new URL('tests/linux-permanent-setup.test.ts', root);
 const fixtureSource = read(fixtureUrl);
 assert.equal(
     createHash('sha256').update(fixtureSource).digest('hex'),
-    'ffca02b59b30cffc8038bb3d439166e05de99363599d8adddd55590bcc640a8b',
+    '658fa1ef92f99469e61a7b10152a7918e6b7d14fd54e422d310a4a149846bd64',
 );
 const fixtureTree = ts.createSourceFile(
     'fixed-permanent-fixture.ts',
@@ -182,7 +182,7 @@ const registrations = fixtureTree.statements.filter(
         ts.isIdentifier(node.expression.expression) &&
         node.expression.expression.text === 'test',
 );
-assert.equal(registrations.length, 10);
+assert.equal(registrations.length, 11);
 const admittedImports = new Set([
     'node:assert/strict',
     'node:test',

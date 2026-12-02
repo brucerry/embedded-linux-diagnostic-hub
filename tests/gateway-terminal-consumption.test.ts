@@ -27,7 +27,12 @@ async function consume(
     const cleanup = () =>
         (closing ??= (async () => {
             try {
-                await gateway?.disconnect();
+                try {
+                    await gateway?.disconnect();
+                } catch (failure) {
+                    if (rejectDisconnect) await gateway?.disconnect();
+                    throw failure;
+                }
             } finally {
                 globalThis.fetch = originalFetch;
                 if (originalLocation)
@@ -59,9 +64,13 @@ async function consume(
     });
     const json = (value: unknown) =>
         new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
+    let disconnects = 0;
     globalThis.fetch = async (url, init) => {
-        if (rejectDisconnect && init?.method === 'DELETE')
-            throw Error('Synthetic disconnect failure.');
+        if (init?.method === 'DELETE') {
+            if (rejectDisconnect && disconnects++ === 0)
+                throw Error('Synthetic disconnect failure.');
+            return json({ disconnected: true });
+        }
         if (String(url).endsWith('/api/health')) return json({ connectionCancellation: true });
         if (String(url).endsWith('/api/sessions')) return json({ sessionId: 'a'.repeat(32) });
         if (String(url).endsWith('/terminal'))

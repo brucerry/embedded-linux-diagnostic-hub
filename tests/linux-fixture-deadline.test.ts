@@ -16,7 +16,7 @@ const sourceURL = new URL('../scripts/linux-owned-installation-fixture.ts', impo
 const text = readFileSync(sourceURL, 'utf8');
 assert.equal(
     createHash('sha256').update(text).digest('hex'),
-    'dd2e143fa6ef566381d268cbfccb3043227687074703435c6dedd66a1ddb417c',
+    '30e22f38ab86727c2df273e33b6f75bb1e6a08a6524809243f2c2c26e186f589',
 );
 const source = ts.createSourceFile(
     'actual-linux-fixture.ts',

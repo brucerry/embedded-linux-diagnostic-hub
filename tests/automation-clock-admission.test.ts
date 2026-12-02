@@ -129,7 +129,7 @@ async function memoryScope(mode: Mode, verify: (f: any) => Promise<void>) {
         assert.ok(match, 'Unexpected synthetic request ' + u.pathname);
         if (!match[2]) {
             assert.equal(init?.method, 'DELETE');
-            return Response.json({});
+            return Response.json({ disconnected: true });
         }
         assert.ok(init?.signal instanceof AbortSignal);
         const req = { session: match[1], signal: init.signal, settled: false };

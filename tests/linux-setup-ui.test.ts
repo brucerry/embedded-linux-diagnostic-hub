@@ -356,7 +356,20 @@ test('actual public helper gates new permanent intent before native inspection/d
         firstHost = source.indexOf('[[ $(uname -s)'),
         firstNetwork = source.indexOf('curl ');
     assert.ok(start > 0 && firstHost > start && firstNetwork > start);
-    assert.match(source.slice(start, firstHost), /fail 'Permanent AppDir setup is not qualified/);
+    const early = source.slice(start, firstHost);
+    assert.match(early, /\[\[ \$portable_choice == 0 \]\] \|\| fail/);
+    assert.match(early, /\[\[ \$install_choice == 1 && -n \$install_directory \]\] \|\| fail/);
+    assert.match(early, /\$install_directory == \/\*/);
+    assert.match(early, /format=tar\.gz/);
+    const metadata = source.indexOf(
+        'Permanent setup requires the complete selected source records',
+    );
+    const custody = source.indexOf('Permanent source ancestry changed before handoff');
+    const handoff = source.indexOf(
+        'exec "$flat/diagnostic-hub" "$flat/resources/linux-setup-bootstrap.cjs"',
+    );
+    assert.ok(firstNetwork < metadata && metadata < custody && custody < handoff);
+    assert.match(source.slice(metadata, custody), /hub_validate_portable_tar \|\| fail/);
     assert.match(source, /--portable\) portable_choice=1/);
     assert.match(source, /--directory\) directory=\$2; portable_choice=1/);
     assert.match(source, /--download-only\) download_only=1; portable_choice=1/);

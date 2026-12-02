@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { NetworkCollector } from '../backend/ssh/network.ts';
@@ -276,8 +277,8 @@ test('fixture and pure projection bind the exact reviewed source and retained SS
             server.indexOf('this._chanMgr.cleanup(err)'),
     );
     assert.ok(channel.includes('if (this.server || !this.allowHalfOpen)'));
-    assert.equal(
-        JSON.parse(readFileSync('node_modules/ssh2/package.json', 'utf8')).version,
-        '1.17.0',
+    const { verifyInstalledSsh } = createRequire(import.meta.url)(
+        '../scripts/verify-shipping-ssh2.cjs',
     );
+    verifyInstalledSsh(process.cwd());
 });

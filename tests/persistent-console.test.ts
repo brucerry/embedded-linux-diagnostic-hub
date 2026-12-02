@@ -548,7 +548,9 @@ test(
     async (t) => {
         const f = await fake(t);
         f.channel.push(Buffer.from('background\r\n' + ready.literals[0]));
-        const pending = f.actor.step(command('silent'), 200);
+        // Preparation persists the idle journal before writing. Leave time for
+        // that real filesystem work so this exercises a post-write timeout.
+        const pending = f.actor.step(command('silent'), 1500);
         await assert.rejects(pending, /timeout/);
         const records = await f.records(f.actor.snapshot!.header.id);
         assert.ok(

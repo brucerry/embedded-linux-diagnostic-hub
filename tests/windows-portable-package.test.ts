@@ -597,7 +597,9 @@ test('Setup script and isolated workflow preserve the noninstall boundary and ex
         'utf8',
     );
     for (const required of [
-        'branches: [ci/v060-windows-setup-package-20261108]',
+        'branches: [ci/v060-windows-wizard-actions-20261109]',
+        "'refs/heads/ci/v060-windows-wizard-actions-20261109' && github.run_attempt == 1",
+        "$env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-wizard-actions-20261109'",
         'github.run_attempt == 1',
         'runs-on: windows-latest',
         'timeout-minutes: 30',

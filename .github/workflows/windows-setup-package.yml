@@ -75,7 +75,8 @@ jobs:
                   node --input-type=module -e $program
                   if ($LASTEXITCODE -ne 0) { throw 'Setup source and lock admission failed.' }
             - name: Install the committed build dependencies
-              run: npm ci
+              run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
             - name: Build the unpacked Windows payload and compile Setup without executing it
               run: npm run package:win-setup
             - name: Independently measure and validate the three Setup output files

@@ -17,15 +17,24 @@ export async function stageLinuxProducer(directory, verify = checkVendorArchives
     for (const name of names) {
         const target = path.join(root, name);
         assert.ok((await lstat(target)).isFile(), 'Expected a regular checkout file: ' + name);
-        assert.deepEqual(await readFile(target), git(['show', 'HEAD:' + name]), 'Dirty checkout: ' + name);
+        assert.deepEqual(
+            await readFile(target),
+            git(['show', 'HEAD:' + name]),
+            'Dirty checkout: ' + name,
+        );
     }
     const entries = await verify(root);
     assert.equal(entries.length, 8, 'Eight archive pins required');
     const blocked = entries.filter(({ status }) => status !== 'verified');
     if (blocked.length)
-        throw new Error('Linux producer inputs not verified: ' + blocked.map(({ name, status }) => name + ' (' + status + ')').join(', '));
+        throw new Error(
+            'Linux producer inputs not verified: ' +
+                blocked.map(({ name, status }) => name + ' (' + status + ')').join(', '),
+        );
 
-    const [manifest, lock] = await Promise.all(names.map((name) => readFile(path.join(lane, name))));
+    const [manifest, lock] = await Promise.all(
+        names.map((name) => readFile(path.join(lane, name))),
+    );
     const pkg = JSON.parse(manifest);
     const graph = JSON.parse(lock).packages[''];
     for (const field of ['dependencies', 'devDependencies'])
@@ -34,13 +43,19 @@ export async function stageLinuxProducer(directory, verify = checkVendorArchives
     // The workflow stops on any failure; no install step can start after a partial copy.
     const scratch = await mkdtemp(path.join(root, '.linux-plan-'));
     try {
-        for (const [name, data] of [[names[0], manifest], [names[1], lock]])
+        for (const [name, data] of [
+            [names[0], manifest],
+            [names[1], lock],
+        ])
             await writeFile(path.join(scratch, name), data, { flag: 'wx', mode: 0o600 });
         for (const name of names) await rename(path.join(scratch, name), path.join(root, name));
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }
-    for (const [name, data] of [[names[0], manifest], [names[1], lock]])
+    for (const [name, data] of [
+        [names[0], manifest],
+        [names[1], lock],
+    ])
         assert.deepEqual(await readFile(path.join(root, name)), data);
     return { staged: names, verifiedArchives: entries.length, qualification: false };
 }

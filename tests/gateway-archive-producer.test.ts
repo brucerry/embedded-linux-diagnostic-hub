@@ -45,7 +45,7 @@ test('actual committed lock data selects the exact SSH runtime/optional closure 
         'node_modules/tweetnacl',
     ]);
     assert.equal(JSON.stringify(lock), before);
-    assert.equal(value.manifest.dependencies.ssh2, lock.packages['node_modules/ssh2'].version);
+    assert.equal(value.manifest.dependencies.ssh2, 'npm:@automattic/ssh2@1.17.1');
     assert.equal(value.lock.packages['node_modules/cpu-features'].optional, true);
     assert.equal(value.lock.packages['node_modules/ssh2'].optional, undefined);
     assert.equal(validatePreparedGatewayLock(value.lock, value.manifest, lock), value.lock);

@@ -105,7 +105,7 @@ jobs:
                   printf 'Read-only public command audit: %s; consumer %s; harness %s\n' "$HUB_PUBLIC_TAG" "$HUB_APP_SOURCE" "$GITHUB_SHA"
                   sw_vers
             - name: Install only test dependencies, without app packaging
-              run: npm ci
+              run: npm ci --ignore-scripts
             - name: Record public HTTP status and respect confirmed server quota resets
               working-directory: release-source
               run: node "$GITHUB_WORKSPACE/tests/macos-published-transport.mjs"
@@ -196,7 +196,7 @@ jobs:
               with:
                   node-version: '24'
                   package-manager-cache: false
-            - run: npm ci
+            - run: npm ci --ignore-scripts
             - uses: actions/download-artifact@v4
               with:
                   pattern: Diagnostic-Hub-*
@@ -359,7 +359,7 @@ jobs:
               with:
                   node-version: '24'
                   package-manager-cache: false
-            - run: npm ci
+            - run: npm ci --ignore-scripts
             - name: Run the actual published command and verify normal launched app
               run: npx tsx tests/macos-published-smoke.ts
             - name: Verify downloaded installed SSH, trust, clock, reset and unsupported updates

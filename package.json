@@ -20,7 +20,7 @@
         "gateway": "npm run build:gateway && node --env-file=.env.gateway dist-gateway/main.cjs",
         "package:gateway": "npm run build:gateway && node scripts/package-gateway.mjs",
         "start": "electron .",
-        "test": "node scripts/test-updater-memory.mjs && tsx --test tests/*.test.ts",
+        "test": "node scripts/test-updater-memory.mjs && tsx --test --test-concurrency=1 tests/*.test.ts",
         "test:ssh-late-channel": "tsx --test --test-timeout=10000 tests/ssh-late-channel-memory.test.ts",
         "test:catalog-boundary": "node --test tests/release-catalog-boundary-memory.test.mjs",
         "test:gateway-format": "node --test tests/gateway-package-format.test.mjs",
@@ -35,7 +35,7 @@
         "test:desktop": "npm run build && tsx tests/desktop-smoke.ts",
         "test:desktop-update": "tsx tests/desktop-update-smoke.ts",
         "package:win": "npm run build && node scripts/package-windows-portable.mjs",
-        "package:linux": "npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never",
+        "package:linux": "umask 022 && npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never",
         "preview": "vite preview --host 127.0.0.1",
         "generate:icons": "node scripts/generate-icons.mjs",
         "format": "prettier --write .",
@@ -62,7 +62,7 @@
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "semver": "^7.8.5",
-        "ssh2": "^1.17.0"
+        "ssh2": "npm:@automattic/ssh2@1.17.1"
     },
     "devDependencies": {
         "@playwright/test": "^1.58.2",
@@ -94,6 +94,7 @@
             "package.json",
             "!node_modules/cpu-features{,/**/*}",
             "!node_modules/ssh2/lib/protocol/crypto/build{,/**/*}",
+            "!node_modules/ssh2/install.js",
             "!dist/genie*",
             "!dist-electron/genie*",
             "!dist-electron/native-window.dll",
@@ -154,7 +155,7 @@
         "toolsets": {
             "appimage": "1.0.3"
         },
-        "afterPack": "scripts/linux-after-pack.cjs"
+        "afterPack": "scripts/desktop-after-pack.cjs"
     },
     "engines": {
         "node": ">=24 <25"

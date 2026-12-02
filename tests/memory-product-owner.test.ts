@@ -324,15 +324,30 @@ test('Linux caller supplies the independent SHA and rejects absent, malformed or
     const yaml = createRequire(import.meta.url)('js-yaml');
     const workflow = yaml.load(await fs.readFile('.github/workflows/linux-portable.yml', 'utf8'));
     const step = workflow.jobs.build.steps.find(
-        (row: any) => row.name === 'Build isolated JS runtime and require reviewed memory policy',
+        (row: any) =>
+            row.name ===
+            'Stage the reviewed policy for the exact JS runtime and check the memory gate',
     );
+    assert.equal(step.env.HUB_MEMORY_POLICY_JSON, '${{ vars.HUB_MEMORY_POLICY_JSON }}');
     assert.equal(step.env.HUB_MEMORY_POLICY_SHA256, '${{ vars.HUB_MEMORY_POLICY_SHA256 }}');
-    assert.match(
-        step.run,
-        /--policy="\$HUB_MEMORY_POLICY" --policy-sha256="\$HUB_MEMORY_POLICY_SHA256"/,
-    );
-    assert.match(step.run, /-z "\$HUB_MEMORY_POLICY".*\|\|.*\^\[a-f0-9\]\{64\}\$/);
-    assert.doesNotMatch(step.run, /sha256sum|shasum|Get-FileHash/);
+    assert.equal(step.env.HUB_MEMORY_POLICY, undefined);
+    const stages = [
+        '-z "$HUB_MEMORY_POLICY_JSON"',
+        '--entry=identity --identity-for=fast',
+        '--entry=policy --policy-kind=fast --profile=fast',
+        'p.status!=="staged-reviewed-policy-bytes"',
+        'p.policySHA256!==process.env.HUB_MEMORY_POLICY_SHA256',
+        'npm run test:memory:fast -- --policy="$policy_path" --policy-sha256="$HUB_MEMORY_POLICY_SHA256"',
+    ];
+    let offset = -1;
+    for (const stage of stages) {
+        const next = step.run.indexOf(stage);
+        assert.ok(next > offset, 'Missing or out-of-order workflow clause: ' + stage);
+        offset = next;
+    }
+    assert.ok(step.run.includes('^[a-f0-9]{64}$'));
+    assert.ok(step.run.includes('isAbsolute(p.policyPath)'));
+    assert.doesNotMatch(step.run, /sha256sum|shasum|Get-File-Hash/);
     const f = collectionFixture();
     for (const digest of ['', 'x'.repeat(64), 'a'.repeat(64)])
         assert.throws(() => parseFastPolicy(f.json, digest, f.config));

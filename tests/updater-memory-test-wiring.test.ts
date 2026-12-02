@@ -96,9 +96,23 @@ test('npm test requires the complete updater lane before preserving the ordinary
     const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
     assert.equal(
         pkg.scripts.test,
-        'node scripts/test-updater-memory.mjs && tsx --test tests/*.test.ts',
+        'node scripts/test-updater-memory.mjs && tsx --test --test-concurrency=1 tests/*.test.ts',
     );
     assert.equal(pkg.scripts['test:updater-memory'], 'node scripts/test-updater-memory.mjs');
+    for (const source of [
+        pkg,
+        JSON.parse(readFileSync('scripts/ci/linux-package-lane/package.json', 'utf8')),
+    ]) {
+        assert.equal(source.scripts.test, pkg.scripts.test);
+        assert.deepEqual(source.scripts.verify.split(' && '), [
+            'npm run format:check',
+            'npm run typecheck',
+            'npm test',
+            'npm run test:catalog-boundary',
+            'npm run test:gateway-format',
+            'npm run test:macos-package-contract',
+        ]);
+    }
     assert.deepEqual(
         updaterMemoryTests.map((value) => value.cases),
         [3, 1, 27, 2, 1],

@@ -20,7 +20,7 @@
         "gateway": "npm run build:gateway && node --env-file=.env.gateway dist-gateway/main.cjs",
         "package:gateway": "npm run build:gateway && node scripts/package-gateway.mjs",
         "start": "electron .",
-        "test": "node scripts/test-updater-memory.mjs && tsx --test tests/*.test.ts",
+        "test": "node scripts/test-updater-memory.mjs && tsx --test --test-concurrency=1 tests/*.test.ts",
         "test:ssh-late-channel": "tsx --test --test-timeout=10000 tests/ssh-late-channel-memory.test.ts",
         "test:catalog-boundary": "node --test tests/release-catalog-boundary-memory.test.mjs",
         "test:gateway-format": "node --test tests/gateway-package-format.test.mjs",

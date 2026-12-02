@@ -17,7 +17,11 @@ import {
 } from './linux-native-driver.ts';
 import { linuxModelReviewSHA256, type LinuxModelView } from './linux-transaction-model.ts';
 import { createLinuxOwnedQuitSelection } from './linux-setup-readback.ts';
-import { createLinuxSealInterruptionSelection } from './linux-native-backend.ts';
+import {
+    createLinuxSealInterruptionSelection,
+    linuxSetupExecutionLimit,
+    LINUX_SETUP_STANDARD_WINDOW_MS,
+} from './linux-native-backend.ts';
 import {
     createLinuxOwnedLaunch,
     createLinuxNativeLaunchProcessHost,
@@ -234,7 +238,7 @@ export async function runLinuxPermanentSetup(
     )
         throw Error('LINUX_PERMANENT_OPERATION_REQUIRED');
     const startedMs = prompts.now(),
-        deadlineMs = startedMs + 120000;
+        deadlineMs = startedMs + LINUX_SETUP_STANDARD_WINDOW_MS;
     if (!Number.isFinite(startedMs)) throw Error('LINUX_PERMANENT_CLOCK');
     const owner = Object.freeze({});
     const state: NonNullable<ReturnType<typeof owners.get>> = {
@@ -322,6 +326,24 @@ export async function runLinuxPermanentSetup(
         const review = await state.preparation.inspect();
         gate();
         requireRecovery(review); // Reject app-launch/already-finalized fallthrough before consent.
+        if (state.preparation.canRefuseKnownActiveRepair()) {
+            const native = state.native.diagnostics();
+            // The verified module file remains pinned until normal process exit.
+            // An extra FD or any unexpected load/failure state is not a clean refusal.
+            if (
+                native.stage === 'ready' &&
+                native.loadAttempted &&
+                native.loaded &&
+                native.retainedModule &&
+                native.retainedOriginalBytes > 0 &&
+                native.retainedFDs === 1 &&
+                !native.failed &&
+                !native.firstFailureRetained
+            ) {
+                state.phase = 'refused';
+                return Object.freeze({ status: 'refused' as const, owner });
+            }
+        }
         if (
             choices.operation === 'finalize' &&
             (review.journal === null || review.journal.phase === 'candidate-confirmed') &&
@@ -405,9 +427,25 @@ export async function runLinuxPermanentSetup(
                 fixtureMode === 'seal-preparation'
                     ? createLinuxSealInterruptionSelection()
                     : undefined;
+            let launchWindow = { startedMs, deadlineMs };
+            const executionLimit = linuxSetupExecutionLimit(plan);
+            if (executionLimit > LINUX_SETUP_STANDARD_WINDOW_MS) {
+                // Grant cleanup time only after exact consent and the fresh review match.
+                const executionStart = prompts.now();
+                if (
+                    !Number.isFinite(executionStart) ||
+                    executionStart < startedMs ||
+                    executionStart >= deadlineMs
+                )
+                    throw Error('LINUX_PERMANENT_DEADLINE');
+                launchWindow = {
+                    startedMs: executionStart,
+                    deadlineMs: executionStart + executionLimit,
+                };
+            }
             state.launch = createLinuxOwnedLaunch(
                 plan,
-                { startedMs, deadlineMs },
+                launchWindow,
                 desktop,
                 state.native.operations,
                 createLinuxNativeLaunchProcessHost(),

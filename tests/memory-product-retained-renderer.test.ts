@@ -3,15 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { retainedPageReader } from './fixtures/memory-product-e5-page';
+import { retainedTestSourceReader } from './fixtures/memory-product-retained-read';
 import {
     instrumentProductSource,
     productProbePreimages,
 } from './fixtures/memory-product-current-instrument';
 
 test('private product probes reject changed lifetime source before compilation', async () => {
+    const read = retainedTestSourceReader(process.cwd(), 'e9');
     for (const [name] of productProbePreimages) {
         const file = path.resolve(process.cwd(), name);
-        const source = await fs.readFile(file, 'utf8');
+        const source = (await read(file)).toString('utf8');
         assert.ok(instrumentProductSource(source, file)?.code.includes('__qualificationProbe'));
         assert.throws(() => instrumentProductSource(source + '\n', file), /probe preimage changed/);
     }
@@ -161,8 +163,9 @@ test('retained e9 renderer preparation preserves historical pins and rejects sta
 test('all current constructor probes restore exact source and preserve special reader and cleanup wrapping', async () => {
     const prefix =
         "import {trackProduct as __trackProduct,trackProductTask as __trackProductTask} from '/tests/fixtures/memory-product-registry';\n";
+    const read = retainedTestSourceReader(process.cwd(), 'e9');
     for (const [name, _class, kind] of productProbePreimages) {
-        const source = await fs.readFile(name, 'utf8');
+        const source = (await read(path.resolve(name))).toString('utf8');
         const result = instrumentProductSource(source, path.resolve(name))!;
         assert.ok(result.code.startsWith(prefix));
         const insertion = `\n private readonly __qualificationProbe = __trackProduct('${kind}', this);`;

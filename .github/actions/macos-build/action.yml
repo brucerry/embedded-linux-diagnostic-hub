@@ -36,7 +36,10 @@ runs:
               printf 'Qualification source: %s\n' "$HUB_MAC_SOURCE_SHA"
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
-          run: npm ci
+          run: npm ci --ignore-scripts
+        - shell: bash
+          working-directory: ${{ inputs.source-dir }}
+          run: node scripts/verify-shipping-ssh2.cjs
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run verify

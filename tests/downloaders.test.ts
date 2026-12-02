@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { downloaderTestCustody } from './fixtures/downloader-test-custody.ts';
 
 const launcher = path.resolve('public/download-run.sh');
+
+async function copyPackagedLinuxLauncher(root: string) {
+    const entry = path.join(root, 'AppRun');
+    await copyFile(path.resolve('scripts/linux-launcher.sh'), entry);
+    return entry;
+}
 
 async function closeFixture(
     root: string,
@@ -42,23 +48,20 @@ test(
                     '#!/bin/sh\ntouch "$HUB_TEST_ROOT/launched"\n',
                     { mode: 0o755 },
                 );
+                await copyPackagedLinuxLauncher(root);
                 const result = custody.run(() =>
-                    spawnSync(
-                        'script',
-                        ['-q', '-e', '-c', 'bash scripts/linux-launcher.sh', '/dev/null'],
-                        {
-                            input: answer + '\n',
-                            encoding: 'utf8',
-                            timeout: 10_000,
-                            maxBuffer: 1024 * 1024,
-                            env: {
-                                ...process.env,
-                                PATH: bin + path.delimiter + process.env.PATH,
-                                APPDIR: root,
-                                HUB_TEST_ROOT: root,
-                            },
+                    spawnSync('script', ['-q', '-e', '-c', 'bash ./AppRun', '/dev/null'], {
+                        cwd: root,
+                        input: answer + '\n',
+                        encoding: 'utf8',
+                        timeout: 10_000,
+                        maxBuffer: 1024 * 1024,
+                        env: {
+                            ...process.env,
+                            PATH: bin + path.delimiter + process.env.PATH,
+                            HUB_TEST_ROOT: root,
                         },
-                    ),
+                    }),
                 );
                 assert.match(result.stdout, /Install these prerequisites now\? \[y\/N\]/);
                 if (answer === 'y') {
@@ -246,6 +249,15 @@ test(
                 '#!/bin/sh\necho forbidden > "$HUB_TEST_INSTALL_MARKER"; exit 99\n',
                 { mode: 0o755 },
             );
+            const entry = await copyPackagedLinuxLauncher(root);
+            const launched = path.join(root, 'launched');
+            await writeFile(
+                path.join(root, 'diagnostic-hub'),
+                '#!/bin/sh\ntouch "$HUB_TEST_LAUNCH_MARKER"\n',
+                {
+                    mode: 0o755,
+                },
+            );
             // A new Linux session prevents inheriting a controlling terminal; pipes alone do not.
             const options = {
                 detached: true,
@@ -257,13 +269,11 @@ test(
                 env: {
                     ...process.env,
                     PATH: bin + path.delimiter + process.env.PATH,
-                    APPDIR: root,
+                    HUB_TEST_LAUNCH_MARKER: launched,
                     HUB_TEST_INSTALL_MARKER: path.join(root, 'installed'),
                 },
             };
-            const result = custody.run(() =>
-                spawnSync('bash', [path.resolve('scripts/linux-launcher.sh')], options),
-            );
+            const result = custody.run(() => spawnSync('bash', [entry], options));
             assert.notEqual(result.status, 0);
             assert.match(result.stderr, /libnss3.so/);
             assert.match(result.stderr, /sudo apt-get install libnss3/);
@@ -272,6 +282,7 @@ test(
                 /Only package installation may need administrator approval/,
             );
             await assert.rejects(readFile(path.join(root, 'installed')));
+            await assert.rejects(readFile(launched));
         } finally {
             await closeFixture(root, custody, t);
         }

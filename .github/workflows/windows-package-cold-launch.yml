@@ -83,7 +83,8 @@ jobs:
                   node --version
                   npm --version
             - name: Install the committed build dependencies
-              run: npm ci
+              run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
             - name: Build the portable Windows executable
               run: npm run package:win
             - name: Build the website assets used by package comparison
