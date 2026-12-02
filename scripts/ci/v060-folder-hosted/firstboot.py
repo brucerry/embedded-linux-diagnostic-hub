@@ -110,7 +110,24 @@ def main():
                     watcher(child[0],exe)
                     requested=True; witness('ordinary-window-close-requested')
     (result/'firstboot-transcript').write_bytes(transcript)
-    assert consent and confirmed_at is not None and requested and eof and code==0
+    # Emit only fixed observation fields; never put the raw PTY, credentials,
+    # paths, or app output into a hosted job log.
+    if not (consent and confirmed_at is not None and requested and eof and code == 0):
+        facts = {
+            'kind': 'firstboot_failure_witness',
+            'consentSent': consent,
+            'directAppObserved': child is not None,
+            'confirmationArchived': confirmed_at is not None,
+            'windowCloseRequested': requested,
+            'ptyEof': eof,
+            'helperExit': code,
+            'retainedOwnership': b'Linux setup stopped with retained unresolved ownership.' in transcript,
+            'privateDisplayAuthorized': True,
+            'shmWritableAtPreflight': True,
+        }
+        with (result/'firstboot-failure.json').open('x') as evidence:
+            json.dump(facts,evidence,sort_keys=True)
+        assert consent and confirmed_at is not None and requested and eof and code==0
     os.close(master)
     assert b'Linux initial installation boot confirmed.' in transcript
     assert child is not None and not (Path('/proc')/str(child[0])).exists()

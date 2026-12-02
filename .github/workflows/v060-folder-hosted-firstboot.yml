@@ -35,9 +35,12 @@ jobs:
       - name: Build exact Linux folder package without publication
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
+      - name: Verify first boot, repair and removal before building the predecessor
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh core
       - name: Reconstruct and verify the pinned private test predecessor
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build-predecessor.sh
-      - name: Run three native scenarios from one build
+      - name: Verify native upgrade and rollback on the same staged archive
         working-directory: product
-        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh
+        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh transition
