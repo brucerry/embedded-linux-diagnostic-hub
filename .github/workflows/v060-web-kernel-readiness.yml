@@ -1,0 +1,25 @@
+name: v0.6.0 Web runner isolation readiness (no browser)
+on:
+    push:
+        branches: [review/v060-web-kernel-readiness]
+permissions:
+    contents: read
+jobs:
+    kernel-readiness:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-kernel-readiness' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 3
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Verify non-root nested user and PID namespaces in a loopback-only network
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  timeout 8s /usr/bin/unshare --user --map-current-user --net --ipc --pid --fork --mount-proc /usr/bin/python3 -I -B .github/ci/web-standalone/nested-readiness.py
