@@ -29,6 +29,6 @@ jobs:
       - name: Build exact Linux folder package without publication
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
-      - name: Run exact-package install and first boot with ordinary sandbox
+      - name: Run exact-package install, first boot, busy refusal, and repair
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh

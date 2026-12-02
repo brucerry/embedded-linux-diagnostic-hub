@@ -29,7 +29,7 @@ gid=$(id -g hub-install-ci)
 sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
 sudo -n cp -a -- "$HUB_FOLDER_STAGE/envelope" "$work/envelope"
 sudo -n chown -R --no-dereference "$uid:$gid" "$work/envelope"
-for f in smoke.py firstboot.sh firstboot.py window-close.py; do
+for f in smoke.py firstboot.sh firstboot.py window-close.py busy.py repair.py transition.py; do
   sudo -n install -m0400 -o "$uid" -g "$gid" "$ctl/$f" "$work/$f"
 done
 printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
@@ -37,13 +37,22 @@ sudo -n chown "$uid:$gid" "$work/config/sentinel"
 sudo -n chmod 0600 "$work/config/sentinel"
 sandbox=(sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$foreign" EXPECTED_ENTRY="$entry" EXPECTED_EXECUTABLE="$exe" EXPECTED_DESCRIPTOR="$descriptor" EXPECTED_FILES="$count")
 timeout 8 "${sandbox[@]}" /bin/bash -c 'set -eu; test "$(stat -f -c %T /dev/shm)" = tmpfs; test -w /dev/shm; p=$(mktemp /dev/shm/hub-check.XXXXXX); rm -- "$p"; test "$(readlink /proc/self/ns/net)" != "$OUTER_NETNS"'
-trap 'rc=$?; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
+trap 'rc=$?; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; printf "Busy stage: "; sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true; printf "Repair stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
 timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/smoke.py"
 test "$(sudo -n cat "$work/result/stage.txt")" = passed
 test ! -e "$work/.cache"
 sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work/.cache"
 timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh"
 test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
+printf 'Observe refusal while the exact installed Hub is running\n'
+timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh" busy
+test "$(sudo -n cat "$work/result/busy-stage.txt")" = busy-passed
+printf 'Busy receipt: '; sudo -n head -c 8193 "$work/result/busy-receipt.json" | jq -ce 'select(.helperExit==78 and .releaseAcceptance==false and .ordinaryCloseObserved)'
+printf 'Perform ordinary same-version repair after normal exit\n'
+timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/repair.py"
+test "$(sudo -n cat "$work/result/transition-stage.txt")" = repair-passed
+printf 'Repair receipt: '; sudo -n head -c 8193 "$work/result/repair-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .exactPayloadsVerified)'
+
 f=release/Diagnostic-Hub-linux-x64.tar.gz
 printf '%s  %s\n' "$(jq -er .sha256 "$HUB_FOLDER_STAGE/archive.identity.json")" "$f" | sha256sum -c -
 record=$(sudo -n sha256sum "$work/result/firstboot-transcript" | cut -d' ' -f1)
