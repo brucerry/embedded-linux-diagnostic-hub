@@ -1,0 +1,78 @@
+name: v0.6.0 AppImage FUSE launch diagnostic
+on:
+  push:
+    branches: [ci/v060-appimage-fuse-20261202]
+    paths:
+      - .github/workflows/v060-appimage-hosted-fuse.yml
+      - scripts/ci/v060-appimage-hosted/**
+permissions:
+  contents: read
+jobs:
+  fuse:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: control
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 2192dccd5eb17772f632e64d27ead4a6698a51d1
+          path: product
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: e3087f238cda9b13620876655bfd5e0ad2874781
+          path: runtime
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Build Linux application from the frozen source
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-appimage-hosted/build.sh
+      - name: Rebuild independently pinned AppImage runtime offline
+        working-directory: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e3087f238cda9b13620876655bfd5e0ad2874781
+          python3 -IB tests/ci/appimage_runtime_fetch_test.py
+          if ! (command -v mksquashfs && command -v desktop-file-validate && command -v xvfb-run); then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends squashfs-tools desktop-file-utils xvfb xauth
+          fi
+          inputs=$(mktemp -d "$RUNNER_TEMP/hub-fuse-runtime-inputs.XXXXXXXX")
+          output=$(mktemp -d "$RUNNER_TEMP/hub-fuse-runtime.XXXXXXXX")
+          lane=scripts/ci/linux-appimage-runtime
+          timeout 360 python3 -IB "$lane/fetch-inputs.py" "$inputs"
+          bash "$lane/rebuild-offline.sh" "$inputs" "$lane/recipe" "$output"
+          printf 'HUB_FUSE_RUNTIME=%s\n' "$output/work/out/runtime-x86_64" >>"$GITHUB_ENV"
+      - name: Compose and verify the exact-source AppImage
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d "$RUNNER_TEMP/hub-fuse-image.XXXXXXXX")
+          bash ../control/scripts/ci/v060-appimage-hosted/compose.sh "$out" "$HUB_FUSE_RUNTIME"
+          printf 'HUB_FUSE_IMAGE_DIR=%s\n' "$out" >>"$GITHUB_ENV"
+      - name: Observe normal FUSE mount and sandboxed GUI exit
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$HUB_FUSE_IMAGE_DIR/Diagnostic-Hub-linux-x64.AppImage"
+          hash="$(sha256sum "$image" | cut -d ' ' -f1)"
+          asar="$(sha256sum "$HUB_FUSE_IMAGE_DIR/readback/resources/app.asar" | cut -d ' ' -f1)"
+          lane=../control/scripts/ci/v060-appimage-hosted
+          if python3 -IB "$lane/probe.py" "$image" "$(printf '%064d' 0)" "$asar" >"$HUB_FUSE_IMAGE_DIR/negative.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'AppImage digest mismatch' "$HUB_FUSE_IMAGE_DIR/negative.log"
+          timeout --kill-after=3 20 python3 -IB "$lane/probe.py" "$image" "$hash" "$asar"
+          work=$(mktemp -d /tmp/hub-fuse.XXXXXXXX)
+          timeout --kill-after=5 75 xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$work"
+          printf '%s  %s\n' "$hash" "$image" | sha256sum -c -
