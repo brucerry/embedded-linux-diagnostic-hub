@@ -263,12 +263,12 @@ jobs:
                   fetch-depth: 1
                   persist-credentials: false
                   clean: false
-            - name: Probe exact packaged Windows worker without running Setup
+            - name: Verify stock NSIS request serialization with no worker or install
               timeout-minutes: 3
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
                   $controller = Join-Path $PWD '.ci-cancel-observer'
                   if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
-                  node (Join-Path $controller 'tests/hosted-windows-setup-install/probe-worker.mjs')
-                  if ($LASTEXITCODE -ne 0) { throw 'Packaged worker diagnostic stopped.' }
+                  node (Join-Path $controller 'tests/hosted-windows-setup-install/probe-nsis-channel.mjs')
+                  if ($LASTEXITCODE -ne 0) { throw 'NSIS request diagnostic stopped.' }
