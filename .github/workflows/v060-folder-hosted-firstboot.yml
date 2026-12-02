@@ -11,7 +11,7 @@ jobs:
   same-archive:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 31
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -22,6 +22,12 @@ jobs:
           persist-credentials: false
           ref: 2192dccd5eb17772f632e64d27ead4a6698a51d1
           path: product
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 4483a8e4633d0c8b6d3ba0d2001a1f701bf68f9f
+          fetch-depth: 64
+          path: history
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.2'
@@ -29,6 +35,9 @@ jobs:
       - name: Build exact Linux folder package without publication
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
-      - name: Run two fresh native scenarios from one build
+      - name: Reconstruct and verify the pinned private test predecessor
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-folder-hosted/build-predecessor.sh
+      - name: Run three native scenarios from one build
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh

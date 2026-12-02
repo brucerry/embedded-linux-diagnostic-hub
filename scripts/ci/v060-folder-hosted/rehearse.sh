@@ -33,6 +33,7 @@ scope() {
   case "$1" in
     maintenance) work=/home/hub-install-ci; account=hub-install-ci; uid=21394; display=181 ;;
     removal) work=/home/hub-remove-ci; account=hub-remove-ci; uid=21395; display=182 ;;
+    transition) work=/home/hub-transition-ci; account=hub-transition-ci; uid=21396; display=183 ;;
     *) return 64 ;;
   esac
   printf 'Open isolated diagnostic scope: %s (UID %s, display %s)\n' "$1" "$uid" "$display"
@@ -48,6 +49,11 @@ scope() {
   sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
   sudo -n cp -a -- "$HUB_FOLDER_STAGE/envelope" "$work/envelope"
   sudo -n chown -R --no-dereference "$uid:$gid" "$work/envelope"
+  if [[ $1 == transition ]]; then
+    [[ $HUB_FOLDER_PREDECESSOR == "$HOME"/.hub-rebuild.rollback-intake.* && ! -L $HUB_FOLDER_PREDECESSOR ]]
+    sudo -n cp -a -- "$HUB_FOLDER_PREDECESSOR/envelope-a" "$work/envelope-a"
+    sudo -n chown -R --no-dereference "$uid:$gid" "$work/envelope-a"
+  fi
   adapters=$(mktemp -d "$HUB_FOLDER_STAGE/adapters.XXXXXXXX")
   bash "$ctl/copy-fixture.sh" "$1" "$adapters"
   for adapter in "$adapters"/*; do
@@ -80,16 +86,20 @@ test "$(sudo -n cat "$work/result/transition-stage.txt")" = repair-passed
 printf 'Repair receipt: '; sudo -n head -c 8193 "$work/result/repair-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .exactPayloadsVerified)'
 
 record_case() {
-  local case_name=$1 hash
+  local case_name=$1 hash predecessor_hash=""
+  if [[ $case_name == transition ]]; then
+    predecessor_hash=$(jq -er '.archive.sha256|select(.=="f4436c5c0b22db37196a634b994712cfaa6994ffff081f22abcd29bb14674971")' "$HUB_FOLDER_STAGE/predecessor.json")
+  fi
   assert_archive
   hash=$(sudo -n sha256sum "$work/result/firstboot-transcript" | cut -d' ' -f1)
   [[ $hash =~ ^[0-9a-f]{64}$ && ${ImageVersion:-} =~ ^[0-9]+([.][0-9]+)+$ ]]
   jq -nc --arg case "$case_name" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
     --arg image "$ImageVersion" --arg control "$GITHUB_SHA" --arg archive "$archive_sha" \
     --arg descriptor "$descriptor" --arg transcript "$hash" --argjson bytes "$archive_bytes" \
-    --arg fixture "$account" --argjson uid "$uid" --argjson display "$display" \
+    --arg fixture "$account" --argjson uid "$uid" --argjson display "$display" --arg predecessor "$predecessor_hash" \
     '{case:$case,run:$run,attempt:$attempt,image:$image,controller:$control,archiveSHA256:$archive,
-      archiveBytes:$bytes,fixture:$fixture,fixtureUid:$uid,displayNumber:$display,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}'
+      archiveBytes:$bytes,fixture:$fixture,fixtureUid:$uid,displayNumber:$display,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}
+      + (if $predecessor=="" then {} else {predecessorArchiveSHA256:$predecessor,firstbootTarget:"predecessor"} end)'
 }
 record_case maintenance
 maintenance_home=$work
@@ -102,4 +112,26 @@ timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/remove.py
 test "$(sudo -n cat "$work/result/remove-stage.txt")" = remove-passed
 printf 'Removal receipt: '; sudo -n head -c 8193 "$work/result/remove-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .payloadAbsent and .settingsAndReportPreserved)'
 record_case removal
+assert_archive
+
+# Install A in a third private account. The transition itself still consumes B from the one staged build.
+trap - EXIT
+scope_transition() {
+  local entry=3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7
+  local exe=9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b
+  local descriptor=a0642b7260972b2d769eb345b94503cbe16314513b6060e06332138c1f2cbc0d
+  local count=80
+  jq -e --arg descriptor "$descriptor" --arg entry "$entry" --argjson count "$count" \
+    'select(.sourceCommit=="f30d8780919ea777fd72952b3e4442bb896e39d2" and .descriptorSHA256==$descriptor and .installSHA256==$entry and .files==$count and .releaseAcceptance==false)' \
+    "$HUB_FOLDER_STAGE/predecessor.json" >/dev/null
+  scope transition
+}
+scope_transition
+trap 'rc=$?; printf "Transition stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Predecessor install stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "Predecessor first boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
+firstboot
+printf '%s  %s\n' "$descriptor" "$work/envelope/diagnostic-hub-setup-payload.json" | sudo -n sha256sum -c -
+timeout --kill-after=8 295 "${sandbox[@]}" /usr/bin/python3 -IB "$work/upgrade-rollback.py"
+test "$(sudo -n cat "$work/result/transition-stage.txt")" = transition-passed
+printf 'Transition receipt: '; sudo -n head -c 8193 "$work/result/transition-receipt.json" | jq -ce --argjson stagedFiles "$count" 'select(.releaseAcceptance==false and .restoredFiles==80 and .retainedCandidateFiles==$stagedFiles and .settingsAndReportUnchanged and .originalJournalUnchanged and .originalInstallationRecordRestored)'
+record_case transition
 assert_archive
