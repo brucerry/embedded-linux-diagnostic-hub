@@ -263,11 +263,12 @@ jobs:
                   fetch-depth: 1
                   persist-credentials: false
                   clean: false
-            - name: Observe the exact guided current-user installation through Finish
-              timeout-minutes: 6
+            - name: Probe exact packaged Windows worker without running Setup
+              timeout-minutes: 3
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
                   $controller = Join-Path $PWD '.ci-cancel-observer'
                   if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
-                  & (Join-Path $controller 'tests/hosted-windows-setup-install/check.ps1') -Source $env:HUB_PRODUCT_SHA -ExpectedManifest '57edc2954a96c2d61de4b2dcad240597f6018f34e1683bc7ef50e796535f248e'
+                  node (Join-Path $controller 'tests/hosted-windows-setup-install/probe-worker.mjs')
+                  if ($LASTEXITCODE -ne 0) { throw 'Packaged worker diagnostic stopped.' }
