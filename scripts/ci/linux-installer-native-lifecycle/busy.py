@@ -165,7 +165,12 @@ def main():
                 x['request_close'](app.pid, APP)
                 assert app.wait(timeout=20) == 0
     assert not proc.exists()
-    data = {'kind':'linux-folder-busy-diagnostic', 'appStayedOpenDuringRefusal':True,
+    work = '.DiagnosticHub-maintenance-' + hashlib.sha256(str(TARGET).encode()).hexdigest()[:20]
+    data = {'schemaVersion':1, 'kind':'linux-folder-busy-diagnostic',
+            'installationRecordSHA256':before['0:Diagnostic-Hub/.diagnostic-hub-installation.json'][1],
+            'manifestSHA256':before['0:Diagnostic-Hub/.diagnostic-hub-release.json'][1],
+            'completedJournalSHA256':before[f'0:{work}/completed-journal.json'][1],
+            'appStayedOpenDuringRefusal':True,
             'helperExit':78, 'noConsentPrompt':True, 'installedAndMaintenanceUnchanged':True,
             'profileSentinelPreserved':True, 'ordinaryCloseObserved':True,
             'transcriptSHA256':hashlib.sha256(transcript).hexdigest(), 'releaseAcceptance':False}

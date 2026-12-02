@@ -6,6 +6,8 @@ on:
       - .github/workflows/linux-installer-native-lifecycle.yml
       - scripts/ci/linux-installer-native-lifecycle/**
       - scripts/ci/linux-appimage-runtime/**
+      - tests/ci/linux_folder_busy_receipt_test.py
+      - tests/ci/linux_folder_remove_probe_test.py
       - tests/ci/appimage_runtime_fetch_test.py
 permissions:
   contents: read
@@ -17,11 +19,21 @@ jobs:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        lifecycle: [repair_and_update, removal]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           fetch-depth: 64
+      - name: Verify busy receipt and removal driver fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB tests/ci/linux_folder_busy_receipt_test.py
+          python3 -IB tests/ci/linux_folder_remove_probe_test.py
       - name: Verify runner and all pinned source commits
         shell: bash
         run: |
@@ -209,6 +221,7 @@ jobs:
               --firstboot-from "$record/diagnostic.json" \
               "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/firstboot.json"
       - name: Verify maintenance refusal while the exact installed Hub is open
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         id: busy
         shell: bash
         run: |
@@ -228,12 +241,60 @@ jobs:
           esac
           printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
       - name: Busy refusal witness / ${{ steps.busy.outputs.stage }} / exit ${{ steps.busy.outputs.code }}
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         env:
           STAGE: ${{ steps.busy.outputs.stage }}
           CODE: ${{ steps.busy.outputs.code }}
         run: test "$STAGE" = busy-passed && test "$CODE" = 0
+      - name: Bind busy refusal to the same confirmed installation
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_JOB" = first_install
+          record="$HUB_FOLDER_INSTALL_EVIDENCE"
+          test -d "$record" && test ! -L "$record"
+          /usr/bin/sudo -n -u hub-install-ci -- /usr/bin/head -c 8193 \
+            /home/hub-install-ci/result/busy-receipt.json | \
+            /usr/bin/python3 -IB scripts/ci/linux-installer-native-lifecycle/bind-folder-install.py \
+              --firstboot-from "$record/diagnostic.json" --busy-after "$record/firstboot.json" \
+              "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/busy.json"
+      - name: Remove the newly confirmed disposable no-menu installation
+        if: ${{ matrix.lifecycle == 'removal' }}
+        id: removal
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          work=/home/hub-install-ci
+          uid=21394
+          gid=$(id -g hub-install-ci)
+          for name in remove.py transition.py; do
+            sudo -n install -m0400 -o "$uid" -g "$gid" "scripts/ci/linux-installer-native-lifecycle/$name" "$work/$name"
+          done
+          outer_netns=$(readlink /proc/self/ns/net)
+          rc=0
+          bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i \
+            PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" \
+            LANG=C.UTF-8 OUTER_NETNS="$outer_netns" timeout 150 /usr/bin/python3 -IB "$work/remove.py" || rc=$?
+          stage=$(sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true)
+          case "$stage" in
+            remove-entered|remove-initial-confirmed|remove-submitted|remove-consented|remove-helper-retired|remove-retained-before-consent|remove-retained-after-consent|remove-passed) ;;
+            *) stage=remove-preflight-failed ;;
+          esac
+          printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
+      - name: Removal witness / ${{ steps.removal.outputs.stage }} / exit ${{ steps.removal.outputs.code }}
+        if: ${{ matrix.lifecycle == 'removal' && !cancelled() }}
+        shell: bash
+        env:
+          STAGE: ${{ steps.removal.outputs.stage }}
+          CODE: ${{ steps.removal.outputs.code }}
+        run: test "$STAGE" = remove-passed && test "$CODE" = 0
       - name: Verify same-version repair using the exact confirmed package
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         id: repair
         shell: bash
         run: |
@@ -256,6 +317,7 @@ jobs:
           esac
           printf 'stage=%s\ncode=%s\n' "$stage" "$rc" >> "$GITHUB_OUTPUT"
       - name: Repair witness / ${{ steps.repair.outputs.stage }} / exit ${{ steps.repair.outputs.code }}
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         env:
           STAGE: ${{ steps.repair.outputs.stage }}
@@ -263,6 +325,7 @@ jobs:
         run: test "$STAGE" = repair-passed && test "$CODE" = 0
 
       - name: Bind real repair to the same confirmed install and archived journal
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -277,9 +340,11 @@ jobs:
               --firstboot-from "$record/diagnostic.json" --repair-after "$record/firstboot.json" \
               "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$record/repair.json"
       - name: Verify pinned AppImage fetch recovery
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         run: python3 -IB tests/ci/appimage_runtime_fetch_test.py
       - name: Rebuild the pinned AppImage runtime with offline inputs
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -295,6 +360,7 @@ jobs:
           bash "$lane/rebuild-offline.sh" "$inputs" "$lane/recipe" "$output"
           printf 'HUB_INTEGRATED_APPIMAGE_RUNTIME=%s\n' "$output/work/out/runtime-x86_64" >> "$GITHUB_ENV"
       - name: Assemble and match both current and future AppImages
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -305,6 +371,7 @@ jobs:
             "$HUB_INTEGRATED_APPIMAGE_RUNTIME" "$out" "$GITHUB_WORKSPACE"
           printf 'HUB_INTEGRATED_UPDATER_PAIR=%s\n' "$out" >> "$GITHUB_ENV"
       - name: Verify private updater display prerequisites
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -316,6 +383,7 @@ jobs:
           fi
           for name in Xvfb xauth xdpyinfo xprop xwininfo; do test -x "/usr/bin/$name"; done
       - name: Verify real AppImage update and cleanup on that exact pair
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         id: exact_updater
         shell: bash
         run: |
@@ -334,6 +402,7 @@ jobs:
           esac
           printf 'phase=%s\ncode=%s\n' "$phase" "$rc" >> "$GITHUB_OUTPUT"
       - name: Integrated updater witness / ${{ steps.exact_updater.outputs.phase }} / exit ${{ steps.exact_updater.outputs.code }}
+        if: ${{ matrix.lifecycle == 'repair_and_update' }}
         shell: bash
         env:
           PHASE: ${{ steps.exact_updater.outputs.phase }}
