@@ -77,10 +77,11 @@ jobs:
                   node --input-type=module - <<'JS'
                   import assert from 'node:assert/strict';
                   import { readFileSync } from 'node:fs';
+                  import { resolve } from 'node:path';
                   import { macAsset, macManifest, validateMacManifest } from './scripts/lib/macos-release.mjs';
                   import { sampleMacArchive } from './scripts/lib/macos-payload-identity.mjs';
                   const arch=process.env.HUB_MAC_ARCH, commit=process.env.HUB_PRODUCT_SHA, asset=macAsset(arch);
-                  const zip=await sampleMacArchive('release/'+asset);
+                  const zip=await sampleMacArchive(resolve('release',asset));
                   const info=JSON.parse(readFileSync('release/'+macManifest(arch),'utf8'));
                   validateMacManifest(info,{arch,commit,version:'0.6.0',sha256:zip.sha256});
                   assert.equal(info.signature,'ad-hoc'); assert.equal(info.notarized,false);
