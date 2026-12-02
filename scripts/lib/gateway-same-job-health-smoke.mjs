@@ -283,6 +283,12 @@ export async function runSameJobGatewayHealthSmoke(raw, supplied) {
         const installation = await io('installed-byte-census', () =>
             observer.observeInstallation(),
         );
+        if (ports.prepareInstalledJS !== undefined) {
+            assert.equal(typeof ports.prepareInstalledJS, 'function');
+            await io('bind-installed-js-observation', () =>
+                ports.prepareInstalledJS(record, installation),
+            );
+        }
         phase = 'original-dependency-byte-comparison';
         const dependencyOrigin = observer.observeDependencyOrigin(archives);
         // Resolve as data only. No SSH2 load, host key, Server, Client or module-init claim here.

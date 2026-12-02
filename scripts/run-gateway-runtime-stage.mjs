@@ -15,6 +15,8 @@ import { startInstrumentedChildOutput } from './lib/instrumented-gateway-output.
 export const TWO_STAGE_BRANCH = 'ci/v060-gateway-two-stage-20261117';
 export const RUNTIME_COMPLETE =
     'Gateway runtime health/auth/normal-close complete; no SSH or release qualification.\n';
+export const GATEWAY_DIAGNOSTIC_PRELOAD = 'scripts/lib/gateway-installed-js-preload.mjs';
+const JS_BOOTSTRAP = Object.freeze([GATEWAY_DIAGNOSTIC_PRELOAD]);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 export function selectRuntimeStage(runtime) {
@@ -222,6 +224,17 @@ async function runStage(runtime, handoff, originalHash, ports, takeAdapter) {
         const bytes = await sourceFile(name, 4 * 1024 ** 2);
         sourceFiles[name] = digest(bytes);
     }
+    const jsBootstrap = [];
+    if (ports.observeInstalledJS === true) {
+        for (const name of JS_BOOTSTRAP) {
+            const bytes = await sourceFile(name, 1024 ** 2);
+            jsBootstrap.push({
+                path: selected.sourceRoot + '/' + name,
+                bytes: bytes.length,
+                sha256: digest(bytes),
+            });
+        }
+    }
     ports.files.owner.assertSettled();
     const adapter = takeAdapter(
         ports.makeAdapter({
@@ -232,6 +245,10 @@ async function runStage(runtime, handoff, originalHash, ports, takeAdapter) {
             pythonPath,
             pythonSHA256,
             sourceFiles,
+            ...(jsBootstrap.length ? {
+                jsBootstrap,
+                jsPreload: selected.sourceRoot + '/' + GATEWAY_DIAGNOSTIC_PRELOAD,
+            } : {}),
         }),
     );
     assert.ok(adapter && typeof adapter.run === 'function');
@@ -244,6 +261,7 @@ async function runStage(runtime, handoff, originalHash, ports, takeAdapter) {
         builder: record.builder,
     });
     assert.equal(result.releaseAcceptance, false);
+    if (ports.observeInstalledJS === true) assert.equal(result.installedJSObservation?.observerRetired, true);
     assert.deepEqual(result.originalBuildRecord, expected.buildRecord);
     assert.equal(result.runtime.receipt.status, 'cli-health-auth-and-direct-close-observed');
     assert.deepEqual(
@@ -291,6 +309,7 @@ async function main() {
                     files: createOwnedWebFiles(fs),
                     readPackage: readGatewayRuntimePackage,
                     makeAdapter: createGatewaySmokePhysicalAdapter,
+                    observeInstalledJS: true,
                 },
             ),
             { setInterval, clearInterval },

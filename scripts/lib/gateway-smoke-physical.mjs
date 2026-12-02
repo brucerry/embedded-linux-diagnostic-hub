@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { observeGatewayKernelExecutable } from './gateway-kernel-executable-observer.mjs';
 import { performance } from 'node:perf_hooks';
@@ -96,6 +96,7 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
             'pythonPath',
             'pythonSHA256',
             'sourceFiles',
+            ...(raw.jsBootstrap === undefined ? [] : ['jsBootstrap', 'jsPreload']),
         ].sort(),
     );
     for (const key of ['sourceRoot', 'temporaryRoot', 'nodePath', 'pythonPath']) absolute(raw[key]);
@@ -104,6 +105,13 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
     for (const digest of [raw.pythonSHA256, ...Object.values(raw.sourceFiles)])
         assert.match(digest, /^[a-f0-9]{64}$/);
     const selected = structuredClone(raw);
+    const hash = (b) => createHash('sha256').update(b).digest('hex');
+    if (selected.jsBootstrap !== undefined) {
+        assert.equal(native, bindings);
+        assert.equal(selected.jsPreload, selected.sourceRoot + '/scripts/lib/gateway-installed-js-preload.mjs');
+        assert.ok(Array.isArray(selected.jsBootstrap) && selected.jsBootstrap.length === 1);
+    }
+    let jsObservation;
     for (const key of [
         'identity',
         'inherited',
@@ -507,6 +515,26 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
             }
             return resolved;
         },
+        ...(selected.jsBootstrap ? {
+            async prepareInstalledJS(record, installation) {
+                assert.ok(!jsObservation && installRoot === installation.root);
+                const manifest = path.posix.dirname(installRoot) + '/installed-js-observation.json';
+                const receipt = manifest + '.receipt';
+                const observerPath = selected.jsPreload;
+                const observerFile = selected.jsBootstrap.find((row) => row.path === observerPath);
+                assert.ok(observerFile);
+                const bytes = Buffer.from(JSON.stringify({
+                    record: { context: record.context, payload: record.payload },
+                    installation,
+                    observerSHA256: observerFile.sha256,
+                    bootstrap: selected.jsBootstrap,
+                    receipt,
+                }));
+                assert.ok(bytes.length <= 1024 ** 2);
+                await files.filesystem.writeFile(manifest, bytes, { flag: 'wx' });
+                jsObservation = { manifest, receipt, sha256: hash(bytes), installation };
+            },
+        } : {}),
         randomBytes: (length) => native.randomBytes(length),
         setTimer: (callback, delay) => native.setTimer(callback, delay),
         clearTimer: (timer) => native.clearTimer(timer),
@@ -553,7 +581,17 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
                 ]),
             );
             gatewayToken = options.env.HUB_GATEWAY_TOKEN;
-            const service = launch(file, args, options);
+            assert.equal(Boolean(jsObservation), Boolean(selected.jsBootstrap));
+            const service = jsObservation
+                ? launch(file, ['--import', selected.jsPreload, ...args], {
+                    ...options,
+                    env: {
+                        ...options.env,
+                        HUB_DIAGNOSTIC_JS_MANIFEST: jsObservation.manifest,
+                        HUB_DIAGNOSTIC_JS_MANIFEST_SHA256: jsObservation.sha256,
+                    },
+                })
+                : launch(file, args, options);
             if (native === bindings) {
                 assert.ok(!kernelObservation);
                 kernelObservation = new Promise((resolve, reject) => {
@@ -624,7 +662,25 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
                 const evidence = await kernelObservation;
                 assert.equal(evidence.executableSHA256, expectedNodeSHA256);
                 assert.equal(evidence.releaseAcceptance, false);
-                return { ...result, kernelExecutableObservation: evidence };
+                if (!jsObservation) return { ...result, kernelExecutableObservation: evidence };
+                const observed = JSON.parse(await readCurrentGatewayBuildFile(
+                    jsObservation.receipt, 1024 ** 2, selected.uid, files.filesystem,
+                ));
+                assert.equal(observed.kind, 'gateway-ssh2-wasm-startup-diagnostic');
+                assert.equal(observed.schemaVersion, 1);
+                assert.equal(observed.manifestSHA256, jsObservation.sha256);
+                const expectedCreator = jsObservation.installation.files.find(({ path }) =>
+                    path === 'node_modules/ssh2/lib/protocol/crypto/poly1305.js',
+                );
+                assert.ok(expectedCreator);
+                assert.equal(observed.creatorSHA256, expectedCreator.sha256);
+                assert.equal(observed.bytecodeSHA256,
+                    'e43ac7cd96599ab0d877b65158ebba07f289dcbf3e4eb4592240c4bf27527bd9');
+                assert.equal(observed.bytecodeBytes, 10006);
+                assert.equal(observed.sameContext, true);
+                assert.equal(observed.observerRetired, true);
+                assert.equal(observed.releaseAcceptance, false);
+                return { ...result, kernelExecutableObservation: evidence, installedJSObservation: observed };
             } catch (cause) {
                 throw Object.assign(bad(cause), { owner });
             }

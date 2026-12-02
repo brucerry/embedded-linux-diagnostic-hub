@@ -89,7 +89,7 @@ jobs:
               run: |
                   test "$PRODUCER_OUTCOME" = success
                   test "$PRODUCER_RESULT" = producer-ready
-            - name: Observe the same Gateway package live executable, loopback health, auth and normal close
+            - name: Observe the same Gateway package live executable, SSH2 WASM call site, health and normal close
               id: runtime
               if:
                   ${{ success() && steps.producer.outcome == 'success' &&
