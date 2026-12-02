@@ -20,7 +20,7 @@ const fsType = function (mount) {
     let mount;
     try {
         const record = await app.evaluate(({app,BrowserWindow})=>({
-            version:app.getVersion(),packaged:app.isPackaged,mount:process.env.APPDIR,image:process.env.APPIMAGE,
+            pid:process.pid,version:app.getVersion(),packaged:app.isPackaged,mount:process.env.APPDIR,image:process.env.APPIMAGE,
             noSandbox:process.argv.includes('--no-sandbox'),
             sandbox:BrowserWindow.getAllWindows()[0]?.webContents.getLastWebPreferences()?.sandbox
         }));
@@ -35,10 +35,12 @@ const fsType = function (mount) {
         assert.match(type,/^fuse(?:\.|$)/);
         const page=await app.firstWindow();
         await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
+        assert.ok(Number.isSafeInteger(record.pid) && record.pid>1);
+        const witness=JSON.parse(execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'maps.py'),String(record.pid),mount,realpathSync(process.argv[5])],{encoding:'utf8',timeout:12000}));
         await app.close();
         assert.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         assert.equal(fsType(mount),'');
-        console.log(JSON.stringify({case:'native-fuse-gui',version:record.version,filesystem:type,normalExit:true,chromiumSandbox:true,mountReleased:true,releaseAcceptance:false}));
+        console.log(JSON.stringify({case:'native-fuse-gui',version:record.version,filesystem:type,normalExit:true,chromiumSandbox:true,mountReleased:true,releaseAcceptance:false,launcherAndMainSharePid:child.pid===record.pid,witness}));
     } finally { if(child.exitCode===null && !child.signalCode) await app.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -4,7 +4,7 @@ umask 077
 test "$#" -eq 2
 out=$(realpath -e "$1")
 runtime=$(realpath -e "$2")
-test "$(git rev-parse HEAD HEAD^{tree})" = $'2192dccd5eb17772f632e64d27ead4a6698a51d1\n239e2a4398fe884f7ea3417dbe376baebfdbef67'
+test "$(git rev-parse HEAD HEAD^{tree})" = $'d883ccc7af6c95bd2510eda1b1bbe9ab91bee330\nfc1592b29dec9cabf4513d0c0d004cd49d88969d'
 git diff --exit-code HEAD
 printf '%s  %s\n' a2ec544005ca424d2262b1379e39abef4c21d310b8190aadbbcae8ea9c28f57e "$runtime" | sha256sum -c -
 archive=release/Diagnostic-Hub-linux-x64.tar.gz

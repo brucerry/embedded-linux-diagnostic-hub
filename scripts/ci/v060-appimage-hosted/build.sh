@@ -5,8 +5,8 @@ umask 022
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 && $GITHUB_REPOSITORY == brucerry/embedded-linux-diagnostic-hub ]]
 [[ $GITHUB_REF == refs/heads/ci/v060-appimage-fuse-20261202 ]]
 test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
-test "$(git rev-parse HEAD)" = 2192dccd5eb17772f632e64d27ead4a6698a51d1
-test "$(git rev-parse HEAD^{tree})" = 239e2a4398fe884f7ea3417dbe376baebfdbef67
+test "$(git rev-parse HEAD)" = d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
+test "$(git rev-parse HEAD^{tree})" = fc1592b29dec9cabf4513d0c0d004cd49d88969d
 test -z "$(git status --porcelain --untracked-files=all)"
 test "$(node --version)" = v24.22.2
 printf '%s  %s\n' 904a6d3484241d466989f9df9ba3aab822b1496191bdb28230eb491a55c32a52 "$(realpath "$(command -v node)")" | sha256sum -c -
@@ -19,7 +19,7 @@ printf '%s  %s\n' 5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6
 mkdir "$stage/electron-dist"
 unzip -q "$stage/electron.zip" -d "$stage/electron-dist"
 npm run build
-bash ../control/scripts/ci/v060-folder-hosted/native-build.sh "$PWD" "$stage"
+bash ../control/scripts/ci/v060-appimage-hosted/native-build.sh "$PWD" "$stage"
 node node_modules/electron-builder/out/cli/cli.js --linux tar.gz --x64 --publish never --config.electronDist="$stage/electron-dist"
 git diff --exit-code HEAD
 f=release/Diagnostic-Hub-linux-x64.tar.gz

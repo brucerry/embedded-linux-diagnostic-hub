@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          ref: 2192dccd5eb17772f632e64d27ead4a6698a51d1
+          ref: d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
           path: product
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -79,9 +79,6 @@ jobs:
           grep -F 'AppImage digest mismatch' "$HUB_FUSE_IMAGE_DIR/negative.log"
           timeout --kill-after=3 20 python3 -IB "$lane/probe.py" "$image" "$hash" "$asar"
           work=$(mktemp -d /tmp/hub-fuse.XXXXXXXX)
-          timeout --kill-after=5 75 xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$work"
+          timeout 15 python3 -IB "$lane/pin-runtime-inputs.py" "$image" "$hash" "$work/runtime-inputs.json"
+          timeout --kill-after=5 75 xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$work" "$work/runtime-inputs.json"
           printf '%s  %s\n' "$hash" "$image" | sha256sum -c -
-      - name: Upgrade public v0.5.2 to the same tested AppImage
-        working-directory: product
-        shell: bash
-        run: bash ../control/scripts/ci/v060-appimage-hosted/upgrade-public.sh "$HUB_FUSE_IMAGE_DIR/Diagnostic-Hub-linux-x64.AppImage" "$HUB_FUSE_IMAGE_SHA256"
