@@ -4,7 +4,7 @@ sys.path.insert(0, "/fixture")
 from linux_observer import observe, renderer_sample
 from renderer_proof import verify
 from web_host import serve
-from memory_sample import sample, validate
+from memory_sample import census, sample, validate
 
 PIN = "ded93a9c9a53a1ae040f08124badcca95c938e9d5015ff340c3b5538c41bf39e"
 
@@ -33,11 +33,12 @@ r=bounded('ready.json')
 browser, parent, flags=observe(r['pid'],group,True,PIN)
 assert parent==cont.pid and browser['filters']>=baseline
 pre=renderer_sample(r['rendererPids'],r['pid'],group)
-memory_before=sample(browser,pre,group)
+memory_before=sample(browser,pre,group,cont.pid)
 time.sleep(.12)
 post=renderer_sample(r['rendererPids'],r['pid'],group)
-memory=[memory_before,sample(browser,post,group)]
+memory=[memory_before,sample(browser,post,group,cont.pid)]
 validate(memory,len(pre))
+whole=census(browser,post,group,cont.pid)
 assert all(p['filters']>baseline for p in pre)
 assert observe(r['pid'],group)[0]==browser
 with pathlib.Path('/tmp/close').open('x') as target:
@@ -61,7 +62,7 @@ while True:
         time.sleep(.025)
 assert sorted(p.name for p in pathlib.Path('/proc').iterdir() if p.name.isascii() and p.name.isdigit())==['1']
 result=verify(dict(browserSHA256=PIN,launchFlags=flags,browser=browser,renderersBefore=pre,renderersAfter=post,retirement=dict(browserPid=e['pid'],browserStart=browser['start'],exitCode=e['code'],signal=e['signal'],scopeEmpty=True)),PIN)
-owned = [[p["pid"],p["start"]] for p in [browser,*pre]]
+owned = [[role,p["pid"],p["start"]] for role,p in whole]
 identity_digest = hashlib.sha256(json.dumps(owned,separators=(",",":")).encode()).hexdigest()
-result.update(processIdentitySHA256=identity_digest, controlFilters=baseline,browserFilters=browser['filters'],rendererFilters=[p['filters'] for p in pre],observedRenderers=len(pre),wholeNamespaceEmpty=True, archiveSHA256=archive_sha, servedPaths=sorted(set(served)), productStartupObserved=True, environmentBound=False, memoryScope="browser-and-observed-renderers-only", memorySamples=memory)
+result.update(processIdentitySHA256=identity_digest, controlFilters=baseline,browserFilters=browser['filters'],rendererFilters=[p['filters'] for p in pre],observedRenderers=len(pre),wholeNamespaceEmpty=True, archiveSHA256=archive_sha, servedPaths=sorted(set(served)), productStartupObserved=True, environmentBound=False, memoryScope="complete-owned-browser-descendant-census", memorySamples=memory)
 print(json.dumps(result,sort_keys=True))

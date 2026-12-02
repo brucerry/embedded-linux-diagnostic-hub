@@ -44,14 +44,14 @@ def bind(out, proof):
     assert v["archiveSHA256"] == ARCHIVE["sha256"] and v["productStartupObserved"] is True
     assert v["rendererEvidenceConsistent"] is True and v["wholeNamespaceEmpty"] is True
     assert v["releaseAcceptance"] is False and v["environmentBound"] is False
-    assert v["memoryScope"]=="browser-and-observed-renderers-only"
+    assert v["memoryScope"]=="complete-owned-browser-descendant-census"
     assert validate(v["memorySamples"],v["observedRenderers"])
-    identities = [[r["pid"],r["start"]] for r in v["memorySamples"][0]["rows"]]
+    identities = [[r["role"],r["pid"],r["start"]] for r in v["memorySamples"][0]["rows"]]
     assert v["processIdentitySHA256"] == sha(json.dumps(identities,separators=(",",":")).encode())
     samples=tuple({k:s[k] for k in ("selectedPssKiB","selectedRssKiB")} for s in v["memorySamples"])
     sample_bytes=json.dumps(v["memorySamples"],sort_keys=True,separators=(",",":")).encode()
     return {"kind":"hosted-exact-web-startup-smoke", "memorySamplesSHA256":sha(sample_bytes),
-            "memoryScope":v["memoryScope"],"processIdentitySHA256":v["processIdentitySHA256"],"selectedProcessMemoryKiB":samples,"context":context,"observer":observer,
+            "memoryScope":v["memoryScope"],"processIdentitySHA256":v["processIdentitySHA256"],"ownedTreeMemoryKiB":samples,"context":context,"observer":observer,
             "archiveSHA256":ARCHIVE["sha256"],"preflightSHA256":sha(pre),"browserProofSHA256":sha(raw),
             "productStartupObserved":True,"resourceQualification":False,"releaseAcceptance":False}
 

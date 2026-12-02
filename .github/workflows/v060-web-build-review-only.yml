@@ -77,7 +77,7 @@ jobs:
                   work="$RUNNER_TEMP/hub-web-browser-startup"
                   curl -fSs --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 119809080 -o "$work/browser.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
                   python3 -I -B .github/ci/web-product-startup/stage-browser.py "$work/browser.zip" "$work/staged"
-            - name: Measure owned Chromium process memory on the exact same-job Hub Web ZIP
+            - name: Measure the full owned Chromium tree on the exact same-job Hub Web ZIP
               env:
                   HUB_CHECK_RUN_ID: ${{ job.check_run_id }}
               shell: bash
