@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import threading
 import sys
 
 BRANCH = 'ci/v060-gateway-two-stage-20261117'
@@ -92,6 +93,51 @@ def publish(environment, role, result, reason, original_hash):
     finally:os.close(fd)
 
 
+PHASES = tuple(b"gateway-diagnostic-phase: " + x + b"\n" for x in (
+    b"readback", b"runtime-inputs", b"installed-census", b"child-spawned",
+    b"health-closed", b"receipt-verified",
+))
+
+
+def observe_runtime_progress(argv, root, env, original):
+    read_fd, write_fd = os.pipe()
+    phases = []
+    valid = False
+    def read_phases():
+        nonlocal valid
+        try:
+            with os.fdopen(read_fd, "rb") as channel:
+                for line in PHASES:
+                    found = channel.readline(81)
+                    if found != line:
+                        return
+                    phases.append(line)
+                    sys.stdout.write(line.decode("ascii"))
+                    sys.stdout.flush()
+                valid = channel.read(1) == b""
+        except OSError:
+            pass
+
+    try:
+        child = subprocess.Popen(
+            argv, cwd=root, env={**env, "HUB_DIAGNOSTIC_PHASE_FD": str(write_fd)},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            pass_fds=(write_fd,), shell=False,
+        )
+    except BaseException:
+        os.close(read_fd)
+        raise
+    finally:
+        os.close(write_fd)
+    thread = threading.Thread(target=read_phases, daemon=True)
+    thread.start()
+    stdout, stderr = child.communicate(original)
+    thread.join(timeout=1)
+    closed = child.poll() is not None and child.stdin.closed and child.stdout.closed and child.stderr.closed
+    return child.returncode, stdout, stderr, closed and not thread.is_alive() and valid
+
+
+
 def main(role, environment=os.environ):
     result,reason,original_hash='failed','operation-failed','none'
     try:
@@ -107,13 +153,14 @@ def main(role, environment=os.environ):
             original=COMMON.read(binding,16384)
             assert hashlib.sha256(original).hexdigest()==original_hash
             argv=[str(node),str(root/'scripts/run-gateway-runtime-stage.mjs'),original_hash]
-        child=subprocess.Popen(argv,cwd=root,env=env,stdin=subprocess.PIPE if original is not None else subprocess.DEVNULL,
-                               stdout=subprocess.PIPE,stderr=subprocess.PIPE,shell=False)
-        # The frozen entrypoints emit only bounded identities/fixed messages. No signals or
-        # forced exit are used to hide an unclosed child; the job's existing timeout remains.
-        stdout,stderr=child.communicate(original)
-        assert child.poll() is not None and child.stdout.closed and child.stderr.closed
-        result,reason=classify(role,child.returncode,stdout,stderr,child.stdin is None or child.stdin.closed)
+        if role=='runtime':
+            code,stdout,stderr,settled=observe_runtime_progress(argv,root,env,original)
+        else:
+            child=subprocess.Popen(argv,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE,stderr=subprocess.PIPE,shell=False)
+            stdout,stderr=child.communicate()
+            code,settled=child.returncode,child.poll() is not None and child.stdout.closed and child.stderr.closed
+        result,reason=classify(role,code,stdout,stderr,settled)
         if result=='producer-ready':
             value=json.loads(stdout)
             assert value['context']['sourceCommit']==environment['GITHUB_SHA']

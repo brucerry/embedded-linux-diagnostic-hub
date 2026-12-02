@@ -96,6 +96,7 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
             'pythonPath',
             'pythonSHA256',
             'sourceFiles',
+            ...(raw.progress === undefined ? [] : ['progress']),
             ...(raw.jsBootstrap === undefined ? [] : ['jsBootstrap', 'jsPreload']),
         ].sort(),
     );
@@ -104,7 +105,9 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
     assert.deepEqual(Object.keys(raw.sourceFiles).sort(), [...GATEWAY_RUNTIME_CHILD_FILES].sort());
     for (const digest of [raw.pythonSHA256, ...Object.values(raw.sourceFiles)])
         assert.match(digest, /^[a-f0-9]{64}$/);
-    const selected = structuredClone(raw);
+    const { progress, ...selection } = raw;
+    if (progress !== undefined) assert.equal(typeof progress, 'function');
+    const selected = structuredClone(selection);
     const hash = (b) => createHash('sha256').update(b).digest('hex');
     if (selected.jsBootstrap !== undefined) {
         assert.equal(native, bindings);
@@ -405,6 +408,7 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
         retained.delete(owner);
     }
     const ports = Object.freeze({
+        ...(progress ? { progress } : {}),
         filesystem,
         custody: owner,
         writeExclusive: (file, bytes) => files.filesystem.writeFile(file, bytes, { flag: 'wx' }),
@@ -601,7 +605,9 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
                         service.removeListener('error', reject);
                         // Complete this bounded diagnostic before the health probes can close the child.
                         try {
-                            resolve(observeGatewayKernelExecutable(service.pid, selected.nodePath, expectedNodeSHA256));
+                            const observed = observeGatewayKernelExecutable(service.pid, selected.nodePath, expectedNodeSHA256);
+                            progress?.('child-spawned');
+                            resolve(observed);
                         } catch (error) {
                             reject(error);
                         }
@@ -659,6 +665,7 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
                 expectedNodeSHA256 = input.builder.runtime.executableSHA256;
                 const result = await runSameJobGatewayHealthSmoke(input, ports);
                 if (native !== bindings) return result;
+                progress?.('health-closed');
                 assert.ok(kernelObservation);
                 const evidence = await kernelObservation;
                 assert.equal(evidence.executableSHA256, expectedNodeSHA256);
@@ -681,6 +688,7 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
                 assert.equal(observed.sameContext, true);
                 assert.equal(observed.observerRetired, true);
                 assert.equal(observed.releaseAcceptance, false);
+                progress?.('receipt-verified');
                 return { ...result, kernelExecutableObservation: evidence, installedJSObservation: observed };
             } catch (cause) {
                 throw Object.assign(bad(cause), { owner });

@@ -1,6 +1,7 @@
 // Standalone runtime stage. It never calls a producer or creates an SSH fixture.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
+import { writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -163,6 +164,7 @@ async function runStage(runtime, handoff, originalHash, ports, takeAdapter) {
         ports.files.filesystem,
         selected.uid,
     );
+    ports.progress?.('readback');
     assert.equal(expected.context.runId, runtime.environment.GITHUB_RUN_ID);
     assert.equal(expected.context.runAttempt, '1');
     assert.equal(expected.context.jobKey, 'gateway_build');
@@ -245,6 +247,7 @@ async function runStage(runtime, handoff, originalHash, ports, takeAdapter) {
             pythonPath,
             pythonSHA256,
             sourceFiles,
+            ...(ports.progress ? { progress: ports.progress } : {}),
             ...(jsBootstrap.length ? {
                 jsBootstrap,
                 jsPreload: selected.sourceRoot + '/' + GATEWAY_DIAGNOSTIC_PRELOAD,
@@ -284,6 +287,14 @@ async function main() {
     try {
         const { observeOwnedGatewayJob } = await import('./observe-gateway-health-job.mjs');
         assert.equal(process.argv.length, 3);
+        const phaseValue = process.env.HUB_DIAGNOSTIC_PHASE_FD;
+        const phaseFD = phaseValue === undefined ? undefined : Number(phaseValue);
+        if (phaseFD !== undefined)
+            assert.ok(/^[1-9][0-9]{0,3}$/.test(phaseValue) && phaseFD > 2);
+        const progress = phaseFD === undefined ? undefined : (phase) => {
+            const line = Buffer.from('gateway-diagnostic-phase: ' + phase + '\n');
+            assert.ok(line.length < 80 && writeSync(phaseFD, line) === line.length);
+        };
         const chunks = [];
         let total = 0,
             count = 0;
@@ -310,6 +321,7 @@ async function main() {
                     readPackage: readGatewayRuntimePackage,
                     makeAdapter: createGatewaySmokePhysicalAdapter,
                     observeInstalledJS: true,
+                    ...(progress ? { progress } : {}),
                 },
             ),
             { setInterval, clearInterval },

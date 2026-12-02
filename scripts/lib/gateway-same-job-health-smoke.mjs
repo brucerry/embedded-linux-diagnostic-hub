@@ -259,6 +259,7 @@ export async function runSameJobGatewayHealthSmoke(raw, supplied) {
             }),
         );
         assert.ok(Array.isArray(originals) && originals.length === required.length);
+        ports.progress?.('runtime-inputs');
         assert.deepEqual(
             originals.map((row) => row.path).sort(),
             required.map((name) => 'node_modules/' + name),
@@ -284,6 +285,7 @@ export async function runSameJobGatewayHealthSmoke(raw, supplied) {
         const installation = await io('installed-byte-census', () =>
             observer.observeInstallation(),
         );
+        ports.progress?.('installed-census');
         if (ports.prepareInstalledJS !== undefined) {
             assert.equal(typeof ports.prepareInstalledJS, 'function');
             await io('bind-installed-js-observation', () =>
