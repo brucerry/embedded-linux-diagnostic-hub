@@ -19,7 +19,7 @@ if [[ $phase == core ]]; then
   [[ ! -e $HUB_FOLDER_STAGE/prepare.json && ! -L $HUB_FOLDER_STAGE/prepare.json ]]
   node --import tsx "$ctl/prepare.mjs" "$HUB_FOLDER_STAGE" >"$HUB_FOLDER_STAGE/prepare.json"
 else
-  [[ -f $HUB_FOLDER_STAGE/core-complete.txt && ! -L $HUB_FOLDER_STAGE/core-complete.txt ]]
+  [[ -f $HUB_FOLDER_STAGE/staged-before-native.txt && ! -L $HUB_FOLDER_STAGE/staged-before-native.txt ]]
   [[ -f $HUB_FOLDER_STAGE/prepare.json && ! -L $HUB_FOLDER_STAGE/prepare.json ]]
 fi
 printf 'Candidate envelope: '; jq -c . "$HUB_FOLDER_STAGE/prepare.json"
@@ -93,6 +93,11 @@ firstboot() {
   test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
 }
 if [[ $phase == core ]]; then
+  assert_archive
+  [[ $(jq -er '.archive.sha256' "$HUB_FOLDER_STAGE/prepare.json") == "$archive_sha" ]]
+  [[ $(jq -er '.archive.bytes' "$HUB_FOLDER_STAGE/prepare.json") == "$archive_bytes" ]]
+  [[ ! -e $HUB_FOLDER_STAGE/staged-before-native.txt && ! -L $HUB_FOLDER_STAGE/staged-before-native.txt ]]
+  printf '%s\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$GITHUB_SHA/$archive_sha/$descriptor" >"$HUB_FOLDER_STAGE/staged-before-native.txt"
 scope maintenance
 trap 'rc=$?; show_firstboot_failure "$rc"; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; printf "Busy stage: "; sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true; printf "Repair stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Removal stage: "; sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
 firstboot
@@ -140,9 +145,17 @@ fi
 
 # The exact run, archive and descriptor must agree across the explicit workflow steps.
 expected="$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$GITHUB_SHA/$archive_sha/$descriptor"
-[[ "$(stat -c %s "$HUB_FOLDER_STAGE/core-complete.txt")" -le 512 ]]
-[[ "$(cat "$HUB_FOLDER_STAGE/core-complete.txt")" == "$expected" ]]
+[[ "$(stat -c %s "$HUB_FOLDER_STAGE/staged-before-native.txt")" -le 512 ]]
+[[ "$(cat "$HUB_FOLDER_STAGE/staged-before-native.txt")" == "$expected" ]]
 assert_archive
+if [[ -e $HUB_FOLDER_STAGE/core-complete.txt || -L $HUB_FOLDER_STAGE/core-complete.txt ]]; then
+  [[ -f $HUB_FOLDER_STAGE/core-complete.txt && ! -L $HUB_FOLDER_STAGE/core-complete.txt ]]
+  [[ "$(stat -c %s "$HUB_FOLDER_STAGE/core-complete.txt")" -le 512 ]]
+  [[ "$(cat "$HUB_FOLDER_STAGE/core-complete.txt")" == "$expected" ]]
+  printf 'Stock maintenance and fresh removal completed before transition.\n'
+else
+  printf 'Stock core incomplete; transition evidence remains independent and cannot qualify the cohort.\n'
+fi
 
 # Install A in a third private account. The transition itself still consumes B from the one staged build.
 trap - EXIT

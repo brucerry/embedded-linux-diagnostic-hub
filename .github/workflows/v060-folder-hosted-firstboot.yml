@@ -33,14 +33,18 @@ jobs:
           node-version: '24.22.2'
           package-manager-cache: false
       - name: Build exact Linux folder package without publication
+        id: staged
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
       - name: Verify first boot, repair and removal before building the predecessor
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh core
       - name: Reconstruct and verify the pinned private test predecessor
+        id: predecessor
+        if: ${{ always() && !cancelled() && steps.staged.outcome == 'success' }}
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build-predecessor.sh
       - name: Verify native upgrade and rollback on the same staged archive
+        if: ${{ always() && !cancelled() && steps.predecessor.outcome == 'success' }}
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh transition

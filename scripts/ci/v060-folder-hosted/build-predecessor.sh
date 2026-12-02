@@ -5,6 +5,12 @@ umask 077
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 && $GITHUB_REPOSITORY == brucerry/embedded-linux-diagnostic-hub ]]
 [[ $GITHUB_REF == refs/heads/ci/v060-folder-shared-archive-20261202 ]]
 [[ $HUB_FOLDER_STAGE == "$HOME"/.folder-firstboot-hosted.* && -d $HUB_FOLDER_STAGE && ! -L $HUB_FOLDER_STAGE ]]
+[[ -f $HUB_FOLDER_STAGE/staged-before-native.txt && ! -L $HUB_FOLDER_STAGE/staged-before-native.txt ]]
+[[ "$(stat -c %s "$HUB_FOLDER_STAGE/staged-before-native.txt")" -le 512 ]]
+archive_sha=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' "$HUB_FOLDER_STAGE/archive.identity.json")
+descriptor=$(jq -er '.descriptorSHA256 | select(test("^[a-f0-9]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
+[[ "$(cat "$HUB_FOLDER_STAGE/staged-before-native.txt")" == "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$GITHUB_SHA/$archive_sha/$descriptor" ]]
+[[ $(jq -er '.archive.sha256' "$HUB_FOLDER_STAGE/prepare.json") == "$archive_sha" ]]
 history=$(realpath ../history)
 ctl=$(realpath ../control)
 [[ $(git -C "$ctl" rev-parse HEAD) == "$GITHUB_SHA" ]]
