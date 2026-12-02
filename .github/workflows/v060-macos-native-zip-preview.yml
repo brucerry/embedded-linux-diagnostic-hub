@@ -63,6 +63,8 @@ jobs:
                   npm ci --ignore-scripts
                   node scripts/verify-shipping-ssh2.cjs
                   npm run build
+                  export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d "$RUNNER_TEMP/hub-mac-icon-browser.XXXXXXXX")"
+                  node node_modules/playwright/cli.js install --only-shell chromium
                   node scripts/generate-macos-icon.mjs
                   ./node_modules/.bin/electron-builder --mac dir "--$HUB_MAC_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
                   node scripts/verify-shipping-ssh2.cjs "release/$HUB_MAC_APP_DIR/Diagnostic Hub.app/Contents/Resources/app.asar"
