@@ -145,3 +145,113 @@ jobs:
                   } finally {
                       $env:HUB_SETUP_MEASUREMENTS = $null
                   }
+            - name: Verify the exact manifest embedded in Setup without executing Setup
+              timeout-minutes: 5
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $installed = Join-Path $env:ProgramFiles '7-Zip'
+                  $exeHash = 'dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76'
+                  $dllHash = '500db9eb17f3c21b729ba41dd02ecfe1823da05028c7e4ba129084cc74cc364e'
+                  function Has-PinnedReader([string]$Root) {
+                      foreach ($row in @(@{Name='7z.exe'; Bytes=574464; Hash=$exeHash}, @{Name='7z.dll'; Bytes=1897984; Hash=$dllHash})) {
+                          $p = Join-Path $Root $row.Name
+                          if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
+                          $item = Get-Item -LiteralPath $p
+                          if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+                          if ($item.Length -ne $row.Bytes -or (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $row.Hash) { return $false }
+                      }
+                      return $true
+                  }
+                  if (Has-PinnedReader $installed) {
+                      $reader = Join-Path $installed '7z.exe'
+                  } else {
+                      $stage = Join-Path $env:RUNNER_TEMP ('hub-nsis-reader-' + [guid]::NewGuid().ToString('N'))
+                      New-Item -ItemType Directory -Path $stage | Out-Null
+                      $sfx = Join-Path $stage '7z2606-x64.exe'
+                      curl.exe -q --fail --location --silent --show-error --max-time 35 --max-filesize 2000000 --output $sfx 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe'
+                      if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $sfx).Length -ne 1659704 -or (Get-FileHash -LiteralPath $sfx -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec') { throw 'Pinned 7-Zip archive unavailable.' }
+                      $bootstrap = Join-Path $installed '7z.exe'
+                      & $bootstrap x -y -bd -spd -t7z "-o$stage" -- $sfx '7z.exe' '7z.dll'
+                      if ($LASTEXITCODE -ne 0 -or -not (Has-PinnedReader $stage)) { throw 'Extracted 7-Zip binaries did not match reviewed pins.' }
+                      $reader = Join-Path $stage '7z.exe'
+                  }
+                  $program = @'
+                  import assert from 'node:assert/strict';
+                  import { spawnSync } from 'node:child_process';
+                  import { createHash } from 'node:crypto';
+                  import { createReadStream, lstatSync, readFileSync } from 'node:fs';
+                  import path from 'node:path';
+
+                  const [reader, exe, staged, infoPath, source] = process.argv.slice(1);
+                  assert.equal(process.argv.length, 6);
+                  const HEX = /^[a-f0-9]{64}$/;
+                  const ASSET = 'Diagnostic-Hub-Windows-x64-Setup.exe';
+                  const ENTRY = '$PLUGINSDIR/payload/diagnostic-hub-setup-payload.json';
+                  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+                  const signature = s => [s.dev, s.ino, s.size, s.ctimeMs, s.mtimeMs];
+                  function ordinary(file, cap) {
+                      const s = lstatSync(file);
+                      assert.ok(s.isFile() && !s.isSymbolicLink() && s.size > 0 && s.size <= cap);
+                      return s;
+                  }
+                  async function identity(file, cap) {
+                      const before = ordinary(file, cap);
+                      const hash = createHash('sha256');
+                      for await (const bytes of createReadStream(file)) hash.update(bytes);
+                      assert.deepEqual(signature(ordinary(file, cap)), signature(before));
+                      return hash.digest('hex');
+                  }
+                  function readSmall(file, cap) {
+                      const before = ordinary(file, cap);
+                      const bytes = readFileSync(file);
+                      assert.equal(bytes.length, before.size);
+                      assert.deepEqual(signature(ordinary(file, cap)), signature(before));
+                      return bytes;
+                  }
+                  function command(args, cap) {
+                      const r = spawnSync(reader, args, { encoding: null, timeout: 60_000, maxBuffer: cap,
+                          windowsHide: true, shell: false });
+                      assert.ok(!r.error && r.status === 0 && !r.signal, 'bounded 7-Zip read failed');
+                      assert.ok(Buffer.isBuffer(r.stdout) && r.stdout.length > 0 && r.stdout.length <= cap);
+                      return r.stdout;
+                  }
+                  const info = JSON.parse(readSmall(infoPath, 2048));
+                  assert.ok(/^[a-f0-9]{40}$/.test(source) && info.commit === source && info.version === '0.6.0');
+                  assert.equal(info.asset, ASSET);
+                  assert.ok(HEX.test(info.sha256) && HEX.test(info.payloadManifestSHA256));
+                  const limit = 256 * 1024 * 1024;
+                  assert.equal(ordinary(exe, limit).size, info.bytes);
+                  assert.equal(await identity(exe, limit), info.sha256);
+                  const manifest = readSmall(staged, 128 * 1024);
+                  assert.equal(digest(manifest), info.payloadManifestSHA256);
+                  const record = JSON.parse(manifest);
+                  assert.equal(record.sourceCommit, source);
+                  assert.equal(record.layout, 'windows-nsis');
+                  assert.equal(record.platform, 'win32');
+                  assert.equal(record.arch, 'x64');
+                  assert.equal(record.version, info.version);
+                  const formats = command(['i'], 128 * 1024).toString('utf8');
+                  assert.ok(/\bNsis\s+nsis\s+/i.test(formats), 'reader does not support NSIS');
+                  const listing = command(['l','-slt','-tNsis','--',exe], 512 * 1024).toString('utf8');
+                  const members = listing.split(/\r?\n\r?\n/).map(block => block.split(/\r?\n/));
+                  const match = members.filter(lines => lines.some(line =>
+                      line.replaceAll('\\','/') === 'Path = ' + ENTRY));
+                  assert.equal(match.length, 1);
+                  assert.ok(match[0].includes('Size = ' + manifest.length));
+                  const member = match[0].find(line => line.replaceAll('\\','/') === 'Path = ' + ENTRY).slice(7);
+                  const embedded = command(['x','-so','-bd','-spd','-tNsis','--',exe,member], 128 * 1024);
+                  assert.deepEqual(embedded, manifest);
+                  assert.equal(await identity(exe, limit), info.sha256);
+                  assert.deepEqual(readSmall(staged, 128 * 1024), embedded);
+                  assert.deepEqual(JSON.parse(readSmall(infoPath, 2048)), info);
+                  console.log('::notice title=Windows Setup embedded manifest::' + JSON.stringify({
+                      source, version: info.version, installerSha256: info.sha256,
+                      payloadManifestSHA256: digest(embedded), manifestBytes: embedded.length,
+                      memberCount: 1, installerExecuted: false, releaseAcceptance: false
+                  }));
+                  '@
+                  $setup = Join-Path $PWD 'release/Diagnostic-Hub-Windows-x64-Setup.exe'
+                  $manifest = Join-Path $PWD 'release/win-unpacked/diagnostic-hub-setup-payload.json'
+                  node --input-type=module -e $program $reader $setup $manifest ($setup + '.info.json') $env:HUB_PRODUCT_SHA
+                  if ($LASTEXITCODE -ne 0) { throw 'Embedded Windows manifest verification failed.' }
