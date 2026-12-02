@@ -1,4 +1,4 @@
-name: Check Linux memory detector sensitivity without a policy
+name: Collect matching Linux memory review evidence
 on:
   push:
     branches: [ci/v060-linux-fast-capacity-20261202]
@@ -11,7 +11,7 @@ jobs:
   capacity:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 18
+    timeout-minutes: 65
     env:
       TARGET_COMMIT: 2192dccd5eb17772f632e64d27ead4a6698a51d1
       TARGET_TREE: 239e2a4398fe884f7ea3417dbe376baebfdbef67
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
       - name: Verify and select the exact capacity-tested candidate
         shell: bash
@@ -29,7 +29,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/ci/v060-linux-fast-capacity-20261202
           test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
           test "$(id -u)" -gt 0
-          test "$(git rev-parse HEAD~4)" = "$TARGET_COMMIT"
+          test "$(git rev-parse HEAD~5)" = "$TARGET_COMMIT"
           git checkout --detach "$TARGET_COMMIT"
           test "$(git rev-parse HEAD^{tree})" = "$TARGET_TREE"
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -44,8 +44,8 @@ jobs:
           npm ci --ignore-scripts
           node scripts/verify-shipping-ssh2.cjs
           git diff --exit-code
-      - name: Check five deliberate retention cases on the calibrated image
-        timeout-minutes: 13
+      - name: Match clean calibration and five deliberate retention cases
+        timeout-minutes: 60
         run: |
           set -euo pipefail
           unset NODE_OPTIONS NODE_PATH ESBUILD_BINARY_PATH HUB_MEMORY_POLICY HUB_MEMORY_POLICY_JSON HUB_MEMORY_POLICY_SHA256
@@ -56,13 +56,21 @@ jobs:
           [[ "${ImageVersion:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           IMAGE_OS="$ImageOS" IMAGE_VERSION="$ImageVersion" node -e 'require("node:fs").writeFileSync("validation/memory/capacity/runner.json",JSON.stringify({os:process.env.IMAGE_OS,version:process.env.IMAGE_VERSION,scope:"same-job-diagnostic-only"}),{flag:"wx"})'
           test "$(sha256sum validation/memory/capacity/identity.json | cut -d' ' -f1)" = 'c236a40fd7e08758efd145f71ac22d66f5588c492efe524ad1ae3681a814b201'
-          test "$ImageVersion" = '20261129.378.1'
+          if [[ "$ImageVersion" != 20261129.378.1 ]]; then
+              echo "Runner image differs; collecting a fresh complete baseline and controls on this same runner."
+              node scripts/memory-runtime.mjs --entry=fast --diagnostic=1 --out=validation/memory/capacity/sample
+              node -e 'const fs=require("node:fs"),root="validation/memory/capacity/sample",dirs=fs.readdirSync(root); if(dirs.length!==1)process.exit(1); const dir=root+"/"+dirs[0],r=JSON.parse(fs.readFileSync(dir+"/receipt.json","utf8")),rows=fs.readFileSync(dir+"/timeline.jsonl","utf8").trim().split("\n").map(JSON.parse),cycles=rows.filter(x=>x.stage==="closed-cycle"&&x.data.gc==="forced-second"); if(r.verdict!=="PROVISIONAL_DIAGNOSTIC"||r.code!==0||r.timedOut!==false||r.policySHA256!==null||r.evidenceClosed!==true||cycles.length!==12||cycles.some((x,i)=>x.data.cycle!==i))process.exit(1); console.log("Same-runner capacity passed; starting paired collection.");'
+              node scripts/memory-runtime.mjs --entry=calibrate --profile=fast --out=validation/memory/capacity/pairs
+              node -e 'const fs=require("node:fs"),path="validation/memory/capacity/pairs"; const dirs=fs.readdirSync(path); if(dirs.length!==1)process.exit(1); const p=JSON.parse(fs.readFileSync(path+"/"+dirs[0]+"/policy-review.json","utf8")); if(p.reviewed!==false || p.ceilings!==null || p.cleanRuns?.length!==10 || p.unsampledReceiptSHA256s?.length!==10 || new Set(p.cleanRuns).size!==10 || new Set(p.unsampledReceiptSHA256s).size!==10)process.exit(1); console.log("Collected ten matched pairs; policy is unreviewed.");'
+          else
+              echo "Verified existing baseline image and exact runtime; reusing independently validated clean calibration."
+          fi
           node scripts/memory-runtime.mjs --entry=negative --controls=js,buffer,listener,timer,pin --out=validation/memory/capacity/negative
           node -e 'const fs=require("node:fs"),p="validation/memory/capacity/negative",dirs=fs.readdirSync(p); if(dirs.length!==1)process.exit(1); const rows=JSON.parse(fs.readFileSync(p+"/"+dirs[0]+"/expected-failures.json","utf8")); if(!Array.isArray(rows)||rows.map(x=>x.control).join(",")!=="js,buffer,listener,timer,pin"||rows.some(x=>x.code!==1||x.signal!==null||x.timedOut!==false||x.closeObserved!==true||x.expectedFailureObserved!==true))process.exit(1); console.log("Five intentional retention cases detected without a reviewed policy.");'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: hub-linux-fast-negative-diagnostic-only
+          name: hub-linux-fast-matched-review-unreviewed
           path: validation/memory/capacity/
           if-no-files-found: ignore
           retention-days: 3
