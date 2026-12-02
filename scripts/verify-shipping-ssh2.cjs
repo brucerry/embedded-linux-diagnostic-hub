@@ -30,7 +30,8 @@ function verifyInstalledSsh(root) {
 
 function verifyPackagedSsh(archive) {
     const prefix = 'node_modules/ssh2/';
-    verifyIdentity((file) => extractFile(archive, prefix + file));
+    // ASAR resolves archive entry names using the host path separator.
+    verifyIdentity((file) => extractFile(archive, path.join('node_modules', 'ssh2', file)));
     const entries = listPackage(archive).map((entry) =>
         entry.replace(/^[/\\]/, '').replace(/\\/g, '/'),
     );
