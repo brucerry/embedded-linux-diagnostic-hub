@@ -62,13 +62,15 @@ jobs:
           out=$(mktemp -d "$RUNNER_TEMP/hub-fuse-image.XXXXXXXX")
           bash ../control/scripts/ci/v060-appimage-hosted/compose.sh "$out" "$HUB_FUSE_RUNTIME"
           printf 'HUB_FUSE_IMAGE_DIR=%s\n' "$out" >>"$GITHUB_ENV"
+          printf 'HUB_FUSE_IMAGE_SHA256=%s\n' "$(sha256sum "$out/Diagnostic-Hub-linux-x64.AppImage" | cut -d ' ' -f1)" >>"$GITHUB_ENV"
       - name: Observe normal FUSE mount and sandboxed GUI exit
         working-directory: product
         shell: bash
         run: |
           set -euo pipefail
           image="$HUB_FUSE_IMAGE_DIR/Diagnostic-Hub-linux-x64.AppImage"
-          hash="$(sha256sum "$image" | cut -d ' ' -f1)"
+          hash="$HUB_FUSE_IMAGE_SHA256"
+          printf '%s  %s\n' "$hash" "$image" | sha256sum -c -
           asar="$(sha256sum "$HUB_FUSE_IMAGE_DIR/readback/resources/app.asar" | cut -d ' ' -f1)"
           lane=../control/scripts/ci/v060-appimage-hosted
           if python3 -IB "$lane/probe.py" "$image" "$(printf '%064d' 0)" "$asar" >"$HUB_FUSE_IMAGE_DIR/negative.log" 2>&1; then
@@ -79,3 +81,7 @@ jobs:
           work=$(mktemp -d /tmp/hub-fuse.XXXXXXXX)
           timeout --kill-after=5 75 xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$work"
           printf '%s  %s\n' "$hash" "$image" | sha256sum -c -
+      - name: Upgrade public v0.5.2 to the same tested AppImage
+        working-directory: product
+        shell: bash
+        run: bash ../control/scripts/ci/v060-appimage-hosted/upgrade-public.sh "$HUB_FUSE_IMAGE_DIR/Diagnostic-Hub-linux-x64.AppImage" "$HUB_FUSE_IMAGE_SHA256"
