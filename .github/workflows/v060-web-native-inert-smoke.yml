@@ -1,0 +1,55 @@
+name: v0.6.0 native Chromium inert smoke
+on:
+    push:
+        branches: [review/v060-web-native-inert-smoke]
+permissions:
+    contents: read
+jobs:
+    native-inert:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-native-inert-smoke' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Confirm exact source and allocate private scratch
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0 && test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  mkdir -m 700 "$RUNNER_TEMP/hub-native-inert"
+            - name: Stage the exact unprivileged Ubuntu isolation helper
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-native-inert"
+                  curl -fSs --proto '=https' --max-redirs 0 --max-time 15 --max-filesize 46314 -o "$work/bwrap.deb" 'https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1ubuntu0.3_amd64.deb'
+                  printf '%s  %s\n' 706763714e5d19fc7ab2572a6418506e3a4a5d5960e99309707b58117e6b40cb "$work/bwrap.deb" | sha256sum -c -
+                  dpkg-deb --fsys-tarfile "$work/bwrap.deb" | tar -xOf - ./usr/bin/bwrap >"$work/bwrap"
+                  chmod 0500 "$work/bwrap"
+                  test ! -u "$work/bwrap" && test ! -g "$work/bwrap"
+                  "$work/bwrap" --version | grep -Fx 'bubblewrap 0.6.1'
+            - name: Acquire and stage the pinned Chromium executable and runtime files
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-native-inert"
+                  curl -fSs --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 119809080 -o "$work/browser.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
+                  python3 -I -B .github/ci/web-native-inert/stage.py "$work/browser.zip" "$work/staged"
+            - name: Render the inert page with Chromium sandbox enabled and no external route
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  work="$RUNNER_TEMP/hub-native-inert"
+                  bash .github/ci/web-native-inert/launch.sh "$work/staged/chrome-headless-shell-linux64" "$work/profile-inputs" "$work/bwrap" >"$work/dom" 2>"$work/browser.stderr" || {
+                      sed -n '1,8p' "$work/browser.stderr"
+                      exit 1
+                  }
+                  grep -E '^same-wrapper ordinary control: seccomp_mode=[012] filters=[0-9]+$' "$work/browser.stderr"
+                  grep -Fq '<title>Hub inert sandbox probe</title>' "$work/dom"
+                  printf '%s  %s\n' 22642b10e1313735d2a99ffb78d819b8117258526dae1d48ef6cfc48cc54dde2 "$work/dom" | sha256sum -c -
