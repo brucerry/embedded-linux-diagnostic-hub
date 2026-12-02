@@ -10,10 +10,6 @@ test "$(git rev-parse HEAD^{tree})" = 239e2a4398fe884f7ea3417dbe376baebfdbef67
 [[ $HUB_FOLDER_STAGE == "$HOME"/.folder-firstboot-hosted.* && ! -L $HUB_FOLDER_STAGE ]]
 root=$(pwd -P)
 ctl="$root/../control/scripts/ci/v060-folder-hosted"
-work=/home/hub-install-ci
-uid=21394
-[[ ! -e "$work" && ! -L "$work" ]]
-if getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null; then exit 1; fi
 for tool in Xvfb xauth jq; do command -v "$tool" >/dev/null; done
 foreign=$(readlink /proc/self/ns/net)
 printf 'Prepare verified archive and unpacked inventory\n'
@@ -23,38 +19,45 @@ count=$(jq -er '.files | select(type == "number" and . >= 1 and . <= 4096 and fl
 entry=$(jq -er '.installSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
 exe=$(jq -er '.exeSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
 descriptor=$(jq -er '.descriptorSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
-sudo -n useradd --system --uid "$uid" --home-dir "$work" --shell /usr/sbin/nologin hub-install-ci
-gid=$(id -g hub-install-ci)
-f=release/Diagnostic-Hub-linux-x64.tar.gz
+readonly archive_file=release/Diagnostic-Hub-linux-x64.tar.gz
 identity="$HUB_FOLDER_STAGE/archive.identity.json"
 archive_sha=$(jq -er '.sha256|select(test("^[0-9a-f]{64}$"))' "$identity")
 archive_bytes=$(jq -er '.bytes|select(type=="number" and .>0 and .<536870912 and floor==.)' "$identity")
 assert_archive() {
-  [[ -f "$f" && ! -L "$f" ]]
-  test "$(stat -c %s -- "$f")" = "$archive_bytes"
-  printf '%s  %s\n' "$archive_sha" "$f" | sha256sum -c -
+  [[ -f "$archive_file" && ! -L "$archive_file" ]]
+  test "$(stat -c %s -- "$archive_file")" = "$archive_bytes"
+  printf '%s  %s\n' "$archive_sha" "$archive_file" | sha256sum -c -
 }
-retired() {
-  local rc=0
-  /usr/bin/pgrep -u "$uid" >/dev/null || rc=$?
-  test "$rc" = 1
-  [[ ! -e /tmp/.X11-unix/X181 && ! -e /tmp/.X181-lock ]]
-}
-provision() {
+scope() {
+  local adapters adapter
+  case "$1" in
+    maintenance) work=/home/hub-install-ci; account=hub-install-ci; uid=21394; display=181 ;;
+    removal) work=/home/hub-remove-ci; account=hub-remove-ci; uid=21395; display=182 ;;
+    *) return 64 ;;
+  esac
+  printf 'Open isolated diagnostic scope: %s (UID %s, display %s)\n' "$1" "$uid" "$display"
   [[ ! -e "$work" && ! -L "$work" ]]
-  retired
+  [[ ! -e /tmp/.X11-unix/X$display && ! -L /tmp/.X11-unix/X$display && ! -e /tmp/.X$display-lock && ! -L /tmp/.X$display-lock ]]
+  if getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null || getent passwd "$account" >/dev/null || getent group "$account" >/dev/null; then
+    printf 'Diagnostic account slot already exists\n' >&2
+    return 1
+  fi
   assert_archive
+  sudo -n useradd --system --uid "$uid" --user-group --home-dir "$work" --shell /usr/sbin/nologin "$account"
+  gid=$(id -g "$account")
   sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
   sudo -n cp -a -- "$HUB_FOLDER_STAGE/envelope" "$work/envelope"
   sudo -n chown -R --no-dereference "$uid:$gid" "$work/envelope"
-  for f in smoke.py firstboot.sh firstboot.py window-close.py busy.py repair.py transition.py remove.py; do
-    sudo -n install -m0400 -o "$uid" -g "$gid" "$ctl/$f" "$work/$f"
+  adapters=$(mktemp -d "$HUB_FOLDER_STAGE/adapters.XXXXXXXX")
+  bash "$ctl/copy-fixture.sh" "$1" "$adapters"
+  for adapter in "$adapters"/*; do
+    sudo -n install -m0400 -o "$uid" -g "$gid" "$adapter" "$work/${adapter##*/}"
   done
   printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
   sudo -n chown "$uid:$gid" "$work/config/sentinel"
   sudo -n chmod 0600 "$work/config/sentinel"
+  sandbox=(sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$foreign" EXPECTED_ENTRY="$entry" EXPECTED_EXECUTABLE="$exe" EXPECTED_DESCRIPTOR="$descriptor" EXPECTED_FILES="$count")
 }
-sandbox=(sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$foreign" EXPECTED_ENTRY="$entry" EXPECTED_EXECUTABLE="$exe" EXPECTED_DESCRIPTOR="$descriptor" EXPECTED_FILES="$count")
 firstboot() {
   timeout 8 "${sandbox[@]}" /bin/bash -c 'set -eu; test "$(stat -f -c %T /dev/shm)" = tmpfs; test -w /dev/shm; p=$(mktemp /dev/shm/hub-check.XXXXXX); rm -- "$p"; test "$(readlink /proc/self/ns/net)" != "$OUTER_NETNS"'
   timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/smoke.py"
@@ -64,8 +67,8 @@ firstboot() {
   timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh"
   test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
 }
+scope maintenance
 trap 'rc=$?; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; printf "Busy stage: "; sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true; printf "Repair stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Removal stage: "; sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
-provision
 firstboot
 printf 'Observe refusal while the exact installed Hub is running\n'
 timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh" busy
@@ -84,23 +87,19 @@ record_case() {
   jq -nc --arg case "$case_name" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
     --arg image "$ImageVersion" --arg control "$GITHUB_SHA" --arg archive "$archive_sha" \
     --arg descriptor "$descriptor" --arg transcript "$hash" --argjson bytes "$archive_bytes" \
+    --arg fixture "$account" --argjson uid "$uid" --argjson display "$display" \
     '{case:$case,run:$run,attempt:$attempt,image:$image,controller:$control,archiveSHA256:$archive,
-      archiveBytes:$bytes,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}'
+      archiveBytes:$bytes,fixture:$fixture,fixtureUid:$uid,displayNumber:$display,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}'
 }
-retired
 record_case maintenance
-prior=/home/hub-install-ci-maintenance-retained
-[[ ! -e "$prior" && ! -L "$prior" ]]
-# Keep the retired state for diagnostics. A fresh directory must appear at the exact path the fixture verifies.
-sudo -n mv -T --no-clobber -- "$work" "$prior"
-[[ ! -e "$work" && ! -L "$work" ]]
-test "$(sudo -n cat "$prior/result/transition-stage.txt")" = repair-passed
-provision
-test "$(sudo -n stat -c %i "$work")" != "$(sudo -n stat -c %i "$prior")"
+maintenance_home=$work
+trap - EXIT
+scope removal
+trap 'rc=$?; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; printf "Busy stage: "; sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true; printf "Repair stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Removal stage: "; sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
+[[ "$(sudo -n stat -c '%d:%i' "$work")" != "$(sudo -n stat -c '%d:%i' "$maintenance_home")" ]]
 firstboot
 timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/remove.py"
 test "$(sudo -n cat "$work/result/remove-stage.txt")" = remove-passed
 printf 'Removal receipt: '; sudo -n head -c 8193 "$work/result/remove-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .payloadAbsent and .settingsAndReportPreserved)'
-retired
 record_case removal
 assert_archive
