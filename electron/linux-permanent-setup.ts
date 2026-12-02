@@ -326,6 +326,24 @@ export async function runLinuxPermanentSetup(
         const review = await state.preparation.inspect();
         gate();
         requireRecovery(review); // Reject app-launch/already-finalized fallthrough before consent.
+        if (state.preparation.canRefuseKnownActiveRepair()) {
+            const native = state.native.diagnostics();
+            // The verified module file remains pinned until normal process exit.
+            // An extra FD or any unexpected load/failure state is not a clean refusal.
+            if (
+                native.stage === 'ready' &&
+                native.loadAttempted &&
+                native.loaded &&
+                native.retainedModule &&
+                native.retainedOriginalBytes > 0 &&
+                native.retainedFDs === 1 &&
+                !native.failed &&
+                !native.firstFailureRetained
+            ) {
+                state.phase = 'refused';
+                return Object.freeze({ status: 'refused' as const, owner });
+            }
+        }
         if (
             choices.operation === 'finalize' &&
             (review.journal === null || review.journal.phase === 'candidate-confirmed') &&

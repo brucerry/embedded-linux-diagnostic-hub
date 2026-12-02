@@ -211,6 +211,29 @@ export function prepareLinuxNativeDriver(
                 return refuse('ERR_DH_LINUX_FINALIZE_UNLINK_REQUIRED');
             return view;
         },
+        canRefuseKnownActiveRepair() {
+            const captured = requirePrepared();
+            const activity = captured.view.activity;
+            const state = backend.diagnostics();
+            return (
+                selected.action === 'repair' &&
+                !selected.menu &&
+                activity.root === 'active' &&
+                activity.stage === 'inactive' &&
+                activity.previous === 'inactive' &&
+                !used &&
+                !transaction &&
+                !state.failed &&
+                !state.primarySet &&
+                !state.pending &&
+                state.retainedFDs === 0 &&
+                state.retainedDirs === 0 &&
+                state.retainedServers === 0 &&
+                state.retainedSockets === 0 &&
+                state.retainedTimers === 0 &&
+                state.allocations === 0
+            );
+        },
         describe(view: LinuxModelView) {
             const captured = requirePrepared();
             checkedLinuxModelView(view, captured.configuration);

@@ -226,6 +226,7 @@ function permanentFixture(installed = false, selected = false) {
         guiCalls: 0,
         terminalCalls: 0,
         nativeFailureSet: false,
+        nativeDiagnosticOverride: {} as Record<string, unknown>,
         nativeFailure: undefined as unknown,
         sourceFailureSet: false,
         sourceFailure: undefined as unknown,
@@ -302,6 +303,7 @@ function permanentFixture(installed = false, selected = false) {
                                 retainedModule: false,
                                 retainedOriginalBytes: 0,
                                 firstFailureRetained: false,
+                                ...state.nativeDiagnosticOverride,
                             }),
                     });
                 },
@@ -886,5 +888,46 @@ test('actual completed-journal handoff can be explicitly continued after its ack
         assert.equal(interrupted.state.processRequests.length, 0);
         // No second invocation, lease reuse, cleanup or release is attempted for
         // either failed owner. Their uncertain custody is deliberately retained.
+    }
+});
+
+test('observe known active and unknown repair before prompting', async () => {
+    for (const mode of ['active', 'unknown', 'extra-fd', 'host-failed']) {
+        const inaccessible = mode === 'unknown';
+        const f = permanentFixture(true, false);
+        f.choices.operation = 'repair';
+        f.state.nativeDiagnosticOverride = {
+            loadAttempted: true,
+            loaded: true,
+            retainedModule: true,
+            retainedOriginalBytes: 32,
+            retainedFDs: mode === 'extra-fd' ? 2 : 1,
+            failed: mode === 'host-failed',
+            firstFailureRetained: mode === 'host-failed',
+        };
+        f.choices.terminal = true;
+        const p = '/proc/888';
+        const ticks = Array(23).fill('0');
+        ticks[18] = '9999';
+        f.file(p + '/stat', '888 (worker) S ' + ticks.join(' ') + '\n').proc = true;
+        f.node(p).uid = 1000;
+        const entry = f.file(p + '/exe', '', 0o777);
+        entry.kind = 'link';
+        entry.target = f.plan.root + '/app/diagnostic-hub';
+        if (inaccessible) {
+            f.setHook((kind, path) => {
+                if (kind === 'readlink' && path === p + '/exe')
+                    throw Object.assign(Error('private'), { code: 'EACCES' });
+            });
+        }
+        const view = await f.backend().effects.observe(f.backend().scope);
+        assert.equal(view.activity.root, inaccessible ? 'unknown' : 'active');
+        const before = f.calls.length;
+        const result = await f.begin().operation;
+        assert.equal(result.status, mode === 'active' ? 'refused' : 'retained-unknown');
+        assert.equal(f.state.terminalCalls, 0);
+        assert.equal(f.state.guiCalls, 0);
+        assert.equal(f.calls.slice(before).some(mutation), false);
+        assert.equal(f.state.processRequests.length, 0);
     }
 });
