@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 [[ $RUNNER_ENVIRONMENT == github-hosted && $RUNNER_OS == Linux && $RUNNER_ARCH == X64 ]]
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 && $GITHUB_REPOSITORY == brucerry/embedded-linux-diagnostic-hub ]]
-[[ $GITHUB_REF == refs/heads/ci/v060-folder-firstboot-20261202 ]]
+[[ $GITHUB_REF == refs/heads/ci/v060-folder-shared-archive-20261202 ]]
 test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
 test "$(git rev-parse HEAD)" = 2192dccd5eb17772f632e64d27ead4a6698a51d1
 test "$(git rev-parse HEAD^{tree})" = 239e2a4398fe884f7ea3417dbe376baebfdbef67
@@ -23,7 +23,8 @@ bash ../control/scripts/ci/v060-folder-hosted/native-build.sh "$PWD" "$stage"
 node node_modules/electron-builder/out/cli/cli.js --linux tar.gz --x64 --publish never --config.electronDist="$stage/electron-dist"
 git diff --exit-code HEAD
 f=release/Diagnostic-Hub-linux-x64.tar.gz
-test -f "$f" && test ! -L "$f"
+[[ -f "$f" && ! -L "$f" ]]
 gzip -t "$f"
+chmod a-w -- "$f"
 printf '{"bytes":%s,"sha256":"%s"}\n' "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" >"$stage/archive.identity.json"
 printf 'HUB_FOLDER_STAGE=%s\n' "$stage" >>"$GITHUB_ENV"

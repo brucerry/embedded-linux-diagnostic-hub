@@ -1,17 +1,17 @@
-name: v0.6.0 hosted Linux folder first boot diagnostic
+name: v0.6.0 Linux folder single-archive native diagnostic
 on:
   push:
-    branches: [ci/v060-folder-firstboot-20261202]
+    branches: [ci/v060-folder-shared-archive-20261202]
     paths:
       - .github/workflows/v060-folder-hosted-firstboot.yml
       - scripts/ci/v060-folder-hosted/**
 permissions:
   contents: read
 jobs:
-  folder-firstboot:
+  same-archive:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 24
+    timeout-minutes: 31
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -29,6 +29,6 @@ jobs:
       - name: Build exact Linux folder package without publication
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
-      - name: Run exact-package install, first boot, busy refusal, and repair
+      - name: Run two fresh native scenarios from one build
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh
