@@ -7,6 +7,7 @@ import type { AutomationPlan } from '../../shared/automation';
 import type { CaptureRepository } from '../../shared/capture-store';
 import { Owners, captureDiagnostic } from './memory-resource-core';
 import { deferred, until } from './serial-capture';
+import { SshCloseObservation } from './ssh-close-observation';
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Real authenticated loopback SSH, production stream/ACK/client/runner; synthetic bytes only. */
@@ -14,10 +15,12 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
     let channels = 0,
         pumps = 0,
         writes = 0;
+    const peerClose = new SshCloseObservation();
     const server = await gatewayFixture(undefined, {
         exec: (_command, channel) => {
             writes++;
             channels++;
+            peerClose.server(channel);
             const release = owners.take('channel', 'loopback exec');
             channel.once('close', () => {
                 channels--;
@@ -147,7 +150,22 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
         assert.equal(completion, 'cancelled');
         assert.equal(writes, 2);
         assert.equal(runner.busy, false);
-        assert.equal(channels, 0, 'Runner completion must join channel close.');
+        // Runner completion must join the local client channel and host ownership.
+        // The synthetic server can deliver its own close event on a later tick.
+        const host = ssh.ownershipSnapshot;
+        assert.equal(host.independentExecution, 0, 'Runner still owns the host execution.');
+        assert.equal(host.streams.currentStates, 0, 'Runner still owns a stream state.');
+        assert.equal(host.streams.producers, 0, 'Runner still owns a stream producer.');
+        assert.ok(
+            host.connections.every(({ channels, opening }) => channels === 0 && opening === 0),
+            'Runner completion must join every local channel close.',
+        );
+        assert.equal(
+            await peerClose.waitServerClose(),
+            true,
+            'Peer channel close was not observed.',
+        );
+        assert.equal(channels, 0, 'Peer close acknowledgement did not retire the fixture channel.');
         await until(() => pumps === 0);
         phase = 'rearm';
         await runner.start(
@@ -166,6 +184,7 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
         ssh.disconnect();
         await until(() => server.connectedSessions() === 0 && channels === 0 && pumps === 0);
         await server.close();
+        peerClose.dispose();
         releaseServer();
         assert.equal(ssh.isConnected, false);
     }
