@@ -27,8 +27,13 @@ jobs:
           node-version: '24.22.2'
           package-manager-cache: false
       - name: Build exact Linux folder package without publication
+        id: staged
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
-      - name: Capture bounded retained-ownership evidence without release acceptance
+      - name: Observe stock first boot on the staged Linux archive
         working-directory: product
-        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh
+        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh stock
+      - name: Observe projected first boot on the same staged Linux archive
+        if: ${{ always() && !cancelled() && steps.staged.outcome == 'success' }}
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh projected

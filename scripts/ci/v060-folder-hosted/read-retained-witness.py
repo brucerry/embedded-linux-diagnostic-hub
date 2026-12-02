@@ -21,6 +21,13 @@ for key in ("retained", "spawned", "identityObserved", "exited", "closed", "conf
 for key, max_value in (("wireFrames", 10), ("childStderrBytes", 65537)):
     val = d.get(key)
     out[key] = val if type(val) is int and 0 <= val <= max_value else None
+for key in ("directAppExit", "directAppClose"):
+    event = d.get(key)
+    status, signal = (event.get("status"), event.get("signal")) if type(event) is dict else (None, None)
+    out[key] = None if event is None else {
+        "status": status if type(status) is int and 0 <= status <= 255 else None,
+        "signal": signal if type(signal) is str and re.fullmatch("SIG[A-Z0-9]{2,13}", signal) else None,
+    }
 markers = d.get("startupMarkers")
 out["startupMarkers"] = {key: isinstance(markers, dict) and markers.get(key) is True
     for key in ("sharedMemory", "sandbox", "permission", "display", "gpu", "crash", "loader", "dbus")}
