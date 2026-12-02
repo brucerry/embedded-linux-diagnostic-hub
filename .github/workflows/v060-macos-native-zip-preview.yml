@@ -92,78 +92,28 @@ jobs:
                     notarized:false,appExecuted:false,releaseAcceptance:false
                   }));
                   JS
-            - name: Launch exact reopened app and observe normal quit
-              timeout-minutes: 3
+            - name: Observe installer helper lifecycle on staged native archives
+              timeout-minutes: 12
               shell: bash
               run: |
                   set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE"
+                  git diff --exit-code
                   node --input-type=module - <<'JS'
                   import assert from 'node:assert/strict';
-                  import { mkdtempSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-                  import { resolve, join } from 'node:path';
-                  import { _electron, expect } from '@playwright/test';
-                  import { macAsset, macManifest, validateMacManifest } from './scripts/lib/macos-release.mjs';
-                  import { inventoryMacPayload, macPayloadIdentity, sampleMacArchive } from './scripts/lib/macos-payload-identity.mjs';
-                  const arch = process.env.HUB_MAC_ARCH, source = process.env.HUB_PRODUCT_SHA;
-                  assert.equal(process.platform, 'darwin');
-                  assert.equal(process.arch, arch);
-                  assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
-                  const release = realpathSync('release');
-                  const asset = macAsset(arch), archive = join(release,asset);
-                  const before = await sampleMacArchive(archive);
-                  const info = JSON.parse(readFileSync(join(release,macManifest(arch)), 'utf8'));
-                  validateMacManifest(info, { arch, version:'0.6.0', commit:source, sha256:before.sha256 });
-                  assert.ok(info.payloadIdentity, 'Exact post-extraction identity required.');
-                  const dirs = readdirSync(release,{withFileTypes:true}).filter(x => x.name.startsWith('macos-roundtrip-'+arch+'-'));
-                  assert.equal(dirs.length,1);
-                  assert.ok(dirs[0].isDirectory());
-                  const bundle = join(release,dirs[0].name,'Diagnostic Hub.app');
-                  assert.equal(realpathSync(bundle),bundle);
-                  const executable = join(bundle,'Contents','MacOS','Diagnostic Hub');
-                  assert.equal(realpathSync(executable),executable);
-                  const recheck = async () => {
-                    assert.deepEqual(macPayloadIdentity(await inventoryMacPayload(bundle)), info.payloadIdentity);
-                    assert.deepEqual(await sampleMacArchive(archive), before);
-                  };
-                  await recheck();
-                  const scratch = mkdtempSync(join(realpathSync(process.env.RUNNER_TEMP),'hub-native-launch-'));
-                  const profile = resolve(scratch,'profile');
-                  const env = { ...process.env };
-                  for (const name of ['ELECTRON_RUN_AS_NODE','NODE_OPTIONS','NODE_PATH','HUB_LAUNCH_TIMING']) delete env[name];
-                  const app = await _electron.launch({
-                    executablePath:executable, args:['--user-data-dir='+profile], cwd:scratch, env,
-                    timeout:45000,
-                  });
-                  const child = app.process();
-                  let timer;
-                  try {
-                    assert.ok(Number.isInteger(child.pid) && child.pid > 0 && child.exitCode === null);
-                    const gone = new Promise(resolveExit => child.once('close', (code,signal) => resolveExit({code,signal})));
-                    const page = await app.firstWindow({timeout:20000});
-                    await page.waitForURL('app://bundle/index.html',{timeout:20000});
-                    await expect(page.getByRole('heading',{name:'Device overview',exact:true})).toBeVisible({timeout:10000});
-                    const identity = await app.evaluate(({app}) => ({
-                      executable:process.execPath, arch:process.arch, version:app.getVersion(),
-                      packaged:app.isPackaged, profile:app.getPath('userData'),
-                    }));
-                    assert.deepEqual(identity,{executable,arch,version:'0.6.0',packaged:true,profile});
-                    const update = await page.evaluate(async () => {
-                      const {currentPath,currentVersion,handoffConfirmed} = await window.diagnosticHub.readUpdateInfo();
-                      return {currentPath,currentVersion,handoffConfirmed};
-                    });
-                    assert.deepEqual(update,{currentPath:bundle,currentVersion:'0.6.0',handoffConfirmed:false});
-                    const quitting = page.evaluate(() => setTimeout(() => window.close(), 100));
-                    await quitting;
-                    const expired = new Promise((_,reject) => {
-                      timer = setTimeout(() => reject(Error('Normal window close did not retire native process.')),15000);
-                    });
-                    assert.deepEqual(await Promise.race([gone,expired]),{code:0,signal:null});
-                    await recheck();
-                    console.log('::notice title=macOS native archive launch diagnostic::'+JSON.stringify({
-                      arch,source,sha256:before.sha256,asarSHA256:info.asarSHA256,
-                      appExecuted:true,normalQuit:true,launchServices:false,notarized:false,releaseAcceptance:false,
-                    }));
-                  } finally {
-                    clearTimeout(timer);
-                  }
+                  import { readFileSync, writeFileSync } from 'node:fs';
+                  import { join } from 'node:path';
+                  import { laneFiles, hashFile, digest } from './scripts/lib/staged-artifact-gate.mjs';
+                  const arch = process.env.HUB_MAC_ARCH;
+                  assert.ok(['arm64','x64'].includes(arch));
+                  const helper = 'download-run-macos.sh';
+                  const staged = join('release',helper);
+                  const bytes = readFileSync(join('public',helper));
+                  writeFileSync(staged,bytes,{flag:'wx',mode:0o700});
+                  const identity = await hashFile(staged,helper);
+                  assert.equal(identity.sha256,digest(bytes));
+                  writeFileSync(staged+'.sha256',identity.sha256+'  '+helper+'\n',{flag:'wx'});
+                  for (const file of laneFiles('0.6.0','darwin-'+arch)) await hashFile(join('release',file),file);
                   JS
+                  GITHUB_SHA="$HUB_PRODUCT_SHA" node tests/macos-installer-smoke.mjs
