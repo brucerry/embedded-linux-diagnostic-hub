@@ -116,4 +116,19 @@ jobs:
                   writeFileSync(staged+'.sha256',identity.sha256+'  '+helper+'\n',{flag:'wx'});
                   for (const file of laneFiles('0.6.0','darwin-'+arch)) await hashFile(join('release',file),file);
                   JS
-                  GITHUB_SHA="$HUB_PRODUCT_SHA" node tests/macos-installer-smoke.mjs
+                  node --input-type=module - <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync, writeFileSync } from 'node:fs';
+                  import { createHash } from 'node:crypto';
+                  const original = readFileSync('tests/macos-installer-smoke.mjs');
+                  const hash = createHash('sha256').update(original).digest('hex');
+                  assert.equal(hash,'c2cc2acfd26378c7e4b0de7da00bc904376e88c212d9d56502970faded8c1062');
+                  const source = original.toString('utf8');
+                  const start = '        command: [process.execPath, ...process.execArgv, fileURLToPath(import.meta.url)],\n';
+                  assert.equal(source.split(start).length,2);
+                  const adjusted = source.replace(start,start+'        compactCommandEvidence: true,\n');
+                  writeFileSync('tests/.ci-macos-installer-compact.mjs',adjusted,{flag:'wx',mode:0o600});
+                  JS
+                  git diff --exit-code
+                  GITHUB_SHA="$HUB_PRODUCT_SHA" node tests/.ci-macos-installer-compact.mjs
+                  git diff --exit-code
