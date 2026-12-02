@@ -1,0 +1,91 @@
+name: Exact v0.6.0 native macOS ZIP diagnostic
+on:
+    push:
+        branches: [ci/v060-macos-native-zip-preview-20261203]
+permissions:
+    contents: read
+jobs:
+    package:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.ref == 'refs/heads/ci/v060-macos-native-zip-preview-20261203' &&
+            github.event_name == 'push' && github.run_attempt == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      uname: x86_64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      uname: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 24
+        env:
+            HUB_PRODUCT_SHA: d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
+            HUB_PRODUCT_TREE: fc1592b29dec9cabf4513d0c0d004cd49d88969d
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+            HUB_MAC_UNAME: ${{ matrix.uname }}
+            HUB_MAC_APP_DIR: ${{ matrix.app-dir }}
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify hosted native architecture and exact product checkout
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = macOS
+                  test "$(uname -m)" = "$HUB_MAC_UNAME"
+                  test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$(node -p 'require("./package.json").version')" = 0.6.0
+                  test "$(node -p 'require("./package-lock.json").packages[""].version')" = 0.6.0
+                  for output in release dist dist-electron; do test ! -e "$output"; test ! -L "$output"; done
+                  sw_vers
+            - name: Build exact ad-hoc app bundle
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run build
+                  node scripts/generate-macos-icon.mjs
+                  ./node_modules/.bin/electron-builder --mac dir "--$HUB_MAC_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/verify-shipping-ssh2.cjs "release/$HUB_MAC_APP_DIR/Diagnostic Hub.app/Contents/Resources/app.asar"
+            - name: Verify ZIP roundtrip and same-source payload without running the app
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  GITHUB_SHA="$HUB_PRODUCT_SHA" node scripts/package-macos.mjs "release/$HUB_MAC_APP_DIR/Diagnostic Hub.app" "$HUB_MAC_ARCH"
+                  git diff --exit-code -- package.json package-lock.json
+                  node --input-type=module - <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync } from 'node:fs';
+                  import { macAsset, macManifest, validateMacManifest } from './scripts/lib/macos-release.mjs';
+                  import { sampleMacArchive } from './scripts/lib/macos-payload-identity.mjs';
+                  const arch=process.env.HUB_MAC_ARCH, commit=process.env.HUB_PRODUCT_SHA, asset=macAsset(arch);
+                  const zip=await sampleMacArchive('release/'+asset);
+                  const info=JSON.parse(readFileSync('release/'+macManifest(arch),'utf8'));
+                  validateMacManifest(info,{arch,commit,version:'0.6.0',sha256:zip.sha256});
+                  assert.equal(info.signature,'ad-hoc'); assert.equal(info.notarized,false);
+                  assert.equal(info.gatekeeperDownloadedAppQualified,false);
+                  assert.equal(readFileSync('release/'+asset+'.sha256','utf8'),zip.sha256+'  '+asset+'\n');
+                  console.log('::notice title=macOS ZIP diagnostic::'+JSON.stringify({
+                    arch,commit,asset,sha256:zip.sha256,asarSHA256:info.asarSHA256,
+                    notarized:false,appExecuted:false,releaseAcceptance:false
+                  }));
+                  JS
