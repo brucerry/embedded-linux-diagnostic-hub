@@ -255,3 +255,19 @@ jobs:
                   $manifest = Join-Path $PWD 'release/win-unpacked/diagnostic-hub-setup-payload.json'
                   node --input-type=module -e $program $reader $setup $manifest ($setup + '.info.json') $env:HUB_PRODUCT_SHA
                   if ($LASTEXITCODE -ne 0) { throw 'Embedded Windows manifest verification failed.' }
+            - name: Materialize the exact welcome-and-cancel test controller
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: .ci-cancel-observer
+                  fetch-depth: 1
+                  persist-credentials: false
+                  clean: false
+            - name: Observe and cancel the exact Setup welcome page without applying
+              timeout-minutes: 3
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $controller = Join-Path $PWD '.ci-cancel-observer'
+                  if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
+                  & (Join-Path $controller 'tests/hosted-windows-setup-cancel/check.ps1') -Source $env:HUB_PRODUCT_SHA -ExpectedManifest '57edc2954a96c2d61de4b2dcad240597f6018f34e1683bc7ef50e796535f248e'
