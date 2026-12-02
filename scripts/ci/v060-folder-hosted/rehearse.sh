@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+[[ $RUNNER_ENVIRONMENT == github-hosted && $RUNNER_OS == Linux && $RUNNER_ARCH == X64 ]]
+[[ $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 && $GITHUB_REPOSITORY == brucerry/embedded-linux-diagnostic-hub ]]
+[[ $GITHUB_REF == refs/heads/ci/v060-folder-firstboot-20261202 ]]
+test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+test "$(git rev-parse HEAD)" = 2192dccd5eb17772f632e64d27ead4a6698a51d1
+test "$(git rev-parse HEAD^{tree})" = 239e2a4398fe884f7ea3417dbe376baebfdbef67
+[[ $HUB_FOLDER_STAGE == "$HOME"/.folder-firstboot-hosted.* && ! -L $HUB_FOLDER_STAGE ]]
+root=$(pwd -P)
+ctl="$root/../control/scripts/ci/v060-folder-hosted"
+work=/home/hub-install-ci
+uid=21394
+test ! -e "$work" && test ! -L "$work"
+! getent passwd "$uid"
+! getent group "$uid"
+for tool in Xvfb xauth jq; do command -v "$tool" >/dev/null; done
+foreign=$(readlink /proc/self/ns/net)
+node --import tsx "$ctl/prepare.mjs" "$HUB_FOLDER_STAGE" >"$HUB_FOLDER_STAGE/prepare.json"
+test "$(jq -r '.files' "$HUB_FOLDER_STAGE/prepare.json")" = 81
+entry=$(jq -er '.installSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
+exe=$(jq -er '.exeSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
+descriptor=$(jq -er '.descriptorSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
+printf 'Candidate envelope: '; jq -c . "$HUB_FOLDER_STAGE/prepare.json"
+sudo -n useradd --system --uid "$uid" --home-dir "$work" --shell /usr/sbin/nologin hub-install-ci
+gid=$(id -g hub-install-ci)
+sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
+sudo -n cp -a -- "$HUB_FOLDER_STAGE/envelope" "$work/envelope"
+sudo -n chown -R --no-dereference "$uid:$gid" "$work/envelope"
+for f in smoke.py firstboot.sh firstboot.py window-close.py; do
+  sudo -n install -m0400 -o "$uid" -g "$gid" "$ctl/$f" "$work/$f"
+done
+printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
+sudo -n chown "$uid:$gid" "$work/config/sentinel"
+sudo -n chmod 0600 "$work/config/sentinel"
+sandbox=(sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$foreign" EXPECTED_ENTRY="$entry" EXPECTED_EXECUTABLE="$exe" EXPECTED_DESCRIPTOR="$descriptor")
+timeout 8 "${sandbox[@]}" /bin/bash -c 'set -eu; test "$(stat -f -c %T /dev/shm)" = tmpfs; test -w /dev/shm; p=$(mktemp /dev/shm/hub-check.XXXXXX); rm -- "$p"; test "$(readlink /proc/self/ns/net)" != "$OUTER_NETNS"'
+trap 'rc=$?; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
+timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/smoke.py"
+test "$(sudo -n cat "$work/result/stage.txt")" = passed
+test ! -e "$work/.cache"
+sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work/.cache"
+timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh"
+test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
+f=release/Diagnostic-Hub-linux-x64.tar.gz
+printf '%s  %s\n' "$(jq -er .sha256 "$HUB_FOLDER_STAGE/archive.identity.json")" "$f" | sha256sum -c -
+record=$(sudo -n sha256sum "$work/result/firstboot-transcript" | cut -d' ' -f1)
+test -n "$record"
+printf 'First-boot transcript SHA-256: %s; run %s attempt %s; image %s; release acceptance false\n' "$record" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${ImageVersion:-unknown}"

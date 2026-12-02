@@ -1,0 +1,34 @@
+name: v0.6.0 hosted Linux folder first boot diagnostic
+on:
+  push:
+    branches: [ci/v060-folder-firstboot-20261202]
+    paths:
+      - .github/workflows/v060-folder-hosted-firstboot.yml
+      - scripts/ci/v060-folder-hosted/**
+permissions:
+  contents: read
+jobs:
+  folder-firstboot:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: control
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 2192dccd5eb17772f632e64d27ead4a6698a51d1
+          path: product
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Build exact Linux folder package without publication
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
+      - name: Run exact-package install and first boot with ordinary sandbox
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh
