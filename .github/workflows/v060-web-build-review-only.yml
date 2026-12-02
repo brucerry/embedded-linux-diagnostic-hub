@@ -46,3 +46,13 @@ jobs:
                   out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
                   (cd "$out" && sha256sum -c Diagnostic-Hub-Web-0.6.0.zip.sha256)
                   node .github/ci/web-standalone/readback.mjs "$out" "$(git rev-parse 'HEAD^{tree}')"
+            - name: Verify the resource handoff from the same hosted Web job (no browser launch)
+              env:
+                  HUB_CHECK_RUN_ID: ${{ job.check_run_id }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
+                  node scripts/preflight-hosted-web-resource.mjs "$out" \
+                    "$GITHUB_WORKSPACE/.github/ci/web-standalone/expected-review-web-payload.json" \
+                    "$out/resource-input-preflight.json"
