@@ -1,7 +1,7 @@
-name: v0.6.0 Linux folder single-archive native diagnostic
+name: v0.6.0 Linux first-boot retained-ownership diagnostics
 on:
   push:
-    branches: [ci/v060-folder-shared-archive-20261202]
+    branches: [ci/v060-firstboot-retained-evidence-20261202]
     paths:
       - .github/workflows/v060-folder-hosted-firstboot.yml
       - scripts/ci/v060-folder-hosted/**
@@ -22,12 +22,6 @@ jobs:
           persist-credentials: false
           ref: 2192dccd5eb17772f632e64d27ead4a6698a51d1
           path: product
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          ref: 4483a8e4633d0c8b6d3ba0d2001a1f701bf68f9f
-          fetch-depth: 64
-          path: history
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.2'
@@ -35,12 +29,6 @@ jobs:
       - name: Build exact Linux folder package without publication
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
-      - name: Verify first boot, repair and removal before building the predecessor
+      - name: Capture bounded retained-ownership evidence without release acceptance
         working-directory: product
-        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh core
-      - name: Reconstruct and verify the pinned private test predecessor
-        working-directory: product
-        run: bash ../control/scripts/ci/v060-folder-hosted/build-predecessor.sh
-      - name: Verify native upgrade and rollback on the same staged archive
-        working-directory: product
-        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh transition
+        run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh

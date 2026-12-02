@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 [[ $RUNNER_ENVIRONMENT == github-hosted && $RUNNER_OS == Linux && $RUNNER_ARCH == X64 ]]
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 && $GITHUB_REPOSITORY == brucerry/embedded-linux-diagnostic-hub ]]
-[[ $GITHUB_REF == refs/heads/ci/v060-folder-shared-archive-20261202 ]]
+[[ $GITHUB_REF == refs/heads/ci/v060-firstboot-retained-evidence-20261202 ]]
 test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
 test "$(git rev-parse HEAD)" = 2192dccd5eb17772f632e64d27ead4a6698a51d1
 test "$(git rev-parse HEAD^{tree})" = 239e2a4398fe884f7ea3417dbe376baebfdbef67

@@ -1,11 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-[[ $# == 1 && ( $1 == core || $1 == transition ) ]]
-phase=$1
+[[ $# == 0 ]]
 [[ $RUNNER_ENVIRONMENT == github-hosted && $RUNNER_OS == Linux && $RUNNER_ARCH == X64 ]]
 [[ $GITHUB_EVENT_NAME == push && $GITHUB_RUN_ATTEMPT == 1 && $GITHUB_REPOSITORY == brucerry/embedded-linux-diagnostic-hub ]]
-[[ $GITHUB_REF == refs/heads/ci/v060-folder-shared-archive-20261202 ]]
+[[ $GITHUB_REF == refs/heads/ci/v060-firstboot-retained-evidence-20261202 ]]
 test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
 test "$(git rev-parse HEAD)" = 2192dccd5eb17772f632e64d27ead4a6698a51d1
 test "$(git rev-parse HEAD^{tree})" = 239e2a4398fe884f7ea3417dbe376baebfdbef67
@@ -15,13 +14,7 @@ ctl="$root/../control/scripts/ci/v060-folder-hosted"
 for tool in Xvfb xauth jq; do command -v "$tool" >/dev/null; done
 foreign=$(readlink /proc/self/ns/net)
 printf 'Prepare verified archive and unpacked inventory\n'
-if [[ $phase == core ]]; then
-  [[ ! -e $HUB_FOLDER_STAGE/prepare.json && ! -L $HUB_FOLDER_STAGE/prepare.json ]]
-  node --import tsx "$ctl/prepare.mjs" "$HUB_FOLDER_STAGE" >"$HUB_FOLDER_STAGE/prepare.json"
-else
-  [[ -f $HUB_FOLDER_STAGE/core-complete.txt && ! -L $HUB_FOLDER_STAGE/core-complete.txt ]]
-  [[ -f $HUB_FOLDER_STAGE/prepare.json && ! -L $HUB_FOLDER_STAGE/prepare.json ]]
-fi
+node --import tsx "$ctl/prepare.mjs" "$HUB_FOLDER_STAGE" >"$HUB_FOLDER_STAGE/prepare.json"
 printf 'Candidate envelope: '; jq -c . "$HUB_FOLDER_STAGE/prepare.json"
 count=$(jq -er '.files | select(type == "number" and . >= 1 and . <= 4096 and floor == .)' "$HUB_FOLDER_STAGE/prepare.json")
 entry=$(jq -er '.installSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
@@ -92,76 +85,23 @@ firstboot() {
   timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh"
   test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
 }
-if [[ $phase == core ]]; then
 scope maintenance
-trap 'rc=$?; show_firstboot_failure "$rc"; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; printf "Busy stage: "; sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true; printf "Repair stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Removal stage: "; sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
-firstboot
-printf 'Observe refusal while the exact installed Hub is running\n'
-timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh" busy
-test "$(sudo -n cat "$work/result/busy-stage.txt")" = busy-passed
-printf 'Busy receipt: '; sudo -n head -c 8193 "$work/result/busy-receipt.json" | jq -ce 'select(.helperExit==78 and .releaseAcceptance==false and .ordinaryCloseObserved)'
-printf 'Perform ordinary same-version repair after normal exit\n'
-timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/repair.py"
-test "$(sudo -n cat "$work/result/transition-stage.txt")" = repair-passed
-printf 'Repair receipt: '; sudo -n head -c 8193 "$work/result/repair-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .exactPayloadsVerified)'
-
-record_case() {
-  local case_name=$1 hash predecessor_hash=""
-  if [[ $case_name == transition ]]; then
-    predecessor_hash=$(jq -er '.archive.sha256|select(.=="f4436c5c0b22db37196a634b994712cfaa6994ffff081f22abcd29bb14674971")' "$HUB_FOLDER_STAGE/predecessor.json")
+# The projected helper emits only failure codes and never supplies release evidence.
+sudo -n install -m0400 -o "$uid" -g "$gid" "$ctl/firstboot-projected.py" "$work/firstboot.py"
+for probe in firstboot-entry.cjs firstboot-diagnostic.cjs; do
+  sudo -n install -m0400 -o "$uid" -g "$gid" "$ctl/$probe" "$work/$probe"
+done
+final_receipt() {
+  local rc=$?
+  show_firstboot_failure "$rc"
+  printf 'Diagnostic stage: '; sudo -n -u "$account" head -c 128 "$work/result/firstboot-stage.txt" || true
+  if sudo -n -u "$account" test -f "$work/result/firstboot-transcript"; then
+    sudo -n -u "$account" head -c 32768 "$work/result/firstboot-transcript" | \
+        python3 -IB "$ctl/read-retained-witness.py"
   fi
-  assert_archive
-  hash=$(sudo -n sha256sum "$work/result/firstboot-transcript" | cut -d' ' -f1)
-  [[ $hash =~ ^[0-9a-f]{64}$ && ${ImageVersion:-} =~ ^[0-9]+([.][0-9]+)+$ ]]
-  jq -nc --arg case "$case_name" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-    --arg image "$ImageVersion" --arg control "$GITHUB_SHA" --arg archive "$archive_sha" \
-    --arg descriptor "$descriptor" --arg transcript "$hash" --argjson bytes "$archive_bytes" \
-    --arg fixture "$account" --argjson uid "$uid" --argjson display "$display" --arg predecessor "$predecessor_hash" \
-    '{case:$case,run:$run,attempt:$attempt,image:$image,controller:$control,archiveSHA256:$archive,
-      archiveBytes:$bytes,fixture:$fixture,fixtureUid:$uid,displayNumber:$display,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}
-      + (if $predecessor=="" then {} else {predecessorArchiveSHA256:$predecessor,firstbootTarget:"predecessor"} end)'
+  exit "$rc"
 }
-record_case maintenance
-maintenance_home=$work
-trap - EXIT
-scope removal
-trap 'rc=$?; show_firstboot_failure "$rc"; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; printf "Busy stage: "; sudo -n cat "$work/result/busy-stage.txt" 2>/dev/null || true; printf "Repair stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Removal stage: "; sudo -n cat "$work/result/remove-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
-[[ "$(sudo -n stat -c '%d:%i' "$work")" != "$(sudo -n stat -c '%d:%i' "$maintenance_home")" ]]
+trap final_receipt EXIT
 firstboot
-timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/remove.py"
-test "$(sudo -n cat "$work/result/remove-stage.txt")" = remove-passed
-printf 'Removal receipt: '; sudo -n head -c 8193 "$work/result/remove-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .payloadAbsent and .settingsAndReportPreserved)'
-record_case removal
 assert_archive
-[[ ! -e $HUB_FOLDER_STAGE/core-complete.txt && ! -L $HUB_FOLDER_STAGE/core-complete.txt ]]
-printf '%s\n' "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$GITHUB_SHA/$archive_sha/$descriptor" >"$HUB_FOLDER_STAGE/core-complete.txt"
-exit 0
-fi
-
-# The exact run, archive and descriptor must agree across the explicit workflow steps.
-expected="$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$GITHUB_SHA/$archive_sha/$descriptor"
-[[ "$(stat -c %s "$HUB_FOLDER_STAGE/core-complete.txt")" -le 512 ]]
-[[ "$(cat "$HUB_FOLDER_STAGE/core-complete.txt")" == "$expected" ]]
-assert_archive
-
-# Install A in a third private account. The transition itself still consumes B from the one staged build.
-trap - EXIT
-scope_transition() {
-  local entry=3240a0495b55313486c5f8e7078af35baa9b01d378ca976f371dcbf752a474a7
-  local exe=9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b
-  local descriptor=a0642b7260972b2d769eb345b94503cbe16314513b6060e06332138c1f2cbc0d
-  local count=80
-  jq -e --arg descriptor "$descriptor" --arg entry "$entry" --argjson count "$count" \
-    'select(.sourceCommit=="f30d8780919ea777fd72952b3e4442bb896e39d2" and .descriptorSHA256==$descriptor and .installSHA256==$entry and .files==$count and .releaseAcceptance==false)' \
-    "$HUB_FOLDER_STAGE/predecessor.json" >/dev/null
-  scope transition
-}
-scope_transition
-trap 'rc=$?; show_firstboot_failure "$rc"; printf "Transition stage: "; sudo -n cat "$work/result/transition-stage.txt" 2>/dev/null || true; printf "Predecessor install stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "Predecessor first boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
-firstboot
-printf '%s  %s\n' "$descriptor" "$work/envelope/diagnostic-hub-setup-payload.json" | sudo -n sha256sum -c -
-timeout --kill-after=8 295 "${sandbox[@]}" /usr/bin/python3 -IB "$work/upgrade-rollback.py"
-test "$(sudo -n cat "$work/result/transition-stage.txt")" = transition-passed
-printf 'Transition receipt: '; sudo -n head -c 8193 "$work/result/transition-receipt.json" | jq -ce --argjson stagedFiles "$count" 'select(.releaseAcceptance==false and .restoredFiles==80 and .retainedCandidateFiles==$stagedFiles and .settingsAndReportUnchanged and .originalJournalUnchanged and .originalInstallationRecordRestored)'
-record_case transition
-assert_archive
+printf 'Projected first boot did not reproduce the failure; release acceptance false.\n'
