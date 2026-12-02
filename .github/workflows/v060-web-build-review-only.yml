@@ -7,7 +7,7 @@ jobs:
     hosted-web:
         if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-hosted-producer' && github.run_attempt == 1
         runs-on: ubuntu-22.04
-        timeout-minutes: 8
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -56,3 +56,43 @@ jobs:
                   node scripts/preflight-hosted-web-resource.mjs "$out" \
                     "$GITHUB_WORKSPACE/.github/ci/web-standalone/expected-review-web-payload.json" \
                     "$out/resource-input-preflight.json"
+            - name: Stage the exact unprivileged Ubuntu isolation helper
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-web-browser-startup"
+                  mkdir -m 700 "$work"
+                  curl -fSs --proto '=https' --max-redirs 0 --max-time 15 --max-filesize 46314 -o "$work/bwrap.deb" 'https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1ubuntu0.3_amd64.deb'
+                  printf '%s  %s\n' 706763714e5d19fc7ab2572a6418506e3a4a5d5960e99309707b58117e6b40cb "$work/bwrap.deb" | sha256sum -c -
+                  dpkg-deb --fsys-tarfile "$work/bwrap.deb" | tar -xOf - ./usr/bin/bwrap >"$work/bwrap"
+                  chmod 0500 "$work/bwrap"
+                  test ! -u "$work/bwrap" && test ! -g "$work/bwrap"
+                  "$work/bwrap" --version | grep -Fx 'bubblewrap 0.6.1'
+            - name: Acquire and stage the pinned Chromium executable and runtime files
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-web-browser-startup"
+                  curl -fSs --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 119809080 -o "$work/browser.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
+                  python3 -I -B .github/ci/web-product-startup/stage-browser.py "$work/browser.zip" "$work/staged"
+            - name: Run the exact same-job Hub Web ZIP and verify normal browser retirement
+              env:
+                  HUB_CHECK_RUN_ID: ${{ job.check_run_id }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-web-browser-startup"
+                  out="$RUNNER_TEMP/hub-web-owned-work/out/hosted-web-record"
+                  fixture="$GITHUB_WORKSPACE/.github/ci/web-product-startup"
+                  ref="$GITHUB_WORKSPACE/.github/ci/web-standalone/expected-review-web-payload.json"
+                  node --check "$fixture/driver.mjs"
+                  bash "$fixture/launch.sh" "$fixture" "$work/staged/chrome-headless-shell-linux64" \
+                    "$work/bwrap" "$(realpath "$(command -v node)")" "$work/profile-inputs" \
+                    "$out/Diagnostic-Hub-Web-0.6.0.zip" "$ref" >"$work/proof.json" 2>"$work/probe.stderr" || {
+                      tail -n 20 "$work/probe.stderr"
+                      exit 1
+                  }
+                  python3 -I -B "$fixture/bind.py" "$out" "$work/proof.json"
