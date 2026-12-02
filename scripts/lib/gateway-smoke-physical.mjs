@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import * as http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { observeGatewayKernelExecutable } from './gateway-kernel-executable-observer.mjs';
 import { performance } from 'node:perf_hooks';
 import { createOwnedWebFiles } from './owned-web-files.mjs';
 import { readCurrentGatewayBuildFile } from './current-gateway-build.mjs';
@@ -142,7 +143,9 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
         inputSubmitted = false,
         healthSubmitted = false,
         gatewayToken,
-        healthRequests = 0;
+        healthRequests = 0,
+        expectedNodeSHA256,
+        kernelObservation;
     function bad(cause) {
         if (!failed) {
             failed = true;
@@ -550,7 +553,24 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
                 ]),
             );
             gatewayToken = options.env.HUB_GATEWAY_TOKEN;
-            return launch(file, args, options);
+            const service = launch(file, args, options);
+            if (native === bindings) {
+                assert.ok(!kernelObservation);
+                kernelObservation = new Promise((resolve, reject) => {
+                    service.once('error', reject);
+                    service.once('spawn', () => {
+                        service.removeListener('error', reject);
+                        // Complete this bounded diagnostic before the health probes can close the child.
+                        try {
+                            resolve(observeGatewayKernelExecutable(service.pid, selected.nodePath, expectedNodeSHA256));
+                        } catch (error) {
+                            reject(error);
+                        }
+                    });
+                });
+                kernelObservation.catch(() => {});
+            }
+            return service;
         },
         request(options, callback) {
             assert.ok(healthSubmitted && healthRequests < 3);
@@ -597,7 +617,14 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
             assert.equal(input.uid, selected.uid);
             assert.equal(input.builder.runtime.executablePath, selected.nodePath);
             try {
-                return await runSameJobGatewayHealthSmoke(input, ports);
+                expectedNodeSHA256 = input.builder.runtime.executableSHA256;
+                const result = await runSameJobGatewayHealthSmoke(input, ports);
+                if (native !== bindings) return result;
+                assert.ok(kernelObservation);
+                const evidence = await kernelObservation;
+                assert.equal(evidence.executableSHA256, expectedNodeSHA256);
+                assert.equal(evidence.releaseAcceptance, false);
+                return { ...result, kernelExecutableObservation: evidence };
             } catch (cause) {
                 throw Object.assign(bad(cause), { owner });
             }
