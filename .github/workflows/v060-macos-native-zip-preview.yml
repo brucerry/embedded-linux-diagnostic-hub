@@ -126,7 +126,24 @@ jobs:
                   const source = original.toString('utf8');
                   const start = '        command: [process.execPath, ...process.execArgv, fileURLToPath(import.meta.url)],\n';
                   assert.equal(source.split(start).length,2);
-                  const adjusted = source.replace(start,start+'        compactCommandEvidence: true,\n');
+                  const point = "        start('installed-package-integrity');\n";
+                  assert.equal(source.split(point).length,2);
+                  const bound = `        const { inventoryMacPayload, macPayloadIdentity, validateMacPayloadIdentity, sampleMacArchive } =
+                              await import('../scripts/lib/macos-payload-identity.mjs');
+                          assert.equal(original.commit, process.env.HUB_PRODUCT_SHA);
+                          const zip = await sampleMacArchive(path.resolve('release',payload));
+                          assert.equal(zip.sha256,original.sha256);
+                          const installedIdentity = macPayloadIdentity(await inventoryMacPayload(target));
+                          validateMacPayloadIdentity(installedIdentity, original.payloadIdentity);
+                          assert.deepEqual(installedIdentity, original.payloadIdentity, 'Installed inventory differs from verified ZIP.');
+                          console.log(JSON.stringify({
+                              installedInventoryMatchesVerifiedZip:true, arch, version, source:original.commit,
+                              zipSHA256:zip.sha256, ...installedIdentity,
+                              gatekeeperQualified:false, wholeAppShutdownQualified:false, releaseAcceptance:false,
+                          }));
+                  `;
+                  const adjusted = source.replace(start,start+'        compactCommandEvidence: true,\n')
+                      .replace(point,point+bound);
                   writeFileSync('tests/.ci-macos-installer-compact.mjs',adjusted,{flag:'wx',mode:0o600});
                   JS
                   git diff --exit-code
