@@ -7,6 +7,9 @@ import {
     linuxPermanentSetupDiagnostics,
 } from '../electron/linux-permanent-setup';
 import { linuxTerminalPrompt } from '../electron/linux-setup-prompts';
+import { isUnmanagedPortableUpdate } from '../electron/linux-portable-update-refusal';
+import { maintenancePaths, SETUP_OWNER } from '../electron/installation-maintenance';
+import { INSTALLATION_MANIFEST, INSTALLATION_RECORD } from '../shared/installation';
 
 export async function linuxSetupInstallEntry(args: string[]) {
     process.stdout.on('error', () => {});
@@ -24,8 +27,22 @@ export async function linuxSetupInstallEntry(args: string[]) {
     const sourceRoot = linuxReviewSourceRoot(process.execPath);
     if (process.argv[1] !== path.posix.join(sourceRoot, 'app/resources/linux-setup-install.cjs'))
         throw Error('LINUX_PERMANENT_ENTRY');
-    const home = process.env.HOME ?? '',
-        terminal = linuxTerminalPrompt();
+    const home = process.env.HOME ?? '';
+    const uid = process.getuid();
+    if (
+        uid === process.geteuid() &&
+        await isUnmanagedPortableUpdate(
+            choices.operation, home, choices.root, uid,
+            [INSTALLATION_RECORD, INSTALLATION_MANIFEST, SETUP_OWNER],
+            maintenancePaths(choices.root).work,
+        )
+    ) {
+        process.stderr.write(
+            'Linux setup cannot update this portable folder in place. Keep it and select a separate location for a fresh installation. Nothing was changed.\n',
+        );
+        return 78;
+    }
+    const terminal = linuxTerminalPrompt();
     const desktop = Object.fromEntries(
         ['DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY']
             .filter((key) => Boolean(process.env[key]))

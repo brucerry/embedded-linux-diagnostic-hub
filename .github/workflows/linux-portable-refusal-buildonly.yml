@@ -1,0 +1,39 @@
+name: Linux portable update refusal
+on:
+  push:
+    branches: [ci/linux-portable-refusal-20261202]
+    paths:
+      - .github/workflows/linux-portable-refusal-buildonly.yml
+      - electron/linux-portable-update-refusal.ts
+      - scripts/linux-setup-install.cts
+      - scripts/ci/linux-portable-refusal-compile.mjs
+      - scripts/ci/linux-portable-refusal-inputs.py
+      - tests/linux-portable-update-refusal.test.mjs
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Test and compile the checked out refusal fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(node -p process.versions.node)" = 24.22.2
+          test "$(id -u)" -ne 0
+          python3 -IB scripts/ci/linux-portable-refusal-inputs.py
+          node --test tests/linux-portable-update-refusal.test.mjs
+          node scripts/ci/linux-portable-refusal-compile.mjs
