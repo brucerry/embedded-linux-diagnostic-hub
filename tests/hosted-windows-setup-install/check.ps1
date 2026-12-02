@@ -64,13 +64,23 @@ try {
     foreach ($phase in @('welcome','location','options','review','finish')) {
         $budget = if ($phase -ceq 'finish') { 95000 } elseif ($phase -ceq 'options') { 60000 } else { 50000 }
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $toggleAttempted = $false
+        $menuResult = 0
         do {
-            if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $start -or $clock.ElapsedMilliseconds -ge $budget) { throw ('Setup stage unconfirmed: ' + $phase) }
+            if ($p.HasExited) { throw ('Setup exited before stage: ' + $phase + '; exit=' + $p.ExitCode) }
+            if ($p.StartTime.ToFileTimeUtc() -ne $start) { throw 'Setup process identity changed.' }
+            if ($clock.ElapsedMilliseconds -ge $budget) {
+                if ($phase -ceq 'options') {
+                    $state = [HubHostedInstall]::OptionsObservation($owned)
+                    $parentAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+                    if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $start) { throw 'Setup process identity changed during options observation.' }
+                    throw ('Setup stage unconfirmed: options; state=' + $state + '; menu-result=' + $menuResult + '; observer-admin-role=' + $parentAdmin)
+                }
+                throw ('Setup stage unconfirmed: ' + $phase)
+            }
             $w = [HubHostedInstall]::Find($owned)
-            if ($w -ne [IntPtr]::Zero -and $phase -ceq 'options' -and -not $toggleAttempted -and $clock.ElapsedMilliseconds -ge 1000) {
+            if ($w -ne [IntPtr]::Zero -and $phase -ceq 'options' -and ($menuResult -eq 0) -and $clock.ElapsedMilliseconds -ge 1000) {
                 # The callback verifies it is the visible Options page before any click.
-                $toggleAttempted = [HubHostedInstall]::MenuOff($w,$owned) -gt 0
+                $menuResult = [HubHostedInstall]::MenuOff($w,$owned)
             }
             if ([HubHostedInstall]::Ready($w,$owned,$phase,$install)) { break }
             Start-Sleep -Milliseconds 150

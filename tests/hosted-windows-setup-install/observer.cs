@@ -101,6 +101,55 @@ public static class HubHostedInstall {
                SendValue(hwnd,0x00f0,UIntPtr.Zero,IntPtr.Zero,2,150,out UIntPtr v) != IntPtr.Zero &&
                v.ToUInt64()==(want ? 1UL : 0UL);
     }
+    private static string CheckState(IntPtr hwnd) {
+        if (hwnd == IntPtr.Zero) return "missing";
+        if (SendValue(hwnd,0x00f0,UIntPtr.Zero,IntPtr.Zero,2,150,out UIntPtr value) == IntPtr.Zero)
+            return "unreadable";
+        switch (value.ToUInt64()) {
+            case 0: return "off";
+            case 1: return "on";
+            default: return "other";
+        }
+    }
+    private static string ModalReason(IntPtr modal,int pid) {
+        if (ContainsStatic(modal,pid,"Run setup as your ordinary user, without administrator elevation."))
+            return "elevated-user";
+        if (ContainsStatic(modal,pid,"Setup could not verify this operation."))
+            return "worker-no-result";
+        if (ContainsStatic(modal,pid,"Choose an ordinary folder within your user profile.") ||
+            ContainsStatic(modal,pid,"Choose a short absolute local installation folder."))
+            return "location-refused";
+        if (ContainsStatic(modal,pid,"The setup package does not match its native version/platform.") ||
+            ContainsStatic(modal,pid,"Package bytes failed verification:"))
+            return "payload-refused";
+        return "unclassified";
+    }
+    // Read-only diagnostic. Never emit captions, paths, or raw worker text.
+    public static string OptionsObservation(int pid) {
+        if (pid <= 0) return "invalid-pid";
+        IntPtr root=IntPtr.Zero, modal=IntPtr.Zero;
+        int roots=0, modals=0;
+        if (!EnumWindows((hwnd, ignored) => {
+            if (Owned(hwnd,pid) && ClassOf(hwnd)=="#32770" && Caption(hwnd)==Title &&
+                    GetWindow(hwnd,4)==IntPtr.Zero) { roots++; root=hwnd; }
+            return true;
+        }, IntPtr.Zero)) return "root-enumeration-failed";
+        if (roots!=1) return roots==0 ? "root-missing" : "root-ambiguous";
+        if (!EnumWindows((hwnd, ignored) => {
+            if (Owned(hwnd,pid) && ClassOf(hwnd)=="#32770" &&
+                    GetWindow(hwnd,4)==root) { modals++; modal=hwnd; }
+            return true;
+        }, IntPtr.Zero)) return "modal-enumeration-failed";
+        if (modals!=0) return modals==1 ? "owned-modal:" + ModalReason(modal,pid) : "modal-ambiguous";
+        if (!IsWindowEnabled(root)) return "root-disabled-without-modal";
+        if (ContainsStatic(root,pid,"Choose an action")) {
+            return "options:menu=" + CheckState(FindChild(root,pid,"Button",-1,"Create a Start menu shortcut (recommended)")) +
+                ",desktop=" + CheckState(FindChild(root,pid,"Button",-1,"Create a desktop shortcut")) +
+                ",launch=" + CheckState(FindChild(root,pid,"Button",-1,"Launch after install, update or repair"));
+        }
+        if (ContainsStatic(root,pid,"Choose an empty folder within your user profile")) return "location-still-visible";
+        return "root-stage-unclassified";
+    }
     public static int MenuOff(IntPtr w,int pid) {
         if (!Root(w,pid) || !ContainsStatic(w,pid,"Choose an action")) return 0;
         var menu=FindChild(w,pid,"Button",-1,"Create a Start menu shortcut (recommended)");
