@@ -17,12 +17,13 @@ test ! -e "$work" && test ! -L "$work"
 ! getent group "$uid"
 for tool in Xvfb xauth jq; do command -v "$tool" >/dev/null; done
 foreign=$(readlink /proc/self/ns/net)
+printf 'Prepare verified archive and unpacked inventory\n'
 node --import tsx "$ctl/prepare.mjs" "$HUB_FOLDER_STAGE" >"$HUB_FOLDER_STAGE/prepare.json"
-test "$(jq -r '.files' "$HUB_FOLDER_STAGE/prepare.json")" = 81
+printf 'Candidate envelope: '; jq -c . "$HUB_FOLDER_STAGE/prepare.json"
+count=$(jq -er '.files | select(type == "number" and . >= 1 and . <= 4096 and floor == .)' "$HUB_FOLDER_STAGE/prepare.json")
 entry=$(jq -er '.installSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
 exe=$(jq -er '.exeSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
 descriptor=$(jq -er '.descriptorSHA256|select(test("^[0-9a-f]{64}$"))' "$HUB_FOLDER_STAGE/prepare.json")
-printf 'Candidate envelope: '; jq -c . "$HUB_FOLDER_STAGE/prepare.json"
 sudo -n useradd --system --uid "$uid" --home-dir "$work" --shell /usr/sbin/nologin hub-install-ci
 gid=$(id -g hub-install-ci)
 sudo -n install -d -m0700 -o "$uid" -g "$gid" "$work" "$work/apps" "$work/config" "$work/data" "$work/result"
@@ -34,7 +35,7 @@ done
 printf 'private profile sentinel\n' | sudo -n tee "$work/config/sentinel" >/dev/null
 sudo -n chown "$uid:$gid" "$work/config/sentinel"
 sudo -n chmod 0600 "$work/config/sentinel"
-sandbox=(sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$foreign" EXPECTED_ENTRY="$entry" EXPECTED_EXECUTABLE="$exe" EXPECTED_DESCRIPTOR="$descriptor")
+sandbox=(sudo -n /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- /usr/bin/env -i PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$foreign" EXPECTED_ENTRY="$entry" EXPECTED_EXECUTABLE="$exe" EXPECTED_DESCRIPTOR="$descriptor" EXPECTED_FILES="$count")
 timeout 8 "${sandbox[@]}" /bin/bash -c 'set -eu; test "$(stat -f -c %T /dev/shm)" = tmpfs; test -w /dev/shm; p=$(mktemp /dev/shm/hub-check.XXXXXX); rm -- "$p"; test "$(readlink /proc/self/ns/net)" != "$OUTER_NETNS"'
 trap 'rc=$?; printf "Installer stage: "; sudo -n cat "$work/result/stage.txt" 2>/dev/null || true; printf "First boot stage: "; sudo -n cat "$work/result/firstboot-stage.txt" 2>/dev/null || true; exit "$rc"' EXIT
 timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/smoke.py"

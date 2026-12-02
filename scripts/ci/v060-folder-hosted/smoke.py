@@ -112,7 +112,10 @@ assert rec['manifestSHA256']==h(release) and rec['profile']=='dedicated'
 assert owner['installationId']==rec['installationId'] and owner['root']==str(target)
 witness('installed-metadata-matched')
 assert owner['options']=={'startMenu':False,'desktop':False,'launch':False} and owner['integrations']==[]
-wanted={p['path']:p for p in raw['files']}; assert len(wanted)==81
+expected_files=env.get('EXPECTED_FILES','')
+assert re.fullmatch(r'[1-9][0-9]{0,3}',expected_files) and int(expected_files)<=4096
+wanted={p['path']:p for p in raw['files']}
+assert len(wanted)==len(raw['files'])==int(expected_files)
 seen=set(); modes={}
 for f in target.rglob('*'):
     st=f.lstat()

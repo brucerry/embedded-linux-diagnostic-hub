@@ -43,6 +43,39 @@ try {
 } finally {await archive.close();}
 const files=normalizeLinuxPackagerCensus(original,asset).payloadEntries.filter(r=>r.kind==='file')
   .map(({path,bytes,sha256,mode})=>({path,bytes,sha256,mode})).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+// Independently compare the entire packager output to the selected archive.
+const expectedNames = new Map(files.map(file => ['app/'+file.path,file]));
+assert.equal(expectedNames.size,files.length);
+assert(files.length>=1&&files.length<=4096);
+const unpacked=path.join(root,'release/linux-unpacked');
+assert.equal(await fs.realpath(unpacked),unpacked);
+for (const name of ['app/AppRun','app/diagnostic-hub','app/resources/app.asar',
+                    'app/resources/linux-setup-install.cjs','app/resources/linux-setup-install.sh',
+                    'app/resources/diagnostic_hub_rename_noreplace.node']) {
+    assert(expectedNames.has(name),'Required Linux package payload missing: '+name);
+}
+let visited=0, unpackedBytes=0;
+async function matchTree(dir, prefix) {
+    for (const name of (await fs.readdir(dir)).sort()) {
+        if (++visited>8192) throw Error('Packager inventory exceeds diagnostic bound.');
+        assert(/^[A-Za-z0-9._+ -]{1,128}$/.test(name),'Unexpected packager node name.');
+        const full=path.join(dir,name), key=prefix+'/'+name, item=await fs.lstat(full);
+        if (item.isDirectory()) {await matchTree(full,key); continue;}
+        const expected=expectedNames.get(key);
+        assert(item.isFile() && !item.isSymbolicLink() && item.nlink===1 && expected,
+               'Unexpected packager node: '+key);
+        assert.equal(item.size,expected.bytes,'Packager length mismatch: '+key);
+        assert.equal(item.mode&0o777,expected.mode,'Packager mode mismatch: '+key);
+        unpackedBytes+=item.size;
+        assert(unpackedBytes<=1024*1024*1024,'Packager payload exceeds diagnostic byte bound.');
+        const h=createHash('sha256');
+        for await (const chunk of createReadStream(full,{highWaterMark:65536})) h.update(chunk);
+        assert.equal(h.digest('hex'),expected.sha256,'Packager digest mismatch: '+key);
+        expectedNames.delete(key);
+    }
+}
+await matchTree(unpacked,'app');
+assert.equal(expectedNames.size,0,'Archive includes nodes absent from packager output: '+[...expectedNames.keys()].slice(0,12).join(', '));
 const settings={platform:'linux',arch:'x64',uid:process.getuid(),euid:process.geteuid(),home:process.env.HOME,
   sourceRoot,outputRoot:path.join(outputRoot,'envelope'),archivePath,
   archive:{asset,bytes,sha256},layout:'flat-linux-portable',version:'0.6.0',
