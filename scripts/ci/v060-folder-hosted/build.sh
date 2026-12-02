@@ -19,7 +19,7 @@ printf '%s  %s\n' 5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6
 mkdir "$stage/electron-dist"
 unzip -q "$stage/electron.zip" -d "$stage/electron-dist"
 npm run build
-npm run build:linux-native
+bash ../control/scripts/ci/v060-folder-hosted/native-build.sh "$PWD" "$stage"
 node node_modules/electron-builder/out/cli/cli.js --linux tar.gz --x64 --publish never --config.electronDist="$stage/electron-dist"
 git diff --exit-code HEAD
 f=release/Diagnostic-Hub-linux-x64.tar.gz
