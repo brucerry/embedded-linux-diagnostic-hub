@@ -34,8 +34,8 @@ jobs:
           git merge-base --is-ancestor 3963e56656922081b27a703e4c134689ea9b2b2e HEAD
           git merge-base --is-ancestor 22e1e67fbae3a30c579701db13194b718364187e HEAD
           git merge-base --is-ancestor c7ce943cb42c423f360bcb1fb71e9d5ba259b5c8 HEAD
-          git merge-base --is-ancestor 87169ec9ec7f904f84c62136fd0417f2c526902b HEAD
-          git merge-base --is-ancestor 3f91802b70cc3a0651da6ac90c83aea29ed63612 HEAD
+          git merge-base --is-ancestor 0f7ccb896f837d9551e374ec358a647166e263b6 HEAD
+          git merge-base --is-ancestor f05a8021b01bee5eb2b9035d4ca76af18beeca0e HEAD
           git merge-base --is-ancestor f30d8780919ea777fd72952b3e4442bb896e39d2 HEAD
           git merge-base --is-ancestor 8078fb5f83b4d87c70e9806b1f90881a5c26da05 HEAD
       - name: Rebuild the pinned Linux runtime base without uploads
@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected=55c5d7ec2e5e9600a7eaed64cc11910fdc5bdf86bcfb40afdc91a7c56430da0f
+          expected=76fc6884b3aeaa3eca4d9dd457628c1ba5881a316a185be025bd35c35000fe32
           inventory=scripts/ci/linux-installer-native-lifecycle/integrated/appdir-readback.json
           "$HUB_NATIVE_REBUILD/sdk/bin/node" scripts/ci/linux-installer-native-lifecycle/verify-portable-tar.mjs \
             "$GITHUB_WORKSPACE" "$HUB_NATIVE_REBUILD/Diagnostic-Hub-linux-x64.tar.gz" "$expected" "$inventory"
@@ -122,7 +122,7 @@ jobs:
           uid=21394
           gid=$(id -g hub-install-ci)
           outer_netns=$(readlink /proc/self/ns/net)
-          expected_entry=$(/usr/bin/python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["entryOutputs"]["linux-setup-install.cjs"])' scripts/ci/linux-installer-rebuild/pins.json)
+          expected_entry=$(/usr/bin/python3 -IB -c 'import json,sys; print(json.load(open(sys.argv[1]))["files"]["resources/linux-setup-install.cjs"]["sha256"])' scripts/ci/linux-installer-native-lifecycle/integrated/appdir-readback.json)
           [[ "$expected_entry" =~ ^[0-9a-f]{64}$ ]]
           rc=0
           bash scripts/ci/linux-installer-native-lifecycle/isolated-lifecycle.sh "$uid" "$gid" /usr/bin/env -i             PATH=/usr/bin:/bin HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" LANG=C.UTF-8 OUTER_NETNS="$outer_netns"             EXPECTED_ENTRY="$expected_entry"             timeout 150 /usr/bin/python3 -IB "$work/smoke.py" || rc=$?

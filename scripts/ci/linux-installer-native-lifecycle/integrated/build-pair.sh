@@ -9,7 +9,7 @@ verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c - >/dev/null; }
 verify 904a6d3484241d466989f9df9ba3aab822b1496191bdb28230eb491a55c32a52 "$node"
 verify a2ec544005ca424d2262b1379e39abef4c21d310b8190aadbbcae8ea9c28f57e "$runtime"
 verify 403080bcd98ea7be2cbb261a10e99a89571e3a3beed6ab6cc3b88e01a0b51053 /usr/bin/mksquashfs
-verify 1a1700bfb33f1c3145ae9886dea80d66ec3adc6fc6c8c9562242f5133339d63d "$portal/resources/app.asar"
+verify 72f3a900fa68c7aa497c33aed7fe0e9b2f2d21909c0032958a86d92a64a5ba47 "$portal/resources/app.asar"
 verify d022375d1b59ea9af3a23b9b8f54d03b23281a592e99a28b520d28337d1cd85a "$workflow/public/app-icon.png"
 cp -a "$portal" "$out/current.AppDir"
 cat > "$out/current.AppDir/diagnostic-hub.desktop" <<'DESKTOP'
@@ -27,10 +27,10 @@ cp "$workflow/public/app-icon.png" "$out/current.AppDir/diagnostic-hub.png"
 cp "$workflow/public/app-icon.png" "$out/current.AppDir/.DirIcon"
 chmod 0600 "$out/current.AppDir/"{diagnostic-hub.desktop,diagnostic-hub.png,.DirIcon}
 cp -a "$out/current.AppDir" "$out/future.AppDir"
-future=3f91802b70cc3a0651da6ac90c83aea29ed63612
-test "$(git -C "$repo" rev-parse "$future^")" = 87169ec9ec7f904f84c62136fd0417f2c526902b
+future=f05a8021b01bee5eb2b9035d4ca76af18beeca0e
+test "$(git -C "$repo" rev-parse "$future^")" = 0f7ccb896f837d9551e374ec358a647166e263b6
 git -C "$repo" archive --format=tar "$future" > "$out/future-source.tar"
-verify 3b845199a0fd2c9b9b3ecb0bdd5e8ac0e18f2111356a244dae4a9902defdccd2 "$out/future-source.tar"
+verify 1b260b1ecc095148f33107575190ba58fd23d4b87c4482e979766dadb7906880 "$out/future-source.tar"
 d="$out/src"; mkdir "$d"
 tar --no-same-permissions -xf "$out/future-source.tar" -C "$d"
 cp -a --reflink=auto "$deps" "$d/node_modules"
@@ -45,5 +45,5 @@ for lane in current future; do
  "${S[@]}" /usr/bin/mksquashfs "$out/$lane.AppDir" "$out/$lane.squashfs" -noappend -all-root -no-xattrs -no-progress -processors 1 -mkfs-time 0 -all-time 0 > "$out/$lane.squash.log"
  cat "$runtime" "$out/$lane.squashfs" > "$out/$lane.AppImage"
 done
-verify c5d6de49768693b91a312eb697a3ef7ea359af746c59dfd7c3810d0d55f6fdb1 "$out/current.AppImage"
-verify 1f7a0f84e960a4ea9797cd4941b261acd60e7c289129b1ea95c04a96b29cdec8 "$out/future.AppImage"
+verify 18d29178b37d75e8d0121d6f5f002b9243f38a1a7d2a48070c13a0d368fa7c1e "$out/current.AppImage"
+verify 58a3bb4e521f93ecae07148dbb19d90fae92eb8ad9bdb74aa463008dcad0dd6a "$out/future.AppImage"

@@ -7,11 +7,11 @@ repo=$1; sdk=$2; base=$3; deps=$4; manifest=$5; ssh_inputs=$6; out=$7; workflow=
 here=$(cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
 test -d "$out" && test -z "$(find "$out" -mindepth 1 -print -quit)"
 pin() { printf '%s  %s\n' "$1" "$2" | sha256sum -c - >/dev/null; }
-commit=87169ec9ec7f904f84c62136fd0417f2c526902b
-tree=8fc648319ef44d2c45d8c4d2a55e70b766b4ed48
+commit=0f7ccb896f837d9551e374ec358a647166e263b6
+tree=1cf0328dfaa290b0a89d89011892d458af94d8cc
 test "$(git -C "$repo" rev-parse "$commit^{tree}")" = "$tree"
 git -C "$repo" archive --format=tar "$commit" > "$out/source.tar"
-pin effcd67d342ae7acb81595e8aa7abb5f386248b87bc1ae1e4defc5bc06d56155 "$out/source.tar"
+pin 611b7a6d35237487168e767c68da23e4feb45dd9f51cc6529d383d7e08f1d968 "$out/source.tar"
 pin 10ca8c82400051f161fc9316bbfa029a545a2ff0035b42467507cd0c050fed5a "$manifest"
 mkdir "$out/fresh" "$out/ssh" "$out/assembly"
 tar --no-same-permissions -xf "$out/source.tar" -C "$out/fresh"

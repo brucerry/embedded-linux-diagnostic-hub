@@ -12,7 +12,7 @@ function files(root){
 }
 (async()=>{
  const original=fs.readFileSync(archive);
- assert.equal(hash(original),'4a72fbcc78992d2b5efcc72cfb61babc04616900a408971a39a88295e62794a3');
+ assert.equal(hash(original),'125fd6d34fe914c5b453a3b53f8259799df71531176b18180a46a2190ff7e52a');
  asar.extractAll(archive,payload);
  fs.rmSync(path.join(payload,'dist'),{recursive:true});
  fs.cpSync(path.join(fresh,'dist'),path.join(payload,'dist'),{recursive:true});

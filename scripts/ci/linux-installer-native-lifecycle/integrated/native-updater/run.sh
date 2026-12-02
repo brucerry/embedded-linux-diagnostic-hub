@@ -14,8 +14,8 @@ test "$(id -u)" != 0 && test ! -u /usr/bin/bwrap && test ! -g /usr/bin/bwrap
 test -x "$xvfb" && test -z "$(find "$work" -mindepth 1 -maxdepth 1 -print -quit)"
 for binary in xauth xdpyinfo xprop xwininfo; do test -x "/usr/bin/$binary"; done
 check() { printf '%s  %s\n' "$1" "$2" | sha256sum -c - >/dev/null; }
-check c5d6de49768693b91a312eb697a3ef7ea359af746c59dfd7c3810d0d55f6fdb1 "$base"
-check 1f7a0f84e960a4ea9797cd4941b261acd60e7c289129b1ea95c04a96b29cdec8 "$future"
+check 18d29178b37d75e8d0121d6f5f002b9243f38a1a7d2a48070c13a0d368fa7c1e "$base"
+check 58a3bb4e521f93ecae07148dbb19d90fae92eb8ad9bdb74aa463008dcad0dd6a "$future"
 check 904a6d3484241d466989f9df9ba3aab822b1496191bdb28230eb491a55c32a52 "$node"
 test "$("$node" -p 'require(process.argv[1]+"/package.json").version' "$pw")" = 1.63.0
 printf "%s\n" inputs-verified > "$work/phase.txt"

@@ -15,8 +15,8 @@ const log=x=>console.log(x);
 const phase=name=>fs.writeFile('/work/phase.txt',name+'\n');
 (async()=>{
   const baseHash=await hash(base), futureHash=await hash(future);
-  assert.equal(baseHash,'c5d6de49768693b91a312eb697a3ef7ea359af746c59dfd7c3810d0d55f6fdb1');
-  assert.equal(futureHash,'1f7a0f84e960a4ea9797cd4941b261acd60e7c289129b1ea95c04a96b29cdec8');
+  assert.equal(baseHash,'18d29178b37d75e8d0121d6f5f002b9243f38a1a7d2a48070c13a0d368fa7c1e');
+  assert.equal(futureHash,'58a3bb4e521f93ecae07148dbb19d90fae92eb8ad9bdb74aa463008dcad0dd6a');
   const size=(await fs.stat(future)).size, version='0.6.1';
   const updateDir=path.join(profile,'updates',version), target=path.join(updateDir,name);
   let good=false, downloads=0, checksumCalls=0;

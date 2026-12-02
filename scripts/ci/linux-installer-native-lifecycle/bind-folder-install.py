@@ -10,12 +10,12 @@ import subprocess
 import sys
 
 CASE = 'linux-folder:install'
-BUILD_SOURCE = '87169ec9ec7f904f84c62136fd0417f2c526902b'
-ARCHIVE = '55c5d7ec2e5e9600a7eaed64cc11910fdc5bdf86bcfb40afdc91a7c56430da0f'
+BUILD_SOURCE = '0f7ccb896f837d9551e374ec358a647166e263b6'
+ARCHIVE = '76fc6884b3aeaa3eca4d9dd457628c1ba5881a316a185be025bd35c35000fe32'
 # The preparer writes indented JSON with a newline; the installer writes compact JSON.
 # Treat them as distinct byte identities even though their normalized content agrees.
-DESCRIPTOR = '0bd6b0a1a9056fc0eb469455aaf68a0fa01d7b6f4936c9959317f0c34726e1ca'
-INSTALLED_MANIFEST = '0713a8877f09d6b0649c1d942a68d4ae8c90ff12438adcfdc102fa4cdb861850'
+DESCRIPTOR = '6d669a35023b4c81dfe99afe98820b31e8b169f60c7f15a2eb81fa9ad4314bc8'
+INSTALLED_MANIFEST = '52568f8c9d5ba8ba90ff5f9d6197a79303c37ba578f3a1d4ff17032e76501a78'
 EXE = '9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
 HEX = re.compile(r'[a-f0-9]{64}')
 GITHUB_NUMBER = re.compile(r'[1-9][0-9]{0,31}')
