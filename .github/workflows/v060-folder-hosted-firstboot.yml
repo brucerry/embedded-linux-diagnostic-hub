@@ -1,7 +1,7 @@
-name: v0.6.0 hosted Linux folder first boot diagnostic
+name: v0.6.0 hosted Linux folder removal diagnostic
 on:
   push:
-    branches: [ci/v060-folder-firstboot-20261202]
+    branches: [ci/v060-folder-removal-20261202]
     paths:
       - .github/workflows/v060-folder-hosted-firstboot.yml
       - scripts/ci/v060-folder-hosted/**
@@ -29,6 +29,6 @@ jobs:
       - name: Build exact Linux folder package without publication
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/build.sh
-      - name: Run exact-package install and first boot with ordinary sandbox
+      - name: Run exact-package first boot and fresh-install removal
         working-directory: product
         run: bash ../control/scripts/ci/v060-folder-hosted/rehearse.sh
