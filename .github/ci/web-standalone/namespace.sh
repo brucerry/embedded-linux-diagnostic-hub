@@ -24,4 +24,4 @@ assert not os.statvfs(root+'/node_modules/.vite-temp').f_flag & os.ST_RDONLY
 PYPROBE
     exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" --control
 fi
-exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" -- "$node" "$root/.github/ci/web-standalone/run.mjs" "$root" "$commit" "$tree" "$git" "$mode"
+exec /usr/bin/python3 -B "$root/tests/fixtures/web-native-scope/supervise.py" --web-archive-build-budget -- "$node" "$root/.github/ci/web-standalone/run.mjs" "$root" "$commit" "$tree" "$git" "$mode"

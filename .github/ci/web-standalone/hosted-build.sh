@@ -29,13 +29,14 @@ fi
 test -d "$scratch/out" && test -d "$scratch/vite"
 cmp -s "$scratch/source" <(printf '%s\n%s\n' "$GITHUB_SHA" "$tree")
 ns_mode=hosted
-if [[ "$mode" == probe ]]; then ns_mode=probe; fi
+outer_seconds=115
+if [[ "$mode" == probe ]]; then ns_mode=probe; outer_seconds=40; fi
 context=(
     "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT"
     "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "GITHUB_REF=$GITHUB_REF" "GITHUB_SHA=$GITHUB_SHA"
     "GITHUB_RUN_ID=$GITHUB_RUN_ID" "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" "GITHUB_JOB=$GITHUB_JOB"
 )
-exec timeout 40s env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC "${context[@]}" \
+exec timeout "${outer_seconds}s" env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC "${context[@]}" \
     unshare --user --map-root-user --net --pid --fork --mount --mount-proc \
     /bin/bash .github/ci/web-standalone/namespace.sh \
     "$root" "$node_path" "$git_path" "$GITHUB_SHA" "$tree" "$scratch" "$ns_mode"

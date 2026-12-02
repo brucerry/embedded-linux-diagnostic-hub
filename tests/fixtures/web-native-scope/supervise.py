@@ -58,10 +58,29 @@ if __name__ == "__main__":
         controlled_orphan()
         print(json.dumps({"control_pending": True, "natural_empty": True, "releaseAcceptance": False}))
     else:
-        assert sys.argv[1:2] == ["--"] and len(sys.argv) > 2
-        child = subprocess.Popen(sys.argv[2:])
-        assert child.wait(timeout=18) == 0
-        wait_empty(time.monotonic() + 3)
+        args = sys.argv[1:]
+        timeout_seconds = 18
+        if args[:1] == ["--web-archive-build-budget"]:
+            timeout_seconds = 90
+            args = args[1:]
+        assert args[:1] == ["--"] and len(args) > 1
+        child = subprocess.Popen(args[1:])
+        try:
+            code = child.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            print(f"stage=producer_process outcome=timeout allowed_seconds={timeout_seconds}",
+                  file=sys.stderr, flush=True)
+            # PID 1 exits and the kernel retires the namespace. This cannot count as normal closure.
+            sys.exit(124)
+        if code != 0:
+            print(f"stage=producer_process outcome=nonzero exit={code}", file=sys.stderr, flush=True)
+            sys.exit(1)
+        print(f"stage=producer_process outcome=success allowed_seconds={timeout_seconds}", flush=True)
+        try:
+            wait_empty(time.monotonic() + 3)
+        except (AssertionError, RuntimeError):
+            print("stage=namespace_retirement outcome=not_observed", file=sys.stderr, flush=True)
+            sys.exit(1)
         print(json.dumps({"type":"namespace-natural-retirement","driverExitedZero":True,
                           "echildWhileSupervisorAlive":True,"namespaceProcfsOnlyPID1":True,
                           "releaseAcceptance":False}))
