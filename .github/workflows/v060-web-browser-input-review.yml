@@ -1,0 +1,47 @@
+name: v0.6.0 pinned browser input review (no launch)
+on:
+    push:
+        branches: [review/v060-web-browser-input-review]
+permissions:
+    contents: read
+jobs:
+    input-review:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-browser-input-review' && github.run_attempt == 1
+        runs-on: ubuntu-26.04
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - name: Verify exact source and allocate private scratch
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  mkdir -m 700 "$RUNNER_TEMP/hub-browser-input-review"
+            - name: Acquire pinned Chrome archive from Google
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 100 --max-filesize 119809080 --output "$RUNNER_TEMP/hub-browser-input-review/browser.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
+            - name: Verify Chrome archive and executable digest without extracting
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  /usr/bin/python3 -I -B .github/ci/browser-input-review/pins.py chrome "$RUNNER_TEMP/hub-browser-input-review/browser.zip"
+            - name: Acquire pinned Playwright archive from npm
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  curl --fail --silent --show-error --proto '=https' --max-redirs 0 --max-time 30 --max-filesize 3123044 --output "$RUNNER_TEMP/hub-browser-input-review/sdk.tgz" https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz
+            - name: Verify Playwright archive integrity and version without extracting
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  /usr/bin/python3 -I -B .github/ci/browser-input-review/pins.py sdk "$RUNNER_TEMP/hub-browser-input-review/sdk.tgz"
