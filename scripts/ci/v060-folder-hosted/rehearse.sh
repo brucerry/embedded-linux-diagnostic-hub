@@ -92,6 +92,23 @@ firstboot() {
   timeout --kill-after=8 165 "${sandbox[@]}" /bin/bash "$work/firstboot.sh"
   test "$(sudo -n cat "$work/result/firstboot-stage.txt")" = firstboot-passed
 }
+record_case() {
+  local case_name=$1 hash predecessor_hash=""
+  if [[ $case_name == transition ]]; then
+    predecessor_hash=$(jq -er '.archive.sha256|select(.=="f4436c5c0b22db37196a634b994712cfaa6994ffff081f22abcd29bb14674971")' "$HUB_FOLDER_STAGE/predecessor.json")
+  fi
+  assert_archive
+  hash=$(sudo -n sha256sum "$work/result/firstboot-transcript" | cut -d' ' -f1)
+  [[ $hash =~ ^[0-9a-f]{64}$ && ${ImageVersion:-} =~ ^[0-9]+([.][0-9]+)+$ ]]
+  jq -nc --arg case "$case_name" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+    --arg image "$ImageVersion" --arg control "$GITHUB_SHA" --arg archive "$archive_sha" \
+    --arg descriptor "$descriptor" --arg transcript "$hash" --argjson bytes "$archive_bytes" \
+    --arg fixture "$account" --argjson uid "$uid" --argjson display "$display" --arg predecessor "$predecessor_hash" \
+    '{case:$case,run:$run,attempt:$attempt,image:$image,controller:$control,archiveSHA256:$archive,
+      archiveBytes:$bytes,fixture:$fixture,fixtureUid:$uid,displayNumber:$display,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}
+      + (if $predecessor=="" then {} else {predecessorArchiveSHA256:$predecessor,firstbootTarget:"predecessor"} end)'
+}
+
 if [[ $phase == core ]]; then
   assert_archive
   [[ $(jq -er '.archive.sha256' "$HUB_FOLDER_STAGE/prepare.json") == "$archive_sha" ]]
@@ -110,22 +127,6 @@ timeout --kill-after=8 155 "${sandbox[@]}" /usr/bin/python3 -IB "$work/repair.py
 test "$(sudo -n cat "$work/result/transition-stage.txt")" = repair-passed
 printf 'Repair receipt: '; sudo -n head -c 8193 "$work/result/repair-receipt.json" | jq -ce 'select(.helperExit==0 and .releaseAcceptance==false and .exactPayloadsVerified)'
 
-record_case() {
-  local case_name=$1 hash predecessor_hash=""
-  if [[ $case_name == transition ]]; then
-    predecessor_hash=$(jq -er '.archive.sha256|select(.=="f4436c5c0b22db37196a634b994712cfaa6994ffff081f22abcd29bb14674971")' "$HUB_FOLDER_STAGE/predecessor.json")
-  fi
-  assert_archive
-  hash=$(sudo -n sha256sum "$work/result/firstboot-transcript" | cut -d' ' -f1)
-  [[ $hash =~ ^[0-9a-f]{64}$ && ${ImageVersion:-} =~ ^[0-9]+([.][0-9]+)+$ ]]
-  jq -nc --arg case "$case_name" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-    --arg image "$ImageVersion" --arg control "$GITHUB_SHA" --arg archive "$archive_sha" \
-    --arg descriptor "$descriptor" --arg transcript "$hash" --argjson bytes "$archive_bytes" \
-    --arg fixture "$account" --argjson uid "$uid" --argjson display "$display" --arg predecessor "$predecessor_hash" \
-    '{case:$case,run:$run,attempt:$attempt,image:$image,controller:$control,archiveSHA256:$archive,
-      archiveBytes:$bytes,fixture:$fixture,fixtureUid:$uid,displayNumber:$display,descriptorSHA256:$descriptor,firstbootTranscriptSHA256:$transcript,releaseAcceptance:false}
-      + (if $predecessor=="" then {} else {predecessorArchiveSHA256:$predecessor,firstbootTarget:"predecessor"} end)'
-}
 record_case maintenance
 maintenance_home=$work
 trap - EXIT
