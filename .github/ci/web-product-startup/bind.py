@@ -1,5 +1,7 @@
 """Join actual isolated startup to the same-job source and Web archive proof."""
 import hashlib, json, os, pathlib, stat, subprocess, sys
+sys.path.insert(0,str(pathlib.Path(__file__).parent))
+from memory_sample import validate
 
 ARCHIVE = {"name": "Diagnostic-Hub-Web-0.6.0.zip", "bytes": 474308,
            "sha256": "52d999bc69ee212064e8a77a21f8b60a2c9b1b336da4595363665c7e867f6a43"}
@@ -42,7 +44,14 @@ def bind(out, proof):
     assert v["archiveSHA256"] == ARCHIVE["sha256"] and v["productStartupObserved"] is True
     assert v["rendererEvidenceConsistent"] is True and v["wholeNamespaceEmpty"] is True
     assert v["releaseAcceptance"] is False and v["environmentBound"] is False
-    return {"kind":"hosted-exact-web-startup-smoke","context":context,"observer":observer,
+    assert v["memoryScope"]=="browser-and-observed-renderers-only"
+    assert validate(v["memorySamples"],v["observedRenderers"])
+    identities = [[r["pid"],r["start"]] for r in v["memorySamples"][0]["rows"]]
+    assert v["processIdentitySHA256"] == sha(json.dumps(identities,separators=(",",":")).encode())
+    samples=tuple({k:s[k] for k in ("selectedPssKiB","selectedRssKiB")} for s in v["memorySamples"])
+    sample_bytes=json.dumps(v["memorySamples"],sort_keys=True,separators=(",",":")).encode()
+    return {"kind":"hosted-exact-web-startup-smoke", "memorySamplesSHA256":sha(sample_bytes),
+            "memoryScope":v["memoryScope"],"processIdentitySHA256":v["processIdentitySHA256"],"selectedProcessMemoryKiB":samples,"context":context,"observer":observer,
             "archiveSHA256":ARCHIVE["sha256"],"preflightSHA256":sha(pre),"browserProofSHA256":sha(raw),
             "productStartupObserved":True,"resourceQualification":False,"releaseAcceptance":False}
 
