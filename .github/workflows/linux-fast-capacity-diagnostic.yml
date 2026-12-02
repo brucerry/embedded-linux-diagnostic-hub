@@ -1,0 +1,62 @@
+name: Diagnostic Linux fast memory capacity
+on:
+  push:
+    branches: [ci/v060-linux-fast-capacity-20261202]
+permissions:
+  contents: read
+concurrency:
+  group: hub-linux-fast-capacity
+  cancel-in-progress: false
+jobs:
+  capacity:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      TARGET_COMMIT: 2192dccd5eb17772f632e64d27ead4a6698a51d1
+      TARGET_TREE: 239e2a4398fe884f7ea3417dbe376baebfdbef67
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify and select the exact parent candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+          test "$GITHUB_REF" = refs/heads/ci/v060-linux-fast-capacity-20261202
+          test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+          test "$(id -u)" -gt 0
+          test "$(git rev-parse HEAD^)" = "$TARGET_COMMIT"
+          git checkout --detach "$TARGET_COMMIT"
+          test "$(git rev-parse HEAD^{tree})" = "$TARGET_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.2"
+          cache: npm
+      - name: Install lockfile dependencies without package hooks
+        run: |
+          set -euo pipefail
+          test "$(node -p 'process.versions.node')" = 24.22.2
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          git diff --exit-code
+      - name: Run one diagnostic sample with the unchanged owned deadline
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          unset NODE_OPTIONS NODE_PATH ESBUILD_BINARY_PATH HUB_MEMORY_POLICY HUB_MEMORY_POLICY_JSON HUB_MEMORY_POLICY_SHA256
+          mkdir -p validation/memory/capacity
+          printf 'Runner image: %s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+          node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/capacity/identity.json
+          node scripts/memory-runtime.mjs --entry=fast --diagnostic=1 --out=validation/memory/capacity/sample
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: hub-linux-fast-capacity-diagnostic-only
+          path: validation/memory/capacity/
+          if-no-files-found: ignore
+          retention-days: 3
