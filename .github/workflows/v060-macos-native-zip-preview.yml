@@ -128,7 +128,24 @@ jobs:
                   assert.equal(source.split(start).length,2);
                   const point = "        start('installed-package-integrity');\n";
                   assert.equal(source.split(point).length,2);
-                  const bound = `        const { inventoryMacPayload, macPayloadIdentity, validateMacPayloadIdentity, sampleMacArchive } =
+                  const initial = [
+                      "        start('initial-install');",
+                      '        result = run();',
+                      '        assert.equal(result.status, 0, result.stderr + result.stdout);',
+                      '',
+                  ].join('\n');
+                  assert.equal(source.split(initial).length,2);
+                  const preinstall = `        await assert.rejects(
+                              (await import('node:fs/promises')).lstat(target), { code:'ENOENT' },
+                              'Fresh-install destination already exists or could not be checked.',
+                          );
+                  `;
+                  const runInitial = initial.replace('        result = run();',preinstall+'        result = run();');
+                  const initialExit = `        assert.equal(result.signal, null);
+                          assert.equal(result.error, undefined);
+                  `;
+                  const bound = (stage, extra) => `        {
+                          const { inventoryMacPayload, macPayloadIdentity, validateMacPayloadIdentity, sampleMacArchive } =
                               await import('../scripts/lib/macos-payload-identity.mjs');
                           assert.equal(original.commit, process.env.HUB_PRODUCT_SHA);
                           const zip = await sampleMacArchive(path.resolve('release',payload));
@@ -138,12 +155,15 @@ jobs:
                           assert.deepEqual(installedIdentity, original.payloadIdentity, 'Installed inventory differs from verified ZIP.');
                           console.log(JSON.stringify({
                               installedInventoryMatchesVerifiedZip:true, arch, version, source:original.commit,
+                              testStage:'${stage}', ${extra}
                               zipSHA256:zip.sha256, ...installedIdentity,
                               gatekeeperQualified:false, wholeAppShutdownQualified:false, releaseAcceptance:false,
                           }));
+                          }
                   `;
                   const adjusted = source.replace(start,start+'        compactCommandEvidence: true,\n')
-                      .replace(point,point+bound);
+                      .replace(initial,runInitial+initialExit+bound('initial-install','preinstallAbsent:true, helperExitCode:0, helperSignal:null,'))
+                      .replace(point,point+bound('post-repair',''));
                   writeFileSync('tests/.ci-macos-installer-compact.mjs',adjusted,{flag:'wx',mode:0o600});
                   JS
                   git diff --exit-code
