@@ -81,8 +81,66 @@ jobs:
             - name: Install the committed build dependencies
               run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
-            - name: Build the unpacked Windows payload and compile Setup without executing it
-              run: npm run package:win-setup
+            - name: Build application bundles
+              run: npm run build
+            - name: Build the unpacked payload and classify the first packaging error
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $program = @'
+                  import path from 'node:path';
+                  import { readFile } from 'node:fs/promises';
+                  import { loadEnv } from 'app-builder-lib/out/util/config/load.js';
+                  import { build } from 'electron-builder';
+                  import { runWindowsPortablePackage } from './scripts/package-windows-portable.mjs';
+                  const readJSON = async name => JSON.parse(await readFile(path.resolve(name), 'utf8'));
+                  function stageOnly(err) {
+                    const stack = typeof err?.stack === 'string' ? err.stack.slice(0, 16384) : '';
+                    const text = typeof err?.message === 'string' ? err.message.slice(0, 4096) : '';
+                    const frames = [
+                      ['shipping-ssh2', /verify-shipping-ssh2\.cjs/i],
+                      ['after-pack', /desktop-after-pack\.cjs/i],
+                      ['asar-lookup', /[\\/]asar[\\/].*(?:filesystem|asar|disk)\.js/i],
+                      ['pe-asar-integrity', /electronWin\.js/i],
+                      ['electron-fuses', /addElectronFuses|@electron[\\/]fuses/i],
+                      ['windows-resource-sign', /winPackager\.js|winCodeSign|rcedit/i],
+                      ['builder-file-copy', /fileMatcher\.js|appFileCopier\.js/i],
+                    ].filter(([, regex]) => regex.test(stack)).map(([label]) => label);
+                    const reason = [
+                      ['asar-file-not-found', /was not found in this archive|not found in this archive/i],
+                      ['ssh-native-addon', /Unreviewed SSH addon/],
+                      ['ssh-install-hook', /SSH install hook must not ship/],
+                      ['ssh-source-pin', /^lib[\\/](?:index\.js|protocol[\\/]crypto[\\/]poly1305\.js)/],
+                      ['missing-file', /\bENOENT\b/],
+                      ['file-access', /\b(?:EPERM|EACCES|EBUSY)\b/],
+                      ['redirect-expired', /jwt:expired|response code 618/i],
+                      ['unsupported-tool', /not supported|unsupported/i],
+                    ].find(([, regex]) => regex.test(text))?.[0] ?? 'unclassified';
+                    const errorType = ['AssertionError','Error','TypeError','RangeError'].includes(err?.name) ? err.name : 'other';
+                    return { kind:'windows-first-failure-observer', frames, reason, errorType };
+                  }
+                  try {
+                    await runWindowsPortablePackage({
+                      loadEnvironment: () => loadEnv(path.resolve('electron-builder.env')),
+                      readInputs: async () => {
+                        const [manifest, lock, installed, checksums] = await Promise.all(
+                          ['package.json','package-lock.json','node_modules/electron/package.json',
+                           'node_modules/electron/checksums.json'].map(readJSON));
+                        return {manifest, lock, installed, checksums};
+                      },
+                      build,
+                      report: (record) => console.error(JSON.stringify(record)),
+                      mode: 'directory'
+                    });
+                  } catch (error) {
+                    console.error(JSON.stringify(stageOnly(error)));
+                    process.exitCode = 1;
+                  }
+                  '@
+                  node --input-type=module -e $program
+                  if ($LASTEXITCODE -ne 0) { throw 'Unpacked Windows payload build failed.' }
+            - name: Compile Setup without executing it
+              run: node node_modules/tsx/dist/cli.mjs scripts/package-windows-setup.mts
             - name: Independently measure and validate the three Setup output files
               shell: pwsh
               run: |
