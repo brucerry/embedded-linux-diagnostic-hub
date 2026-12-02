@@ -73,16 +73,43 @@ public static class HubWelcomeCancel {
         if (!complete || duplicate) throw new InvalidOperationException("Setup dialog was not unique.");
         return found;
     }
-    public static bool ConfirmStep(IntPtr dialog, IntPtr owner, int pid, bool warning) {
-        if (!Owned(dialog, pid) || ClassOf(dialog) != "#32770" || !IsWindowEnabled(dialog)) return false;
-        if (!warning && (owner != IntPtr.Zero || Caption(dialog) != Title ||
-                !ContainsStatic(dialog, pid, "Install Diagnostic Hub for your current user."))) return false;
-        if (warning && (!Owned(owner, pid) || GetWindow(dialog, 4) != owner ||
-                !ContainsStatic(dialog, pid, "sure you want to quit"))) return false;
+    public static string RootObservation(int pid, IntPtr owner) {
+        bool ownedVisible = false, dialogClass = false, expectedOwner = false, expectedTitle = false;
+        bool listed = EnumWindows((hwnd, context) => {
+            if (!Owned(hwnd, pid)) return true;
+            ownedVisible = true;
+            if (ClassOf(hwnd) != "#32770") return true;
+            dialogClass = true;
+            if (GetWindow(hwnd, 4) != owner) return true;
+            expectedOwner = true;
+            if (owner != IntPtr.Zero || Caption(hwnd) == Title) expectedTitle = true;
+            return true;
+        }, IntPtr.Zero);
+        if (!listed) return "enumeration-incomplete";
+        if (!ownedVisible) return "no-owned-visible-window";
+        if (!dialogClass) return "owned-visible-window-other-class";
+        if (!expectedOwner) return "dialog-owner-mismatch";
+        return expectedTitle ? "candidate-detected" : "dialog-title-mismatch";
+    }
+    public static string StepObservation(IntPtr dialog, IntPtr owner, int pid, bool warning) {
+        if (!Owned(dialog, pid)) return "dialog-not-visible-or-owned";
+        if (ClassOf(dialog) != "#32770") return "dialog-class-mismatch";
+        if (!IsWindowEnabled(dialog)) return "dialog-disabled";
+        if (!warning && (owner != IntPtr.Zero || Caption(dialog) != Title)) return "wizard-identity-mismatch";
+        if (!warning && !ContainsStatic(dialog, pid, "Install Diagnostic Hub for your current user."))
+            return "welcome-label-not-observed";
+        if (warning && (!Owned(owner, pid) || GetWindow(dialog, 4) != owner))
+            return "abort-owner-mismatch";
+        if (warning && !ContainsStatic(dialog, pid, "sure you want to quit"))
+            return "abort-label-not-observed";
         IntPtr button = GetDlgItem(dialog, warning ? 6 : 2);
-        return Owned(button, pid) && GetParent(button) == dialog &&
-            ClassOf(button) == "Button" && IsWindowEnabled(button) &&
-            String.Equals(ControlText(button).Replace("&",""), warning ? "Yes" : "Cancel", StringComparison.Ordinal);
+        if (!Owned(button, pid) || GetParent(button) != dialog) return "button-not-visible-or-owned";
+        if (ClassOf(button) != "Button" || !IsWindowEnabled(button)) return "button-class-or-enabled-mismatch";
+        return String.Equals(ControlText(button).Replace("&",""), warning ? "Yes" : "Cancel", StringComparison.Ordinal)
+            ? "confirmed" : "button-label-mismatch";
+    }
+    public static bool ConfirmStep(IntPtr dialog, IntPtr owner, int pid, bool warning) {
+        return StepObservation(dialog, owner, pid, warning) == "confirmed";
     }
     public static bool CancelOnly(IntPtr dialog, IntPtr owner, int pid, bool warning) {
         if (!ConfirmStep(dialog, owner, pid, warning) || Find(pid, owner) != dialog) return false;

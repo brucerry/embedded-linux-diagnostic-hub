@@ -54,10 +54,26 @@ try {
     $err = $p.StandardError.ReadToEndAsync()
     function Wait-SetupStep([IntPtr]$Owner, [bool]$Warning) {
         $timer = [Diagnostics.Stopwatch]::StartNew()
+        $phase = if ($Warning) { 'abort-warning' } else { 'welcome' }
+        # NSIS initializes and extracts the entire solid payload before showing Welcome.
+        $budget = if ($Warning) { 12000 } else { 45000 }
+        $seen = [Collections.Generic.List[string]]::new()
+        $observation = 'not-yet-sampled'
         do {
-            if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $startTime -or $timer.ElapsedMilliseconds -ge 12000) { throw 'Owned Setup dialog not confirmed before deadline.' }
+            if ($p.HasExited) { throw ('Setup exited before ' + $phase + '; exit=' + $p.ExitCode) }
+            if ($p.StartTime.ToFileTimeUtc() -ne $startTime) { throw 'Setup process identity changed.' }
+            if ($timer.ElapsedMilliseconds -ge $budget) { throw ('Owned Setup ' + $phase + ' unconfirmed: ' + $observation) }
             $window = [HubWelcomeCancel]::Find($pidOwned, $Owner)
-            if ([HubWelcomeCancel]::ConfirmStep($window, $Owner, $pidOwned, $Warning)) { return $window }
+            if ($window -eq [IntPtr]::Zero) {
+                $observation = [HubWelcomeCancel]::RootObservation($pidOwned, $Owner)
+            } else {
+                $observation = [HubWelcomeCancel]::StepObservation($window, $Owner, $pidOwned, $Warning)
+            }
+            if (-not $seen.Contains($observation) -and $seen.Count -lt 16) {
+                $seen.Add($observation)
+                [Console]::WriteLine('setup-observer ' + $phase + ' ' + $observation + ' after-ms=' + $timer.ElapsedMilliseconds)
+            }
+            if ($observation -ceq 'confirmed') { return $window }
             Start-Sleep -Milliseconds 100
         } while ($true)
     }
