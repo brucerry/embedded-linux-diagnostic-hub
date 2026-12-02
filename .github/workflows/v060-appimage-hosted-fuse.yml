@@ -41,10 +41,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = e3087f238cda9b13620876655bfd5e0ad2874781
           python3 -IB tests/ci/appimage_runtime_fetch_test.py
-          if ! (command -v mksquashfs && command -v desktop-file-validate && command -v xvfb-run); then
+          if ! (test -x /usr/bin/bwrap && command -v mksquashfs && command -v desktop-file-validate && command -v xvfb-run && command -v xauth); then
             sudo -n apt-get update -qq
-            sudo -n apt-get install -y --no-install-recommends squashfs-tools desktop-file-utils xvfb xauth
+            sudo -n apt-get install -y --no-install-recommends bubblewrap squashfs-tools desktop-file-utils xvfb xauth
           fi
+          test -x /usr/bin/bwrap && test ! -u /usr/bin/bwrap && test ! -g /usr/bin/bwrap
+          timeout 10 /usr/bin/bwrap --unshare-user --uid 0 --gid 0 --unshare-net --unshare-pid --unshare-ipc --die-with-parent \
+            --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true
           inputs=$(mktemp -d "$RUNNER_TEMP/hub-fuse-runtime-inputs.XXXXXXXX")
           output=$(mktemp -d "$RUNNER_TEMP/hub-fuse-runtime.XXXXXXXX")
           lane=scripts/ci/linux-appimage-runtime
