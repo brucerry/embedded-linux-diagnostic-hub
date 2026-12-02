@@ -1,0 +1,53 @@
+import json, os, pathlib, socket, subprocess, time
+import sys
+sys.path.insert(0, "/fixture")
+from linux_observer import observe, renderer_sample
+from renderer_proof import verify
+
+PIN = "ded93a9c9a53a1ae040f08124badcca95c938e9d5015ff340c3b5538c41bf39e"
+
+def bounded(name):
+    with pathlib.Path('/tmp',name).open('rb') as stream:
+        raw=stream.read(8193)
+    assert 0 < len(raw) <= 8192
+    return json.loads(raw)
+
+assert os.getuid()!=0 and os.getpid()==1
+assert socket.if_nameindex()==[(1,"lo")]
+for family in ("-4","-6"):
+    assert json.loads(subprocess.check_output(["/usr/bin/ip","-j",family,"route","show","table","main"],timeout=2))==[]
+group=pathlib.Path('/proc/self/cgroup').read_text().splitlines()[0][3:]
+# Baseline from the same wrapper before spawning any browser.
+fields=dict(line.split(":",1) for line in pathlib.Path('/proc/self/status').read_text().splitlines() if ':' in line)
+assert int(fields['CapEff'],16)==0
+baseline=int(fields['Seccomp_filters'])
+cont=subprocess.Popen(['/node','/fixture/driver.mjs'])
+deadline=time.monotonic()+8
+while not pathlib.Path('/tmp/ready.json').is_file():
+    assert cont.poll() is None and time.monotonic()<deadline, "browser readiness not observed"
+    time.sleep(.03)
+r=bounded('ready.json')
+browser, parent, flags=observe(r['pid'],group,True,PIN)
+assert parent==cont.pid and browser['filters']>=baseline
+pre=renderer_sample(r['rendererPids'],r['pid'],group)
+time.sleep(.08)
+post=renderer_sample(r['rendererPids'],r['pid'],group)
+assert all(p['filters']>baseline for p in pre)
+assert observe(r['pid'],group)[0]==browser
+with pathlib.Path('/tmp/close').open('x') as target:
+    target.write('close\n')
+assert cont.wait(timeout=8)==0
+e=bounded('exit.json')
+deadline=time.monotonic()+2
+while True:
+    try:
+        pid,_=os.waitpid(-1,os.WNOHANG)
+    except ChildProcessError:
+        break
+    assert time.monotonic()<deadline, "owned processes did not retire"
+    if pid==0:
+        time.sleep(.025)
+assert sorted(p.name for p in pathlib.Path('/proc').iterdir() if p.name.isascii() and p.name.isdigit())==['1']
+result=verify(dict(browserSHA256=PIN,launchFlags=flags,browser=browser,renderersBefore=pre,renderersAfter=post,retirement=dict(browserPid=e['pid'],browserStart=browser['start'],exitCode=e['code'],signal=e['signal'],scopeEmpty=True)),PIN)
+result.update(controlFilters=baseline,browserFilters=browser['filters'],rendererFilters=[p['filters'] for p in pre],observedRenderers=len(pre),wholeNamespaceEmpty=True)
+print(json.dumps(result,sort_keys=True))

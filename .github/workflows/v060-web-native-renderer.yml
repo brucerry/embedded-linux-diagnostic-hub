@@ -1,0 +1,59 @@
+name: v0.6.0 native Chromium renderer and retirement smoke
+on:
+    push:
+        branches: [review/v060-web-native-renderer]
+permissions:
+    contents: read
+jobs:
+    native-renderer:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/review/v060-web-native-renderer' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Confirm exact source and allocate private scratch
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted && test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0 && test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  mkdir -m 700 "$RUNNER_TEMP/hub-native-inert"
+            - name: Stage the exact unprivileged Ubuntu isolation helper
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-native-inert"
+                  curl -fSs --proto '=https' --max-redirs 0 --max-time 15 --max-filesize 46314 -o "$work/bwrap.deb" 'https://security.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1ubuntu0.3_amd64.deb'
+                  printf '%s  %s\n' 706763714e5d19fc7ab2572a6418506e3a4a5d5960e99309707b58117e6b40cb "$work/bwrap.deb" | sha256sum -c -
+                  dpkg-deb --fsys-tarfile "$work/bwrap.deb" | tar -xOf - ./usr/bin/bwrap >"$work/bwrap"
+                  chmod 0500 "$work/bwrap"
+                  test ! -u "$work/bwrap" && test ! -g "$work/bwrap"
+                  "$work/bwrap" --version | grep -Fx 'bubblewrap 0.6.1'
+            - name: Acquire and stage the pinned Chromium executable and runtime files
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$RUNNER_TEMP/hub-native-inert"
+                  curl -fSs --proto '=https' --max-redirs 0 --max-time 90 --max-filesize 119809080 -o "$work/browser.zip" 'https://storage.googleapis.com/chrome-for-testing-public/153.0.8010.12/linux64/chrome-headless-shell-linux64.zip?generation=1787697009241967'
+                  python3 -I -B .github/ci/web-native-inert/stage.py "$work/browser.zip" "$work/staged"
+            - name: Verify live renderer isolation and clean retirement on an inert page
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  work="$RUNNER_TEMP/hub-native-inert"
+                  fixture="$GITHUB_WORKSPACE/.github/ci/web-native-renderer"
+                  node --check "$fixture/driver.mjs"
+                  bash "$fixture/launch.sh" "$fixture" "$work/staged/chrome-headless-shell-linux64" "$work/bwrap" "$(realpath "$(command -v node)")" "$work/profile-inputs" >"$work/proof.json" 2>"$work/probe.stderr" || {
+                      tail -n 22 "$work/probe.stderr"
+                      exit 1
+                  }
+                  python3 -I -B -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["rendererEvidenceConsistent"] is True and x["wholeNamespaceEmpty"] is True and x["releaseAcceptance"] is False; print(json.dumps(x,sort_keys=True))' "$work/proof.json"
