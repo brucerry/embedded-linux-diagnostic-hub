@@ -21,6 +21,16 @@ jobs:
                   $gpg = Join-Path $env:ProgramFiles 'Git/usr/bin/gpg.exe'
                   $bin = Get-Item -LiteralPath $gpg
                   if ($bin.PSIsContainer -or ($bin.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid Git for Windows GPG executable.' }
+                  $cygpath = Join-Path $env:ProgramFiles 'Git/usr/bin/cygpath.exe'
+                  $converter = Get-Item -LiteralPath $cygpath
+                  if ($converter.PSIsContainer -or ($converter.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid Git for Windows path converter.' }
+                  function Convert-GpgPath([string] $path) {
+                      $unix = @(& $cygpath -u -- $path)
+                      if ($LASTEXITCODE -ne 0 -or $unix.Count -ne 1 -or $unix[0] -cnotmatch '^/[A-Za-z]/[^\\:\r\n]+$') { throw 'Cannot bind Windows path to GPG.' }
+                      $windows = @(& $cygpath -w -- $unix[0])
+                      if ($LASTEXITCODE -ne 0 -or $windows.Count -ne 1 -or -not [string]::Equals([IO.Path]::GetFullPath($path), [IO.Path]::GetFullPath($windows[0]), [StringComparison]::OrdinalIgnoreCase)) { throw 'GPG path failed round-trip.' }
+                      return $unix[0]
+                  }
                   $root = Join-Path $env:RUNNER_TEMP ('hub-gpg-probe-' + [guid]::NewGuid().ToString('N'))
                   $null = New-Item -ItemType Directory -Path $root
                   $keyring = Join-Path $root 'sender'
@@ -28,8 +38,8 @@ jobs:
                   $fingerprint = 'C1007C851951ECF683477D766D5207541A48E930'
                   $public = Join-Path $root 'public.gpg'
                   [IO.File]::WriteAllBytes($public, [Convert]::FromBase64String('mQGNBGsQhnQBDACo02FmDS+ObwvHuUo4U6LmFuxDiCwvykpUT+AwS1DKWH2NfhhuEF5c2sfcDVC8TxwK4+1JvdUbNBzWpdLkh+l0UaY5PwEUyKpUPVrr6e+5sG3AAgZh4MVeX9JZu5wDCgcX2O6JZnsZsGHW+g6Nuz5F3SC4WRMZwyuaESvhZiBqzS/hvrP9A2AUIsuL+j8qzzmBw0yq+KtcyNp2IU05H4GmlWfl8jgDP6vc29uXliw+C5iQUzJUNw3QyjePbOtxX+1lxQSN+eKJkc5SX+zfxqgii+gQOwWQW0Q9HZv1kBkEHNlz4CwB5zY7iC5vUk7HiBNedxEAR8KX3yATz9jVvyXEGXgg5GD13xNwlIckc5WegOwXuKaao4lQ2ez+ibLkr0UysTv5h5gTS+vzE+/VTSHJMepjbEnMLoAxpi+LK/Jn8pfNYp2aYcgqAFPkbaUiKehkg4ck2VFqL5F6yeI8ANwXBMcCDaOwqdIhZfcy3GR2P5MOSsr/tASELMFRcig/csUAEQEAAbQ9VGVtcG9yYXJ5IEh1YiBDSSBlbmNyeXB0aW9uIGZpeHR1cmUgPGZpeHR1cmVAZXhhbXBsZS5pbnZhbGlkPokB1AQTAQoAPhYhBMEAfIUZUez2g0d9dm1SB1QaSOkwBQJrEIZ0AhsNBQkACTqABQsJCAcCBhUKCQgLAgQWAgMBAh4BAheAAAoJEG1SB1QaSOkw6YEMAJA4RxuxUglVaVLFXmJgb5umw3mwcOYnIgx6QkTygrtx/+pgMsFtCjAqDFeTq1Pi8UW+RMgJz42Feq03qYH2dg48s94BjKx9t0MfKvvzzX3lg9/Svub7YtjthvweprZFWTi3gIxFEBY1u0tpLGpJchAaHBqnX0dXARO0T9FnrpLWhZxJeV5Sds+/KlKktIOQT4NzEvN/7YGLFhs7+h44N74iR6H6Vv5Tzx/JDMr+F9jd9NQY9jZCxScW7O87UML0ywXyxD85SqKW5tbbjKQoMrXOI7n7h+G8U0QN3EnOz3UhHXRDFL1esxf0eY/mK1aLvER2/eA/rYhvP9JbpXFznNvwEbZdyeT/iSaFfFE+BlKzVjBHUQ+wb7xnvNdxIhqU25/BB2Iohdf6ApipaIUirNcTu9t0KUHKHMiQekU4WL6rYkOb8QMaq08gYTFIATaoNB2V/oYWt2aP0NGdR3X7jp23hZ5KKfDFk8DyLiPR0AY5fuz2Zf6lhkI4Sz4xDJ9hUg=='))
-                  $gargs = @('--homedir', $keyring, '--batch', '--no-tty')
-                  & $gpg @gargs --import $public
+                  $gargs = @('--homedir', (Convert-GpgPath $keyring), '--batch', '--no-tty')
+                  & $gpg @gargs --import (Convert-GpgPath $public)
                   if ($LASTEXITCODE -ne 0) { throw 'Public key import failed.' }
                   $listing = @(& $gpg @gargs --with-colons --list-keys)
                   $listed = @($listing | Where-Object { $_ -like 'fpr:*' } | ForEach-Object { ($_ -split ':')[9] })
@@ -39,7 +49,7 @@ jobs:
                   $plaintext = Join-Path $root 'synthetic.txt'
                   $ciphertext = Join-Path $root 'synthetic.gpg'
                   [IO.File]::WriteAllText($plaintext, 'Synthetic Hub handoff, not a package.')
-                  & $gpg @gargs --trust-model always --recipient $fingerprint --compress-algo none --cipher-algo AES256 --force-mdc --output $ciphertext --encrypt $plaintext
+                  & $gpg @gargs --trust-model always --recipient $fingerprint --compress-algo none --cipher-algo AES256 --force-mdc --output (Convert-GpgPath $ciphertext) --encrypt (Convert-GpgPath $plaintext)
                   if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $ciphertext).Length -le 100) { throw 'Synthetic encryption failed.' }
                   $version = @(& $gpg --version)
                   if ($LASTEXITCODE -ne 0 -or $version.Count -lt 1 -or $version[0] -notmatch '^gpg \(GnuPG\) [0-9]+\.[0-9]+') { throw 'Cannot identify GPG version.' }
