@@ -516,6 +516,7 @@ export function createGatewaySmokePhysicalAdapter(raw, native = bindings) {
             return resolved;
         },
         ...(selected.jsBootstrap ? {
+            diagnosticPreload: selected.jsPreload,
             async prepareInstalledJS(record, installation) {
                 assert.ok(!jsObservation && installRoot === installation.root);
                 const manifest = path.posix.dirname(installRoot) + '/installed-js-observation.json';

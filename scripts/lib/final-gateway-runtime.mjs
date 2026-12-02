@@ -64,7 +64,14 @@ export function createFinalGatewayObserver(
     selection,
     filesystem,
 ) {
-    assert.deepEqual(Object.keys(selection).sort(), ['node', 'root', 'uid']);
+    const diagnostic = selection.diagnosticPreload !== undefined;
+    assert.deepEqual(Object.keys(selection).sort(),
+        diagnostic ? ['diagnosticPreload', 'node', 'root', 'uid'] : ['node', 'root', 'uid']);
+    if (diagnostic) {
+        absolute(selection.diagnosticPreload);
+        assert.ok(selection.diagnosticPreload.endsWith('/scripts/lib/gateway-installed-js-preload.mjs'));
+        assert.ok(!selection.diagnosticPreload.startsWith(selection.root + '/'));
+    }
     absolute(selection.root);
     absolute(selection.node.path);
     assert.match(selection.node.sha256, /^[a-f0-9]{64}$/);
@@ -410,14 +417,17 @@ export function createFinalGatewayObserver(
                 fail(error);
                 reject(new GatewayRuntimeObservationFailure(primary, owner));
             }
+            const expectedArguments = [
+                selected.node.path,
+                ...(diagnostic ? ['--import', selected.diagnosticPreload] : []),
+                path.posix.join(selected.root, 'dist-gateway/main.cjs'),
+            ];
             function argumentsMatch() {
                 return (
                     child.spawnfile === selected.node.path &&
                     Array.isArray(child.spawnargs) &&
-                    child.spawnargs.length === 2 &&
-                    child.spawnargs[0] === selected.node.path &&
-                    child.spawnargs[1] ===
-                        path.posix.join(selected.root, 'dist-gateway/main.cjs') &&
+                    child.spawnargs.length === expectedArguments.length &&
+                    expectedArguments.every((value, index) => child.spawnargs[index] === value) &&
                     child.stdin === null
                 );
             }
@@ -462,7 +472,7 @@ export function createFinalGatewayObserver(
                     const facts = {
                         schemaVersion: 1,
                         kind: 'final-gateway-runtime-observation',
-                        scope: 'installed-bytes-and-direct-child',
+                        scope: diagnostic ? 'installed-bytes-and-instrumented-child' : 'installed-bytes-and-direct-child',
                         selectedSource: { ...record.context },
                         archive: { ...record.archive },
                         buildRecordSHA256: recordSHA256,

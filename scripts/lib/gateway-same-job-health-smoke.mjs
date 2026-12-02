@@ -277,6 +277,7 @@ export async function runSameJobGatewayHealthSmoke(raw, supplied) {
                 root: prepared.installRoot,
                 node: { path: node.executablePath, sha256: node.executableSHA256 },
                 uid: input.uid,
+                ...(ports.diagnosticPreload ? { diagnosticPreload: ports.diagnosticPreload } : {}),
             },
             filesystem,
         );

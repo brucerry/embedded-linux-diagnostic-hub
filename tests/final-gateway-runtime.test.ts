@@ -544,3 +544,33 @@ test('a parent-reported PID change cannot relabel an earlier spawn timeline', as
     await o.joined;
     assert.equal(f.owner.snapshot().phase, 'failed');
 });
+
+test('diagnostic launch binds the exact selected preload without changing the default plan', async () => {
+    const preload = '/checkout/scripts/lib/gateway-installed-js-preload.mjs';
+    for (const mode of ['exact', 'wrong', 'default-extra'] as const) {
+        const f = await fixture();
+        const diagnostic = mode !== 'default-extra';
+        const owner = createFinalGatewayObserver(
+            f.archive, f.recordBytes, f.context, f.sourceLock,
+            { ...f.selection, ...(diagnostic ? { diagnosticPreload: preload } : {}) },
+            f.filesystem,
+        );
+        f.child.spawnargs = [
+            f.nodePath, '--import', mode === 'wrong' ? preload + '.other' : preload,
+            f.root + '/dist-gateway/main.cjs',
+        ];
+        await owner.observeInstallation();
+        const observation = owner.observeChild(f.child);
+        f.normal();
+        if (mode === 'exact') {
+            const out = await observation.completion;
+            assert.equal(out.record.scope, 'installed-bytes-and-instrumented-child');
+            assert.equal(out.record.loadedDependencyMapping, null);
+            assert.equal(out.record.releaseAcceptance, false);
+        } else {
+            await assert.rejects(observation.completion, GatewayRuntimeObservationFailure);
+        }
+        await observation.joined;
+        assert.equal(owner.snapshot().listenersHeld, 0);
+    }
+});
