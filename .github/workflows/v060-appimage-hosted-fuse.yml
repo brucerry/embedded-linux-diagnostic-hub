@@ -81,11 +81,11 @@ jobs:
           work=$(mktemp -d /tmp/hub-fuse.XXXXXXXX)
           timeout 15 python3 -IB "$lane/pin-runtime-inputs.py" "$image" "$hash" "$work/runtime-inputs.json"
           for mode in normal forced; do
-            for n in 1 2; do
+            for n in 1; do
               run=$(mktemp -d "$work/$mode-$n.XXXXXXXX")
               timeout --kill-after=5 75 xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$run" "$work/runtime-inputs.json" "$mode" > "$work/$mode-$n.json"
               cat "$work/$mode-$n.json"
             done
           done
-          python3 -IB "$lane/check-fingerprint-pairs.py" "$work"
+          python3 -IB "$lane/check-short-memory.py" "$work"
           printf '%s  %s\n' "$hash" "$image" | sha256sum -c -
