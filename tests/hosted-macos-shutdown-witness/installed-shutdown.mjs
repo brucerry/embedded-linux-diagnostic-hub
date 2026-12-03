@@ -85,10 +85,16 @@ export async function runInstalledShutdown(target, descriptor, archivePath) {
             "import json,runpy,sys; d=json.load(open(sys.argv[2])); print(json.dumps(runpy.run_path(sys.argv[1])['admit'](d['trusted'],d['capture'])))",
             verifier,pair],{encoding:'utf8',timeout:4000,maxBuffer:4096});
         assert.equal(JSON.parse(proof).appShutdownWitness,true);
-        console.log('::notice title=Installed macOS app and helpers retired::'+JSON.stringify({
+        const receipt={
             ...JSON.parse(proof),source,archiveSHA256:before.sha256,executableSHA256:capture.executableSHA256,
             asarSHA256:capture.asarSHA256,previousCandidateByteMatch:KNOWN[arch]===before.sha256,
             nativeInstallObserved:true,launchServices:false,notarized:false,gatekeeperQualified:false,releaseAcceptance:false,
-        }));
+            runId:process.env.GITHUB_RUN_ID,controller:process.env.HUB_TEST_CONTROLLER_SHA,
+        };
+        assert.match(receipt.runId,/^[0-9]{1,18}$/);
+        assert.match(receipt.controller,/^[a-f0-9]{40}$/);
+        if(process.env.HUB_DARWIN_RECEIPT)
+            writeFileSync(process.env.HUB_DARWIN_RECEIPT,JSON.stringify(receipt),{flag:'wx',mode:0o600});
+        console.log('::notice title=Installed macOS app and helpers retired::'+JSON.stringify(receipt));
     } finally {clearTimeout(timer);}
 }
