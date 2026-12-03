@@ -1,7 +1,7 @@
 name: Native macOS process witness readiness
 on:
   push:
-    branches: [ci/v060-macos-shutdown-native-witness-20261203]
+    branches: [ci/v060-macos-shutdown-darwin-api-20261203]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' && github.run_attempt == 1 &&
-      github.ref == 'refs/heads/ci/v060-macos-shutdown-native-witness-20261203' }}
+      github.ref == 'refs/heads/ci/v060-macos-shutdown-darwin-api-20261203' }}
     strategy:
       fail-fast: false
       matrix:

@@ -1,4 +1,8 @@
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE 1
+#else
 #define _XOPEN_SOURCE 700
+#endif
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -15,6 +19,8 @@
 #ifdef HUB_LIBPROC_TEST_ONLY
 #include "fixture_libproc.h"
 #elif defined(__APPLE__)
+#include <sys/socket.h>
+#include <sys/resource.h>
 #include <libproc.h>
 #include <sys/proc_info.h>
 #else
