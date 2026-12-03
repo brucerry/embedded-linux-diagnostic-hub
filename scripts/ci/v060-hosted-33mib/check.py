@@ -31,4 +31,6 @@ try:
 except (ValueError,OSError,TypeError,KeyError,RecursionError) as e:
     print('Timing receipt refused: '+str(e),file=sys.stderr);sys.exit(1)
 print(json.dumps({'kind':'exact-package-33MiB-diagnostic','elapsedMs':str(elapsed),
+                  'phasesMs':{k:str(b-a) for k,a,b in zip(
+                      ('capture','export','verificationAndCleanup'),seq,seq[1:])},
                   'diagnosticUnderAverageBudget':elapsed<19800,'formalCaseCredit':0,'releaseAcceptance':False}))
