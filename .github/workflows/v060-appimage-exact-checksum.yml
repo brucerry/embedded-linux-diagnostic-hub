@@ -1,0 +1,73 @@
+name: v0.6.0 exact Linux AppImage checksum
+on:
+  push:
+    branches: [ci/v060-appimage-exact-checksum-20261204]
+    paths:
+      - .github/workflows/v060-appimage-exact-checksum.yml
+      - scripts/ci/v060-appimage-exact-checksum/**
+permissions:
+  contents: read
+jobs:
+  producer:
+    name: Prove exact AppImage checksum
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: control
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
+          path: product
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: e3087f238cda9b13620876655bfd5e0ad2874781
+          path: runtime
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Build Linux application from the frozen source
+        working-directory: product
+        run: bash ../control/scripts/ci/v060-appimage-exact-checksum/build.sh
+      - name: Rebuild independently pinned AppImage runtime offline
+        working-directory: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e3087f238cda9b13620876655bfd5e0ad2874781
+          python3 -IB tests/ci/appimage_runtime_fetch_test.py
+          if ! (test -x /usr/bin/bwrap && command -v mksquashfs && command -v desktop-file-validate && command -v xvfb-run && command -v xauth && command -v xwininfo && command -v xprop); then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends bubblewrap squashfs-tools desktop-file-utils xvfb xauth x11-utils
+          fi
+          test -x /usr/bin/bwrap && test ! -u /usr/bin/bwrap && test ! -g /usr/bin/bwrap
+          timeout 10 /usr/bin/bwrap --unshare-user --uid 0 --gid 0 --unshare-net --unshare-pid --unshare-ipc --die-with-parent \
+            --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true
+          inputs=$(mktemp -d "$RUNNER_TEMP/hub-fuse-runtime-inputs.XXXXXXXX")
+          output=$(mktemp -d "$RUNNER_TEMP/hub-fuse-runtime.XXXXXXXX")
+          lane=scripts/ci/linux-appimage-runtime
+          timeout 360 python3 -IB "$lane/fetch-inputs.py" "$inputs"
+          bash "$lane/rebuild-offline.sh" "$inputs" "$lane/recipe" "$output"
+          printf 'HUB_FUSE_RUNTIME=%s\n' "$output/work/out/runtime-x86_64" >>"$GITHUB_ENV"
+      - name: Compose and verify the exact-source AppImage
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d "$RUNNER_TEMP/hub-fuse-image.XXXXXXXX")
+          bash ../control/scripts/ci/v060-appimage-exact-checksum/compose.sh "$out" "$HUB_FUSE_RUNTIME"
+          printf 'HUB_EXACT_IMAGE_DIR=%s\n' "$out" >>"$GITHUB_ENV"
+      - name: Require the independently pinned release bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB control/scripts/ci/v060-appimage-exact-checksum/admit.py \
+            --image "$HUB_EXACT_IMAGE_DIR/Diagnostic-Hub-linux-x64.AppImage" \
+            --source "$(git -C product rev-parse HEAD)" \
+            --declared-sha256 7229b9e18d6a07f032c84497218533fc43dd5e0e7047ecb1c6d93f08b368d3db
