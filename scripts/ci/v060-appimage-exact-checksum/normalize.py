@@ -12,7 +12,19 @@ assert hashlib.sha256(raw).hexdigest()=='82238739c037e72a3acee51c4d0123d96d0859b
 data=json.loads(raw)
 assert data['source']=='d883ccc7af6c95bd2510eda1b1bbe9ab91bee330'
 rows=data['rows']; assert len(rows)==87
-assert {str(f.relative_to(root)) for f in [root,*root.rglob('*')]}=={r['path'] for r in rows}
+expected={r['path'] for r in rows}
+actual=set()
+for f in [root]:
+    actual.add(str(f.relative_to(root)))
+for f in root.rglob('*'):
+    actual.add(str(f.relative_to(root)))
+    assert len(actual)<=160, 'staged inventory exceeds diagnostic bound'
+if actual != expected:
+    missing, extra=sorted(expected-actual),sorted(actual-expected)
+    print(json.dumps({"stage":"inventory-mismatch","expectedEntries":len(expected),
+          "observedEntries":len(actual),"missingExpectedCount":len(missing),
+          "missingExpectedNames":missing[:30],"unexpectedCount":len(extra)}),file=sys.stderr)
+    raise SystemExit(1)
 def digest(path):
     h=hashlib.sha256()
     with path.open('rb') as f:
