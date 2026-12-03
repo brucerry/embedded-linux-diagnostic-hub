@@ -18,6 +18,13 @@ check 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d "$product
     check 97956684895f2766b59a89a66fccde6513f54876464a5f6d4ab0f6c5167f16ec review-inputs.sha256
     sha256sum --strict --check review-inputs.sha256
 )
+if [[ ${HUB_REVIEW_STAGE_RECORD:-} ]]; then
+    [[ $HUB_REVIEW_STAGE_RECORD == "$HOME"/.hub-v060-fuse-repack.*/stage.txt ]]
+    stage_record_parent=$(realpath -e -- "$(dirname -- "$HUB_REVIEW_STAGE_RECORD")")
+    [[ $HUB_REVIEW_STAGE_RECORD == "$stage_record_parent"/stage.txt ]]
+    [[ ! -e $HUB_REVIEW_STAGE_RECORD && ! -L $HUB_REVIEW_STAGE_RECORD ]]
+    [[ $(stat -c '%u:%a' "$stage_record_parent") == "$(id -u):700" ]]
+fi
 stage=$(mktemp -d "$HOME/.hub-v060-transport-review.XXXXXXXX")
 mkdir -m 700 -- "$stage/home" "$stage/npm" "$stage/tmp" "$stage/desktop"
 export TMPDIR="$stage/tmp"
@@ -44,3 +51,7 @@ check 53e92988a025009b192b72be110bd240b5653f88dbdec93e515e3e401e7f94aa "$product
 check 0292221af6d4320b0fd52f7edcff80b2a5afb588a1133c3aa26f558d5ae4ea85 "$stage/desktop/ssh2/lib/client.js"
 check 1495ddb9c17a426c92187b0141d1afe35862f57080a94b063a9a9521497d359b "$stage/desktop/ssh2/lib/Channel.js"
 printf '%s\n' 'Review compile only: stock SSH dependency intact, both bundles match, no application execution or release.'
+if [[ ${HUB_REVIEW_STAGE_RECORD:-} ]]; then
+    [[ $HUB_REVIEW_STAGE_RECORD == "$stage_record_parent"/stage.txt ]]
+    (set -C; printf '%s\n' "$stage" >"$HUB_REVIEW_STAGE_RECORD")
+fi
