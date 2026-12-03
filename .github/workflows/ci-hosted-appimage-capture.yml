@@ -1,0 +1,61 @@
+name: Hosted SSD AppImage capture diagnostic
+on:
+    push:
+        branches: [ci/v060-hosted-appimage-capture-20261203-v2]
+permissions:
+    contents: read
+jobs:
+    capture:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 18
+        defaults:
+            run:
+                shell: bash
+        env:
+            ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify exactly the reviewed product source
+              run: |
+                  set -euo pipefail
+                  base=9814402edb5ecc44c83a95fb1280cbbdb7ed6612
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = "$base"
+                  test -z "$(git status --porcelain)"
+                  git diff-tree --no-commit-id --check -r HEAD
+                  diff -u <(printf '%s\n' .github/workflows/ci-hosted-appimage-capture.yml tests/fixtures/build-hosted-capture-appimage.sh tests/fixtures/hosted-appimage-capture-page.cjs tests/fixtures/hosted-appimage-capture.ts tests/fixtures/observe-hosted-capture-exit.py tests/fixtures/run-hosted-appimage-capture.sh tests/fixtures/stage-hosted-capture-inputs.sh) <(git diff --name-only "$base" HEAD)
+                  test "$(node -v)" = v24.22.2
+            - name: Prepare the isolated Linux test tools
+              run: |
+                  set -euo pipefail
+                  if ! command -v bwrap >/dev/null || ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends bubblewrap xvfb xauth
+                  fi
+                  command -v python3 jq bwrap xvfb-run xauth
+                  bwrap --die-with-parent --unshare-net --ro-bind / / /usr/bin/true
+            - name: Stage original Node inputs and exact source in owned paths
+              run: bash tests/fixtures/stage-hosted-capture-inputs.sh
+            - name: Install locked dependencies into the private checkout
+              run: |
+                  cd "$HUB_CAPTURE_SOURCE"
+                  npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Rebuild the source as an unpublished diagnostic AppImage
+              run: |
+                  cd "$HUB_CAPTURE_SOURCE"
+                  bash tests/fixtures/build-hosted-capture-appimage.sh "$RUNNER_TEMP/hosted-capture-appimage"
+            - name: Measure 33 MiB capture, seal, replay, and shutdown on disk
+              run: |
+                  set -euo pipefail
+                  printf '%s\n' 'Diagnostic only; not release qualification.' 'Rebuilt AppImage from the pinned review source; not an assertion of byte-identical packaging.' >> "$GITHUB_STEP_SUMMARY"
+                  cd "$HUB_CAPTURE_SOURCE"
+                  bash tests/fixtures/run-hosted-appimage-capture.sh "$RUNNER_TEMP/hosted-capture-appimage/Diagnostic-Hub-linux-x64.AppImage" 33 | tee -a "$GITHUB_STEP_SUMMARY"
