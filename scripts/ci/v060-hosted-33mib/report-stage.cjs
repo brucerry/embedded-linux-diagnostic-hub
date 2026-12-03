@@ -9,7 +9,7 @@ try {
     const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
     try {
         const st=fs.fstatSync(fd);
-        assert.ok(st.isFile()&&st.size<=256&&st.uid===process.getuid());
+        assert.ok(st.isFile()&&st.size<=512&&st.uid===process.getuid());
         const raw=fs.readFileSync(fd,'ascii');
         if(raw) {
             assert.ok(raw.endsWith('\n'));

@@ -55,7 +55,9 @@ assert receipt['noOwnedChildren'] is True and receipt['driverExit']==0
 PY
     phase=timing_receipt
     printf 'Mode: %s\n' "$mode" >> "$GITHUB_STEP_SUMMARY"
-    python3 -IB "$lane/check.py" "$scratch/$mode.receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
+    result=$(python3 -IB "$lane/check.py" "$scratch/$mode.receipt.json")
+    printf '%s\n' "$result" >> "$GITHUB_STEP_SUMMARY"
+    printf '::notice title=Exact AppImage timing diagnostic::mode=%s %s\n' "$mode" "$result"
 done
 phase=final_checksum
 printf '%s  %s\n' "$want" "$image" | sha256sum -c -

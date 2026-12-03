@@ -161,8 +161,12 @@ const fsType = function (mount) {
             for(let i=0;i<lines.length;i++) assert.deepEqual(JSON.parse(lines[i]),item.records[i],'export differs from committed journal');
             assert.equal(model.state.commands.filter(c=>c==='fixture_bulk').length,1);
             assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()),record.renderer);
-            mark("cleanup");
-            await clearOwnedCapture({root:session,lane:work,profile,mode,app,results,expect,list,id,output});
+            // The export was already validated while filtered. The selected cleanup
+            // deliberately uses the unfiltered reconciling catalog, as verified locally.
+            mark('cleanup_clear_filter');
+            await results.getByLabel('Search all stored console output',{exact:true}).fill('');
+            await clearOwnedCapture({root:session,lane:work,profile,mode,app,results,expect,list,id,output,trace:mark});
+            mark('cleanup_journal_gone');
             assert.throws(()=>lstatSync(journal),{code:'ENOENT'});
             const cleaned=stamp();
             consoleEvidence={...payload,phaseMs:{start:0,captureComplete:captured-started,exportComplete:saved-started,cleanupComplete:cleaned-started}};

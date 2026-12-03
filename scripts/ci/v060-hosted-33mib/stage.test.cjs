@@ -26,5 +26,5 @@ test('unrecognized, symlinked, oversized or repeated stages are refused',()=>{
         assert.notEqual(r.status,0);assert.equal(r.stdout.length,0);
     };
     fs.symlinkSync(real,link);
-    for(const raw of ['input\nSECRET\n','input\ninput\n','a'.repeat(257)]){fs.writeFileSync(real,raw);fail(real);fail(link);}
+    for(const raw of ['input\nSECRET\n','input\ninput\n','a'.repeat(513)]){fs.writeFileSync(real,raw);fail(real);fail(link);}
 });

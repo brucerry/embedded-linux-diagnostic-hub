@@ -43,7 +43,8 @@ function exportHash(lane,output,id) {
     } finally { fs.closeSync(fd); }
 }
 
-async function clearOwnedCapture({ root,lane,profile,mode,app,results,expect,list,id,output }) {
+async function clearOwnedCapture({ root,lane,profile,mode,app,results,expect,list,id,output, trace=()=>{} }) {
+    trace('cleanup_profile');
     assert.ok(isId(id));
     const verifyProfile=async()=>ownedLayout({root,lane,profile,mode,
         displayedProfile:await app.evaluate(({app})=>app.getPath('userData'))});
@@ -55,19 +56,27 @@ async function clearOwnedCapture({ root,lane,profile,mode,app,results,expect,lis
         assert.equal(capture.shellClosed,true);
     };
     await verifyProfile();
+    trace('cleanup_catalog');
     await checkCatalog();
+    trace('cleanup_before_export');
     const before=exportHash(lane,output,id);
+    trace('cleanup_selection');
     await results.getByRole('checkbox',{name:'Select console flow '+id,exact:true}).check({timeout:4000});
+    trace('cleanup_open_confirmation');
     await results.getByRole('button',{name:'Clear selected console flows',exact:true}).click({timeout:4000});
     const confirm=results.getByRole('group',{name:'Confirm console capture deletion',exact:true});
     await expect(confirm).toContainText('1 selected console flows',{timeout:4000});
     await verifyProfile();
     await checkCatalog();
+    trace('cleanup_confirm_click');
     await confirm.getByRole('button',{name:'Delete selected console flows',exact:true}).click({timeout:4000});
+    trace('cleanup_ack');
     await expect(confirm).toHaveCount(0,{timeout:9000});
     await expect(results.getByText('Deleted 1 retained console flow.',{exact:true})).toBeVisible({timeout:9000});
+    trace('cleanup_empty_catalog');
     assert.deepEqual(await list(),[]);
     await expect(results.locator('.console-result-card')).toHaveCount(0,{timeout:9000});
+    trace('cleanup_after_export');
     assert.equal(exportHash(lane,output,id),before);
     return {removedId:id,retained:0,unchangedExportSHA256:before};
 }
