@@ -20,7 +20,7 @@ mkdir "$stage/electron-dist"
 unzip -q "$stage/electron.zip" -d "$stage/electron-dist"
 npm run build
 bash ../control/scripts/ci/v060-appimage-hosted/native-build.sh "$PWD" "$stage"
-node node_modules/electron-builder/out/cli/cli.js --linux tar.gz --x64 --publish never --config.electronDist="$stage/electron-dist"
+node ../control/scripts/ci/v060-appimage-exact-checksum/build-tar.cjs "$stage/electron-dist"
 git diff --exit-code HEAD
 f=release/Diagnostic-Hub-linux-x64.tar.gz
 [[ -f "$f" && ! -L "$f" ]]
