@@ -91,9 +91,8 @@ try {
     $stage = 'child-install-launch-exit'
     if (-not $owned.WaitForExit(375000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
-    foreach ($line in ($out.Result -split '\r?\n')) {
-        if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
-    }
+    $safeTrace = Join-Path $PSScriptRoot 'safe-trace.ps1'
+    & $safeTrace -Output $out.Result
     if ($owned.ExitCode -ne 0 -or $err.Result.Length -ne 0) { throw 'Standard account trial failed.' }
     $stage = 'child-receipt'
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })

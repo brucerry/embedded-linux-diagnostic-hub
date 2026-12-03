@@ -122,6 +122,22 @@ public static class HubHostedInstall {
         if (ContainsStatic(modal,pid,"The setup package does not match its native version/platform.") ||
             ContainsStatic(modal,pid,"Package bytes failed verification:"))
             return "payload-refused";
+        if (ContainsStatic(modal,pid,"A Diagnostic Hub process cannot be inspected"))
+            return "process-inspection-refused";
+        if (ContainsStatic(modal,pid,"Cannot attest setup process."))
+            return "worker-identity-refused";
+        if (ContainsStatic(modal,pid,"Another setup worker is using this installation."))
+            return "worker-lock-refused";
+        if (ContainsStatic(modal,pid,"Insufficient space for verified staging and recovery."))
+            return "staging-space-refused";
+        if (ContainsStatic(modal,pid,"Uninstaller must be the setup-owned embedded payload."))
+            return "embedded-uninstaller-refused";
+        if (ContainsStatic(modal,pid,"Another verified setup is using this location."))
+            return "maintenance-lock-refused";
+        if (ContainsStatic(modal,pid,"Review and confirm the selected setup operation."))
+            return "consent-refused";
+        if (ContainsStatic(modal,pid,"Choose a valid setup operation and location."))
+            return "request-refused";
         return "unclassified";
     }
     // Read-only diagnostic. Never emit captions, paths, or raw worker text.
@@ -148,6 +164,10 @@ public static class HubHostedInstall {
                 ",launch=" + CheckState(FindChild(root,pid,"Button",-1,"Launch after install, update or repair"));
         }
         if (ContainsStatic(root,pid,"Choose an empty folder within your user profile")) return "location-still-visible";
+        if (ContainsStatic(root,pid,"Install Diagnostic Hub") && FindChild(root,pid,"Static",61002,"Start menu: No    Desktop: No    Launch: No")!=IntPtr.Zero)
+            return "review-still-visible";
+        if (ContainsStatic(root,pid,"Completing the")) return "finish-visible";
+        if (ContainsStatic(root,pid,"Installing")) return "apply-visible";
         return "root-stage-unclassified";
     }
     public static int MenuOff(IntPtr w,int pid) {

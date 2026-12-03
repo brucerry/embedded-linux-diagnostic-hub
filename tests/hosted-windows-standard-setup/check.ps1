@@ -83,13 +83,27 @@ try {
     Require-Standard $p $setup
     $stdout = $p.StandardOutput.ReadToEndAsync()
     $stderr = $p.StandardError.ReadToEndAsync()
+    $lastApply = ''
     foreach ($phase in @('welcome','location','options','review','finish')) {
         $budget = if ($phase -ceq 'finish') { 95000 } elseif ($phase -ceq 'options') { 60000 } else { 50000 }
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $menuResult = 0
         do {
-            if ($p.HasExited) { throw ('Setup exited before stage: ' + $phase + '; exit=' + $p.ExitCode) }
+            if ($p.HasExited) {
+                Write-Output ('owned-install-early-exit phase=' + $phase + '; code=' + $p.ExitCode)
+                throw 'Setup exited before expected owned page.'
+            }
             if ($p.StartTime.ToFileTimeUtc() -ne $start) { throw 'Setup process identity changed.' }
+            if ($phase -ceq 'finish') {
+                $apply = [HubHostedInstall]::OptionsObservation($owned)
+                if ($apply -cne $lastApply) {
+                    Write-Output ('owned-install-apply ' + $apply)
+                    $lastApply = $apply
+                }
+                if ($apply.StartsWith('owned-modal:',[StringComparison]::Ordinal)) {
+                    throw 'Owned installer stopped at an error dialog.'
+                }
+            }
             if ($clock.ElapsedMilliseconds -ge $budget) {
                 if ($phase -ceq 'options') {
                     $state = [HubHostedInstall]::OptionsObservation($owned)
@@ -111,7 +125,11 @@ try {
         if ($phase -ceq 'review' -and (Test-Path -LiteralPath $install)) { throw 'Install target appeared before consent.' }
         if ($phase -ceq 'finish' -and -not (Test-Path -LiteralPath (Join-Path $install '.diagnostic-hub-installation.json') -PathType Leaf)) { throw 'Finish shown without installation record.' }
         Write-Output ('owned-install-stage ' + $phase + ' confirmed after-ms=' + $clock.ElapsedMilliseconds)
-        if (-not [HubHostedInstall]::Advance($w,$owned,$phase,$install)) { throw ('Setup action refused: ' + $phase) }
+        if (-not [HubHostedInstall]::Advance($w,$owned,$phase,$install)) {
+            Write-Output ('owned-install-action-refused phase=' + $phase)
+            throw 'Setup action refused.'
+        }
+        if ($phase -ceq 'review') { Write-Output 'owned-install-review-click posted' }
     }
     if (-not $p.WaitForExit(15000) -or $p.ExitCode -ne 0 -or -not $stdout.Wait(1500) -or -not $stderr.Wait(1500) -or $stderr.Result.Length -ne 0) { throw 'Installer exit or pipe check failed.' }
     $expected = @('DIAGNOSTIC_HUB_SETUP_REVIEW_LEAVE_V1','DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_OK_V1','DIAGNOSTIC_HUB_SETUP_FINISH_LEAVE_V1')
@@ -188,6 +206,14 @@ try {
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } finally {
-    if (-not $p.HasExited) { $p.Kill($true); if (-not $p.WaitForExit(5000)) { throw 'Owned Setup did not retire.' } }
-    $p.Dispose()
+    try {
+        if (-not $p.HasExited) { $p.Kill($true); if (-not $p.WaitForExit(5000)) { throw 'Owned Setup did not retire.' } }
+        if ($stdout -and $stdout.Wait(1500) -and $stdout.Result.Length -le 1024) {
+            $lines = @($stdout.Result.Trim() -split '\r?\n')
+            $reviewed = $lines -ccontains 'DIAGNOSTIC_HUB_SETUP_REVIEW_LEAVE_V1'
+            $applied = $lines -ccontains 'DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_OK_V1'
+            $finished = $lines -ccontains 'DIAGNOSTIC_HUB_SETUP_FINISH_LEAVE_V1'
+            Write-Output ('owned-install-callbacks review=' + $reviewed + '; applied=' + $applied + '; finish=' + $finished)
+        }
+    } finally { $p.Dispose() }
 }
