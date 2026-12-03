@@ -126,4 +126,11 @@ try {
 if (-not $record) { throw 'No bounded observation receipt.' }
 $record.previousCandidateByteMatch = $previous
 $record.ownedAccountRemoved = $true
+$record.runId = $env:GITHUB_RUN_ID
+$record.controller = $env:GITHUB_SHA
+$receipt = Join-Path $env:RUNNER_TEMP 'hub-standard-tested.json'
+$receiptBytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
+if ($receiptBytes.Length -gt 4096) { throw 'Trial receipt exceeded its limit.' }
+$stream = [IO.File]::Open($receipt,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+try { $stream.Write($receiptBytes,0,$receiptBytes.Length) } finally { $stream.Dispose() }
 Write-Output ('::notice title=Hosted Windows standard-account Setup and launch::' + ($record | ConvertTo-Json -Compress))

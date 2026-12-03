@@ -1,8 +1,8 @@
-name: Frozen-source Windows standard-account Setup and launch
+name: Frozen-source Windows standard-account Setup and encrypted custody
 
 on:
     push:
-        branches: [ci/v060-windows-standard-finish-heading-20261203]
+        branches: [ci/v060-windows-tested-custody-20261203]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-standard-finish-heading-20261203' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-tested-custody-20261203' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 42
         env:
@@ -27,7 +27,7 @@ jobs:
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
-                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-standard-finish-heading-20261203' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-tested-custody-20261203' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
                   if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
                   if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -271,3 +271,17 @@ jobs:
                   $controller = Join-Path $PWD '.ci-standard-setup'
                   if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_PRODUCT_TREE -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
                   & (Join-Path $controller 'tests/hosted-windows-standard-setup/run.ps1') -Source $env:HUB_PRODUCT_SHA
+            - name: Seal only the installer proven in this same job
+              shell: pwsh
+              timeout-minutes: 5
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  & ./.ci-standard-setup/tests/hosted-windows-standard-setup/seal.ps1
+            - name: Retain only encrypted tested bytes
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: sealed-v060-windows-tested-candidate
+                  path: ${{ runner.temp }}/hub-v060-candidate.gpg
+                  if-no-files-found: error
+                  retention-days: 1
+                  compression-level: 0
