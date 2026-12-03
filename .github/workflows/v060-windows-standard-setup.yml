@@ -1,0 +1,273 @@
+name: Frozen-source Windows standard-account Setup and launch
+
+on:
+    push:
+        branches: [ci/v060-windows-standard-setup-20261203]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: windows-setup-package-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    package-setup:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-standard-setup-20261203' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 42
+        env:
+            HUB_PRODUCT_SHA: d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
+            HUB_PRODUCT_TREE: fc1592b29dec9cabf4513d0c0d004cd49d88969d
+        steps:
+            - name: Check the exact runner and source context before checkout
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-standard-setup-20261203' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+                  if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
+                  if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  fetch-depth: 1
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  cache: ''
+                  package-manager-cache: false
+            - name: Verify the committed source, lock and fixed Setup command
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $program = @'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync, lstatSync } from 'node:fs';
+                  import { execFileSync } from 'node:child_process';
+                  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+                  assert.equal(git('rev-parse', 'HEAD'), process.env.HUB_PRODUCT_SHA);
+                  assert.equal(git('rev-parse', 'HEAD^{tree}'), process.env.HUB_PRODUCT_TREE);
+                  assert.equal(git('status', '--porcelain', '--untracked-files=all'), '');
+                  const [pkg, lock] = ['package.json', 'package-lock.json'].map(name => {
+                    const bytes = readFileSync(name);
+                    assert.ok(bytes.equals(execFileSync('git', ['show', 'HEAD:' + name])));
+                    return JSON.parse(bytes);
+                  });
+                  assert.equal(pkg.name, 'embedded-linux-diagnostic-hub');
+                  assert.equal(pkg.version, '0.6.0');
+                  assert.equal(lock.name, pkg.name);
+                  assert.equal(lock.version, pkg.version);
+                  assert.equal(lock.packages[''].version, pkg.version);
+                  assert.equal(lock.lockfileVersion, 3);
+                  assert.equal(pkg.scripts['package:win-setup'], 'npm run build && node scripts/package-windows-portable.mjs --dir && tsx scripts/package-windows-setup.mts');
+                  assert.equal(pkg.scripts['prepackage:win-setup'], undefined);
+                  assert.equal(pkg.scripts['postpackage:win-setup'], undefined);
+                  for (const name of ['dist', 'dist-web', 'dist-electron', 'release']) {
+                    try { lstatSync(name); assert.fail('Existing output slot.'); }
+                    catch (error) { if (error.code !== 'ENOENT') throw error; }
+                  }
+                  console.log('::notice title=Windows Setup source::' + JSON.stringify({ source: process.env.HUB_PRODUCT_SHA, tree: git('rev-parse', 'HEAD^{tree}'), version: pkg.version, releaseAcceptance: false }));
+                  '@
+                  node --input-type=module -e $program
+                  if ($LASTEXITCODE -ne 0) { throw 'Setup source and lock admission failed.' }
+            - name: Install the committed build dependencies
+              run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Build the unpacked Windows payload and compile Setup without executing it
+              run: npm run package:win-setup
+            - name: Recheck pinned SSH2 directly in the actual Windows ASAR
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  node scripts/verify-shipping-ssh2.cjs release/win-unpacked/resources/app.asar
+                  if ($LASTEXITCODE -ne 0) { throw 'Windows ASAR SSH2 verification failed.' }
+            - name: Independently measure and validate the three Setup output files
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  if ((git rev-parse HEAD) -ne $env:HUB_PRODUCT_SHA) { throw 'Checkout identity changed.' }
+                  git diff --exit-code -- package.json package-lock.json
+                  if ($LASTEXITCODE -ne 0) { throw 'Package or lock bytes changed.' }
+                  $measurements = @()
+                  foreach ($file in @('release/Diagnostic-Hub-Windows-x64-Setup.exe', 'release/Diagnostic-Hub-Windows-x64-Setup.exe.sha256', 'release/Diagnostic-Hub-Windows-x64-Setup.exe.info.json', 'release/win-unpacked/diagnostic-hub-setup-payload.json')) {
+                      $before = Get-Item -LiteralPath $file
+                      if ($before.PSIsContainer -or ($before.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Setup output must be an ordinary file.' }
+                      $hash = Get-FileHash -LiteralPath $file -Algorithm SHA256
+                      $after = Get-Item -LiteralPath $file
+                      if ($before.Length -ne $after.Length -or $before.LastWriteTimeUtc -ne $after.LastWriteTimeUtc) { throw 'Setup output changed during measurement.' }
+                      $measurements += @{ file = $file; bytes = $after.Length; sha256 = $hash.Hash.ToLowerInvariant() }
+                  }
+                  $env:HUB_SETUP_MEASUREMENTS = ConvertTo-Json -InputObject $measurements -Compress
+                  try {
+                      $program = @'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync, statSync } from 'node:fs';
+                  import { createHash } from 'node:crypto';
+                  import { validateWindowsSetupInfo, WINDOWS_SETUP_ASSET, MAX_WINDOWS_SETUP_INFO_BYTES } from './scripts/lib/windows-setup-release.mjs';
+                  const rows = JSON.parse(process.env.HUB_SETUP_MEASUREMENTS);
+                  assert.equal(rows.length, 4);
+                  const names = ['release/' + WINDOWS_SETUP_ASSET, 'release/' + WINDOWS_SETUP_ASSET + '.sha256', 'release/' + WINDOWS_SETUP_ASSET + '.info.json', 'release/win-unpacked/diagnostic-hub-setup-payload.json'];
+                  assert.deepEqual(rows.map(row => row.file), names);
+                  for (const row of rows) {
+                    assert.ok(Number.isSafeInteger(row.bytes) && row.bytes > 0);
+                    assert.match(row.sha256, /^[a-f0-9]{64}$/);
+                  }
+                  assert.ok(rows[1].bytes <= 256 && rows[2].bytes <= MAX_WINDOWS_SETUP_INFO_BYTES);
+                  const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+                  assert.equal(version, '0.6.0');
+                  assert.match(process.env.HUB_PRODUCT_SHA, /^[a-f0-9]{40}$/);
+                  const infoBytes = readFileSync(names[2]);
+                  assert.equal(infoBytes.length, rows[2].bytes);
+                  assert.equal(createHash('sha256').update(infoBytes).digest('hex'), rows[2].sha256);
+                  const info = validateWindowsSetupInfo(JSON.parse(infoBytes), { version, commit: process.env.HUB_PRODUCT_SHA, asset: WINDOWS_SETUP_ASSET, bytes: rows[0].bytes, sha256: rows[0].sha256 });
+                  assert.equal(info.payloadManifestSHA256, rows[3].sha256);
+                  const checksumBytes = readFileSync(names[1]);
+                  assert.equal(checksumBytes.length, rows[1].bytes);
+                  assert.equal(createHash('sha256').update(checksumBytes).digest('hex'), rows[1].sha256);
+                  assert.equal(checksumBytes.toString('utf8'), rows[0].sha256 + '  ' + WINDOWS_SETUP_ASSET + '\n');
+                  for (const row of rows) assert.equal(statSync(row.file).size, row.bytes);
+                  const record = { source: process.env.HUB_PRODUCT_SHA, version, artifacts: rows.slice(0, 3), payloadManifestSHA256: rows[3].sha256, installerExecuted: false, embeddedBytesExtracted: false, releaseAcceptance: false };
+                  const message = JSON.stringify(record);
+                  assert.ok(Buffer.byteLength(message) <= 2048);
+                  console.log('::notice title=Windows Setup package identity::' + message);
+                  console.log('::notice title=Windows Setup validation::Setup bytes, checksum and descriptor are consistent with this job and measured input payload manifest. Installer not executed; release acceptance false.');
+                  '@
+                      node --input-type=module -e $program
+                      if ($LASTEXITCODE -ne 0) { throw 'Setup output validation failed.' }
+                  } finally {
+                      $env:HUB_SETUP_MEASUREMENTS = $null
+                  }
+            - name: Verify the exact manifest embedded in Setup without executing Setup
+              timeout-minutes: 5
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $installed = Join-Path $env:ProgramFiles '7-Zip'
+                  $exeHash = 'dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76'
+                  $dllHash = '500db9eb17f3c21b729ba41dd02ecfe1823da05028c7e4ba129084cc74cc364e'
+                  function Has-PinnedReader([string]$Root) {
+                      foreach ($row in @(@{Name='7z.exe'; Bytes=574464; Hash=$exeHash}, @{Name='7z.dll'; Bytes=1897984; Hash=$dllHash})) {
+                          $p = Join-Path $Root $row.Name
+                          if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
+                          $item = Get-Item -LiteralPath $p
+                          if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+                          if ($item.Length -ne $row.Bytes -or (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $row.Hash) { return $false }
+                      }
+                      return $true
+                  }
+                  if (Has-PinnedReader $installed) {
+                      $reader = Join-Path $installed '7z.exe'
+                  } else {
+                      $stage = Join-Path $env:RUNNER_TEMP ('hub-nsis-reader-' + [guid]::NewGuid().ToString('N'))
+                      New-Item -ItemType Directory -Path $stage | Out-Null
+                      $sfx = Join-Path $stage '7z2606-x64.exe'
+                      curl.exe -q --fail --location --silent --show-error --max-time 35 --max-filesize 2000000 --output $sfx 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe'
+                      if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $sfx).Length -ne 1659704 -or (Get-FileHash -LiteralPath $sfx -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec') { throw 'Pinned 7-Zip archive unavailable.' }
+                      $bootstrap = Join-Path $installed '7z.exe'
+                      & $bootstrap x -y -bd -spd -t7z "-o$stage" -- $sfx '7z.exe' '7z.dll'
+                      if ($LASTEXITCODE -ne 0 -or -not (Has-PinnedReader $stage)) { throw 'Extracted 7-Zip binaries did not match reviewed pins.' }
+                      $reader = Join-Path $stage '7z.exe'
+                  }
+                  $program = @'
+                  import assert from 'node:assert/strict';
+                  import { spawnSync } from 'node:child_process';
+                  import { createHash } from 'node:crypto';
+                  import { createReadStream, lstatSync, readFileSync } from 'node:fs';
+                  import path from 'node:path';
+
+                  const [reader, exe, staged, infoPath, source] = process.argv.slice(1);
+                  assert.equal(process.argv.length, 6);
+                  const HEX = /^[a-f0-9]{64}$/;
+                  const ASSET = 'Diagnostic-Hub-Windows-x64-Setup.exe';
+                  const ENTRY = '$PLUGINSDIR/payload/diagnostic-hub-setup-payload.json';
+                  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+                  const signature = s => [s.dev, s.ino, s.size, s.ctimeMs, s.mtimeMs];
+                  function ordinary(file, cap) {
+                      const s = lstatSync(file);
+                      assert.ok(s.isFile() && !s.isSymbolicLink() && s.size > 0 && s.size <= cap);
+                      return s;
+                  }
+                  async function identity(file, cap) {
+                      const before = ordinary(file, cap);
+                      const hash = createHash('sha256');
+                      for await (const bytes of createReadStream(file)) hash.update(bytes);
+                      assert.deepEqual(signature(ordinary(file, cap)), signature(before));
+                      return hash.digest('hex');
+                  }
+                  function readSmall(file, cap) {
+                      const before = ordinary(file, cap);
+                      const bytes = readFileSync(file);
+                      assert.equal(bytes.length, before.size);
+                      assert.deepEqual(signature(ordinary(file, cap)), signature(before));
+                      return bytes;
+                  }
+                  function command(args, cap) {
+                      const r = spawnSync(reader, args, { encoding: null, timeout: 60_000, maxBuffer: cap,
+                          windowsHide: true, shell: false });
+                      assert.ok(!r.error && r.status === 0 && !r.signal, 'bounded 7-Zip read failed');
+                      assert.ok(Buffer.isBuffer(r.stdout) && r.stdout.length > 0 && r.stdout.length <= cap);
+                      return r.stdout;
+                  }
+                  const info = JSON.parse(readSmall(infoPath, 2048));
+                  assert.ok(/^[a-f0-9]{40}$/.test(source) && info.commit === source && info.version === '0.6.0');
+                  assert.equal(info.asset, ASSET);
+                  assert.ok(HEX.test(info.sha256) && HEX.test(info.payloadManifestSHA256));
+                  const limit = 256 * 1024 * 1024;
+                  assert.equal(ordinary(exe, limit).size, info.bytes);
+                  assert.equal(await identity(exe, limit), info.sha256);
+                  const manifest = readSmall(staged, 128 * 1024);
+                  assert.equal(digest(manifest), info.payloadManifestSHA256);
+                  const record = JSON.parse(manifest);
+                  assert.equal(record.sourceCommit, source);
+                  assert.equal(record.layout, 'windows-nsis');
+                  assert.equal(record.platform, 'win32');
+                  assert.equal(record.arch, 'x64');
+                  assert.equal(record.version, info.version);
+                  const formats = command(['i'], 128 * 1024).toString('utf8');
+                  assert.ok(/\bNsis\s+nsis\s+/i.test(formats), 'reader does not support NSIS');
+                  const listing = command(['l','-slt','-tNsis','--',exe], 512 * 1024).toString('utf8');
+                  const members = listing.split(/\r?\n\r?\n/).map(block => block.split(/\r?\n/));
+                  const match = members.filter(lines => lines.some(line =>
+                      line.replaceAll('\\','/') === 'Path = ' + ENTRY));
+                  assert.equal(match.length, 1);
+                  assert.ok(match[0].includes('Size = ' + manifest.length));
+                  const member = match[0].find(line => line.replaceAll('\\','/') === 'Path = ' + ENTRY).slice(7);
+                  const embedded = command(['x','-so','-bd','-spd','-tNsis','--',exe,member], 128 * 1024);
+                  assert.deepEqual(embedded, manifest);
+                  assert.equal(await identity(exe, limit), info.sha256);
+                  assert.deepEqual(readSmall(staged, 128 * 1024), embedded);
+                  assert.deepEqual(JSON.parse(readSmall(infoPath, 2048)), info);
+                  console.log('::notice title=Windows Setup embedded manifest::' + JSON.stringify({
+                      source, version: info.version, installerSha256: info.sha256,
+                      payloadManifestSHA256: digest(embedded), manifestBytes: embedded.length,
+                      memberCount: 1, installerExecuted: false, releaseAcceptance: false
+                  }));
+                  '@
+                  $setup = Join-Path $PWD 'release/Diagnostic-Hub-Windows-x64-Setup.exe'
+                  $manifest = Join-Path $PWD 'release/win-unpacked/diagnostic-hub-setup-payload.json'
+                  node --input-type=module -e $program $reader $setup $manifest ($setup + '.info.json') $env:HUB_PRODUCT_SHA
+                  if ($LASTEXITCODE -ne 0) { throw 'Embedded Windows manifest verification failed.' }
+            - name: Materialize the exact standard-account controller
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: .ci-standard-setup
+                  fetch-depth: 1
+                  persist-credentials: false
+                  clean: false
+            - name: Confirm the packaged installer and installed app under a disposable standard account
+              timeout-minutes: 8
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $controller = Join-Path $PWD '.ci-standard-setup'
+                  if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_PRODUCT_TREE -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
+                  & (Join-Path $controller 'tests/hosted-windows-standard-setup/run.ps1') -Source $env:HUB_PRODUCT_SHA
