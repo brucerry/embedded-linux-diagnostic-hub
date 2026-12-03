@@ -1,0 +1,45 @@
+name: Hub serial capture export cleanup timing
+on:
+  push:
+    branches: [ci/v060-serial-cycle-timing-20261203]
+    paths:
+      - .github/workflows/v060-serial-storage-timing.yml
+      - scripts/v060-serial-storage-timing/**
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: Verify capture export and cleanup
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    outputs:
+      band: ${{ steps.measure.outputs.band }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+      - name: Locked tools without install scripts
+        run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+      - id: measure
+        name: Run component comparison without GUI
+        run: bash scripts/v060-serial-storage-timing/hosted.sh
+  under:
+    name: Component cycle below 19.8 seconds
+    if: ${{ needs.compare.outputs.band == 'under-19-8' }}
+    needs: compare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Serial component only. No release qualification.'
+  at-or-above:
+    name: Component cycle at or above 19.8 seconds
+    if: ${{ needs.compare.outputs.band == 'at-least-19-8' }}
+    needs: compare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Serial component exceeds the full-cycle budget.'
