@@ -84,6 +84,7 @@ try {
     $stdout = $p.StandardOutput.ReadToEndAsync()
     $stderr = $p.StandardError.ReadToEndAsync()
     $lastApply = ''
+    $reviewWindow = [IntPtr]::Zero
     foreach ($phase in @('welcome','location','options','review','finish')) {
         $budget = if ($phase -ceq 'finish') { 95000 } elseif ($phase -ceq 'options') { 60000 } else { 50000 }
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -95,7 +96,7 @@ try {
             }
             if ($p.StartTime.ToFileTimeUtc() -ne $start) { throw 'Setup process identity changed.' }
             if ($phase -ceq 'finish') {
-                $apply = [HubHostedInstall]::OptionsObservation($owned)
+                $apply = [HubHostedInstall]::OptionsObservation($owned,$true)
                 if ($apply -cne $lastApply) {
                     Write-Output ('owned-install-apply ' + $apply)
                     $lastApply = $apply
@@ -113,7 +114,7 @@ try {
                 }
                 throw ('Setup stage unconfirmed: ' + $phase)
             }
-            $w = [HubHostedInstall]::Find($owned)
+            $w = [HubHostedInstall]::Find($owned,($phase -ceq 'finish'))
             if ($w -ne [IntPtr]::Zero -and $phase -ceq 'options' -and ($menuResult -eq 0) -and $clock.ElapsedMilliseconds -ge 1000) {
                 # The callback verifies it is the visible Options page before any click.
                 $menuResult = [HubHostedInstall]::MenuOff($w,$owned)
@@ -123,6 +124,8 @@ try {
         } while ($true)
         Require-Standard $p $setup
         if ($phase -ceq 'review' -and (Test-Path -LiteralPath $install)) { throw 'Install target appeared before consent.' }
+        if ($phase -ceq 'review') { $reviewWindow = $w }
+        if ($phase -ceq 'finish' -and ($reviewWindow -eq [IntPtr]::Zero -or $w -ne $reviewWindow)) { throw 'Finish is not the bound Review dialog.' }
         if ($phase -ceq 'finish' -and -not (Test-Path -LiteralPath (Join-Path $install '.diagnostic-hub-installation.json') -PathType Leaf)) { throw 'Finish shown without installation record.' }
         Write-Output ('owned-install-stage ' + $phase + ' confirmed after-ms=' + $clock.ElapsedMilliseconds)
         if (-not [HubHostedInstall]::Advance($w,$owned,$phase,$install)) {
@@ -134,7 +137,7 @@ try {
     if (-not $p.WaitForExit(15000) -or $p.ExitCode -ne 0 -or -not $stdout.Wait(1500) -or -not $stderr.Wait(1500) -or $stderr.Result.Length -ne 0) { throw 'Installer exit or pipe check failed.' }
     $expected = @('DIAGNOSTIC_HUB_SETUP_REVIEW_LEAVE_V1','DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_OK_V1','DIAGNOSTIC_HUB_SETUP_FINISH_LEAVE_V1')
     if ($stdout.Result.Length -gt 1024 -or (($stdout.Result.Trim() -split '\r?\n') -join '|') -cne ($expected -join '|')) { throw 'Exact expected bound callbacks were not observed in order.' }
-    if ([HubHostedInstall]::Find($owned) -ne [IntPtr]::Zero) { throw 'Setup window did not retire.' }
+    if ([HubHostedInstall]::Find($owned,$true) -ne [IntPtr]::Zero) { throw 'Setup window did not retire.' }
     Require-SetupIdentity $setup
     Require-SetupIdentity $file
     $manifestInfo = Get-Item -LiteralPath $manifestPath

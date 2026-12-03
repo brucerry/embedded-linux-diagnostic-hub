@@ -72,17 +72,23 @@ public static class HubHostedInstall {
         IntPtr lp, uint flags, uint ms, out UIntPtr result);
     private const string Intent = "DiagnosticHub.SetupObserver.v1";
 
-    public static IntPtr Find(int pid) {
+    // The pinned MUI2 Finish page appends a literal single space to the base
+    // caption. Recognize that variant only while verifying the Finish page.
+    public static bool ExpectedCaption(string caption, bool finish) {
+        return String.Equals(caption,Title,StringComparison.Ordinal) ||
+            (finish && String.Equals(caption,Title+" ",StringComparison.Ordinal));
+    }
+    public static IntPtr Find(int pid, bool finish = false) {
         IntPtr handle = IntPtr.Zero;
         bool duplicate = false;
         if (!EnumWindows((hwnd, ignored) => {
-            if (Root(hwnd, pid)) { duplicate |= handle != IntPtr.Zero; handle = hwnd; }
+            if (Root(hwnd, pid,finish)) { duplicate |= handle != IntPtr.Zero; handle = hwnd; }
             return true;
         }, IntPtr.Zero) || duplicate) throw new InvalidOperationException("Nonunique Setup dialog");
         return handle;
     }
-    private static bool Root(IntPtr hwnd, int pid) {
-        return Owned(hwnd,pid) && ClassOf(hwnd)=="#32770" && Caption(hwnd)==Title &&
+    private static bool Root(IntPtr hwnd, int pid, bool finish = false) {
+        return Owned(hwnd,pid) && ClassOf(hwnd)=="#32770" && ExpectedCaption(Caption(hwnd),finish) &&
                GetWindow(hwnd,4)==IntPtr.Zero && IsWindowEnabled(hwnd);
     }
     private static IntPtr FindChild(IntPtr root,int pid,string cls,int id,string text) {
@@ -141,12 +147,12 @@ public static class HubHostedInstall {
         return "unclassified";
     }
     // Read-only diagnostic. Never emit captions, paths, or raw worker text.
-    public static string OptionsObservation(int pid) {
+    public static string OptionsObservation(int pid, bool finish = false) {
         if (pid <= 0) return "invalid-pid";
         IntPtr root=IntPtr.Zero, modal=IntPtr.Zero;
         int roots=0, modals=0;
         if (!EnumWindows((hwnd, ignored) => {
-            if (Owned(hwnd,pid) && ClassOf(hwnd)=="#32770" && Caption(hwnd)==Title &&
+            if (Owned(hwnd,pid) && ClassOf(hwnd)=="#32770" && ExpectedCaption(Caption(hwnd),finish) &&
                     GetWindow(hwnd,4)==IntPtr.Zero) { roots++; root=hwnd; }
             return true;
         }, IntPtr.Zero)) return "root-enumeration-failed";
@@ -178,7 +184,7 @@ public static class HubHostedInstall {
             PostMessage(menu,0x00f5,IntPtr.Zero,IntPtr.Zero) ? 2 : 0;
     }
     public static bool Ready(IntPtr w,int pid,string phase,string root) {
-        if (!Root(w,pid)) return false;
+        if (!Root(w,pid,phase=="finish")) return false;
         switch (phase) {
             case "welcome": return ContainsStatic(w,pid,"Install Diagnostic Hub for your current user.");
             case "location": return ContainsStatic(w,pid,"Choose an empty folder within your user profile") &&
@@ -196,7 +202,7 @@ public static class HubHostedInstall {
         }
     }
     public static bool Advance(IntPtr w,int pid,string phase,string root) {
-        if (!Ready(w,pid,phase,root) || Find(pid)!=w) return false;
+        if (!Ready(w,pid,phase,root) || Find(pid,phase=="finish")!=w) return false;
         string expected=phase=="review" ? "Install" : phase=="finish" ? "Finish" : "Next >";
         IntPtr button=GetDlgItem(w,1);
         if (!Owned(button,pid) || GetParent(button)!=w || ClassOf(button)!="Button" ||
