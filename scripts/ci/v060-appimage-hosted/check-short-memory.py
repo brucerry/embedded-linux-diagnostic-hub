@@ -18,6 +18,13 @@ for mode in ('normal','forced'):
         assert set(sample)=={'mainRSS','mainPeak','rendererRSS','rendererPeak'}
         assert all(type(i) is int and 0<i<=2**63-1 for i in sample.values())
         assert sample['mainRSS']<=sample['mainPeak'] and sample['rendererRSS']<=sample['rendererPeak']
+    assert len(s['processCensus'])==2
+    for c in s['processCensus']:
+        assert c['electronMetricsWithinObservedTree'] is True and c['primaryRendererMatched'] is True
+        assert type(c['visibleProcesses']) is int and 2<=c['visibleProcesses']<=32
+        assert type(c['electronReported']) is int and 2<=c['electronReported']<=c['visibleProcesses']
+        assert type(c['rssSumBytes']) is int and c['rssSumBytes']>0
+        assert c['wholeAppShutdownQualified'] is False and c['aggregateUniqueBytesNotMeasured'] is True
     rows.append(row)
 for field in ('profile','mount'):
     assert rows[0]['run'][field]!=rows[1]['run'][field]
