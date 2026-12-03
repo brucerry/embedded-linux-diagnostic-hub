@@ -31,6 +31,8 @@ jobs:
         with:
           node-version: '24.22.2'
           package-manager-cache: false
+      - name: Preflight the owned-process exit observer
+        run: bash control/scripts/ci/v060-appimage-hosted/preflight-owned-exit.sh
       - name: Build Linux application from the frozen source
         working-directory: product
         run: bash ../control/scripts/ci/v060-appimage-hosted/build.sh
@@ -83,9 +85,11 @@ jobs:
           for mode in normal forced; do
             for n in 1; do
               run=$(mktemp -d "$work/$mode-$n.XXXXXXXX")
-              timeout --kill-after=5 75 xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$run" "$work/runtime-inputs.json" "$mode" > "$work/$mode-$n.json"
+              timeout --kill-after=5 85 python3 -IB "$lane/observe-exit.py" 3 "$work/$mode-$n.exit.json" -- \
+                xvfb-run -a node "$lane/gui.cjs" "$PWD" "$image" "$run" "$work/runtime-inputs.json" "$mode" > "$work/$mode-$n.json"
               cat "$work/$mode-$n.json"
             done
           done
           python3 -IB "$lane/check-short-memory.py" "$work"
+          python3 -IB "$lane/check-owned-exit.py" "$work"
           printf '%s  %s\n' "$hash" "$image" | sha256sum -c -
