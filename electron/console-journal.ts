@@ -2,7 +2,12 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import { physicalFS } from './physical-fs';
-import { consoleArchiveBounds, type ConsoleArchive } from '../shared/console-storage';
+import {
+    consoleArchiveBounds,
+    consoleBrowseBounds,
+    type ConsoleArchive,
+    type ConsoleBrowseEntry,
+} from '../shared/console-storage';
 import {
     CAPTURE_STORAGE,
     CaptureStorageError,
@@ -648,7 +653,11 @@ export class NativeConsoleJournal implements ConsoleRepository, ConsoleArchive {
             if (!this.readerCount) this.readersReleased?.();
         }
     }
-    async list(after?: string, limit = 25) {
+    private async scanCatalog<T>(
+        after: string | undefined,
+        limit: number,
+        read: (id: string) => Promise<T>,
+    ) {
         this.check();
         const bounds = consoleArchiveBounds(after, limit);
         if (this.deleting.size)
@@ -667,38 +676,75 @@ export class NativeConsoleJournal implements ConsoleRepository, ConsoleArchive {
                 ids.splice(index < 0 ? ids.length : index, 0, entry.name);
                 if (ids.length > bounds.limit + 1) ids.pop();
             }
-            const captures: ConsoleSnapshot[] = [];
-            for (const id of ids.slice(0, bounds.limit)) {
-                const folder = this.folder(id);
-                await directory(folder);
-                const local = this.meta?.header.id === id;
-                const meta = local
-                    ? structuredClone(this.meta!)
-                    : snapshot(await readJson(path.join(folder, 'meta.json')), id);
-                const header = consoleHeader(await readJson(path.join(folder, 'header.json')));
-                if (JSON.stringify(header) !== JSON.stringify(meta.header))
-                    throw new CaptureStorageError('integrity', 'Console immutable header differs.');
-                captures.push(
-                    meta.state === 'active' && !local
-                        ? {
-                              ...meta,
-                              state: 'incomplete',
-                              reason: 'interrupted',
-                              observedBytes: null,
-                          }
-                        : meta,
-                );
-            }
+            const rows: T[] = [];
+            for (const id of ids.slice(0, bounds.limit)) rows.push(await read(id));
             return {
-                captures,
-                next: ids.length > bounds.limit ? captures.at(-1)!.header.id : null,
-                mode: 'scan' as const,
+                entries: rows,
+                next: ids.length > bounds.limit ? ids[bounds.limit - 1] : null,
             };
         } finally {
             this.listing--;
             this.readerCount--;
             if (!this.readerCount) this.readersReleased?.();
         }
+    }
+
+    private async catalogEntry(id: string, browse: boolean): Promise<ConsoleBrowseEntry> {
+        const folder = this.folder(id);
+        await directory(folder);
+        const local = this.meta?.header.id === id;
+        const raw: unknown = local
+            ? structuredClone(this.meta!)
+            : await readJson(path.join(folder, 'meta.json'));
+        if (
+            browse &&
+            raw &&
+            typeof raw === 'object' &&
+            !Array.isArray(raw) &&
+            'schema' in raw &&
+            typeof raw.schema === 'number' &&
+            Number.isSafeInteger(raw.schema) &&
+            raw.schema > 2
+        ) {
+            const header: unknown = await readJson(path.join(folder, 'header.json'));
+            const identifies = (value: unknown) =>
+                !!value &&
+                typeof value === 'object' &&
+                !Array.isArray(value) &&
+                'id' in value &&
+                value.id === id;
+            if (!('header' in raw) || !identifies(raw.header) || !identifies(header))
+                throw new CaptureStorageError(
+                    'integrity',
+                    'Unsupported console capture identity differs.',
+                );
+            return { kind: 'unsupported-format', id };
+        }
+        const meta = local ? (raw as ConsoleSnapshot) : snapshot(raw, id);
+        const header = consoleHeader(await readJson(path.join(folder, 'header.json')));
+        if (JSON.stringify(header) !== JSON.stringify(meta.header))
+            throw new CaptureStorageError('integrity', 'Console immutable header differs.');
+        return {
+            kind: 'capture',
+            id,
+            capture:
+                meta.state === 'active' && !local
+                    ? { ...meta, state: 'incomplete', reason: 'interrupted', observedBytes: null }
+                    : meta,
+        };
+    }
+    async list(after?: string, limit = 25) {
+        const { entries: captures, next } = await this.scanCatalog(after, limit, async (id) => {
+            const entry = await this.catalogEntry(id, false);
+            if (entry.kind !== 'capture')
+                throw new CaptureStorageError('integrity', 'Invalid console checkpoint.');
+            return entry.capture;
+        });
+        return { captures, next, mode: 'scan' as const };
+    }
+    async browse(after?: string, limit = 25) {
+        consoleBrowseBounds(after, limit);
+        return this.scanCatalog(after, limit, (id) => this.catalogEntry(id, true));
     }
     async pin() {
         this.check();

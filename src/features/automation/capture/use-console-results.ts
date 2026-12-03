@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CaptureStorageError } from '../../../../shared/capture-store';
 import {
-    consoleCatalogPage,
+    consoleBrowsePage,
     consoleFilter,
     type ConsoleFilter,
 } from '../../../../shared/console-query';
@@ -47,6 +47,7 @@ export function useConsoleResults(
         [failure, setFailure] = useState<string | null>(null),
         [catalogFailure, setCatalogFailure] = useState<string | null>(null),
         [notice, setNotice] = useState<string | null>(null);
+    const [warnings, setWarnings] = useState<readonly string[]>([]);
     const [rows, setRows] = useState<ConsoleResultsViewProps['rows']>([]),
         [mode, setMode] = useState<'scan' | 'indexed'>('scan');
     const [filter, setFilter] = useState<ConsoleFilter>({}),
@@ -156,11 +157,12 @@ export function useConsoleResults(
         void owner
             .run(async (archive, check) => {
                 check();
-                return consoleCatalogPage(archive, applied, cursor, controller.signal);
+                return consoleBrowsePage(archive, applied, cursor, controller.signal);
             })
             .then((page) => {
                 if (isCurrent(owner) && !controller.signal.aborted) {
                     setRows(page.captures);
+                    setWarnings(page.warnings);
                     setNext(page.next);
                     setMode(page.mode);
                     setStatus('ready');
@@ -281,6 +283,21 @@ export function useConsoleResults(
                 if (!all) {
                     for (const id of [...selected].sort()) await remove(id);
                 } else {
+                    // Browse can display only a subset; do not start destructive work based on that view.
+                    if (archive.browse) {
+                        let cursor: string | undefined;
+                        while (true) {
+                            check();
+                            const page = await archive.list(cursor, 25);
+                            if (page.next === null) break;
+                            if (!page.captures.length || page.next <= (cursor ?? ''))
+                                throw new CaptureStorageError(
+                                    'integrity',
+                                    'Console deletion preflight cursor did not advance.',
+                                );
+                            cursor = page.next;
+                        }
+                    }
                     let after: string | undefined;
                     while (true) {
                         check();
@@ -356,6 +373,7 @@ export function useConsoleResults(
             null,
         notice,
         rows,
+        warnings,
         selectedIds: selected,
         preview,
         previewLoading,

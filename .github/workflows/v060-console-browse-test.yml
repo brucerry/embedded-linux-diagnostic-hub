@@ -1,0 +1,32 @@
+name: Verify native console browse
+
+on:
+    push:
+        branches: [ci/v060-console-browse-20261203]
+
+permissions:
+    contents: read
+
+jobs:
+    verify:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+            - run: npm run typecheck
+            - run: npm run build:desktop
+            - name: Verify journal, IPC, report and catalog safeguards
+              run: |
+                  node --import tsx --test --test-concurrency=1 \
+                    tests/console-archive.test.ts tests/console-archive-limit-validation.test.ts \
+                    tests/console-catalog-stale-page-memory.test.ts tests/console-report.test.ts \
+                    tests/console-results-owner.test.ts tests/console-results-action-errors.test.ts \
+                    tests/console-viewer-integration.test.ts tests/console-storage-rpc.test.ts \
+                    tests/console-journal.test.ts

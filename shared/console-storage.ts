@@ -20,7 +20,15 @@ import {
 
 export type ConsoleRead =
     { kind: 'metadata'; capture: ConsoleSnapshot } | { kind: 'record'; record: ConsoleRecord };
+export type ConsoleBrowseEntry =
+    | { kind: 'capture'; id: string; capture: ConsoleSnapshot }
+    | { kind: 'unsupported-format'; id: string };
 export interface ConsoleArchive {
+    /** Optional native display path. Strict list and read remain the evidence contract. */
+    browse?(
+        after?: string,
+        limit?: number,
+    ): Promise<{ entries: ConsoleBrowseEntry[]; next: string | null }>;
     pin(): Promise<{ release(): Promise<void> }>;
     list(
         after?: string,
@@ -473,4 +481,10 @@ export function consoleArchiveBounds(after: unknown, limit: unknown = 25) {
     }
     integer(limit as number, 1, 50);
     return { after: after as string | undefined, limit: limit as number };
+}
+
+export function consoleBrowseBounds(after: unknown, limit: unknown = 25) {
+    const bounds = consoleArchiveBounds(after, limit);
+    integer(bounds.limit, 1, 25);
+    return bounds;
 }

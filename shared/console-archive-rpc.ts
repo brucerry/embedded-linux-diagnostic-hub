@@ -1,10 +1,11 @@
 import { CaptureStorageError, integer, validId } from './capture-store';
 import { streamObject } from './ssh-stream-rpc';
-import { consoleArchiveBounds } from './console-storage';
+import { consoleArchiveBounds, consoleBrowseBounds } from './console-storage';
 import { consoleReportScope, type ConsoleReportScope } from './console-report';
 import type { CaptureReportFormat } from './capture-report';
 export type ConsoleArchiveRequest =
     | { op: 'list'; after?: string; limit?: number }
+    | { op: 'browse'; after?: string; limit?: number }
     | { op: 'pin' }
     | { op: 'unpin'; handle: string }
     | { op: 'read'; id: string }
@@ -59,9 +60,9 @@ export function consoleArchiveRequest(input: unknown): ConsoleArchiveRequest {
         'format',
         'scope',
     ]);
-    if (v.op === 'list') {
+    if (v.op === 'list' || v.op === 'browse') {
         streamObject(v, ['op', 'after', 'limit']);
-        consoleArchiveBounds(v.after, v.limit);
+        (v.op === 'browse' ? consoleBrowseBounds : consoleArchiveBounds)(v.after, v.limit);
     } else if (v.op === 'read' || v.op === 'delete') {
         streamObject(v, ['op', 'id']);
         if (typeof v.id !== 'string') throw Error('Invalid console capture identity.');

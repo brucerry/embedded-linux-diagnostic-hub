@@ -17,6 +17,7 @@ export interface ConsoleResultsViewProps {
     notice: string | null;
     /** At most 25 metadata rows; UUID ordering is a catalog cursor, not time ordering. */
     rows: readonly ConsoleSnapshot[];
+    warnings?: readonly string[];
     selectedIds: ReadonlySet<string>;
     preview: ConsolePreview | null;
     previewLoading: boolean;

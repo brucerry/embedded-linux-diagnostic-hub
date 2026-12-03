@@ -134,6 +134,21 @@ export default function ConsoleResultsView(props: ConsoleResultsViewProps) {
                 </p>
             )}
             {props.notice && <p role="status">{props.notice}</p>}
+            {props.warnings?.length && props.status === 'ready' ? (
+                <div role="alert">
+                    <p>
+                        Some captures use a newer format. They were left untouched and cannot be
+                        opened in this version. Full-catalog operations may be blocked.
+                    </p>
+                    <ul>
+                        {props.warnings.map((id) => (
+                            <li key={id}>
+                                <code>{id}</code>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            ) : null}
             <div className="console-results-filters">
                 <label>
                     Search all retained output
@@ -265,7 +280,7 @@ export default function ConsoleResultsView(props: ConsoleResultsViewProps) {
                         </button>
                     </article>
                 ))}
-                {!props.rows.length && props.status === 'ready' && (
+                {!props.rows.length && !props.warnings?.length && props.status === 'ready' && (
                     <p>No retained console flows match these filters.</p>
                 )}
             </div>

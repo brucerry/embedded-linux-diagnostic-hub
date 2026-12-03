@@ -111,6 +111,7 @@ test('cancelled empty last page cannot replace newer page rows/cursor or cross-p
         failure: null,
         catalogFailure: null,
         rows: [],
+        warnings: [],
         next: null,
         mode: 'scan',
         preview: null,
@@ -172,7 +173,7 @@ test('cancelled empty last page cannot replace newer page rows/cursor or cross-p
         await until(() => fulfilled.length === 2);
         for (let n = 0; n < 8; n++) await Promise.resolve();
         // The old helper really resolved successfully after cancellation; publication is fenced by the hook.
-        assert.deepEqual(fulfilled[1], { captures: [], next: null, mode: 'scan' });
+        assert.deepEqual(fulfilled[1], { captures: [], next: null, mode: 'scan', warnings: [] });
         assert.deepEqual(rejected, []);
         assert.deepEqual(
             state.rows.map((value) => value.header.id),

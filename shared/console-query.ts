@@ -127,3 +127,47 @@ export async function consoleCatalogPage(
         cursor = page.next;
     }
 }
+
+/** Display-only scan. Future captures occupy one visual slot and are never matched or read. */
+export async function consoleBrowsePage(
+    store: ConsoleArchive,
+    input: ConsoleFilter,
+    after?: string,
+    signal?: AbortSignal,
+) {
+    if (!store.browse)
+        return { ...(await consoleCatalogPage(store, input, after, signal)), warnings: [] };
+    const filter = consoleFilter(input),
+        captures: ConsoleSnapshot[] = [],
+        warnings: string[] = [];
+    const check = () => {
+        if (signal?.aborted)
+            throw new CaptureStorageError('busy', 'Console catalog request cancelled.');
+    };
+    let cursor = after;
+    while (true) {
+        check();
+        const page = await store.browse(cursor, 25);
+        let previous = cursor;
+        for (const [index, row] of page.entries.entries()) {
+            check();
+            if (previous && row.id <= previous)
+                throw new CaptureStorageError('integrity', 'Console browse did not advance.');
+            previous = row.id;
+            if (row.kind === 'unsupported-format') warnings.push(row.id);
+            else if (await matchesConsoleCapture(store, row.capture, filter, check))
+                captures.push(row.capture);
+            if (captures.length + warnings.length === 25)
+                return {
+                    captures,
+                    warnings,
+                    mode: 'scan' as const,
+                    next: index < page.entries.length - 1 || page.next !== null ? row.id : null,
+                };
+        }
+        if (page.next === null) return { captures, warnings, mode: 'scan' as const, next: null };
+        if (!page.entries.length || page.next !== previous)
+            throw new CaptureStorageError('integrity', 'Console browse cursor differs.');
+        cursor = page.next;
+    }
+}

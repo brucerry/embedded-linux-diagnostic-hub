@@ -6,6 +6,8 @@ import {
 } from '../../../../shared/console-archive-rpc';
 import {
     consoleArchiveBounds,
+    consoleBrowseBounds,
+    type ConsoleBrowseEntry,
     consoleSnapshot,
     type ConsoleArchive,
     type ConsoleRead,
@@ -82,6 +84,35 @@ export class NativeConsoleArchive implements ConsoleArchive {
                 throw Error('Invalid console catalog cursor.');
         }
         return { captures, next: value.next as string | null, mode: 'scan' as const };
+    }
+    async browse(after?: string, limit = 25) {
+        const bounds = consoleBrowseBounds(after, limit),
+            value = streamObject(await this.call({ op: 'browse', ...bounds }), ['entries', 'next']);
+        if (
+            !Array.isArray(value.entries) ||
+            value.entries.length > bounds.limit ||
+            (value.next !== null && value.entries.length !== bounds.limit)
+        )
+            throw Error('Invalid bounded console browse reply.');
+        let previous = bounds.after;
+        const entries = value.entries.map((raw): ConsoleBrowseEntry => {
+            const item = streamObject(raw, ['kind', 'id', 'capture']);
+            if (typeof item.id !== 'string' || (previous !== undefined && item.id <= previous))
+                throw Error('Console browse identity did not advance.');
+            validId(item.id);
+            previous = item.id;
+            if (item.kind === 'unsupported-format') {
+                streamObject(item, ['kind', 'id']);
+                return { kind: item.kind, id: item.id };
+            }
+            if (item.kind !== 'capture') throw Error('Unknown console browse item.');
+            const capture = consoleSnapshot(item.capture);
+            if (capture.header.id !== item.id) throw Error('Console browse identity differs.');
+            return { kind: item.kind, id: item.id, capture };
+        });
+        if (value.next !== null && value.next !== previous)
+            throw Error('Invalid console browse cursor.');
+        return { entries, next: value.next as string | null };
     }
     async *read(id: string): AsyncGenerator<ConsoleRead> {
         validId(id);

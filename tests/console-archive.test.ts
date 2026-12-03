@@ -7,6 +7,8 @@ import { NativeConsoleService } from '../electron/console-service';
 import { NativeConsoleJournal } from '../electron/console-journal';
 import { NativeConsoleArchive } from '../src/features/automation/capture/console-archive';
 import { storageError } from '../shared/capture-store';
+import { consoleBrowsePage } from '../shared/console-query';
+import { streamConsoleReport } from '../shared/console-report';
 const at = '2026-10-15T15:00:00.000Z',
     header = {
         flowId: 'archive-fixture',
@@ -160,3 +162,78 @@ test(
         }
     },
 );
+
+test('native browse isolates a future capture without changing strict export or saved bytes', async (t) => {
+    const f = await fixture(t);
+    const [future, supported] = [await f.complete(), await f.complete()].sort();
+    const root = path.join(f.profile, 'console-captures-v2');
+    const metaPath = path.join(root, future, 'meta.json');
+    const meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, schema: 99 }));
+    const original = await fs.readFile(metaPath);
+    const supportedBefore = await fs.readFile(path.join(root, supported, 'meta.json'));
+
+    const first = await f.client.browse(undefined, 1);
+    assert.deepEqual(first, {
+        entries: [{ kind: 'unsupported-format', id: future }],
+        next: future,
+    });
+    const next = await f.client.browse(first.next!, 1);
+    assert.equal(next.entries[0].kind, 'capture');
+    assert.equal(next.entries[0].id, supported);
+    assert.equal(next.next, null);
+    const filtered = await consoleBrowsePage(f.client, { query: 'not present' });
+    assert.deepEqual(filtered.captures, []);
+    assert.deepEqual(filtered.warnings, [future]);
+    const shown = await consoleBrowsePage(f.client, { query: 'fixture#' });
+    assert.deepEqual(
+        shown.captures.map((row) => row.header.id),
+        [supported],
+    );
+    assert.deepEqual(shown.warnings, [future]);
+
+    await assert.rejects(f.client.list(), /Invalid console checkpoint/);
+    for (const scope of [{}, { filter: { query: 'fixture#' } }, { ids: [supported] }]) {
+        await assert.rejects(async () => {
+            for await (const _chunk of streamConsoleReport(f.client, 'json', scope)) {
+                /* consume */
+            }
+        }, /Invalid console checkpoint/);
+    }
+    assert.deepEqual(await fs.readFile(metaPath), original);
+    assert.deepEqual(await fs.readFile(path.join(root, supported, 'meta.json')), supportedBefore);
+    await fs.writeFile(
+        metaPath,
+        JSON.stringify({ ...meta, schema: 99, header: { ...meta.header, id: supported } }),
+    );
+    await assert.rejects(f.client.browse(), /identity differs/);
+    await fs.writeFile(metaPath, '{');
+    await assert.rejects(f.client.browse());
+});
+
+test('native browse rejects malformed replies and requests', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const malformed = [
+        { entries: [], next: id },
+        { entries: [{ kind: 'unsupported-format', id, capture: {} }], next: null },
+        {
+            entries: [
+                { kind: 'unsupported-format', id },
+                { kind: 'unsupported-format', id },
+            ],
+            next: null,
+        },
+        {
+            entries: [{ kind: 'unsupported-format', id }],
+            next: '00000000-0000-4000-8000-000000000001',
+        },
+    ];
+    for (const value of malformed) {
+        const client = new NativeConsoleArchive(async () => ({ ok: true, value }));
+        await assert.rejects(client.browse());
+        await client.dispose();
+    }
+    const never = new NativeConsoleArchive(async () => assert.fail('invalid request reached RPC'));
+    await assert.rejects(never.browse(undefined, 26), /Invalid/);
+    await never.dispose();
+});

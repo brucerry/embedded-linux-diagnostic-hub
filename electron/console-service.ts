@@ -180,8 +180,10 @@ export class NativeConsoleService {
             const journal = await this.getJournal();
             if (epoch !== this.epoch)
                 throw new CaptureStorageError('io', 'Console archive owner changed.');
-            if (request.op === 'list') {
-                const result = await journal.list(request.after, request.limit);
+            if (request.op === 'list' || request.op === 'browse') {
+                const result = await (request.op === 'browse'
+                    ? journal.browse(request.after, request.limit)
+                    : journal.list(request.after, request.limit));
                 if (epoch !== this.epoch)
                     throw new CaptureStorageError('io', 'Console catalog owner changed.');
                 return result;

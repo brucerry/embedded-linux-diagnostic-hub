@@ -48,6 +48,7 @@ async function fixture() {
         failure: null,
         catalogFailure: null,
         rows: [],
+        warnings: [],
         next: null,
         mode: 'scan',
         preview: null,
@@ -146,6 +147,7 @@ async function fixture() {
     };
     return {
         ctx,
+        archive,
         state,
         calls,
         owner,
@@ -325,4 +327,37 @@ test('formatted console and capture bindings reject changed or swapped complete 
     }
     assert.throws(() => assertCallbackSource(file, source), /preimage changed/);
     assert.throws(() => assertCallbackSource(consoleFile, capture), /preimage changed/);
+});
+
+test('native clear all refuses before deleting any supported rows when a later page is unreadable', async () => {
+    const f = await fixture();
+    try {
+        f.state.confirmation = 'all';
+        f.archive.browse = async () => assert.fail('Deletion must not use display browse.');
+        f.archive.list = async (after) => {
+            f.calls.lists++;
+            if (after === 'capture-a')
+                throw new CaptureStorageError('integrity', 'Invalid console checkpoint.');
+            assert.equal(after, undefined);
+            return {
+                captures: [
+                    { header: { id: 'capture-a' } } as Awaited<
+                        ReturnType<ConsoleArchive['list']>
+                    >['captures'][number],
+                ],
+                next: 'capture-a',
+                mode: 'scan',
+            };
+        };
+        await f.bind().deleteConfirmed();
+        assert.equal(f.calls.lists, 2);
+        assert.deepEqual(f.calls.deletes, []);
+        assert.match(
+            f.state.failure!,
+            /Deleted 0 flows before cleanup stopped: Invalid console checkpoint/,
+        );
+        assert.equal(f.state.operation, null);
+    } finally {
+        await f.close();
+    }
 });
