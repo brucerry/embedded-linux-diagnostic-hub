@@ -1,0 +1,47 @@
+name: Windows v0.6.0 standard-user observer build only
+on:
+  push:
+    branches: [ci/v060-windows-standard-observer-20261203]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/v060-windows-standard-observer-20261203' }}
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify source and compile the read-only observer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_ARCH -cne 'X64') {
+            throw 'Require disposable hosted Windows x64.'
+          }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse HEAD^) -cne 'd883ccc7af6c95bd2510eda1b1bbe9ab91bee330') {
+            throw 'Unexpected event or frozen source identity.'
+          }
+          $base = Join-Path $PWD 'tests/hosted-windows-standard-observer'
+          $source = Join-Path $base 'TargetToken.cs'
+          $data = Get-Item -LiteralPath $source
+          if ($data.PSIsContainer -or ($data.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $data.Length -le 0 -or $data.Length -gt 32768) {
+            throw 'Observer source is not an ordinary bounded file.'
+          }
+          Add-Type -LiteralPath $source -ErrorAction Stop
+          $observer = 'HubHostedTargetToken' -as [type]
+          if (-not $observer -or -not $observer.GetMethod('Observe', [type[]]@([Diagnostics.Process]))) {
+            throw 'Expected process-bound observer was not compiled.'
+          }
+          node --test (Join-Path $base 'check.test.mjs')
+          if ($LASTEXITCODE -ne 0) { throw 'Receipt controls failed.' }
+          Write-Output 'Observer compiled, receipt controls passed. No target tokens, accounts, installer or release were touched.'
