@@ -1,7 +1,7 @@
 name: macOS hosted browser provenance readiness
 on:
   push:
-    branches: [ci/v060-macos-browser-provenance-20261203]
+    branches: [ci/v060-macos-browser-observability-20261203]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' && github.run_attempt == 1 &&
-      github.ref == 'refs/heads/ci/v060-macos-browser-provenance-20261203' }}
+      github.ref == 'refs/heads/ci/v060-macos-browser-observability-20261203' }}
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Observe genuine Safari quarantine on a non-executable fixture
+      - name: Observe genuine Safari quarantine on a two non-executable fixtures
         env:
           NATIVE_ARCH: ${{ matrix.arch }}
         shell: bash

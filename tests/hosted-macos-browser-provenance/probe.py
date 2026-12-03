@@ -14,14 +14,14 @@ import time
 import zipfile
 
 
-def fixture():
+def fixture(name, payload):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as z:
-        z.writestr('diagnostic-hub-probe.txt', 'Browser download provenance fixture. No executable payload.\n')
+        z.writestr(name, payload)
     return buf.getvalue()
 
 
-def create_server(filename, data, seen):
+def create_server(filename, data, seen, content_type):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -32,7 +32,7 @@ def create_server(filename, data, seen):
                 return
             agent = self.headers.get('User-Agent', '')
             self.send_response(200)
-            self.send_header('Content-Type', 'application/zip')
+            self.send_header('Content-Type', content_type)
             self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
@@ -56,18 +56,37 @@ def verdict(launched, request, same_bytes, quarantine):
     return 'safari_download_quarantine_observed'
 
 
-def probe(arch):
+def inspect(path, data):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != len(data):
+            return False, False
+        if hashlib.sha256(path.read_bytes()).digest() != hashlib.sha256(data).digest():
+            return False, False
+    except FileNotFoundError:
+        return False, False
+    x = subprocess.run(['/usr/bin/xattr', '-p', 'com.apple.quarantine', str(path)],
+                       capture_output=True, timeout=5)
+    return True, x.returncode == 0 and bool(re.fullmatch(
+        rb'[0-9a-fA-F]+;[0-9a-fA-F]+;Safari(?:;[^\r\n]*)?\r?\n?', x.stdout))
+
+
+def probe(arch, is_zip):
     if platform.system() != 'Darwin' or platform.machine() != arch or arch not in ('arm64', 'x86_64'):
         raise ValueError('native runner architecture mismatch')
-    filename = f'hub-browser-provenance-{secrets.token_hex(16)}.zip'
+    stem = f'hub-browser-provenance-{secrets.token_hex(16)}'
+    filename = stem + ('.zip' if is_zip else '.hubprobe')
     download_dir = Path.home() / 'Downloads'
     path = download_dir / filename
-    if download_dir.is_symlink() or path.exists() or path.is_symlink():
+    member = stem + '.txt'
+    expanded_paths = [download_dir / member, download_dir / stem / member] if is_zip else []
+    watched = [path, *expanded_paths]
+    if download_dir.is_symlink() or any(p.exists() or p.is_symlink() for p in watched):
         raise ValueError('unexpected download path')
+    payload = f'Safari provenance fixture {stem}. No executable payload.\n'.encode()
+    data = fixture(member, payload) if is_zip else payload
     seen = threading.Event()
-    data = fixture()
-    same_bytes = quarantine = False
-    with create_server(filename, data, seen) as server:
+    same_bytes = quarantine = expanded = expanded_quarantine = False
+    with create_server(filename, data, seen, 'application/zip' if is_zip else 'application/octet-stream') as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -78,27 +97,31 @@ def probe(arch):
             except subprocess.TimeoutExpired:
                 launched = False
             if launched:
-                deadline = time.monotonic() + 32
+                deadline = time.monotonic() + 28
                 while time.monotonic() < deadline:
-                    if not path.is_symlink() and path.is_file() and path.stat().st_size == len(data):
-                        same_bytes = hashlib.sha256(path.read_bytes()).digest() == hashlib.sha256(data).digest()
-                        if same_bytes:
-                            x = subprocess.run(['/usr/bin/xattr', '-p', 'com.apple.quarantine', str(path)],
-                                               capture_output=True, timeout=5)
-                            if x.returncode == 0:
-                                quarantine = bool(re.fullmatch(rb'[0-9a-fA-F]+;[0-9a-fA-F]+;Safari(?:;[^\r\n]*)?\r?\n?',
-                                                               x.stdout))
-                        if same_bytes and quarantine and seen.is_set():
-                            break
-                    time.sleep(.4)
+                    match, marker = inspect(path, data)
+                    same_bytes |= match
+                    quarantine |= marker
+                    for expanded_path in expanded_paths:
+                        if expanded_path.parent.is_symlink():
+                            continue
+                        match, marker = inspect(expanded_path, payload)
+                        expanded |= match
+                        expanded_quarantine |= marker
+                    if seen.is_set() and (quarantine or expanded_quarantine):
+                        break
+                    time.sleep(.1)
         finally:
             server.shutdown()
             worker.join(timeout=3)
-    return dict(arch=arch, diagnosticOnly=True, status=verdict(launched,seen.is_set(),same_bytes,quarantine),
-                safariLaunchRequested=launched, safariRequest=seen.is_set(), archiveBytesMatch=same_bytes,
-                safariQuarantine=quarantine, quarantineWrittenByTest=False, securityPolicyChanged=False,
+    return dict(arch=arch, fixture='zip' if is_zip else 'opaque', diagnosticOnly=True,
+                status=verdict(launched,seen.is_set(),same_bytes,quarantine),
+                safariLaunchRequested=launched, safariRequest=seen.is_set(), exactDownloadObserved=same_bytes,
+                safariQuarantine=quarantine, exactExpandedMemberObserved=expanded,
+                expandedSafariQuarantine=expanded_quarantine, quarantineWrittenByTest=False, securityPolicyChanged=False,
                 productDownloaded=False, gatekeeperQualified=False, releaseAcceptance=False)
 
 
 if __name__ == '__main__':
-    print('::notice title=Harmless macOS browser download provenance::' + json.dumps(probe(sys.argv[1]), separators=(',', ':')))
+    for is_zip in (True, False):
+        print('::notice title=macOS browser download observation::' + json.dumps(probe(sys.argv[1], is_zip), separators=(',', ':')))
