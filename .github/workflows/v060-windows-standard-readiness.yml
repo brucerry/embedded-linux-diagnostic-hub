@@ -1,7 +1,7 @@
 name: Windows v0.6.0 standard desktop readiness
 on:
   push:
-    branches: [ci/v060-windows-standard-token-buffer-20261203]
+    branches: [ci/v060-windows-standard-token-scalar-20261203]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' && github.run_attempt == 1 &&
-      github.ref == 'refs/heads/ci/v060-windows-standard-token-buffer-20261203' }}
+      github.ref == 'refs/heads/ci/v060-windows-standard-token-scalar-20261203' }}
     runs-on: windows-latest
     timeout-minutes: 6
     steps:
@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse HEAD^) -cne '7af2e3fc366a08c7325f77a50d58bfed96127703') {
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse HEAD^) -cne '2210823cc97796c5a44fb23339f1bc51bca4a287') {
             throw 'Unexpected readiness event or observer source.'
           }
           try {

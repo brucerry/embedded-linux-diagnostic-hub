@@ -24,14 +24,15 @@ public static class HubHostedTargetToken
 
     private static T Read<T>(SafeAccessTokenHandle token, Kind k, Func<IntPtr,int,T> decode)
     {
-        // Provide a bounded buffer directly. Do not infer an unsupported token
-        // merely from the sizing call, and never return an unchecked partial read.
-        const int size = 65536;
+        // Elevation is one DWORD; its associated type is a Win32 enum.
+        // Their kernel queries reject lengths other than the exact fixed size.
+        bool scalar = k == Kind.Elevation || k == Kind.ElevationType;
+        int size = scalar ? sizeof(uint) : 65536;
         IntPtr buffer=Marshal.AllocHGlobal(size);
         try {
             if (!GetTokenInformation(token,k,buffer,size,out int used))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Target token field unavailable: " + k);
-            if (used<4 || used>size) throw new InvalidOperationException("Target token metadata length refused: " + k);
+            if (used<4 || used>size || (scalar && used!=size)) throw new InvalidOperationException("Target token metadata length refused: " + k);
             return decode(buffer,used);
         } finally { Marshal.FreeHGlobal(buffer); }
     }
