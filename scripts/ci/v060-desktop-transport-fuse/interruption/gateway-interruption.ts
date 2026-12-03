@@ -1,12 +1,12 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { Server, utils, type Session, type ServerChannel } from 'ssh2';
-import { fingerprint } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/backend/ssh/session';
-import { createGateway } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/gateway/server';
-import { probes } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/shared/diagnostics/probes';
-import { demoSnapshot } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/tests/fixtures/snapshots';
-import { attachTerminalFixture, terminalFixtureState } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/tests/fixtures/terminal';
-import { DEVICE_CLOCK_COMMAND } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/shared/diagnostics/device-clock';
-import { clockOutput } from '/home/conrad/.hub-v060-triad.gulMoXjO/final-evidence-gate-audit.R75FiuzH/src/tests/fixtures/device-clock';
+import { fingerprint } from '../frozen-source/backend/ssh/session';
+import { createGateway } from '../frozen-source/gateway/server';
+import { probes } from '../frozen-source/shared/diagnostics/probes';
+import { demoSnapshot } from '../frozen-source/tests/fixtures/snapshots';
+import { attachTerminalFixture, terminalFixtureState } from '../frozen-source/tests/fixtures/terminal';
+import { DEVICE_CLOCK_COMMAND } from '../frozen-source/shared/diagnostics/device-clock';
+import { clockOutput } from '../frozen-source/tests/fixtures/device-clock';
 
 export async function gatewayFixture(
     idleMs?: number,

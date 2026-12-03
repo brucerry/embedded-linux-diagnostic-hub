@@ -13,10 +13,17 @@ test "$(git -C "$product" rev-parse HEAD)" = "$source"
 test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse
 image="$image_dir/Diagnostic-Hub-v060-transport-review.AppImage"
 scratch=$(mktemp -d "$HOME/.hx.XXXXXXXX")
+ln -s "$product" "$scratch/frozen-source"
 for kind in bulk interruption; do
     cp -a "$lane/$kind" "$scratch/$kind"
     ln -s "$product/node_modules" "$scratch/$kind/node_modules"
 done
+# Catch fixture resolution errors before a display or SSH peer is started.
+node --import "$product/node_modules/tsx/dist/loader.mjs" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const fixture = await import(pathToFileURL(process.argv[1]).href);
+    if (typeof fixture.gatewayFixture !== "function") process.exit(2);
+' -- "$scratch/interruption/gateway-interruption.ts"
 node "$scratch/interruption/ssh-provenance.cjs" "$product" "$image_dir/readback/resources/app.asar"
 python3 -IB "$scratch/interruption/pin-runtime-inputs.py" "$image" "$want" "$scratch/pinned.json"
 for case in bulk-normal bulk-forced remote cancel; do
@@ -42,6 +49,7 @@ for case in bulk-normal bulk-forced remote cancel; do
         if [[ -f $stage ]]; then tail -n 1 "$stage" >&2; fi
         exit 1
     fi
+    node "$lane/receipt.cjs" "$scratch" "$case"
 done
 node "$lane/receipt.cjs" "$scratch"
 printf '%s  %s\n' "$want" "$image" | sha256sum -c -

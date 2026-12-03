@@ -3,7 +3,10 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), path=require(
 const { REVIEW }=require('./interruption/ssh-provenance.cjs');
 const dir=process.argv[2];
 const read=f=>JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'));
-for(const n of ['bulk-normal','bulk-forced','remote','cancel']) {
+const cases=['bulk-normal','bulk-forced','remote','cancel'];
+const selected=process.argv[3];
+assert.ok(process.argv.length===3||(process.argv.length===4&&cases.includes(selected)));
+for(const n of selected?[selected]:cases) {
     const a=read(n+'.receipt.json'), e=read(n+'.exit.json');
     assert.equal(a.artifactSHA256,'3029cbedd145f2a49bfa249edbc65245a8920badeaf1fd5a7aeaba72ee449f57');
     assert.equal(a.sshProvenance.archiveSha,'6139ae175b1209f57ca571b09e64940599537a2c252ccfe4f5db108c28571b4f');
@@ -24,4 +27,6 @@ for(const n of ['bulk-normal','bulk-forced','remote','cancel']) {
         assert.equal(a.payloadSHA256,'2aaeece48c199ba2bb6c1c52f0b3febafe90bed64b6ee0a176117fa2c6448b40');
     }
 }
-console.log('Four mounted review cases verified, including loaded SSH variant; no release qualification.');
+console.log(selected ?
+    '::notice title=Mounted AppImage review::Verified '+selected+' with exact package, loaded SSH files, and clean exit.' :
+    'Four mounted review cases verified, including loaded SSH variant; no release qualification.');
