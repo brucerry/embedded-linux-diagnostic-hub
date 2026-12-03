@@ -12,6 +12,7 @@ import { CaptureStorageError, type CaptureRepository } from '../../../../shared/
 import type { CaptureReportFormat } from '../../../../shared/capture-report';
 import { openCaptureRepository } from './repository';
 import { startBrowserCaptureExport } from './browser-export';
+import { cancelOwnedCaptureExport, type OwnedCaptureExport } from './owned-export-cancel';
 
 interface Props {
     transport?: 'ssh' | 'serial';
@@ -45,7 +46,8 @@ export default function StoredSerialResults(props: Props) {
         [format, setFormat] = useState<CaptureReportFormat>('json'),
         [revision, setRevision] = useState(0),
         [confirmClear, setConfirmClear] = useState(false);
-    const job = useRef<Awaited<ReturnType<typeof startBrowserCaptureExport>> | null>(null);
+    const job = useRef<OwnedCaptureExport | null>(null);
+    const exporting = useRef(false);
     const filter = useMemo<CaptureFilter>(
         () => ({
             transport,
@@ -119,7 +121,8 @@ export default function StoredSerialResults(props: Props) {
             return value;
         });
     const exportClicked = async () => {
-        if (!store || props.running || busy) return;
+        if (!store || props.running || busy || exporting.current) return;
+        exporting.current = true;
         // Display search is debounced; an explicit export snapshots the current input.
         const exportFilter: CaptureFilter = {
             transport,
@@ -148,13 +151,34 @@ export default function StoredSerialResults(props: Props) {
                         'unsupported',
                         'Native capture export is unavailable.',
                     );
-                const result = await bridge({ op: 'export', format, scope: chosen });
+                const id = globalThis.crypto.randomUUID();
+                const pending = bridge({ op: 'export-controlled', id, format, scope: chosen });
+                job.current = {
+                    cancel: async () => {
+                        const reply = await bridge({ op: 'cancel-export', id });
+                        if (!reply.ok)
+                            throw new CaptureStorageError(
+                                reply.error.code as CaptureStorageError['code'],
+                                reply.error.message,
+                            );
+                    },
+                };
+                setNotice('Exporting complete stored captures…');
+                const result = await pending;
                 if (!result.ok)
                     throw new CaptureStorageError(
                         result.error.code as CaptureStorageError['code'],
                         result.error.message,
                     );
-                setNotice(result.value ? 'Export saved.' : 'Export cancelled.');
+                const saved = result.value as
+                    false | { saved: true; cleanup: 'complete' | 'pending' };
+                setNotice(
+                    !saved
+                        ? 'Export cancelled.'
+                        : saved.cleanup === 'pending'
+                          ? 'Export saved. Temporary file cleanup did not complete.'
+                          : 'Export saved.',
+                );
             } else {
                 const download = await startBrowserCaptureExport(
                     format,
@@ -182,6 +206,7 @@ export default function StoredSerialResults(props: Props) {
             setNotice('Export did not complete; stored captures are retained.');
         } finally {
             job.current = null;
+            exporting.current = false;
             action(false);
         }
     };
@@ -541,7 +566,10 @@ export default function StoredSerialResults(props: Props) {
                     <button
                         className="button danger"
                         onClick={() =>
-                            void job.current?.cancel().catch((error) => setFailure(message(error)))
+                            void cancelOwnedCaptureExport(
+                                () => job.current,
+                                (error) => setFailure(message(error)),
+                            )
                         }
                     >
                         Cancel export

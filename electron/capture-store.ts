@@ -1044,12 +1044,28 @@ export async function saveCaptureExport(
                 );
             check();
             await fs.rename(temporary, destination);
+            committed = true;
         } else {
             check();
             await fs.link(temporary, destination);
-            await fs.unlink(temporary);
+            // Publication is irreversible here. Cleanup failure cannot make the save false.
+            committed = true;
+            let cleanup: 'complete' | 'pending' = 'pending';
+            for (let attempt = 0; attempt < 2; attempt++) {
+                try {
+                    await fs.unlink(temporary);
+                    cleanup = 'complete';
+                    break;
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                        cleanup = 'complete';
+                        break;
+                    }
+                }
+            }
+            return { cleanup };
         }
-        committed = true;
+        return { cleanup: 'complete' as const };
     } catch (error) {
         throw storageError(error);
     } finally {

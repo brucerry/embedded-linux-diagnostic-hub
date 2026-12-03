@@ -1,0 +1,43 @@
+name: Linux native serial export review
+
+on:
+    push:
+        branches: [ci/v060-serial-export-review-20261203]
+
+permissions:
+    contents: read
+
+jobs:
+    serial_export_review:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        defaults:
+            run:
+                shell: bash
+        env:
+            ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(node -v)" = v24.22.2
+                  test -z "$(git status --porcelain)"
+                  git diff-tree --no-commit-id --check -r HEAD
+            - name: Install locked dependencies
+              run:
+                  npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+                  --fetch-retries=0
+            - name: Build and run capture and automation regressions
+              run: bash tests/fixtures/run-serial-export-regressions.sh

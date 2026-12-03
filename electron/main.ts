@@ -240,6 +240,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         } catch {}
     };
     let captureRendererEpoch = 0;
+    let captureExportOwner = {};
     const captureHost = () => {
         assertNotQuitting();
         return (captureHostPromise ??= NativeCaptureHost.open(
@@ -263,11 +264,13 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
     const resetCaptureRenderer = () => {
         if (quit.phase !== 'idle') return;
         captureRendererEpoch++;
+        const retiringCaptureExportOwner = captureExportOwner;
+        captureExportOwner = {};
         void consoleService
             .reset()
             .catch((error) => console.error('Console reader cleanup:', String(error)));
         void captureHostPromise
-            ?.then((host) => host.reset())
+            ?.then((host) => host.reset(retiringCaptureExportOwner))
             .catch((error) => console.error('Capture cleanup:', String(error)));
     };
 
@@ -491,7 +494,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
                 captureHost,
                 (host, request) => {
                     assertNotQuitting();
-                    return host.dispatch(request);
+                    return host.dispatch(request, captureExportOwner);
                 },
             ),
         );

@@ -36,6 +36,8 @@ const operations: Record<string, string[]> = {
     return: ['handle'],
     close: [],
     export: ['format', 'scope'],
+    'export-controlled': ['format', 'scope', 'id'],
+    'cancel-export': ['id'],
 };
 export function captureRpcRequest(input: unknown): CaptureRpcRequest {
     if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -141,7 +143,7 @@ export function captureRpcRequest(input: unknown): CaptureRpcRequest {
         }
     }
     if (request.op === 'record') automationOutcome(request.outcome);
-    if (request.op === 'export') {
+    if (request.op === 'export' || request.op === 'export-controlled') {
         if (!['json', 'csv', 'markdown', 'text'].includes(request.format as string))
             throw new CaptureStorageError('invalid', 'Invalid export format.');
         captureScope(request.scope);
