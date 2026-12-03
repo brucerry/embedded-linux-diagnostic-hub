@@ -31,9 +31,11 @@ for mode in normal forced; do
     export HUB_ROUNDTRIP_OUT="$run/capture-1.json"
     if ! timeout --kill-after=5 150 python3 -IB "$lane/observe-exit.py" 4 "$scratch/$mode.exit.json" -- \
         xvfb-run -a -e "$scratch/$mode.xvfb.log" bash -c 'python3 -IB "$HUB_PRIVATE_DISPLAY_GUARD" --check-only && exec node "$@"' guarded \
-        --import "$product/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" "$product" "$image" "$run" "$scratch/runtime-inputs.json" "$mode" "$scratch/$mode.receipt.json" \
+        --import "$product/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" "$product" "$image" "$run" "$scratch/runtime-inputs.json" "$mode" "$scratch/$mode.receipt.json" "$scratch/$mode.stage.txt" \
         >"$scratch/$mode.json" 2>"$scratch/$mode.err"; then
         printf 'Packaged diagnostic stopped (%s).\n' "$mode" >&2
+        printf 'Diagnostic stopped before completion. Last phase entered (not passed):\n' >> "$GITHUB_STEP_SUMMARY"
+        node "$lane/report-stage.cjs" "$mode" "$scratch/$mode.stage.txt" | tee -a "$GITHUB_STEP_SUMMARY"
         head -c 2048 "$scratch/$mode.err" >&2
         exit 1
     fi

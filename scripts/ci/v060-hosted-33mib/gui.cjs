@@ -8,6 +8,8 @@ const {once} = require('node:events');
 const {createHash} = require('node:crypto');
 const {realpathSync,readFileSync,lstatSync,constants,openSync,fstatSync,closeSync} = require('node:fs');
 const path = require('node:path');
+const mark=require('./stage.cjs').marker(process.argv[8]);
+mark('input');
 const root = realpathSync(process.argv[2]), image = realpathSync(process.argv[3]), work = realpathSync(process.argv[4]);
 const mode=process.argv[6];
 assert.ok(['normal','forced'].includes(mode));
@@ -38,14 +40,17 @@ const fsType = function (mount) {
     assert.equal(pinned.artifact_sha256,want);
     assert.equal(shaFile(image),want);
     assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),source);
+    mark('display');
     execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{timeout:3000});
     const env = {...process.env,HOME:work,TMPDIR:work,XDG_CONFIG_HOME:path.join(work,'config'),XDG_CACHE_HOME:path.join(work,'cache')};
     for (const key of ['APPIMAGE_EXTRACT_AND_RUN','FUSERMOUNT_PROG','ELECTRON_DISABLE_SANDBOX','ELECTRON_RUN_AS_NODE','NODE_OPTIONS']) delete env[key];
+    mark("launch");
     const app = await _electron.launch({ executablePath:image, args:['--ozone-platform=x11','--xdg-portal-required-version=999',`--user-data-dir=${work}/profile`,...(mode==='forced'?['--js-flags=--expose-gc']:[])], env, chromiumSandbox:true, timeout:30000 });
     const child = app.process();
     const exit = child.exitCode===null ? once(child,'exit') : Promise.resolve([child.exitCode, child.signalCode]);
     let mount;
     try {
+        mark("runtime");
         const record = await app.evaluate(({app,BrowserWindow})=>({
             pid:process.pid,electron:process.versions.electron,chrome:process.versions.chrome,v8:process.versions.v8,version:app.getVersion(),packaged:app.isPackaged,mount:process.env.APPDIR,image:process.env.APPIMAGE,
             renderer:BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId(),
@@ -67,6 +72,7 @@ const fsType = function (mount) {
         assert.throws(()=>requireAggregateStartup(admission), /Packaged renderer does not expose the aggregate fixture cold-baseline hook/);
         await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
         assert.ok(Number.isSafeInteger(record.pid) && record.pid>1);
+        mark("fixture");
         const {gatewayFixture}=await import(path.join(root,'tests/fixtures/gateway.ts'));
         const {consoleFixture}=await import(path.join(__dirname,'ssh-bulk.ts'));
         const model=consoleFixture({fragment:16384});
@@ -114,12 +120,14 @@ const fsType = function (mount) {
                 return result.value.captures;
             };
             assert.deepEqual(await list(),[]);
+            mark("capture");
             const started=stamp();
             await flow.getByRole('button',{name:'Run once',exact:true}).click({timeout:4000});
             await expect(flow.locator('.automation-state')).toContainText('Flow finished',{timeout:65000});
             await expect(results.locator('.console-result-card')).toHaveCount(1,{timeout:5000});
             await expect(results.locator('.console-result-card')).toContainText('Capture complete');
             const captured=stamp();
+            mark('export');
             await results.getByLabel('Search all stored console output',{exact:true}).fill('hello from normal fixture initialization');
             await expect(results.locator('.console-result-card')).toHaveCount(1,{timeout:5000});
             await results.getByRole('button',{name:'Preview flow',exact:true}).click({timeout:4000});
@@ -134,6 +142,7 @@ const fsType = function (mount) {
                 {env:process.env,encoding:'utf8',timeout:12000});
             await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
             const saved=stamp();
+            mark('integrity');
             const card=results.locator('.console-result-card');
             const id=(await card.getByRole('checkbox').getAttribute('aria-label')).split(' ').at(-1);
             assert.match(id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
@@ -152,6 +161,7 @@ const fsType = function (mount) {
             for(let i=0;i<lines.length;i++) assert.deepEqual(JSON.parse(lines[i]),item.records[i],'export differs from committed journal');
             assert.equal(model.state.commands.filter(c=>c==='fixture_bulk').length,1);
             assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()),record.renderer);
+            mark("cleanup");
             await clearOwnedCapture({root:session,lane:work,profile,mode,app,results,expect,list,id,output});
             assert.throws(()=>lstatSync(journal),{code:'ENOENT'});
             const cleaned=stamp();
@@ -166,6 +176,7 @@ const fsType = function (mount) {
         } finally {
             await wire.close();
         }
+        mark("shutdown");
         const gcExposed=await page.evaluate(()=>typeof globalThis.gc==='function');
         assert.equal(gcExposed,mode==='forced','Renderer GC mode was not observed');
         const witness=JSON.parse(execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'maps.py'),String(record.pid),mount,realpathSync(process.argv[5])],{encoding:'utf8',timeout:12000}));
@@ -177,6 +188,7 @@ const fsType = function (mount) {
         assert.equal(witness.artifactSHA256,pinned.artifact_sha256);
         assert.equal(shaFile(image),want);
         const fingerprint=hash({schema:1,source:'d883ccc7af6c95bd2510eda1b1bbe9ab91bee330',artifact:pinned.artifact_sha256,members:pinned.members,loader:pinned.host_loader,interpreter:pinned.interpreter,launch:'fuse',sandbox:true,mode,electron:record.electron,chrome:record.chrome,v8:record.v8});
+        mark("receipt");
         const result={source,artifactSHA256:want,...consoleEvidence,openedFromPackagedUI:true,normalExit:true,chromiumSandbox:true,roleMode:mode};
         require('node:fs').writeFileSync(receipt,JSON.stringify(result)+'\n',{flag:'wx',mode:0o600});
         console.log(JSON.stringify({case:'native-fuse-gui',version:record.version,filesystem:type,normalExit:true,chromiumSandbox:true,mountReleased:true,releaseAcceptance:false,admission,launcherAndMainSharePid:child.pid===record.pid,consoleEvidence,mode,gcExposed,fingerprint,witness,run:{mount:hash(mount),profile:hash(work+'/profile')}}));
