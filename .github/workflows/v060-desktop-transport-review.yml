@@ -1,0 +1,35 @@
+name: Hub v0.6.0 desktop transport compile review
+on:
+  push:
+    branches:
+      - ci/v060-desktop-transport-review-20261204
+permissions:
+  contents: read
+jobs:
+  compile-review:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: control
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: d883ccc7af6c95bd2510eda1b1bbe9ab91bee330
+          path: product
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+      - name: Reproduce reviewed desktop bundles without packaging or launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub ]]
+          [[ "$GITHUB_REF" == refs/heads/ci/v060-desktop-transport-review-20261204 ]]
+          [[ "$(git -C control rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git -C control status --porcelain --untracked-files=all)" ]]
+          bash control/scripts/ci/v060-desktop-transport-review/rehearse.sh "$PWD/product"

@@ -1,0 +1,80 @@
+--- a/lib/Channel.js
++++ b/lib/Channel.js
+@@ -153,6 +153,18 @@
+     }
+   }
+ 
++  returnDurableProbeCredit(bytes) {
++    if (!this.probeDurableWindow
++        || !Number.isSafeInteger(bytes) || bytes <= 0
++        || bytes > this.probeDurableWindow - this.incoming.window)
++      throw new Error('Invalid durable probe credit');
++    if (this.outgoing.state !== 'open')
++      return false;
++    this.incoming.window += bytes;
++    this._client._protocol.channelWindowAdjust(this.outgoing.id, bytes);
++    return true;
++  }
++
+   _write(data, encoding, cb) {
+     const protocol = this._client._protocol;
+     const outgoing = this.outgoing;
+@@ -277,6 +289,8 @@
+ }
+ 
+ function windowAdjust(self) {
++  if (self.probeDurableWindow)
++    return;
+   if (self.outgoing.state === 'closed')
+     return;
+   const amt = MAX_WINDOW - self.incoming.window;
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -542,7 +542,7 @@
+             type,
+             incoming: {
+               id: info.recipient,
+-              window: MAX_WINDOW,
++              window: channel.probeWindow || MAX_WINDOW,
+               packetSize: PACKET_SIZE,
+               state: 'open'
+             },
+@@ -558,6 +558,7 @@
+             ? new SFTP(this, chanInfo, { debug })
+             : new Channel(this, chanInfo)
+           );
++          if (channel.probeWindow) instance.probeDurableWindow = channel.probeWindow;
+           this._chanMgr.update(info.recipient, instance);
+           channel(undefined, instance);
+         },
+@@ -1262,7 +1263,7 @@
+       wndopts = undefined;
+     }
+ 
+-    openChannel(this, 'session', (err, chan) => {
++    openChannel(this, 'session', { probeDurableCredit: opts?.probeDurableCredit === true }, (err, chan) => {
+       if (err) {
+         cb(err);
+         return;
+@@ -1643,7 +1644,6 @@
+ function openChannel(self, type, opts, cb) {
+   // Ask the server to open a channel for some purpose
+   // (e.g. session (sftp, exec, shell), or forwarding a TCP connection
+-  const initWindow = MAX_WINDOW;
+   const maxPacket = PACKET_SIZE;
+ 
+   if (typeof opts === 'function') {
+@@ -1651,10 +1651,13 @@
+     opts = {};
+   }
+ 
++  const probeWindow = type === 'session' && opts?.probeDurableCredit === true ? 256 * 1024 : 0;
++  const initWindow = probeWindow || MAX_WINDOW;
+   const wrapper = (err, stream) => {
+     cb(err, stream);
+   };
+   wrapper.type = type;
++  wrapper.probeWindow = probeWindow;
+ 
+   const localChan = self._chanMgr.add(wrapper);
+ 
