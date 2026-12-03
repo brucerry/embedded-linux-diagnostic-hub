@@ -14,7 +14,9 @@ $password.MakeReadOnly()
 $account = $null
 $owned = $null
 $accepted = $false
+$stage = 'account-create'
 try {
+    $stage = 'account-create'
     $account = New-LocalUser -Name $accountName -Password $password -Description 'Disposable Hub CI desktop readiness probe' -AccountExpires ((Get-Date).AddMinutes(15))
     if ($null -eq $account -or $account.Name -cne $accountName -or -not $account.SID) { throw 'Owned account not confirmed.' }
     $accountSid = $account.Sid.Value
@@ -44,9 +46,11 @@ finally { $timer.Dispose(); $form.Dispose() }
     $start.Password = $password
     $start.LoadUserProfile = $true
     foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-EncodedCommand',$encoded)) { $start.ArgumentList.Add($arg) }
+    $stage = 'credentialed-launch'
     $owned = [Diagnostics.Process]::Start($start)
     if ($null -eq $owned) { throw 'Owned probe process did not start.' }
     if ($owned.SafeHandle.IsInvalid -or $owned.SafeHandle.IsClosed) { throw 'Owned process handle unavailable.' }
+    $stage = 'owned-window'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $owned.Refresh()
@@ -55,13 +59,21 @@ finally { $timer.Dispose(); $form.Dispose() }
         if ($owned.MainWindowHandle -ne [IntPtr]::Zero -and $owned.MainWindowTitle -ceq $title) { break }
         Start-Sleep -Milliseconds 100
     } while ($true)
+    $stage = 'target-token'
     $state = [HubHostedTargetToken]::Observe($owned)
     if ($state.pid -ne $owned.Id -or $state.image -ine $start.FileName -or $state.token.userSid -cne $accountSid -or
         $state.token.isElevated -or $state.token.hasAdministratorsSid -or $state.token.elevationType -ne 1 -or
         $state.token.integrityRid -ne 8192) { throw 'Actual window process is not the selected standard user.' }
+    $stage = 'window-exit'
     if ($owned.MainWindowTitle -cne $title -or -not $owned.CloseMainWindow() -or -not $owned.WaitForExit(5000) -or
         $owned.ExitCode -ne 0) { throw 'Bound normal window exit not observed.' }
     $accepted = $true
+} catch {
+    $errorType = $_.Exception.GetType().Name
+    $nativeCode = if ($_.Exception -is [ComponentModel.Win32Exception]) { $_.Exception.NativeErrorCode } else { 0 }
+    # Stage labels are literals; no exception messages, credentials, paths, or user SID are emitted.
+    Write-Output ('::error title=Hub hosted readiness::stage=' + $stage + '; errorType=' + $errorType + '; nativeCode=' + $nativeCode)
+    throw
 } finally {
     try {
         if ($null -ne $owned) {

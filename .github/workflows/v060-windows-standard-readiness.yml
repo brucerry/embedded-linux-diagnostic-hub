@@ -1,7 +1,7 @@
 name: Windows v0.6.0 standard desktop readiness
 on:
   push:
-    branches: [ci/v060-windows-standard-readiness-20261203]
+    branches: [ci/v060-windows-standard-trace-20261203]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' && github.run_attempt == 1 &&
-      github.ref == 'refs/heads/ci/v060-windows-standard-readiness-20261203' }}
+      github.ref == 'refs/heads/ci/v060-windows-standard-trace-20261203' }}
     runs-on: windows-latest
     timeout-minutes: 6
     steps:
@@ -21,7 +21,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse HEAD^) -cne 'c4440a82b6fe98ebc14ea9c28792f809993e1cc0') {
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse HEAD^) -cne '757addcf74c9dd29c57e8db3e4f86e3b0558f8a7') {
             throw 'Unexpected readiness event or observer source.'
           }
-          & ./tests/hosted-windows-standard-observer/readiness.ps1
+          try {
+            & ./tests/hosted-windows-standard-observer/readiness.ps1
+          } catch {
+            Write-Output ('::error title=Hub readiness wrapper::failed; errorType=' + $_.Exception.GetType().Name)
+            throw
+          }
