@@ -1,0 +1,37 @@
+name: Native macOS process witness readiness
+on:
+  push:
+    branches: [ci/v060-macos-shutdown-native-witness-20261203]
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/v060-macos-shutdown-native-witness-20261203' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile Darwin observer and verify a disposable fixture
+        env:
+          NATIVE_ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = "$NATIVE_ARCH"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "$(git status --porcelain)"
+          python3 -IB tests/hosted-macos-shutdown-witness/witness_smoke.py "$NATIVE_ARCH"
