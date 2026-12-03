@@ -21,22 +21,9 @@ try {
     if ($null -eq $account -or $account.Name -cne $accountName -or -not $account.SID) { throw 'Owned account not confirmed.' }
     $accountSid = $account.Sid.Value
     $child = @'
-$ErrorActionPreference = 'Stop'
-if (-not [Environment]::UserInteractive -or $env:USERNAME -cne '__USER__' -or
-    -not [IO.Directory]::Exists([Environment]::GetFolderPath('LocalApplicationData'))) { exit 71 }
-Add-Type -AssemblyName System.Windows.Forms
-$form = [Windows.Forms.Form]::new()
-$form.Text = '__TITLE__'
-$form.Width = 360
-$form.Height = 130
-$timer = [Windows.Forms.Timer]::new()
-$timer.Interval = 30000
-$timer.Add_Tick({ $timer.Stop(); $form.Close() })
-try { $timer.Start(); [void]$form.ShowDialog() }
-finally { $timer.Dispose(); $form.Dispose() }
+$ErrorActionPreference='Stop';if(-not [Environment]::UserInteractive -or $env:USERNAME -cne '__USER__' -or -not [IO.Directory]::Exists([Environment]::GetFolderPath('LocalApplicationData'))){exit 71};Add-Type -AssemblyName System.Windows.Forms;$f=[Windows.Forms.Form]::new();$f.Text='__TITLE__';$t=[Windows.Forms.Timer]::new();$t.Interval=30000;$t.Add_Tick({$t.Stop();$f.Close()});try{$t.Start();[void]$f.ShowDialog()}finally{$t.Dispose();$f.Dispose()}
 '@
     $child = $child.Replace('__USER__',$accountName).Replace('__TITLE__',$title)
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child))
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = [IO.Path]::GetFullPath((Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"))
     $start.WorkingDirectory = Join-Path $env:WINDIR 'System32'
@@ -45,7 +32,15 @@ finally { $timer.Dispose(); $form.Dispose() }
     $start.Domain = $env:COMPUTERNAME
     $start.Password = $password
     $start.LoadUserProfile = $true
-    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-EncodedCommand',$encoded)) { $start.ArgumentList.Add($arg) }
+    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',$child)) { $start.ArgumentList.Add($arg) }
+    # Credentialed process launch uses CreateProcessWithLogonW (1024-character command line).
+    # No quotes or line breaks in the fixed child argument; retain margin for argv quoting.
+    $bound = $start.FileName.Length + 2
+    foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
+    if ($child.Contains('"') -or $child.Contains([char]10) -or $child.Contains([char]13) -or $bound -gt 900) {
+        throw 'Credentialed launch command is outside its tested length bound.'
+    }
+    Write-Output ('::notice title=Hub hosted command-line bounding::upperBound=' + $bound)
     $stage = 'credentialed-launch'
     $owned = [Diagnostics.Process]::Start($start)
     if ($null -eq $owned) { throw 'Owned probe process did not start.' }
@@ -70,7 +65,12 @@ finally { $timer.Dispose(); $form.Dispose() }
     $accepted = $true
 } catch {
     $errorType = $_.Exception.GetType().Name
-    $nativeCode = if ($_.Exception -is [ComponentModel.Win32Exception]) { $_.Exception.NativeErrorCode } else { 0 }
+    $inner = $_.Exception
+    $nativeCode = 'unknown'
+    for ($depth=0; $null -ne $inner -and $depth -lt 8; $depth++) {
+        if ($inner -is [ComponentModel.Win32Exception]) { $nativeCode = $inner.NativeErrorCode; break }
+        $inner = $inner.InnerException
+    }
     # Stage labels are literals; no exception messages, credentials, paths, or user SID are emitted.
     Write-Output ('::error title=Hub hosted readiness::stage=' + $stage + '; errorType=' + $errorType + '; nativeCode=' + $nativeCode)
     throw
