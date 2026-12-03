@@ -24,14 +24,14 @@ public static class HubHostedTargetToken
 
     private static T Read<T>(SafeAccessTokenHandle token, Kind k, Func<IntPtr,int,T> decode)
     {
-        if (GetTokenInformation(token,k,IntPtr.Zero,0,out int size) ||
-            Marshal.GetLastWin32Error()!=122 || size<4 || size>65536)
-            throw new InvalidOperationException("Target token metadata size refused");
+        // Provide a bounded buffer directly. Do not infer an unsupported token
+        // merely from the sizing call, and never return an unchecked partial read.
+        const int size = 65536;
         IntPtr buffer=Marshal.AllocHGlobal(size);
         try {
             if (!GetTokenInformation(token,k,buffer,size,out int used))
-                throw new Win32Exception(Marshal.GetLastWin32Error());
-            if (used<4 || used>size) throw new InvalidOperationException("Target token metadata length refused");
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Target token field unavailable: " + k);
+            if (used<4 || used>size) throw new InvalidOperationException("Target token metadata length refused: " + k);
             return decode(buffer,used);
         } finally { Marshal.FreeHGlobal(buffer); }
     }
