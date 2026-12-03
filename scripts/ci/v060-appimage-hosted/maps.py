@@ -42,4 +42,4 @@ lib=mount/'libffmpeg.so'; check(lib,members['libffmpeg.so']['sha256'],mappings(l
 ld=pathlib.Path(expected['interpreter']).resolve(strict=True)
 check(ld,expected['host_loader']['sha256'],mappings(ld))
 assert identity()==before
-print(json.dumps(dict(pidIdentityStable=True,executableMapped=True,asarMatched=True,ffmpegMapped=True,loaderMapped=True,artifactSHA256=expected['artifact_sha256'],releaseAcceptance=False)))
+print(json.dumps(dict(pidIdentityStable=True,executableMapped=True,asarMatched=True,ffmpegMapped=True,loaderMapped=True,processStartDigest=hashlib.sha256((pid+':'+before).encode()).hexdigest(),artifactSHA256=expected['artifact_sha256'],releaseAcceptance=False)))
