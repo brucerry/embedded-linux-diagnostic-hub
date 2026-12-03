@@ -4,6 +4,7 @@ using System.Text;
 
 public static class HubHostedInstall {
     private const string Title = "Diagnostic Hub Setup 0.6.0";
+    private const string FinishHeading = "Completing Diagnostic Hub 0.6.0 Setup";
     private delegate bool Visitor(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll", SetLastError=true)]
     private static extern bool EnumWindows(Visitor visit, IntPtr param);
@@ -172,7 +173,13 @@ public static class HubHostedInstall {
         if (ContainsStatic(root,pid,"Choose an empty folder within your user profile")) return "location-still-visible";
         if (ContainsStatic(root,pid,"Install Diagnostic Hub") && FindChild(root,pid,"Static",61002,"Start menu: No    Desktop: No    Launch: No")!=IntPtr.Zero)
             return "review-still-visible";
-        if (ContainsStatic(root,pid,"Completing the")) return "finish-visible";
+        if (finish && FindChild(root,pid,"Static",-1,FinishHeading)!=IntPtr.Zero) return "finish-visible";
+        if (finish) {
+            var next = GetDlgItem(root,1);
+            if (Owned(next,pid) && GetParent(next)==root && ClassOf(next)=="Button" &&
+                ControlText(next).Replace("&","").Trim()=="Finish")
+                return "finish-button-without-exact-heading";
+        }
         if (ContainsStatic(root,pid,"Installing")) return "apply-visible";
         return "root-stage-unclassified";
     }
@@ -196,7 +203,7 @@ public static class HubHostedInstall {
             case "review": return FindChild(w,pid,"Edit",61001,root)!=IntPtr.Zero &&
                    FindChild(w,pid,"Static",61002,"Start menu: No    Desktop: No    Launch: No")!=IntPtr.Zero &&
                    FindChild(w,pid,"Static",-1,"Install Diagnostic Hub")!=IntPtr.Zero;
-            case "finish": return ContainsStatic(w,pid,"Completing the") &&
+            case "finish": return FindChild(w,pid,"Static",-1,FinishHeading)!=IntPtr.Zero &&
                    ContainsStatic(w,pid,"Application: "+root);
             default: return false;
         }

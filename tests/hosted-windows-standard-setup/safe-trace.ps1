@@ -2,7 +2,7 @@ param([AllowEmptyString()][string]$Output)
 if ($Output.Length -gt 16384) { throw 'Trace input exceeded its bound.' }
 $phase = 'welcome|location|options|review|finish'
 $modal = 'elevated-user|worker-no-result|location-refused|payload-refused|process-inspection-refused|worker-identity-refused|worker-lock-refused|staging-space-refused|embedded-uninstaller-refused|maintenance-lock-refused|consent-refused|request-refused|unclassified'
-$states = 'root-missing|root-ambiguous|root-enumeration-failed|modal-enumeration-failed|modal-ambiguous|root-disabled-without-modal|location-still-visible|review-still-visible|finish-visible|apply-visible|root-stage-unclassified'
+$states = 'root-missing|root-ambiguous|root-enumeration-failed|modal-enumeration-failed|modal-ambiguous|root-disabled-without-modal|location-still-visible|review-still-visible|finish-visible|finish-button-without-exact-heading|apply-visible|root-stage-unclassified'
 $patterns = @(
     "^owned-install-stage ($phase) confirmed after-ms=[0-9]{1,6}$",
     "^owned-install-action-refused phase=($phase)$",
