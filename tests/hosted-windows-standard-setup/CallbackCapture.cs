@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 public sealed class HubSetupCallbackCapture {
@@ -65,6 +66,20 @@ public static class HubAppStreamPresence {
     }
 }
 
+public sealed class HubStderrObservation {
+    private int closeRequested, observed;
+    public void NoteCloseRequested() => Volatile.Write(ref closeRequested, 1);
+    public void NoteRead() => Interlocked.Or(ref observed, Volatile.Read(ref closeRequested) == 0 ? 1 : 2);
+    public string Timing() {
+        switch (Volatile.Read(ref observed)) {
+            case 0: return "empty";
+            case 1: return "before-close-request";
+            case 2: return "after-close-request";
+            default: return "on-both-sides";
+        }
+    }
+}
+
 public static class HubStderrClassifier {
     static readonly Regex ChromiumEnvelope = new Regex(
         @"\A\[[0-9]{1,10}:[0-9]{1,10}:[0-9]{4}/[0-9]{6}\.[0-9]{1,9}:(?:WARNING|ERROR|FATAL):[a-z0-9_./\\-]{1,160}\([0-9]{1,8}\)\] ",
@@ -80,13 +95,14 @@ public static class HubStderrClassifier {
         return 8;
     }
     // Never emit input; all states other than empty remain unacceptable for release.
-    public static async Task<string> Classify(TextReader reader) {
+    public static async Task<string> Classify(TextReader reader, HubStderrObservation observation = null) {
         char[] b = new char[256];
         var line = new StringBuilder(256);
         int total = 0, kinds = 0;
         bool overflow = false;
         int n;
         while ((n = await reader.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) != 0) {
+            observation?.NoteRead();
             if (overflow || n > 16384 - total) { overflow = true; continue; }
             total += n;
             for (int i = 0; i < n; i++) {

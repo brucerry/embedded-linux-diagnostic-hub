@@ -184,7 +184,8 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
     try {
         $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
-        $appError = [HubStderrClassifier]::Classify($app.StandardError)
+        $stderrObservation = [HubStderrObservation]::new()
+        $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()
@@ -194,6 +195,7 @@ try {
         } while ($true)
         Require-Standard $app $appPath
         Write-Output 'HUB_SETUP_MILESTONE app-standard-window-verified'
+        $stderrObservation.NoteCloseRequested()
         if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Normal installed app shutdown not confirmed.' }
         $timer.Restart()
         do {
@@ -208,6 +210,7 @@ try {
         $appErrorCategory = $appError.Result
         $appErrorPresence = if ($appErrorCategory -cin @('empty','overflow')) { $appErrorCategory } else { 'present' }
         Write-Output ('HUB_SETUP_APP_STDERR_CATEGORY ' + $appErrorCategory)
+        Write-Output ('HUB_SETUP_APP_STDERR_TIMING ' + $stderrObservation.Timing())
         Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
