@@ -1,7 +1,7 @@
 """Hosted Mac native same-job ZIP provenance diagnostic. Does not start Hub."""
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, tempfile, threading
 from pathlib import Path
-from browser_intake import intake
+from browser_intake import intake, classify
 from same_job_delivery import Delivery,PinnedZip
 from collect_venue import guard,output,executable,wd,wait_for,set_phase
 from check_venue import BROWSER
@@ -41,13 +41,42 @@ def read_attr(file,name):
     guard(len(p.stdout)<=65536,"xattr-bound")
     return bytes.fromhex(p.stdout.decode("ascii"))
 
-def observe_expansion(downloads, result, selection):
-    guard(result["quarantineClass"]=="browser-marked" and result["originClass"]=="exact-loopback",
-          "browser-marker-unverified")
+def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sleep):
+    def fingerprint():
+        f=archive.lstat()
+        guard(stat.S_ISREG(f.st_mode) and f.st_nlink==1 and f.st_uid==os.getuid(),
+              "metadata-file-unverified")
+        # Extended attribute writes can change ctime, so the subsequent pinned
+        # SHA verifies the file data before Archive Utility is allowed to open it.
+        return (f.st_dev,f.st_ino,f.st_size,f.st_mtime_ns)
+    bound=fingerprint()
+    end=now()+6
+    first=None
+    for count in range(1,9):
+        guard(fingerprint()==bound and list(archive.parent.iterdir())==[archive],
+              "metadata-file-changed")
+        before=inspect(archive,QUARANTINE)
+        origin=inspect(archive,"com.apple.metadata:kMDItemWhereFroms")
+        q,o=classify(before,origin,server)
+        guard(fingerprint()==bound,"metadata-file-changed")
+        if first is None: first=(q,o)
+        if (q,o)==("browser-marked","exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:
+            return before,origin,{"initialQuarantineClass":first[0],"initialOriginClass":first[1],
+                                  "quarantineClass":q,"originClass":o,"samples":count}
+        pause(min(.85,max(0,end-now())))
+    raise AssertionError("metadata collection bound")
+
+def observe_expansion(downloads, result, selection, server):
     source=downloads/ZIP
-    before=read_attr(source,QUARANTINE)
+    before,origin,detail=poll_marker_classes(source,server,read_attr)
+    print("::notice title=Hub local Mac ZIP metadata admission::"+json.dumps({
+        **detail,"archiveSHA256":result["archiveSHA256"],"bytes":result["bytes"],
+        "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False
+    },sort_keys=True,separators=(",",":")),flush=True)
+    guard(detail["quarantineClass"]=="browser-marked","zip-quarantine-"+detail["quarantineClass"])
+    guard(detail["originClass"]=="exact-loopback","zip-origin-"+detail["originClass"])
+    result.update({"originClass":detail["originClass"],"quarantineClass":detail["quarantineClass"]})
     classify_propagation(before,None)
-    origin=read_attr(source,"com.apple.metadata:kMDItemWhereFroms")
     node=Path(os.environ["HUB_NODE"])
     guard(node.is_absolute() and node.is_file() and os.access(node,os.X_OK),"node-unverified")
     guard(UTILITY.resolve(strict=True)==UTILITY and UTILITY.is_dir(),"archive-utility-unavailable")
@@ -62,6 +91,8 @@ def observe_expansion(downloads, result, selection):
     payload=json.dumps(expected).encode()
     bundle=downloads/APP
     with PinnedZip(downloads,source,"arm64",expected["sha256"],expected["size"]) as pin:
+        guard(read_attr(source,QUARANTINE)==before and
+              read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
         opened=subprocess.run(args,capture_output=True,timeout=15)
         guard(opened.returncode==0,"archive-utility-request-failed")
         end=time.monotonic()+65
@@ -159,7 +190,7 @@ def browser_fixture(archive,selection):
                 thread.start()
                 try:
                     result=intake(send,server,downloads,read_attr)
-                    result.update(observe_expansion(downloads,result,selection))
+                    result.update(observe_expansion(downloads,result,selection,server))
                     guard(gate()=="assessments enabled","gatekeeper-not-enabled")
                     result["gatekeeperPolicyUnchanged"]=True
                 finally:
