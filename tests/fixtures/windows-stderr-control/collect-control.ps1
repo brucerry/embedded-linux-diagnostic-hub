@@ -43,6 +43,17 @@ try {
     $verdict | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
     if ($status -ne 0) {
         $v = $verdict | ConvertFrom-Json
+        $keys = @('xmlEvent','supportedEventNamespace','providerMatch','hasExecution','hasUtcTime',
+            'hasEventData','hasUserData','providerByName','looksLikeWrite','issuingThreadField',
+            'ioSizeField','fileObjectField','matchesPidHeader','matchesIssuingThread',
+            'matchingThreadInWindow','joinedWrite')
+        if ($null -eq $v.stageCounts -or @($v.stageCounts.PSObject.Properties).Count -ne $keys.Count) { throw 'ETW_RECEIPT_INVALID' }
+        foreach ($key in $keys) {
+            $entry = $v.stageCounts.PSObject.Properties[$key]
+            if ($null -eq $entry -or ($entry.Value -isnot [int] -and $entry.Value -isnot [long]) -or
+                $entry.Value -lt 0 -or $entry.Value -gt 100000) { throw 'ETW_RECEIPT_INVALID' }
+            Write-Output ('HUB_ETW_STAGE {0} {1}' -f $key,$entry.Value)
+        }
         if ($v.reason -notmatch '^[a-z_]{1,60}$') { throw 'ETW_RECEIPT_INVALID' }
         throw ('ETW_CONTROL_UNVERIFIED: ' + $v.reason)
     }

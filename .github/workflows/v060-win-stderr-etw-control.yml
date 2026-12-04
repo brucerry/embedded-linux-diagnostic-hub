@@ -1,7 +1,7 @@
-name: Hub Windows stderr control with native loss counters
+name: Hub Windows stderr stage counts
 on:
   push:
-    branches: [ci/v060-windows-etw-native-loss-20261204]
+    branches: [ci/v060-windows-etw-stage-counts-20261204]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
           github.event.repository.private == false && github.event_name == 'push' &&
-          github.ref == 'refs/heads/ci/v060-windows-etw-native-loss-20261204' &&
+          github.ref == 'refs/heads/ci/v060-windows-etw-stage-counts-20261204' &&
           github.run_attempt == 1 }}
     runs-on: windows-2025
     timeout-minutes: 5

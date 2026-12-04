@@ -16,11 +16,11 @@ def row(pid,thread,n,obj,keyword='0x200',date=when):
 rows=[row(300,110,37,10),row(301,111,61,10),row(302,112,79,900)]
 zero=dict(source='ControlTraceW-stop',eventsLost=0,logBuffersLost=0,realTimeBuffersLost=0,buffersWritten=1)
 class Reduce(unittest.TestCase):
-    def run_rows(self, chosen=rows, loss=zero):
+    def run_rows(self, chosen=rows, loss=zero, counts=None):
         with tempfile.TemporaryDirectory() as td:
             p=pathlib.Path(td)/'test.xml'
             p.write_text('<Events>'+''.join(chosen)+'</Events>')
-            return m.evaluate(p,loss,truth)
+            return m.evaluate(p,loss,truth,counts)
     def test_positive(self):
         self.assertEqual(self.run_rows()['writerAttribution'],'verified')
     def test_nonzero_and_missing_loss(self):
@@ -45,4 +45,13 @@ class Reduce(unittest.TestCase):
     def test_extra_event(self):
         with self.assertRaisesRegex(m.Unverified,'missing_or_extra_writer_event'):
             self.run_rows([*rows,rows[0]])
+    def test_counts_show_missing_issuing_thread_without_leaking_values(self):
+        counts=dict.fromkeys(m.STAGES,0)
+        bad=rows[0].replace('IssuingThreadId','UnrelatedField')
+        with self.assertRaisesRegex(m.Unverified,'missing_or_extra_writer_event'):
+            self.run_rows([bad,*rows[1:]],counts=counts)
+        self.assertEqual(counts['providerMatch'],3)
+        self.assertEqual(counts['issuingThreadField'],2)
+        self.assertEqual(counts['joinedWrite'],2)
+        self.assertEqual(set(counts),set(m.STAGES))
 if __name__=='__main__':unittest.main()

@@ -39,7 +39,20 @@ def loss_known_zero(stats):
             'invalid_native_loss_receipt')
     require(all(stats[k]==0 for k in fields[:3]) and stats['buffersWritten']>0,'loss_not_verified_zero')
 
-def evaluate(trace,stats,ground):
+STAGES=('xmlEvent','supportedEventNamespace','providerMatch','hasExecution','hasUtcTime',
+        'hasEventData','hasUserData','providerByName','looksLikeWrite','issuingThreadField','ioSizeField','fileObjectField',
+        'matchesPidHeader','matchesIssuingThread','matchingThreadInWindow','joinedWrite')
+def bump(stats, name):
+    if stats is not None:
+        stats[name]=min(100_000,stats[name]+1)
+
+def write_marker(system, ns):
+    keyword=system.findtext(ns+'Keywords','')
+    text=' '.join(system.findtext(ns+k,'') for k in ('Keywords','Task','Opcode','EventID'))
+    return bool(re.search(r'\bwrite\b',text,re.I)) or (
+        bool(re.fullmatch(r'0x[0-9a-f]+',keyword,re.I)) and (number(keyword)&0x200)!=0)
+
+def evaluate(trace,stats,ground,counts=None):
     loss_known_zero(stats)
     require(set(ground['writers'])==set(ROLES),'wrong_ground_truth')
     start,end=ground['start_ns'],ground['end_ns']
@@ -61,7 +74,10 @@ def evaluate(trace,stats,ground):
         if action=='start':
             depth.append(event)
             continue
+        if event.tag.rsplit('}',1)[-1]=='Event':
+            bump(counts,'xmlEvent')
         if event.tag in (NS+'Event','Event'):
+            bump(counts,'supportedEventNamespace')
             local=event.tag[:-5]
             system=event.find(local+'System')
             if system is not None:
@@ -69,30 +85,44 @@ def evaluate(trace,stats,ground):
                 exe=system.find(local+'Execution')
                 when=system.find(local+'TimeCreated')
                 data=event.find(local+'EventData')
-                if (prov is not None and prov.get('Guid','').strip('{}').lower()==PROVIDER
-                        and exe is not None and when is not None and data is not None):
+                provider_ok=prov is not None and prov.get('Guid','').strip('{}').lower()==PROVIDER
+                if prov is not None and prov.get('Name','').casefold()=='microsoft-windows-kernel-file':
+                    bump(counts,'providerByName')
+                if provider_ok:
+                    bump(counts,'providerMatch')
+                    if exe is not None:
+                        bump(counts,'hasExecution')
+                        raw_pid=exe.get('ProcessID','').strip()
+                        if re.fullmatch(r'(?:0x[0-9a-f]+|[0-9]+)',raw_pid,re.I) and number(raw_pid) in pids:
+                            bump(counts,'matchesPidHeader')
+                    if when is not None: bump(counts,'hasUtcTime')
+                    if data is not None: bump(counts,'hasEventData')
+                    if event.find(local+'UserData') is not None: bump(counts,'hasUserData')
+                    if write_marker(system,local): bump(counts,'looksLikeWrite')
+                if provider_ok and exe is not None and when is not None and data is not None:
                     fields={e.get('Name','').casefold():e.text for e in data if e.tag==local+'Data'}
                     # Manifest versions differ; allow only explicit issuing-thread fields,
                     # never substitute the dispatcher/header TID for one that was omitted.
                     threads=[fields[k] for k in ('issuingthreadid','ttid','tthreadid') if k in fields]
                     raw_size=fields.get('iosize') or fields.get('transfersize')
                     raw_obj=fields.get('fileobject')
+                    if len(threads)==1: bump(counts,'issuingThreadField')
+                    if raw_size: bump(counts,'ioSizeField')
+                    if raw_obj: bump(counts,'fileObjectField')
                     if len(threads)==1 and raw_size and raw_obj:
                         issuing=number(threads[0])
                         if issuing in bythread:
+                            bump(counts,'matchesIssuingThread')
                             role,pid=bythread[issuing]
                             timestamp=utc_ns(when.get('SystemTime',''))
                             if start<=timestamp<=end:
+                                bump(counts,'matchingThreadInWindow')
                                 obj,size=number(raw_obj),number(raw_size)
                                 # Accept only a corroborated PID and an explicitly identified Write keyword.
-                                text=' '.join(system.findtext(local+k,'') for k in ('Keywords','Task','Opcode','EventID'))
-                                keyword=system.findtext(local+'Keywords','')
-                                is_write=bool(re.search(r'\bwrite\b',text,re.I))
-                                if re.fullmatch(r'0x[0-9a-f]+',keyword,re.I):
-                                    is_write=is_write or (number(keyword)&0x200)!=0
-                                if is_write:
+                                if write_marker(system,local):
                                     require(number(exe.get('ProcessID'))==pid and obj>0 and size>0,'ambiguous_writer')
                                     matched[role].append((obj,size))
+                                    bump(counts,'joinedWrite')
             if len(depth)>1: depth[-2].remove(event)
         depth.pop()
     require(all(len(matched[k])==1 and matched[k][0][1]==v for k,v in ROLES.items()),'missing_or_extra_writer_event')
@@ -102,14 +132,15 @@ def evaluate(trace,stats,ground):
         lossObservedZero=True,payloadRead=False,productTraced=False,releaseAcceptance=False)
 
 if __name__=='__main__':
+    counts=dict.fromkeys(STAGES,0)
     try:
         trace,stats,truth=map(Path,sys.argv[1:])
         require(stats.stat().st_size<=4096 and truth.stat().st_size<=4096,'metadata_outside_bounds')
-        result=evaluate(trace,json.loads(stats.read_text(encoding='utf-8')),json.loads(truth.read_text(encoding='ascii')))
+        result=evaluate(trace,json.loads(stats.read_text(encoding='utf-8')),json.loads(truth.read_text(encoding='ascii')),counts)
         print(json.dumps(result))
     except Unverified as e:
-        print(json.dumps(dict(kind='synthetic-etw-control',writerAttribution='unverified',reason=str(e))))
+        print(json.dumps(dict(kind='synthetic-etw-control',writerAttribution='unverified',reason=str(e),stageCounts=counts)))
         raise SystemExit(3)
     except (OSError,ValueError,TypeError,KeyError,ET.ParseError):
-        print(json.dumps(dict(kind='synthetic-etw-control',writerAttribution='unverified',reason='invalid_trace_metadata')))
+        print(json.dumps(dict(kind='synthetic-etw-control',writerAttribution='unverified',reason='invalid_trace_metadata',stageCounts=counts)))
         raise SystemExit(3)
