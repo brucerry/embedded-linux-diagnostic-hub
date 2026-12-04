@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -69,7 +70,11 @@ public static class HubAppStreamPresence {
 public sealed class HubStderrObservation {
     private int closeRequested, observed;
     public void NoteCloseRequested() => Volatile.Write(ref closeRequested, 1);
-    public void NoteRead() => Interlocked.Or(ref observed, Volatile.Read(ref closeRequested) == 0 ? 1 : 2);
+    internal int NoteRead() {
+        int phase = Volatile.Read(ref closeRequested) == 0 ? 1 : 2;
+        Interlocked.Or(ref observed, phase);
+        return phase;
+    }
     public string Timing() {
         switch (Volatile.Read(ref observed)) {
             case 0: return "empty";
@@ -77,6 +82,27 @@ public sealed class HubStderrObservation {
             case 2: return "after-close-request";
             default: return "on-both-sides";
         }
+    }
+}
+
+public sealed class HubStderrFingerprints {
+    private readonly HashSet<string> fingerprints = new HashSet<string>(StringComparer.Ordinal);
+    public int Known {get;private set;}
+    public int Unknown {get;private set;}
+    public int MixedTiming {get;private set;}
+    internal void Record(string value, int phases, bool complete) {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        if (phases==3) { MixedTiming++; return; }
+        if (phases!=2) return;
+        var record = complete ? HubNativeLogEvidence.ParseLine(value) : null;
+        if (record==null) Unknown++;
+        else { Known++; fingerprints.Add(record.fingerprint); }
+    }
+    public int MatchCount(HubNativeLogEvidence.Entry[] entries) {
+        var matched=new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in entries)
+            if(fingerprints.Contains(e.fingerprint)) matched.Add(e.fingerprint);
+        return matched.Count;
     }
 }
 
@@ -100,13 +126,14 @@ public static class HubStderrClassifier {
         return 8;
     }
     // Never emit input; all states other than empty remain unacceptable for release.
-    public static async Task<string> Classify(TextReader reader, HubStderrObservation observation = null, int expectedAppPid = 0) {
+    public static async Task<string> Classify(TextReader reader, HubStderrObservation observation = null, int expectedAppPid = 0, HubStderrFingerprints fingerprints = null) {
         char[] b = new char[256];
         var line = new StringBuilder(256);
-        int total = 0, kinds = 0, lineCount = 0;
+        int total = 0, kinds = 0, lineCount = 0, phases = 0;
         bool nodeAppPid = false;
-        void Record(string value) {
+        void Record(string value, bool complete) {
             lineCount++;
+            fingerprints?.Record(value, phases, complete);
             if (lineCount == 1 && expectedAppPid > 0) {
                 var match = NodeWarning.Match(value);
                 nodeAppPid = match.Success && match.Groups[1].Value ==
@@ -119,20 +146,22 @@ public static class HubStderrClassifier {
         bool overflow = false;
         int n;
         while ((n = await reader.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) != 0) {
-            observation?.NoteRead();
+            int phase = observation?.NoteRead() ?? 1;
             if (overflow || n > 16384 - total) { overflow = true; continue; }
             total += n;
             for (int i = 0; i < n; i++) {
+                phases|=phase;
                 if (b[i] == '\n') {
                     if (line.Length > 0 && line[line.Length - 1] == '\r') line.Length--;
-                    Record(line.ToString());
+                    Record(line.ToString(), true);
                     line.Clear();
+                    phases=0;
                 } else if (line.Length >= 1024) { overflow = true; break; }
                 else line.Append(b[i]);
             }
         }
         if (overflow) return "overflow";
-        if (line.Length > 0) Record(line.ToString());
+        if (line.Length > 0) Record(line.ToString(), false);
         if (nodeAppPid) return "node-warning-app-pid";
         switch (kinds) {
             case 0: return "empty";

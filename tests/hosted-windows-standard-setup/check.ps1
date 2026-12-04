@@ -6,8 +6,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
-Add-Type -LiteralPath (Join-Path $PSScriptRoot 'CallbackCapture.cs')
-Add-Type -LiteralPath (Join-Path $PSScriptRoot 'NativeLogEvidence.cs')
+Add-Type -Path @((Join-Path $PSScriptRoot 'CallbackCapture.cs'), (Join-Path $PSScriptRoot 'NativeLogEvidence.cs'))
 function Require-Standard([Diagnostics.Process]$Process,[string]$Exe) {
     $state = [HubHostedTargetToken]::Observe($Process)
     if ($state.pid -ne $Process.Id -or $state.image -ine $Exe -or $state.token.userSid -cne $AccountSid -or
@@ -175,6 +174,7 @@ try {
     if (-not $byPath.ContainsKey('Diagnostic Hub.exe')) { throw 'Installed app is not in the verified manifest.' }
     Write-Output 'HUB_SETUP_MILESTONE installed-files-verified'
     $observation = @{}
+    $streamFingerprints = @{}
     foreach ($name in @('ELECTRON_ENABLE_LOGGING','ELECTRON_LOG_FILE')) {
         if (Test-Path "Env:$name") { throw 'Conflicting Electron logging environment.' }
     }
@@ -199,7 +199,8 @@ try {
         try {
             $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
             $stderrObservation = [HubStderrObservation]::new()
-            $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation,$app.Id)
+            $collector = [HubStderrFingerprints]::new()
+            $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation,$app.Id,$collector)
             $timer = [Diagnostics.Stopwatch]::StartNew()
             do {
                 $app.Refresh()
@@ -235,9 +236,14 @@ try {
                 }
                 $nativeStatus = if ($f.Length -gt 0) { 'present' } else { 'empty' }
             }
+            $streamFingerprints[$mode] = $collector
             if ($mode -ceq 'native-file') {
                 $evidence = [HubNativeLogEvidence]::After($nativeBefore, [HubNativeLogEvidence]::Snapshot($nativeLog))
                 Write-Output ('HUB_NATIVE_SHUTDOWN state=' + $evidence.state + '; classified=' + $evidence.classified + '; unknown=' + $evidence.unknown)
+                foreach ($key in @('baseline','native-file')) {
+                    $collected = $streamFingerprints[$key]
+                    Write-Output ('HUB_STDERR_JOIN mode=' + $key + '; classified=' + $collected.Known + '; unknown=' + $collected.Unknown + '; mixed=' + $collected.MixedTiming + '; match=' + $collected.MatchCount($evidence.entries))
+                }
                 foreach ($entry in @($evidence.entries | Select-Object -First 12)) {
                     Write-Output ('HUB_NATIVE_SITE level=' + $entry.level + '; site=' + $entry.file + ':' + $entry.line + '; fingerprint=' + $entry.fingerprint)
                 }
