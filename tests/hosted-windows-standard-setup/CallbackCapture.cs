@@ -47,3 +47,19 @@ public sealed class HubSetupCallbackCapture {
         }
     }
 }
+
+// Discard bytes after classification; keep draining so the child never blocks on a full pipe.
+public static class HubAppStreamPresence {
+    public static async Task<string> Read(TextReader reader) {
+        if (reader == null) throw new ArgumentNullException(nameof(reader));
+        const int limit = 16384;
+        int count = 0;
+        var chunk = new char[256];
+        while (true) {
+            int n = await reader.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false);
+            if (n == 0) break;
+            if (count <= limit) count = Math.Min(limit + 1, count + n);
+        }
+        return count == 0 ? "empty" : count <= limit ? "present" : "overflow";
+    }
+}

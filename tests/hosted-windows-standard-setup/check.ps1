@@ -177,10 +177,14 @@ try {
     $launch.FileName = $appPath
     $launch.WorkingDirectory = $install
     $launch.UseShellExecute = $false
+    $launch.RedirectStandardOutput = $true
+    $launch.RedirectStandardError = $true
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
     try {
+        $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
+        $appError = [HubAppStreamPresence]::Read($app.StandardError)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()
@@ -198,6 +202,11 @@ try {
             if ($timer.ElapsedMilliseconds -gt 10000) { throw 'Hub helper still present after normal exit.' }
             Start-Sleep -Milliseconds 200
         } while ($true)
+        $phase = 'app-stream-drain'
+        if (-not $appOutput.Wait(1500) -or -not $appError.Wait(1500)) { throw 'Installed app stream drain failed.' }
+        $appOutputPresence = $appOutput.Result
+        $appErrorPresence = $appError.Result
+        Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
         $app.Dispose()
@@ -208,11 +217,13 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE final-setup-hash-verified'
     if ((Get-FileHash -LiteralPath $appPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $byPath['Diagnostic Hub.exe'].sha256) { throw 'Installed binary changed after launch.' }
     Write-Output 'HUB_SETUP_MILESTONE final-installed-app-hash-verified'
+    $phase = 'app-stream-verification'
+    if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
-    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-exit','final-verification')) { $phase } else { 'setup-start' }
+    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-exit','app-stream-drain','final-verification','app-stream-verification')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }
         elseif ($failure -ceq 'Finish shown without installation record.') { 'finish-missing-record' }
