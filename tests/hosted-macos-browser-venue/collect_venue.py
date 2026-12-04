@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from check_venue import ASSETS, BROWSER, NAME, SHA, SIZE, SOURCE, verify
+from check_venue import ASSETS, BROWSER, NAME, SHA, SIZE, SOURCE, MetadataRefused, verify
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 STAGES = frozenset(("runner","driver-ready","session","asset-list","asset-click",
@@ -208,6 +208,11 @@ def browser_fixture():
 if __name__=="__main__":
     try:
         evidence=browser_fixture()
+    except MetadataRefused as exc:
+        # Both fields are closed classifier categories, never data bytes or URLs.
+        print("HUB_MAC_BROWSER_METADATA quarantine=" + exc.quarantine + "; origins=" + exc.origins)
+        print("HUB_MAC_BROWSER_VENUE_UNVERIFIED stage=receipt; reason=metadata-refused")
+        raise SystemExit(1)
     except Exception as exc:
         # Do not emit native logs, paths, URLs, response bodies or account data.
         code=str(exc) if type(exc) is ValueError and re.fullmatch("[a-z-]{1,48}",str(exc)) else "unverified-native-step"

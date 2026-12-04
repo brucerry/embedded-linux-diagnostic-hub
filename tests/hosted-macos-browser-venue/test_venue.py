@@ -1,6 +1,6 @@
 import plistlib
 import unittest
-from check_venue import SOURCE, PAGE, NAME, SHA, SIZE, verify
+from check_venue import SOURCE, PAGE, NAME, SHA, SIZE, MetadataRefused, verify
 
 M=dict(venue="github-hosted",os="macOS",architecture="arm64",gatekeeper="assessments enabled",
        headed=True,disposable_profile=True,unexpected_overrides=0,browser_id="com.google.chrome.for.testing",
@@ -14,6 +14,18 @@ class TestVenue(unittest.TestCase):
         self.assertFalse(r["releaseAcceptance"])
         self.assertFalse(r["candidate_executed"])
         self.assertNotIn("ephemeral",str(r))
+
+    def test_metadata_reports_independent_fixed_categories(self):
+        wrong_agent=Q.replace(b"Google Chrome for Testing",b"not-the-reviewed-browser")
+        wrong_origin=plistlib.dumps(["https://example.org/?private=value"])
+        for q,o,expected in [(wrong_agent,wrong_origin,("agent","unexpected-origin")),
+                             (Q,b"garbage",("accepted","plist")),
+                             (b"not-valid",O,("field-count","accepted"))]:
+            with self.subTest(expected=expected):
+                with self.assertRaises(MetadataRefused) as seen:
+                    verify(M,q,o,measured_sha=SHA,measured_size=SIZE)
+                self.assertEqual((seen.exception.quarantine,seen.exception.origins),expected)
+                self.assertEqual(str(seen.exception),"metadata-refused")
 
     def test_refusals(self):
         cases=[(M|dict(headed=False),Q,O,{}),(M|dict(gatekeeper="assessments disabled"),Q,O,{}),

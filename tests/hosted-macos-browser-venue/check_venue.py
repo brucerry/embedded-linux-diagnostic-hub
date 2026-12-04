@@ -16,12 +16,55 @@ def need(check, reason):
     if not check:
         raise ValueError(reason)
 
-def origin(url):
-    need(type(url) is str and len(url) <= 4096, "invalid origin")
-    p = urlsplit(url)
-    need(p.scheme == "https" and p.username is None and p.password is None
-         and p.port is None and not p.fragment, "noncanonical origin")
-    return p
+class MetadataRefused(ValueError):
+    def __init__(self, quarantine, origins):
+        super().__init__("metadata-refused")
+        self.quarantine = quarantine
+        self.origins = origins
+
+def check_quarantine(quarantine):
+    if type(quarantine) is not bytes or not 0 < len(quarantine) <= 256:
+        return "missing"
+    try:
+        parts=quarantine.decode("ascii").strip().split(";")
+    except UnicodeDecodeError:
+        return "encoding"
+    if len(parts)!=4:
+        return "field-count"
+    if not re.fullmatch("[0-9a-fA-F]{4}",parts[0]) or int(parts[0],16)==0:
+        return "flags"
+    if not re.fullmatch("[0-9a-fA-F]{1,16}",parts[1]):
+        return "timestamp"
+    if parts[2] not in ("Google Chrome for Testing","Chrome for Testing"):
+        return "agent"
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",parts[3]):
+        return "event-id"
+    return "accepted"
+
+def check_origins(where):
+    if type(where) is not bytes or not 0 < len(where) <= 16384:
+        return "missing"
+    try:
+        urls=plistlib.loads(where)
+    except (ValueError,TypeError,OverflowError,RecursionError):
+        return "plist"
+    if type(urls) is not list or not 1 <= len(urls) <= 5:
+        return "list-shape"
+    reviewed=(PAGE,ASSETS,SOURCE)
+    for url in urls:
+        if type(url) is not str or len(url)>4096:
+            return "url-shape"
+        try:
+            p=urlsplit(url)
+            if p.scheme!="https" or p.username is not None or p.password is not None or p.port is not None or p.fragment:
+                return "url-shape"
+        except ValueError:
+            return "url-shape"
+        if url not in reviewed and not (p.hostname==HOSTED and p.path.startswith("/github-production-release-asset-")):
+            return "unexpected-origin"
+    if not any(v in urls for v in reviewed):
+        return "no-release-origin"
+    return "accepted"
 
 def verify(meta, quarantine, where, *, measured_sha, measured_size):
     need(type(meta) is dict and meta.keys() == {
@@ -43,21 +86,9 @@ def verify(meta, quarantine, where, *, measured_sha, measured_size):
          type(meta["saw_incomplete"]) is bool, "wrong fixture or download directory")
     need(type(measured_size) is int and measured_size == SIZE and measured_sha == SHA,
          "wrong fixture bytes")
-    need(type(quarantine) is bytes and 0 < len(quarantine) <= 256, "missing quarantine")
-    parts = quarantine.decode("ascii").strip().split(";")
-    need(len(parts) == 4 and re.fullmatch("[0-9a-fA-F]{4}",parts[0]) and int(parts[0],16) != 0
-         and re.fullmatch("[0-9a-fA-F]{1,16}",parts[1]) and
-         parts[2] in ("Google Chrome for Testing","Chrome for Testing") and
-         re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",parts[3]),
-         "unexpected quarantine metadata")
-    need(type(where) is bytes and 0 < len(where) <= 16384, "missing download origins")
-    urls = plistlib.loads(where)
-    need(type(urls) is list and 1 <= len(urls) <= 5, "invalid origin entries")
-    for url in urls:
-        p = origin(url)
-        need(url in (PAGE,ASSETS,SOURCE) or (p.hostname == HOSTED and p.path.startswith("/github-production-release-asset-")),
-             "unexpected download origin")
-    need(any(v in urls for v in (PAGE,ASSETS,SOURCE)), "no exact release origin in file metadata")
+    q,o=check_quarantine(quarantine),check_origins(where)
+    if (q,o)!=("accepted","accepted"):
+        raise MetadataRefused(q,o)
     return {"kind":"hub_macos_browser_venue_probe","fixture_size":SIZE,"fixture_sha256":SHA,
             "browser_version":cv,"driver_version":dv,"quarantine_observed":True,
             "gatekeeper_assessments_enabled":True,"releaseAcceptance":False,
