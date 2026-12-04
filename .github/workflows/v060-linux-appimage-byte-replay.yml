@@ -1,7 +1,7 @@
-name: Hub Linux AppImage byte replay
+name: Hub Linux same-job AppImage runtime
 on:
     push:
-        branches: [ci/v060-linux-appimage-byte-replay-20261204]
+        branches: [ci/v060-linux-same-job-runtime-20261204]
 permissions:
     contents: read
 jobs:
@@ -9,10 +9,10 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-appimage-byte-replay-20261204' &&
+            github.ref == 'refs/heads/ci/v060-linux-same-job-runtime-20261204' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 23
+        timeout-minutes: 30
         defaults:
             run:
                 shell: bash
@@ -80,4 +80,43 @@ jobs:
             - name: Compare built bytes with independent existing reference
               run: |
                   set -euo pipefail
-                  python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee -a "$GITHUB_STEP_SUMMARY"
+                  python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            - name: Verify this build by genuine FUSE mount and sandboxed desktop exit
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth); then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth
+                  fi
+                  test -c /dev/fuse
+                  test -x /usr/bin/findmnt
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  asar=3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d
+                  digest=$(python3 -IB - "$RUNNER_TEMP/hub-linux-byte-replay.json" "$asar" <<'PYTHON'
+                  import json, re, sys
+                  r=json.load(open(sys.argv[1]))
+                  assert r['kind']=='linux-appimage-byte-replay' and r['releaseAcceptance'] is False
+                  assert r['files']['linux-unpacked/resources/app.asar']['sha256']==sys.argv[2]
+                  h=r['files']['Diagnostic-Hub-linux-x64.AppImage']['sha256']
+                  assert re.fullmatch('[0-9a-f]{64}',h)
+                  print(h)
+                  PYTHON
+                  )
+                  work="$(mktemp -d "$RUNNER_TEMP/hub-linux-live.XXXXXXXX")"
+                  image="$work/Diagnostic-Hub-linux-x64.AppImage"
+                  test "$(sha256sum "$original" | cut -d ' ' -f1)" = "$digest"
+                  install -m 0500 "$original" "$image"
+                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
+                  mkdir -m 700 "$work/gui"
+                  timeout --kill-after=5s 100s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                      xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/gui" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+                  python3 -IB - "$work/exit.json" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import json,sys
+                  d=json.load(open(sys.argv[1]))
+                  assert d['noOwnedChildren'] is True and d['driverExit']==0 and d['releaseAcceptance'] is False
+                  print(json.dumps({'kind':'independent-child-retirement','noOwnedChildren':True,'releaseAcceptance':False}))
+                  PYTHON
