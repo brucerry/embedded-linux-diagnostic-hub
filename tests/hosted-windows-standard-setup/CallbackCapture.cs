@@ -84,6 +84,11 @@ public static class HubStderrClassifier {
     static readonly Regex ChromiumEnvelope = new Regex(
         @"\A\[[0-9]{1,10}:[0-9]{1,10}:[0-9]{4}/[0-9]{6}\.[0-9]{1,9}:(?:WARNING|ERROR|FATAL):[a-z0-9_./\\-]{1,160}\([0-9]{1,8}\)\] ",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(30));
+    // Chromium 152.0.7977.130 base/logging.cc LogMessage::Init writes filename:line.
+    // This recognizes a header shape only, not an authenticated process or benign output.
+    static readonly Regex ChromiumColonEnvelope = new Regex(
+        @"\A\[(?:[0-9]{1,10}:){0,2}[0-9]{4}/[0-9]{6}\.[0-9]{3}:(WARNING|ERROR|FATAL|INFO):([a-zA-Z0-9_./\\-]{1,160}):([0-9]{1,8})\] ",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(30));
     static readonly Regex NodeWarning = new Regex(
         @"\A\(node:([1-9][0-9]{0,9})\) (?:\[[A-Z0-9_]{1,40}\] )?(?:Warning|DeprecationWarning|ExperimentalWarning): ",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(30));
@@ -97,6 +102,15 @@ public static class HubStderrClassifier {
         if (line.StartsWith("Setup worker refused: ", StringComparison.Ordinal) ||
             line.StartsWith("Setup acknowledgement unavailable: ", StringComparison.Ordinal)) return 2;
         if (ChromiumEnvelope.IsMatch(line)) return 4;
+        var colon = ChromiumColonEnvelope.Match(line);
+        if (colon.Success) {
+            string file = colon.Groups[2].Value.Replace('\\', '/');
+            if (colon.Groups[1].Value == "WARNING" && colon.Groups[3].Value == "181" &&
+                (file == "sqlite_persistent_store_backend_base.cc" ||
+                 file == "net/extras/sqlite/sqlite_persistent_store_backend_base.cc"))
+                return 32;
+            return 16;
+        }
         return 8;
     }
     // Never emit input; all states other than empty remain unacceptable for release.
@@ -140,6 +154,8 @@ public static class HubStderrClassifier {
             case 2: return "hub-setup-prefix";
             case 4: return "chromium-shaped";
             case 8: return "unknown";
+            case 16: return "chromium-colon-shaped";
+            case 32: return "chromium-sqlite-warning-site-shaped";
             default: return "mixed";
         }
     }
