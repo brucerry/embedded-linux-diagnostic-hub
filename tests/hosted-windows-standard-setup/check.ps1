@@ -275,10 +275,13 @@ try {
     $phase = 'app-stream-verification'
     if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; coldDefaultProfile=$true; launchArgumentCount=0; stderrEmpty=$true; runtimeOverrideCount=0; releaseAcceptance=$false}
+    . (Join-Path $PSScriptRoot 'repair.ps1')
+    $phase = 'normal-repair'
+    Invoke-HubOwnedRepair $install $setup $manifestPath $AccountSid
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
-    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','app-stream-verification')) { $phase } else { 'setup-start' }
+    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','app-stream-verification','normal-repair')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }
         elseif ($failure -ceq 'Finish shown without installation record.') { 'finish-missing-record' }

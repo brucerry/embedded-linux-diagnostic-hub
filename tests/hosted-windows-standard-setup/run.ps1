@@ -61,7 +61,7 @@ try {
         Copy-Item -LiteralPath $relative -Destination (Join-Path $root $relative)
         if ((Get-FileHash -LiteralPath $relative).Hash -cne (Get-FileHash -LiteralPath (Join-Path $root $relative)).Hash) { throw 'Private copy differs.' }
     }
-    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs')) {
+    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','repair.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
     $stage = 'credentialed-launch'
@@ -89,7 +89,7 @@ try {
         $state.token.isElevated -or $state.token.hasAdministratorsSid -or $state.token.elevationType -ne 1 -or
         $state.token.integrityRid -ne 8192) { throw 'Controller process is not the selected standard account.' }
     $stage = 'child-install-launch-exit'
-    if (-not $owned.WaitForExit(375000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
+    if (-not $owned.WaitForExit(735000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
@@ -98,8 +98,9 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_TIMING (empty|before-close-request|after-close-request|on-both-sides)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_NORMAL_REPAIR_WITNESS stage=(welcome|location|options|review|finish)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
-        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|app-stream-verification); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|app-stream-verification|normal-repair); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND_MODAL (process-not-observable|root-not-bound|enumeration-failed|changed|multiple|enabled-no-modal|disabled-no-modal|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified))$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND flags=[01]{9}; callbacks=([01]{3}|overflow)$') { Write-Output $line }
@@ -111,6 +112,10 @@ try {
     $receiptLines = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) }).Count
     Write-Output ('HUB_SETUP_FINAL exit=' + $childExit + '; stderr-present=' + [int]$childStderr + '; receipt-count=' + $receiptLines)
     if ($childExit -ne 0 -or $childStderr) { throw 'Standard account trial failed.' }
+    $repairMarker = 'HUB_NORMAL_REPAIR diagnostic-only; same-owned-profile=preserved; owned-transaction=changed; payload=verified'
+    $repairRows = @($out.Result -split '\r?\n' | Where-Object { $_ -ceq $repairMarker })
+    if ($repairRows.Count -ne 1) { throw 'Expected one verified repair observation.' }
+    Write-Output $repairMarker
     $stage = 'child-receipt'
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })
     if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }

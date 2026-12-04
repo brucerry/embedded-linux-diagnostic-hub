@@ -190,6 +190,75 @@ public static class HubHostedInstall {
             default: return false;
         }
     }
+    // Diagnostic only. Normal maintenance UI is separate from the existing
+    // installer test mode, which intentionally allows only Install.
+    public static bool RepairReviewReady(IntPtr w,int pid,string root) {
+        if (String.IsNullOrWhiteSpace(root) || !Root(w,pid) || Find(pid)!=w ||
+            GetProp(w,Intent)!=IntPtr.Zero) return false;
+        var button=GetDlgItem(w,1);
+        return FindChild(w,pid,"Edit",61001,root)!=IntPtr.Zero &&
+            FindChild(w,pid,"Static",61002,"Start menu: No    Desktop: No    Launch: No")!=IntPtr.Zero &&
+            FindChild(w,pid,"Static",-1,"Repair application")!=IntPtr.Zero &&
+            Owned(button,pid) && GetParent(button)==w && ClassOf(button)=="Button" &&
+            IsWindowEnabled(button) && ControlText(button).Replace("&","").Trim()=="Repair";
+    }
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
+    private static extern IntPtr SendString(IntPtr hwnd,uint msg,UIntPtr wp,string value,uint flags,uint ms,out UIntPtr result);
+
+    public static bool SelectRepairOption(IntPtr w,int pid) {
+        if (!Ready(w,pid,"options","") || Find(pid)!=w || GetProp(w,Intent)!=IntPtr.Zero)
+            return false;
+        IntPtr box=IntPtr.Zero; bool duplicate=false;
+        if (!EnumChildWindows(w,(child,ignored)=>{
+            if (Owned(child,pid) && ClassOf(child)=="ComboBox" && IsWindowEnabled(child)) {
+                duplicate|=box!=IntPtr.Zero;
+                box=child;
+            }
+            return true;
+        },IntPtr.Zero) || duplicate || box==IntPtr.Zero) return false;
+        if (SendValue(box,0x0146,UIntPtr.Zero,IntPtr.Zero,2,150,out UIntPtr count)==IntPtr.Zero ||
+            count.ToUInt64()==0 || count.ToUInt64()>8) return false;
+        if (SendString(box,0x0158,UIntPtr.MaxValue,"Repair application",2,150,out UIntPtr index)==IntPtr.Zero ||
+            index.ToUInt64()>=count.ToUInt64()) return false;
+        // Searching again from the observed index must wrap to the same
+        // item. Never select between duplicate Repair entries.
+        if (SendString(box,0x0158,index,"Repair application",2,150,out UIntPtr next)==IntPtr.Zero ||
+            next!=index || !Owned(box,pid) || !Root(w,pid) || Find(pid)!=w) return false;
+        // OptionsLeave explicitly reruns UpdateActionUI; only the displayed
+        // selection is changed here. The separate Review page confirms intent.
+        return SendValue(box,0x014e,index,IntPtr.Zero,2,150,out UIntPtr selected)!=IntPtr.Zero &&
+            selected==index && SendValue(box,0x0147,UIntPtr.Zero,IntPtr.Zero,2,150,out UIntPtr current)!=IntPtr.Zero &&
+            current==index && ControlText(box)=="Repair application";
+    }
+    private const string RepairIntent = "DiagnosticHub.RepairObserver.v1";
+    public static bool AdvanceRepairReview(IntPtr w,int pid,string root) {
+        if (!RepairReviewReady(w,pid,root) || GetProp(w,RepairIntent)!=IntPtr.Zero) return false;
+        IntPtr button=GetDlgItem(w,1);
+        if (!SetProp(w,RepairIntent,(IntPtr)1) || GetProp(w,RepairIntent)!=(IntPtr)1) return false;
+        if (!RepairReviewReady(w,pid,root) || GetDlgItem(w,1)!=button ||
+            !PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) {
+            RemoveProp(w,RepairIntent);
+            return false;
+        }
+        return true;
+    }
+
+    public static bool RepairFinishReady(IntPtr review,int pid,string root) {
+        return Owned(review,pid) && ClassOf(review)=="#32770" &&
+            GetWindow(review,4)==IntPtr.Zero && IsWindowEnabled(review) &&
+            GetProp(review,Intent)==IntPtr.Zero && GetProp(review,RepairIntent)==(IntPtr)1 &&
+            ContainsStatic(review,pid,FinishHeading) && ContainsStatic(review,pid,"Application: "+root);
+    }
+    public static bool AdvanceRepairFinish(IntPtr review,int pid,string root) {
+        if (!RepairFinishReady(review,pid,root)) return false;
+        IntPtr button=GetDlgItem(review,1);
+        if (!Owned(button,pid) || GetParent(button)!=review || ClassOf(button)!="Button" ||
+            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish") return false;
+        if (!SetProp(review,RepairIntent,(IntPtr)2)) return false;
+        if (PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) return true;
+        SetProp(review,RepairIntent,(IntPtr)1);
+        return false;
+    }
     private static bool BoundReviewRoot(IntPtr w,int pid) {
         return Owned(w,pid) && ClassOf(w)=="#32770" && GetWindow(w,4)==IntPtr.Zero &&
                IsWindowEnabled(w) && GetProp(w,Intent)==(IntPtr)1;
