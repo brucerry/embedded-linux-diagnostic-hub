@@ -1,7 +1,7 @@
-name: Hub Linux packaged export failure recovery
+name: Hub Linux packaged export recovery memory checkpoints
 on:
     push:
-        branches: [ci/v060-linux-export-failure-20261205]
+        branches: [ci/v060-linux-export-recovery-memory-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-failure-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-recovery-memory-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,7 +110,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs"
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs"
                   mkdir -m 700 "$work/failure"
                   timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
@@ -126,5 +126,17 @@ jobs:
                   for name in ('priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified','captureDeleted'):
                       assert proof[name] is True
                   assert proof['fullMemoryQualification'] is False and gui['releaseAcceptance'] is False
-                  print(json.dumps({'kind':'same-job-native-export-failure-recovery','sha256':digest,'noOwnedChildren':True,**proof}))
+                  mem=gui['exportRecoveryMemory']
+                  assert mem['kind']=='packaged-export-recovery-memory-checkpoints'
+                  assert mem['rssScope']=='main-and-primary-renderer-only'
+                  assert mem['reviewedLimitsApplied'] is False and mem['fullMemoryQualification'] is False
+                  rows=mem['rows']
+                  assert [r['stage'] for r in rows]==['before-capture','prior-export-saved','damage-present',
+                      'failure-settled','journal-restored','retry-verified','capture-deleted']
+                  assert all(type(r[k]) is int and r[k]>0 for r in rows for k in ('main','renderer'))
+                  t=[r['elapsedMs'] for r in rows]
+                  assert t[0]==0 and sorted(t)==t and t[-1]<=100000
+                  print(json.dumps({'kind':'same-job-native-export-recovery-memory','sha256':digest,
+                      'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
+                      'checkpoints':len(rows),**proof}))
                   PYTHON

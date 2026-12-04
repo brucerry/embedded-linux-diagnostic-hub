@@ -31,8 +31,9 @@ function withOwnedJournal(work,id) {
     } catch(e){fs.closeSync(fd);throw e;}
 }
 
-async function checkExportFailure(page,expect,identity,work,env) {
+async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{}) {
     a.equal(new URL(page.url()).protocol,'app:');
+    await checkpoint('before-capture');
     const row=await require('./capture-export-pilot.cjs').createStorageCapture(page);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
     const flow=page.getByRole('region',{name:'Automation',exact:true});
@@ -55,26 +56,32 @@ async function checkExportFailure(page,expect,identity,work,env) {
     await invoke('capture-1.json');
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
     const before=await verify('capture-1.json');
+    await checkpoint('prior-export-saved');
     const owned=withOwnedJournal(work,row.id), denied=path.join(work,'capture-2.json');
     try {
         owned.corrupt();
         a.notEqual(sha(fs.readFileSync(owned.journal)),owned.originalHash);
+        await checkpoint('damage-present');
         await invoke('capture-2.json');
         await expect(results.getByText('Export did not complete; stored captures are retained.',{exact:true}))
             .toBeVisible({timeout:15000});
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
         a.equal(fs.existsSync(denied),false);
         a.ok(!fs.readdirSync(work).some(name=>name.startsWith('.diagnostic-hub-export-')));
+        await checkpoint('failure-settled');
     } finally { owned.close(); }
+    await checkpoint('journal-restored');
     await invoke('capture-2.json');
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
     const retry=await verify('capture-2.json'), after=await verify('capture-1.json');
     a.equal(after.fileDigest,before.fileDigest);
     a.equal(retry.digest,before.digest);
+    await checkpoint('retry-verified');
     const retired=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),row.id);
     a.equal(retired.ok,true);
     const catalog=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:50}));
     a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);
+    await checkpoint('capture-deleted');
     return {priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,
         retryVerified:true,captureDeleted:true,fullMemoryQualification:false};
 }
