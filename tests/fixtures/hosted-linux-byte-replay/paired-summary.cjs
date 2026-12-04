@@ -29,7 +29,7 @@ function project(g,closure,arm,digest){
 }
 function contrast(exportGui,exportExit,controlGui,controlExit,digest){
     const e=project(exportGui,exportExit,'export-recovery',digest);
-    const c=project(controlGui,controlExit,'capture-delete-control',digest);
+    const c=project(controlGui,controlExit,'successful-save-control',digest);
     a.notEqual(e.id,c.id);
     const pssWindows={export:e.rows.filter(x=>x.rootedPssBytes!==null).length,
         control:c.rows.filter(x=>x.rootedPssBytes!==null).length};
@@ -45,21 +45,21 @@ function contrast(exportGui,exportExit,controlGui,controlExit,digest){
             exportSlotMs:x.elapsedSlotMs,controlSlotMs:y.elapsedSlotMs,
             exportIdleMs:x.elapsedIdleMs,controlIdleMs:y.elapsedIdleMs};
     });
-    return {schema:2,kind:'hub-linux-reversed-export-memory',order:['capture-delete-control','export-recovery'],pssWindows,pss,appImageSha:digest,asarSha:ASAR,cycles,idleMs,slotMs,sampleBytes,
+    return {schema:3,kind:'hub-linux-matched-save-memory',dialogsPerCycle:3,order:['successful-save-control','export-recovery'],pssWindows,pss,appImageSha:digest,asarSha:ASAR,cycles,idleMs,slotMs,sampleBytes,
         exportBaselineBytes:e.rows[0].rootedRssBytes,controlBaselineBytes:c.rows[0].rootedRssBytes,rows,
         sharedPagesMayBeCountedMoreThanOnce:true,repeatabilityEstablished:false,fullMemoryQualification:false};
 }
 function publish(r){
     const m=n=>(n/1048576).toFixed(1);
     const buf=JSON.stringify(r);a.ok(Buffer.byteLength(buf)<=4096&&!/[\r\n%]/.test(buf));
-    const txt=['## Linux export recovery vs capture/delete control','',
-         'Six same-byte cycles per independent session, capture-only first, with 45-second workload slots and 20 seconds of settled idle.',
+    const txt=['## Linux export recovery vs successful Save control','',
+         'Six same-byte cycles per independent session, successful Save first, with three native Save dialogs per arm, with 45-second workload slots and 20 seconds of settled idle.',
         r.pss?'Complete-tree proportional memory (PSS) at every window.':
             'Complete-tree PSS unavailable for at least one window; no partial PSS contrast reported.',
         'RSS can count shared pages more than once. One pair does not prove repeatability, a leak, or release acceptance.','',
         '| Cycle | Export vs baseline (MiB) | Control vs baseline (MiB) | Difference (MiB) |',
         '|---:|---:|---:|---:|',...r.rows.map(x=>`| ${x.cycle} | ${m(x.exportDeltaBytes)} | ${m(x.controlDeltaBytes)} | ${m(x.differenceBytes)} |`),''].join('\n');
-    return {txt,notice:'::notice title=Hub Linux reversed export memory::'+buf};
+    return {txt,notice:'::notice title=Hub Linux matched save memory::'+buf};
 }
 if(require.main===module){
     const [eg,ee,cg,ce,sha]=process.argv.slice(2);

@@ -10,7 +10,7 @@ function measure(arm,overrides={}){
         measure:async()=>({rss:rss(),pss:{kind:"observed",count:7,totalPssBytes:4*1048576},sharedCount:4,osOnlyCount:3,appOnlyCount:0}),
         cycle:async(i)=>{t+=175;return {captureId:String(i),sampleBytes,captureDeleted:true,
             priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,retryVerified:true,
-            captureReadbackVerified:true,noExport:true,...overrides.proof}},...overrides.h};
+            threeSavesVerified:true,dialogInvocations:3,...overrides.proof}},...overrides.h};
     return runArm(arm,h,()=>t,async delay=>{t+=delay+(overrides.extra??0)});
 }
 const wrap=pairedRecovery=>({kind:'same-job-appimage-gui',artifactSHA256:sha,asarSHA256:ASAR,filesystem:'fuse',
@@ -21,17 +21,18 @@ test('both arms measure real active/idle intervals and reject incomplete or unma
     a.deepEqual(r.rows.map(x=>x.elapsedSlotMs),[0,...Array(cycles).fill(slotMs)]);
     a.ok(r.rows.every(x=>x.elapsedIdleMs===idleMs));
     await a.rejects(measure('export-recovery',{proof:{retryVerified:false}}));
-    await a.rejects(measure('capture-delete-control',{proof:{noExport:false}}));
-    await a.rejects(measure('capture-delete-control',{proof:{captureId:'duplicate'}}));
-    await a.rejects(measure('capture-delete-control',{extra:3000}));
+    await a.rejects(measure('successful-save-control',{proof:{threeSavesVerified:false}}));
+    await a.rejects(measure('export-recovery',{proof:{dialogInvocations:2}}));
+    await a.rejects(measure('successful-save-control',{proof:{captureId:'duplicate'}}));
+    await a.rejects(measure('successful-save-control',{extra:3000}));
 });
 test('paired comparison requires two sessions, matching bytes, closure, and bounded timing',async()=>{
-    const e=wrap(await measure('export-recovery')),c=wrap(await measure('capture-delete-control'));
+    const e=wrap(await measure('export-recovery')),c=wrap(await measure('successful-save-control'));
     e.pairedRecovery.rows[cycles].rootedRssBytes+=3*1048576;
     c.pairedRecovery.rows[cycles].rootedRssBytes+=1048576;
     const r=contrast(e,end,c,end,sha);
     a.equal(r.rows[cycles].differenceBytes,2*1048576);
-    a.deepEqual(r.order,['capture-delete-control','export-recovery']);
+    a.deepEqual(r.order,['successful-save-control','export-recovery']);
     a.deepEqual(r.pss.contrasts[cycles],[0,0,0]);
     e.pairedRecovery.rows[cycles].rootedPssBytes+=185344;
     a.deepEqual(contrast(e,end,c,end,sha).pss.contrasts[cycles],[185344,0,185344]);
@@ -48,4 +49,11 @@ test('paired comparison requires two sessions, matching bytes, closure, and boun
         {...c,pairedRecovery:{...c.pairedRecovery,sessionNonce:e.pairedRecovery.sessionNonce}},
         {...c,pairedRecovery:{...c.pairedRecovery,rows:c.pairedRecovery.rows.map((row,i)=>i===3?{...row,elapsedSlotMs:0}:row)}}
     ])a.throws(()=>contrast(e,end,bad,end,sha));
+});
+
+test('names exactly 18 distinct owned Save paths without crossing cycle boundaries',()=>{
+    const {cycleNames}=require('./export-failure.cjs');
+    const all=Array.from({length:6},(_,i)=>cycleNames(i+1)).flat();
+    a.deepEqual(all,Array.from({length:18},(_,i)=>`capture-${i+1}.json`));
+    for(const x of [0,7,1.5,'1',null])a.throws(()=>cycleNames(x));
 });

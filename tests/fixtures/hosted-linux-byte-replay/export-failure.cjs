@@ -42,18 +42,11 @@ async function prepareCapture(page,expect) {
     await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:6000});
     return {row,results};
 }
-async function captureDeleteControl(page,expect,work) {
-    const {row}=await prepareCapture(page,expect);
-    const retired=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),row.id);
-    a.equal(retired.ok,true);
-    a.ok(!fs.readdirSync(work).some(name=>/^capture-.*\.json$|^\.diagnostic-hub-export-/.test(name)));
-    return {captureId:row.id,captureDeleted:true,captureReadbackVerified:true,noExport:true,sampleBytes:row.bytes};
-}
-async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{},ordinal=1) {
+function cycleNames(ordinal) {
     a.ok(Number.isInteger(ordinal)&&ordinal>=1&&ordinal<=6);
-    const previous=`capture-${ordinal*2-1}.json`, retryFile=`capture-${ordinal*2}.json`;
-    await checkpoint('before-capture');
-    const {row,results}=await prepareCapture(page,expect);
+    return [1,2,3].map(attempt=>`capture-${(ordinal-1)*3+attempt}.json`);
+}
+function exportActions(results,identity,work,env,row) {
     const invoke=async name=>{
         await results.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
         await call('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],
@@ -66,16 +59,49 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     const verify=async name=>JSON.parse((await call(process.execPath,[
         path.join(__dirname,'verify-export.cjs'),path.join(work,name),'verify',row.id,String(row.bytes)],
         {encoding:'utf8',maxBuffer:4096,timeout:15000})).stdout);
+    return {invoke,verify};
+}
+async function retireCapture(page,row,work) {
+    const retired=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),row.id);
+    a.equal(retired.ok,true);
+    const catalog=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:50}));
+    a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);
+    a.ok(!fs.readdirSync(work).some(name=>name.startsWith('.diagnostic-hub-export-')));
+}
+async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal) {
+    const names=cycleNames(ordinal);
+    const {row,results}=await prepareCapture(page,expect);
+    const {invoke,verify}=exportActions(results,identity,work,env,row);
+    const proofs=[];
+    for(const name of names) {
+        a.ok(!fs.existsSync(path.join(work,name)));
+        await invoke(name);
+        await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
+        proofs.push(await verify(name));
+    }
+    a.equal(new Set(proofs.map(p=>p.digest)).size,1);
+    a.equal((await verify(names[0])).fileDigest,proofs[0].fileDigest);
+    await retireCapture(page,row,work);
+    return {captureId:row.id,captureDeleted:true,threeSavesVerified:true,priorExportUnchanged:true,
+        sampleBytes:row.bytes,dialogInvocations:proofs.length};
+}
+async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{},ordinal=1,distinctPaths=false) {
+    a.ok(Number.isInteger(ordinal)&&ordinal>=1&&ordinal<=6);
+    const [previous,failedFile,retryFile]=distinctPaths?cycleNames(ordinal):
+        [`capture-${ordinal*2-1}.json`,`capture-${ordinal*2}.json`,`capture-${ordinal*2}.json`];
+    await checkpoint('before-capture');
+    const {row,results}=await prepareCapture(page,expect);
+    const {invoke,verify}=exportActions(results,identity,work,env,row);
     await invoke(previous);
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
     const before=await verify(previous);
     await checkpoint('prior-export-saved');
-    const owned=withOwnedJournal(work,row.id), denied=path.join(work,retryFile);
+    const owned=withOwnedJournal(work,row.id), denied=path.join(work,failedFile);
     try {
         owned.corrupt();
         a.notEqual(sha(fs.readFileSync(owned.journal)),owned.originalHash);
         await checkpoint('damage-present');
-        await invoke(retryFile);
+        await invoke(failedFile);
         await expect(results.getByText('Export did not complete; stored captures are retained.',{exact:true}))
             .toBeVisible({timeout:15000});
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
@@ -89,13 +115,11 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     const retry=await verify(retryFile), after=await verify(previous);
     a.equal(after.fileDigest,before.fileDigest);
     a.equal(retry.digest,before.digest);
+    if(distinctPaths)a.equal(fs.existsSync(denied),false);
     await checkpoint('retry-verified');
-    const retired=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),row.id);
-    a.equal(retired.ok,true);
-    const catalog=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:50}));
-    a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);
+    await retireCapture(page,row,work);
     await checkpoint('capture-deleted');
     return {captureId:row.id,priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,
-        retryVerified:true,captureDeleted:true,sampleBytes:row.bytes,fullMemoryQualification:false};
+        retryVerified:true,captureDeleted:true,sampleBytes:row.bytes,dialogInvocations:3,fullMemoryQualification:false};
 }
-module.exports={withOwnedJournal,checkExportFailure,captureDeleteControl};
+module.exports={withOwnedJournal,checkExportFailure,checkSuccessfulSaves,cycleNames};

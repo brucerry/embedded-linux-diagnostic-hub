@@ -9,7 +9,7 @@ async function waitUntil(deadline,clock,wait) {
     while(clock()<deadline) await wait(Math.max(1,Math.ceil(deadline-clock())));
 }
 async function runArm(arm,h,clock=now,wait=sleep) {
-    a.ok(['export-recovery','capture-delete-control'].includes(arm));
+    a.ok(['export-recovery','successful-save-control'].includes(arm));
     const before=await h.identity();
     a.equal(before.length,2);a.notEqual(before[0].pid,before[1].pid);
     const rows=[],seen=new Set();
@@ -20,9 +20,10 @@ async function runArm(arm,h,clock=now,wait=sleep) {
             a.match(r.captureId,/^[a-zA-Z0-9_-]{1,128}$/);
             a.ok(!seen.has(r.captureId));seen.add(r.captureId);
             a.equal(r.sampleBytes,sampleBytes);
+            a.equal(r.dialogInvocations,3);
             const keys=arm==='export-recovery'?
                 ['captureDeleted','priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified']:
-                ['captureDeleted','captureReadbackVerified','noExport'];
+                ['captureDeleted','threeSavesVerified','priorExportUnchanged'];
             for(const k of keys) a.equal(r[k],true);
         }
         await h.quiescent();

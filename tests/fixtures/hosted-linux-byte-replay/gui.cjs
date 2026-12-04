@@ -51,12 +51,12 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-capture-control','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
     const settledExport=option==='--settled-export-recovery';
-    const pairedArm=option==='--paired-export-recovery'?'export-recovery':option==='--paired-capture-control'?'capture-delete-control':null;
+    const pairedArm=option==='--paired-export-recovery'?'export-recovery':option==='--paired-save-control'?'successful-save-control':null;
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
         ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
@@ -137,8 +137,11 @@ async function main(args) {
             a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
             a.equal(await app.evaluate(()=>typeof globalThis.gc),'undefined');
             const hooks={
-                cycle:ordinal=>pairedArm==='capture-delete-control'?require('./export-failure.cjs').captureDeleteControl(page,expect,work):require('./export-failure.cjs').checkExportFailure(
-                    page,expect,identity,work,env,async()=>{},ordinal),
+                cycle:ordinal=>{
+                    const x=require('./export-failure.cjs');
+                    if(pairedArm==='successful-save-control') return x.checkSuccessfulSaves(page,expect,identity,work,env,ordinal);
+                    return x.checkExportFailure(page,expect,identity,work,env,async()=>{},ordinal,Boolean(pairedArm));
+                },
                 identity:liveIdentity,
                 quiescent:async()=>{
                     a.deepEqual(await catalog(),[]);
