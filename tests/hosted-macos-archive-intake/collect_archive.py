@@ -5,17 +5,30 @@ from browser_intake import intake
 from same_job_delivery import Delivery,PinnedZip
 from collect_venue import guard,output,executable,wd,wait_for,set_phase
 from check_venue import BROWSER
+from archive_expansion import APP, ZIP, UTILITY, QUARANTINE, classify_propagation, expansion_argv
+from same_job_delivery import identity
+import stat
+import time
 
 SOURCE="f39aa271c60b974028c4fb8b7e96143fb8076f44"
 TREE="410e22151e36349f50e4e1a063a6c5ca3b49366a"
 def parse_selection(selection, run, attempt):
-    guard(type(selection) is dict and set(selection)=={"source","tree","run","attempt","architecture","sha256","size"},
+    guard(type(selection) is dict and set(selection)=={"source","tree","run","attempt","architecture","sha256","size","payloadIdentity"},
           "package-selection-shape")
     guard(selection["source"]==SOURCE and selection["tree"]==TREE and selection["run"]==run and
           type(run) is str and re.fullmatch(r"[1-9][0-9]{0,18}",run) and
           selection["attempt"]==attempt=="1" and selection["architecture"]=="arm64" and
           type(selection["sha256"]) is str and re.fullmatch("[0-9a-f]{64}",selection["sha256"]) and
           type(selection["size"]) is int and 0<selection["size"]<=268435456,"package-selection-mismatch")
+    p=selection["payloadIdentity"]
+    guard(type(p) is dict and set(p)=={
+          "schemaVersion","inventorySHA256","entries","files","bytes","executableSHA256","asarSHA256"
+          } and type(p["schemaVersion"]) is int and p["schemaVersion"]==1 and
+          all(type(p[k]) is str and re.fullmatch(r"[0-9a-f]{64}",p[k])
+              for k in ("inventorySHA256","executableSHA256","asarSHA256")) and
+          all(type(p[k]) is int for k in ("entries","files","bytes")) and
+          3<=p["files"]<=p["entries"]<=16384 and 6<=p["entries"] and
+          0<p["bytes"]<=2147483648,"payload-admission")
     return selection
 
 def read_attr(file,name):
@@ -28,7 +41,59 @@ def read_attr(file,name):
     guard(len(p.stdout)<=65536,"xattr-bound")
     return bytes.fromhex(p.stdout.decode("ascii"))
 
-def browser_fixture(archive):
+def observe_expansion(downloads, result, selection):
+    guard(result["quarantineClass"]=="browser-marked" and result["originClass"]=="exact-loopback",
+          "browser-marker-unverified")
+    source=downloads/ZIP
+    before=read_attr(source,QUARANTINE)
+    classify_propagation(before,None)
+    origin=read_attr(source,"com.apple.metadata:kMDItemWhereFroms")
+    node=Path(os.environ["HUB_NODE"])
+    guard(node.is_absolute() and node.is_file() and os.access(node,os.X_OK),"node-unverified")
+    guard(UTILITY.resolve(strict=True)==UTILITY and UTILITY.is_dir(),"archive-utility-unavailable")
+    with (UTILITY/"Contents/Info.plist").open("rb") as f:
+        info=plistlib.load(f)
+    guard(info.get("CFBundleIdentifier")=="com.apple.archiveutility","archive-utility-identity")
+    set_phase("archive-expansion")
+    args=expansion_argv(downloads,source)
+    verifier=Path(__file__).resolve().with_name("verify-input.mjs")
+    expected={"size":selection["size"],"sha256":selection["sha256"],
+              "payloadIdentity":selection["payloadIdentity"]}
+    payload=json.dumps(expected).encode()
+    bundle=downloads/APP
+    with PinnedZip(downloads,source,"arm64",expected["sha256"],expected["size"]) as pin:
+        opened=subprocess.run(args,capture_output=True,timeout=15)
+        guard(opened.returncode==0,"archive-utility-request-failed")
+        end=time.monotonic()+65
+        completed=None
+        while time.monotonic()<end:
+            try:s=bundle.lstat()
+            except FileNotFoundError:
+                time.sleep(.5);continue
+            guard(stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid()
+                  and bundle.resolve(strict=True)==bundle,"expanded-bundle-identity")
+            p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
+                             capture_output=True,timeout=15)
+            if p.returncode==0:
+                guard(0<len(p.stdout)<=4096,"expanded-readback-size")
+                completed=json.loads(p.stdout)
+                break
+            time.sleep(.5)
+        guard(completed is not None,"expanded-payload-not-verified")
+        guard(completed["payloadIdentity"]==expected["payloadIdentity"] and
+              completed["archiveSHA256"]==expected["sha256"] and completed["bytes"]==expected["size"],
+              "expanded-readback-mismatch")
+        marker=classify_propagation(before,read_attr(bundle,QUARANTINE))
+        guard(identity(bundle.lstat())==identity(s) and
+              set(downloads.iterdir())=={source,bundle},"expanded-bundle-changed")
+        pin.require_unchanged()
+        guard(read_attr(source,QUARANTINE)==before and
+              read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
+    return {"expandedPayloadSHA256":completed["payloadIdentity"]["inventorySHA256"],
+            "expandedPayloadFiles":completed["payloadIdentity"]["files"],
+            "expandedBundleQuarantine":marker,"appOpened":False,"archiveUtilityUsed":True}
+
+def browser_fixture(archive,selection):
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
           os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","wrong-runner")
@@ -94,6 +159,7 @@ def browser_fixture(archive):
                 thread.start()
                 try:
                     result=intake(send,server,downloads,read_attr)
+                    result.update(observe_expansion(downloads,result,selection))
                     guard(gate()=="assessments enabled","gatekeeper-not-enabled")
                     result["gatekeeperPolicyUnchanged"]=True
                 finally:
@@ -138,9 +204,10 @@ def main():
         guard(len(raw)<=1024,"selection-file")
     item=parse_selection(json.loads(raw),os.environ.get("GITHUB_RUN_ID"),os.environ.get("GITHUB_RUN_ATTEMPT"))
     with PinnedZip(directory,directory/"Diagnostic-Hub-macos-arm64.zip","arm64",item["sha256"],item["size"]) as archive:
-        result=browser_fixture(archive)
+        result=browser_fixture(archive,item)
+    result["kind"]="hosted-mac-loopback-archive-expansion"
     result["source"]=SOURCE; result["tree"]=TREE; result["arch"]="arm64"
-    print("::notice title=Hub hosted local Mac ZIP browser intake::"+json.dumps(result,sort_keys=True,separators=(",",":")))
+    print("::notice title=Hub hosted local Mac ZIP native expansion::"+json.dumps(result,sort_keys=True,separators=(",",":")))
 
 if __name__=="__main__":
     try:main()
