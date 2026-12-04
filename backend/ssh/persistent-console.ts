@@ -542,8 +542,8 @@ export class PersistentSshConsole {
         this.channel?.stderr.resume();
         void this.close().catch(() => {});
     }
-    cancel() {
-        this.stop('cancelled');
+    cancel(reason: 'cancelled' | 'transport-error' = 'cancelled') {
+        this.stop(reason);
         return this.close();
     }
     finish() {

@@ -334,7 +334,7 @@ export class SshSession {
                     finish(new Error('SSH connection closed before authentication completed.'));
                 if (this.client === client) {
                     this.streams.clear();
-                    this.consoleHost?.invalidate();
+                    this.consoleHost?.invalidate('transport-loss');
                     this.consoleOwner?.controller.abort();
                     this.cancelClock?.();
                     this.terminal?.close();

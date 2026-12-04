@@ -4,6 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createServer, connect, type Socket } from 'node:net';
+import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
 import { SshSession } from '../backend/ssh/session';
 import { ConsoleOperationPort } from '../backend/ssh/console-port';
 import { NativeConsoleJournal } from '../electron/console-journal';
@@ -243,3 +246,87 @@ test('the operation port refuses duplicate reads and stale ACKs; delivery is not
         /lost client/,
     );
 });
+
+for (const outage of [true, false]) {
+    test(
+        outage
+            ? 'native SSH link loss is not a user cancellation'
+            : 'explicit user Cancel remains cancelled',
+        { timeout: 20000 },
+        async (t) => {
+            const f = await fixture(t);
+            const pairs = new Map<Socket, Socket>();
+            const sockets = new Set<Socket>();
+            const proxy = createServer((down) => {
+                if (down.remoteAddress !== '127.0.0.1' || pairs.size >= 1) {
+                    down.destroy();
+                    return;
+                }
+                const up = connect({ host: '127.0.0.1', port: f.server.options.port });
+                pairs.set(down, up);
+                sockets.add(down);
+                sockets.add(up);
+                const close = () => {
+                    pairs.delete(down);
+                    down.destroy();
+                    up.destroy();
+                };
+                for (const sock of [down, up]) {
+                    sock.once('error', close);
+                    sock.once('close', () => {
+                        sockets.delete(sock);
+                        close();
+                    });
+                }
+                down.pipe(up).pipe(down);
+            });
+            proxy.listen(0, '127.0.0.1');
+            t.after(async () => {
+                for (const socket of sockets) socket.destroy();
+                await new Promise<void>((resolve, reject) =>
+                    proxy.close((error) => (error ? reject(error) : resolve())),
+                );
+            });
+            await once(proxy, 'listening');
+            const address = proxy.address();
+            assert.ok(address && typeof address !== 'string' && address.address === '127.0.0.1');
+            await f.session.connect(
+                { ...f.server.options, port: address.port },
+                async (k) => k === f.server.pinned,
+            );
+            const rpc: ConsoleRpc = (r) =>
+                f.session.automationConsole(r, 'local-client', async () => f.store);
+            const client = f.adopt(new SshConsoleClient(rpc, 'local-client'));
+            await client.open(f.session.automationConnection, id(), ready, 6000, () => {});
+            const step = client.step(segment('fixture-stall'), 10000, () => {});
+            void step.catch(() => {});
+            for (let i = 0; i < 550 && !f.model.state.commands.includes('fixture-stall'); i++)
+                await wait(10);
+            assert.deepEqual(f.model.state.commands, ['fixture-stall']);
+            assert.equal(pairs.size, 1);
+            if (outage) {
+                for (const [down, up] of pairs) {
+                    down.destroy();
+                    up.destroy();
+                }
+            } else {
+                await client.close('cancelled').catch((error: unknown) => {
+                    assert.match(
+                        String(error),
+                        /Console arm is no longer current|Console ended with cancelled/,
+                    );
+                });
+            }
+            await assert.rejects(step);
+            for (let i = 0; i < 550 && (f.session.consoleBusy || !f.store.resourceClosed); i++)
+                await wait(10);
+            assert.equal(f.session.consoleBusy, false);
+            assert.equal(f.store.resourceClosed, true);
+            assert.equal(f.model.state.closes, 1);
+            assert.equal(f.store.snapshot?.shellClosed, true);
+            assert.equal(f.store.snapshot?.state, 'incomplete');
+            assert.equal(f.store.snapshot?.reason, outage ? 'transport-error' : 'cancelled');
+            assert.deepEqual(f.model.state.commands, ['fixture-stall']);
+        },
+    );
+}

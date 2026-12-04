@@ -54,7 +54,7 @@ async function memory(
     plans: readonly (readonly Step[])[],
     run: (f: {
         host: SshConsoleHost;
-        actors: { owned: boolean; cancels: number }[];
+        actors: { owned: boolean; cancels: number; reasons: string[] }[];
         open(
             index: number,
         ): Promise<{ protocol: 1; id: string; connection: string; capability: string }>;
@@ -73,7 +73,7 @@ async function memory(
     const privateGates = plans.flatMap((plan) =>
         plan.flatMap((step) => (step.held ? [step.held] : [])),
     );
-    const actors: { owned: boolean; cancels: number }[] = [];
+    const actors: { owned: boolean; cancels: number; reasons: string[] }[] = [];
     let created = 0,
         intervals = 0,
         factoryCalls = 0;
@@ -85,7 +85,7 @@ async function memory(
         createAutomationConsole() {
             const plan = plans[created++];
             assert.ok(plan, 'Unexpected additional actor admission.');
-            const state = { owned: false, cancels: 0 };
+            const state = { owned: false, cancels: 0, reasons: [] as string[] };
             actors.push(state);
             const actor = strict({
                 get owned() {
@@ -101,7 +101,8 @@ async function memory(
                     state.owned = true;
                     return null;
                 },
-                async cancel() {
+                async cancel(reason = 'cancelled') {
+                    state.reasons.push(reason);
                     const step = plan[state.cancels++];
                     assert.ok(step, 'Unexpected automatic re-cancellation.');
                     assert.equal(state.owned, true);
@@ -337,3 +338,36 @@ test(
         });
     },
 );
+
+for (const lossFirst of [true, false]) {
+    test(
+        lossFirst
+            ? 'transport loss retains its reason across stale Cancel'
+            : 'genuine Cancel retains its reason across a later transport loss',
+        { concurrency: false },
+        async (t) => {
+            const held = gate();
+            await memory(t, [[{ held }]], async (f) => {
+                const owner = await f.open(1);
+                const cancel = () =>
+                    f.host.dispatch({ ...owner, action: 'finish', reason: 'cancelled' });
+                if (lossFirst) f.host.invalidate('transport-loss');
+                const pending = observe(cancel());
+                await until(() => f.actors[0].cancels === 1);
+                if (!lossFirst) f.host.invalidate('transport-loss');
+                await pump();
+                assert.equal(f.actors[0].cancels, 1);
+                assert.equal(pending.done, false);
+                assert.deepEqual(f.actors[0].reasons, [
+                    lossFirst ? 'transport-error' : 'cancelled',
+                ]);
+                held.release();
+                await until(() => pending.done);
+                assert.equal(pending.error, undefined);
+                assert.equal(f.actors[0].owned, false);
+                assert.equal(f.actors[0].cancels, 1);
+                await f.host.shutdown();
+            });
+        },
+    );
+}

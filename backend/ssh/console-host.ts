@@ -84,13 +84,14 @@ export class SshConsoleHost {
             s.error = (error instanceof Error ? error.message : String(error)).slice(0, 512);
         s.port?.notify();
     }
-    invalidate() {
+    invalidate(reason: 'invalidate' | 'transport-loss' = 'invalidate') {
         this.epoch = randomBytes(16).toString('hex');
         const s = this.state;
         if (!s) return;
         this.lose(
             s,
             Error('Console connection changed; remote journal closure may be unacknowledged.'),
+            reason === 'transport-loss' ? 'transport-error' : 'cancelled',
         );
     }
     transportLost(owner: ConsoleOwner) {
@@ -105,13 +106,16 @@ export class SshConsoleHost {
         this.lose(
             s,
             Error('Console transport was lost; remote journal closure is unacknowledged.'),
+            'transport-error',
         );
     }
-    private lose(s: State, error: Error) {
+    private lose(s: State, error: Error, reason: 'cancelled' | 'transport-error' = 'cancelled') {
         s.loss ??= error;
         if (s.store instanceof GatewayConsoleRepository) s.store.transportLost(s.loss);
-        s.controller.abort();
-        const task = s.invalidation?.task ?? this.finish(s, 'cancelled');
+        if (reason === 'cancelled') s.controller.abort();
+        // The actor admits the loss reason before its abort listeners can treat it as Cancel.
+        const task = s.invalidation?.task ?? this.finish(s, reason);
+        if (reason === 'transport-error') s.controller.abort();
         // finish records admitted attempts; an already closed state only needs its status.
         s.invalidation ??= { task, failedWhileOwned: false };
         void task
@@ -168,7 +172,7 @@ export class SshConsoleHost {
         }
         this.receipts.clear();
     }
-    private async finish(s: State, reason: 'complete' | 'cancelled') {
+    private async finish(s: State, reason: 'complete' | 'cancelled' | 'transport-error') {
         if (s.phase === 'closed') return this.status(s);
         if (s.closing) {
             if (s.loss) s.invalidation = s.closing;
@@ -183,7 +187,7 @@ export class SshConsoleHost {
         const task = (async () => {
             try {
                 if (reason === 'complete') await s.bound.actor.finish();
-                else await s.bound.actor.cancel();
+                else await s.bound.actor.cancel(reason);
                 this.change(s, 'closed');
             } catch (error) {
                 failedWhileOwned = s.bound.actor.owned;
