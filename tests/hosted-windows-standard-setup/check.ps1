@@ -247,17 +247,20 @@ try {
         $boundFlags = '000000000'
         $callbackFlags = $stdout.SnapshotFlags()
         $surface = 'process-not-observable'
+        $modal = 'process-not-observable'
         $record = 'unobserved'
         try {
             if (-not $p.HasExited -and $p.StartTime.ToFileTimeUtc() -eq $start) {
                 $boundFlags = [HubHostedInstall]::BoundFinishFlags($reviewHandle,$owned,$install)
                 $surface = [HubHostedInstall]::FinishObservation($owned, $install)
+                $modal = [HubHostedInstall]::BoundFinishModal($reviewHandle,$owned)
                 $record = if (Test-Path -LiteralPath (Join-Path $install '.diagnostic-hub-installation.json') -PathType Leaf) { 'present' } else { 'absent' }
-                if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $start) { $surface = 'process-not-observable'; $record = 'unobserved' }
+                if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $start) { $surface = 'process-not-observable'; $modal = 'process-not-observable'; $record = 'unobserved' }
             }
-        } catch { $surface = 'process-not-observable'; $record = 'unobserved' }
+        } catch { $surface = 'process-not-observable'; $modal = 'process-not-observable'; $record = 'unobserved' }
         Write-Output ('HUB_STANDARD_SETUP_BOUND flags=' + $boundFlags + '; callbacks=' + $callbackFlags)
         Write-Output ('HUB_STANDARD_SETUP_FINISH surface=' + $surface + '; install-record=' + $record)
+        Write-Output ('HUB_STANDARD_SETUP_BOUND_MODAL ' + $modal)
     }
     throw
 } finally {

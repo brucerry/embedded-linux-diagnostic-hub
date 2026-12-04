@@ -197,6 +197,35 @@ public static class HubHostedInstall {
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr hwnd);
     // These flags are witness-only. ReadyBoundFinish and AdvanceBoundFinish are unchanged.
+    private static bool SameReviewRoot(IntPtr review,int pid) {
+        return Owned(review,pid) && ClassOf(review)=="#32770" && GetWindow(review,4)==IntPtr.Zero &&
+            GetProp(review,Intent)==(IntPtr)1;
+    }
+
+    // Observe a modal attached to the same Review dialog, even if its caption has
+    // changed or it is disabled. Never send a command or return dialog text.
+    public static string BoundFinishModal(IntPtr review,int pid) {
+        if (!SameReviewRoot(review,pid)) return "root-not-bound";
+        bool enabled=IsWindowEnabled(review);
+        IntPtr match=IntPtr.Zero;
+        int count=0;
+        if (!EnumWindows((window,ignored)=>{
+            if (Owned(window,pid) && ClassOf(window)=="#32770" && GetWindow(window,4)==review) {
+                match=window;
+                if (++count==2) return false;
+            }
+            return true;
+        },IntPtr.Zero) && count!=2) return "enumeration-failed";
+        if (!SameReviewRoot(review,pid) || IsWindowEnabled(review)!=enabled) return "changed";
+        if (count>1) return "multiple";
+        if (count==0) return enabled ? "enabled-no-modal" : "disabled-no-modal";
+        if (!Owned(match,pid) || ClassOf(match)!="#32770" || GetWindow(match,4)!=review) return "changed";
+        string reason=ModalReason(match,pid);
+        if (!SameReviewRoot(review,pid) || IsWindowEnabled(review)!=enabled ||
+            !Owned(match,pid) || ClassOf(match)!="#32770" || GetWindow(match,4)!=review) return "changed";
+        return "owned-modal:"+reason;
+    }
+
     public static string BoundFinishFlags(IntPtr review,int pid,string root) {
         if (review==IntPtr.Zero || pid<=0) return "000000000";
         bool exists=IsWindow(review);
