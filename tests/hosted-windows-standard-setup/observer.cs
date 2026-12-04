@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 public static class HubHostedInstall {
+    private const string FinishHeading = "Completing Diagnostic Hub 0.6.0 Setup";
     private const string Title = "Diagnostic Hub Setup 0.6.0";
     private delegate bool Visitor(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll", SetLastError=true)]
@@ -157,7 +158,7 @@ public static class HubHostedInstall {
         var root=Find(pid);
         if (root==IntPtr.Zero) return "root-missing";
         if (Ready(root,pid,"review",installRoot)) return "review-still-visible";
-        bool finish=ContainsStatic(root,pid,"Completing the");
+        bool finish=ContainsStatic(root,pid,FinishHeading);
         bool identity=ContainsStatic(root,pid,"Application: "+installRoot);
         if (finish && identity) return "finish-identity-visible";
         if (finish) return "finish-path-not-observed";
@@ -184,7 +185,7 @@ public static class HubHostedInstall {
             case "review": return FindChild(w,pid,"Edit",61001,root)!=IntPtr.Zero &&
                    FindChild(w,pid,"Static",61002,"Start menu: No    Desktop: No    Launch: No")!=IntPtr.Zero &&
                    FindChild(w,pid,"Static",-1,"Install Diagnostic Hub")!=IntPtr.Zero;
-            case "finish": return ContainsStatic(w,pid,"Completing the") &&
+            case "finish": return ContainsStatic(w,pid,FinishHeading) &&
                    ContainsStatic(w,pid,"Application: "+root);
             default: return false;
         }
@@ -205,7 +206,7 @@ public static class HubHostedInstall {
         bool dialog=ClassOf(review)=="#32770" && GetWindow(review,4)==IntPtr.Zero;
         bool enabled=IsWindowEnabled(review);
         bool intent=GetProp(review,Intent)==(IntPtr)1;
-        bool heading=ContainsStatic(review,pid,"Completing the");
+        bool heading=ContainsStatic(review,pid,FinishHeading);
         bool path=ContainsStatic(review,pid,"Application: "+root);
         var button=GetDlgItem(review,1);
         bool finish=Owned(button,pid) && GetParent(button)==review && ClassOf(button)=="Button" &&
@@ -216,7 +217,7 @@ public static class HubHostedInstall {
         return bits.ToString();
     }
     public static bool ReadyBoundFinish(IntPtr review,int pid,string root) {
-        return BoundReviewRoot(review,pid) && ContainsStatic(review,pid,"Completing the") &&
+        return BoundReviewRoot(review,pid) && ContainsStatic(review,pid,FinishHeading) &&
             ContainsStatic(review,pid,"Application: "+root);
     }
     public static bool AdvanceBoundFinish(IntPtr review,int pid,string root) {
