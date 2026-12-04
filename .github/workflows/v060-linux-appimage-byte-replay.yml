@@ -1,7 +1,7 @@
-name: Hub Linux packaged export recovery process-tree comparison
+name: Hub Linux packaged export process coverage report
 on:
     push:
-        branches: [ci/v060-linux-export-tree-20261205]
+        branches: [ci/v060-linux-export-tree-summary-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-tree-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-tree-summary-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,7 +110,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs"
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs"
                   mkdir -m 700 "$work/failure"
                   timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
@@ -157,3 +157,4 @@ jobs:
                       'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
                       'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,'treeComparison':trees,**proof}))
                   PYTHON
+                  node "$lane/tree-summary.cjs" "$work/gui.json" "$work/exit.json" "$digest"
