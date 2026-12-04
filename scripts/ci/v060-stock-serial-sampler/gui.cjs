@@ -1,5 +1,6 @@
 'use strict';
-const { execFileSync } = require('node:child_process');
+const { execFile,execFileSync } = require('node:child_process');
+const invoke=require('node:util').promisify(execFile);
 const { once } = require('node:events');
 const { createHash } = require('node:crypto');
 const assert = require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -12,6 +13,7 @@ const { _electron,expect }=require(path.join(root,'node_modules/@playwright/test
 const MiB=Number(mi);
 assert.ok([1,33].includes(MiB));
 const take=require('./proc-memory.cjs');
+const gaps=require('./sample-gaps.cjs');
 function hash(bytes){return createHash('sha256').update(bytes).digest('hex');}
 function crc32(bytes) {
     let c=0xffffffff;
@@ -79,13 +81,19 @@ const label=file=>fs.appendFileSync(path.join(work,'phase'),file+'\n',{flag:'a',
             catch(e){failed=e;}
         };
         let phase='capture';
-        label(phase);sample('baseline'); const cycleStart=performance.now();
+        const windows=[];
+        const enter=next=>{
+            if(windows.length)sample(phase); const at=performance.now();
+            if(windows.length)windows.at(-1).end=at;
+            phase=next;windows.push({phase,start:at});sample(phase);label(phase);
+        };
+        enter('capture');const cycleStart=performance.now();
         timer=setInterval(()=>sample(phase),250);
         const seed=new Uint8Array(16128).fill(65);
         assert.ok(typeof window==='undefined');
         const result=await page.evaluate(require('./write-read.cjs'),{MiB,crc32:crc32(seed),lastCrc32:crc32(seed.subarray(0,(MiB*1024*1024)%seed.length))});
         assert.equal(result.bytes,MiB*1024*1024);
-        phase='export'; label(phase);
+        enter('export');
         await page.getByRole('button',{name:'Automation',exact:true}).click();
         const flow=page.getByRole('region',{name:'Automation',exact:true});
         await flow.getByRole('navigation',{name:'Automation setup steps'}).getByRole('button',{name:/Connection/}).click();
@@ -95,39 +103,27 @@ const label=file=>fs.appendFileSync(path.join(work,'phase'),file+'\n',{flag:'a',
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible();
         const out=path.join(work,'capture-1.json');
         await results.getByRole('button',{name:'Download QA results',exact:true}).click();
-        execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'save-dialog.py'),String(role.main),out,'save'],
+        await invoke('/usr/bin/python3',['-IB',path.join(__dirname,'save-dialog.py'),String(role.main),out,'save'],
             {env:process.env,encoding:'utf8',timeout:12000});
         await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:25000});
-        const fd=fs.openSync(out,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
-        let data;
-        try {
-            const s=fs.fstatSync(fd); assert.ok(s.isFile()&&s.uid===process.getuid()&&s.size>0&&s.size<=80*1024**2);
-            data=fs.readFileSync(fd);
-            assert.equal(data.byteLength,s.size);
-        } finally { fs.closeSync(fd); }
-        const saved=JSON.parse(data);assert.equal(saved.captures.length,1);
-        const captured=saved.captures[0];assert.equal(captured.capture.id,result.id);
-        let got=0;const actual=createHash('sha256'),expected=createHash('sha256');
-        for(const obs of captured.rawObservations){
-            const bytes=Buffer.from(obs.base64,'base64');got+=bytes.length;actual.update(bytes);
-        }
-        for(let offset=0;offset<result.bytes;offset+=seed.length)expected.update(seed.subarray(0,Math.min(seed.length,result.bytes-offset)));
-        assert.equal(got,result.bytes);
-        const digest=actual.digest('hex');assert.equal(digest,expected.digest('hex'));
-        const preCleanup=performance.now(); phase='cleanup';label(phase);
+        const digestExport=async (mode,row)=>JSON.parse((await invoke(process.execPath,[path.join(__dirname,'verify-export.cjs'),out,mode,row.id,String(row.bytes)],
+            {encoding:'utf8',maxBuffer:4096,timeout:15000})).stdout);
+        const {digest,fileDigest}=await digestExport('verify',result);
+        const preCleanup=performance.now(); enter('cleanup');
         await page.evaluate(async (id)=>{
             const r=await window.diagnosticHub.captureStorage({op:'delete',id});
             if(!r.ok)throw Error('serial cleanup rejected');
             const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
             if(!l.ok||l.value.records.length)throw Error('serial catalog not empty');
         }, result.id);
-        assert.equal(hash(fs.readFileSync(out)),hash(data));
+        assert.equal((await digestExport('file',result)).fileDigest,fileDigest);
         const cycleMs=Math.round(performance.now()-cycleStart), cleanupMs=Math.round(performance.now()-preCleanup);
-        await new Promise(resolve=>setTimeout(resolve,1000));
-        sample('quiescent');
+        enter('settle');await new Promise(resolve=>setTimeout(resolve,1000));
+        sample(phase);windows.at(-1).end=performance.now();
         clearInterval(timer);timer=undefined;
         if(failed)throw Error('process sampler lost identity or counter');
         assert.ok(timeline.length>=4);
+        const sampling=gaps(timeline,windows);
         assert.equal(hash(fs.readFileSync(archive)),'b168e09a808436097ab8738579621763f5e0b929addf07d7a60a6e6540fe9ade');
         label('exit');
         await app.close();assert.deepEqual(await exit,[0,null]);
@@ -136,11 +132,13 @@ const label=file=>fs.appendFileSync(path.join(work,'phase'),file+'\n',{flag:'a',
             assert.equal(fsType(mount),''); assert.equal(hash(fs.readFileSync(input)),stockImage);
         }
         const peaks=ids.map((_pid,i)=>Math.max(...timeline.map(x=>x.roles[i].VmRSS)));
+        const sampleBytes=Buffer.from(JSON.stringify({windows,timeline})+'\n');
+        assert.ok(sampleBytes.length<=262144);
+        fs.writeFileSync(path.join(work,'samples.json'),sampleBytes,{flag:'wx',mode:0o600});
         fs.writeFileSync(receipt,JSON.stringify({MiB,...result,digest,normalExit:true,delivery,fsKind,cycleMs,cleanupMs,stockImage,resourceScope:'main and renderer RSS only',
             exportExact:true,captureDeleted:true,sandbox:true,baselineRss:start.map(x=>x.VmRSS),peakRss:peaks,
-            sampleCount:timeline.length,quiescentRss:timeline.at(-1).roles.map(x=>x.VmRSS),realSerialSource:false,
+            sampleCount:timeline.length,sampling,samplesSHA256:hash(sampleBytes),quiescentRss:timeline.at(-1).roles.map(x=>x.VmRSS),realSerialSource:false,
             releaseAcceptance:false,transport:'synthetic serial-tagged production storage IPC'})+'\n',{flag:'wx',mode:0o600});
-        fs.writeFileSync(path.join(work,'samples.json'),JSON.stringify(timeline)+'\n',{flag:'wx',mode:0o600});
     } finally {
         if(timer)clearInterval(timer);
         if(child.exitCode===null&&!child.signalCode)await app.close();

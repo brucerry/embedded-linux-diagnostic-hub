@@ -1,5 +1,5 @@
 """Bounded result checker for the diagnostic, never formal release acceptance."""
-import hashlib,json,pathlib,re,sys
+import hashlib,importlib.util,json,pathlib,re,sys
 want="7229b9e18d6a07f032c84497218533fc43dd5e0e7047ecb1c6d93f08b368d3db"
 def read(path,limit):
     with path.open("rb") as f: raw=f.read(limit+1)
@@ -23,8 +23,15 @@ def verify(d,e,delivery,size):
     else: assert delivery=="extracted-local-control" and d["fsKind"] is None
     return {k:d[k] for k in ("writeMs","readMs","cycleMs","cleanupMs","sampleCount","bytes","frames")}
 def main():
+    spec=importlib.util.spec_from_file_location("audit_sampling", pathlib.Path(__file__).resolve().with_name("audit_sampling.py"))
+    audit=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    assert len(sys.argv)==6
     r,rsha=read(pathlib.Path(sys.argv[1]),8192);e,esha=read(pathlib.Path(sys.argv[2]),262144)
     data=verify(r,e,sys.argv[3],int(sys.argv[4]))
-    print(json.dumps(dict(data,receiptSHA256=rsha,exitSHA256=esha,diagnosticOnly=True),sort_keys=True))
+    trace,tsha=read(pathlib.Path(sys.argv[5]),262144)
+    coverage=audit.verify_sampling(trace,tsha,r)
+    print(json.dumps(dict(data,receiptSHA256=rsha,exitSHA256=esha,sampling=coverage,
+                          samplesSHA256=tsha,diagnosticOnly=True),sort_keys=True))
 if __name__=="__main__":
     main()

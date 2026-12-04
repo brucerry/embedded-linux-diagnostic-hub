@@ -15,6 +15,7 @@ scratch=$(mktemp -d "$HOME/.hx.XXXXXXXX")
 session=$(mktemp -d "$scratch/session.XXXXXXXX")
 work=$(mktemp -d "$session/normal.XXXXXXXX")
 mkdir -m 700 "$session/runtime" "$work/profile" "$scratch/tmp"
+python3 -IB "$lane/audit_controls.py"
 python3 -IB "$lane/pin-runtime-inputs.py" "$image" "$want" "$scratch/pinned.json"
 if ! env -i HOME="$HOME" PATH="$PATH" LC_ALL=C.UTF-8 TMPDIR="$scratch/tmp" XDG_SESSION_TYPE=x11 GTK_USE_PORTAL=0 \
     XDG_RUNTIME_DIR="$session/runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$session/runtime/absent-bus" \
@@ -28,6 +29,6 @@ if ! env -i HOME="$HOME" PATH="$PATH" LC_ALL=C.UTF-8 TMPDIR="$scratch/tmp" XDG_S
     if [[ -f $work/phase ]]; then tail -n 1 "$work/phase" >&2; fi
     exit 1
 fi
-result=$(python3 -IB "$lane/check.py" "$scratch/result.json" "$scratch/exit.json" fuse 33)
+result=$(python3 -IB "$lane/check.py" "$scratch/result.json" "$scratch/exit.json" fuse 33 "$work/samples.json")
 printf '::notice title=Stock Serial storage diagnostic::%s\n' "$result"
 printf '%s  %s\n' "$want" "$image" | sha256sum -c -
