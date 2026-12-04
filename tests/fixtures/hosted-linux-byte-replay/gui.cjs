@@ -111,7 +111,7 @@ async function main(args) {
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
-        let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null;
+        let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null, treeComparison=null;
         if(exportFailure) {
             const {startExportRecoveryMemory}=require('./export-recovery-memory.cjs');
             const monitor=startExportRecoveryMemory([identity.mainPid,identity.rendererPid],()=>app.evaluate(
@@ -120,11 +120,19 @@ async function main(args) {
             const owners={main:identity.mainPid,renderer:identity.rendererPid};
             const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics()
                 .map(({pid,type,creationTime})=>({pid,type,creationTime})));
-            const helpers=[];
+            const {describeTreeComparison}=require('./os-census.cjs');
+            const helpers=[], comparisons=[];
+            a.ok(fs.existsSync('/proc/'+owners.main+'/task/'+owners.main+'/children'),
+                'Hosted runner lacks the scoped process children interface');
             const checkpoint=async stage=>{
                 await monitor.checkpoint(stage);
                 let result;
-                try {result=await observeHelpers(snapshot,owners);}
+                try {
+                    comparisons.push({stage,...await describeTreeComparison(owners.main,async()=>{
+                        result=await observeHelpers(snapshot,owners);
+                        return result.sampled;
+                    })});
+                }
                 catch(error) {throw Error('helper observation at '+stage+': '+error.message,{cause:error});}
                 helpers.push({stage,...result});
             };
@@ -133,6 +141,7 @@ async function main(args) {
             exportRecoveryMemory=monitor.finish();
             a.deepEqual(helpers.map(r=>r.stage),exportRecoveryMemory.rows.map(r=>r.stage));
             a.ok(helpers.some(r=>r.sampled.some(s=>!s.primary)),'No app-reported helper observed');
+            treeComparison=comparisons;
             helperMemory={scope:'electron-reported-app-processes',rows:helpers,
                 allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
@@ -192,7 +201,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

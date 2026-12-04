@@ -1,7 +1,7 @@
-name: Hub Linux packaged export recovery helper memory
+name: Hub Linux packaged export recovery process-tree comparison
 on:
     push:
-        branches: [ci/v060-linux-export-helper-memory-20261205]
+        branches: [ci/v060-linux-export-tree-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-helper-memory-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-tree-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,7 +110,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs"
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs"
                   mkdir -m 700 "$work/failure"
                   timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
@@ -145,7 +145,15 @@ jobs:
                       assert len({s['pid'] for s in row['sampled']})==len(row['sampled'])
                       assert sorted(s['role'] for s in row['sampled'] if s['primary'])==['main','renderer']
                       assert all(type(s['rssBytes']) is int and s['rssBytes']>0 for s in row['sampled'])
+                  trees=gui['treeComparison']
+                  assert [r['stage'] for r in trees]==[r['stage'] for r in rows]
+                  for r in trees:
+                      assert r['scope']=='stable-owned-main-process-tree-at-two-observations'
+                      assert r['sharedCount']>=2 and r['transientProcessesFullyObserved'] is False
+                      assert r['fullMemoryQualification'] is False
+                      assert sum(r['osOnlyClasses'].values())==r['osOnlyCount']
+                      assert sum(r['appOnlyRoles'].values())==r['appOnlyCount']
                   print(json.dumps({'kind':'same-job-native-export-recovery-memory','sha256':digest,
                       'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
-                      'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,**proof}))
+                      'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,'treeComparison':trees,**proof}))
                   PYTHON
