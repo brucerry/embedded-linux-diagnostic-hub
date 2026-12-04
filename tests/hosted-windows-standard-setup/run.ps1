@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '')
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly)
 $ErrorActionPreference = 'Stop'
+if ($MaintenanceOnly -and $EvidenceDirectory) { throw 'Maintenance cannot emit a first-launch receipt.' }
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -76,6 +77,7 @@ try {
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid)) { $start.ArgumentList.Add($arg) }
+    if ($MaintenanceOnly) { $start.ArgumentList.Add('-MaintenanceOnly') }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -114,13 +116,17 @@ try {
     if ($childExit -ne 0 -or $childStderr) { throw 'Standard account trial failed.' }
     $repairMarker = 'HUB_NORMAL_REPAIR diagnostic-only; same-owned-profile=preserved; owned-transaction=changed; payload=verified'
     $repairRows = @($out.Result -split '\r?\n' | Where-Object { $_ -ceq $repairMarker })
-    if ($repairRows.Count -ne 1) { throw 'Expected one verified repair observation.' }
-    Write-Output $repairMarker
     $stage = 'child-receipt'
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })
-    if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }
-    $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
-    & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
+    if ($MaintenanceOnly) {
+        $only = @($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_MAINTENANCE_ONLY first-launch=not-run; release-acceptance=false' })
+        if ($repairRows.Count -ne 1 -or $only.Count -ne 1 -or $rows.Count -ne 0) { throw 'Maintenance-only scope was not verified.' }
+        $record = @{kind='maintenance-only'; source=$Source; setupSHA256=$setupDigest; payloadManifestSHA256=$payloadDigest; releaseAcceptance=$false}
+    } else {
+        if ($rows.Count -ne 1 -or $repairRows.Count -ne 0) { throw 'Expected one first-launch receipt only.' }
+        $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
+        & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
+    }
 } catch {
     $inner = $_.Exception
     $nativeCode = 'unknown'
@@ -148,6 +154,12 @@ try {
 if (-not $record) { throw 'No bounded observation receipt.' }
 $record.previousCandidateByteMatch = $previous
 $record.ownedAccountRemoved = $true
+if ($MaintenanceOnly) {
+    Write-Output 'HUB_NORMAL_REPAIR diagnostic-only; same-owned-profile=preserved; owned-transaction=changed; payload=verified'
+    Write-Output ('::notice title=Windows normal Repair without first launch::' + ($record | ConvertTo-Json -Compress))
+    return
+}
+
 if ($EvidenceDirectory) {
     $base = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
     $destination = [IO.Path]::GetFullPath($EvidenceDirectory)

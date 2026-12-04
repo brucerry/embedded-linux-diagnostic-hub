@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -211,6 +211,13 @@ try {
     $appPath = Join-Path $install 'Diagnostic Hub.exe'
     if (-not $byPath.ContainsKey('Diagnostic Hub.exe')) { throw 'Installed app is not in the verified manifest.' }
     Write-Output 'HUB_SETUP_MILESTONE installed-files-verified'
+    if ($MaintenanceOnly) {
+        . (Join-Path $PSScriptRoot 'repair.ps1')
+        $phase = 'normal-repair'
+        Invoke-HubOwnedRepair $install $setup $manifestPath $AccountSid
+        Write-Output 'HUB_MAINTENANCE_ONLY first-launch=not-run; release-acceptance=false'
+        return
+    }
     $phase = 'app-launch-exit'
     $phase = 'app-launch-preflight'
     $launch = [Diagnostics.ProcessStartInfo]::new()
@@ -275,9 +282,6 @@ try {
     $phase = 'app-stream-verification'
     if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; coldDefaultProfile=$true; launchArgumentCount=0; stderrEmpty=$true; runtimeOverrideCount=0; releaseAcceptance=$false}
-    . (Join-Path $PSScriptRoot 'repair.ps1')
-    $phase = 'normal-repair'
-    Invoke-HubOwnedRepair $install $setup $manifestPath $AccountSid
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
