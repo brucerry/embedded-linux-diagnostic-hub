@@ -47,7 +47,12 @@ def writer(root, label):
     if os.name=="nt":
         import msvcrt
         msvcrt.setmode(2,os.O_BINARY)
+    start=time.time_ns()
+    time.sleep(.035)
     require(os.write(2, token * count)==count, "short write")
+    time.sleep(.035)
+    end=time.time_ns()
+    (root/(label+".interval")).write_text(json.dumps([start,end]),encoding="ascii")
 
 def command(root, action, *args):
     return [sys.executable, "-IB", THIS, action, str(root), *args]
@@ -108,6 +113,10 @@ def orchestrate(control_path=None):
                     for actual,labels in ((j,("first","second")),(d,("decoy",))):
                         expected=b"".join(ROWS[label][0]*ROWS[label][1] for label in labels)
                         require(sorted(actual)==sorted(expected),"inherited and decoy channel separation failed")
+                    for role in ROWS:
+                        begin,end=json.loads((root/(role+".interval")).read_text(encoding="ascii"))
+                        require(start_ns<=begin<end<=time.time_ns() and end-begin<2*10**9,"invalid individual pipe interval")
+                        rows[role].update(start_ns=begin,end_ns=end)
                     if control_path is not None:
                         with control_path.open("x",encoding="ascii") as f:
                             json.dump({"start_ns":start_ns,"end_ns":time.time_ns(),"writers":rows,"ordinary":ordinary},f)

@@ -27,10 +27,18 @@ try {
     $null = & $logman start $session -p ($expectedProvider.ToString('B')) 0x210 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
     if ($LASTEXITCODE -ne 0) { throw 'ETW_START_REFUSED' }
     $started = $true
+    Add-Type -LiteralPath (Join-Path $PSScriptRoot 'NamedPipeControl.cs')
+    $named = [HubNamedPipeControl]::Run()
+    if ($named.verified -ne $true -or $named.bytes -ne 113 -or $named.thread -le 0) { throw 'NAMED_PIPE_CONTROL_REFUSED' }
+    Write-Output 'HUB_ETW_PIPE namedWriteVerified 1'
     $out = & $py -IB (Join-Path $PSScriptRoot 'known-writers.py') ground-truth $truth
     if ($LASTEXITCODE -ne 0 -or @($out).Count -ne 1) { throw 'PIPE_FIXTURE_REFUSED' }
     $r = $out | ConvertFrom-Json
     if ($r.sharedBytes -ne 98 -or $r.decoyBytes -ne 79 -or $r.nativeBirthTimes -ne $true) { throw 'PIPE_FIXTURE_INVALID' }
+    $facts = Get-Content -LiteralPath $truth -Raw | ConvertFrom-Json -AsHashtable
+    $facts['named'] = $named
+    $facts | ConvertTo-Json -Depth 6 -Compress | Set-Content -LiteralPath $truth -Encoding utf8NoBOM
+    Write-Output 'HUB_ETW_PIPE inheritedWritesVerified 1'
     $native = [HubKnownWritersTraceStats]::Stop($session)
     $started = $false
     $counters = [ordered]@{ source='ControlTraceW-stop'; eventsLost=$native[0];
@@ -67,7 +75,7 @@ try {
         $keys = @('xmlEvent','supportedEventNamespace','providerMatch','hasExecution','hasUtcTime',
             'hasEventData','hasUserData','providerByName','looksLikeWrite','issuingThreadField',
             'ioSizeField','fileObjectField','matchesPidHeader','matchesIssuingThread',
-            'matchingThreadInWindow','joinedWrite','ordinaryFileWriteMatch')
+            'matchingThreadInWindow','joinedWrite','ordinaryFileWriteMatch','namedPipeWriteMatch','knownThreadBeforeWindow','knownThreadAfterWindow')
         if ($null -eq $v.stageCounts -or @($v.stageCounts.PSObject.Properties).Count -ne $keys.Count) { throw 'ETW_RECEIPT_INVALID' }
         foreach ($key in $keys) {
             $entry = $v.stageCounts.PSObject.Properties[$key]

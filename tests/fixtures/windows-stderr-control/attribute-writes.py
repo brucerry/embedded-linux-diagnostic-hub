@@ -41,7 +41,7 @@ def loss_known_zero(stats):
 
 STAGES=('xmlEvent','supportedEventNamespace','providerMatch','hasExecution','hasUtcTime',
         'hasEventData','hasUserData','providerByName','looksLikeWrite','issuingThreadField','ioSizeField','fileObjectField',
-        'matchesPidHeader','matchesIssuingThread','matchingThreadInWindow','joinedWrite','ordinaryFileWriteMatch')
+        'matchesPidHeader','matchesIssuingThread','matchingThreadInWindow','joinedWrite','ordinaryFileWriteMatch','namedPipeWriteMatch','knownThreadBeforeWindow','knownThreadAfterWindow')
 def bump(stats, name):
     if stats is not None:
         stats[name]=min(100_000,stats[name]+1)
@@ -69,6 +69,14 @@ def evaluate(trace,stats,ground,counts=None):
         require((birth-116444736000000000)*100<=start,'invalid_writer_creation_time')
         pids.add(pid)
         bythread[thread]=(role,pid)
+    named=ground.get('named')
+    if named is not None:
+        require(named['verified'] is True and named['bytes']==113 and
+                0<named['start_ns']<named['end_ns']<=start and named['pid']>0 and
+                named['pid'] not in pids and named['thread']>0 and named['thread'] not in bythread,
+                'invalid_named_control')
+    for row in ground['writers'].values():
+        require(start<=row.get('start_ns',start)<row.get('end_ns',end)<=end,'invalid_writer_interval')
     ordinary=ground.get('ordinary')
     if ordinary is not None:
         require(ordinary['verified'] is True and ordinary['bytes']==4096 and
@@ -124,12 +132,20 @@ def evaluate(trace,stats,ground,counts=None):
                         if (ordinary and issuing==ordinary['thread'] and number(exe.get('ProcessID'))==ordinary['pid']
                                 and number(raw_size)==ordinary['bytes'] and number(raw_obj)>0 and write_marker(system,local)
                                 and ordinary['start_ns']<=utc_ns(when.get('SystemTime',''))<=ordinary['end_ns']):
-                            bump(counts,'ordinaryFileWriteMatch')
+                            bump(counts,'ordinaryFileWriteMatch','namedPipeWriteMatch','knownThreadBeforeWindow','knownThreadAfterWindow')
+                        if (named and issuing==named['thread'] and number(exe.get('ProcessID'))==named['pid']
+                                and number(raw_size)==named['bytes'] and number(raw_obj)>0 and write_marker(system,local)
+                                and named['start_ns']<=utc_ns(when.get('SystemTime',''))<=named['end_ns']):
+                            bump(counts,'namedPipeWriteMatch')
                         if issuing in bythread:
                             bump(counts,'matchesIssuingThread')
                             role,pid=bythread[issuing]
                             timestamp=utc_ns(when.get('SystemTime',''))
-                            if start<=timestamp<=end:
+                            window=ground['writers'][role]
+                            begin,finish=window.get('start_ns',start),window.get('end_ns',end)
+                            if timestamp<begin: bump(counts,'knownThreadBeforeWindow')
+                            elif timestamp>finish: bump(counts,'knownThreadAfterWindow')
+                            if begin<=timestamp<=finish:
                                 bump(counts,'matchingThreadInWindow')
                                 obj,size=number(raw_obj),number(raw_size)
                                 # Accept only a corroborated PID and an explicitly identified Write keyword.
