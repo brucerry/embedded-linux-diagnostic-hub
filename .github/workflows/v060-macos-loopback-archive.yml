@@ -1,7 +1,7 @@
 name: Hub hosted Mac same-job browser ZIP
 on:
   push:
-    branches: [ci/v060-macos-same-job-zip-20261205]
+    branches: [ci/v060-macos-same-job-zip-icon-runtime-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-same-job-zip-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-same-job-zip-icon-runtime-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 24
@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos-same-job-zip-20261205 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-same-job-zip-icon-runtime-20261205 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
@@ -51,7 +51,15 @@ jobs:
           npm ci --ignore-scripts
           node scripts/verify-shipping-ssh2.cjs
           npm run build
+          # Icon generation uses Playwright's locked Chromium, separate from
+          # preinstalled Chrome for Testing used in the headed intake step.
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/hub-build-icon-$GITHUB_RUN_ID"
+          test ! -e "$PLAYWRIGHT_BROWSERS_PATH" && test ! -L "$PLAYWRIGHT_BROWSERS_PATH"
+          mkdir -m 700 "$PLAYWRIGHT_BROWSERS_PATH"
+          node -e 'for(const n of ["playwright","playwright-core","@playwright/test"]){ const v=require(n+"/package.json").version; if(v!=="1.63.0"||require("./package-lock.json").packages["node_modules/"+n].version!==v) process.exit(1) }'
+          npx --no-install playwright install chromium
           node scripts/generate-macos-icon.mjs
+          test -s release/macos-icon.png
           npx --no-install electron-builder --mac dir --arm64 --publish never \
             --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
           GITHUB_SHA="$HUB_PRODUCT_SHA" node scripts/package-macos.mjs 'release/mac-arm64/Diagnostic Hub.app' arm64
