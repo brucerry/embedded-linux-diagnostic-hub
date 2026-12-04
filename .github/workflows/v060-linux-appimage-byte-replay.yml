@@ -1,7 +1,7 @@
-name: Hub Linux packaged export process coverage report
+name: Hub Linux packaged export rooted process RSS
 on:
     push:
-        branches: [ci/v060-linux-export-tree-summary-20261205]
+        branches: [ci/v060-linux-export-tree-rss-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-tree-summary-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-tree-rss-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30

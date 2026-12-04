@@ -30,23 +30,31 @@ function project(gui,closure,digest) {
         const {sharedCount:shared,appOnlyCount:appOnly,osOnlyCount:osOnly}=r;
         for(const n of [shared,appOnly,osOnly]) a.ok(Number.isSafeInteger(n)&&n>=0&&n<=64);
         a.ok(shared>=2&&shared+appOnly<=64&&shared+osOnly<=64);
-        return {stage:r.stage,shared,appOnly,osOnly,
+        const buckets=r.rss;
+        a.deepEqual(Object.keys(buckets).sort(),['osOnlyRssBytes','rootedTreeRssBytes','sharedPagesMayBeCountedMoreThanOnce','sharedRssBytes'].sort());
+        const {sharedRssBytes,osOnlyRssBytes,rootedTreeRssBytes}=buckets;
+        for(const n of [sharedRssBytes,osOnlyRssBytes,rootedTreeRssBytes])
+            a.ok(Number.isSafeInteger(n)&&n>=0&&n%(1024)===0);
+        a.ok(sharedRssBytes>0&&(osOnly===0?osOnlyRssBytes===0:osOnlyRssBytes>0));
+        a.equal(rootedTreeRssBytes,sharedRssBytes+osOnlyRssBytes);
+        a.equal(buckets.sharedPagesMayBeCountedMoreThanOnce,true);
+        return {stage:r.stage,shared,appOnly,osOnly,sharedRssBytes,osOnlyRssBytes,rootedTreeRssBytes,
             appRoles:counts(r.appOnlyRoles,roles,appOnly),
             osClasses:counts(r.osOnlyClasses,os,osOnly)};
     });
-    return {schema:1,kind:'hub-linux-process-coverage-counts',appImageSha:digest,rows,
+    return {schema:2,kind:'hub-linux-process-coverage-rss',appImageSha:digest,rows,sharedPagesMayBeCountedMoreThanOnce:true,
         transientProcessesFullyObserved:false,fullMemoryQualification:false};
 }
 function publish(result) {
     const columns=(raw)=>Object.entries(raw).map(([k,n])=>k+': '+n).join(', ')||'None';
     const markdown=['## Linux process coverage at seven export recovery checkpoints','',
-        'Counts compare Electron with the rooted Linux process tree at each checkpoint. Not a full memory qualification.','',
-        '| Checkpoint | Shared | Electron only | Linux only | Electron-only roles | Linux-only categories |',
-        '|---|---:|---:|---:|---|---|',
-        ...result.rows.map(r=>`| ${r.stage} | ${r.shared} | ${r.appOnly} | ${r.osOnly} | ${columns(r.appRoles)} | ${columns(r.osClasses)} |`),''].join('\n');
+        'Counts compare Electron with the rooted Linux process tree at each checkpoint. RSS is summed per process and can count shared pages more than once. Not a full memory qualification.','',
+        '| Checkpoint | Shared | Electron only | Linux only | Electron-only roles | Linux-only categories | Shared RSS (MiB) | Linux-only RSS (MiB) | Rooted tree RSS (MiB) |',
+        '|---|---:|---:|---:|---|---|---:|---:|---:|',
+        ...result.rows.map(r=>`| ${r.stage} | ${r.shared} | ${r.appOnly} | ${r.osOnly} | ${columns(r.appRoles)} | ${columns(r.osClasses)} | ${(r.sharedRssBytes/1048576).toFixed(1)} | ${(r.osOnlyRssBytes/1048576).toFixed(1)} | ${(r.rootedTreeRssBytes/1048576).toFixed(1)} |`),''].join('\n');
     const data=JSON.stringify(result);
     a.ok(Buffer.byteLength(data)<=4096&&!/[\r\n%]/.test(data));
-    return {markdown,notice:'::notice title=Hub Linux process coverage counts::'+data};
+    return {markdown,notice:'::notice title=Hub Linux rooted process RSS::'+data};
 }
 function readBounded(file) {
     const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);

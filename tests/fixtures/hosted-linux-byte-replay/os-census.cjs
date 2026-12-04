@@ -75,7 +75,7 @@ function observeSelected(root,selected,io=host) {
     return {rows,scope:'operator-selected-pid-ancestry-only',unlistedDescendantsChecked:false};
 }
 async function describeTreeComparison(main,observation,io=host,
-    readExe=pid=>fs.readlinkSync('/proc/'+pid+'/exe')) {
+    readExe=pid=>fs.readlinkSync('/proc/'+pid+'/exe'),sample) {
     let byPid=new Map();
     const result=await compareToMetrics(main,async()=>{
         const reported=await observation();
@@ -103,8 +103,30 @@ async function describeTreeComparison(main,observation,io=host,
             ['diagnostic-hub','Diagnostic Hub','electron'].includes(exe)?'hub-executable':'unclassified';
         osOnlyClasses[category]=(osOnlyClasses[category]??0)+1;
     }
-    return {scope:result.scope,sharedCount:result.both.length,appOnlyCount:result.onlyApp.length,
+    const rss=sampleTreeRss(checked,result.onlyTree,sample);
+    a.deepEqual(census(main,io),checked,'Process tree changed across rooted RSS read');
+    return {rss,scope:result.scope,sharedCount:result.both.length,appOnlyCount:result.onlyApp.length,
         osOnlyCount:result.onlyTree.length,appOnlyRoles:rootlessLabels,osOnlyClasses,
         transientProcessesFullyObserved:false,fullMemoryQualification:false};
 }
-module.exports={census,compareToMetrics,parseStat,observeSelected,describeTreeComparison};
+function sampleTreeRss(rows,osOnly,sample=require('./memory-pilot.cjs').procSample) {
+    a.ok(rows.length>=2&&rows.length<=64);
+    const pids=new Set(rows.map(r=>r.pid)), only=new Set(osOnly);
+    a.equal(pids.size,rows.length);
+    a.equal(only.size,osOnly.length);
+    a.ok(osOnly.every(pid=>pids.has(pid)));
+    let sharedRssBytes=0,osOnlyRssBytes=0;
+    for(const row of rows) {
+        a.equal(row.terminal,false);
+        const observed=sample(row.pid,row.start);
+        a.equal(observed.start,row.start);
+        a.ok(Number.isSafeInteger(observed.rssBytes)&&observed.rssBytes>0);
+        if(only.has(row.pid)) osOnlyRssBytes+=observed.rssBytes;
+        else sharedRssBytes+=observed.rssBytes;
+        a.ok(Number.isSafeInteger(sharedRssBytes+osOnlyRssBytes));
+    }
+    return {sharedRssBytes,osOnlyRssBytes,
+        rootedTreeRssBytes:sharedRssBytes+osOnlyRssBytes,
+        sharedPagesMayBeCountedMoreThanOnce:true};
+}
+module.exports={census,compareToMetrics,parseStat,observeSelected,describeTreeComparison,sampleTreeRss};

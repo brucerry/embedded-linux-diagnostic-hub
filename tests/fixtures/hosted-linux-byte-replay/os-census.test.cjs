@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict');
-const {census,compareToMetrics,observeSelected,describeTreeComparison}=require('./os-census.cjs');
+const {census,compareToMetrics,observeSelected,describeTreeComparison,sampleTreeRss}=require('./os-census.cjs');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 const stat=(pid,ppid,start)=>pid+' (sample ) name) S '+ppid+' '+Array(17).fill(0).join(' ')+' '+start;
 function mock(changed=false) {
@@ -58,7 +58,7 @@ test('reports category counts rather than PIDs, paths or command lines',async()=
         {pid:10,start:'1000',role:'main'},
         {pid:20,start:'2000',role:'renderer'},
         {pid:80,start:'8000',role:'utility'},
-    ],mock(),()=>'/owner-test/chrome_crashpad_handler');
+    ],mock(),()=>'/owner-test/chrome_crashpad_handler',(pid,start)=>({start,rssBytes:pid*4096}));
     a.deepEqual([r.sharedCount,r.osOnlyCount,r.appOnlyCount],[2,1,1]);
     a.deepEqual(r.osOnlyClasses,{crashpad:1});
     a.deepEqual(r.appOnlyRoles,{utility:1});
@@ -69,7 +69,20 @@ test('reports category counts rather than PIDs, paths or command lines',async()=
 test('restricted executable metadata remains counted but unclassified',async()=>{
     const r=await describeTreeComparison(10,async()=>[
         {pid:10,start:'1000',role:'main'},{pid:20,start:'2000',role:'renderer'},
-    ],mock(),()=>{throw Object.assign(Error('restricted'),{code:'EACCES'});});
+    ],mock(),()=>{throw Object.assign(Error('restricted'),{code:'EACCES'});},(pid,start)=>({start,rssBytes:pid*4096}));
     a.deepEqual(r.osOnlyClasses,{unreadable:1});
     a.equal(r.osOnlyCount,1);
+});
+
+test('includes OS-only RSS, rejects stale identity and does not call it unique physical memory',()=>{
+    const rows=census(10,mock());
+    const sample=(pid,start)=>({start,rssBytes:pid*4096});
+    const result=sampleTreeRss(rows,[30],sample);
+    a.deepEqual([result.sharedRssBytes,result.osOnlyRssBytes,result.rootedTreeRssBytes],
+        [30*4096,30*4096,60*4096]);
+    a.equal(result.sharedPagesMayBeCountedMoreThanOnce,true);
+    a.equal(sampleTreeRss(rows,[],sample).osOnlyRssBytes,0);
+    a.throws(()=>sampleTreeRss(rows,[99],sample));
+    a.throws(()=>sampleTreeRss(rows,[30],(pid,start)=>sample(pid,pid===30?'9900':start)));
+    a.throws(()=>sampleTreeRss(rows,[30],(pid,start)=>({start,rssBytes:0})));
 });
