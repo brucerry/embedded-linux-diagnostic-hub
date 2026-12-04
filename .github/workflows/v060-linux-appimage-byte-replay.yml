@@ -1,7 +1,7 @@
-name: Hub Linux repeated capture and export pilot
+name: Hub Linux capture export clear and reopen pilot
 on:
     push:
-        branches: [ci/v060-linux-repeat-export-pilot-20261204]
+        branches: [ci/v060-linux-reopen-export-pilot-20261204]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-repeat-export-pilot-20261204' &&
+            github.ref == 'refs/heads/ci/v060-linux-reopen-export-pilot-20261204' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,7 +110,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/repeat-export.test.cjs"
+                  node --test "$lane/repeat-export.test.cjs" "$lane/reopen-export.test.cjs"
                   for mode in normal forced; do
                       mkdir -m 700 "$work/$mode"
                       timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit-$mode.json" -- \
@@ -127,5 +127,21 @@ jobs:
                   assert pilot['mode']==mode and pilot['fullMemoryQualification'] is False
                   assert [c['ordinal'] for c in pilot['cycles']]==[1,2]
                   print(json.dumps({'kind':'independent-child-retirement','mode':mode,'noOwnedChildren':True,'releaseAcceptance':False}))
+                  PYTHON
+                      timeout --kill-after=5s 75s python3 -IB "$lane/observe-exit.py" 5 "$work/reopen-exit-$mode.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$mode" "$digest" "--reopen-$mode" "$work/gui-$mode.json" | tee "$work/reopen-$mode.json" | tee -a "$GITHUB_STEP_SUMMARY"
+                      python3 -IB - "$work/reopen-exit-$mode.json" "$work/reopen-$mode.json" "$mode" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import json,sys
+                  exit_path,gui_path,mode,digest=sys.argv[1:]
+                  clean=json.load(open(exit_path))
+                  assert clean['noOwnedChildren'] is True and clean['driverExit']==0
+                  gui=json.load(open(gui_path))
+                  assert gui['normalExit'] is True and gui['mountReleased'] is True and gui['artifactSHA256']==digest
+                  reopen=gui['reopenEvidence']
+                  assert reopen['mode']==mode
+                  for name in ('profileReused','controlRecovered','clearedCapturesAbsent','exportsUnchanged','controlRemoved'):
+                      assert reopen[name] is True
+                  print(json.dumps({'kind':'independent-reopen-retirement','mode':mode,'noOwnedChildren':True}))
                   PYTHON
                   done

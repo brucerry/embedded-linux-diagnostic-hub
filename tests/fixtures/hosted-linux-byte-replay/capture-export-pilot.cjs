@@ -13,6 +13,15 @@ function checks(result, digest) {
     if(digest) {a.match(digest.digest,/^[a-f0-9]{64}$/);a.match(digest.fileDigest,/^[a-f0-9]{64}$/);}
 }
 
+async function createStorageCapture(page) {
+    const seed=new Uint8Array(16128).fill(65);
+    const hex=b=>crc32(b).toString(16).padStart(8,'0');
+    const result=await page.evaluate(require('./write-read.cjs'),
+        {MiB,crc32:hex(seed),lastCrc32:hex(seed.subarray(0,(MiB*1024**2)%seed.length))});
+    checks(result);
+    return result;
+}
+
 async function captureExportPilot(app,page,expect,identity,work,env,options={mode:"normal",ordinal:1}) {
     a.ok(['normal','forced'].includes(options.mode));
     a.ok([1,2].includes(options.ordinal));
@@ -42,11 +51,7 @@ async function captureExportPilot(app,page,expect,identity,work,env,options={mod
     try {
         enter('capture');
         timer=setInterval(()=>{if(err)return;try{_sample(phase);}catch(e){err=e;}},250);
-        const seed=new Uint8Array(16128).fill(65);
-        const hex=b=>crc32(b).toString(16).padStart(8,'0');
-        const result=await page.evaluate(require('./write-read.cjs'),
-            {MiB,crc32:hex(seed),lastCrc32:hex(seed.subarray(0,(MiB*1024**2)%seed.length))});
-        checks(result);
+        const result=await createStorageCapture(page);
         enter('export');
         await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
         const flow=page.getByRole('region',{name:'Automation',exact:true});
@@ -85,4 +90,4 @@ async function captureExportPilot(app,page,expect,identity,work,env,options={mod
         throw Error('capture/export pilot refused at '+(phase??'admission'),{cause:e});
     } finally {if(timer)clearInterval(timer);}
 }
-module.exports={captureExportPilot,checks};
+module.exports={captureExportPilot,checks,createStorageCapture};

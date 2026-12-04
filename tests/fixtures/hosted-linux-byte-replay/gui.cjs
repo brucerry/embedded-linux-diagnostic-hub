@@ -49,9 +49,13 @@ function fsType(mount) {
 }
 
 async function main(args) {
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--repeat-normal','--repeat-forced'].includes(args[4])));
-    const memoryPilot=args[4]==='--memory-pilot', capturePilot=args[4]==='--capture-export-pilot';
-    const mode=args[4]==='--repeat-forced'?'forced':args[4]==='--repeat-normal'?'normal':null;
+    const option=args[4];
+    const reopening=['--reopen-normal','--reopen-forced'].includes(option);
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--repeat-normal','--repeat-forced'].includes(option))
+        || (args.length===6 && reopening));
+    const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
+    const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
+        ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
     const expected = args[3];
     a.notEqual(process.getuid(),0);
@@ -63,7 +67,19 @@ async function main(args) {
         XDG_CACHE_HOME:path.join(work,'cache'), XDG_DATA_HOME:path.join(work,'data'),
         XDG_RUNTIME_DIR:path.join(work,'xdg')};
     a.ok(env.DISPLAY && env.XAUTHORITY);
-    fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
+    if(!reopening) fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
+    const profile=path.join(work,'profile');
+    const {admitReopen,checkCatalog}=require('./reopen-export.cjs');
+    let prior=null;
+    if(reopening){
+        const receipt=fs.realpathSync(args[5]);
+        a.equal(receipt,path.join(path.dirname(work),'gui-'+mode+'.json'));
+        prior=admitReopen(JSON.parse(fs.readFileSync(receipt,'utf8')),mode,expected);
+        a.equal(fs.realpathSync(profile),profile);
+        const stat=fs.statSync(profile);
+        a.ok(stat.isDirectory()&&stat.uid===process.getuid());
+        a.equal(String(stat.ino),prior.profileInode);
+    }
     const appArgs=[`--user-data-dir=${work}/profile`];
     if(capturePilot||mode){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
@@ -94,8 +110,25 @@ async function main(args) {
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
-        let repeated=null;
-        if(mode){
+        let repeated=null,reopenEvidence=null;
+        const catalog=()=>page.evaluate(async()=>{
+            const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
+            if(!l.ok) throw Error('capture catalog unavailable');
+            return l.value.records.map(row=>row.id);
+        });
+        if(reopening){
+            const shape=await page.evaluate(()=>typeof globalThis.gc);
+            a.equal(shape,mode==='forced'?'function':'undefined');
+            checkCatalog(await catalog(),prior);
+            for(const record of prior.cycles) {
+                a.equal(digest(path.join(work,'capture-'+record.ordinal+'.json')),record.result.exportDigest);
+            }
+            const deleted=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),prior.controlId);
+            a.equal(deleted.ok,true);
+            a.deepEqual(await catalog(),[]);
+            reopenEvidence={mode,profileReused:true,controlRecovered:true,clearedCapturesAbsent:true,
+                exportsUnchanged:true,controlRemoved:true};
+        } else if(mode){
             const {procSample}=require('./memory-pilot.cjs');
             const pids=[identity.mainPid,identity.rendererPid];
             const starts=pids.map(pid=>procSample(pid).start);
@@ -121,6 +154,10 @@ async function main(args) {
                     }
                 });
             } finally { if(protocol) await protocol.detach(); }
+            const control=await require('./capture-export-pilot.cjs').createStorageCapture(page);
+            repeated.controlId=control.id;
+            repeated.profileInode=String(fs.statSync(profile).ino);
+            checkCatalog(await catalog(),repeated);
         }
         await app.close();
         a.deepEqual(await exit,[0,null]);
@@ -129,7 +166,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
