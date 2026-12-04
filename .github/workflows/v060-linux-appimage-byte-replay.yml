@@ -1,7 +1,7 @@
-name: Hub Linux packaged matched export and capture-only RSS
+name: Hub Linux reversed paired export memory
 on:
     push:
-        branches: [ci/v060-linux-export-control-rss-20261205]
+        branches: [ci/v060-linux-reversed-export-memory-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-control-rss-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-reversed-export-memory-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,8 +110,8 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs" "$lane/settled-recovery.test.cjs" "$lane/settled-summary.test.cjs" "$lane/paired-live.test.cjs"
-                  for arm in export-recovery capture-control; do
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs" "$lane/settled-recovery.test.cjs" "$lane/settled-summary.test.cjs" "$lane/paired-live.test.cjs" "$lane/pss.test.cjs"
+                  for arm in capture-control export-recovery; do
                       mkdir -m 700 "$work/$arm"
                       timeout --kill-after=5s 540s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
                           xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \

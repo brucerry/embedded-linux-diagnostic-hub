@@ -7,7 +7,7 @@ function measure(arm,overrides={}){
     let t=100;
     const rss=()=>({rootedTreeRssBytes:9*1048576,osOnlyRssBytes:1048576});
     const h={identity:async()=>[{pid:32,start:'1'},{pid:33,start:'2'}],quiescent:async()=>{t+=11},
-        measure:async()=>({rss:rss(),sharedCount:4,osOnlyCount:3,appOnlyCount:0}),
+        measure:async()=>({rss:rss(),pss:{kind:"observed",count:7,totalPssBytes:4*1048576},sharedCount:4,osOnlyCount:3,appOnlyCount:0}),
         cycle:async(i)=>{t+=175;return {captureId:String(i),sampleBytes,captureDeleted:true,
             priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,retryVerified:true,
             captureReadbackVerified:true,noExport:true,...overrides.proof}},...overrides.h};
@@ -31,6 +31,16 @@ test('paired comparison requires two sessions, matching bytes, closure, and boun
     c.pairedRecovery.rows[cycles].rootedRssBytes+=1048576;
     const r=contrast(e,end,c,end,sha);
     a.equal(r.rows[cycles].differenceBytes,2*1048576);
+    a.deepEqual(r.order,['capture-delete-control','export-recovery']);
+    a.deepEqual(r.pss.contrasts[cycles],[0,0,0]);
+    e.pairedRecovery.rows[cycles].rootedPssBytes+=185344;
+    a.deepEqual(contrast(e,end,c,end,sha).pss.contrasts[cycles],[185344,0,185344]);
+    e.pairedRecovery.rows[cycles].rootedPssBytes=null;
+    const incomplete=contrast(e,end,c,end,sha);
+    a.deepEqual(incomplete.pssWindows,{export:6,control:7});a.equal(incomplete.pss,null);
+    e.pairedRecovery.rows[cycles].rootedPssBytes=0;
+    a.throws(()=>contrast(e,end,c,end,sha));
+    e.pairedRecovery.rows[cycles].rootedPssBytes=4*1048576;
     a.ok(!publish(r).notice.includes(e.pairedRecovery.sessionNonce));
     a.throws(()=>contrast(e,end,c,{...end,noOwnedChildren:false},sha));
     for(const bad of [

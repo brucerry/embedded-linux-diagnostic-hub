@@ -86,3 +86,21 @@ test('includes OS-only RSS, rejects stale identity and does not call it unique p
     a.throws(()=>sampleTreeRss(rows,[30],(pid,start)=>sample(pid,pid===30?'9900':start)));
     a.throws(()=>sampleTreeRss(rows,[30],(pid,start)=>({start,rssBytes:0})));
 });
+
+test('PSS observes the same admitted RSS tree without leaking partial or out-of-tree values',async()=>{
+    const measured=ids=>async()=>ids.map(pid=>({pid,start:String(pid*100),role:'worker'}));
+    const {sample}=require('./pss.cjs');
+    const captured=[],rss=(pid,start)=>({start,rssBytes:pid*4096});
+    const r=await describeTreeComparison(10,measured([10,20,80]),mock(),()=>'/test/electron',rss,
+        (rows,inspect)=>sample(rows,inspect,pid=>{captured.push(pid);return pid*1024;}));
+    a.deepEqual(captured,[10,20,30]);
+    a.deepEqual(r.pss,{kind:'observed',totalPssBytes:61440,count:3});
+    a.equal(r.appOnlyCount,1);
+    const no=await describeTreeComparison(10,measured([10,20]),mock(),()=>'/test/electron',rss,
+        (rows,inspect)=>sample(rows,inspect,pid=>{
+            if(pid===30)throw Object.assign(Error(),{code:'EACCES'});
+            return 1024;
+        }));
+    a.deepEqual(no.pss,{kind:'unavailable',totalPssBytes:null,count:3});
+    a.ok(no.rss.rootedTreeRssBytes>0);
+});

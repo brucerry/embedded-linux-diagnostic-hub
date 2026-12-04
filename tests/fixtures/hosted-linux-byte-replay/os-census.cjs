@@ -75,7 +75,7 @@ function observeSelected(root,selected,io=host) {
     return {rows,scope:'operator-selected-pid-ancestry-only',unlistedDescendantsChecked:false};
 }
 async function describeTreeComparison(main,observation,io=host,
-    readExe=pid=>fs.readlinkSync('/proc/'+pid+'/exe'),sample) {
+    readExe=pid=>fs.readlinkSync('/proc/'+pid+'/exe'),sample,pssSample) {
     let byPid=new Map();
     const result=await compareToMetrics(main,async()=>{
         const reported=await observation();
@@ -104,8 +104,9 @@ async function describeTreeComparison(main,observation,io=host,
         osOnlyClasses[category]=(osOnlyClasses[category]??0)+1;
     }
     const rss=sampleTreeRss(checked,result.onlyTree,sample);
-    a.deepEqual(census(main,io),checked,'Process tree changed across rooted RSS read');
-    return {rss,scope:result.scope,sharedCount:result.both.length,appOnlyCount:result.onlyApp.length,
+    const pss=pssSample?pssSample(checked,pid=>parseStat(io.read('/proc/'+pid+'/stat'),pid)):undefined;
+    a.deepEqual(census(main,io),checked,'Process tree changed across rooted memory observation');
+    return {rss,pss,scope:result.scope,sharedCount:result.both.length,appOnlyCount:result.onlyApp.length,
         osOnlyCount:result.onlyTree.length,appOnlyRoles:rootlessLabels,osOnlyClasses,
         transientProcessesFullyObserved:false,fullMemoryQualification:false};
 }

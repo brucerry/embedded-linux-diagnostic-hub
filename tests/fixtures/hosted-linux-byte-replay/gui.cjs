@@ -146,7 +146,8 @@ async function main(args) {
                     await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
                     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
                 },
-                measure:()=>describeTreeComparison(owners.main,async()=>(await observeHelpers(snapshot,owners)).sampled),
+                measure:()=>describeTreeComparison(owners.main,async()=>(await observeHelpers(snapshot,owners)).sampled,
+                    undefined,undefined,undefined,pairedArm?require('./pss.cjs').sample:undefined),
             };
             if(pairedArm) pairedRecovery=await require('./paired-live.cjs').runArm(pairedArm,hooks);
             else settledRecovery=await runSettledRecovery(hooks);

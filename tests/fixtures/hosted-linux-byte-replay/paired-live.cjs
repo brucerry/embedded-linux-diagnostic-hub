@@ -38,10 +38,15 @@ async function runArm(arm,h,clock=now,wait=sleep) {
         const elapsedIdleMs=Math.floor(clock()-idle);
         checkWindow(elapsedIdleMs,idleMs);
         a.deepEqual(await h.identity(),before);
-        const {rss,sharedCount,osOnlyCount,appOnlyCount}=await h.measure();
+        const {rss,pss,sharedCount,osOnlyCount,appOnlyCount}=await h.measure();
+        a.ok(pss&&['observed','unavailable'].includes(pss.kind));
+        a.equal(pss.count,sharedCount+osOnlyCount);
+        const pssBytes=pss.totalPssBytes;
+        if(pss.kind==='observed') a.ok(Number.isSafeInteger(pssBytes)&&pssBytes>0&&pssBytes%1024===0);
+        else a.equal(pssBytes,null);
         a.deepEqual(await h.identity(),before);
         rows.push({ordinal,elapsedSlotMs,elapsedIdleMs,sharedCount,osOnlyCount,appOnlyCount,
-            rootedRssBytes:rss.rootedTreeRssBytes,osOnlyRssBytes:rss.osOnlyRssBytes});
+            rootedRssBytes:rss.rootedTreeRssBytes,osOnlyRssBytes:rss.osOnlyRssBytes,rootedPssBytes:pssBytes});
     }
     return {arm,sessionNonce:randomBytes(16).toString('hex'),configuration:{cycles,idleMs,slotMs,sampleBytes},
         sameMainAndRenderer:true,rows};
