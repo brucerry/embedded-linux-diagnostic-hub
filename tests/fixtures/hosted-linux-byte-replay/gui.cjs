@@ -111,14 +111,30 @@ async function main(args) {
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
-        let exportFailureEvidence=null, exportRecoveryMemory=null;
+        let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null;
         if(exportFailure) {
             const {startExportRecoveryMemory}=require('./export-recovery-memory.cjs');
             const monitor=startExportRecoveryMemory([identity.mainPid,identity.rendererPid],()=>app.evaluate(
                 ({BrowserWindow})=>[process.pid,BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]));
+            const {observeHelpers}=require('./helper-probe.cjs');
+            const owners={main:identity.mainPid,renderer:identity.rendererPid};
+            const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics()
+                .map(({pid,type,creationTime})=>({pid,type,creationTime})));
+            const helpers=[];
+            const checkpoint=async stage=>{
+                await monitor.checkpoint(stage);
+                let result;
+                try {result=await observeHelpers(snapshot,owners);}
+                catch(error) {throw Error('helper observation at '+stage+': '+error.message,{cause:error});}
+                helpers.push({stage,...result});
+            };
             exportFailureEvidence=await require('./export-failure.cjs').checkExportFailure(
-                page,expect,identity,work,env,monitor.checkpoint);
+                page,expect,identity,work,env,checkpoint);
             exportRecoveryMemory=monitor.finish();
+            a.deepEqual(helpers.map(r=>r.stage),exportRecoveryMemory.rows.map(r=>r.stage));
+            a.ok(helpers.some(r=>r.sampled.some(s=>!s.primary)),'No app-reported helper observed');
+            helperMemory={scope:'electron-reported-app-processes',rows:helpers,
+                allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
         let repeated=null,reopenEvidence=null;
         const catalog=()=>page.evaluate(async()=>{
@@ -176,7 +192,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

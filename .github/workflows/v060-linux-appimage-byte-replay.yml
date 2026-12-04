@@ -1,7 +1,7 @@
-name: Hub Linux packaged export recovery memory checkpoints
+name: Hub Linux packaged export recovery helper memory
 on:
     push:
-        branches: [ci/v060-linux-export-recovery-memory-20261205]
+        branches: [ci/v060-linux-export-helper-memory-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-recovery-memory-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-helper-memory-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,7 +110,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs"
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs"
                   mkdir -m 700 "$work/failure"
                   timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
@@ -136,7 +136,16 @@ jobs:
                   assert all(type(r[k]) is int and r[k]>0 for r in rows for k in ('main','renderer'))
                   t=[r['elapsedMs'] for r in rows]
                   assert t[0]==0 and sorted(t)==t and t[-1]<=100000
+                  helpers=gui['helperMemory']
+                  assert helpers['scope']=='electron-reported-app-processes'
+                  assert all(helpers[k] is False for k in ('allDescendantsVerified','reviewedLimitsApplied','fullMemoryQualification'))
+                  assert [r['stage'] for r in helpers['rows']]==[r['stage'] for r in rows]
+                  assert any(any(s['primary'] is False for s in row['sampled']) for row in helpers['rows'])
+                  for row in helpers['rows']:
+                      assert len({s['pid'] for s in row['sampled']})==len(row['sampled'])
+                      assert sorted(s['role'] for s in row['sampled'] if s['primary'])==['main','renderer']
+                      assert all(type(s['rssBytes']) is int and s['rssBytes']>0 for s in row['sampled'])
                   print(json.dumps({'kind':'same-job-native-export-recovery-memory','sha256':digest,
                       'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
-                      'checkpoints':len(rows),**proof}))
+                      'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,**proof}))
                   PYTHON
