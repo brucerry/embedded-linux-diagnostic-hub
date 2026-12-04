@@ -50,10 +50,17 @@ def intake(send, server, downloads, read_attr, time_limit=90):
     target=folder/server.archive.name
     def completed():
         entries=list(folder.iterdir())
-        guard(all(p.name in (server.archive.name,server.archive.name+".crdownload") for p in entries),
-              "unexpected-private-download")
+        # Chrome may atomically rename a private temporary file. Only the
+        # exclusive exact target counts; unrelated output is never accepted.
         return entries==[target] and server.completed.is_set()
-    wait_for(completed,time_limit,"private-download-not-complete")
+    try:
+        wait_for(completed,time_limit,"private-download-not-complete")
+    except ValueError as error:
+        if str(error)!="private-download-not-complete":
+            raise
+        if any(p.name not in (target.name,target.name+".crdownload") for p in folder.iterdir()):
+            raise ValueError("unexpected-private-download-persisted") from None
+        raise
     s=target.lstat()
     guard(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_size==server.archive.size and
           s.st_uid==os.getuid(),"private-download-file")
@@ -66,7 +73,8 @@ def intake(send, server, downloads, read_attr, time_limit=90):
     guard(identity(target.lstat())==original,"private-download-changed")
     q,o=classify(read_attr(target,"com.apple.quarantine"),
                  read_attr(target,"com.apple.metadata:kMDItemWhereFroms"),server)
-    guard(identity(target.lstat())==original,"private-download-changed")
+    guard(identity(target.lstat())==original and list(folder.iterdir())==[target],
+          "private-download-changed")
     return {"kind":"hosted-mac-loopback-archive-intake","archiveSHA256":digest,"bytes":s.st_size,
             "originClass":o,"quarantineClass":q,"appLaunched":False,
             "externalDownloadProven":False,"gatekeeperQualified":False,"releaseAcceptance":False}

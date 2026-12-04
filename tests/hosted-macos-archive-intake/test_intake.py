@@ -2,6 +2,7 @@ import hashlib, plistlib, tempfile, unittest
 from pathlib import Path
 from types import SimpleNamespace as N
 from threading import Event
+from unittest.mock import patch
 from collect_venue import ELEMENT
 from browser_intake import intake, classify
 class Intake(unittest.TestCase):
@@ -48,3 +49,35 @@ class Intake(unittest.TestCase):
     def test_disallows_extra_origins_and_wrong_chrome_agent(self):
         self.assertEqual(classify(self.q.replace(b"Chrome",b"Other"),plistlib.dumps([self.source,"https://example.invalid"]),self.s),
                          ("unexpected","unexpected"))
+
+    def test_browser_transient_disappears_before_final_observation(self):
+        original_send=self.send
+        temporary=self.folder/"opaque-browser-temporary"
+        def send(method,path,body=None):
+            result=original_send(method,path,body)
+            if path.endswith("/click"): temporary.write_bytes(b"temporary")
+            return result
+        self.send=send
+        def settle(check,seconds,reason):
+            self.assertFalse(check())
+            temporary.unlink()
+            self.assertTrue(check())
+        with patch("browser_intake.wait_for",side_effect=settle):
+            self.assertEqual(self.run_once()["archiveSHA256"],self.s.archive.sha)
+
+    def test_persistent_extra_file_is_rejected_even_with_exact_target(self):
+        original_send=self.send
+        def send(method,path,body=None):
+            result=original_send(method,path,body)
+            if path.endswith("/click"): (self.folder/"unrelated").write_bytes(b"unrelated")
+            return result
+        self.send=send
+        with self.assertRaisesRegex(ValueError,"^unexpected-private-download-persisted$"):
+            self.run_once()
+
+    def test_new_extra_entry_during_metadata_read_is_rejected(self):
+        def inject(_,name):
+            (self.folder/"surprise").touch()
+            return None
+        with self.assertRaisesRegex(ValueError,"^private-download-changed$"):
+            intake(self.send,self.s,self.folder,inject,time_limit=1)
