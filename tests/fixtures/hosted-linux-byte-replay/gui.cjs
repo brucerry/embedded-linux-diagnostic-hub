@@ -49,8 +49,8 @@ function fsType(mount) {
 }
 
 async function main(args) {
-    a.ok(args.length===4 || (args.length===5 && args[4]==='--memory-pilot'));
-    const memoryPilot=args[4]==='--memory-pilot';
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot'].includes(args[4])));
+    const memoryPilot=args[4]==='--memory-pilot', capturePilot=args[4]==='--capture-export-pilot';
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
     const expected = args[3];
     a.notEqual(process.getuid(),0);
@@ -63,7 +63,16 @@ async function main(args) {
         XDG_RUNTIME_DIR:path.join(work,'xdg')};
     a.ok(env.DISPLAY && env.XAUTHORITY);
     fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
-    const app = await _electron.launch({executablePath:image,args:[`--user-data-dir=${work}/profile`],
+    const appArgs=[`--user-data-dir=${work}/profile`];
+    if(capturePilot){
+        Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
+            DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
+        execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
+        process.chdir(work);
+        appArgs.push('--ozone-platform=x11','--xdg-portal-required-version=999');
+    }
+
+    const app = await _electron.launch({executablePath:image,args:appArgs,
         env,chromiumSandbox:true,timeout:30000});
     const child = app.process();
     const exit = child.exitCode===null && child.signalCode===null ? once(child,'exit') : Promise.resolve([child.exitCode,child.signalCode]);
@@ -82,6 +91,7 @@ async function main(args) {
         const mountType=fsType(mount);
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
+        const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
@@ -89,7 +99,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
