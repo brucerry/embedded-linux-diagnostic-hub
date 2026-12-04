@@ -123,6 +123,7 @@ try {
             if ($phase -ceq 'review') { $reviewHandle = $w }
         }
     }
+    Write-Output 'HUB_SETUP_MILESTONE finish-action-posted'
     $phase = 'installer-exit'
     if (-not $p.WaitForExit(15000) -or $p.ExitCode -ne 0 -or -not $stdout.Completion.Wait(1500) -or -not $stderr.Wait(1500) -or $stderr.Result.Length -ne 0) { throw 'Installer exit or pipe check failed.' }
     $expected = @('DIAGNOSTIC_HUB_SETUP_REVIEW_LEAVE_V1','DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_OK_V1','DIAGNOSTIC_HUB_SETUP_FINISH_LEAVE_V1')
@@ -131,6 +132,7 @@ try {
     if ([HubHostedInstall]::Find($owned) -ne [IntPtr]::Zero) { throw 'Setup window did not retire.' }
     Require-SetupIdentity $setup
     Require-SetupIdentity $file
+    Write-Output 'HUB_SETUP_MILESTONE installer-exit-and-callbacks-verified'
     $phase = 'installed-inventory'
     $manifestInfo = Get-Item -LiteralPath $manifestPath
     if ($manifestInfo.Length -gt 131072 -or (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ExpectedManifest) { throw 'Staged manifest changed.' }
@@ -169,6 +171,7 @@ try {
     if ((Test-Path -LiteralPath (Join-Path $startMenu 'Diagnostic Hub')) -or @(Get-ChildItem -LiteralPath $desktop -Force -File -Filter 'Diagnostic Hub*.lnk').Count -ne 0) { throw 'Unexpected shortcut.' }
     $appPath = Join-Path $install 'Diagnostic Hub.exe'
     if (-not $byPath.ContainsKey('Diagnostic Hub.exe')) { throw 'Installed app is not in the verified manifest.' }
+    Write-Output 'HUB_SETUP_MILESTONE installed-files-verified'
     $phase = 'app-launch-exit'
     $launch = [Diagnostics.ProcessStartInfo]::new()
     $launch.FileName = $appPath
@@ -176,6 +179,7 @@ try {
     $launch.UseShellExecute = $false
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
+    Write-Output 'HUB_SETUP_MILESTONE app-process-started'
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
@@ -185,6 +189,7 @@ try {
             Start-Sleep -Milliseconds 200
         } while ($true)
         Require-Standard $app $appPath
+        Write-Output 'HUB_SETUP_MILESTONE app-standard-window-verified'
         if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Normal installed app shutdown not confirmed.' }
         $timer.Restart()
         do {
@@ -197,6 +202,7 @@ try {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
         $app.Dispose()
     }
+    Write-Output 'HUB_SETUP_MILESTONE app-and-helpers-retired'
     Require-SetupIdentity $file
     if ((Get-FileHash -LiteralPath $appPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $byPath['Diagnostic Hub.exe'].sha256) { throw 'Installed binary changed after launch.' }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
