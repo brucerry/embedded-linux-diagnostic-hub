@@ -49,7 +49,8 @@ function fsType(mount) {
 }
 
 async function main(args) {
-    a.equal(args.length,4);
+    a.ok(args.length===4 || (args.length===5 && args[4]==='--memory-pilot'));
+    const memoryPilot=args[4]==='--memory-pilot';
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
     const expected = args[3];
     a.notEqual(process.getuid(),0);
@@ -80,6 +81,7 @@ async function main(args) {
         a.equal(path.dirname(mount),work);
         const mountType=fsType(mount);
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
+        const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
@@ -87,7 +89,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
