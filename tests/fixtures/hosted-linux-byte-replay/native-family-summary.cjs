@@ -1,0 +1,56 @@
+'use strict';
+const a=require('node:assert/strict'),fs=require('node:fs'),{ASAR}=require('./gui.cjs');
+const {WARMUP_MS,MEASURED_MS,MIN_CYCLES,MAX_MS}=require('./native-family-timing.cjs');
+const {read}=require('./settled-summary.cjs');
+function project(g,exit,artifact){
+    a.match(artifact,/^[0-9a-f]{64}$/);
+    a.equal(g.kind,'same-job-appimage-gui');
+    a.equal(g.artifactSHA256,artifact);a.equal(g.asarSHA256,ASAR);
+    a.ok(['fuse','fuse.Diagnostic-Hub-linux-x64.AppImage'].includes(g.filesystem));
+    for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(g[k],true);
+    for(const k of ['releaseAcceptance','fullMemoryQualification'])a.equal(g[k],false);
+    a.equal(exit.driverExit,0);a.equal(exit.noOwnedChildren,true);a.equal(exit.releaseAcceptance,false);
+    const v=g.nativeFamilyDiagnostic;
+    a.equal(v.kind,'packaged-native-export-family-timing');a.equal(v.primaryIdentitiesStable,true);
+    a.equal(v.sandboxOwnership,'rooted-process-observation-only');
+    for(const k of ['reviewedLimitsApplied','allRequiredCases','fullMemoryQualification','coverageCredit'])a.equal(v[k],false);
+    const {warmupMs,warmupCycles,measuredMs,cycles}=v;
+    a.ok([warmupMs,warmupCycles,measuredMs,cycles].every(Number.isSafeInteger));
+    a.ok(warmupMs>=WARMUP_MS&&warmupCycles>=1&&measuredMs>=MEASURED_MS&&cycles>=MIN_CYCLES);
+    a.ok(warmupMs+measuredMs<=MAX_MS&&warmupCycles+cycles<=252);
+    a.ok(warmupMs>=warmupCycles*12000&&measuredMs>=cycles*12000);
+    const points=[0];for(let i=10;i<cycles;i+=10)points.push(i);points.push(cycles);
+    a.deepEqual(v.rows.map(x=>x.cycle),points);
+    const byte=n=>Number.isSafeInteger(n)&&n>0&&n%1024===0;
+    let prev=-1;
+    for(const row of v.rows){
+        a.ok(Number.isSafeInteger(row.tMs)&&row.tMs>=warmupMs&&row.tMs<=warmupMs+measuredMs+1&&row.tMs>prev);
+        prev=row.tMs;
+        for(const n of [row.sharedCount,row.appOnlyCount,row.osOnlyCount]) a.ok(Number.isInteger(n)&&n>=0&&n<=64);
+        a.ok(row.sharedCount>=2&&row.sharedCount+row.osOnlyCount<=64);
+        a.ok(byte(row.rootedRssBytes)&&(row.rootedPssBytes===null||byte(row.rootedPssBytes)));
+    }
+    const pssSamples=v.rows.filter(x=>x.rootedPssBytes!==null).length;
+    const measurements=v.rows.map(x=>[x.cycle,x.tMs,x.rootedRssBytes,pssSamples===points.length?x.rootedPssBytes:null,
+        x.sharedCount,x.osOnlyCount,x.appOnlyCount]);
+    return {schema:1,kind:'hub-linux-native-export-family',appImageSha:artifact,asarSha:ASAR,warmupMs,warmupCycles,measuredMs,cycles,pssSamples,
+        measurements,independentNoChildren:true,allRequiredCases:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
+}
+function publish(r){
+    const m=n=>(n/1048576).toFixed(1),raw=JSON.stringify(r);
+    a.ok(Buffer.byteLength(raw)<=4096&&!/[%\r\n]/.test(raw));
+    const text=['## Linux native export family timing','',
+        `Warmup: ${r.warmupMs} ms; measured: ${r.measuredMs} ms; measured cycles: ${r.cycles}.`,
+        'This is an exact packaged, normal-GC, synthetic-capture export-family diagnostic, not full qualification or a memory limit.',
+        'RSS sums can count shared pages more than once. PSS is reported only if the whole rooted process tree was readable at every sample.',
+        'Independent driver/child closure and FUSE unmount were required.','',
+        '| Cycle | Rooted RSS (MiB) | Rooted PSS (MiB) |','|---:|---:|---:|',
+        ...r.measurements.map(r=>`| ${r[0]} | ${m(r[2])} | ${r[3]===null?'unavailable':m(r[3])} |`),''].join('\n');
+    return {text,notice:'::notice title=Hub Linux native export family::'+raw};
+}
+if(require.main===module){
+    const [gui,exit,sha]=process.argv.slice(2);
+    const out=publish(project(read(gui),read(exit),sha));
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,out.text+'\n');console.log(out.notice);
+}
+module.exports={project,publish};

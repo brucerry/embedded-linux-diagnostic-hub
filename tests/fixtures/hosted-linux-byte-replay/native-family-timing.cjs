@@ -1,0 +1,66 @@
+'use strict';
+const a=require('node:assert/strict'),{performance}=require('node:perf_hooks');
+const WARMUP_MS=300000,MEASURED_MS=1800000,MIN_CYCLES=100,MAX_MS=3000000;
+const MIN_PACE_MS=12000,MAX_CYCLES=252,SAMPLE_EVERY=10;
+const delay=ms=>new Promise(res=>setTimeout(res,ms));
+function sampleValue(v){
+    const {rss,pss,sharedCount,appOnlyCount,osOnlyCount}=v;
+    a.ok([sharedCount,appOnlyCount,osOnlyCount].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=64));
+    a.ok(sharedCount>=2&&sharedCount+osOnlyCount<=64);
+    a.ok(Number.isSafeInteger(rss.rootedTreeRssBytes)&&rss.rootedTreeRssBytes>0&&rss.rootedTreeRssBytes%1024===0);
+    a.ok(pss&&['observed','unavailable'].includes(pss.kind)&&pss.count===sharedCount+osOnlyCount);
+    a.ok(pss.kind==='unavailable'?pss.totalPssBytes===null:
+        Number.isSafeInteger(pss.totalPssBytes)&&pss.totalPssBytes>0&&pss.totalPssBytes%1024===0);
+    return {rootedRssBytes:rss.rootedTreeRssBytes,rootedPssBytes:pss.totalPssBytes,sharedCount,appOnlyCount,osOnlyCount};
+}
+async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal}={}){
+    const start=clock();
+    a.ok(Number.isFinite(start));
+    let last=start,ordinal=0;
+    const time=()=>{
+        signal?.throwIfAborted();
+        const now=clock();a.ok(Number.isFinite(now)&&now>=last,'monotonic clock required');
+        a.ok(now-start<=MAX_MS,'native export workload deadline');
+        last=now;return now;
+    };
+    const pids=await h.identity();
+    a.equal(pids.length,2);a.notEqual(pids[0].pid,pids[1].pid);
+    for(const p of pids)a.ok(Number.isInteger(p.pid)&&p.pid>1&&/^[1-9][0-9]*$/.test(p.start));
+    const stable=async()=>{time();a.deepEqual(await h.identity(),pids);time();};
+    const rows=[];
+    async function sample(cycle){
+        await stable();
+        const v=sampleValue(await h.measure());
+        await stable();
+        rows.push({cycle,tMs:Math.floor(time()-start),...v});
+    }
+    async function one(){
+        const before=time();
+        await stable();
+        a.ok(++ordinal<=MAX_CYCLES);
+        const r=await h.cycle({ordinal,signal});
+        a.equal(r.ordinal,ordinal);a.equal(r.capturedBytes,1048576);a.equal(r.outputsRetired,true);
+        a.equal(r.coverageCredit,false);a.equal(r.fullMemoryQualification,false);
+        await h.quiescent();
+        await stable();
+        for(let remaining=MIN_PACE_MS-(time()-before);remaining>0;remaining=MIN_PACE_MS-(time()-before))
+            await wait(Math.max(1,Math.ceil(remaining)));
+        await stable();
+    }
+    while(time()-start<WARMUP_MS)await one();
+    const warmupMs=Math.floor(time()-start),warmupCycles=ordinal;
+    const measuredStart=time();
+    await sample(0);
+    let cycles=0;
+    while(time()-measuredStart<MEASURED_MS||cycles<MIN_CYCLES){
+        await one();
+        if(++cycles%SAMPLE_EVERY===0)await sample(cycles);
+    }
+    if(rows.at(-1).cycle!==cycles)await sample(cycles);
+    const measuredMs=Math.floor(time()-measuredStart);
+    a.ok(warmupMs>=WARMUP_MS&&measuredMs>=MEASURED_MS&&cycles>=MIN_CYCLES);
+    return {kind:'packaged-native-export-family-timing',warmupMs,warmupCycles,measuredMs,cycles,rows,
+        primaryIdentitiesStable:true,sandboxOwnership:'rooted-process-observation-only',
+        reviewedLimitsApplied:false,allRequiredCases:false,fullMemoryQualification:false,coverageCredit:false};
+}
+module.exports={runNativeFamily,WARMUP_MS,MEASURED_MS,MIN_CYCLES,MAX_MS};

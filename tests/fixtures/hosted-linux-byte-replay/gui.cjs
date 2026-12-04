@@ -51,12 +51,13 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--native-export-family-timed','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
     const settledExport=option==='--settled-export-recovery';
     const pairedArm=option==='--paired-export-recovery'?'export-recovery':option==='--paired-save-control'?'successful-save-control':null;
+    const nativeFamily=option==='--native-export-family-timed';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
         ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
@@ -84,7 +85,7 @@ async function main(args) {
         a.equal(String(stat.ino),prior.profileInode);
     }
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure||settledExport||pairedArm){
+    if(capturePilot||mode||exportFailure||settledExport||pairedArm||nativeFamily){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -118,8 +119,8 @@ async function main(args) {
             if(!l.ok) throw Error('capture catalog unavailable');
             return l.value.records.map(row=>row.id);
         });
-        let settledRecovery=null,pairedRecovery=null;
-        if(settledExport||pairedArm) {
+        let settledRecovery=null,pairedRecovery=null,nativeFamilyDiagnostic=null;
+        if(settledExport||pairedArm||nativeFamily) {
             const {runSettledRecovery}=require('./settled-recovery.cjs');
             const {procSample}=require('./memory-pilot.cjs');
             const {observeHelpers}=require('./helper-probe.cjs');
@@ -150,9 +151,12 @@ async function main(args) {
                     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
                 },
                 measure:()=>describeTreeComparison(owners.main,async()=>(await observeHelpers(snapshot,owners)).sampled,
-                    undefined,undefined,undefined,pairedArm?require('./pss.cjs').sample:undefined),
+                    undefined,undefined,undefined,(pairedArm||nativeFamily)?require('./pss.cjs').sample:undefined),
             };
-            if(pairedArm) pairedRecovery=await require('./paired-live.cjs').runArm(pairedArm,hooks);
+            if(nativeFamily) {
+                hooks.cycle=require('./native-soak-save.cjs').nativeSaveCase(page,expect,identity,work,env);
+                nativeFamilyDiagnostic=await require('./native-family-timing.cjs').runNativeFamily(hooks);
+            } else if(pairedArm) pairedRecovery=await require('./paired-live.cjs').runArm(pairedArm,hooks);
             else settledRecovery=await runSettledRecovery(hooks);
         }
         let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null, treeComparison=null;
@@ -240,7 +244,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery,pairedRecovery}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery,pairedRecovery,nativeFamilyDiagnostic}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
