@@ -61,7 +61,7 @@ try {
         Copy-Item -LiteralPath $relative -Destination (Join-Path $root $relative)
         if ((Get-FileHash -LiteralPath $relative).Hash -cne (Get-FileHash -LiteralPath (Join-Path $root $relative)).Hash) { throw 'Private copy differs.' }
     }
-    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs')) {
+    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','NativeLogEvidence.cs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
     $stage = 'credentialed-launch'
@@ -93,6 +93,8 @@ try {
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_NATIVE_SHUTDOWN state=(append|prefix-changed|no-append|partial-prefix|partial-final|invalid-utf8|over-bound); classified=[0-9]{1,2}; unknown=[0-9]{1,2}$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
+        if ($line -cmatch '^HUB_NATIVE_SITE level=(INFO|WARNING|ERROR|FATAL|VERBOSE[0-9]{1,3}); site=[A-Za-z][A-Za-z0-9_.-]{0,79}\.(cc|cpp|c|mm|h):[1-9][0-9]{0,6}; fingerprint=[0-9a-f]{64}$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
         if ($line -cmatch '^HUB_SETUP_DIAGNOSTIC_STREAM mode=(baseline|native-file); stderr=(empty|present); native=(empty|absent|present)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }

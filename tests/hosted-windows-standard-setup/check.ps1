@@ -7,6 +7,7 @@ if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactiv
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'CallbackCapture.cs')
+Add-Type -LiteralPath (Join-Path $PSScriptRoot 'NativeLogEvidence.cs')
 function Require-Standard([Diagnostics.Process]$Process,[string]$Exe) {
     $state = [HubHostedTargetToken]::Observe($Process)
     if ($state.pid -ne $Process.Id -or $state.image -ine $Exe -or $state.token.userSid -cne $AccountSid -or
@@ -208,6 +209,7 @@ try {
             } while ($true)
             Require-Standard $app $appPath
             Write-Output 'HUB_SETUP_MILESTONE app-standard-window-verified'
+            $nativeBefore = if ($mode -ceq 'native-file') { ,([HubNativeLogEvidence]::Snapshot($nativeLog)) } else { ,([byte[]]@()) }
             $stderrObservation.NoteCloseRequested()
             if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Normal installed app shutdown not confirmed.' }
             $timer.Restart()
@@ -232,6 +234,13 @@ try {
                     throw 'Native log exceeded path or size boundary.'
                 }
                 $nativeStatus = if ($f.Length -gt 0) { 'present' } else { 'empty' }
+            }
+            if ($mode -ceq 'native-file') {
+                $evidence = [HubNativeLogEvidence]::After($nativeBefore, [HubNativeLogEvidence]::Snapshot($nativeLog))
+                Write-Output ('HUB_NATIVE_SHUTDOWN state=' + $evidence.state + '; classified=' + $evidence.classified + '; unknown=' + $evidence.unknown)
+                foreach ($entry in @($evidence.entries | Select-Object -First 12)) {
+                    Write-Output ('HUB_NATIVE_SITE level=' + $entry.level + '; site=' + $entry.file + ':' + $entry.line + '; fingerprint=' + $entry.fingerprint)
+                }
             }
             if ($mode -ceq 'baseline' -and $nativeStatus -cne 'absent') { throw 'Baseline wrote to the experimental log path.' }
             $observation[$mode] = @{ stderr=$appErrorPresence; native=$nativeStatus }
