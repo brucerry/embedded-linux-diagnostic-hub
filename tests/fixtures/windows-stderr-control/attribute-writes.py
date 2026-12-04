@@ -31,13 +31,16 @@ def utc_ns(raw):
     delta=t-epoch
     return ((delta.days*86400+delta.seconds)*1_000_000+delta.microseconds)*1000
 
-def loss_known_zero(summary):
-    # Do not treat a missing, non-English, or unrecognized field as zero.
-    matches=re.findall(r'^\s*(?:Events Lost|EventsLost)\s*[:=]\s*([0-9]+)\s*$',summary,re.I|re.M)
-    require(matches and all(number(n)==0 for n in matches),'loss_not_verified_zero')
+def loss_known_zero(stats):
+    fields=('eventsLost','logBuffersLost','realTimeBuffersLost','buffersWritten')
+    require(type(stats) is dict and set(stats)=={'source',*fields} and stats['source']=='ControlTraceW-stop',
+            'invalid_native_loss_receipt')
+    require(all(type(stats[k]) is int and 0<=stats[k]<=0xffffffff for k in fields),
+            'invalid_native_loss_receipt')
+    require(all(stats[k]==0 for k in fields[:3]) and stats['buffersWritten']>0,'loss_not_verified_zero')
 
-def evaluate(trace,summary,ground):
-    loss_known_zero(summary)
+def evaluate(trace,stats,ground):
+    loss_known_zero(stats)
     require(set(ground['writers'])==set(ROLES),'wrong_ground_truth')
     start,end=ground['start_ns'],ground['end_ns']
     require(type(start) is int and type(end) is int and 0<end-start<15*10**9,'invalid_control_window')
@@ -100,11 +103,10 @@ def evaluate(trace,summary,ground):
 
 if __name__=='__main__':
     try:
-        trace,summary,truth=map(Path,sys.argv[1:])
-        require(summary.stat().st_size<=1024**2 and truth.stat().st_size<=4096,'metadata_outside_bounds')
-        b=summary.read_bytes()
-        report=b.decode('utf-16' if b.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig')
-        print(json.dumps(evaluate(trace,report,json.loads(truth.read_text(encoding='ascii')))))
+        trace,stats,truth=map(Path,sys.argv[1:])
+        require(stats.stat().st_size<=4096 and truth.stat().st_size<=4096,'metadata_outside_bounds')
+        result=evaluate(trace,json.loads(stats.read_text(encoding='utf-8')),json.loads(truth.read_text(encoding='ascii')))
+        print(json.dumps(result))
     except Unverified as e:
         print(json.dumps(dict(kind='synthetic-etw-control',writerAttribution='unverified',reason=str(e))))
         raise SystemExit(3)

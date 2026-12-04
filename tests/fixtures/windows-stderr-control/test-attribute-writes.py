@@ -14,8 +14,9 @@ def row(pid,thread,n,obj,keyword='0x200',date=when):
 <Keywords>{keyword}</Keywords></System><EventData><Data Name="FileObject">{obj}</Data>
 <Data Name="IssuingThreadId">{thread}</Data><Data Name="IoSize">{n}</Data></EventData></Event>'''
 rows=[row(300,110,37,10),row(301,111,61,10),row(302,112,79,900)]
+zero=dict(source='ControlTraceW-stop',eventsLost=0,logBuffersLost=0,realTimeBuffersLost=0,buffersWritten=1)
 class Reduce(unittest.TestCase):
-    def run_rows(self, chosen=rows, loss='Events Lost: 0'):
+    def run_rows(self, chosen=rows, loss=zero):
         with tempfile.TemporaryDirectory() as td:
             p=pathlib.Path(td)/'test.xml'
             p.write_text('<Events>'+''.join(chosen)+'</Events>')
@@ -23,8 +24,12 @@ class Reduce(unittest.TestCase):
     def test_positive(self):
         self.assertEqual(self.run_rows()['writerAttribution'],'verified')
     def test_nonzero_and_missing_loss(self):
-        for loss in ('Events Lost: 1',''):
-            with self.assertRaisesRegex(m.Unverified,'loss_not_verified_zero'): self.run_rows(loss=loss)
+        for key in ('eventsLost','logBuffersLost','realTimeBuffersLost'):
+            with self.assertRaisesRegex(m.Unverified,'loss_not_verified_zero'):
+                self.run_rows(loss=zero|{key:1})
+        with self.assertRaisesRegex(m.Unverified,'loss_not_verified_zero'): self.run_rows(loss=zero|{'buffersWritten':0})
+        for bad in ({},zero|{'source':'summary'},zero|{'eventsLost':False}):
+            with self.assertRaisesRegex(m.Unverified,'invalid_native_loss_receipt'): self.run_rows(loss=bad)
     def test_pid_required(self):
         with self.assertRaisesRegex(m.Unverified,'ambiguous_writer'):
             self.run_rows([row(500,110,37,10),*rows[1:]])

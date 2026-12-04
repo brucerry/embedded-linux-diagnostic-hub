@@ -10,10 +10,12 @@ $dir = Join-Path $env:RUNNER_TEMP $session
 $null = New-Item -ItemType Directory -Path $dir
 $etl = Join-Path $dir 'control.etl'
 $xml = Join-Path $dir 'control.xml'
-$summary = Join-Path $dir 'summary.txt'
+$stats = Join-Path $dir 'loss.json'
 $truth = Join-Path $dir 'ground.json'
 $started = $false
 try {
+    Add-Type -LiteralPath (Join-Path $PSScriptRoot 'StopOwnedTrace.cs')
+    [HubKnownWritersTraceStats]::VerifyLayout()
     # Enable filename+write operation metadata only. No stack, content, or other providers.
     $null = & $logman start $session -p '{edd08927-9cc4-4e65-b970-c256e0bfc289}' 0x210 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
     if ($LASTEXITCODE -ne 0) { throw 'ETW_START_REFUSED' }
@@ -22,14 +24,20 @@ try {
     if ($LASTEXITCODE -ne 0 -or @($out).Count -ne 1) { throw 'PIPE_FIXTURE_REFUSED' }
     $r = $out | ConvertFrom-Json
     if ($r.sharedBytes -ne 98 -or $r.decoyBytes -ne 79 -or $r.nativeBirthTimes -ne $true) { throw 'PIPE_FIXTURE_INVALID' }
-    $null = & $logman stop $session -ets
-    if ($LASTEXITCODE -ne 0) { throw 'ETW_STOP_REFUSED' }
+    $native = [HubKnownWritersTraceStats]::Stop($session)
     $started = $false
+    $counters = [ordered]@{ source='ControlTraceW-stop'; eventsLost=$native[0];
+        logBuffersLost=$native[1]; realTimeBuffersLost=$native[2]; buffersWritten=$native[3] }
+    $counters | ConvertTo-Json -Compress | Set-Content -LiteralPath $stats -Encoding utf8NoBOM
+    $counters | ConvertTo-Json -Compress | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+    if ($native[0] -ne 0 -or $native[1] -ne 0 -or $native[2] -ne 0 -or $native[3] -le 0) {
+        throw 'ETW_NATIVE_LOSS_GATE_REFUSED'
+    }
     $files = @(Get-ChildItem -LiteralPath $dir -File -Filter '*.etl')
     if ($files.Count -ne 1 -or $files[0].Length -le 0 -or $files[0].Length -ge 8MB) { throw 'ETW_SIZE_REFUSED' }
-    $null = & $tracerpt $files[0].FullName -o $xml -of XML -summary $summary -y
+    $null = & $tracerpt $files[0].FullName -o $xml -of XML -y
     if ($LASTEXITCODE -ne 0) { throw 'ETW_DECODE_REFUSED' }
-    $verdict = & $py -IB (Join-Path $PSScriptRoot 'attribute-writes.py') $xml $summary $truth
+    $verdict = & $py -IB (Join-Path $PSScriptRoot 'attribute-writes.py') $xml $stats $truth
     $status = $LASTEXITCODE
     if (@($verdict).Count -ne 1) { throw 'ETW_RECEIPT_INVALID' }
     $verdict | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
