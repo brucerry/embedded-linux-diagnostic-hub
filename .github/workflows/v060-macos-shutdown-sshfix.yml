@@ -1,0 +1,187 @@
+name: Hub final-candidate unsigned macOS native checks
+on:
+    push:
+        branches: [ci/v060-all-platform-candidate-20261204]
+permissions:
+    contents: read
+jobs:
+    package-mac:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.ref == 'refs/heads/ci/v060-all-platform-candidate-20261204' &&
+            github.event_name == 'push' && github.run_attempt == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      uname: x86_64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      uname: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 42
+        env:
+            HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
+            HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+            HUB_MAC_UNAME: ${{ matrix.uname }}
+            HUB_MAC_APP_DIR: ${{ matrix.app-dir }}
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify hosted native architecture and exact product checkout
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = macOS
+                  test "$(uname -m)" = "$HUB_MAC_UNAME"
+                  test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$(node -p 'require("./package.json").version')" = 0.6.0
+                  test "$(node -p 'require("./package-lock.json").packages[""].version')" = 0.6.0
+                  for output in release dist dist-electron; do test ! -e "$output"; test ! -L "$output"; done
+                  sw_vers
+            - name: Build exact ad-hoc app bundle
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run build
+                  export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d "$RUNNER_TEMP/hub-mac-icon-browser.XXXXXXXX")"
+                  node node_modules/playwright/cli.js install --only-shell chromium
+                  node scripts/generate-macos-icon.mjs
+                  ./node_modules/.bin/electron-builder --mac dir "--$HUB_MAC_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/verify-shipping-ssh2.cjs "release/$HUB_MAC_APP_DIR/Diagnostic Hub.app/Contents/Resources/app.asar"
+            - name: Verify ZIP roundtrip and same-source payload without running the app
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  GITHUB_SHA="$HUB_PRODUCT_SHA" node scripts/package-macos.mjs "release/$HUB_MAC_APP_DIR/Diagnostic Hub.app" "$HUB_MAC_ARCH"
+                  git diff --exit-code -- package.json package-lock.json
+                  node --input-type=module - <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync } from 'node:fs';
+                  import { resolve } from 'node:path';
+                  import { macAsset, macManifest, validateMacManifest } from './scripts/lib/macos-release.mjs';
+                  import { sampleMacArchive } from './scripts/lib/macos-payload-identity.mjs';
+                  const arch=process.env.HUB_MAC_ARCH, commit=process.env.HUB_PRODUCT_SHA, asset=macAsset(arch);
+                  const zip=await sampleMacArchive(resolve('release',asset));
+                  const info=JSON.parse(readFileSync('release/'+macManifest(arch),'utf8'));
+                  validateMacManifest(info,{arch,commit,version:'0.6.0',sha256:zip.sha256});
+                  assert.equal(info.signature,'ad-hoc'); assert.equal(info.notarized,false);
+                  assert.equal(info.gatekeeperDownloadedAppQualified,false);
+                  assert.equal(readFileSync('release/'+asset+'.sha256','utf8'),zip.sha256+'  '+asset+'\n');
+                  console.log('::notice title=macOS ZIP diagnostic::'+JSON.stringify({
+                    arch,commit,asset,sha256:zip.sha256,asarSHA256:info.asarSHA256,
+                    notarized:false,appExecuted:false,releaseAcceptance:false
+                  }));
+                  JS
+            - name: Materialize the immutable native shutdown observer
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: .ci-mac-shutdown-observer
+                  fetch-depth: 1
+                  persist-credentials: false
+                  clean: false
+            - name: Verify standard install, then normal app and helper shutdown
+              timeout-minutes: 12
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE"
+                  git diff --exit-code
+                  test "$(git -C .ci-mac-shutdown-observer rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git -C .ci-mac-shutdown-observer status --porcelain)"
+                  observerRoot="$(mktemp -d "$RUNNER_TEMP/hub-mac-shutdown.XXXXXXXX")"
+                  export HUB_DARWIN_OBSERVER="$observerRoot/observe"
+                  export HUB_DARWIN_ADMIT="$PWD/.ci-mac-shutdown-observer/tests/hosted-macos-shutdown-witness/admit.py"
+                  /usr/bin/clang -std=c11 -Wall -Wextra -Werror .ci-mac-shutdown-observer/tests/hosted-macos-shutdown-witness/proc_observer.c -o "$HUB_DARWIN_OBSERVER"
+                  test ! -e tests/.ci-macos-shutdown.mjs
+                  cp .ci-mac-shutdown-observer/tests/hosted-macos-shutdown-witness/installed-shutdown.mjs tests/.ci-macos-shutdown.mjs
+                  node --input-type=module - <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync, writeFileSync } from 'node:fs';
+                  import { join } from 'node:path';
+                  import { laneFiles, hashFile, digest } from './scripts/lib/staged-artifact-gate.mjs';
+                  const arch = process.env.HUB_MAC_ARCH;
+                  assert.ok(['arm64','x64'].includes(arch));
+                  const helper = 'download-run-macos.sh';
+                  const staged = join('release',helper);
+                  const bytes = readFileSync(join('public',helper));
+                  writeFileSync(staged,bytes,{flag:'wx',mode:0o700});
+                  const identity = await hashFile(staged,helper);
+                  assert.equal(identity.sha256,digest(bytes));
+                  writeFileSync(staged+'.sha256',identity.sha256+'  '+helper+'\n',{flag:'wx'});
+                  for (const file of laneFiles('0.6.0','darwin-'+arch)) await hashFile(join('release',file),file);
+                  JS
+                  node --input-type=module - <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync, writeFileSync } from 'node:fs';
+                  import { createHash } from 'node:crypto';
+                  const original = readFileSync('tests/macos-installer-smoke.mjs');
+                  const hash = createHash('sha256').update(original).digest('hex');
+                  assert.equal(hash,'c2cc2acfd26378c7e4b0de7da00bc904376e88c212d9d56502970faded8c1062');
+                  const source = original.toString('utf8');
+                  const start = '        command: [process.execPath, ...process.execArgv, fileURLToPath(import.meta.url)],\n';
+                  assert.equal(source.split(start).length,2);
+                  const point = "        start('installed-package-integrity');\n";
+                  assert.equal(source.split(point).length,2);
+                  const initial = [
+                      "        start('initial-install');",
+                      '        result = run();',
+                      '        assert.equal(result.status, 0, result.stderr + result.stdout);',
+                      '',
+                  ].join('\n');
+                  assert.equal(source.split(initial).length,2);
+                  const preinstall = `        await assert.rejects(
+                              (await import('node:fs/promises')).lstat(target), { code:'ENOENT' },
+                              'Fresh-install destination already exists or could not be checked.',
+                          );
+                  `;
+                  const runInitial = initial.replace('        result = run();',preinstall+'        result = run();');
+                  const initialExit = `        assert.equal(result.signal, null);
+                          assert.equal(result.error, undefined);
+                  `;
+                  const bound = (stage, extra) => `        {
+                          const { inventoryMacPayload, macPayloadIdentity, validateMacPayloadIdentity, sampleMacArchive } =
+                              await import('../scripts/lib/macos-payload-identity.mjs');
+                          assert.equal(original.commit, process.env.HUB_PRODUCT_SHA);
+                          const zip = await sampleMacArchive(path.resolve('release',payload));
+                          assert.equal(zip.sha256,original.sha256);
+                          const installedIdentity = macPayloadIdentity(await inventoryMacPayload(target));
+                          validateMacPayloadIdentity(installedIdentity, original.payloadIdentity);
+                          assert.deepEqual(installedIdentity, original.payloadIdentity, 'Installed inventory differs from verified ZIP.');
+                          console.log(JSON.stringify({
+                              installedInventoryMatchesVerifiedZip:true, arch, version, source:original.commit,
+                              testStage:'${stage}', ${extra}
+                              zipSHA256:zip.sha256, ...installedIdentity,
+                              gatekeeperQualified:false, wholeAppShutdownQualified:false, releaseAcceptance:false,
+                          }));
+                          }
+                  `;
+                  const adjusted = source.replace(start,start+'        compactCommandEvidence: true,\n')
+                      .replace(initial,runInitial+initialExit+bound('initial-install','preinstallAbsent:true, helperExitCode:0, helperSignal:null,')+`        await (await import('./.ci-macos-shutdown.mjs')).runInstalledShutdown(target, original, path.resolve('release',payload));\n`)
+                      .replace(point,point+bound('post-repair',''));
+                  writeFileSync('tests/.ci-macos-installer-compact.mjs',adjusted,{flag:'wx',mode:0o600});
+                  JS
+                  git diff --exit-code
+                  GITHUB_SHA="$HUB_PRODUCT_SHA" node tests/.ci-macos-installer-compact.mjs
+                  git diff --exit-code

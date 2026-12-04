@@ -1,0 +1,147 @@
+name: Hub final-candidate Linux AppImage runtime checks
+on:
+    push:
+        branches: [ci/v060-all-platform-candidate-20261204]
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-all-platform-candidate-20261204' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
+            HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: control
+                  persist-credentials: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: product
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Admit clean source and owner-controlled build inputs
+              working-directory: product
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test -x /usr/bin/cc && test -x /usr/bin/7z
+                  bash ../control/tests/fixtures/hosted-linux-byte-replay/stage.sh
+            - name: Package frozen source without publishing or launching
+              run: |
+                  set -euo pipefail
+                  cd "$HUB_CAPTURE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(node -v)" = v24.22.2
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-linux-replay.XXXXXXXX")"
+                  export npm_config_cache="$scratch/npm" electron_config_cache="$scratch/electron"
+                  export ELECTRON_BUILDER_CACHE="$scratch/builder" TMPDIR="$scratch/tmp"
+                  export ELECTRON_BUILDER_7ZIP_PATH=/usr/bin/7z
+                  mkdir "$TMPDIR"
+                  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node - <<'NODE'
+                  const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
+                  const pkg=require('./package.json');
+                  a.equal(pkg.scripts['package:linux'], 'umask 022 && npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never');
+                  a.equal(require('./node_modules/electron/package.json').version,'44.5.1');
+                  a.equal(require('./node_modules/electron/checksums.json')['electron-v44.5.1-linux-x64.zip'],'5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5');
+                  a.equal(c.createHash('sha256').update(f.readFileSync('node_modules/electron/install.js')).digest('hex'),'3b9e0c3c9070edbdb732dc05ed23c6f1c6b7a404bd623033a2f0b71052534e93');
+                  a.equal(require('./node_modules/electron-builder/package.json').version, '26.15.3');
+                  for(const key of Object.keys(process.env)) {
+                    a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/i.test(key.replaceAll('_','')));
+                  }
+                  NODE
+                  ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+                  node scripts/verify-shipping-ssh2.cjs
+                  umask 022
+                  npm run build
+                  npm run build:linux-native
+                  ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
+            - name: Compare built bytes with independent existing reference
+              run: |
+                  set -euo pipefail
+                  python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            - name: Verify this build by genuine FUSE mount and sandboxed desktop exit
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  test -c /dev/fuse
+                  test -x /usr/bin/findmnt
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  asar=3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d
+                  digest=$(python3 -IB - "$RUNNER_TEMP/hub-linux-byte-replay.json" "$asar" <<'PYTHON'
+                  import json, re, sys
+                  r=json.load(open(sys.argv[1]))
+                  assert r['kind']=='linux-appimage-byte-replay' and r['releaseAcceptance'] is False
+                  assert r['files']['linux-unpacked/resources/app.asar']['sha256']==sys.argv[2]
+                  h=r['files']['Diagnostic-Hub-linux-x64.AppImage']['sha256']
+                  assert re.fullmatch('[0-9a-f]{64}',h)
+                  print(h)
+                  PYTHON
+                  )
+                  work="$(mktemp -d "$RUNNER_TEMP/hub-linux-live.XXXXXXXX")"
+                  image="$work/Diagnostic-Hub-linux-x64.AppImage"
+                  test "$(sha256sum "$original" | cut -d ' ' -f1)" = "$digest"
+                  install -m 0500 "$original" "$image"
+                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
+                  node --test "$lane/repeat-export.test.cjs" "$lane/reopen-export.test.cjs"
+                  for mode in normal forced; do
+                      mkdir -m 700 "$work/$mode"
+                      timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit-$mode.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$mode" "$digest" "--repeat-$mode" | tee "$work/gui-$mode.json" | tee -a "$GITHUB_STEP_SUMMARY"
+                      python3 -IB - "$work/exit-$mode.json" "$work/gui-$mode.json" "$mode" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import json,sys
+                  exit_path,gui_path,mode,digest=sys.argv[1:]
+                  d=json.load(open(exit_path))
+                  assert d['noOwnedChildren'] is True and d['driverExit']==0 and d['releaseAcceptance'] is False
+                  gui=json.load(open(gui_path))
+                  assert gui['artifactSHA256']==digest and gui['mountReleased'] is True and gui['normalExit'] is True
+                  pilot=gui['repeatedExportPilot']
+                  assert pilot['mode']==mode and pilot['fullMemoryQualification'] is False
+                  assert [c['ordinal'] for c in pilot['cycles']]==[1,2]
+                  print(json.dumps({'kind':'independent-child-retirement','mode':mode,'noOwnedChildren':True,'releaseAcceptance':False}))
+                  PYTHON
+                      timeout --kill-after=5s 75s python3 -IB "$lane/observe-exit.py" 5 "$work/reopen-exit-$mode.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$mode" "$digest" "--reopen-$mode" "$work/gui-$mode.json" | tee "$work/reopen-$mode.json" | tee -a "$GITHUB_STEP_SUMMARY"
+                      python3 -IB - "$work/reopen-exit-$mode.json" "$work/reopen-$mode.json" "$mode" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import json,sys
+                  exit_path,gui_path,mode,digest=sys.argv[1:]
+                  clean=json.load(open(exit_path))
+                  assert clean['noOwnedChildren'] is True and clean['driverExit']==0
+                  gui=json.load(open(gui_path))
+                  assert gui['normalExit'] is True and gui['mountReleased'] is True and gui['artifactSHA256']==digest
+                  reopen=gui['reopenEvidence']
+                  assert reopen['mode']==mode
+                  for name in ('profileReused','controlRecovered','clearedCapturesAbsent','exportsUnchanged','controlRemoved'):
+                      assert reopen[name] is True
+                  print(json.dumps({'kind':'independent-reopen-retirement','mode':mode,'noOwnedChildren':True}))
+                  PYTHON
+                  done
