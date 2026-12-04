@@ -1,7 +1,9 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove)
 $ErrorActionPreference = 'Stop'
-if ($MaintenanceOnly -and $ObserveRemoveOnly) { throw 'Distinct diagnostic modes required.' }
-if (($MaintenanceOnly -or $ObserveRemoveOnly) -and $EvidenceDirectory) { throw 'Maintenance cannot emit a first-launch receipt.' }
+if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($ObserveRemoveOnly -and $ConfirmRemove)) {
+    throw 'Distinct diagnostic modes required.'
+}
+if (($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove) -and $EvidenceDirectory) { throw 'Maintenance cannot emit a first-launch receipt.' }
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -75,7 +77,7 @@ try {
     foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','repair.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
-    if ($ObserveRemoveOnly) {
+    if ($ObserveRemoveOnly -or $ConfirmRemove) {
         $nativeNode = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
         $nodeFile = Read-Ordinary $nativeNode.Source 268435456
         $nodeCopy = Join-Path $root 'hub-node.exe'
@@ -91,8 +93,10 @@ try {
                 throw 'Private removal fixture copy differs.'
             }
         }
-        $ticket=[Text.Encoding]::ASCII.GetBytes(('github-hosted-windows-x64|observe-cancel|' + $accountSid + '|' + $Source))
-        $ticketFile=[IO.File]::Open((Join-Path $root 'remove-cancel-admission.txt'),'CreateNew','Write','None')
+        $mode = if ($ConfirmRemove) {'confirm-normal'} else {'observe-cancel'}
+        $ticketName = if ($ConfirmRemove) {'remove-normal-admission.txt'} else {'remove-cancel-admission.txt'}
+        $ticket=[Text.Encoding]::ASCII.GetBytes(('github-hosted-windows-x64|' + $mode + '|' + $accountSid + '|' + $Source))
+        $ticketFile=[IO.File]::Open((Join-Path $root $ticketName),'CreateNew','Write','None')
         try {$ticketFile.Write($ticket,0,$ticket.Length)} finally {$ticketFile.Dispose()}
     }
     $stage = 'credentialed-launch'
@@ -109,6 +113,7 @@ try {
     foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid)) { $start.ArgumentList.Add($arg) }
     if ($MaintenanceOnly) { $start.ArgumentList.Add('-MaintenanceOnly') }
     if ($ObserveRemoveOnly) { $start.ArgumentList.Add('-ObserveRemoveOnly') }
+    if ($ConfirmRemove) { $start.ArgumentList.Add('-ConfirmRemove') }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -131,6 +136,7 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_TIMING (empty|before-close-request|after-close-request|on-both-sides)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_REMOVE_CONFIRM stage=(uninstall-posted|finish-posted)$') { Write-Output $line }
         if ($line -cmatch '^HUB_REMOVE_CANCEL stage=(launcher-handoff|copy-bound|cancel-requested)$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_REPAIR_WITNESS stage=(admission|identity|profile-marker|repair-process|welcome|location|options|review|finish)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
@@ -152,7 +158,17 @@ try {
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })
     $cancelMarker = 'HUB_REMOVE_CANCEL diagnostic-only; removed=false; fixtures-preserved=true'
     $cancelRows = @($out.Result -split '\r?\n' | Where-Object {$_ -ceq $cancelMarker})
-    if ($ObserveRemoveOnly) {
+    $doneMarker='HUB_REMOVE_CONFIRM diagnostic-only; owned-entries-removed=true; fixtures-preserved=true; normal-exit=true'
+    $doneRows=@($out.Result -split '\r?\n' | Where-Object {$_ -ceq $doneMarker})
+    if ($ConfirmRemove) {
+        $activation=@($out.Result -split '\r?\n' | Where-Object {$_ -cmatch '^HUB_REMOVE_CONFIRM stage='})
+        if (($activation -join '|') -cne 'HUB_REMOVE_CONFIRM stage=uninstall-posted|HUB_REMOVE_CONFIRM stage=finish-posted' -or
+            $doneRows.Count -ne 1 -or $cancelRows.Count -ne 0 -or $repairRows.Count -ne 0 -or $rows.Count -ne 0) {
+            throw 'Normal removal fixture witness incomplete.'
+        }
+        $record=@{kind='normal-owned-remove'; source=$Source; setupSHA256=$setupDigest; payloadManifestSHA256=$payloadDigest;
+            releaseAcceptance=$false; removed=$true; applicationLaunched=$false; fixturesPreserved=$true; normalExit=$true; noOwnedResidualProcesses=$true}
+    } elseif ($ObserveRemoveOnly) {
         $phases=@($out.Result -split '\r?\n' | Where-Object {$_ -cmatch '^HUB_REMOVE_CANCEL stage='})
         if (($phases -join '|') -cne 'HUB_REMOVE_CANCEL stage=launcher-handoff|HUB_REMOVE_CANCEL stage=copy-bound|HUB_REMOVE_CANCEL stage=cancel-requested' -or
             $cancelRows.Count -ne 1 -or $repairRows.Count -ne 0 -or $rows.Count -ne 0) {
@@ -197,6 +213,10 @@ try {
 if (-not $record) { throw 'No bounded observation receipt.' }
 $record.previousCandidateByteMatch = $previous
 $record.ownedAccountRemoved = $true
+if ($ConfirmRemove) {
+    Write-Output ('::notice title=Windows normal owned uninstall::' + ($record | ConvertTo-Json -Compress))
+    return
+}
 if ($ObserveRemoveOnly) {
     Write-Output ('::notice title=Windows owned uninstall dialog cancellation::' + ($record | ConvertTo-Json -Compress))
     return

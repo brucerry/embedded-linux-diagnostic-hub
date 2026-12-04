@@ -66,4 +66,60 @@ public static class HubRemoveObserver {
         if(!ConfirmReady(w,pid,root)||GetDlgItem(w,2)!=b||!Owned(b,pid)||!IsWindowEnabled(b))return false;
         return BoundedSend(b,0xf5,UIntPtr.Zero,IntPtr.Zero,2,1500,out UIntPtr ignored)!=IntPtr.Zero;
     }
+
+    [DllImport("user32.dll",EntryPoint="GetPropW",CharSet=CharSet.Unicode)]
+    private static extern IntPtr GetProp(IntPtr h,string name);
+    [DllImport("user32.dll",EntryPoint="SetPropW",CharSet=CharSet.Unicode)]
+    private static extern bool SetProp(IntPtr h,string name,IntPtr value);
+    [DllImport("user32.dll",EntryPoint="PostMessageW")]
+    private static extern bool PostMessage(IntPtr h,uint message,UIntPtr w,IntPtr l);
+    private const string Intent="DiagnosticHub.CI.NormalRemovalOnce.v1";
+
+    public static bool ExactLabels(string observedHeading,string observedBody,string expectedHeading,string expectedBody) {
+        if (String.IsNullOrEmpty(expectedHeading)||String.IsNullOrEmpty(expectedBody)||
+            expectedHeading.Length>240||expectedBody.Length>768||observedHeading==null||observedBody==null||
+            expectedHeading.IndexOfAny(new[]{'\r','\n','\0'})>=0||expectedBody.Contains("\0"))
+            return false;
+        return String.Equals(observedHeading,expectedHeading,StringComparison.Ordinal) &&
+            String.Equals(observedBody.Replace("\r\n","\n"),expectedBody.Replace("\r\n","\n"),StringComparison.Ordinal);
+    }
+    // Required before either action: fresh held process identity from the
+    // disposable runner controller. It also validates original/child bytes
+    // and closes the read lock on the original before allowing confirmation.
+    public static bool ConfirmOwnedRemovalOnce(IntPtr w,int pid,string root) {
+        if(w==IntPtr.Zero||FindUniqueConfirmation(pid,root)!=w||GetProp(w,Intent)!=IntPtr.Zero)return false;
+        var b=GetDlgItem(w,1);
+        if(!Owned(b,pid)||!IsWindowEnabled(b)||Class(b)!="Button"||Text(b).Replace("&","")!="Uninstall")return false;
+        if(!SetProp(w,Intent,new IntPtr(1))||GetProp(w,Intent)!=new IntPtr(1))return false;
+        if(!ConfirmReady(w,pid,root)||GetDlgItem(w,1)!=b||!Owned(b,pid))return false;
+        // Don't clear the marker or retry if a post was ambiguous.
+        return PostMessage(b,0xf5,UIntPtr.Zero,IntPtr.Zero);
+    }
+    // Generated from the lock-selected NSIS 3.0.4.1 English MUI file,
+    // expanding the exact frozen Setup Name and version.
+    private const string FinishHeading = "Completing Diagnostic Hub 0.6.0 Uninstall";
+    private const string FinishBody = "Diagnostic Hub 0.6.0 has been uninstalled from your computer.\n\nClick Finish to close Setup.";
+    public static bool KnownExactFinish(string heading,string body) =>
+        ExactLabels(heading,body,FinishHeading,FinishBody);
+    public static bool FinishOwnedRemovalOnce(IntPtr w,int pid) {
+        const string heading=FinishHeading, body=FinishBody;
+        if(w==IntPtr.Zero||!Owned(w,pid)||Class(w)!="#32770"||!IsWindowVisible(w)||
+           !IsWindowEnabled(w)||GetProp(w,Intent)!=new IntPtr(1)||String.IsNullOrEmpty(heading)||
+           String.IsNullOrEmpty(body)||!ExactLabels(heading,body,heading,body))return false;
+        int title=0,detail=0;
+        EnumChildWindows(w,(child,ignored)=>{
+            if(Owned(child,pid)&&Class(child)=="Static"&&IsWindowVisible(child)) {
+                var text=Text(child);
+                if(text==heading)title++;
+                if(text.Replace("\r\n","\n")==body.Replace("\r\n","\n"))detail++;
+            }
+            return title<2&&detail<2;
+        },IntPtr.Zero);
+        var b=GetDlgItem(w,1);
+        if(title!=1||detail!=1||!Owned(b,pid)||!IsWindowVisible(b)||!IsWindowEnabled(b)||
+           Class(b)!="Button"||Text(b).Replace("&","")!="Finish"||!Owned(w,pid)||
+           GetProp(w,Intent)!=new IntPtr(1))return false;
+        if(!SetProp(w,Intent,new IntPtr(2))||GetProp(w,Intent)!=new IntPtr(2)||GetDlgItem(w,1)!=b||!Owned(b,pid))return false;
+        return PostMessage(b,0xf5,UIntPtr.Zero,IntPtr.Zero);
+    }
 }

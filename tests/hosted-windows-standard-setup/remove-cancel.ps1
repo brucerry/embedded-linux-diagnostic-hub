@@ -1,6 +1,6 @@
 # Invoked only by the protected hosted standard-user installer controller, after
 # it verifies the Setup bytes and has independently checked the installed payload.
-function Invoke-HubObserveAndCancelRemoval([string]$Root,[string]$InstallationId,[string]$Node,[string]$UninstallerSHA256,[long]$UninstallerBytes) {
+function Invoke-HubObserveAndCancelRemoval([string]$Root,[string]$InstallationId,[string]$Node,[string]$UninstallerSHA256,[long]$UninstallerBytes,[switch]$ConfirmRemove) {
     if (-not $IsWindows -or -not [Environment]::UserInteractive -or
         [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $AccountSid) {
         throw 'Removal observer requires the selected disposable account.'
@@ -16,10 +16,12 @@ function Invoke-HubObserveAndCancelRemoval([string]$Root,[string]$InstallationId
     if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq $AccountSid -or
         $access.Count -ne 1 -or $access[0].AccessControlType -ne 'Allow' -or
         ($access[0].FileSystemRights -band $write)) { throw 'Removal staging permissions refused.' }
-    $grant=Get-Item -LiteralPath (Join-Path $PSScriptRoot 'remove-cancel-admission.txt') -Force
+    $mode = if ($ConfirmRemove) {'confirm-normal'} else {'observe-cancel'}
+    $ticketName = if ($ConfirmRemove) {'remove-normal-admission.txt'} else {'remove-cancel-admission.txt'}
+    $grant=Get-Item -LiteralPath (Join-Path $PSScriptRoot $ticketName) -Force
     if ($grant.PSIsContainer -or ($grant.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         $grant.Length -gt 200 -or [IO.File]::ReadAllText($grant.FullName) -cne
-        ('github-hosted-windows-x64|observe-cancel|' + $AccountSid + '|' + $Source)) {
+        ('github-hosted-windows-x64|' + $mode + '|' + $AccountSid + '|' + $Source)) {
         throw 'Missing observe-and-cancel admission.'
     }
     foreach ($name in @('NODE_OPTIONS','NODE_PATH')) {
@@ -55,7 +57,9 @@ function Invoke-HubObserveAndCancelRemoval([string]$Root,[string]$InstallationId
             $marker.Write($canary,0,$canary.Length)
         } finally {$marker.Dispose()}
     }
-    $before=Get-HubRemovalInventory $app $InstallationId $AccountSid 'before' | ConvertTo-Json -Compress -Depth 8
+    $beforeSnapshot=Get-HubRemovalInventory $app $InstallationId $AccountSid 'before'
+    $before=$beforeSnapshot | ConvertTo-Json -Compress -Depth 8
+    $beforeMarks=$beforeSnapshot.marks | ConvertTo-Json -Compress -Depth 8
     $temp=Join-Path ([IO.Path]::GetDirectoryName($app)) 'nsis-private'
     Add-Type -LiteralPath (Join-Path $PSScriptRoot 'remove-observer.cs')
     if (-not [HubRemoveLaunch]::IsOwnedShape($app,$temp) -or (Test-Path -LiteralPath $temp)) {
@@ -131,6 +135,59 @@ function Invoke-HubObserveAndCancelRemoval([string]$Root,[string]$InstallationId
             if ($window -eq [IntPtr]::Zero) {Start-Sleep -Milliseconds 150}
         } while ($window -eq [IntPtr]::Zero -and $timer.ElapsedMilliseconds -lt 65000)
         Require-Standard $child $image
+        if ($ConfirmRemove) {
+            if ($window -eq [IntPtr]::Zero -or $child.StartTime.ToFileTimeUtc() -ne $childTime -or
+                (Get-HubRemovalInventory $app $InstallationId $AccountSid 'before' | ConvertTo-Json -Compress -Depth 8) -cne $before) {
+                throw 'Fresh removal inventory or identity differs.'
+            }
+            # The native worker must be able to move and delete its owned
+            # installation; neither admission read handle is needed after the
+            # child-held token, birth, image and file digests have matched.
+            $origFile.Dispose(); $origFile=$null
+            $copyFile.Dispose(); $copyFile=$null
+            Require-Standard $child $image
+            if ($child.StartTime.ToFileTimeUtc() -ne $childTime -or
+                -not [HubRemoveObserver]::ConfirmOwnedRemovalOnce($window,$child.Id,$app)) {
+                throw 'Scoped Uninstall action refused.'
+            }
+            Write-Output 'HUB_REMOVE_CONFIRM stage=uninstall-posted'
+            $timer.Restart()
+            $checked=$null
+            do {
+                Require-Standard $child $image
+                if (-not (Test-Path -LiteralPath $app -ErrorAction Stop)) {
+                    try {
+                        $checked=Get-HubRemovalInventory $app $InstallationId $AccountSid 'after'
+                    } catch { $checked=$null }
+                }
+                if ($null -eq $checked) {Start-Sleep -Milliseconds 250}
+            } while ($null -eq $checked -and $timer.ElapsedMilliseconds -lt 90000)
+            if ($null -eq $checked -or ($checked.marks | ConvertTo-Json -Compress -Depth 8) -cne $beforeMarks) {
+                throw 'Exact removal inventory or preservation not observed before Finish.'
+            }
+            Require-Standard $child $image
+            $timer.Restart()
+            $finished=$false
+            do {
+                Require-Standard $child $image
+                $finished=[HubRemoveObserver]::FinishOwnedRemovalOnce($window,$child.Id)
+                if (-not $finished) {Start-Sleep -Milliseconds 150}
+            } while (-not $finished -and $timer.ElapsedMilliseconds -lt 12000)
+            if (-not $finished) {throw 'Exact Finish page not confirmed.'}
+            Write-Output 'HUB_REMOVE_CONFIRM stage=finish-posted'
+            if (-not $child.WaitForExit(15000) -or $child.ExitCode -ne 0) {
+                throw 'Native uninstaller did not close normally.'
+            }
+            $final=Get-HubRemovalInventory $app $InstallationId $AccountSid 'after'
+            if (($final | ConvertTo-Json -Compress -Depth 8) -cne ($checked | ConvertTo-Json -Compress -Depth 8)) {
+                throw 'Post-exit inventory differs from Finish observation.'
+            }
+            $childPid=$child.Id
+            $known=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$childPid OR ProcessId=$childPid OR Name='Diagnostic Hub.exe'" -OperationTimeoutSec 5)
+            if ($known.Count -ne 0) {throw 'Residual uninstall process or Hub worker observed.'}
+            Write-Output 'HUB_REMOVE_CONFIRM diagnostic-only; owned-entries-removed=true; fixtures-preserved=true; normal-exit=true'
+            return
+        }
         if (-not [HubRemoveObserver]::CancelBoundConfirmation($window,$child.Id,$app)) {
             throw 'Exact uninstall confirmation could not be safely canceled.'
         }

@@ -1,9 +1,12 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove)
 $ErrorActionPreference = 'Stop'
-if ($MaintenanceOnly -and $ObserveRemoveOnly) {throw 'Distinct diagnostic modes required.'}
+if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($ObserveRemoveOnly -and $ConfirmRemove)) {
+    throw 'Distinct diagnostic modes required.'
+}
+$ObserveRemoveOnly = $ObserveRemoveOnly -or $ConfirmRemove
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
@@ -220,7 +223,7 @@ try {
     if ($ObserveRemoveOnly) {
         $phase = 'remove-cancel'
         . (Join-Path $PSScriptRoot 'remove-cancel.ps1')
-        Invoke-HubObserveAndCancelRemoval $install $registration.installationId (Join-Path $PSScriptRoot 'hub-node.exe') $byPath['Uninstall Diagnostic Hub.exe'].sha256 $byPath['Uninstall Diagnostic Hub.exe'].bytes
+        Invoke-HubObserveAndCancelRemoval $install $registration.installationId (Join-Path $PSScriptRoot 'hub-node.exe') $byPath['Uninstall Diagnostic Hub.exe'].sha256 $byPath['Uninstall Diagnostic Hub.exe'].bytes -ConfirmRemove:$ConfirmRemove
         return
     }
     if ($MaintenanceOnly) {
