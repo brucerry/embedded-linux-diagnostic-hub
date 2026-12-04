@@ -13,8 +13,10 @@ function checks(result, digest) {
     if(digest) {a.match(digest.digest,/^[a-f0-9]{64}$/);a.match(digest.fileDigest,/^[a-f0-9]{64}$/);}
 }
 
-async function captureExportPilot(app,page,expect,identity,work,env) {
-    a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+async function captureExportPilot(app,page,expect,identity,work,env,options={mode:"normal",ordinal:1}) {
+    a.ok(['normal','forced'].includes(options.mode));
+    a.ok([1,2].includes(options.ordinal));
+    a.equal(await page.evaluate(()=>typeof globalThis.gc),options.mode==='forced'?'function':'undefined');
     a.equal(new URL(page.url()).protocol,'app:');
     const starts=[identity.mainPid,identity.rendererPid].map(n=>procSample(n).start);
     const pids=[identity.mainPid,identity.rendererPid], rows=[], windows=[];
@@ -52,7 +54,7 @@ async function captureExportPilot(app,page,expect,identity,work,env) {
         await flow.getByLabel('Automation transport',{exact:true}).selectOption('serial',{timeout:4000});
         const results=flow.locator('[aria-label="Stored Serial captures"]');
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:6000});
-        const output=path.join(work,'capture-1.json');
+        const output=path.join(work,`capture-${options.ordinal}.json`);
         await results.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
         await python('display-guard.py',['--check-only'],env);
         const ownedRoot=path.dirname(work);
@@ -75,7 +77,7 @@ async function captureExportPilot(app,page,expect,identity,work,env) {
         if(err) throw err;
         const final=await app.evaluate(({BrowserWindow})=>[process.pid,BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]);
         a.deepEqual(final,pids);
-        return {kind:'normal-mode-capture-export-pilot',scope:'synthetic-serial-storage-ipc-and-native-save',
+        return {kind:'capture-export-pilot',mode:options.mode,captureId:result.id,scope:'synthetic-serial-storage-ipc-and-native-save',
             bytes:result.bytes,frames:result.frames,exportDigest:evidence.fileDigest,captureDeleted:true,
             exportUnchanged:true,samples:rows.length,phaseGaps:gapAudit(rows,windows),
             rssScope:'main-and-primary-renderer-only',releaseAcceptance:false,fullMemoryQualification:false};

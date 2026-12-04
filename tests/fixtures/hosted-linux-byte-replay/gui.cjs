@@ -49,8 +49,9 @@ function fsType(mount) {
 }
 
 async function main(args) {
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot'].includes(args[4])));
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--repeat-normal','--repeat-forced'].includes(args[4])));
     const memoryPilot=args[4]==='--memory-pilot', capturePilot=args[4]==='--capture-export-pilot';
+    const mode=args[4]==='--repeat-forced'?'forced':args[4]==='--repeat-normal'?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
     const expected = args[3];
     a.notEqual(process.getuid(),0);
@@ -64,7 +65,7 @@ async function main(args) {
     a.ok(env.DISPLAY && env.XAUTHORITY);
     fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot){
+    if(capturePilot||mode){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -72,6 +73,7 @@ async function main(args) {
         appArgs.push('--ozone-platform=x11','--xdg-portal-required-version=999');
     }
 
+    if(mode==='forced') appArgs.push('--js-flags=--expose-gc');
     const app = await _electron.launch({executablePath:image,args:appArgs,
         env,chromiumSandbox:true,timeout:30000});
     const child = app.process();
@@ -92,6 +94,34 @@ async function main(args) {
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
+        let repeated=null;
+        if(mode){
+            const {procSample}=require('./memory-pilot.cjs');
+            const pids=[identity.mainPid,identity.rendererPid];
+            const starts=pids.map(pid=>procSample(pid).start);
+            const protocol=mode==='forced'?await page.context().newCDPSession(page):null;
+            try {
+                repeated=await require('./repeat-export.cjs').runRepeatedExport(mode,{
+                    inspectGc:async()=>({main:await app.evaluate(()=>typeof globalThis.gc),
+                        renderer:await page.evaluate(()=>typeof globalThis.gc)}),
+                    cycle:ordinal=>require('./capture-export-pilot.cjs').captureExportPilot(
+                        app,page,expect,identity,work,env,{mode,ordinal}),
+                    returnOverview:async()=>{
+                        await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:4000});
+                        await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:4000});
+                    },
+                    settle:()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))),
+                    forceMainGc:()=>app.evaluate(()=>globalThis.gc()),
+                    forceRendererGc:()=>protocol.send('HeapProfiler.collectGarbage'),
+                    checkpoint:async()=>{
+                        const active=await app.evaluate(({BrowserWindow})=>[process.pid,
+                            BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]);
+                        a.deepEqual(active,pids);
+                        return pids.map((pid,i)=>procSample(pid,starts[i]).rssBytes);
+                    }
+                });
+            } finally { if(protocol) await protocol.detach(); }
+        }
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
@@ -99,7 +129,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
