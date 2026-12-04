@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from check_venue import BROWSER, NAME, PAGE, SOURCE, verify
+from check_venue import ASSETS, BROWSER, NAME, SOURCE, verify
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 
@@ -73,6 +73,21 @@ def accession(download):
     guard(same_file(download.lstat())==same_file(info),"download-changed")
     return quarantine,where,hashlib.sha256(data).hexdigest(),info.st_size
 
+def exactly_one_download_link(send):
+    # Use GitHub's stable public asset listing, not an asynchronously populated
+    # disclosure on the release page. Click only the independently pinned file.
+    send("POST","/url",{"url":ASSETS})
+    guard(send("GET","/url")==ASSETS,"unexpected-asset-list")
+    candidates=send("POST","/elements",{"using":"link text","value":NAME})
+    guard(type(candidates) is list and len(candidates)==1,"release-asset-not-unique")
+    node=candidates[0].get(ELEMENT) if type(candidates[0]) is dict else None
+    guard(type(node) is str and re.fullmatch("[A-Za-z0-9._-]{1,180}",node),
+          "invalid-asset-element")
+    target="/element/"+node
+    guard(send("GET",target+"/property/href")==SOURCE and send("GET",target+"/displayed") is True,
+          "unexpected-asset-link")
+    return target
+
 def browser_fixture():
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -130,26 +145,10 @@ def browser_fixture():
                   Path(caps.get("chrome",{}).get("userDataDir","/")).resolve()==profile.resolve(),
                   "unverified-session")
             wd(port,"POST",prefix+"/timeouts",{"pageLoad":12000,"implicit":0})
-            wd(port,"POST",prefix+"/url",{"url":PAGE})
-            guard(wd(port,"GET",prefix+"/url")==PAGE,"unexpected-page")
-            def elements(css):
-                return wd(port,"POST",prefix+"/elements",{"using":"css selector","value":css})
-            selector='a[href="/brucerry/embedded-linux-diagnostic-hub/releases/download/v0.5.2/'+NAME+'"]'
-            asset=elements(selector)
-            if not asset:
-                summary=elements("details summary")
-                # May be absent on runner versions whose release assets lazy-load
-                # automatically. Do not click an ambiguous control.
-                guard(bool(summary),"release-assets-unavailable")
-                text=lambda el:wd(port,"GET",prefix+"/element/"+el[ELEMENT]+"/text")
-                assets=[el for el in summary if re.fullmatch(r"Assets\s+26",text(el).strip())]
-                guard(len(assets)==1,"release-assets-unavailable")
-                wd(port,"POST",prefix+"/element/"+assets[0][ELEMENT]+"/click",{})
-                asset=wait_for(lambda:elements(selector),8,"release-asset-not-found")
-            guard(len(asset)==1 and not list(downloads.iterdir()),"fixture-not-unique")
-            target=prefix+"/element/"+asset[0][ELEMENT]
-            guard(wd(port,"GET",target+"/property/href")==SOURCE,"wrong-asset-url")
-            wd(port,"POST",target+"/click",{})
+            send=lambda method,path,data=None:wd(port,method,prefix+path,data)
+            target=exactly_one_download_link(send)
+            guard(not list(downloads.iterdir()),"download-directory-not-empty")
+            send("POST",target+"/click",{})
             incomplete=False
             def available():
                 nonlocal incomplete

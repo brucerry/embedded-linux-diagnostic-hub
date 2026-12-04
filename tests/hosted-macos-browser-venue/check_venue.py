@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 NAME = "Diagnostic-Hub-macos-arm64.zip.sha256"
 PAGE = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/tag/v0.5.2"
+ASSETS = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/expanded_assets/v0.5.2"
 SOURCE = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/download/v0.5.2/" + NAME
 SHA = "002f4c3d58e7d975b716df6931a66cc3a02bda276d12f10295ef03803039ca52"
 SIZE = 97
@@ -54,9 +55,9 @@ def verify(meta, quarantine, where, *, measured_sha, measured_size):
     need(type(urls) is list and 1 <= len(urls) <= 5, "invalid origin entries")
     for url in urls:
         p = origin(url)
-        need(url in (PAGE,SOURCE) or (p.hostname == HOSTED and p.path.startswith("/github-production-release-asset-")),
+        need(url in (PAGE,ASSETS,SOURCE) or (p.hostname == HOSTED and p.path.startswith("/github-production-release-asset-")),
              "unexpected download origin")
-    need(PAGE in urls or SOURCE in urls, "no exact release origin in file metadata")
+    need(any(v in urls for v in (PAGE,ASSETS,SOURCE)), "no exact release origin in file metadata")
     return {"kind":"hub_macos_browser_venue_probe","fixture_size":SIZE,"fixture_sha256":SHA,
             "browser_version":cv,"driver_version":dv,"quarantine_observed":True,
             "gatekeeper_assessments_enabled":True,"releaseAcceptance":False,

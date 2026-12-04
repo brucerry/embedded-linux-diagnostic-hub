@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from collect_venue import accession
+from collect_venue import ELEMENT, accession, exactly_one_download_link
+from check_venue import ASSETS, NAME, SOURCE
 
 class TestCollector(unittest.TestCase):
     def test_witness_is_read_only_and_rejects_unsafe_file_shapes(self):
@@ -32,3 +33,25 @@ class TestCollector(unittest.TestCase):
             with patch("collect_venue.output", side_effect=change):
                 with self.assertRaisesRegex(ValueError,"download-changed"):
                     accession(p)
+
+    def test_exact_link_and_refusals(self):
+        good={("POST","/url"):None,("GET","/url"):ASSETS,
+              ("POST","/elements"):[{ELEMENT:"e.1"}],
+              ("GET","/element/e.1/property/href"):SOURCE,
+              ("GET","/element/e.1/displayed"):True}
+        calls=[]
+        def call(method,path,data=None):
+            calls.append((method,path,data))
+            return good[(method,path)]
+        self.assertEqual(exactly_one_download_link(call),"/element/e.1")
+        self.assertEqual(calls[0][2],{"url":ASSETS})
+        self.assertEqual(calls[2][2],{"using":"link text","value":NAME})
+        for key,bad in [(("GET","/url"),SOURCE),
+                        (("GET","/element/e.1/property/href"),ASSETS),
+                        (("GET","/element/e.1/displayed"),False),
+                        (("POST","/elements"),[]),
+                        (("POST","/elements"),[{ELEMENT:"e.1"},{ELEMENT:"e.2"}]),
+                        (("POST","/elements"),[{ELEMENT:"../unexpected"}])]:
+            changed=good|{key:bad}
+            with self.subTest(key=key,bad=bad),self.assertRaises(ValueError):
+                exactly_one_download_link(lambda m,p,data=None:changed[(m,p)])

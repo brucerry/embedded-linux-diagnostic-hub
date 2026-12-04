@@ -1,7 +1,7 @@
-name: Hub macOS browser venue preflight
+name: Hub macOS direct asset-list preflight
 on:
   push:
-    branches: [ci/v060-macos-browser-venue-20261204]
+    branches: [ci/v060-macos-browser-asset-list-20261204]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-browser-venue-20261204' &&
+      github.ref == 'refs/heads/ci/v060-macos-browser-asset-list-20261204' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 5
@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos-browser-venue-20261204 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-browser-asset-list-20261204 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$RUNNER_ENVIRONMENT" == github-hosted &&
              "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
