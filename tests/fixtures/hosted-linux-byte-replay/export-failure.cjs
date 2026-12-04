@@ -31,8 +31,10 @@ function withOwnedJournal(work,id) {
     } catch(e){fs.closeSync(fd);throw e;}
 }
 
-async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{}) {
+async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{},ordinal=1) {
     a.equal(new URL(page.url()).protocol,'app:');
+    a.ok([1,2,3].includes(ordinal));
+    const previous=`capture-${ordinal*2-1}.json`, retryFile=`capture-${ordinal*2}.json`;
     await checkpoint('before-capture');
     const row=await require('./capture-export-pilot.cjs').createStorageCapture(page);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
@@ -53,16 +55,16 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     const verify=async name=>JSON.parse((await call(process.execPath,[
         path.join(__dirname,'verify-export.cjs'),path.join(work,name),'verify',row.id,String(row.bytes)],
         {encoding:'utf8',maxBuffer:4096,timeout:15000})).stdout);
-    await invoke('capture-1.json');
+    await invoke(previous);
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
-    const before=await verify('capture-1.json');
+    const before=await verify(previous);
     await checkpoint('prior-export-saved');
-    const owned=withOwnedJournal(work,row.id), denied=path.join(work,'capture-2.json');
+    const owned=withOwnedJournal(work,row.id), denied=path.join(work,retryFile);
     try {
         owned.corrupt();
         a.notEqual(sha(fs.readFileSync(owned.journal)),owned.originalHash);
         await checkpoint('damage-present');
-        await invoke('capture-2.json');
+        await invoke(retryFile);
         await expect(results.getByText('Export did not complete; stored captures are retained.',{exact:true}))
             .toBeVisible({timeout:15000});
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
@@ -71,9 +73,9 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
         await checkpoint('failure-settled');
     } finally { owned.close(); }
     await checkpoint('journal-restored');
-    await invoke('capture-2.json');
+    await invoke(retryFile);
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
-    const retry=await verify('capture-2.json'), after=await verify('capture-1.json');
+    const retry=await verify(retryFile), after=await verify(previous);
     a.equal(after.fileDigest,before.fileDigest);
     a.equal(retry.digest,before.digest);
     await checkpoint('retry-verified');
@@ -82,7 +84,7 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     const catalog=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:50}));
     a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);
     await checkpoint('capture-deleted');
-    return {priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,
+    return {captureId:row.id,priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,
         retryVerified:true,captureDeleted:true,fullMemoryQualification:false};
 }
 module.exports={withOwnedJournal,checkExportFailure};

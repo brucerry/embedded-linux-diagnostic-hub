@@ -1,7 +1,7 @@
-name: Hub Linux packaged export rooted process RSS
+name: Hub Linux packaged repeated export recovery idle RSS
 on:
     push:
-        branches: [ci/v060-linux-export-tree-rss-20261205]
+        branches: [ci/v060-linux-export-settled-rss-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-tree-rss-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-settled-rss-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -110,51 +110,9 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs"
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs" "$lane/settled-recovery.test.cjs" "$lane/settled-summary.test.cjs"
                   mkdir -m 700 "$work/failure"
-                  timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                  timeout --kill-after=5s 360s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/failure" "$digest" --export-failure | tee "$work/gui.json"
-                  python3 -IB - "$work/exit.json" "$work/gui.json" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
-                  import json, sys
-                  exit_path, gui_path, digest = sys.argv[1:]
-                  closure=json.load(open(exit_path))
-                  assert closure['noOwnedChildren'] is True and closure['driverExit']==0
-                  gui=json.load(open(gui_path))
-                  assert gui['artifactSHA256']==digest and gui['normalExit'] is True and gui['mountReleased'] is True
-                  proof=gui['exportFailureEvidence']
-                  for name in ('priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified','captureDeleted'):
-                      assert proof[name] is True
-                  assert proof['fullMemoryQualification'] is False and gui['releaseAcceptance'] is False
-                  mem=gui['exportRecoveryMemory']
-                  assert mem['kind']=='packaged-export-recovery-memory-checkpoints'
-                  assert mem['rssScope']=='main-and-primary-renderer-only'
-                  assert mem['reviewedLimitsApplied'] is False and mem['fullMemoryQualification'] is False
-                  rows=mem['rows']
-                  assert [r['stage'] for r in rows]==['before-capture','prior-export-saved','damage-present',
-                      'failure-settled','journal-restored','retry-verified','capture-deleted']
-                  assert all(type(r[k]) is int and r[k]>0 for r in rows for k in ('main','renderer'))
-                  t=[r['elapsedMs'] for r in rows]
-                  assert t[0]==0 and sorted(t)==t and t[-1]<=100000
-                  helpers=gui['helperMemory']
-                  assert helpers['scope']=='electron-reported-app-processes'
-                  assert all(helpers[k] is False for k in ('allDescendantsVerified','reviewedLimitsApplied','fullMemoryQualification'))
-                  assert [r['stage'] for r in helpers['rows']]==[r['stage'] for r in rows]
-                  assert any(any(s['primary'] is False for s in row['sampled']) for row in helpers['rows'])
-                  for row in helpers['rows']:
-                      assert len({s['pid'] for s in row['sampled']})==len(row['sampled'])
-                      assert sorted(s['role'] for s in row['sampled'] if s['primary'])==['main','renderer']
-                      assert all(type(s['rssBytes']) is int and s['rssBytes']>0 for s in row['sampled'])
-                  trees=gui['treeComparison']
-                  assert [r['stage'] for r in trees]==[r['stage'] for r in rows]
-                  for r in trees:
-                      assert r['scope']=='stable-owned-main-process-tree-at-two-observations'
-                      assert r['sharedCount']>=2 and r['transientProcessesFullyObserved'] is False
-                      assert r['fullMemoryQualification'] is False
-                      assert sum(r['osOnlyClasses'].values())==r['osOnlyCount']
-                      assert sum(r['appOnlyRoles'].values())==r['appOnlyCount']
-                  print(json.dumps({'kind':'same-job-native-export-recovery-memory','sha256':digest,
-                      'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
-                      'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,'treeComparison':trees,**proof}))
-                  PYTHON
-                  node "$lane/tree-summary.cjs" "$work/gui.json" "$work/exit.json" "$digest"
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/failure" "$digest" --settled-export-recovery | tee "$work/gui.json"
+                  node "$lane/settled-summary.cjs" "$work/gui.json" "$work/exit.json" "$digest"

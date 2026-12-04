@@ -51,10 +51,11 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
+    const settledExport=option==='--settled-export-recovery';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
         ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
@@ -82,7 +83,7 @@ async function main(args) {
         a.equal(String(stat.ino),prior.profileInode);
     }
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure){
+    if(capturePilot||mode||exportFailure||settledExport){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -111,6 +112,42 @@ async function main(args) {
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
+        const catalog=()=>page.evaluate(async()=>{
+            const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
+            if(!l.ok) throw Error('capture catalog unavailable');
+            return l.value.records.map(row=>row.id);
+        });
+        let settledRecovery=null;
+        if(settledExport) {
+            const {runSettledRecovery}=require('./settled-recovery.cjs');
+            const {procSample}=require('./memory-pilot.cjs');
+            const {observeHelpers}=require('./helper-probe.cjs');
+            const {describeTreeComparison}=require('./os-census.cjs');
+            const owners={main:identity.mainPid,renderer:identity.rendererPid};
+            const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics()
+                .map(({pid,type,creationTime})=>({pid,type,creationTime})));
+            a.ok(fs.existsSync('/proc/'+owners.main+'/task/'+owners.main+'/children'));
+            const liveIdentity=async()=>{
+                const pids=await app.evaluate(({BrowserWindow})=>[process.pid,
+                    BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]);
+                a.deepEqual(pids,[owners.main,owners.renderer]);
+                return pids.map(pid=>({pid,start:procSample(pid).start}));
+            };
+            a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+            a.equal(await app.evaluate(()=>typeof globalThis.gc),'undefined');
+            settledRecovery=await runSettledRecovery({
+                cycle:ordinal=>require('./export-failure.cjs').checkExportFailure(
+                    page,expect,identity,work,env,async()=>{},ordinal),
+                identity:liveIdentity,
+                quiescent:async()=>{
+                    a.deepEqual(await catalog(),[]);
+                    await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:4000});
+                    await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
+                    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+                },
+                measure:()=>describeTreeComparison(owners.main,async()=>(await observeHelpers(snapshot,owners)).sampled),
+            });
+        }
         let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null, treeComparison=null;
         if(exportFailure) {
             const {startExportRecoveryMemory}=require('./export-recovery-memory.cjs');
@@ -146,11 +183,6 @@ async function main(args) {
                 allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
         let repeated=null,reopenEvidence=null;
-        const catalog=()=>page.evaluate(async()=>{
-            const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
-            if(!l.ok) throw Error('capture catalog unavailable');
-            return l.value.records.map(row=>row.id);
-        });
         if(reopening){
             const shape=await page.evaluate(()=>typeof globalThis.gc);
             a.equal(shape,mode==='forced'?'function':'undefined');
@@ -201,7 +233,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
