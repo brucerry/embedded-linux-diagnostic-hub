@@ -49,6 +49,24 @@ Require-SetupIdentity $setup
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $startMenu = [Environment]::GetFolderPath('Programs')
 if (-not $desktop -or -not $startMenu -or -not $env:LOCALAPPDATA -or -not $env:APPDATA) { throw 'Current-user integration paths unavailable.' }
+function Get-ColdProfileState([string]$AppData, [string]$InstallRoot) {
+    # The installer worker configures its own userData at DiagnosticHub/setup-locks/<hash>.
+    # Normal Electron userData is Diagnostic Hub. Also refuse the package-name fallback.
+    $entries = @(Get-ChildItem -LiteralPath $AppData -Force -ErrorAction Stop)
+    if (@($entries | Where-Object { $_.Name -iin @('Diagnostic Hub','embedded-linux-diagnostic-hub') }).Count) { return 'app-profile-present' }
+    $hub = @($entries | Where-Object { $_.Name -ieq 'DiagnosticHub' })
+    if ($hub.Count -eq 0) { return 'empty' }
+    if ($hub.Count -ne 1 -or -not $hub[0].PSIsContainer -or ($hub[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'unexpected-namespace' }
+    $children = @(Get-ChildItem -LiteralPath $hub[0].FullName -Force -ErrorAction Stop)
+    if ($children.Count -ne 1 -or $children[0].Name -cne 'setup-locks' -or -not $children[0].PSIsContainer -or
+        ($children[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'unexpected-namespace' }
+    $locks = @(Get-ChildItem -LiteralPath $children[0].FullName -Force -ErrorAction Stop)
+    if ($locks.Count -eq 0) { return 'installer-lock-only' }
+    $lockKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($InstallRoot.ToLowerInvariant()))).ToLowerInvariant()
+    if ($locks.Count -ne 1 -or $locks[0].Name -cne $lockKey -or -not $locks[0].PSIsContainer -or
+        ($locks[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'unexpected-namespace' }
+    return 'installer-lock-only'
+}
 function Require-NoHubInstallation {
     foreach ($target in @((Join-Path $env:LOCALAPPDATA 'Programs/DiagnosticHub'), (Join-Path $env:APPDATA 'DiagnosticHub'), (Join-Path $env:APPDATA 'Diagnostic Hub'), (Join-Path $env:APPDATA 'embedded-linux-diagnostic-hub'), (Join-Path $startMenu 'Diagnostic Hub'))) {
         if (Test-Path -LiteralPath $target) { throw 'Hub state already exists or changed.' }
@@ -173,6 +191,7 @@ try {
     if (-not $byPath.ContainsKey('Diagnostic Hub.exe')) { throw 'Installed app is not in the verified manifest.' }
     Write-Output 'HUB_SETUP_MILESTONE installed-files-verified'
     $phase = 'app-launch-exit'
+    $phase = 'app-launch-preflight'
     $launch = [Diagnostics.ProcessStartInfo]::new()
     $launch.FileName = $appPath
     $launch.WorkingDirectory = $install
@@ -184,9 +203,10 @@ try {
         if ($launch.Environment.ContainsKey($name)) { throw 'Unexpected inherited runtime override.' }
     }
     if ($launch.ArgumentList.Count -ne 0 -or $launch.Arguments.Length -ne 0) { throw 'Unexpected app launch arguments.' }
-    foreach ($name in @('DiagnosticHub','Diagnostic Hub','embedded-linux-diagnostic-hub')) {
-        if (Test-Path -LiteralPath (Join-Path $env:APPDATA $name)) { throw 'App profile exists before its first launch.' }
-    }
+    $profileState = Get-ColdProfileState $env:APPDATA $install
+    Write-Output ('HUB_SETUP_COLD_PROFILE ' + $profileState)
+    if ($profileState -cnotin @('empty','installer-lock-only')) { throw 'Cold app profile check refused.' }
+    $phase = 'app-launch-exit'
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
@@ -236,7 +256,7 @@ try {
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
-    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-exit','app-stream-drain','final-verification','app-stream-verification')) { $phase } else { 'setup-start' }
+    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','app-stream-verification')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }
         elseif ($failure -ceq 'Finish shown without installation record.') { 'finish-missing-record' }
