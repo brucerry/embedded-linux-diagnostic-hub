@@ -31,11 +31,8 @@ function withOwnedJournal(work,id) {
     } catch(e){fs.closeSync(fd);throw e;}
 }
 
-async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{},ordinal=1) {
+async function prepareCapture(page,expect) {
     a.equal(new URL(page.url()).protocol,'app:');
-    a.ok([1,2,3].includes(ordinal));
-    const previous=`capture-${ordinal*2-1}.json`, retryFile=`capture-${ordinal*2}.json`;
-    await checkpoint('before-capture');
     const row=await require('./capture-export-pilot.cjs').createStorageCapture(page);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
     const flow=page.getByRole('region',{name:'Automation',exact:true});
@@ -43,6 +40,20 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     await flow.getByLabel('Automation transport',{exact:true}).selectOption('serial',{timeout:4000});
     const results=flow.locator('[aria-label="Stored Serial captures"]');
     await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:6000});
+    return {row,results};
+}
+async function captureDeleteControl(page,expect,work) {
+    const {row}=await prepareCapture(page,expect);
+    const retired=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),row.id);
+    a.equal(retired.ok,true);
+    a.ok(!fs.readdirSync(work).some(name=>/^capture-.*\.json$|^\.diagnostic-hub-export-/.test(name)));
+    return {captureId:row.id,captureDeleted:true,captureReadbackVerified:true,noExport:true,sampleBytes:row.bytes};
+}
+async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{},ordinal=1) {
+    a.ok(Number.isInteger(ordinal)&&ordinal>=1&&ordinal<=6);
+    const previous=`capture-${ordinal*2-1}.json`, retryFile=`capture-${ordinal*2}.json`;
+    await checkpoint('before-capture');
+    const {row,results}=await prepareCapture(page,expect);
     const invoke=async name=>{
         await results.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
         await call('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],
@@ -85,6 +96,6 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);
     await checkpoint('capture-deleted');
     return {captureId:row.id,priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,
-        retryVerified:true,captureDeleted:true,fullMemoryQualification:false};
+        retryVerified:true,captureDeleted:true,sampleBytes:row.bytes,fullMemoryQualification:false};
 }
-module.exports={withOwnedJournal,checkExportFailure};
+module.exports={withOwnedJournal,checkExportFailure,captureDeleteControl};

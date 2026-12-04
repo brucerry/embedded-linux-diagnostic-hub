@@ -1,0 +1,41 @@
+'use strict';
+const a=require('node:assert/strict'),test=require('node:test');
+const {runArm,cycles,idleMs,slotMs,sampleBytes}=require('./paired-live.cjs');
+const {contrast,publish}=require('./paired-summary.cjs'),{ASAR}=require('./gui.cjs');
+const sha='a'.repeat(64),end={driverExit:0,noOwnedChildren:true,releaseAcceptance:false};
+function measure(arm,overrides={}){
+    let t=100;
+    const rss=()=>({rootedTreeRssBytes:9*1048576,osOnlyRssBytes:1048576});
+    const h={identity:async()=>[{pid:32,start:'1'},{pid:33,start:'2'}],quiescent:async()=>{t+=11},
+        measure:async()=>({rss:rss(),sharedCount:4,osOnlyCount:3,appOnlyCount:0}),
+        cycle:async(i)=>{t+=175;return {captureId:String(i),sampleBytes,captureDeleted:true,
+            priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,retryVerified:true,
+            captureReadbackVerified:true,noExport:true,...overrides.proof}},...overrides.h};
+    return runArm(arm,h,()=>t,async delay=>{t+=delay+(overrides.extra??0)});
+}
+const wrap=pairedRecovery=>({kind:'same-job-appimage-gui',artifactSHA256:sha,asarSHA256:ASAR,filesystem:'fuse',
+    normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,releaseAcceptance:false,
+    fullMemoryQualification:false,pairedRecovery});
+test('both arms measure real active/idle intervals and reject incomplete or unmatched work',async()=>{
+    const r=await measure('export-recovery');
+    a.deepEqual(r.rows.map(x=>x.elapsedSlotMs),[0,...Array(cycles).fill(slotMs)]);
+    a.ok(r.rows.every(x=>x.elapsedIdleMs===idleMs));
+    await a.rejects(measure('export-recovery',{proof:{retryVerified:false}}));
+    await a.rejects(measure('capture-delete-control',{proof:{noExport:false}}));
+    await a.rejects(measure('capture-delete-control',{proof:{captureId:'duplicate'}}));
+    await a.rejects(measure('capture-delete-control',{extra:3000}));
+});
+test('paired comparison requires two sessions, matching bytes, closure, and bounded timing',async()=>{
+    const e=wrap(await measure('export-recovery')),c=wrap(await measure('capture-delete-control'));
+    e.pairedRecovery.rows[cycles].rootedRssBytes+=3*1048576;
+    c.pairedRecovery.rows[cycles].rootedRssBytes+=1048576;
+    const r=contrast(e,end,c,end,sha);
+    a.equal(r.rows[cycles].differenceBytes,2*1048576);
+    a.ok(!publish(r).notice.includes(e.pairedRecovery.sessionNonce));
+    a.throws(()=>contrast(e,end,c,{...end,noOwnedChildren:false},sha));
+    for(const bad of [
+        {...c,artifactSHA256:'b'.repeat(64)}, {...c,asarSHA256:'b'.repeat(64)}, e,
+        {...c,pairedRecovery:{...c.pairedRecovery,sessionNonce:e.pairedRecovery.sessionNonce}},
+        {...c,pairedRecovery:{...c.pairedRecovery,rows:c.pairedRecovery.rows.map((row,i)=>i===3?{...row,elapsedSlotMs:0}:row)}}
+    ])a.throws(()=>contrast(e,end,bad,end,sha));
+});

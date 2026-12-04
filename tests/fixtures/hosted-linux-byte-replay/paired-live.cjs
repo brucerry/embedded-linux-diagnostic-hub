@@ -1,0 +1,49 @@
+'use strict';
+const a=require('node:assert/strict');
+const {randomBytes}=require('node:crypto');
+const {performance}=require('node:perf_hooks');
+const cycles=6,idleMs=20000,slotMs=45000,sampleBytes=1048576,toleranceMs=2500;
+const now=()=>performance.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const checkWindow=(actual,target)=>a.ok(Number.isInteger(actual)&&actual>=target&&actual<=target+toleranceMs,`Invalid observation interval: ${actual} ms for ${target} ms`);
+async function waitUntil(deadline,clock,wait) {
+    while(clock()<deadline) await wait(Math.max(1,Math.ceil(deadline-clock())));
+}
+async function runArm(arm,h,clock=now,wait=sleep) {
+    a.ok(['export-recovery','capture-delete-control'].includes(arm));
+    const before=await h.identity();
+    a.equal(before.length,2);a.notEqual(before[0].pid,before[1].pid);
+    const rows=[],seen=new Set();
+    for(let ordinal=0;ordinal<=cycles;ordinal++){
+        const t=clock();
+        if(ordinal){
+            const r=await h.cycle(ordinal);
+            a.match(r.captureId,/^[a-zA-Z0-9_-]{1,128}$/);
+            a.ok(!seen.has(r.captureId));seen.add(r.captureId);
+            a.equal(r.sampleBytes,sampleBytes);
+            const keys=arm==='export-recovery'?
+                ['captureDeleted','priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified']:
+                ['captureDeleted','captureReadbackVerified','noExport'];
+            for(const k of keys) a.equal(r[k],true);
+        }
+        await h.quiescent();
+        let elapsedSlotMs=0;
+        if(ordinal){
+            a.ok(clock()-t<=slotMs,'work and quiescence exceeded the matched slot');
+            await waitUntil(t+slotMs,clock,wait);
+            elapsedSlotMs=Math.floor(clock()-t);
+            checkWindow(elapsedSlotMs,slotMs);
+        }
+        const idle=clock();
+        await waitUntil(idle+idleMs,clock,wait);
+        const elapsedIdleMs=Math.floor(clock()-idle);
+        checkWindow(elapsedIdleMs,idleMs);
+        a.deepEqual(await h.identity(),before);
+        const {rss,sharedCount,osOnlyCount,appOnlyCount}=await h.measure();
+        a.deepEqual(await h.identity(),before);
+        rows.push({ordinal,elapsedSlotMs,elapsedIdleMs,sharedCount,osOnlyCount,appOnlyCount,
+            rootedRssBytes:rss.rootedTreeRssBytes,osOnlyRssBytes:rss.osOnlyRssBytes});
+    }
+    return {arm,sessionNonce:randomBytes(16).toString('hex'),configuration:{cycles,idleMs,slotMs,sampleBytes},
+        sameMainAndRenderer:true,rows};
+}
+module.exports={runArm,checkWindow,cycles,idleMs,slotMs,sampleBytes};

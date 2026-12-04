@@ -39,4 +39,4 @@ if(require.main===module){
     const out=publish(project(read(gui),read(exit),sha));a.ok(process.env.GITHUB_STEP_SUMMARY);
     f.appendFileSync(process.env.GITHUB_STEP_SUMMARY,out.txt+'\n');console.log(out.notice);
 }
-module.exports={project,publish};
+module.exports={project,publish,read};
