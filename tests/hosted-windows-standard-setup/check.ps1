@@ -179,6 +179,14 @@ try {
     $launch.UseShellExecute = $false
     $launch.RedirectStandardOutput = $true
     $launch.RedirectStandardError = $true
+    # Require the cold, account-owned Electron profile and unmodified launch inputs.
+    foreach ($name in @('ELECTRON_ENABLE_LOGGING','ELECTRON_LOG_FILE','ELECTRON_RUN_AS_NODE','NODE_OPTIONS','NODE_PATH')) {
+        if ($launch.Environment.ContainsKey($name)) { throw 'Unexpected inherited runtime override.' }
+    }
+    if ($launch.ArgumentList.Count -ne 0 -or $launch.Arguments.Length -ne 0) { throw 'Unexpected app launch arguments.' }
+    foreach ($name in @('DiagnosticHub','Diagnostic Hub','embedded-linux-diagnostic-hub')) {
+        if (Test-Path -LiteralPath (Join-Path $env:APPDATA $name)) { throw 'App profile exists before its first launch.' }
+    }
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
@@ -224,7 +232,7 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE final-installed-app-hash-verified'
     $phase = 'app-stream-verification'
     if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
-    $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
+    $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; coldDefaultProfile=$true; launchArgumentCount=0; stderrEmpty=$true; runtimeOverrideCount=0; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
