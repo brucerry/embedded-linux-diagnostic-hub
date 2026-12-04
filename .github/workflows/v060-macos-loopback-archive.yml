@@ -1,0 +1,116 @@
+name: Hub hosted Mac same-job browser ZIP
+on:
+  push:
+    branches: [ci/v060-macos-same-job-zip-20261205]
+permissions:
+  contents: read
+jobs:
+  mac-browser-archive:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-same-job-zip-20261205' &&
+      github.run_attempt == 1 }}
+    runs-on: macos-15
+    timeout-minutes: 24
+    env:
+      HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
+      HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '${{ env.HUB_PRODUCT_SHA }}'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify runner, source and fresh output locations
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-same-job-zip-20261205 &&
+             "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(node -p process.arch)" == arm64 && "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" &&
+             "$(git rev-parse 'HEAD^{tree}')" == "$HUB_PRODUCT_TREE" && -z "$(git status --porcelain)" ]]
+          test ! -e node_modules && test ! -e release
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+      - name: Build and package the exact native arm64 application without opening it
+        shell: bash
+        timeout-minutes: 16
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          npm run build
+          node scripts/generate-macos-icon.mjs
+          npx --no-install electron-builder --mac dir --arm64 --publish never \
+            --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+          GITHUB_SHA="$HUB_PRODUCT_SHA" node scripts/package-macos.mjs 'release/mac-arm64/Diagnostic Hub.app' arm64
+      - name: Select only the source-bound same-job ZIP bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" &&
+             "$(git rev-parse 'HEAD^{tree}')" == "$HUB_PRODUCT_TREE" ]]
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createHash, randomBytes } from 'node:crypto';
+          import { validateMacManifest } from './scripts/lib/macos-release.mjs';
+          const arch='arm64', asset='Diagnostic-Hub-macos-arm64.zip', release='release/';
+          function read(name, size) {
+            const file=release+name, before=fs.lstatSync(file);
+            assert.ok(before.isFile() && before.nlink===1 && before.size>0 && before.size<=size);
+            const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+            try {
+              const id=s=>[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs];
+              assert.deepEqual(id(fs.fstatSync(fd)),id(before));
+              const bytes=fs.readFileSync(fd);
+              assert.equal(bytes.length,before.size);
+              assert.deepEqual(id(fs.fstatSync(fd)),id(before));
+              assert.deepEqual(id(fs.lstatSync(file)),id(before));
+              return bytes;
+            } finally { fs.closeSync(fd); }
+          }
+          const raw=read(asset,268435456),sha=createHash('sha256').update(raw).digest('hex');
+          const info=JSON.parse(read('macos-build-info-arm64.json',16384));
+          validateMacManifest(info,{arch,version:'0.6.0',commit:process.env.HUB_PRODUCT_SHA,sha256:sha});
+          assert.equal(info.signature,'ad-hoc');assert.equal(info.notarized,false);assert.ok(info.payloadIdentity);
+          assert.equal(read(asset+'.sha256',256).toString(),sha+'  '+asset+'\n');
+          const dir=path.join(fs.realpathSync(process.env.RUNNER_TEMP),'hub-archive-'+randomBytes(12).toString('hex'));
+          assert.ok(/^\/[A-Za-z0-9_./-]+$/.test(dir));
+          fs.mkdirSync(dir,{mode:0o700});
+          fs.writeFileSync(path.join(dir,asset),raw,{flag:'wx',mode:0o400});
+          fs.writeFileSync(path.join(dir,'selection.json'),JSON.stringify({source:process.env.HUB_PRODUCT_SHA,
+            tree:process.env.HUB_PRODUCT_TREE,run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,
+            architecture:arch,sha256:sha,size:raw.length}),{flag:'wx',mode:0o400});
+          fs.appendFileSync(process.env.GITHUB_ENV,'HUB_LOCAL_ZIP_SELECTION='+dir+'\n');
+          NODE
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '${{ github.sha }}'
+          path: .ci-mac-intake
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Observe exact browser-delivered ZIP without launching or assessing Hub
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          [[ "$(git -C .ci-mac-intake rev-parse HEAD)" == "$GITHUB_SHA" &&
+             -z "$(git -C .ci-mac-intake status --porcelain)" ]]
+          cd .ci-mac-intake/tests/hosted-macos-archive-intake
+          python3 -B -m unittest -q test_collect_archive test_intake
+          python3 -B collect_archive.py --directory "$HUB_LOCAL_ZIP_SELECTION"

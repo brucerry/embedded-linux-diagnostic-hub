@@ -1,0 +1,151 @@
+"""Hosted Mac native same-job ZIP provenance diagnostic. Does not start Hub."""
+import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, tempfile, threading
+from pathlib import Path
+from browser_intake import intake
+from same_job_delivery import Delivery,PinnedZip
+from collect_venue import guard,output,executable,wd,wait_for,set_phase
+from check_venue import BROWSER
+
+SOURCE="f39aa271c60b974028c4fb8b7e96143fb8076f44"
+TREE="410e22151e36349f50e4e1a063a6c5ca3b49366a"
+def parse_selection(selection, run, attempt):
+    guard(type(selection) is dict and set(selection)=={"source","tree","run","attempt","architecture","sha256","size"},
+          "package-selection-shape")
+    guard(selection["source"]==SOURCE and selection["tree"]==TREE and selection["run"]==run and
+          type(run) is str and re.fullmatch(r"[1-9][0-9]{0,18}",run) and
+          selection["attempt"]==attempt=="1" and selection["architecture"]=="arm64" and
+          type(selection["sha256"]) is str and re.fullmatch("[0-9a-f]{64}",selection["sha256"]) and
+          type(selection["size"]) is int and 0<selection["size"]<=268435456,"package-selection-mismatch")
+    return selection
+
+def read_attr(file,name):
+    guard(name in ("com.apple.quarantine","com.apple.metadata:kMDItemWhereFroms"),"xattr-label")
+    p=subprocess.run(("/usr/bin/xattr","-p","-x",name,str(file)),capture_output=True,timeout=8)
+    if p.returncode:
+        # Do not label denied or failed metadata collection as absent.
+        if len(p.stderr)<1024 and name.encode() in p.stderr and b"No such xattr" in p.stderr:return None
+        raise ValueError("xattr-read-failed")
+    guard(len(p.stdout)<=65536,"xattr-bound")
+    return bytes.fromhex(p.stdout.decode("ascii"))
+
+def browser_fixture(archive):
+    guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
+          os.environ.get("GITHUB_ACTIONS")=="true" and
+          os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","wrong-runner")
+    uid=os.getuid()
+    guard(uid!=0 and output("/usr/bin/stat","-f","%Su","/dev/console").decode().strip()==pwd.getpwuid(uid).pw_name,
+          "no-owned-gui-session")
+    output("/bin/launchctl","print",f"gui/{uid}")
+    gate=lambda:output("/usr/sbin/spctl","--status").decode().strip()
+    guard(gate()=="assessments enabled","gatekeeper-not-enabled")
+    base=Path("/Applications/Google Chrome for Testing.app")
+    with (base/"Contents/Info.plist").open("rb") as f:
+        info=plistlib.load(f)
+    guard(info.get("CFBundleIdentifier")==BROWSER and
+          info.get("CFBundleExecutable")=="Google Chrome for Testing","browser-bundle-unverified")
+    chrome=executable([base/"Contents/MacOS/Google Chrome for Testing"])
+    driver=executable([Path("/usr/local/share/chromedriver-mac-arm64/chromedriver"),
+                       Path("/usr/local/bin/chromedriver")])
+    mv=re.fullmatch(r"ChromeDriver ([0-9.]+)(?: [^\r\n]+)?\s*",output(str(driver),"--version").decode())
+    cv=info.get("CFBundleShortVersionString","")
+    guard(mv and re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,5}){3}",cv) and
+          mv[1].split(".")[:3]==cv.split(".")[:3],"version-mismatch")
+    runner=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="hub-local-archive-browser-",dir=runner) as tmp:
+        folder=Path(tmp)
+        downloads=folder/"downloads"; downloads.mkdir(mode=0o700)
+        profile=folder/"profile"; profile.mkdir(mode=0o700)
+        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        # Run only the preinstalled browser driver. No credentials or TLS/security overrides.
+        parent_env={k:os.environ[k] for k in ("PATH","HOME","TMPDIR","USER","LOGNAME","LANG") if k in os.environ}
+        proc=subprocess.Popen([str(driver),f"--port={port}"],env=parent_env,start_new_session=True,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        sid=None
+        try:
+            def driver_ready():
+                guard(proc.poll() is None,"driver-exited")
+                try:
+                    status=wd(port,"GET","/status")
+                    return status.get("ready") is True and status.get("build",{}).get("version","").split(" ")[0]==mv[1]
+                except (OSError, ValueError):
+                    return False
+            set_phase("driver-ready")
+            wait_for(driver_ready,8,"driver-not-ready")
+            set_phase("session")
+            opt={"binary":str(chrome),"args":[f"--user-data-dir={profile}"],
+                 "excludeSwitches":["disable-popup-blocking"],
+                 "prefs":{"download.default_directory":str(downloads),"download.prompt_for_download":False}}
+            data=wd(port,"POST","/session",{"capabilities":{"alwaysMatch":{"browserName":"chrome",
+                       "acceptInsecureCerts":False,"goog:chromeOptions":opt}}})
+            sid=data["sessionId"]
+            guard(type(sid) is str and re.fullmatch("[0-9a-f]{32}",sid),"unverified-session")
+            prefix="/session/"+sid
+            caps=data["capabilities"]
+            guard(caps.get("browserVersion")==cv and caps.get("acceptInsecureCerts") is False and
+                  Path(caps.get("chrome",{}).get("userDataDir","/")).resolve()==profile.resolve(),
+                  "unverified-session")
+            wd(port,"POST",prefix+"/timeouts",{"pageLoad":12000,"implicit":0})
+            send=lambda method,path,data=None:wd(port,method,prefix+path,data)
+            set_phase("asset-list")
+            with Delivery(archive) as server:
+                thread=threading.Thread(target=server.serve_forever,daemon=True)
+                thread.start()
+                try:
+                    result=intake(send,server,downloads,read_attr)
+                    guard(gate()=="assessments enabled","gatekeeper-not-enabled")
+                    result["gatekeeperPolicyUnchanged"]=True
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=9)
+                    guard(not thread.is_alive(),"private-delivery-not-closed")
+            set_phase("close")
+            wd(port,"DELETE",prefix); sid=None
+            return result
+        finally:
+            if sid and type(sid) is str and re.fullmatch("[0-9a-f]{32}",sid):
+                try:
+                    wd(port,"DELETE","/session/"+sid)
+                except Exception:
+                    pass
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=4)
+
+
+def main():
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--directory",type=Path,required=True)
+    args=cli.parse_args()
+    guard(platform.system()=="Darwin" and os.environ.get("GITHUB_ACTIONS")=="true" and
+          os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","wrong-runner")
+    parent=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    untrusted=args.directory
+    directory=untrusted.resolve(strict=True)
+    guard(directory==untrusted and directory.parent==parent and
+          re.fullmatch(r"hub-archive-[a-f0-9]{24}",directory.name),"package-directory")
+    selection_file=directory/"selection.json"
+    import stat
+    information=selection_file.lstat()
+    guard(stat.S_ISREG(information.st_mode) and information.st_nlink==1 and information.st_size<=1024,"selection-file")
+    with os.fdopen(os.open(selection_file,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
+        raw=f.read(1025)
+        guard(len(raw)<=1024,"selection-file")
+    item=parse_selection(json.loads(raw),os.environ.get("GITHUB_RUN_ID"),os.environ.get("GITHUB_RUN_ATTEMPT"))
+    with PinnedZip(directory,directory/"Diagnostic-Hub-macos-arm64.zip","arm64",item["sha256"],item["size"]) as archive:
+        result=browser_fixture(archive)
+    result["source"]=SOURCE; result["tree"]=TREE; result["arch"]="arm64"
+    print("::notice title=Hub hosted local Mac ZIP browser intake::"+json.dumps(result,sort_keys=True,separators=(",",":")))
+
+if __name__=="__main__":
+    try:main()
+    except Exception as e:
+        # Fixed codes only; don't print file paths, local URLs or native browser output.
+        code=str(e) if type(e) is ValueError and re.fullmatch("[a-z-]{1,48}",str(e)) else "unverified-native-step"
+        print("HUB_MAC_ZIP_INTAKE_UNVERIFIED reason="+code)
+        raise SystemExit(1)
