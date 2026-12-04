@@ -37,7 +37,9 @@ function admit(identity, image, mount, work, mountType, asar) {
     a.ok(Number.isSafeInteger(identity.rendererPid) && identity.rendererPid > 1 && identity.rendererPid !== identity.mainPid);
     a.equal(path.dirname(mount),work);
     a.ok(path.basename(mount).startsWith('.mount_'));
-    a.match(mountType,/^fuse(?:\.[a-z0-9_-]+)?$/i);
+    // AppImage's FUSE subtype on the hosted image includes the full executable name.
+    a.ok(mountType === 'fuse' || mountType === 'fuse.Diagnostic-Hub-linux-x64.AppImage',
+        'Mount did not report the expected AppImage FUSE filesystem');
     a.equal(asar,ASAR);
 }
 
