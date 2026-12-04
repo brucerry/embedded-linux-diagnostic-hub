@@ -1,0 +1,26 @@
+name: Hub Windows metadata-only stderr control
+on:
+  push:
+    branches: [ci/v060-windows-etw-control-20261204]
+permissions:
+  contents: read
+jobs:
+  control:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.event.repository.private == false && github.event_name == 'push' &&
+          github.ref == 'refs/heads/ci/v060-windows-etw-control-20261204' &&
+          github.run_attempt == 1 }}
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate metadata join against synthetic controls
+        shell: pwsh
+        run: python.exe -IB tests/fixtures/windows-stderr-control/test-attribute-writes.py
+      - name: Verify metadata attribution on the isolated hosted runner
+        shell: pwsh
+        run: ./tests/fixtures/windows-stderr-control/collect-control.ps1

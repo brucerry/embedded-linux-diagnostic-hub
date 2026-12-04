@@ -36,7 +36,12 @@ def await_paths(*paths):
 def writer(root, label):
     token, count = ROWS[label]
     tmp=root/(label+".part")
-    tmp.write_text(json.dumps({"pid": os.getpid(), "birth": birth(), "size": count}), encoding="ascii")
+    tid=None
+    if os.name=="nt":
+        k=c.WinDLL("kernel32",use_last_error=True)
+        k.GetCurrentThreadId.restype=w.DWORD
+        tid=int(k.GetCurrentThreadId())
+    tmp.write_text(json.dumps({"pid": os.getpid(), "birth": birth(), "thread":tid, "size": count}), encoding="ascii")
     tmp.rename(root/(label+".json"))
     await_paths(root/"go")
     if os.name=="nt":
@@ -62,7 +67,7 @@ def parent(root):
             if p.poll() is None: p.kill()
             p.wait(timeout=2)
 
-def orchestrate():
+def orchestrate(control_path=None):
     with tempfile.TemporaryDirectory(prefix="hub-stderr-synthetic-") as tmp:
         root=Path(tmp)
         with sp.Popen(command(root,"parent"), stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.PIPE) as joined:
@@ -76,6 +81,7 @@ def orchestrate():
                     require(all(p.poll() is None for p in (joined,decoy)),"writer host not live before release")
                     if os.name=="nt":
                         require(all(type(v["birth"]) is int and v["birth"]>0 for v in rows.values()),"missing process creation time")
+                    start_ns=time.time_ns()
                     (root/"go").touch(exist_ok=False)
                     _,j=joined.communicate(timeout=10)
                     _,d=decoy.communicate(timeout=10)
@@ -83,6 +89,9 @@ def orchestrate():
                     for actual,labels in ((j,("first","second")),(d,("decoy",))):
                         expected=b"".join(ROWS[label][0]*ROWS[label][1] for label in labels)
                         require(sorted(actual)==sorted(expected),"inherited and decoy channel separation failed")
+                    if control_path is not None:
+                        with control_path.open("x",encoding="ascii") as f:
+                            json.dump({"start_ns":start_ns,"end_ns":time.time_ns(),"writers":rows},f)
                     print(json.dumps(dict(kind="synthetic-inherited-stderr",
                         platform="windows" if os.name=="nt" else "posix-test",
                         writers=2,decoys=1,sharedBytes=len(j),decoyBytes=len(d),
@@ -94,6 +103,7 @@ def orchestrate():
 
 if __name__=="__main__":
     if len(sys.argv)==1:orchestrate()
+    elif len(sys.argv)==3 and sys.argv[1]=="ground-truth":orchestrate(Path(sys.argv[2]))
     elif len(sys.argv)==3 and sys.argv[1]=="parent":parent(Path(sys.argv[2]))
     elif len(sys.argv)==4 and sys.argv[1]=="writer" and sys.argv[3] in ROWS:writer(Path(sys.argv[2]),sys.argv[3])
     else:raise SystemExit(64)
