@@ -1,7 +1,7 @@
-name: Hub Windows worker profile isolation
+name: Hub Windows cold Setup evidence binding
 on:
     push:
-        branches: [ci/v060-windows-worker-profile-isolation-20261204]
+        branches: [ci/v060-windows-setup-evidence-binding-20261204]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-worker-profile-isolation-20261204' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-setup-evidence-binding-20261204' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 42
         env:
@@ -20,7 +20,7 @@ jobs:
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
-                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-worker-profile-isolation-20261204' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-setup-evidence-binding-20261204' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
                   if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
                   if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -265,4 +265,18 @@ jobs:
                   $ErrorActionPreference = 'Stop'
                   $controller = Join-Path $PWD '.ci-standard-setup'
                   if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_PRODUCT_TREE -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
-                  & (Join-Path $controller 'tests/hosted-windows-standard-setup/run.ps1') -Source $env:HUB_PRODUCT_SHA
+                  $owned = Join-Path $env:RUNNER_TEMP ('hub-setup-evidence-' + [guid]::NewGuid().ToString('N'))
+                  if (Test-Path -LiteralPath $owned) { throw 'Evidence directory already exists.' }
+                  [void](New-Item -ItemType Directory -Path $owned -ErrorAction Stop)
+                  try {
+                      Copy-Item -LiteralPath (Join-Path $controller 'scripts/lib/windows-cold-setup-handoff.mjs') -Destination 'scripts/lib/windows-cold-setup-handoff.mjs'
+                      Copy-Item -LiteralPath (Join-Path $controller 'tests/hosted-windows-standard-setup/bind-evidence.mjs') -Destination 'scripts/bind-evidence.mjs'
+                      & (Join-Path $controller 'tests/hosted-windows-standard-setup/run.ps1') -Source $env:HUB_PRODUCT_SHA -EvidenceDirectory $owned
+                      node scripts/bind-evidence.mjs (Join-Path $owned 'observation.json') $env:HUB_PRODUCT_SHA
+                      if ($LASTEXITCODE -ne 0) { throw 'Cold Setup diagnostic did not bind to staged files.' }
+                  } finally {
+                      if (Test-Path -LiteralPath (Join-Path $owned 'observation.json') -PathType Leaf) {
+                          Remove-Item -LiteralPath (Join-Path $owned 'observation.json') -ErrorAction Stop
+                      }
+                      Remove-Item -LiteralPath $owned -ErrorAction Stop
+                  }

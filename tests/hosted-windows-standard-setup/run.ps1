@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '')
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
@@ -143,4 +143,18 @@ try {
 if (-not $record) { throw 'No bounded observation receipt.' }
 $record.previousCandidateByteMatch = $previous
 $record.ownedAccountRemoved = $true
+if ($EvidenceDirectory) {
+    $base = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
+    $destination = [IO.Path]::GetFullPath($EvidenceDirectory)
+    if ([IO.Path]::GetDirectoryName($destination) -ine $base -or
+        [IO.Path]::GetFileName($destination) -cnotmatch '^hub-setup-evidence-[a-f0-9]{32}$' -or
+        -not (Test-Path -LiteralPath $destination -PathType Container) -or
+        ((Get-Item -LiteralPath $destination -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Evidence folder not owned by this runner.'
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
+    if ($bytes.Length -gt 4096) { throw 'Cold Setup receipt exceeded its bound.' }
+    $output = [IO.File]::Open((Join-Path $destination 'observation.json'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try { $output.Write($bytes,0,$bytes.Length) } finally { $output.Dispose() }
+}
 Write-Output ('::notice title=Hosted Windows standard-account Setup and launch::' + ($record | ConvertTo-Json -Compress))
