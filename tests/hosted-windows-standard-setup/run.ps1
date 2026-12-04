@@ -93,6 +93,7 @@ try {
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_PROFILE_WITNESS point=(before-setup|welcome|options|review|finish|before-app); product=(missing|unexpected-type|empty|over-bound|crashpad-only|profile-shaped|other|unavailable); package=(missing|unexpected-type|empty|over-bound|crashpad-only|profile-shaped|other|unavailable)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
         if ($line -cmatch '^HUB_SETUP_COLD_PROFILE (empty|installer-lock-only|app-profile-present|unexpected-namespace)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }

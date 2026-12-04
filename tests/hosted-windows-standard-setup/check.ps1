@@ -67,6 +67,25 @@ function Get-ColdProfileState([string]$AppData, [string]$InstallRoot) {
         ($locks[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'unexpected-namespace' }
     return 'installer-lock-only'
 }
+function Get-ProfileShape([string]$AppData, [string]$Name) {
+    try {
+        $p = @(Get-ChildItem -LiteralPath $AppData -Force -ErrorAction Stop | Where-Object { $_.Name -ieq $Name } | Select-Object -First 2)
+        if ($p.Count -eq 0) { return 'missing' }
+        if ($p.Count -ne 1 -or -not $p[0].PSIsContainer -or ($p[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'unexpected-type' }
+        $items = @(Get-ChildItem -LiteralPath $p[0].FullName -Force -ErrorAction Stop | Select-Object -First 33)
+        if ($items.Count -eq 0) { return 'empty' }
+        if ($items.Count -gt 32) { return 'over-bound' }
+        if (@($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count) { return 'unexpected-type' }
+        if ($items.Count -eq 1 -and $items[0].PSIsContainer -and $items[0].Name -ceq 'Crashpad') { return 'crashpad-only' }
+        if (@($items | Where-Object { $_.Name -cin @('Default','Local State','Preferences','Network','Session Storage','Local Storage','Cookies','known-hosts.json','updates','update-reports') }).Count) { return 'profile-shaped' }
+        return 'other'
+    } catch { return 'unavailable' }
+}
+function Write-ProfileWitness([string]$Point) {
+    $product = Get-ProfileShape $env:APPDATA 'Diagnostic Hub'
+    $package = Get-ProfileShape $env:APPDATA 'embedded-linux-diagnostic-hub'
+    Write-Output ('HUB_SETUP_PROFILE_WITNESS point=' + $Point + '; product=' + $product + '; package=' + $package)
+}
 function Require-NoHubInstallation {
     foreach ($target in @((Join-Path $env:LOCALAPPDATA 'Programs/DiagnosticHub'), (Join-Path $env:APPDATA 'DiagnosticHub'), (Join-Path $env:APPDATA 'Diagnostic Hub'), (Join-Path $env:APPDATA 'embedded-linux-diagnostic-hub'), (Join-Path $startMenu 'Diagnostic Hub'))) {
         if (Test-Path -LiteralPath $target) { throw 'Hub state already exists or changed.' }
@@ -76,6 +95,7 @@ function Require-NoHubInstallation {
     if (@($keys | Where-Object { $_.PSChildName -like 'DiagnosticHub-*' }).Count -ne 0) { throw 'Hub uninstall registration exists.' }
     if (@($RegistryError | Where-Object { $_.CategoryInfo.Category -ne 'ObjectNotFound' }).Count -ne 0) { throw 'Cannot inspect current-user uninstall registrations.' }
 }
+Write-ProfileWitness 'before-setup'
 Require-NoHubInstallation
 $privateHome = Join-Path $env:USERPROFILE ('Hub-CI-owned-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $privateHome) { throw 'Install path already exists.' }
@@ -134,6 +154,7 @@ try {
         if ($phase -ceq 'review' -and (Test-Path -LiteralPath $install)) { throw 'Install target appeared before consent.' }
         if ($phase -ceq 'finish' -and -not (Test-Path -LiteralPath (Join-Path $install '.diagnostic-hub-installation.json') -PathType Leaf)) { throw 'Finish shown without installation record.' }
         Write-Output ('owned-install-stage ' + $phase + ' confirmed after-ms=' + $clock.ElapsedMilliseconds)
+        if ($phase -cin @('welcome','options','review','finish')) { Write-ProfileWitness $phase }
         if ($phase -ceq 'finish') {
             if (-not [HubHostedInstall]::AdvanceBoundFinish($reviewHandle,$owned,$install)) { throw 'Setup action refused: finish' }
         } else {
@@ -203,6 +224,7 @@ try {
         if ($launch.Environment.ContainsKey($name)) { throw 'Unexpected inherited runtime override.' }
     }
     if ($launch.ArgumentList.Count -ne 0 -or $launch.Arguments.Length -ne 0) { throw 'Unexpected app launch arguments.' }
+    Write-ProfileWitness 'before-app'
     $profileState = Get-ColdProfileState $env:APPDATA $install
     Write-Output ('HUB_SETUP_COLD_PROFILE ' + $profileState)
     if ($profileState -cnotin @('empty','installer-lock-only')) { throw 'Cold app profile check refused.' }
