@@ -1,0 +1,41 @@
+name: Verify v0.6.0 SSH link-loss fix
+on:
+    push:
+        branches: [ci/v060-ssh-link-loss-20261204]
+permissions:
+    contents: read
+jobs:
+    verify:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact reviewed product parent and workflow-only delta
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REF" = refs/heads/ci/v060-ssh-link-loss-20261204
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  test "$(git rev-parse HEAD^)" = a03fd30e483441c74c27db17702fb3476d610649
+                  test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/v060-ssh-link-loss-review.yml
+                  git diff --check HEAD^ HEAD
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - name: Install pinned JS dependencies without package scripts
+              run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Typecheck and verify focused SSH lifecycle behavior
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run typecheck
+                  node --import tsx --test --test-concurrency=1 tests/console-protocol.test.ts tests/console-invalidation-shutdown-memory.test.ts
