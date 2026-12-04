@@ -16,8 +16,15 @@ $started = $false
 try {
     Add-Type -LiteralPath (Join-Path $PSScriptRoot 'StopOwnedTrace.cs')
     [HubKnownWritersTraceStats]::VerifyLayout()
+    $providerName = 'Microsoft-Windows-Kernel-File'
+    $expectedProvider = [Guid]'edd08927-9cc4-4e65-b970-c2560fb5c289'
+    $providers = @(Get-WinEvent -ListProvider $providerName -ErrorAction Stop)
+    if ($providers.Count -ne 1 -or $providers[0].Name -cne $providerName -or $providers[0].Id -ne $expectedProvider) {
+        throw 'ETW_PROVIDER_IDENTITY_REFUSED'
+    }
+    Write-Output 'HUB_ETW_PROVIDER identityMatched 1'
     # Enable filename+write operation metadata only. No stack, content, or other providers.
-    $null = & $logman start $session -p '{edd08927-9cc4-4e65-b970-c256e0bfc289}' 0x210 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
+    $null = & $logman start $session -p ($expectedProvider.ToString('B')) 0x210 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
     if ($LASTEXITCODE -ne 0) { throw 'ETW_START_REFUSED' }
     $started = $true
     $out = & $py -IB (Join-Path $PSScriptRoot 'known-writers.py') ground-truth $truth

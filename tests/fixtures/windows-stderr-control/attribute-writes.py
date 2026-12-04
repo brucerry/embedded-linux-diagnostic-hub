@@ -6,7 +6,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-PROVIDER = 'edd08927-9cc4-4e65-b970-c256e0bfc289'
+PROVIDER = 'edd08927-9cc4-4e65-b970-c2560fb5c289'
 NS = '{http://schemas.microsoft.com/win/2004/08/events/event}'
 ROLES = {'first':37,'second':61,'decoy':79}
 MAX = 96*1024**2
@@ -49,6 +49,8 @@ def bump(stats, name):
 def write_marker(system, ns):
     keyword=system.findtext(ns+'Keywords','')
     text=' '.join(system.findtext(ns+k,'') for k in ('Keywords','Task','Opcode','EventID'))
+    if system.findtext(ns+'EventID','').strip()=='16':
+        return True  # Microsoft Kernel-File Write; caller first verifies provider GUID.
     return bool(re.search(r'\bwrite\b',text,re.I)) or (
         bool(re.fullmatch(r'0x[0-9a-f]+',keyword,re.I)) and (number(keyword)&0x200)!=0)
 
@@ -108,7 +110,10 @@ def evaluate(trace,stats,ground,counts=None):
                     fields={e.get('Name','').casefold():e.text for e in data if e.tag==local+'Data'}
                     # Manifest versions differ; allow only explicit issuing-thread fields,
                     # never substitute the dispatcher/header TID for one that was omitted.
-                    threads=[fields[k] for k in ('issuingthreadid','ttid','tthreadid') if k in fields]
+                    candidates=('issuingthreadid','ttid','tthreadid')
+                    if system.findtext(local+'EventID','').strip()=='16':
+                        candidates=(*candidates,'threadid')  # Kernel-File Write manifest payload, not header.
+                    threads=[fields[k] for k in candidates if k in fields]
                     raw_size=fields.get('iosize') or fields.get('transfersize')
                     raw_obj=fields.get('fileobject')
                     if len(threads)==1: bump(counts,'issuingThreadField')

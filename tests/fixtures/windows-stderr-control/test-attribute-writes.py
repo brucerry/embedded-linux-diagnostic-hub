@@ -54,4 +54,10 @@ class Reduce(unittest.TestCase):
         self.assertEqual(counts['issuingThreadField'],2)
         self.assertEqual(counts['joinedWrite'],2)
         self.assertEqual(set(counts),set(m.STAGES))
+    def test_manifest_write_schema(self):
+        actual=[r.replace('<Keywords>0x200</Keywords>','<EventID>16</EventID>').replace('IssuingThreadId','ThreadId') for r in rows]
+        self.assertEqual(self.run_rows(actual)['writerAttribution'],'verified')
+        obsolete='edd08927-9cc4-4e65-b970-c256e0bfc289'
+        with self.assertRaisesRegex(m.Unverified,'missing_or_extra_writer_event'):
+            self.run_rows([r.replace(m.PROVIDER,obsolete) for r in actual])
 if __name__=='__main__':unittest.main()
