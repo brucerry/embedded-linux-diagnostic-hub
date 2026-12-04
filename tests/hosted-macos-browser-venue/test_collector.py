@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -15,10 +16,14 @@ class TestCollector(unittest.TestCase):
             payload=b"x"*97
             p.write_bytes(payload)
             meta=[b"fake quaratine".hex().encode(),b"fake origins".hex().encode()]
-            with patch("collect_venue.output",side_effect=meta) as obs:
+            with patch("collect_venue.SHA",hashlib.sha256(payload).hexdigest()), patch("collect_venue.output",side_effect=[subprocess.CalledProcessError(1, "xattr"),*meta]) as obs:
                 self.assertEqual(accession(p), (b"fake quaratine",b"fake origins",hashlib.sha256(payload).hexdigest(),97))
                 for call in obs.call_args_list:
                     self.assertEqual(call.args[:3], ("/usr/bin/xattr","-p","-x"))
+            with patch("collect_venue.output") as obs:
+                with self.assertRaisesRegex(ValueError,"wrong-fixture-bytes"):
+                    accession(p)
+                obs.assert_not_called()
             alias=d/"alias"
             alias.symlink_to(p)
             with self.assertRaisesRegex(ValueError,"unexpected-download-file"):
@@ -30,7 +35,7 @@ class TestCollector(unittest.TestCase):
             def change(*args):
                 p.write_bytes(b"y"*97)
                 return b"00"
-            with patch("collect_venue.output", side_effect=change):
+            with patch("collect_venue.SHA",hashlib.sha256(payload).hexdigest()), patch("collect_venue.output", side_effect=change):
                 with self.assertRaisesRegex(ValueError,"download-changed"):
                     accession(p)
 

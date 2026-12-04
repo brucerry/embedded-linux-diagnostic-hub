@@ -14,9 +14,18 @@ import subprocess
 import tempfile
 import time
 
-from check_venue import ASSETS, BROWSER, NAME, SOURCE, verify
+from check_venue import ASSETS, BROWSER, NAME, SHA, SIZE, SOURCE, verify
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
+STAGES = frozenset(("runner","driver-ready","session","asset-list","asset-click",
+                    "download","bytes","quarantine","origins","receipt","close"))
+phase = "runner"
+
+def set_phase(value):
+    global phase
+    if value not in STAGES:
+        raise ValueError("invalid-stage")
+    phase = value
 
 def guard(ok, code):
     if not ok:
@@ -56,6 +65,7 @@ def same_file(st):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 def accession(download):
+    set_phase("bytes")
     info=download.lstat()
     guard(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size==97,
           "unexpected-download-file")
@@ -64,14 +74,23 @@ def accession(download):
         data=f.read(98)
         guard(len(data)==97 and same_file(os.fstat(f.fileno()))==same_file(info),
               "download-changed")
-    def attr(name):
-        data=output("/usr/bin/xattr","-p","-x",name,str(download))
-        guard(len(data)<=65536,"metadata-bound")
-        return bytes.fromhex(data.decode("ascii"))
-    quarantine=attr("com.apple.quarantine")
-    where=attr("com.apple.metadata:kMDItemWhereFroms")
+    digest=hashlib.sha256(data).hexdigest()
+    guard(digest==SHA and info.st_size==SIZE,"wrong-fixture-bytes")
+    def attr(name,stage):
+        set_phase(stage)
+        def try_read():
+            guard(same_file(download.lstat())==same_file(info),"download-changed")
+            try:
+                raw=output("/usr/bin/xattr","-p","-x",name,str(download))
+            except subprocess.CalledProcessError:
+                return None
+            guard(len(raw)<=65536,"metadata-bound")
+            return bytes.fromhex(raw.decode("ascii"))
+        return wait_for(try_read,4,stage+"-metadata-unavailable")
+    quarantine=attr("com.apple.quarantine","quarantine")
+    where=attr("com.apple.metadata:kMDItemWhereFroms","origins")
     guard(same_file(download.lstat())==same_file(info),"download-changed")
-    return quarantine,where,hashlib.sha256(data).hexdigest(),info.st_size
+    return quarantine,where,digest,info.st_size
 
 def exactly_one_download_link(send):
     # Use GitHub's stable public asset listing, not an asynchronously populated
@@ -131,7 +150,9 @@ def browser_fixture():
                     return status.get("ready") is True and status.get("build",{}).get("version","").split(" ")[0]==mv[1]
                 except (OSError, ValueError):
                     return False
+            set_phase("driver-ready")
             wait_for(driver_ready,8,"driver-not-ready")
+            set_phase("session")
             opt={"binary":str(chrome),"args":[f"--user-data-dir={profile}"],
                  "excludeSwitches":["disable-popup-blocking"],
                  "prefs":{"download.default_directory":str(downloads),"download.prompt_for_download":False}}
@@ -146,9 +167,12 @@ def browser_fixture():
                   "unverified-session")
             wd(port,"POST",prefix+"/timeouts",{"pageLoad":12000,"implicit":0})
             send=lambda method,path,data=None:wd(port,method,prefix+path,data)
+            set_phase("asset-list")
             target=exactly_one_download_link(send)
             guard(not list(downloads.iterdir()),"download-directory-not-empty")
+            set_phase("asset-click")
             send("POST",target+"/click",{})
+            set_phase("download")
             incomplete=False
             def available():
                 nonlocal incomplete
@@ -162,7 +186,9 @@ def browser_fixture():
                       "headed":True,"disposable_profile":True,"unexpected_overrides":0,"browser_id":BROWSER,
                       "driver_version":mv[1],"browser_version":cv,"requested_url":SOURCE,
                       "download_name":NAME,"file_count":1,"saw_incomplete":incomplete}
+            set_phase("receipt")
             result=verify(evidence,q,o,measured_sha=digest,measured_size=size)
+            set_phase("close")
             wd(port,"DELETE",prefix); sid=None
             return result
         finally:
@@ -185,6 +211,6 @@ if __name__=="__main__":
     except Exception as exc:
         # Do not emit native logs, paths, URLs, response bodies or account data.
         code=str(exc) if type(exc) is ValueError and re.fullmatch("[a-z-]{1,48}",str(exc)) else "unverified-native-step"
-        print("HUB_MAC_BROWSER_VENUE_UNVERIFIED " + code)
+        print("HUB_MAC_BROWSER_VENUE_UNVERIFIED stage=" + phase + "; reason=" + code)
         raise SystemExit(1)
     print("HUB_MAC_BROWSER_VENUE " + json.dumps(evidence,sort_keys=True,separators=(",",":")))
