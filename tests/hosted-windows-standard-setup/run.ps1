@@ -92,13 +92,19 @@ try {
     if (-not $owned.WaitForExit(375000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
-        if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
-        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit|final-verification); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND flags=[01]{9}; callbacks=([01]{3}|overflow)$') { Write-Output $line }
     }
-    if ($owned.ExitCode -ne 0 -or $err.Result.Length -ne 0) { throw 'Standard account trial failed.' }
+    $stage = 'child-exit-status'
+    $childExit = $owned.ExitCode
+    $stage = 'child-exit-or-stderr'
+    $childStderr = $err.Result.Length -ne 0
+    $receiptLines = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) }).Count
+    Write-Output ('HUB_SETUP_FINAL exit=' + $childExit + '; stderr-present=' + [int]$childStderr + '; receipt-count=' + $receiptLines)
+    if ($childExit -ne 0 -or $childStderr) { throw 'Standard account trial failed.' }
     $stage = 'child-receipt'
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })
     if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }
