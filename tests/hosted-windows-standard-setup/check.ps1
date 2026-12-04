@@ -184,7 +184,7 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
     try {
         $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
-        $appError = [HubAppStreamPresence]::Read($app.StandardError)
+        $appError = [HubStderrClassifier]::Classify($app.StandardError)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()
@@ -205,7 +205,9 @@ try {
         $phase = 'app-stream-drain'
         if (-not $appOutput.Wait(1500) -or -not $appError.Wait(1500)) { throw 'Installed app stream drain failed.' }
         $appOutputPresence = $appOutput.Result
-        $appErrorPresence = $appError.Result
+        $appErrorCategory = $appError.Result
+        $appErrorPresence = if ($appErrorCategory -cin @('empty','overflow')) { $appErrorCategory } else { 'present' }
+        Write-Output ('HUB_SETUP_APP_STDERR_CATEGORY ' + $appErrorCategory)
         Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }

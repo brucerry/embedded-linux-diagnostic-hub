@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 public sealed class HubSetupCallbackCapture {
@@ -61,5 +62,51 @@ public static class HubAppStreamPresence {
             if (count <= limit) count = Math.Min(limit + 1, count + n);
         }
         return count == 0 ? "empty" : count <= limit ? "present" : "overflow";
+    }
+}
+
+public static class HubStderrClassifier {
+    static readonly Regex ChromiumEnvelope = new Regex(
+        @"\A\[[0-9]{1,10}:[0-9]{1,10}:[0-9]{4}/[0-9]{6}\.[0-9]{1,9}:(?:WARNING|ERROR|FATAL):[a-z0-9_./\\-]{1,160}\([0-9]{1,8}\)\] ",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(30));
+    static int Mark(string line) {
+        if (line.StartsWith("Quit cleanup blocked: ", StringComparison.Ordinal) ||
+            line.StartsWith("Console reader cleanup: ", StringComparison.Ordinal) ||
+            line.StartsWith("Capture cleanup: ", StringComparison.Ordinal) ||
+            line.StartsWith("Connection attempt ended before quit: ", StringComparison.Ordinal)) return 1;
+        if (line.StartsWith("Setup worker refused: ", StringComparison.Ordinal) ||
+            line.StartsWith("Setup acknowledgement unavailable: ", StringComparison.Ordinal)) return 2;
+        if (ChromiumEnvelope.IsMatch(line)) return 4;
+        return 8;
+    }
+    // Never emit input; all states other than empty remain unacceptable for release.
+    public static async Task<string> Classify(TextReader reader) {
+        char[] b = new char[256];
+        var line = new StringBuilder(256);
+        int total = 0, kinds = 0;
+        bool overflow = false;
+        int n;
+        while ((n = await reader.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) != 0) {
+            if (overflow || n > 16384 - total) { overflow = true; continue; }
+            total += n;
+            for (int i = 0; i < n; i++) {
+                if (b[i] == '\n') {
+                    if (line.Length > 0 && line[line.Length - 1] == '\r') line.Length--;
+                    kinds |= Mark(line.ToString());
+                    line.Clear();
+                } else if (line.Length >= 1024) { overflow = true; break; }
+                else line.Append(b[i]);
+            }
+        }
+        if (overflow) return "overflow";
+        if (line.Length > 0) kinds |= Mark(line.ToString());
+        switch (kinds) {
+            case 0: return "empty";
+            case 1: return "hub-cleanup-prefix";
+            case 2: return "hub-setup-prefix";
+            case 4: return "chromium-shaped";
+            case 8: return "unknown";
+            default: return "mixed";
+        }
     }
 }
