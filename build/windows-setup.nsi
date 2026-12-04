@@ -205,7 +205,9 @@ Function ${PREFIX}CallWorker
   WriteINIStr "$HubRequest" setup launch "$HubLaunch"
   WriteINIStr "$HubRequest" setup uninstaller "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
   System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
-  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+  ; Electron chooses its native data path before the worker JavaScript starts.
+  ; Keep that bootstrap profile in this installer instance, outside the payload.
+  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
   ReadINIStr $1 "$HubResponse" setup ok
   ReadINIStr $HubResultText "$HubResponse" setup message
   ${If} $0 != 0
