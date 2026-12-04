@@ -185,7 +185,7 @@ try {
     try {
         $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
         $stderrObservation = [HubStderrObservation]::new()
-        $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation)
+        $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation,$app.Id)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()

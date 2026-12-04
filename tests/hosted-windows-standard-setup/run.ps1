@@ -94,7 +94,7 @@ try {
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
-        if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|unknown|mixed)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_TIMING (empty|before-close-request|after-close-request|on-both-sides)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit|app-stream-drain|final-verification|app-stream-verification); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }

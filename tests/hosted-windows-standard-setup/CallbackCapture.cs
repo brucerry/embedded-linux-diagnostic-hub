@@ -84,6 +84,11 @@ public static class HubStderrClassifier {
     static readonly Regex ChromiumEnvelope = new Regex(
         @"\A\[[0-9]{1,10}:[0-9]{1,10}:[0-9]{4}/[0-9]{6}\.[0-9]{1,9}:(?:WARNING|ERROR|FATAL):[a-z0-9_./\\-]{1,160}\([0-9]{1,8}\)\] ",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(30));
+    static readonly Regex NodeWarning = new Regex(
+        @"\A\(node:([1-9][0-9]{0,9})\) (?:\[[A-Z0-9_]{1,40}\] )?(?:Warning|DeprecationWarning|ExperimentalWarning): ",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(30));
+    const string NodeWarningHint = "(Use `node --trace-warnings ...` to show where the warning was created)";
+    const string NodeDeprecationHint = "(Use `node --trace-deprecation ...` to show where the warning was created)";
     static int Mark(string line) {
         if (line.StartsWith("Quit cleanup blocked: ", StringComparison.Ordinal) ||
             line.StartsWith("Console reader cleanup: ", StringComparison.Ordinal) ||
@@ -95,10 +100,22 @@ public static class HubStderrClassifier {
         return 8;
     }
     // Never emit input; all states other than empty remain unacceptable for release.
-    public static async Task<string> Classify(TextReader reader, HubStderrObservation observation = null) {
+    public static async Task<string> Classify(TextReader reader, HubStderrObservation observation = null, int expectedAppPid = 0) {
         char[] b = new char[256];
         var line = new StringBuilder(256);
-        int total = 0, kinds = 0;
+        int total = 0, kinds = 0, lineCount = 0;
+        bool nodeAppPid = false;
+        void Record(string value) {
+            lineCount++;
+            if (lineCount == 1 && expectedAppPid > 0) {
+                var match = NodeWarning.Match(value);
+                nodeAppPid = match.Success && match.Groups[1].Value ==
+                    expectedAppPid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            } else if (lineCount != 2 || (value != NodeWarningHint && value != NodeDeprecationHint)) {
+                nodeAppPid = false;
+            }
+            kinds |= Mark(value);
+        }
         bool overflow = false;
         int n;
         while ((n = await reader.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) != 0) {
@@ -108,14 +125,15 @@ public static class HubStderrClassifier {
             for (int i = 0; i < n; i++) {
                 if (b[i] == '\n') {
                     if (line.Length > 0 && line[line.Length - 1] == '\r') line.Length--;
-                    kinds |= Mark(line.ToString());
+                    Record(line.ToString());
                     line.Clear();
                 } else if (line.Length >= 1024) { overflow = true; break; }
                 else line.Append(b[i]);
             }
         }
         if (overflow) return "overflow";
-        if (line.Length > 0) kinds |= Mark(line.ToString());
+        if (line.Length > 0) Record(line.ToString());
+        if (nodeAppPid) return "node-warning-app-pid";
         switch (kinds) {
             case 0: return "empty";
             case 1: return "hub-cleanup-prefix";
