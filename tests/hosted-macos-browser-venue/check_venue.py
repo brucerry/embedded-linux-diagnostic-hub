@@ -1,4 +1,5 @@
 """Validate evidence from an inert browser fixture; never accept a release."""
+import hashlib
 import plistlib
 import re
 from urllib.parse import urlsplit
@@ -10,6 +11,10 @@ SOURCE = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/dow
 SHA = "002f4c3d58e7d975b716df6931a66cc3a02bda276d12f10295ef03803039ca52"
 SIZE = 97
 HOSTED = "release-assets.githubusercontent.com"
+# Exact public fixture redirect path, independently measured after a byte-for-byte
+# fixture check. Signed query strings intentionally are not used or retained.
+CDN_PATH_SHA256 = "72e251c25a3aac591d52d0eb880bdc86bfbeaef9f66cf070f21a0150dabde88d"
+ORIGIN_ONLY_REFERRER = "https://github.com/"
 BROWSER = "com.google.chrome.for.testing"
 
 def need(check, reason):
@@ -51,6 +56,9 @@ def check_origins(where):
     if type(urls) is not list or not 1 <= len(urls) <= 5:
         return "list-shape"
     reviewed=(PAGE,ASSETS,SOURCE)
+    anchored=False
+    pinned_cdn=False
+    origin_only=False
     for url in urls:
         if type(url) is not str or len(url)>4096:
             return "url-shape"
@@ -60,9 +68,17 @@ def check_origins(where):
                 return "url-shape"
         except ValueError:
             return "url-shape"
-        if url not in reviewed and not (p.hostname==HOSTED and p.path.startswith("/github-production-release-asset-")):
+        if url in reviewed:
+            anchored=True
+        elif p.netloc==HOSTED and hashlib.sha256(p.path.encode("utf-8")).hexdigest()==CDN_PATH_SHA256:
+            pinned_cdn=True
+        elif url==ORIGIN_ONLY_REFERRER:
+            origin_only=True
+        else:
             return "unexpected-origin"
-    if not any(v in urls for v in reviewed):
+    if origin_only and not pinned_cdn:
+        return "unexpected-origin"
+    if not anchored and not pinned_cdn:
         return "no-release-origin"
     return "accepted"
 

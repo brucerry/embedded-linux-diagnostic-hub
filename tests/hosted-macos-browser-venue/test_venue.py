@@ -1,13 +1,15 @@
+import hashlib
 import plistlib
 import unittest
-from check_venue import SOURCE, PAGE, NAME, SHA, SIZE, MetadataRefused, verify
+from unittest.mock import patch
+from check_venue import SOURCE, PAGE, NAME, SHA, SIZE, MetadataRefused, check_origins, verify
 
 M=dict(venue="github-hosted",os="macOS",architecture="arm64",gatekeeper="assessments enabled",
        headed=True,disposable_profile=True,unexpected_overrides=0,browser_id="com.google.chrome.for.testing",
        driver_version="158.0.8127.36",browser_version="158.0.8127.36",requested_url=SOURCE,
        download_name=NAME,file_count=1,saw_incomplete=False)
 Q=b"0081;76543210;Google Chrome for Testing;01234567-ABCD-4321-4321-9876543210AB"
-O=plistlib.dumps(["https://release-assets.githubusercontent.com/github-production-release-asset-fixture/opaque?ephemeral=test",PAGE])
+O=plistlib.dumps([SOURCE,PAGE])
 class TestVenue(unittest.TestCase):
     def test_positive(self):
         r=verify(M,Q,O,measured_sha=SHA,measured_size=SIZE)
@@ -26,6 +28,18 @@ class TestVenue(unittest.TestCase):
                     verify(M,q,o,measured_sha=SHA,measured_size=SIZE)
                 self.assertEqual((seen.exception.quarantine,seen.exception.origins),expected)
                 self.assertEqual(str(seen.exception),"metadata-refused")
+
+    def test_exact_redirect_pin_does_not_admit_another_asset(self):
+        path="/github-production-release-asset/test-id/test-asset"
+        pinned="https://release-assets.githubusercontent.com"+path+"?ephemeral=synthetic"
+        with patch("check_venue.CDN_PATH_SHA256",hashlib.sha256(path.encode()).hexdigest()):
+            for chain in ([pinned], [pinned,PAGE], [pinned,"https://github.com/"]):
+                self.assertEqual(check_origins(plistlib.dumps(chain)), "accepted")
+            for chain in (["https://github.com/"], [PAGE,"https://github.com/"],
+                          [PAGE,pinned.replace("test-asset","wrong-asset")],
+                          [PAGE,pinned.replace("release-assets.githubusercontent.com","example.org")],
+                          [PAGE,pinned.replace("https:","http:")]):
+                self.assertNotEqual(check_origins(plistlib.dumps(chain)), "accepted")
 
     def test_refusals(self):
         cases=[(M|dict(headed=False),Q,O,{}),(M|dict(gatekeeper="assessments disabled"),Q,O,{}),
