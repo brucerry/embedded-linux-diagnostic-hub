@@ -57,6 +57,15 @@ try {
         $acl.AddAccessRule($rule)
     }
     Set-Acl -LiteralPath $root -AclObject $acl
+    if ($MaintenanceOnly) {
+        # Only parent sees trusted runner metadata. The child receives no runner
+        # environment or credentials; this file is in the parent's read-only stage.
+        $admission = Join-Path $root 'normal-repair-admission.txt'
+        $admissionBytes = [Text.Encoding]::ASCII.GetBytes(('github-hosted-windows-x64|' + $accountSid + '|' + $Source))
+        $admissionFile = [IO.File]::Open($admission,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try { $admissionFile.Write($admissionBytes,0,$admissionBytes.Length) } finally { $admissionFile.Dispose() }
+    }
+
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'release/win-unpacked'))
     foreach ($relative in @($setup,$descriptor,$manifest)) {
         Copy-Item -LiteralPath $relative -Destination (Join-Path $root $relative)
@@ -100,7 +109,7 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_TIMING (empty|before-close-request|after-close-request|on-both-sides)$') { Write-Output $line }
-        if ($line -cmatch '^HUB_NORMAL_REPAIR_WITNESS stage=(welcome|location|options|review|finish)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_NORMAL_REPAIR_WITNESS stage=(admission|identity|profile-marker|repair-process|welcome|location|options|review|finish)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|app-stream-verification|normal-repair); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }

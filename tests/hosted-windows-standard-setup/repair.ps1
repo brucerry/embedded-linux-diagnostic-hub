@@ -1,10 +1,28 @@
 # Called only by the standard-user controller after its cold-launch proof.
 function Invoke-HubOwnedRepair([string]$Existing,[string]$Installer,[string]$Staged,[string]$SelectedSid) {
-    if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
-        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+    if (-not $IsWindows -or -not [Environment]::UserInteractive -or
         [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $SelectedSid) {
         throw 'Repair requires the selected disposable Windows account.'
     }
+    $stageRoot = Get-Item -LiteralPath $PSScriptRoot -Force
+    if (-not $stageRoot.PSIsContainer -or ($stageRoot.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $stageRoot.Parent.FullName -ine [Environment]::GetFolderPath('CommonApplicationData') -or
+        $stageRoot.Name -cnotmatch '^HubCI-[a-f0-9]{32}$') { throw 'Unexpected protected runner staging root.' }
+    $stageAcl = Get-Acl -LiteralPath $stageRoot.FullName
+    $entries = @($stageAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    $ownedEntries = @($entries | Where-Object { $_.IdentityReference.Value -ceq $SelectedSid })
+    $ownerSid = $stageAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    $writes = [Security.AccessControl.FileSystemRights]'Write,Delete,ChangePermissions,TakeOwnership,DeleteSubdirectoriesAndFiles'
+    if (-not $stageAcl.AreAccessRulesProtected -or $ownerSid -ceq $SelectedSid -or
+        $ownedEntries.Count -ne 1 -or $ownedEntries[0].AccessControlType -ne 'Allow' -or
+        ($ownedEntries[0].FileSystemRights -band $writes)) { throw 'Unsafe runner staging ACL for this account.' }
+    $admission = Get-Item -LiteralPath (Join-Path $stageRoot.FullName 'normal-repair-admission.txt') -Force
+    if ($admission.PSIsContainer -or ($admission.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $admission.Length -gt 160 -or
+        [IO.File]::ReadAllText($admission.FullName) -cne ('github-hosted-windows-x64|' + $SelectedSid + '|' + $Source)) {
+        throw 'Repair admission record mismatch.'
+    }
+    Write-Output 'HUB_NORMAL_REPAIR_WITNESS stage=admission'
     $base = [IO.Path]::GetFullPath([Environment]::GetFolderPath('UserProfile'))
     $application = [IO.Path]::GetFullPath($Existing)
     $parent = [IO.Path]::GetDirectoryName($application)
@@ -44,6 +62,7 @@ function Invoke-HubOwnedRepair([string]$Existing,[string]$Installer,[string]$Sta
         $priorOwner.transactionId -cnotmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$' -or
         $priorOwner.installationId -cne $prior.installationId -or $priorOwner.root -ine $application -or
         $prior.profile -cne 'dedicated') { throw 'Unexpected owned installation identity.' }
+    Write-Output 'HUB_NORMAL_REPAIR_WITNESS stage=identity'
     $profile = $env:APPDATA
     foreach ($segment in @('DiagnosticHub','profiles',$prior.installationId)) {
         $profile = Join-Path $profile $segment
@@ -57,6 +76,7 @@ function Invoke-HubOwnedRepair([string]$Existing,[string]$Installer,[string]$Sta
         $markerStream.Write($token,0,$token.Length)
     } finally { $markerStream.Dispose() }
     $markerDigest = (Get-FileHash -LiteralPath $marker).Hash
+    Write-Output 'HUB_NORMAL_REPAIR_WITNESS stage=profile-marker'
     if (@(Get-CimInstance Win32_Process -Filter "Name='Diagnostic Hub.exe'" -ErrorAction Stop).Count -ne 0) {
         throw 'Hub is still active before repair.'
     }
@@ -74,6 +94,7 @@ function Invoke-HubOwnedRepair([string]$Existing,[string]$Installer,[string]$Sta
         $pidOwned = $repair.Id
         $birth = $repair.StartTime.ToFileTimeUtc()
         Require-Standard $repair $Installer
+        Write-Output 'HUB_NORMAL_REPAIR_WITNESS stage=repair-process'
         $outTask = [HubAppStreamPresence]::Read($repair.StandardOutput)
         $errTask = [HubAppStreamPresence]::Read($repair.StandardError)
         $review = [IntPtr]::Zero
