@@ -43,6 +43,7 @@ Require-SetupIdentity $file
 $root = Join-Path $env:RUNNER_TEMP ('hub-cancel-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Runner scratch cannot be a reparse point.' }
+$nativeLog = Join-Path $root 'native-chromium.log'
 $setup = Join-Path $root 'Diagnostic-Hub-Windows-x64-Setup.exe'
 Copy-Item -LiteralPath $file -Destination $setup
 Require-SetupIdentity $setup
@@ -172,49 +173,76 @@ try {
     $appPath = Join-Path $install 'Diagnostic Hub.exe'
     if (-not $byPath.ContainsKey('Diagnostic Hub.exe')) { throw 'Installed app is not in the verified manifest.' }
     Write-Output 'HUB_SETUP_MILESTONE installed-files-verified'
-    $phase = 'app-launch-exit'
-    $launch = [Diagnostics.ProcessStartInfo]::new()
-    $launch.FileName = $appPath
-    $launch.WorkingDirectory = $install
-    $launch.UseShellExecute = $false
-    $launch.RedirectStandardOutput = $true
-    $launch.RedirectStandardError = $true
-    $app = [Diagnostics.Process]::Start($launch)
-    if ($null -eq $app) { throw 'Installed app failed to start.' }
-    Write-Output 'HUB_SETUP_MILESTONE app-process-started'
-    try {
-        $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
-        $stderrObservation = [HubStderrObservation]::new()
-        $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation,$app.Id)
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            $app.Refresh()
-            if ($app.HasExited -or $timer.ElapsedMilliseconds -gt 45000) { throw 'Installed app window verification timed out.' }
-            if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -match 'Diagnostic Hub') { break }
-            Start-Sleep -Milliseconds 200
-        } while ($true)
-        Require-Standard $app $appPath
-        Write-Output 'HUB_SETUP_MILESTONE app-standard-window-verified'
-        $stderrObservation.NoteCloseRequested()
-        if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Normal installed app shutdown not confirmed.' }
-        $timer.Restart()
-        do {
-            $matching = @(Get-CimInstance Win32_Process -Filter "Name='Diagnostic Hub.exe'" -ErrorAction Stop)
-            if ($matching.Count -eq 0) { break }
-            if ($timer.ElapsedMilliseconds -gt 10000) { throw 'Hub helper still present after normal exit.' }
-            Start-Sleep -Milliseconds 200
-        } while ($true)
-        $phase = 'app-stream-drain'
-        if (-not $appOutput.Wait(1500) -or -not $appError.Wait(1500)) { throw 'Installed app stream drain failed.' }
-        $appOutputPresence = $appOutput.Result
-        $appErrorCategory = $appError.Result
-        $appErrorPresence = if ($appErrorCategory -cin @('empty','overflow')) { $appErrorCategory } else { 'present' }
-        Write-Output ('HUB_SETUP_APP_STDERR_CATEGORY ' + $appErrorCategory)
-        Write-Output ('HUB_SETUP_APP_STDERR_TIMING ' + $stderrObservation.Timing())
-        Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
-    } finally {
-        if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
-        $app.Dispose()
+    $observation = @{}
+    foreach ($name in @('ELECTRON_ENABLE_LOGGING','ELECTRON_LOG_FILE')) {
+        if (Test-Path "Env:$name") { throw 'Conflicting Electron logging environment.' }
+    }
+    foreach ($mode in @('baseline','native-file')) {
+        $phase = 'app-launch-exit'
+        $launch = [Diagnostics.ProcessStartInfo]::new()
+        $launch.FileName = $appPath
+        $launch.WorkingDirectory = $install
+        $launch.UseShellExecute = $false
+        $launch.RedirectStandardOutput = $true
+        $launch.RedirectStandardError = $true
+        $profile = Join-Path $root ("profile-" + $mode)
+        if (Test-Path -LiteralPath $profile) { throw 'Diagnostic profile already exists.' }
+        $launch.ArgumentList.Add('--user-data-dir=' + $profile)
+        if ($mode -ceq 'native-file') {
+            $launch.ArgumentList.Add('--enable-logging=file')
+            $launch.ArgumentList.Add('--log-file=' + $nativeLog)
+        }
+        $app = [Diagnostics.Process]::Start($launch)
+        if ($null -eq $app) { throw 'Installed app failed to start.' }
+        Write-Output 'HUB_SETUP_MILESTONE app-process-started'
+        try {
+            $appOutput = [HubAppStreamPresence]::Read($app.StandardOutput)
+            $stderrObservation = [HubStderrObservation]::new()
+            $appError = [HubStderrClassifier]::Classify($app.StandardError,$stderrObservation,$app.Id)
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $app.Refresh()
+                if ($app.HasExited -or $timer.ElapsedMilliseconds -gt 45000) { throw 'Installed app window verification timed out.' }
+                if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -match 'Diagnostic Hub') { break }
+                Start-Sleep -Milliseconds 200
+            } while ($true)
+            Require-Standard $app $appPath
+            Write-Output 'HUB_SETUP_MILESTONE app-standard-window-verified'
+            $stderrObservation.NoteCloseRequested()
+            if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Normal installed app shutdown not confirmed.' }
+            $timer.Restart()
+            do {
+                $matching = @(Get-CimInstance Win32_Process -Filter "Name='Diagnostic Hub.exe'" -ErrorAction Stop)
+                if ($matching.Count -eq 0) { break }
+                if ($timer.ElapsedMilliseconds -gt 10000) { throw 'Hub helper still present after normal exit.' }
+                Start-Sleep -Milliseconds 200
+            } while ($true)
+            $phase = 'app-stream-drain'
+            if (-not $appOutput.Wait(1500) -or -not $appError.Wait(1500)) { throw 'Installed app stream drain failed.' }
+            $appOutputPresence = $appOutput.Result
+            $appErrorCategory = $appError.Result
+            $appErrorPresence = if ($appErrorCategory -cin @('empty','overflow')) { $appErrorCategory } else { 'present' }
+            if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -ceq 'overflow') {
+                throw 'Diagnostic child exceeded output bound.'
+            }
+            $nativeStatus = 'absent'
+            if (Test-Path -LiteralPath $nativeLog) {
+                $f = Get-Item -LiteralPath $nativeLog -Force
+                if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 1MB) {
+                    throw 'Native log exceeded path or size boundary.'
+                }
+                $nativeStatus = if ($f.Length -gt 0) { 'present' } else { 'empty' }
+            }
+            if ($mode -ceq 'baseline' -and $nativeStatus -cne 'absent') { throw 'Baseline wrote to the experimental log path.' }
+            $observation[$mode] = @{ stderr=$appErrorPresence; native=$nativeStatus }
+            Write-Output ('HUB_SETUP_DIAGNOSTIC_STREAM mode=' + $mode + '; stderr=' + $appErrorPresence + '; native=' + $nativeStatus)
+            Write-Output ('HUB_SETUP_APP_STDERR_CATEGORY ' + $appErrorCategory)
+            Write-Output ('HUB_SETUP_APP_STDERR_TIMING ' + $stderrObservation.Timing())
+            Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
+        } finally {
+            if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
+            $app.Dispose()
+        }
     }
     Write-Output 'HUB_SETUP_MILESTONE app-and-helpers-retired'
     $phase = 'final-verification'
@@ -223,8 +251,9 @@ try {
     if ((Get-FileHash -LiteralPath $appPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $byPath['Diagnostic Hub.exe'].sha256) { throw 'Installed binary changed after launch.' }
     Write-Output 'HUB_SETUP_MILESTONE final-installed-app-hash-verified'
     $phase = 'app-stream-verification'
-    if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
-    $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
+    # Experimental flags are intentionally never accepted as the release check.
+    if ($observation.Count -ne 2) { throw 'Missing independent diagnostic mode evidence.' }
+    $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false; diagnosticOnly=$true; streamModes=$observation}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
@@ -255,4 +284,5 @@ try {
 } finally {
     if (-not $p.HasExited) { $p.Kill($true); if (-not $p.WaitForExit(5000)) { throw 'Owned Setup did not retire.' } }
     $p.Dispose()
+    if (Test-Path -LiteralPath $nativeLog -PathType Leaf) { Remove-Item -LiteralPath $nativeLog -Force }
 }
