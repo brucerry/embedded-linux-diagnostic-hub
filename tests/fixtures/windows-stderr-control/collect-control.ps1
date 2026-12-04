@@ -37,6 +37,20 @@ try {
     if ($files.Count -ne 1 -or $files[0].Length -le 0 -or $files[0].Length -ge 8MB) { throw 'ETW_SIZE_REFUSED' }
     $null = & $tracerpt $files[0].FullName -o $xml -of XML -y
     if ($LASTEXITCODE -ne 0) { throw 'ETW_DECODE_REFUSED' }
+    # An independent reader distinguishes a tracerpt decoding gap from no decoded provider records.
+    $identified = $false
+    $providerEvents = 0
+    try {
+        Get-WinEvent -Path $files[0].FullName -Oldest -MaxEvents 100000 -ErrorAction Stop | ForEach-Object {
+            if ($_.ProviderName -eq 'Microsoft-Windows-Kernel-File') { $providerEvents++ }
+        }
+        $identified = $true
+    } catch { $identified = $false }
+    Write-Output ('HUB_ETW_FILE_POSITIVE secondReaderCompleted {0}' -f [int]$identified)
+    Write-Output ('HUB_ETW_FILE_POSITIVE secondReaderProviderRecords {0}' -f $providerEvents)
+    $proof = Get-Content -LiteralPath $truth -Raw | ConvertFrom-Json
+    if ($proof.ordinary.verified -ne $true -or $proof.ordinary.bytes -ne 4096) { throw 'FILE_POSITIVE_REFUSED' }
+    Write-Output 'HUB_ETW_FILE_POSITIVE ordinaryWriteVerified 1'
     $verdict = & $py -IB (Join-Path $PSScriptRoot 'attribute-writes.py') $xml $stats $truth
     $status = $LASTEXITCODE
     if (@($verdict).Count -ne 1) { throw 'ETW_RECEIPT_INVALID' }
@@ -46,7 +60,7 @@ try {
         $keys = @('xmlEvent','supportedEventNamespace','providerMatch','hasExecution','hasUtcTime',
             'hasEventData','hasUserData','providerByName','looksLikeWrite','issuingThreadField',
             'ioSizeField','fileObjectField','matchesPidHeader','matchesIssuingThread',
-            'matchingThreadInWindow','joinedWrite')
+            'matchingThreadInWindow','joinedWrite','ordinaryFileWriteMatch')
         if ($null -eq $v.stageCounts -or @($v.stageCounts.PSObject.Properties).Count -ne $keys.Count) { throw 'ETW_RECEIPT_INVALID' }
         foreach ($key in $keys) {
             $entry = $v.stageCounts.PSObject.Properties[$key]

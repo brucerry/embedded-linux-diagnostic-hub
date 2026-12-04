@@ -67,7 +67,25 @@ def parent(root):
             if p.poll() is None: p.kill()
             p.wait(timeout=2)
 
+def ordinary_file_control(root):
+    k=c.WinDLL("kernel32",use_last_error=True)
+    k.GetCurrentThreadId.restype=w.DWORD
+    path=root/"ordinary-write-4096.bin"
+    data=b"F"*4096
+    start=time.time_ns()
+    fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_BINARY,0o600)
+    try:
+        require(os.write(fd,data)==len(data),"ordinary file short write")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    end=time.time_ns()
+    require(path.read_bytes()==data,"ordinary file readback failed")
+    return {"pid":os.getpid(),"thread":int(k.GetCurrentThreadId()),
+            "bytes":len(data),"start_ns":start,"end_ns":end,"verified":True}
+
 def orchestrate(control_path=None):
+
     with tempfile.TemporaryDirectory(prefix="hub-stderr-synthetic-") as tmp:
         root=Path(tmp)
         with sp.Popen(command(root,"parent"), stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.PIPE) as joined:
@@ -81,6 +99,7 @@ def orchestrate(control_path=None):
                     require(all(p.poll() is None for p in (joined,decoy)),"writer host not live before release")
                     if os.name=="nt":
                         require(all(type(v["birth"]) is int and v["birth"]>0 for v in rows.values()),"missing process creation time")
+                    ordinary=ordinary_file_control(root) if control_path is not None and os.name=="nt" else None
                     start_ns=time.time_ns()
                     (root/"go").touch(exist_ok=False)
                     _,j=joined.communicate(timeout=10)
@@ -91,7 +110,7 @@ def orchestrate(control_path=None):
                         require(sorted(actual)==sorted(expected),"inherited and decoy channel separation failed")
                     if control_path is not None:
                         with control_path.open("x",encoding="ascii") as f:
-                            json.dump({"start_ns":start_ns,"end_ns":time.time_ns(),"writers":rows},f)
+                            json.dump({"start_ns":start_ns,"end_ns":time.time_ns(),"writers":rows,"ordinary":ordinary},f)
                     print(json.dumps(dict(kind="synthetic-inherited-stderr",
                         platform="windows" if os.name=="nt" else "posix-test",
                         writers=2,decoys=1,sharedBytes=len(j),decoyBytes=len(d),

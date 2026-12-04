@@ -41,7 +41,7 @@ def loss_known_zero(stats):
 
 STAGES=('xmlEvent','supportedEventNamespace','providerMatch','hasExecution','hasUtcTime',
         'hasEventData','hasUserData','providerByName','looksLikeWrite','issuingThreadField','ioSizeField','fileObjectField',
-        'matchesPidHeader','matchesIssuingThread','matchingThreadInWindow','joinedWrite')
+        'matchesPidHeader','matchesIssuingThread','matchingThreadInWindow','joinedWrite','ordinaryFileWriteMatch')
 def bump(stats, name):
     if stats is not None:
         stats[name]=min(100_000,stats[name]+1)
@@ -67,6 +67,11 @@ def evaluate(trace,stats,ground,counts=None):
         require((birth-116444736000000000)*100<=start,'invalid_writer_creation_time')
         pids.add(pid)
         bythread[thread]=(role,pid)
+    ordinary=ground.get('ordinary')
+    if ordinary is not None:
+        require(ordinary['verified'] is True and ordinary['bytes']==4096 and
+                0<ordinary['start_ns']<=ordinary['end_ns']<=start and
+                ordinary['pid'] not in pids and ordinary['thread'] not in bythread,'invalid_ordinary_control')
     matched={role:[] for role in ROLES}
     require(0<trace.stat().st_size<=MAX,'trace_outside_bounds')
     depth=[]
@@ -111,6 +116,10 @@ def evaluate(trace,stats,ground,counts=None):
                     if raw_obj: bump(counts,'fileObjectField')
                     if len(threads)==1 and raw_size and raw_obj:
                         issuing=number(threads[0])
+                        if (ordinary and issuing==ordinary['thread'] and number(exe.get('ProcessID'))==ordinary['pid']
+                                and number(raw_size)==ordinary['bytes'] and number(raw_obj)>0 and write_marker(system,local)
+                                and ordinary['start_ns']<=utc_ns(when.get('SystemTime',''))<=ordinary['end_ns']):
+                            bump(counts,'ordinaryFileWriteMatch')
                         if issuing in bythread:
                             bump(counts,'matchesIssuingThread')
                             role,pid=bythread[issuing]
