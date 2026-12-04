@@ -1,8 +1,9 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly)
 $ErrorActionPreference = 'Stop'
+if ($MaintenanceOnly -and $ObserveRemoveOnly) {throw 'Distinct diagnostic modes required.'}
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
@@ -141,12 +142,14 @@ try {
                 throw ('Setup stage unconfirmed: ' + $phase)
             }
             $w = if ($phase -ceq 'finish') { $reviewHandle } else { [HubHostedInstall]::Find($owned) }
-            if ($w -ne [IntPtr]::Zero -and $phase -ceq 'options' -and ($menuResult -eq 0) -and $clock.ElapsedMilliseconds -ge 1000) {
+            if (-not $ObserveRemoveOnly -and $w -ne [IntPtr]::Zero -and $phase -ceq 'options' -and ($menuResult -eq 0) -and $clock.ElapsedMilliseconds -ge 1000) {
                 # The callback verifies it is the visible Options page before any click.
                 $menuResult = [HubHostedInstall]::MenuOff($w,$owned)
             }
             if ($phase -ceq 'finish') {
                 if ([HubHostedInstall]::ReadyBoundFinish($reviewHandle,$owned,$install)) { break }
+            } elseif ($ObserveRemoveOnly) {
+                if ([HubHostedInstall]::ReadyRemovalFixture($w,$owned,$phase,$install)) { break }
             } elseif ([HubHostedInstall]::Ready($w,$owned,$phase,$install)) { break }
             Start-Sleep -Milliseconds 150
         } while ($true)
@@ -158,7 +161,10 @@ try {
         if ($phase -ceq 'finish') {
             if (-not [HubHostedInstall]::AdvanceBoundFinish($reviewHandle,$owned,$install)) { throw 'Setup action refused: finish' }
         } else {
-            if (-not [HubHostedInstall]::Advance($w,$owned,$phase,$install)) { throw ('Setup action refused: ' + $phase) }
+            $advanced = if ($ObserveRemoveOnly) {
+                [HubHostedInstall]::AdvanceRemovalFixture($w,$owned,$phase,$install)
+            } else { [HubHostedInstall]::Advance($w,$owned,$phase,$install) }
+            if (-not $advanced) { throw ('Setup action refused: ' + $phase) }
             if ($phase -ceq 'review') { $reviewHandle = $w }
         }
     }
@@ -207,10 +213,16 @@ try {
     }
     $workers = @(Get-CimInstance Win32_Process -Filter "Name='Diagnostic Hub.exe'" -ErrorAction Stop)
     if ($workers.Count -ne 0) { throw 'Hub worker or app is still present before launch.' }
-    if ((Test-Path -LiteralPath (Join-Path $startMenu 'Diagnostic Hub')) -or @(Get-ChildItem -LiteralPath $desktop -Force -File -Filter 'Diagnostic Hub*.lnk').Count -ne 0) { throw 'Unexpected shortcut.' }
+    if ((-not $ObserveRemoveOnly -and (Test-Path -LiteralPath (Join-Path $startMenu 'Diagnostic Hub'))) -or @(Get-ChildItem -LiteralPath $desktop -Force -File -Filter 'Diagnostic Hub*.lnk').Count -ne 0) { throw 'Unexpected shortcut.' }
     $appPath = Join-Path $install 'Diagnostic Hub.exe'
     if (-not $byPath.ContainsKey('Diagnostic Hub.exe')) { throw 'Installed app is not in the verified manifest.' }
     Write-Output 'HUB_SETUP_MILESTONE installed-files-verified'
+    if ($ObserveRemoveOnly) {
+        $phase = 'remove-cancel'
+        . (Join-Path $PSScriptRoot 'remove-cancel.ps1')
+        Invoke-HubObserveAndCancelRemoval $install $registration.installationId (Join-Path $PSScriptRoot 'hub-node.exe') $byPath['Uninstall Diagnostic Hub.exe'].sha256 $byPath['Uninstall Diagnostic Hub.exe'].bytes
+        return
+    }
     if ($MaintenanceOnly) {
         . (Join-Path $PSScriptRoot 'repair.ps1')
         $phase = 'normal-repair'
@@ -285,7 +297,7 @@ try {
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
-    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','app-stream-verification','normal-repair')) { $phase } else { 'setup-start' }
+    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','app-stream-verification','normal-repair','remove-cancel')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }
         elseif ($failure -ceq 'Finish shown without installation record.') { 'finish-missing-record' }

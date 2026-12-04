@@ -1,6 +1,7 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly)
 $ErrorActionPreference = 'Stop'
-if ($MaintenanceOnly -and $EvidenceDirectory) { throw 'Maintenance cannot emit a first-launch receipt.' }
+if ($MaintenanceOnly -and $ObserveRemoveOnly) { throw 'Distinct diagnostic modes required.' }
+if (($MaintenanceOnly -or $ObserveRemoveOnly) -and $EvidenceDirectory) { throw 'Maintenance cannot emit a first-launch receipt.' }
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -74,6 +75,26 @@ try {
     foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','repair.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
+    if ($ObserveRemoveOnly) {
+        $nativeNode = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $nodeFile = Read-Ordinary $nativeNode.Source 268435456
+        $nodeCopy = Join-Path $root 'hub-node.exe'
+        Copy-Item -LiteralPath $nodeFile.FullName -Destination $nodeCopy
+        if ((Get-FileHash -LiteralPath $nodeCopy).Hash -cne (Get-FileHash -LiteralPath $nodeFile.FullName).Hash) {
+            throw 'Private Node copy differs.'
+        }
+        foreach ($name in @('remove-admit.mjs','remove-lineage.mjs','remove-observer.cs','remove-launch.cs','remove-inventory.ps1','remove-cancel.ps1')) {
+            $entry=Read-Ordinary (Join-Path $PSScriptRoot $name) 32768
+            $copy=Join-Path $root $name
+            Copy-Item -LiteralPath $entry.FullName -Destination $copy
+            if ((Get-FileHash -LiteralPath $copy).Hash -cne (Get-FileHash -LiteralPath $entry.FullName).Hash) {
+                throw 'Private removal fixture copy differs.'
+            }
+        }
+        $ticket=[Text.Encoding]::ASCII.GetBytes(('github-hosted-windows-x64|observe-cancel|' + $accountSid + '|' + $Source))
+        $ticketFile=[IO.File]::Open((Join-Path $root 'remove-cancel-admission.txt'),'CreateNew','Write','None')
+        try {$ticketFile.Write($ticket,0,$ticket.Length)} finally {$ticketFile.Dispose()}
+    }
     $stage = 'credentialed-launch'
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = [IO.Path]::GetFullPath((Join-Path $PSHOME 'pwsh.exe'))
@@ -87,6 +108,7 @@ try {
     $start.RedirectStandardError = $true
     foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid)) { $start.ArgumentList.Add($arg) }
     if ($MaintenanceOnly) { $start.ArgumentList.Add('-MaintenanceOnly') }
+    if ($ObserveRemoveOnly) { $start.ArgumentList.Add('-ObserveRemoveOnly') }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -109,9 +131,10 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_TIMING (empty|before-close-request|after-close-request|on-both-sides)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_REMOVE_CANCEL stage=(launcher-handoff|copy-bound|cancel-requested)$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_REPAIR_WITNESS stage=(admission|identity|profile-marker|repair-process|welcome|location|options|review|finish)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
-        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|app-stream-verification|normal-repair); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|app-stream-verification|normal-repair|remove-cancel); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND_MODAL (process-not-observable|root-not-bound|enumeration-failed|changed|multiple|enabled-no-modal|disabled-no-modal|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified))$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND flags=[01]{9}; callbacks=([01]{3}|overflow)$') { Write-Output $line }
@@ -127,12 +150,23 @@ try {
     $repairRows = @($out.Result -split '\r?\n' | Where-Object { $_ -ceq $repairMarker })
     $stage = 'child-receipt'
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })
-    if ($MaintenanceOnly) {
+    $cancelMarker = 'HUB_REMOVE_CANCEL diagnostic-only; removed=false; fixtures-preserved=true'
+    $cancelRows = @($out.Result -split '\r?\n' | Where-Object {$_ -ceq $cancelMarker})
+    if ($ObserveRemoveOnly) {
+        $phases=@($out.Result -split '\r?\n' | Where-Object {$_ -cmatch '^HUB_REMOVE_CANCEL stage='})
+        if (($phases -join '|') -cne 'HUB_REMOVE_CANCEL stage=launcher-handoff|HUB_REMOVE_CANCEL stage=copy-bound|HUB_REMOVE_CANCEL stage=cancel-requested' -or
+            $cancelRows.Count -ne 1 -or $repairRows.Count -ne 0 -or $rows.Count -ne 0) {
+            throw 'Bound removal cancellation witness incomplete.'
+        }
+        $record=@{kind='remove-dialog-cancel'; source=$Source; setupSHA256=$setupDigest; payloadManifestSHA256=$payloadDigest;
+            releaseAcceptance=$false; removed=$false; applicationLaunched=$false; fixturesPreserved=$true}
+    } elseif ($MaintenanceOnly) {
+        if ($cancelRows.Count) {throw 'Unexpected removal marker.'}
         $only = @($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_MAINTENANCE_ONLY first-launch=not-run; release-acceptance=false' })
         if ($repairRows.Count -ne 1 -or $only.Count -ne 1 -or $rows.Count -ne 0) { throw 'Maintenance-only scope was not verified.' }
         $record = @{kind='maintenance-only'; source=$Source; setupSHA256=$setupDigest; payloadManifestSHA256=$payloadDigest; releaseAcceptance=$false}
     } else {
-        if ($rows.Count -ne 1 -or $repairRows.Count -ne 0) { throw 'Expected one first-launch receipt only.' }
+        if ($rows.Count -ne 1 -or $repairRows.Count -ne 0 -or $cancelRows.Count -ne 0) { throw 'Expected one first-launch receipt only.' }
         $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
         & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
     }
@@ -163,6 +197,10 @@ try {
 if (-not $record) { throw 'No bounded observation receipt.' }
 $record.previousCandidateByteMatch = $previous
 $record.ownedAccountRemoved = $true
+if ($ObserveRemoveOnly) {
+    Write-Output ('::notice title=Windows owned uninstall dialog cancellation::' + ($record | ConvertTo-Json -Compress))
+    return
+}
 if ($MaintenanceOnly) {
     Write-Output 'HUB_NORMAL_REPAIR diagnostic-only; same-owned-profile=preserved; owned-transaction=changed; payload=verified'
     Write-Output ('::notice title=Windows normal Repair without first launch::' + ($record | ConvertTo-Json -Compress))

@@ -326,6 +326,24 @@ public static class HubHostedInstall {
         if (!Ready(w,pid,phase,root) || Find(pid)!=w) return false;
         return Press(w,pid,phase);
     }
+    // Distinct fixture: observe the default Start menu checkbox, never toggle it.
+    public static string RemovalFixtureChoices(bool menu) =>
+        menu ? "Start menu: Yes    Desktop: No    Launch: No" :
+               "Start menu: No    Desktop: No    Launch: No";
+    public static bool ReadyRemovalFixture(IntPtr w,int pid,string phase,string root) {
+        if (phase!="options" && phase!="review") return Ready(w,pid,phase,root);
+        if (!Root(w,pid)) return false;
+        if (phase=="options") return ContainsStatic(w,pid,"Choose an action") &&
+            Checked(FindChild(w,pid,"Button",-1,"Create a Start menu shortcut (recommended)"),true) &&
+            Checked(FindChild(w,pid,"Button",-1,"Create a desktop shortcut"),false) &&
+            Checked(FindChild(w,pid,"Button",-1,"Launch after install, update or repair"),false);
+        return FindChild(w,pid,"Edit",61001,root)!=IntPtr.Zero &&
+            FindChild(w,pid,"Static",61002,RemovalFixtureChoices(true))!=IntPtr.Zero &&
+            FindChild(w,pid,"Static",-1,"Install Diagnostic Hub")!=IntPtr.Zero;
+    }
+    public static bool AdvanceRemovalFixture(IntPtr w,int pid,string phase,string root) {
+        return ReadyRemovalFixture(w,pid,phase,root) && Find(pid)==w && Press(w,pid,phase);
+    }
     private static bool Press(IntPtr w,int pid,string phase) {
         string expected=phase=="review" ? "Install" : phase=="finish" ? "Finish" : "Next >";
         IntPtr button=GetDlgItem(w,1);
