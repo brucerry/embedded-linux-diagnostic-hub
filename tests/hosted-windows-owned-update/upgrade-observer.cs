@@ -421,17 +421,24 @@ public static class HubHostedInstall {
         return true;
     }
 
+    private static bool SameUpdateReviewRoot(IntPtr review,int pid) {
+        return Owned(review,pid) && ClassOf(review)=="#32770" &&
+            GetWindow(review,4)==IntPtr.Zero && GetProp(review,Intent)==IntPtr.Zero &&
+            GetProp(review,UpdateIntent)==(IntPtr)1;
+    }
     public static bool UpdateFinishReady(IntPtr review,int pid,string root) {
-        return Root(review,pid) && Find(pid)==review &&
-            GetWindow(review,4)==IntPtr.Zero && IsWindowEnabled(review) &&
-            GetProp(review,Intent)==IntPtr.Zero && GetProp(review,UpdateIntent)==(IntPtr)1 &&
-            ContainsStatic(review,pid,FinishHeading) && ContainsStatic(review,pid,"Application: "+root);
+        // Caption can change when NSIS transitions from Review to Finish.
+        // Keep the original owned Review handle, process, intent, and exact Finish controls.
+        return !String.IsNullOrWhiteSpace(root) && SameUpdateReviewRoot(review,pid) &&
+            IsWindowEnabled(review) && ContainsStatic(review,pid,FinishHeading) &&
+            ContainsStatic(review,pid,"Application: "+root);
     }
     public static bool AdvanceUpdateFinish(IntPtr review,int pid,string root) {
         if (!UpdateFinishReady(review,pid,root)) return false;
         IntPtr button=GetDlgItem(review,1);
         if (!Owned(button,pid) || GetParent(button)!=review || ClassOf(button)!="Button" ||
-            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish") return false;
+            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish" ||
+            !UpdateFinishReady(review,pid,root) || GetDlgItem(review,1)!=button) return false;
         if (!SetProp(review,UpdateIntent,(IntPtr)2)) return false;
         if (PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) return true;
         SetProp(review,UpdateIntent,(IntPtr)1);
@@ -570,16 +577,30 @@ public static class HubHostedInstall {
         return false;
     }
     public static string ObserveUpdateFinish(IntPtr review,int pid,string root) {
-        if (review==IntPtr.Zero || pid<=0 || !Owned(review,pid) || ClassOf(review)!="#32770" ||
-            GetWindow(review,4)!=IntPtr.Zero || GetProp(review,UpdateIntent)!=(IntPtr)1)
-            return "review-handle-changed";
-        string stage=FinishObservation(pid,root);
-        if(stage!="root-stage-unclassified") return stage;
-        var found=Find(pid);
-        if(found!=review) return "review-handle-changed";
+        if(!SameUpdateReviewRoot(review,pid)) return "review-handle-changed";
+        IntPtr modal=IntPtr.Zero;
+        int modals=0;
+        if(!EnumWindows((window,ignored)=>{
+            if(Owned(window,pid) && ClassOf(window)=="#32770" && GetWindow(window,4)==review){
+                modals++; modal=window;
+            }
+            return true;
+        },IntPtr.Zero)) return "modal-enumeration-failed";
+        if(!SameUpdateReviewRoot(review,pid)) return "review-handle-changed";
+        if(modals>1) return "modal-ambiguous";
+        if(modals==1) {
+            if(!Owned(modal,pid) || GetWindow(modal,4)!=review) return "review-handle-changed";
+            return "owned-modal:"+ModalReason(modal,pid);
+        }
+        if(!IsWindowEnabled(review)) return "root-disabled-without-modal";
         if(UpdateReviewReady(review,pid,root)) return "update-review-still-visible";
+        bool heading=ContainsStatic(review,pid,FinishHeading);
+        bool identity=ContainsStatic(review,pid,"Application: "+root);
+        if(heading && identity) return "finish-identity-visible";
+        if(heading) return "finish-path-not-observed";
+        if(identity) return "finish-heading-not-observed";
         var button=GetDlgItem(review,1);
-        if (Owned(button,pid) && ControlText(button).Replace("&","").Trim()=="Finish")
+        if(Owned(button,pid) && ControlText(button).Replace("&","").Trim()=="Finish")
             return "finish-button-without-identity";
         return "working-or-unclassified";
     }
