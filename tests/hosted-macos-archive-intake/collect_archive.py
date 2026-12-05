@@ -50,7 +50,7 @@ def read_attr(file,name):
     guard(len(p.stdout)<=65536,"xattr-bound")
     return bytes.fromhex(p.stdout.decode("ascii"))
 
-def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sleep):
+def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sleep,*,require_event=False):
     def fingerprint():
         f=archive.lstat()
         guard(stat.S_ISREG(f.st_mode) and f.st_nlink==1 and f.st_uid==os.getuid(),
@@ -61,6 +61,7 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
     bound=fingerprint()
     end=now()+6
     first=None
+    previous=None
     for count in range(1,9):
         guard(fingerprint()==bound and list(archive.parent.iterdir())==[archive],
               "metadata-file-changed")
@@ -70,7 +71,18 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         q=archive_marker(before,q)
         guard(fingerprint()==bound,"metadata-file-changed")
         if first is None: first=(q,o)
-        if (q in ("browser-marked","browser-marked-no-event") and o=="exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:
+        candidate=(before,origin)
+        good=q=="browser-marked" and o=="exact-loopback"
+        if require_event:
+            if "unexpected" in (q,o):
+                raise ValueError("stock-marker-unexpected")
+            if good and previous==candidate:
+                return before,origin,{"initialQuarantineClass":first[0],"initialOriginClass":first[1],
+                                      "quarantineClass":q,"originClass":o,"samples":count}
+            if now()>=end or count==8:
+                raise ValueError("stock-marker-event-unsettled")
+            previous=candidate if good else None
+        elif (q in ("browser-marked","browser-marked-no-event") and o=="exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:
             return before,origin,{"initialQuarantineClass":first[0],"initialOriginClass":first[1],
                                   "quarantineClass":q,"originClass":o,"samples":count}
         pause(min(.85,max(0,end-now())))
@@ -232,7 +244,8 @@ def expansion_state(bundle, baseline, folder, source, *, allow_finder_sidecar=Fa
 
 def observe_expansion(downloads, result, selection, server):
     source=downloads/ZIP
-    before,origin,detail=poll_marker_classes(source,server,read_attr)
+    before,origin,detail=poll_marker_classes(source,server,read_attr,
+        require_event=bool(os.environ.get("HUB_FIRST_OPEN_WITNESS")))
     print("::notice title=Hub local Mac ZIP metadata admission::"+json.dumps({
         **detail,"archiveSHA256":result["archiveSHA256"],"bytes":result["bytes"],
         "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False,
