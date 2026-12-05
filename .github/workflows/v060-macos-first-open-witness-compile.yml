@@ -1,7 +1,7 @@
-name: Hub hosted Mac visible-window witness compile
+name: Hub hosted Mac ordinary open observer control
 on:
   push:
-    branches: [ci/v060-macos-visible-window-witness-compile-20261205]
+    branches: [ci/v060-macos-stock-observer-positive-control-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-visible-window-witness-compile-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-stock-observer-positive-control-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 6
@@ -29,4 +29,4 @@ jobs:
           /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors tests/hosted-macos-first-open/witness.swift -o "$f/witness"
           [[ "$("$f/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
           [[ "$("$f/witness")" == '{"outcome":"invocation-refused"}' ]]
-          printf '%s\n' '::notice title=Hub Mac first-open witness compile::{"compiled":true,"appOpened":false,"gatekeeperQualified":false}'
+          python3 -B tests/hosted-macos-first-open/observe-control.py "$(cd "$f" && pwd -P)/witness" "$(cd "$f" && pwd -P)"

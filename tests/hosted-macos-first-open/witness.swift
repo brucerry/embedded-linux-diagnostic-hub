@@ -13,6 +13,8 @@ struct Receipt: Codable {
     var launchEpochMs: Int64? = nil
     var errorKind: String? = nil
     var errorCode: Int? = nil
+    var callbackReturned: Bool? = nil
+    var bundleProcessObservation: String? = nil
 }
 
 final class CompletionBox: @unchecked Sendable {
@@ -30,11 +32,12 @@ final class CompletionBox: @unchecked Sendable {
     }
 }
 
-func launchOnce(path: String) -> Receipt {
+func launchOnce(path: String, control: Bool = false) -> Receipt {
     let requested = URL(fileURLWithPath: path, isDirectory: true)
-    guard path.hasPrefix("/"), requested.lastPathComponent == "Diagnostic Hub.app",
+    guard path.hasPrefix("/"), requested.lastPathComponent == (control ? "Hub Witness Control.app" : "Diagnostic Hub.app"),
           requested.resolvingSymlinksInPath().path == path,
           let b = Bundle(url: requested), let identifier = b.bundleIdentifier,
+          !control || identifier == "com.diagnostic-hub.ci.witness-control",
           let executable = b.executableURL,
           executable.deletingLastPathComponent().path ==
             requested.appendingPathComponent("Contents/MacOS", isDirectory: true).path
@@ -71,7 +74,25 @@ func launchOnce(path: String) -> Receipt {
         if let value = box.get() { return value }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     } while ProcessInfo.processInfo.systemUptime < deadline
-    return Receipt(outcome: "open-unresolved")
+    // A missing completion callback is not a Gatekeeper denial or a launch.
+    // Independently classify current processes by exact bundle identifier as
+    // bounded, count-only evidence; do not publish their names, IDs or paths.
+    if let completed = box.get() { return completed }
+    let current = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        .filter { !$0.isTerminated }
+    let fresh = current.filter { app in
+        guard let started = app.launchDate, started >= requestedAt,
+              app.processIdentifier > 0, let image = app.executableURL,
+              let bundle = app.bundleURL, image.isFileURL, bundle.isFileURL else { return false }
+        return image.lastPathComponent == executable.lastPathComponent &&
+               image.deletingLastPathComponent().path ==
+                 bundle.appendingPathComponent("Contents/MacOS", isDirectory: true).path
+    }
+    if let completed = box.get() { return completed }
+    let observation = current.isEmpty ? "none-visible" :
+        (current.count == 1 && fresh.count == 1 ? "one-fresh-candidate" : "ambiguous")
+    return Receipt(outcome: "open-unresolved", callbackReturned: false,
+                   bundleProcessObservation: observation)
 }
 
 func verifiedApp(pid: Int32, epoch: Int64, image: String) -> NSRunningApplication? {
@@ -129,6 +150,8 @@ let hosted = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "githu
              ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
 if args.count == 2 && args[1] == "--compile-probe" {
     receipt = Receipt(outcome: "compiled-not-launched")
+} else if hosted && args.count == 3 && args[1] == "--control-open" {
+    receipt = launchOnce(path: args[2], control: true)
 } else if hosted && args.count == 3 && args[1] == "--first-open" {
     receipt = launchOnce(path: args[2])
 } else if hosted && args.count == 5 && args[1] == "--observe-window",
