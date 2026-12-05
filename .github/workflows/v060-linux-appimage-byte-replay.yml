@@ -1,7 +1,7 @@
-name: Hub Linux packaged main heap paired smoke
+name: Hub Linux packaged main heap early growth
 on:
     push:
-        branches: [ci/v060-linux-main-heap-pair-20261205]
+        branches: [ci/v060-linux-main-heap-early-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,10 +9,10 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-main-heap-pair-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-main-heap-early-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 29
+        timeout-minutes: 43
         defaults:
             run:
                 shell: bash
@@ -115,12 +115,12 @@ jobs:
                   run_arm() {
                       local label="$1" mode="$2"
                       mkdir -m 700 "$work/$label"
-                      timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$work/$label-exit.json" -- \
+                      timeout --kill-after=5s 1080s python3 -IB "$lane/observe-exit.py" 5 "$work/$label-exit.json" -- \
                           xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
                           "$HUB_CAPTURE_SOURCE" "$image" "$work/$label" "$digest" "$mode" > "$work/$label-gui.json"
                       printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   }
-                  run_arm control --native-export-role-smoke
-                  run_arm sampled --native-export-role-heap-smoke
+                  run_arm sampled --native-export-role-heap-early
+                  run_arm control --native-export-role-early
                   node "$lane/main-memory-pair.cjs" "$work/sampled-gui.json" "$work/sampled-exit.json" \
-                      "$work/control-gui.json" "$work/control-exit.json" "$digest"
+                      "$work/control-gui.json" "$work/control-exit.json" "$digest" --early

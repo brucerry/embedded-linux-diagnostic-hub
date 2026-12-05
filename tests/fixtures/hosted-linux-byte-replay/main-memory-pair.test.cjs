@@ -29,3 +29,26 @@ t('reject identity reuse, measurements in control, absent sampled data, wide bra
     const s=make(100,true);s.nativeFamilyDiagnostic.mainHeapSamples[1].heapAtMs+=3001;
     a.throws(()=>pair(s,exit,make(200,false),exit,sha));
 });
+
+function early(pid,sampled){
+    const r=make(pid,false),v=r.nativeFamilyDiagnostic;
+    v.kind='packaged-native-export-role-early';
+    v.warmupMs=300000;v.warmupCycles=25;v.measuredMs=480000;v.cycles=40;
+    const row=v.rows[0];
+    v.rows=[0,10,20,30,40].map(c=>({...row,cycle:c,tMs:300000+12000*c}));
+    if(sampled)v.mainHeapSamples=[0,20,40].map(c=>({cycle:c,pssAtMs:300000+12000*c,heapAtMs:300001+12000*c,
+        counters:{heapUsed:30+c,heapTotal:90,external:20,arrayBuffers:0}}));
+    return r;
+}
+t('early receipt reports halfway and ending separately but cannot masquerade as short or full',()=>{
+    const s=early(100,true),c=early(200,false);
+    const r=pair(s,exit,c,exit,sha,true);
+    a.equal(r.kind,'linux-main-heap-paired-early');
+    a.equal(r.cyclesEach,40);
+    a.equal(r.halfway.countersDelta.heapUsed,20);
+    a.equal(r.countersDelta.heapUsed,40);
+    a.equal(r.fullMemoryQualification,false);
+    a.throws(()=>pair(s,exit,c,exit,sha));
+    s.nativeFamilyDiagnostic.mainHeapSamples.pop();
+    a.throws(()=>pair(s,exit,c,exit,sha,true));
+});

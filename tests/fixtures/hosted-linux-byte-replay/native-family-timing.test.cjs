@@ -1,6 +1,6 @@
 'use strict';
 const t=require('node:test'),a=require('node:assert/strict'),{runNativeFamily,WARMUP_MS,MEASURED_MS,MIN_CYCLES}=require('./native-family-timing.cjs');
-function lane(cost=12000,over={},roleSmoke=false){
+function lane(cost=12000,over={},roleSmoke=false,roleEarly=false){
     let n=20;
     const actions={
         identity:async()=>[{pid:20,start:'20'},{pid:30,start:'505'}],
@@ -10,7 +10,7 @@ function lane(cost=12000,over={},roleSmoke=false){
         cycle:async({ordinal})=>{n+=cost;return {ordinal,capturedBytes:1048576,outputsRetired:true,coverageCredit:false,fullMemoryQualification:false};},
         ...over,
     };
-    return runNativeFamily(actions,{clock:()=>n,wait:async ms=>{n+=ms;},roleSmoke});
+    return runNativeFamily(actions,{clock:()=>n,wait:async ms=>{n+=ms;},roleSmoke,roleEarly});
 }
 t('fixed timing honors both measured duration and minimum cycles and never grants qualification',async()=>{
     for(const [cost,count] of [[12000,150],[19000,100]]) {
@@ -34,4 +34,17 @@ t('role smoke does one warmup and three measured cycles without qualification cr
     a.equal(r.warmupCycles,1);a.equal(r.cycles,3);
     a.deepEqual(r.rows.map(x=>x.cycle),[0,1,2,3]);
     a.equal(r.measuredMs,36000);a.equal(r.coverageCredit,false);
+});
+
+t('early profile matches 25 warmup and 40 measured cycles with three heap observations',async()=>{
+    const picked=[];
+    const r=await lane(12000,{heap:async()=>{picked.push(1);return {heapUsed:1};}},false,true);
+    a.equal(r.kind,'packaged-native-export-role-early');
+    a.equal(r.warmupCycles,25);a.equal(r.cycles,40);a.equal(r.measuredMs,480000);
+    a.deepEqual(r.rows.map(x=>x.cycle),[0,10,20,30,40]);
+    a.deepEqual(r.mainHeapSamples.map(x=>x.cycle),[0,20,40]);
+    a.equal(picked.length,3);a.equal(r.fullMemoryQualification,false);
+    const c=await lane(12000,{},false,true);
+    a.equal(c.mainHeapSamples,undefined);
+    a.equal(c.cycles,r.cycles);
 });

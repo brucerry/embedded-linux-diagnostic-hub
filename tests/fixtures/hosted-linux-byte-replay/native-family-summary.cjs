@@ -2,7 +2,8 @@
 const a=require('node:assert/strict'),fs=require('node:fs'),{ASAR}=require('./gui.cjs');
 const {WARMUP_MS,MEASURED_MS,MIN_CYCLES,MAX_MS}=require('./native-family-timing.cjs');
 const {read}=require('./settled-summary.cjs');
-function project(g,exit,artifact,roleSmoke=false){
+function project(g,exit,artifact,roleSmoke=false,roleEarly=false){
+    a.ok(!roleSmoke||!roleEarly);
     a.match(artifact,/^[0-9a-f]{64}$/);
     a.equal(g.kind,'same-job-appimage-gui');
     a.equal(g.artifactSHA256,artifact);a.equal(g.asarSHA256,ASAR);
@@ -21,12 +22,13 @@ function project(g,exit,artifact,roleSmoke=false){
     a.ok(Number.isSafeInteger(before.pid)&&before.pid>1);
     a.ok(Number.isSafeInteger(before.rendererPid)&&before.rendererPid>1&&before.rendererPid!==before.pid);
     const v=g.nativeFamilyDiagnostic;
-    a.equal(v.kind,roleSmoke?'packaged-native-export-role-smoke':'packaged-native-export-family-timing');a.equal(v.primaryIdentitiesStable,true);
+    a.equal(v.kind,roleSmoke?'packaged-native-export-role-smoke':roleEarly?'packaged-native-export-role-early':'packaged-native-export-family-timing');a.equal(v.primaryIdentitiesStable,true);
     a.equal(v.sandboxOwnership,'rooted-process-observation-only');
     for(const k of ['reviewedLimitsApplied','allRequiredCases','fullMemoryQualification','coverageCredit'])a.equal(v[k],false);
     const {warmupMs,warmupCycles,measuredMs,cycles}=v;
     a.ok([warmupMs,warmupCycles,measuredMs,cycles].every(Number.isSafeInteger));
     if(roleSmoke)a.ok(warmupCycles===1&&cycles===3);
+    else if(roleEarly)a.ok(warmupCycles===25&&cycles===40&&warmupMs>=WARMUP_MS&&measuredMs>=480000);
     else a.ok(warmupMs>=WARMUP_MS&&warmupCycles>=1&&measuredMs>=MEASURED_MS&&cycles>=MIN_CYCLES);
     a.ok(warmupMs+measuredMs<=MAX_MS&&warmupCycles+cycles<=252);
     a.ok(warmupMs>=warmupCycles*12000&&measuredMs>=cycles*12000);
@@ -44,7 +46,7 @@ function project(g,exit,artifact,roleSmoke=false){
     const pssSamples=v.rows.filter(x=>x.rootedPssBytes!==null).length;
     const measurements=v.rows.map(x=>[x.cycle,x.tMs,x.rootedRssBytes,pssSamples===points.length?x.rootedPssBytes:null,
         x.sharedCount,x.osOnlyCount,x.appOnlyCount]);
-    const roleSamples=(roleSmoke?v.rows:[v.rows[0],v.rows.find(x=>x.cycle===40),v.rows.at(-1)]).map(row=>{
+    const roleSamples=((roleSmoke||roleEarly)?v.rows:[v.rows[0],v.rows.find(x=>x.cycle===40),v.rows.at(-1)]).map(row=>{
         if(!row || row.pssByRole===null || row.pssByRole===undefined)return null;
         const fixed=['main','renderer','electron-helper','os-only'];
         const group=row.pssByRole;
@@ -67,8 +69,8 @@ function project(g,exit,artifact,roleSmoke=false){
         a.equal(group['os-only']?.count??0,row.osOnlyCount);
         return [row.cycle,...entries];
     });
-    if(roleSmoke)a.ok(roleSamples.every(Boolean),'complete role samples required in smoke');
-    return {schema:1,kind:roleSmoke?'hub-linux-native-export-role-smoke':'hub-linux-native-export-family',appImageSha:artifact,asarSha:ASAR,warmupMs,warmupCycles,measuredMs,cycles,pssSamples,
+    if(roleSmoke||roleEarly)a.ok(roleSamples.every(Boolean),'complete role samples required in smoke');
+    return {schema:1,kind:roleSmoke?'hub-linux-native-export-role-smoke':roleEarly?'hub-linux-native-export-role-early':'hub-linux-native-export-family',appImageSha:artifact,asarSha:ASAR,warmupMs,warmupCycles,measuredMs,cycles,pssSamples,
         measurements,roleSamples,livePackageIdentity:true,independentNoChildren:true,allRequiredCases:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
 }
 function publish(r){

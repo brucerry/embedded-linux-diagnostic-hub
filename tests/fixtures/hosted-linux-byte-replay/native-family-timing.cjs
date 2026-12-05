@@ -13,9 +13,11 @@ function sampleValue(v){
         Number.isSafeInteger(pss.totalPssBytes)&&pss.totalPssBytes>0&&pss.totalPssBytes%1024===0);
     return {rootedRssBytes:rss.rootedTreeRssBytes,rootedPssBytes:pss.totalPssBytes,sharedCount,appOnlyCount,osOnlyCount,pssByRole:pss.byRole??null};
 }
-async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,roleSmoke=false}={}){
+async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,roleSmoke=false,roleEarly=false}={}){
     a.equal(typeof roleSmoke,'boolean');
-    a.ok(h.heap===undefined||(roleSmoke&&typeof h.heap==='function'));
+    a.equal(typeof roleEarly,'boolean');
+    a.ok(!roleSmoke||!roleEarly);
+    a.ok(h.heap===undefined||((roleSmoke||roleEarly)&&typeof h.heap==='function'));
     const start=clock();
     a.ok(Number.isFinite(start));
     let last=start,ordinal=0;
@@ -36,7 +38,7 @@ async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,
         await stable();
         const recordedAt=Math.floor(time()-start);
         rows.push({cycle,tMs:recordedAt,...v});
-        if(h.heap&&(cycle===0||cycle===3)){
+        if(h.heap&&(cycle===0||(roleEarly ? cycle===20||cycle===40 : cycle===3))){
             const counters=await h.heap(pids);
             await stable();
             heapRows.push({cycle,pssAtMs:recordedAt,heapAtMs:Math.floor(time()-start),counters});
@@ -56,20 +58,22 @@ async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,
         await stable();
     }
     if(roleSmoke)await one();
+    else if(roleEarly)while(ordinal<25)await one();
     else while(time()-start<WARMUP_MS)await one();
     const warmupMs=Math.floor(time()-start),warmupCycles=ordinal;
     const measuredStart=time();
     await sample(0);
     let cycles=0;
-    while(roleSmoke ? cycles<3 : (time()-measuredStart<MEASURED_MS||cycles<MIN_CYCLES)){
+    while(roleSmoke ? cycles<3 : (roleEarly ? cycles<40 : (time()-measuredStart<MEASURED_MS||cycles<MIN_CYCLES))){
         await one();
         if(++cycles%SAMPLE_EVERY===0||roleSmoke)await sample(cycles);
     }
     if(rows.at(-1).cycle!==cycles)await sample(cycles);
     const measuredMs=Math.floor(time()-measuredStart);
     if(roleSmoke)a.ok(warmupCycles===1&&cycles===3&&warmupMs>=MIN_PACE_MS&&measuredMs>=3*MIN_PACE_MS);
+    else if(roleEarly)a.ok(warmupCycles===25&&cycles===40&&warmupMs>=WARMUP_MS&&measuredMs>=480000);
     else a.ok(warmupMs>=WARMUP_MS&&measuredMs>=MEASURED_MS&&cycles>=MIN_CYCLES);
-    return {kind:roleSmoke?'packaged-native-export-role-smoke':'packaged-native-export-family-timing',warmupMs,warmupCycles,measuredMs,cycles,rows,
+    return {kind:roleSmoke?'packaged-native-export-role-smoke':roleEarly?'packaged-native-export-role-early':'packaged-native-export-family-timing',warmupMs,warmupCycles,measuredMs,cycles,rows,
         ...(h.heap?{mainHeapSamples:heapRows}:{}),
         primaryIdentitiesStable:true,sandboxOwnership:'rooted-process-observation-only',
         reviewedLimitsApplied:false,allRequiredCases:false,fullMemoryQualification:false,coverageCredit:false};
