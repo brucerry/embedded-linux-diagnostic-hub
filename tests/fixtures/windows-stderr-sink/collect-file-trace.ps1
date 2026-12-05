@@ -1,3 +1,4 @@
+param([Parameter(Mandatory)][ValidateSet("cached","write-through")][string]$Mode)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') {
     throw 'Unexpected runner.'
@@ -45,9 +46,11 @@ try {
     $null = & $logman start $session -p ($expectedProvider.ToString('B')) 0x270 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
     if ($LASTEXITCODE -ne 0) { throw 'FILE_TRACE_START_REFUSED' }
     $started = $true
-    & $py -IB (Join-Path $PSScriptRoot 'compare-sinks.py') file-ground $dir
+    & $py -IB (Join-Path $PSScriptRoot 'compare-sinks.py') file-ground $dir $Mode
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $truth -PathType Leaf)) { throw 'FILE_TRUTH_REFUSED' }
-    Write-Output 'HUB_FILE_TRACE exact_fixture_bytes_verified 1'
+    $ground = Get-Content -LiteralPath $truth -Raw | ConvertFrom-Json
+    if ($ground.caching -cne $Mode) { throw 'FILE_TRUTH_MODE_REFUSED' }
+    Write-Output ('HUB_FILE_TRACE fixtureMode={0} exact_fixture_bytes_verified 1' -f $Mode)
     $native = [HubKnownWritersTraceStats]::Stop($session)
     $started = $false
     [ordered]@{ source='ControlTraceW-stop'; eventsLost=$native[0]; logBuffersLost=$native[1];
@@ -72,13 +75,13 @@ try {
             if ($null -eq $n -or $n -lt 0 -or $n -gt 200000) { throw 'FILE_TRACE_RECEIPT_REFUSED' }
             '{0}={1}' -f $key,$n
         }
-        throw ('FILE_TRACE_UNVERIFIED: {0}; {1}' -f $v.reason,($counts -join ','))
+        throw ('FILE_TRACE_UNVERIFIED: {0}; mode={1}; {2}' -f $v.reason,$Mode,($counts -join ','))
     }
     if ($null -eq $v.corroboratedRepeat -or $v.corroboratedRepeat -lt 0 -or $v.corroboratedRepeat -gt 3 -or $v.knownWrites -ne 3 -or $v.lossObservedZero -ne $true -or $v.ordinaryFileAttribution -ne $true -or
         $v.pipeAttribution -ne $false -or $v.productTraced -ne $false -or $v.releaseAcceptance -ne $false) {
         throw 'FILE_TRACE_WRONG_SCOPE'
     }
-    Write-Output ('::notice title=Hub Windows ordinary file trace::{0}' -f $rows[0])
+    Write-Output ('::notice title=Hub Windows ordinary file trace {0}::{1}' -f $Mode,$rows[0])
 } finally {
     try {
         if ($started) {

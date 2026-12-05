@@ -1,7 +1,7 @@
-name: Hub Windows ordinary-file known writer trace
+name: Hub Windows cached and write-through trace comparison
 on:
   push:
-    branches: [ci/v060-windows-file-trace-extra-event-20261205]
+    branches: [ci/v060-windows-file-trace-cache-pair-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,18 +9,23 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
           github.event.repository.private == false && github.event_name == 'push' &&
-          github.ref == 'refs/heads/ci/v060-windows-file-trace-extra-event-20261205' &&
+          github.ref == 'refs/heads/ci/v060-windows-file-trace-cache-pair-20261205' &&
           github.run_attempt == 1 }}
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Test bounded file trace reducer
+        id: fixtures
         shell: pwsh
         run: python.exe -IB tests/fixtures/windows-stderr-sink/test-file-trace.py
-      - name: Verify synthetic ordinary-file writer attribution
+      - name: Verify known writers with cached file handles
         shell: pwsh
-        run: ./tests/fixtures/windows-stderr-sink/collect-file-trace.ps1
+        run: ./tests/fixtures/windows-stderr-sink/collect-file-trace.ps1 -Mode cached
+      - name: Verify known writers with write-through file handles
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/fixtures/windows-stderr-sink/collect-file-trace.ps1 -Mode write-through
