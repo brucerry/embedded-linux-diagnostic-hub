@@ -12,6 +12,7 @@ from archive_expansion import APP, ZIP, QUARANTINE, classify_propagation
 from collect_venue import guard
 from same_job_delivery import PinnedZip, identity
 from helper_phase import project as project_helper_phase
+from timeline_receipt import classify as classify_startup_timeline
 
 def check_session(selection, result, gate):
     guard(result.get("archiveSHA256")==selection["sha256"] and
@@ -159,7 +160,7 @@ def observe_helper_phase(extracted, actual, image, pid, launch_before, *,
         return {"status":"unavailable"}
 
 
-def observe_first_open(witness, folder, selection, result, read_attr, gate, *, helper_diagnostic=False):
+def observe_first_open(witness, folder, selection, result, read_attr, gate, *, helper_diagnostic=False, timeline_diagnostic=False):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
              "gatekeeperQualified":False,"windowVerified":False}
@@ -179,7 +180,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, h
                   =="browser-event-matches","open-quarantine-changed")
             pin.require_unchanged()
         summary["attempted"]=True
-        row=run_observer(witness,"--first-open",str(bundle),timeout=40)
+        mode="--first-open-timeline" if timeline_diagnostic is True else "--first-open"
+        row=run_observer(witness,mode,str(bundle),timeout=40)
         outcome=row.get("outcome")
         guard(outcome in ("open-error","open-unresolved","bundle-path-unverified",
                           "matching-app-already-running","running-identity-unverified",
@@ -208,6 +210,12 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, h
             guard(root_proc(pid)==before,"open-process-identity")
             summary["runtimeBytesMatched"]=True
             summary["runtimePathDiffers"]=actual!=bundle
+            if timeline_diagnostic is True:
+                try:
+                    summary["startupTimeline"]=classify_startup_timeline(row.get("startupTimeline"))
+                except ValueError:
+                    summary["startupTimeline"]={"status":"invalid-timeline"}
+
             summary["windowObservation"]=window_evidence(witness,pid,epoch,image,before,details=summary)
             summary["windowVerified"]=summary["windowObservation"]=="app-window-observed"
             if helper_diagnostic is True:
