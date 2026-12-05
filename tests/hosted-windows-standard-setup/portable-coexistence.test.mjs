@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import os from 'node:os';
 import path from 'node:path';
-import {mkdtemp,writeFile,link,symlink,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,link,symlink,rm,realpath} from 'node:fs/promises';
 import {admitCoexistence,snapshotOwnedProfile,PUBLIC_PORTABLE_SHA} from './portable-coexistence.mjs';
 const h=x=>x.repeat(64);
 function fixture() {
@@ -35,7 +35,10 @@ for(const [name,mutate] of [
     ['private path in receipt',x=>x.prior.path='C:/Profiles/User']
 ]) test('refuses '+name,()=>{const {expected,trial}=fixture();mutate(trial);assert.throws(()=>admitCoexistence(trial,expected));});
 test('real owned fixture snapshots detect mutation, reject aliases and spare unowned files',async()=>{
-    const dir=await mkdtemp(path.join(os.tmpdir(),'hub-v060-portable-'));
+    // On the Windows runner TEMP may use a DOS 8.3 alias. Canonicalize only the
+    // fixture's known parent before making an owned directory, not the files
+    // being verified; the production-profile alias checks must stay strict.
+    const dir=await mkdtemp(path.join(await realpath(os.tmpdir()),'hub-v060-portable-'));
     try {
         const f=path.join(dir,'settings.json');
         await writeFile(f,'old');

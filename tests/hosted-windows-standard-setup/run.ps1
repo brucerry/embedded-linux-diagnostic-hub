@@ -7,7 +7,7 @@ if (($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove) -and $EvidenceD
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 if ($PortableBaseline -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
-    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-portable-coexistence-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-coexistence-temp-custody-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
     throw 'Coexistence requires the dedicated hosted diagnostic branch.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
