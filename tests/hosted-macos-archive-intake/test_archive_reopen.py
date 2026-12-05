@@ -53,6 +53,7 @@ class NativeMetadataRecheck(unittest.TestCase):
     def make(self, root):
         import hashlib
         from same_job_delivery import PinnedZip
+        root=root.resolve(strict=True)
         f=root/"Diagnostic-Hub-macos-arm64.zip"
         raw=b"PK"+bytes([3,4])+b"inert-test"
         f.write_bytes(raw)
@@ -97,3 +98,14 @@ class NativeMetadataRecheck(unittest.TestCase):
                 f.write_bytes(raw)
                 with self.assertRaisesRegex(ValueError,"^native-archive-data-changed$"):
                     p.recheck_native_metadata(lambda:None)
+
+
+    def test_fixture_accepts_alias_only_after_canonicalizing(self):
+        with tempfile.TemporaryDirectory() as d:
+            parent=Path(d).resolve()
+            actual=parent/"actual"; actual.mkdir()
+            alias=parent/"alias"; alias.symlink_to(actual,target_is_directory=True)
+            f,p=self.make(alias)
+            with p:
+                self.assertEqual(f.parent,actual)
+                p.require_unchanged()
