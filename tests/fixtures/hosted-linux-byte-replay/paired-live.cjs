@@ -9,7 +9,7 @@ async function waitUntil(deadline,clock,wait) {
     while(clock()<deadline) await wait(Math.max(1,Math.ceil(deadline-clock())));
 }
 async function runArm(arm,h,clock=now,wait=sleep) {
-    a.ok(['export-recovery','successful-save-control'].includes(arm));
+    a.ok(['export-recovery','native-save-cancel','successful-save-control'].includes(arm));
     const before=await h.identity();
     a.equal(before.length,2);a.notEqual(before[0].pid,before[1].pid);
     const rows=[],seen=new Set();
@@ -23,7 +23,9 @@ async function runArm(arm,h,clock=now,wait=sleep) {
             a.equal(r.dialogInvocations,3);
             const keys=arm==='export-recovery'?
                 ['captureDeleted','priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified']:
-                ['captureDeleted','threeSavesVerified','priorExportUnchanged'];
+                arm==='native-save-cancel'?
+                    ['captureDeleted','priorExportUnchanged','cancelAcknowledged','noCancelledOutput','retryVerified']:
+                    ['captureDeleted','threeSavesVerified','priorExportUnchanged'];
             for(const k of keys) a.equal(r[k],true);
         }
         await h.quiescent();

@@ -10,7 +10,7 @@ function measure(arm,overrides={}){
         measure:async()=>({rss:rss(),pss:{kind:"observed",count:7,totalPssBytes:4*1048576},sharedCount:4,osOnlyCount:3,appOnlyCount:0}),
         cycle:async(i)=>{t+=175;return {captureId:String(i),sampleBytes,captureDeleted:true,
             priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,retryVerified:true,
-            threeSavesVerified:true,dialogInvocations:3,...overrides.proof}},...overrides.h};
+            threeSavesVerified:true,cancelAcknowledged:true,noCancelledOutput:true,dialogInvocations:3,...overrides.proof}},...overrides.h};
     return runArm(arm,h,()=>t,async delay=>{t+=delay+(overrides.extra??0)});
 }
 const wrap=pairedRecovery=>({kind:'same-job-appimage-gui',artifactSHA256:sha,asarSHA256:ASAR,filesystem:'fuse',
@@ -56,4 +56,23 @@ test('names exactly 18 distinct owned Save paths without crossing cycle boundari
     const all=Array.from({length:6},(_,i)=>cycleNames(i+1)).flat();
     a.deepEqual(all,Array.from({length:18},(_,i)=>`capture-${i+1}.json`));
     for(const x of [0,7,1.5,'1',null])a.throws(()=>cycleNames(x));
+});
+
+test('Cancel is a distinct arm, with real completion evidence and descriptor checks required',async()=>{
+    for(const key of ['cancelAcknowledged','noCancelledOutput','retryVerified','captureDeleted','priorExportUnchanged'])
+        await a.rejects(measure('native-save-cancel',{proof:{[key]:false}}));
+    await a.rejects(measure('native-save-cancel',{proof:{dialogInvocations:2}}));
+    const empty={captureJournal:0,exportTemporary:0,exportOutput:0};
+    const ownerEvidence=async()=>({roles:{main:empty,renderer:empty},source:'proc-fd-main-and-primary-renderer',
+        scope:'settled-owned-journal-temporary-output',doesNotMeasureApplicationOwners:true,fullMemoryQualification:false});
+    const e=wrap(await measure('native-save-cancel',{h:{ownerEvidence}}));
+    const c=wrap(await measure('successful-save-control',{h:{ownerEvidence}}));
+    a.throws(()=>contrast(e,end,c,end,sha,true));
+    a.throws(()=>contrast(e,end,c,end,sha,false,'native-save-cancel'));
+    const r=contrast(e,end,c,end,sha,true,'native-save-cancel');
+    a.deepEqual(r.order,['successful-save-control','native-save-cancel']);
+    a.equal(r.fullMemoryQualification,false);
+    a.match(publish(r).txt,/native Save cancellation/);
+    e.pairedRecovery.rows[1].settledExportDescriptors=null;
+    a.throws(()=>contrast(e,end,c,end,sha,true,'native-save-cancel'));
 });

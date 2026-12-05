@@ -31,9 +31,11 @@ function project(g,closure,arm,digest,requireFd){
     });
     return {id:s.sessionNonce,rows};
 }
-function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=false){
+function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=false,workload='export-recovery'){
     a.equal(typeof requireFd,'boolean');
-    const e=project(exportGui,exportExit,'export-recovery',digest,requireFd);
+    a.ok(['export-recovery','native-save-cancel'].includes(workload));
+    if(workload==='native-save-cancel') a.equal(requireFd,true);
+    const e=project(exportGui,exportExit,workload,digest,requireFd);
     const c=project(controlGui,controlExit,'successful-save-control',digest,requireFd);
     a.notEqual(e.id,c.id);
     const pssWindows={export:e.rows.filter(x=>x.rootedPssBytes!==null).length,
@@ -50,7 +52,7 @@ function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=f
             exportSlotMs:x.elapsedSlotMs,controlSlotMs:y.elapsedSlotMs,
             exportIdleMs:x.elapsedIdleMs,controlIdleMs:y.elapsedIdleMs};
     });
-    return {schema:3,kind:'hub-linux-matched-save-memory',dialogsPerCycle:3,order:['successful-save-control','export-recovery'],pssWindows,pss,appImageSha:digest,asarSha:ASAR,cycles,idleMs,slotMs,sampleBytes,
+    return {schema:3,kind:'hub-linux-matched-save-memory',dialogsPerCycle:3,order:['successful-save-control',workload],pssWindows,pss,appImageSha:digest,asarSha:ASAR,cycles,idleMs,slotMs,sampleBytes,
         exportBaselineBytes:e.rows[0].rootedRssBytes,controlBaselineBytes:c.rows[0].rootedRssBytes,rows,
         sharedPagesMayBeCountedMoreThanOnce:true,repeatabilityEstablished:false,fullMemoryQualification:false,
         ...(requireFd?{settledExportDescriptors:{scope:'main-and-primary-renderer-only',pairedWindowsEach:cycles+1}}:{})};
@@ -58,7 +60,8 @@ function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=f
 function publish(r){
     const m=n=>(n/1048576).toFixed(1);
     const buf=JSON.stringify(r);a.ok(Buffer.byteLength(buf)<=4096&&!/[\r\n%]/.test(buf));
-    const txt=['## Linux export recovery vs successful Save control','',
+    const label=r.order[1]==='native-save-cancel'?'native Save cancellation':'export recovery';
+    const txt=[`## Linux ${label} vs successful Save control`,'',
          'Six same-byte cycles per independent session, successful Save first, with three native Save dialogs per arm, with 45-second workload slots and 20 seconds of settled idle.',
         r.pss?'Complete-tree proportional memory (PSS) at every window.':
             'Complete-tree PSS unavailable for at least one window; no partial PSS contrast reported.',
@@ -68,9 +71,9 @@ function publish(r){
     return {txt,notice:'::notice title=Hub Linux matched save memory::'+buf};
 }
 if(require.main===module){
-    const [eg,ee,cg,ce,sha,fd]=process.argv.slice(2);
+    const [eg,ee,cg,ce,sha,fd,workload]=process.argv.slice(2);
     a.ok(fd===undefined||fd==='--require-settled-fd');
-    const out=publish(contrast(read(eg),read(ee),read(cg),read(ce),sha,fd==='--require-settled-fd'));
+    const out=publish(contrast(read(eg),read(ee),read(cg),read(ce),sha,fd==='--require-settled-fd',workload));
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,out.txt+'\n');console.log(out.notice);
 }
 module.exports={contrast,publish};

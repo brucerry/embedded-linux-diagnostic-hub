@@ -47,12 +47,13 @@ function cycleNames(ordinal) {
     return [1,2,3].map(attempt=>`capture-${(ordinal-1)*3+attempt}.json`);
 }
 function exportActions(results,identity,work,env,row) {
-    const invoke=async name=>{
+    const invoke=async (name,action='save')=>{
+        a.ok(['save','cancel'].includes(action));
         await results.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
         await call('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],
             {encoding:'utf8',maxBuffer:8192,timeout:7000,env});
         await call('/usr/bin/python3',['-IB',path.join(__dirname,'save-dialog.py'),
-            String(identity.mainPid),path.join(work,name),'save'],
+            String(identity.mainPid),path.join(work,name),action],
             {encoding:'utf8',maxBuffer:8192,timeout:12000,env:{
                 ...env,HUB_TEST_WORK:path.dirname(work),HUB_ROUNDTRIP_ROOT:path.dirname(work)}});
     };
@@ -84,6 +85,30 @@ async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal) {
     await retireCapture(page,row,work);
     return {captureId:row.id,captureDeleted:true,threeSavesVerified:true,priorExportUnchanged:true,
         sampleBytes:row.bytes,dialogInvocations:proofs.length};
+}
+async function checkCancelledSave(page,expect,identity,work,env,ordinal) {
+    const [first,cancelled,last]=cycleNames(ordinal);
+    const {row,results}=await prepareCapture(page,expect);
+    const {invoke,verify}=exportActions(results,identity,work,env,row);
+    await invoke(first);
+    await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
+    const before=await verify(first);
+    await invoke(cancelled,'cancel');
+    await expect(results.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:15000});
+    await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
+    const noCancelledOutput=()=>a.throws(()=>fs.lstatSync(path.join(work,cancelled)),{code:'ENOENT'});
+    noCancelledOutput();
+    a.ok(!fs.readdirSync(work).some(name=>name.startsWith('.diagnostic-hub-export-')));
+    await invoke(last);
+    await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:15000});
+    const replay=await verify(last);
+    a.equal(replay.digest,before.digest);
+    a.equal((await verify(first)).fileDigest,before.fileDigest);
+    noCancelledOutput();
+    await retireCapture(page,row,work);
+    return {captureId:row.id,captureDeleted:true,priorExportUnchanged:true,
+        cancelAcknowledged:true,noCancelledOutput:true,retryVerified:true,
+        sampleBytes:row.bytes,dialogInvocations:3};
 }
 async function checkExportFailure(page,expect,identity,work,env,checkpoint=async()=>{},ordinal=1,distinctPaths=false) {
     a.ok(Number.isInteger(ordinal)&&ordinal>=1&&ordinal<=6);
@@ -122,4 +147,4 @@ async function checkExportFailure(page,expect,identity,work,env,checkpoint=async
     return {captureId:row.id,priorExportUnchanged:true,refusedWithNoPartialFile:true,journalRestored:true,
         retryVerified:true,captureDeleted:true,sampleBytes:row.bytes,dialogInvocations:3,fullMemoryQualification:false};
 }
-module.exports={withOwnedJournal,checkExportFailure,checkSuccessfulSaves,cycleNames};
+module.exports={withOwnedJournal,checkExportFailure,checkSuccessfulSaves,checkCancelledSave,cycleNames};
