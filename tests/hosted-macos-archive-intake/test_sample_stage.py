@@ -24,7 +24,7 @@ class Sample(unittest.TestCase):
         self.assertEqual(classify(sample.replace(b"Thread_2",b"Thread_2 com.apple.main-thread"))["status"],"main-thread-label-ambiguous")
     def test_shape_distinctions_emit_no_input(self):
         odd=sample.replace(b"Thread_1",b"DifferentHeader")
-        self.assertEqual(classify(odd),{"status":"main-thread-heading-unrecognized"})
+        self.assertEqual(classify(odd),{"status":"main-thread-heading-unrecognized","unattributedClasses":["node"]})
         self.assertEqual(classify(sample.replace(b"Thread_",b"Unknown_")),{"status":"thread-headings-unrecognized"})
         odd=sample.replace(b"(in ",b"[image ").replace(b"com.apple.main-thread",b"com.apple.main-thread PRIVATE")
         self.assertEqual(classify(odd),{"status":"main-thread-frames-unrecognized"})

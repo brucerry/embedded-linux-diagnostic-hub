@@ -37,9 +37,15 @@ def classify(data):
     if len(mains)>1:
         return {"status":"main-thread-label-ambiguous"}
     if not mains:
+        # If macOS did not label a main thread, only report broad symbol
+        # families anywhere in the recognized call graph. Do not attribute
+        # them to a thread or infer application JS entry from Node/V8 frames.
+        frames=[m.group("symbol") for line in graph[headings[0]+1:] if (m:=FRAME.match(line))]
+        families=[name for name, pattern in SYMBOLS.items() if any(pattern.search(f) for f in frames)]
+        extra={"unattributedClasses":families} if frames else {}
         if any(MAIN.search(line) for line in graph):
-            return {"status":"main-thread-heading-unrecognized"}
-        return {"status":"main-thread-label-not-observed"}
+            return {"status":"main-thread-heading-unrecognized",**extra}
+        return {"status":"main-thread-label-not-observed",**extra}
     start=mains[0]
     end=next((i for i in headings if i>start),len(graph))
     frames=[m.group("symbol") for line in graph[start+1:end] if (m:=FRAME.match(line))]

@@ -1,6 +1,7 @@
 """Hosted Mac native same-job ZIP provenance diagnostic. Does not start Hub."""
 import collect_venue as venue
 from contextlib import contextmanager
+from cleanup_shape import project as project_cleanup
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, sys, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
@@ -14,6 +15,8 @@ from same_job_delivery import identity
 import stat
 import time
 import zipfile
+
+cleanup_diagnostic=None
 
 SOURCE="f39aa271c60b974028c4fb8b7e96143fb8076f44"
 TREE="410e22151e36349f50e4e1a063a6c5ca3b49366a"
@@ -409,6 +412,10 @@ def after_helper_observation():
 def observe_cleanup(resource, stage):
     """Observe a resource's native cleanup without suppressing any exception."""
     value=resource.__enter__()
+    def note(error):
+        global cleanup_diagnostic
+        if stage=="helper-directory-cleanup" and after_helper_observation():
+            cleanup_diagnostic=project_cleanup(error,value)
     try:
         yield value
     except BaseException:
@@ -416,15 +423,20 @@ def observe_cleanup(resource, stage):
         # fails. The ordinary stock path retains the previous phase semantics.
         try:
             resource.__exit__(*sys.exc_info())
-        except BaseException:
+        except BaseException as exc:
             if after_helper_observation():
                 set_phase(stage)
+            note(exc)
             raise
         raise
     else:
         if after_helper_observation():
             set_phase(stage)
-        resource.__exit__(None,None,None)
+        try:
+            resource.__exit__(None,None,None)
+        except BaseException as exc:
+            note(exc)
+            raise
 
 
 def retire_driver(proc):
@@ -530,7 +542,7 @@ def browser_fixture(archive,selection):
                 set_phase("stock-first-open")
                 helper_diagnostic=os.environ.get("HUB_MAC_HELPER_DIAGNOSTIC")=="1"
                 if helper_diagnostic:
-                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-packaged-sampler-shape-20261205" and
+                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-startup-frame-classes-20261205" and
                           os.environ.get("GITHUB_RUN_ATTEMPT")=="1","helper-diagnostic-venue")
                 launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
                                           helper_diagnostic=helper_diagnostic,timeline_diagnostic=helper_diagnostic,main_thread_diagnostic=helper_diagnostic)
@@ -593,5 +605,7 @@ if __name__=="__main__":
         code=str(e) if type(e) is ValueError and re.fullmatch("[a-z-]{1,48}",str(e)) else "unverified-native-step"
         if after_helper_observation() and code=="unverified-native-step":
             code=finalization_code(e)
+        if venue.phase=="helper-directory-cleanup" and cleanup_diagnostic:
+            print("::notice title=Mac temporary-directory cleanup class::"+json.dumps(cleanup_diagnostic,sort_keys=True))
         print("HUB_MAC_ZIP_INTAKE_UNVERIFIED reason="+code+" phase="+venue.phase)
         raise SystemExit(1)
