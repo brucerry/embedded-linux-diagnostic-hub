@@ -6,6 +6,7 @@ const {once} = require('node:events');
 const fs = require('node:fs');
 const {constants} = fs;
 const path = require('node:path');
+const {phaseWriter}=require('./console-cancel-phase.cjs');
 const ASAR = '3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d';
 
 function digest(file,max=200*2**20) {
@@ -87,6 +88,8 @@ async function attestLive({app,image,work,expected,builtExeHash,asar}) {
 async function main(args) {
     const option=args[4];
     const consoleArm=option==='--console-cancel'? 'cancel' : option==='--console-control' ? 'control' : null;
+    const mark=consoleArm?phaseWriter(fs.writeSync):()=>{};
+    mark('arguments');
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
     a.ok(args.length===4 || (args.length===5 && ['--console-cancel','--console-control','--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--paired-save-cancel','--paired-save-csv','--paired-save-markdown','--native-export-family-timed','--native-export-role-smoke','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
@@ -133,13 +136,16 @@ async function main(args) {
     }
 
     if(mode==='forced') appArgs.push('--js-flags=--expose-gc');
+    mark('launch');
     const app = await _electron.launch({executablePath:image,args:appArgs,
         env,chromiumSandbox:true,timeout:30000});
     const child = app.process();
     const exit = child.exitCode===null && child.signalCode===null ? once(child,'exit') : Promise.resolve([child.exitCode,child.signalCode]);
     try {
+        mark('first-window');
         const page=await app.firstWindow();
         await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
+        mark('overview');
         const identity=await app.evaluate(({app,BrowserWindow})=>{
             const window=BrowserWindow.getAllWindows()[0];
             return {version:app.getVersion(),packaged:app.isPackaged,image:process.env.APPIMAGE,mount:process.env.APPDIR,
@@ -297,15 +303,18 @@ async function main(args) {
             const asar=require(path.join(root,'node_modules/@electron/asar'));
             const builtExeHash=digest(path.join(root,'release/linux-unpacked/diagnostic-hub'),1024**3);
             const attest=()=>attestLive({app,image,work,expected,builtExeHash,asar});
+            mark('packaged-attestation');
             const before=await attest();
-            consoleDiagnostic=await require('./console-cancel-arm.cjs').runArm({page,expect,identity,work,env,root,arm:consoleArm});
+            consoleDiagnostic=await require('./console-cancel-arm.cjs').runArm({page,expect,identity,work,env,root,arm:consoleArm,mark});
             a.deepEqual(await attest(),before);
         }
+        mark('main-close');
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         a.equal(fsType(mount),'');
         a.equal(digest(image),expected);
+        mark('gui-receipt');
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
             releaseAcceptance:false,fullMemoryQualification:false,consoleDiagnostic,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery,pairedRecovery,nativeFamilyDiagnostic,timedAdmission}));
@@ -314,6 +323,8 @@ async function main(args) {
 
 module.exports={digest,admit,ASAR};
 if(require.main===module) main(process.argv.slice(2)).catch(e=>{
-    console.error('same-job GUI check rejected:',e.message);
+    if(process.argv.slice(2).some(x=>x==='--console-control'||x==='--console-cancel'))
+        require('./console-cancel-phase.cjs').failureLine(fs.writeSync,e);
+    else console.error('same-job GUI check rejected:',e.message);
     process.exitCode=1;
 });

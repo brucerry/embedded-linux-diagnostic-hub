@@ -1,23 +1,28 @@
 'use strict';
 const {first,second}=require('./console-cancel-peer.cjs');
 const {delayMs}=require('./console-cancel-cutoff.cjs');
-async function prepare(page,expect,peer) {
+async function prepare(page,expect,peer,mark) {
+    mark('connection-dialog');
     await page.getByRole('button',{name:'Connect device',exact:true}).first().click();
     const modal=page.getByRole('dialog',{name:'Connect a Linux device'});
     await modal.getByLabel('Hostname or IP address').fill('127.0.0.1');
     await modal.getByLabel('Port',{exact:true}).fill(String(peer.port));
     await modal.getByLabel('SSH username').fill(peer.account);
     await modal.getByLabel('Password',{exact:true}).fill(peer.password);
+    mark('read-fingerprint');
     await modal.getByRole('button',{name:'Read fingerprint',exact:true}).click();
     await expect(modal.locator('.fingerprint-panel code')).toHaveText(peer.fingerprint,{timeout:8000});
     await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
+    mark('ssh-connect');
     await modal.getByRole('button',{name:'Connect via SSH',exact:true}).click();
     await expect(modal).not.toBeVisible({timeout:20000});
+    mark('ordinary-terminal');
     await expect.poll(()=>peer.readyForArm,{timeout:8000}).toBe(true);
     await page.getByRole('button',{name:'Automation',exact:true}).click();
     const flow=page.getByRole('region',{name:'Automation',exact:true});
     const stage=label=>flow.getByRole('navigation',{name:'Automation setup steps'})
         .getByRole('button',{name:new RegExp('^\\s*[1-9]\\s*'+label+'$')}).click();
+    mark('automation-setup');
     await stage('Connection');
     await flow.getByLabel('SSH execution mode',{exact:true}).selectOption('console');
     await flow.getByLabel('SSH shell prompt alternatives',{exact:true}).fill('hub-fixture:/# ');
