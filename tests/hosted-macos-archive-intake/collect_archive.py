@@ -470,13 +470,26 @@ def browser_fixture(archive,selection):
             witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
             if witness:
                 set_phase("stock-first-open")
-                launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate)
-                print("::notice title=Hub hosted Mac stock first-open result::"+json.dumps({
+                helper_diagnostic=os.environ.get("HUB_MAC_HELPER_DIAGNOSTIC")=="1"
+                if helper_diagnostic:
+                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-startup-helpers-20261205" and
+                          os.environ.get("GITHUB_RUN_ATTEMPT")=="1","helper-diagnostic-venue")
+                launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
+                                          helper_diagnostic=helper_diagnostic)
+                label="Hub hosted Mac startup helper diagnostic" if helper_diagnostic else "Hub hosted Mac stock first-open result"
+                print("::notice title="+label+"::"+json.dumps({
                     **launch,"source":SOURCE,"tree":TREE,"arch":"arm64",
                     "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
                     "externalDownloadProven":False,"releaseAcceptance":False
                 },sort_keys=True,separators=(",",":")),flush=True)
-                require_successful_observation(launch)
+                if helper_diagnostic:
+                    guard(all(launch.get(k) is True for k in ("runtimeBytesMatched","normalQuitObserved",
+                              "ownedProcessesGone","gatekeeperPolicyUnchanged")) and
+                          launch.get("helperPhase",{}).get("kind")=="macos-native-startup-helper-observation" and
+                          launch["helperPhase"].get("firstOpenQualified") is False and "failure" not in launch,
+                          "helper-diagnostic-unverified")
+                else:
+                    require_successful_observation(launch)
             return result
         finally:
             if sid and type(sid) is str and re.fullmatch("[0-9a-f]{32}",sid):

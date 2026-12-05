@@ -11,6 +11,7 @@ import time
 from archive_expansion import APP, ZIP, QUARANTINE, classify_propagation
 from collect_venue import guard
 from same_job_delivery import PinnedZip, identity
+from helper_phase import project as project_helper_phase
 
 def check_session(selection, result, gate):
     guard(result.get("archiveSHA256")==selection["sha256"] and
@@ -134,7 +135,31 @@ def candidate_runtime(row, expected_bundle_id, expected_executable):
           image.parent==bundle/"Contents/MacOS","open-candidate-path")
     return row["pid"],row["launchEpochMs"],bundle,image
 
-def observe_first_open(witness, folder, selection, result, read_attr, gate):
+def observe_helper_phase(extracted, actual, image, pid, launch_before, *,
+                         process=root_proc, snapshot=census, digest=file_hash, delay=time.sleep):
+    """Diagnostic only. Both helpers must match the admitted extraction at their exact paths."""
+    paths={}
+    try:
+        for role, label in (("renderer","Renderer"),("gpu","GPU")):
+            name=f"{extracted.stem} Helper ({label})"
+            rel=Path("Contents/Frameworks")/(name+".app")/"Contents/MacOS"/name
+            a,b=extracted/rel,actual/rel
+            guard(digest(a,134217728)==digest(b,134217728),"helper-runtime-digest")
+            paths[role]=b
+        if process(pid)!=launch_before:
+            return {"status":"identity-changed"}
+        first=snapshot()
+        delay(.25)
+        second=snapshot()
+        if process(pid)!=launch_before:
+            return {"status":"identity-changed"}
+        root=(" ".join(launch_before.split(None,5)[:5]),str(image))
+        return project_helper_phase(first,second,pid=pid,root=root,bundle=actual,**paths)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"status":"unavailable"}
+
+
+def observe_first_open(witness, folder, selection, result, read_attr, gate, *, helper_diagnostic=False):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
              "gatekeeperQualified":False,"windowVerified":False}
@@ -185,6 +210,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
             summary["runtimePathDiffers"]=actual!=bundle
             summary["windowObservation"]=window_evidence(witness,pid,epoch,image,before,details=summary)
             summary["windowVerified"]=summary["windowObservation"]=="app-window-observed"
+            if helper_diagnostic is True:
+                summary["helperPhase"]=observe_helper_phase(bundle,actual,image,pid,before)
             owned=scope(census(),pid,actual)
             guard(pid in owned and owned[pid][1]==str(image),"open-census-root")
             guard(root_proc(pid)==before,"open-process-identity")
