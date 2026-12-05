@@ -1,6 +1,6 @@
 import io,os,stat,tempfile,time,unittest,zipfile
 from pathlib import Path
-from collect_archive import expansion_state,archived_root_mode
+from collect_archive import expansion_state,archived_root_mode,observe_root_anchor
 from archive_expansion import APP,ZIP
 class ExpansionState(unittest.TestCase):
     def setUp(self):
@@ -47,3 +47,25 @@ class ExpansionState(unittest.TestCase):
         with zipfile.ZipFile(raw,'w') as z:z.writestr(root,b'')
         self.assertEqual(archived_root_mode(raw),'group-or-other-write')
         self.assertEqual(archived_root_mode(io.BytesIO(b'inert')),'not-readable')
+
+
+    def test_transient_root_can_be_replaced_only_before_safe_admission(self):
+        self.b.chmod(0o300)
+        anchor,mode=observe_root_anchor(self.b,self.b.lstat(),None)
+        self.assertIsNone(anchor)
+        self.assertEqual(mode,'owner-read-or-search-missing')
+        self.b.rename(self.d/'transient')
+        self.b.mkdir(mode=0o755)
+        anchor,mode=observe_root_anchor(self.b,self.b.lstat(),anchor)
+        self.assertIsNotNone(anchor)
+        self.assertEqual(mode,'safe')
+        self.b.rename(self.d/'admitted')
+        self.b.mkdir(mode=0o755)
+        with self.assertRaisesRegex(ValueError,'^expanded-bundle-replaced$'):
+            observe_root_anchor(self.b,self.b.lstat(),anchor)
+
+    def test_symlink_is_never_admitted_even_before_pinning(self):
+        self.b.rename(self.d/'actual')
+        self.b.symlink_to(self.d/'actual',target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,'^expanded-bundle-path$'):
+            observe_root_anchor(self.b,self.b.lstat(),None)

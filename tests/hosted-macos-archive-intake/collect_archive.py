@@ -129,6 +129,13 @@ def bundle_root_key(bundle,s):
     guard(s.st_uid==os.getuid(),"expanded-root-owner-changed")
     return (s.st_dev,s.st_ino,s.st_uid)
 
+def observe_root_anchor(bundle, observed, anchor):
+    key=bundle_root_key(bundle,observed)
+    if anchor is not None:
+        guard(key==anchor,"expanded-bundle-replaced")
+    mode=mode_class(observed.st_mode)
+    return (key if mode=="safe" else anchor),mode
+
 def expansion_state(bundle, baseline, folder, source):
     current=bundle.lstat()
     guard(bundle_root_key(bundle,current)==bundle_root_key(bundle,baseline),"expanded-bundle-replaced")
@@ -187,11 +194,10 @@ def observe_expansion(downloads, result, selection, server):
             except FileNotFoundError:
                 guard(anchor is None,"expanded-bundle-disappeared")
                 time.sleep(.5);continue
-            key=bundle_root_key(bundle,s)
-            if anchor is None:
-                anchor=key
-            guard(key==anchor,"expanded-bundle-replaced")
-            mode=mode_class(s.st_mode)
+            # Archive Utility may replace an unreadable transient root before
+            # completion. Do not pin it or inspect anything inside it. Once a
+            # safe root is seen, any identity change remains fatal.
+            anchor,mode=observe_root_anchor(bundle,s,anchor)
             if not mode_notice:
                 print("::notice title=Hub Mac archive root mode observation::"+json.dumps({
                     "sha256":expected["sha256"],"archivedRootModeClass":archived_mode,
