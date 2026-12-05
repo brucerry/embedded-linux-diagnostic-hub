@@ -1,7 +1,7 @@
-name: Hub Linux packaged export recovery helper memory
+name: Hub exact AppImage native capture index reopening
 on:
     push:
-        branches: [ci/v060-linux-export-memory-join-20261206]
+        branches: [ci/v060-linux-index-reopen-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-memory-join-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-index-reopen-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -81,7 +81,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Verify this build by genuine FUSE mount and sandboxed desktop exit
+            - name: Verify exact AppImage native storage reopening and two clean exits
               run: |
                   set -euo pipefail
                   umask 077
@@ -110,48 +110,36 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/export-memory-join.test.cjs"
-                  mkdir -m 700 "$work/failure"
-                  timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                  node --test "$lane/index-reopen.test.cjs"
+                  mkdir -m 700 "$work/index-profile"
+                  timeout --kill-after=5s 110s python3 -IB "$lane/observe-exit.py" 5 "$work/seed-exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/failure" "$digest" --export-failure | tee "$work/gui.json"
-                  python3 -IB - "$work/exit.json" "$work/gui.json" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
-                  import json, sys
-                  exit_path, gui_path, digest = sys.argv[1:]
-                  closure=json.load(open(exit_path))
-                  assert closure['noOwnedChildren'] is True and closure['driverExit']==0
-                  gui=json.load(open(gui_path))
-                  assert gui['artifactSHA256']==digest and gui['normalExit'] is True and gui['mountReleased'] is True
-                  proof=gui['exportFailureEvidence']
-                  for name in ('priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified','captureDeleted'):
-                      assert proof[name] is True
-                  assert proof['fullMemoryQualification'] is False and gui['releaseAcceptance'] is False
-                  mem=gui['exportRecoveryMemory']
-                  assert mem['kind']=='packaged-export-recovery-memory-checkpoints'
-                  assert mem['rssScope']=='main-and-primary-renderer-only'
-                  assert mem['reviewedLimitsApplied'] is False and mem['fullMemoryQualification'] is False
-                  rows=mem['rows']
-                  assert [r['stage'] for r in rows]==['before-capture','prior-export-saved','damage-present',
-                      'failure-settled','journal-restored','retry-verified','capture-deleted']
-                  assert all(type(r[k]) is int and r[k]>0 for r in rows for k in ('main','renderer'))
-                  t=[r['elapsedMs'] for r in rows]
-                  assert t[0]==0 and sorted(t)==t and t[-1]<=100000
-                  helpers=gui['helperMemory']
-                  assert helpers['scope']=='electron-reported-app-processes'
-                  assert all(helpers[k] is False for k in ('allDescendantsVerified','reviewedLimitsApplied','fullMemoryQualification'))
-                  assert [r['stage'] for r in helpers['rows']]==[r['stage'] for r in rows]
-                  assert any(any(s['primary'] is False for s in row['sampled']) for row in helpers['rows'])
-                  for row in helpers['rows']:
-                      assert len({s['pid'] for s in row['sampled']})==len(row['sampled'])
-                      assert sorted(s['role'] for s in row['sampled'] if s['primary'])==['main','renderer']
-                      assert all(type(s['rssBytes']) is int and s['rssBytes']>0 for s in row['sampled'])
-                  joined=gui['exportRecoveryJoin']
-                  assert joined['artifact']==digest and joined['asar']==gui['asarSHA256']
-                  assert joined['caseObserved']=='export-failure' and joined['checkpoints']==7
-                  assert all(joined[k] is True for k in ('helpersObserved','primaryIdentityStable','normalExitObserved'))
-                  assert all(joined[k] is False for k in ('allOwnersCovered','packagedMemoryQualified','releaseQualified'))
-                  print('::notice title=AppImage export recovery memory slice::'+json.dumps(joined,sort_keys=True))
-                  print(json.dumps({'kind':'same-job-native-export-recovery-memory','sha256':digest,
-                      'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
-                      'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,**proof}))
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/index-profile" "$digest" --index-seed | tee "$work/seed.json"
+                  node "$lane/index-reopen.cjs" "$work/index-profile" "$work/seed.json" "$work/seed-exit.json" \
+                      "$digest" > "$work/index-before-reopen.json"
+                  timeout --kill-after=5s 110s python3 -IB "$lane/observe-exit.py" 5 "$work/reopen-exit.json" -- \
+                      xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/index-profile" "$digest" --index-reopen \
+                      "$work/index-before-reopen.json" | tee "$work/reopen.json"
+                  python3 -IB - "$work" "$digest" "$asar" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import json, pathlib, re, sys
+                  root, image, asar = pathlib.Path(sys.argv[1]), *sys.argv[2:]
+                  read=lambda name: json.loads((root/name).read_text())
+                  initial, final, old = read('seed.json'), read('reopen.json'), read('index-before-reopen.json')
+                  assert [initial['phase'], final['phase'], old['phase']]==['seed','reopen','old-index-present']
+                  for gui, phase in ((initial,'seed'),(final,'reopen')):
+                      assert gui['artifactSHA256']==image and gui['asarSHA256']==asar
+                      assert all(gui[k] is True for k in ('normalExit','chromiumSandboxEnabled','mountReleased'))
+                      assert all(gui[k] is False for k in ('releaseAcceptance','indexedDbVersionchangeQualified','packagedMemoryQualified'))
+                      close=read(phase+'-exit.json')
+                      assert close['noOwnedChildren'] is True and close['driverExit']==0
+                  assert old['artifactSHA256']==image and old['id']==initial['id'] and old['evidence']==initial['evidence']
+                  assert old['profileInode']==initial['profileInode'] and re.fullmatch('[a-f0-9]{64}',old['staleSHA256'])
+                  assert final['bytesRead']==1024*1024
+                  assert all(final[k] is True for k in ('staleRemoved','oneNewIndex','newIndexRemovedOnClose','contentUnchanged','profileReused'))
+                  print('::notice title=Packaged native storage reopening::'+json.dumps({
+                      'kind':'packaged-native-disposable-index-recovery','appImageSha256':image,'asarSha256':asar,
+                      'bytesRead':final['bytesRead'],'contentUnchanged':True,'staleReplaced':True,
+                      'profileReused':True,'cleanExits':2,'indexedDbVersionchangeQualified':False,
+                      'packagedMemoryQualified':False,'releaseQualified':False}, sort_keys=True))
                   PYTHON

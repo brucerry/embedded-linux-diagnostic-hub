@@ -50,9 +50,12 @@ function fsType(mount) {
 
 async function main(args) {
     const option=args[4];
+    const indexSeed=option==='--index-seed', indexReopen=option==='--index-reopen';
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--repeat-normal','--repeat-forced'].includes(option))
-        || (args.length===6 && reopening));
+    const indexProof=indexSeed||indexReopen;
+    const index=require('./index-reopen.cjs');
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--repeat-normal','--repeat-forced','--index-seed'].includes(option))
+        || (args.length===6 && (reopening||indexReopen)));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
@@ -68,7 +71,7 @@ async function main(args) {
         XDG_CACHE_HOME:path.join(work,'cache'), XDG_DATA_HOME:path.join(work,'data'),
         XDG_RUNTIME_DIR:path.join(work,'xdg')};
     a.ok(env.DISPLAY && env.XAUTHORITY);
-    if(!reopening) fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
+    if(!reopening&&!indexReopen) fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
     const profile=path.join(work,'profile');
     const {admitReopen,checkCatalog}=require('./reopen-export.cjs');
     let prior=null;
@@ -81,8 +84,15 @@ async function main(args) {
         a.ok(stat.isDirectory()&&stat.uid===process.getuid());
         a.equal(String(stat.ino),prior.profileInode);
     }
+    let indexPrior;
+    if(indexReopen) {
+        const receipt=fs.realpathSync(args[5]);
+        a.equal(receipt,path.join(path.dirname(work),'index-before-reopen.json'));
+        indexPrior=JSON.parse(fs.readFileSync(receipt,'utf8'));
+        index.preOpen(work,indexPrior,expected);
+    }
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure){
+    if(capturePilot||mode||exportFailure||indexProof){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -142,6 +152,49 @@ async function main(args) {
             if(!l.ok) throw Error('capture catalog unavailable');
             return l.value.records.map(row=>row.id);
         });
+        let indexReceipt;
+        if(indexSeed) {
+            const row=await require('./capture-export-pilot.cjs').createStorageCapture(page);
+            a.deepEqual(await catalog(),[row.id]);
+            a.equal(index.indexes(work).length,1);
+            indexReceipt={phase:'seed',id:row.id,evidence:index.snapshot(work,row.id),
+                profileInode:index.ownedDirectory(profile)};
+        }
+        if(indexReopen) {
+            index.verifyOpen(work,indexPrior,await catalog());
+            const bytes=await page.evaluate(async id=>{
+                const call=async request=>{
+                    const reply=await window.diagnosticHub.captureStorage(request);
+                    if(!reply.ok)throw Error('Stored capture could not be read.');
+                    return reply.value;
+                };
+                const {handle}=await call({op:'read',id});
+                let n=0, frames=0, matched=false;
+                try{
+                    for(let step=0;step<68;step++){
+                        const reply=await call({op:'pull',handle});
+                        for(const item of reply.events){
+                            if(item.type==='metadata'){
+                                if(item.capture.id!==id) throw Error('Capture identity mismatch.');
+                                matched=true;
+                            }else{
+                                if(!item.frame.bytes.every(b=>b===65) || item.frame.observation!==frames++)
+                                    throw Error('Reopened capture bytes changed.');
+                                n+=item.frame.bytes.length;
+                            }
+                        }
+                        if(reply.done){
+                            if(!matched || frames!==66 || n!==1024*1024) throw Error('Incomplete reopened capture proof.');
+                            return n;
+                        }
+                    }
+                    throw Error('Reopened capture iteration bound exceeded.');
+                }finally{await call({op:'return',handle});}
+            },indexPrior.id);
+            a.equal(bytes,1024*1024);
+            indexReceipt={phase:'reopen',staleRemoved:true,oneNewIndex:true,contentUnchanged:true,
+                profileReused:true,bytesRead:bytes};
+        }
         if(reopening){
             const shape=await page.evaluate(()=>typeof globalThis.gc);
             a.equal(shape,mode==='forced'?'function':'undefined');
@@ -190,6 +243,17 @@ async function main(args) {
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         a.equal(fsType(mount),'');
         a.equal(digest(image),expected);
+        if(indexSeed) index.verifyClosed(work,indexReceipt);
+        if(indexReopen) {
+            index.verifyClosed(work,indexPrior);
+            indexReceipt.newIndexRemovedOnClose=true;
+        }
+        if(indexProof) {
+            console.log(JSON.stringify({...indexReceipt,artifactSHA256:expected,asarSHA256:ASAR,
+                normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,releaseAcceptance:false,
+                indexedDbVersionchangeQualified:false,packagedMemoryQualified:false}));
+            return;
+        }
         const exportRecoveryJoin=exportFailureEvidence
             ? require('./export-memory-join.cjs').join({
                 artifact:expected,asar:ASAR,failure:exportFailureEvidence,
