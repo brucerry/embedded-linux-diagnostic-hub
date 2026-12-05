@@ -7,7 +7,7 @@ if (($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove) -and $EvidenceD
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 if ($PortableBaseline -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
-    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-coexistence-temp-custody-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-profile-stderr-pair-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
     throw 'Coexistence requires the dedicated hosted diagnostic branch.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -161,12 +161,15 @@ try {
         if ($line -cmatch '^HUB_SETUP_COLD_PROFILE (empty|installer-lock-only|app-profile-present|unexpected-namespace)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
-        if ($line -cmatch '^HUB_SETUP_APP_STDERR_TIMING (empty|before-close-request|after-close-request|on-both-sides)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_APP_STDERR_FIRST_READ (empty|before-close-request|after-close-request)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_APP_STDERR_CHARACTER_FORM (empty|whitespace-only|non-whitespace)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_APP_STDERR_SHAPE (empty|short|medium|large|overflow)/(none|one|few|many)/(ascii|other)/(terminated|partial)$') { Write-Output $line }
+        if ($PortableBaseline -and $line -ceq 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true') { Write-Output $line }
         if ($line -cmatch '^HUB_REMOVE_CONFIRM stage=(uninstall-posted|finish-posted)$') { Write-Output $line }
         if ($line -cmatch '^HUB_REMOVE_CANCEL stage=(launcher-handoff|copy-bound|cancel-requested)$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_REPAIR_WITNESS stage=(admission|identity|profile-marker|repair-process|welcome|location|options|review|finish)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
-        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|app-stream-verification|normal-repair|remove-cancel); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-preflight|app-launch-exit|app-stream-drain|final-verification|profile-preservation-verification|app-stream-verification|normal-repair|remove-cancel); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND_MODAL (process-not-observable|root-not-bound|enumeration-failed|changed|multiple|enabled-no-modal|disabled-no-modal|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified))$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND flags=[01]{9}; callbacks=([01]{3}|overflow)$') { Write-Output $line }

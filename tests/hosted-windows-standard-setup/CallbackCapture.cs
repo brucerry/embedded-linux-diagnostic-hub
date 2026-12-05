@@ -67,9 +67,38 @@ public static class HubAppStreamPresence {
 }
 
 public sealed class HubStderrObservation {
-    private int closeRequested, observed;
+    private int closeRequested, observed, firstRead, hasNonWhitespace;
+    private int characters, lineEnds, otherCharacter, lastCharacter;
+    public void ObserveShape(char[] data, int length) {
+        // Thresholded aggregates only. Never publish input lines, filenames or IDs.
+        characters = Math.Min(16385, characters + length);
+        for (var i = 0; i < length; i++) {
+            char c=data[i];
+            if (!char.IsWhiteSpace(c)) hasNonWhitespace=1;
+            if (c=='\n') lineEnds=Math.Min(5,lineEnds+1);
+            else if ((c<32 && c!='\r' && c!='\t') || c>126) otherCharacter=1;
+        }
+        if (length>0) lastCharacter=data[length-1];
+    }
+    public string Shape() =>
+        (characters==0 ? "empty" : characters<=128 ? "short" : characters<=1024 ? "medium" : characters<=16384 ? "large" : "overflow") + "/" +
+        (lineEnds==0 ? "none" : lineEnds==1 ? "one" : lineEnds<5 ? "few" : "many") + "/" +
+        (otherCharacter==0 ? "ascii" : "other") + "/" +
+        (characters>0 && lastCharacter=='\n' ? "terminated" : "partial");
     public void NoteCloseRequested() => Volatile.Write(ref closeRequested, 1);
-    public void NoteRead() => Interlocked.Or(ref observed, Volatile.Read(ref closeRequested) == 0 ? 1 : 2);
+    public void NoteRead() {
+        int phase = Volatile.Read(ref closeRequested) == 0 ? 1 : 2;
+        Interlocked.CompareExchange(ref firstRead, phase, 0);
+        Interlocked.Or(ref observed, phase);
+    }
+    public string FirstReadTiming() {
+        switch (Volatile.Read(ref firstRead)) {
+            case 1: return "before-close-request";
+            case 2: return "after-close-request";
+            default: return "empty";
+        }
+    }
+    public string CharacterForm() => characters==0 ? "empty" : hasNonWhitespace==0 ? "whitespace-only" : "non-whitespace";
     public string Timing() {
         switch (Volatile.Read(ref observed)) {
             case 0: return "empty";
@@ -134,6 +163,7 @@ public static class HubStderrClassifier {
         int n;
         while ((n = await reader.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) != 0) {
             observation?.NoteRead();
+            observation?.ObserveShape(b,n);
             if (overflow || n > 16384 - total) { overflow = true; continue; }
             total += n;
             for (int i = 0; i < n; i++) {

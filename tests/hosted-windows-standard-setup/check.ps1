@@ -303,7 +303,9 @@ try {
         $appErrorCategory = $appError.Result
         $appErrorPresence = if ($appErrorCategory -cin @('empty','overflow')) { $appErrorCategory } else { 'present' }
         Write-Output ('HUB_SETUP_APP_STDERR_CATEGORY ' + $appErrorCategory)
-        Write-Output ('HUB_SETUP_APP_STDERR_TIMING ' + $stderrObservation.Timing())
+        Write-Output ('HUB_SETUP_APP_STDERR_FIRST_READ ' + $stderrObservation.FirstReadTiming())
+        Write-Output ('HUB_SETUP_APP_STDERR_CHARACTER_FORM ' + $stderrObservation.CharacterForm())
+        Write-Output ('HUB_SETUP_APP_STDERR_SHAPE ' + $stderrObservation.Shape())
         Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
@@ -315,9 +317,8 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE final-setup-hash-verified'
     if ((Get-FileHash -LiteralPath $appPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $byPath['Diagnostic Hub.exe'].sha256) { throw 'Installed binary changed after launch.' }
     Write-Output 'HUB_SETUP_MILESTONE final-installed-app-hash-verified'
-    $phase = 'app-stream-verification'
-    if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
     if ($SeededPortableCoexistence) {
+        $phase = 'profile-preservation-verification'
         if ((Get-PortableSeedSnapshot $oldProfile) -cne $oldBefore -or
             (Get-FileHash -LiteralPath $portable).Hash.ToLowerInvariant() -cne $portableSHA) { throw 'Seeded legacy profile or EXE changed.' }
         $installID=$registration.installationId
@@ -331,11 +332,13 @@ try {
         }
         Write-Output 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true'
     }
+    $phase = 'app-stream-verification'
+    if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; coldDefaultProfile=$true; launchArgumentCount=0; stderrEmpty=$true; runtimeOverrideCount=0; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
-    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','app-stream-verification','normal-repair','remove-cancel')) { $phase } else { 'setup-start' }
+    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-preflight','app-launch-exit','app-stream-drain','final-verification','profile-preservation-verification','app-stream-verification','normal-repair','remove-cancel')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }
         elseif ($failure -ceq 'Finish shown without installation record.') { 'finish-missing-record' }
