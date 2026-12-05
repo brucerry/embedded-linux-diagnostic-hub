@@ -1,0 +1,32 @@
+name: Hub hosted Mac first-open witness compile
+on:
+  push:
+    branches: [ci/v060-macos-first-open-witness-compile-20261205]
+permissions:
+  contents: read
+jobs:
+  compile-witness:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-first-open-witness-compile-20261205' &&
+      github.run_attempt == 1 }}
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Compile the native observer without opening Hub
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+          f="$(mktemp -d "$RUNNER_TEMP/hub-first-open-compile.XXXXXXXX")"
+          /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors tests/hosted-macos-first-open/witness.swift -o "$f/witness"
+          [[ "$("$f/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
+          [[ "$("$f/witness")" == '{"outcome":"invocation-refused"}' ]]
+          printf '%s\n' '::notice title=Hub Mac first-open witness compile::{"compiled":true,"appOpened":false,"gatekeeperQualified":false}'
