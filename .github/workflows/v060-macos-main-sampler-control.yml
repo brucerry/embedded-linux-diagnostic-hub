@@ -1,0 +1,34 @@
+name: Hub hosted Mac main-thread sampler control
+on:
+  push:
+    branches: [ci/v060-macos-main-sampler-control-20261205]
+permissions:
+  contents: read
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-main-sampler-control-20261205' &&
+      github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Sample a disposable control process, not Hub
+        working-directory: tests/hosted-macos-main-sampler
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          python3 -B -m unittest -q test_sample_stage
+          base="$(cd "$RUNNER_TEMP" && pwd -P)"
+          work="$(mktemp -d "$base/hub-sampler.XXXXXXXX")"
+          /usr/bin/xcrun clang -Wall -Wextra -Werror control.c -framework CoreFoundation -o "$work/hub-sampler-control"
+          (ulimit -f 2048; python3 -B run_control.py "$work/hub-sampler-control")
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
