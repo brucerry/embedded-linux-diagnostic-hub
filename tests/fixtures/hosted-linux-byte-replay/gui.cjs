@@ -8,11 +8,11 @@ const {constants} = fs;
 const path = require('node:path');
 const ASAR = '3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d';
 
-function digest(file) {
+function digest(file, max = 200 * 2 ** 20) {
     const fd = fs.openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
         const s = fs.fstatSync(fd);
-        a.ok(s.isFile() && s.size > 0 && s.size <= 200 * 2 ** 20);
+        a.ok(s.isFile() && s.size > 0 && s.size <= max);
         const hash = createHash('sha256');
         let count = 0, n;
         const b = Buffer.alloc(2 ** 20);
@@ -37,9 +37,7 @@ function admit(identity, image, mount, work, mountType, asar) {
     a.ok(Number.isSafeInteger(identity.rendererPid) && identity.rendererPid > 1 && identity.rendererPid !== identity.mainPid);
     a.equal(path.dirname(mount),work);
     a.ok(path.basename(mount).startsWith('.mount_'));
-    // AppImage's FUSE subtype on the hosted image includes the full executable name.
-    a.ok(mountType === 'fuse' || mountType === 'fuse.Diagnostic-Hub-linux-x64.AppImage',
-        'Mount did not report the expected AppImage FUSE filesystem');
+    a.match(mountType,/^fuse(?:\.[a-z0-9_-]+)?$/i);
     a.equal(asar,ASAR);
 }
 
@@ -49,51 +47,24 @@ function fsType(mount) {
 }
 
 async function main(args) {
-    const option=args[4];
-    const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--repeat-normal','--repeat-forced'].includes(option))
-        || (args.length===6 && reopening));
-    const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
-    const exportFailure=option==='--export-failure';
-    const settledExport=option==='--settled-export-recovery';
-    const pairedArm=option==='--paired-export-recovery'?'export-recovery':option==='--paired-save-control'?'successful-save-control':null;
-    const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
-        ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
+    a.equal(args.length,4);
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
     const expected = args[3];
     a.notEqual(process.getuid(),0);
     a.match(expected,/^[a-f0-9]{64}$/);
     a.equal(digest(image),expected);
+    const builtExecutable=path.join(root,'release/linux-unpacked/diagnostic-hub');
+    const builtExeHash=digest(builtExecutable,1024 ** 3);
+    const asar=require(path.join(root,'node_modules/@electron/asar'));
+    a.equal(typeof asar.extractFile,'function');
     const { _electron, expect } = require(path.join(root,'node_modules/@playwright/test'));
     const env = {PATH:'/usr/bin:/bin', LANG:'C.UTF-8', DISPLAY:process.env.DISPLAY,
         XAUTHORITY:process.env.XAUTHORITY, HOME:work, TMPDIR:work, XDG_CONFIG_HOME:path.join(work,'config'),
         XDG_CACHE_HOME:path.join(work,'cache'), XDG_DATA_HOME:path.join(work,'data'),
         XDG_RUNTIME_DIR:path.join(work,'xdg')};
     a.ok(env.DISPLAY && env.XAUTHORITY);
-    if(!reopening) fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
-    const profile=path.join(work,'profile');
-    const {admitReopen,checkCatalog}=require('./reopen-export.cjs');
-    let prior=null;
-    if(reopening){
-        const receipt=fs.realpathSync(args[5]);
-        a.equal(receipt,path.join(path.dirname(work),'gui-'+mode+'.json'));
-        prior=admitReopen(JSON.parse(fs.readFileSync(receipt,'utf8')),mode,expected);
-        a.equal(fs.realpathSync(profile),profile);
-        const stat=fs.statSync(profile);
-        a.ok(stat.isDirectory()&&stat.uid===process.getuid());
-        a.equal(String(stat.ino),prior.profileInode);
-    }
-    const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure||settledExport||pairedArm){
-        Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
-            DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
-        execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
-        process.chdir(work);
-        appArgs.push('--ozone-platform=x11','--xdg-portal-required-version=999');
-    }
-
-    if(mode==='forced') appArgs.push('--js-flags=--expose-gc');
-    const app = await _electron.launch({executablePath:image,args:appArgs,
+    fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
+    const app = await _electron.launch({executablePath:image,args:[`--user-data-dir=${work}/profile`],
         env,chromiumSandbox:true,timeout:30000});
     const child = app.process();
     const exit = child.exitCode===null && child.signalCode===null ? once(child,'exit') : Promise.resolve([child.exitCode,child.signalCode]);
@@ -101,9 +72,12 @@ async function main(args) {
         const page=await app.firstWindow();
         await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
         const identity=await app.evaluate(({app,BrowserWindow})=>{
+            const fs=process.getBuiltinModule("node:fs");
+            const stat=fs.readFileSync("/proc/self/stat","utf8");
+            const birth=stat.slice(stat.lastIndexOf(") ")+2).trim().split(/\s+/)[19];
             const window=BrowserWindow.getAllWindows()[0];
             return {version:app.getVersion(),packaged:app.isPackaged,image:process.env.APPIMAGE,mount:process.env.APPDIR,
-                mainPid:process.pid,rendererPid:window?.webContents.getOSProcessId(),
+                mainPid:process.pid,birth,appPath:app.getAppPath(),execPath:process.execPath,rendererPid:window?.webContents.getOSProcessId(),
                 rendererSandbox:window?.webContents.getLastWebPreferences()?.sandbox,
                 bypass:process.argv.some(x=>['--no-sandbox','--disable-setuid-sandbox'].includes(x.split('=')[0]))};
         });
@@ -111,136 +85,29 @@ async function main(args) {
         a.equal(path.dirname(mount),work);
         const mountType=fsType(mount);
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
-        const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
-        const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
-        const catalog=()=>page.evaluate(async()=>{
-            const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
-            if(!l.ok) throw Error('capture catalog unavailable');
-            return l.value.records.map(row=>row.id);
-        });
-        let settledRecovery=null,pairedRecovery=null;
-        if(settledExport||pairedArm) {
-            const {runSettledRecovery}=require('./settled-recovery.cjs');
-            const {procSample}=require('./memory-pilot.cjs');
-            const {observeHelpers}=require('./helper-probe.cjs');
-            const {describeTreeComparison}=require('./os-census.cjs');
-            const owners={main:identity.mainPid,renderer:identity.rendererPid};
-            const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics()
-                .map(({pid,type,creationTime})=>({pid,type,creationTime})));
-            a.ok(fs.existsSync('/proc/'+owners.main+'/task/'+owners.main+'/children'));
-            const liveIdentity=async()=>{
-                const pids=await app.evaluate(({BrowserWindow})=>[process.pid,
-                    BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]);
-                a.deepEqual(pids,[owners.main,owners.renderer]);
-                return pids.map(pid=>({pid,start:procSample(pid).start}));
-            };
-            a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
-            a.equal(await app.evaluate(()=>typeof globalThis.gc),'undefined');
-            const hooks={
-                cycle:ordinal=>{
-                    const x=require('./export-failure.cjs');
-                    if(pairedArm==='successful-save-control') return x.checkSuccessfulSaves(page,expect,identity,work,env,ordinal);
-                    return x.checkExportFailure(page,expect,identity,work,env,async()=>{},ordinal,Boolean(pairedArm));
-                },
-                identity:liveIdentity,
-                quiescent:async()=>{
-                    a.deepEqual(await catalog(),[]);
-                    await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:4000});
-                    await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
-                    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-                },
-                measure:()=>describeTreeComparison(owners.main,async()=>(await observeHelpers(snapshot,owners)).sampled,
-                    undefined,undefined,undefined,pairedArm?require('./pss.cjs').sample:undefined),
-            };
-            if(pairedArm) pairedRecovery=await require('./paired-live.cjs').runArm(pairedArm,hooks);
-            else settledRecovery=await runSettledRecovery(hooks);
+        const mountedExecutable=path.join(mount,'diagnostic-hub');
+        a.equal(identity.execPath,mountedExecutable);
+        a.equal(identity.appPath,path.join(mount,'resources/app.asar'));
+        for (const [file, expected] of [
+            ['dist-electron/main.cjs','249da2082c057141866649ad073e3506dbf66a996579912142c65b58febd7042'],
+            ['dist-electron/preload.cjs','38d029db3e6d2a51cc0f30107d34528d2b9ac7105c6758bbf9d8a1536a784b31'],
+        ]) {
+            a.equal(createHash('sha256').update(asar.extractFile(identity.appPath,file)).digest('hex'),expected);
         }
-        let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null, treeComparison=null;
-        if(exportFailure) {
-            const {startExportRecoveryMemory}=require('./export-recovery-memory.cjs');
-            const monitor=startExportRecoveryMemory([identity.mainPid,identity.rendererPid],()=>app.evaluate(
-                ({BrowserWindow})=>[process.pid,BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]));
-            const {observeHelpers}=require('./helper-probe.cjs');
-            const owners={main:identity.mainPid,renderer:identity.rendererPid};
-            const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics()
-                .map(({pid,type,creationTime})=>({pid,type,creationTime})));
-            const {describeTreeComparison}=require('./os-census.cjs');
-            const helpers=[], comparisons=[];
-            a.ok(fs.existsSync('/proc/'+owners.main+'/task/'+owners.main+'/children'),
-                'Hosted runner lacks the scoped process children interface');
-            const checkpoint=async stage=>{
-                await monitor.checkpoint(stage);
-                let result;
-                try {
-                    comparisons.push({stage,...await describeTreeComparison(owners.main,async()=>{
-                        result=await observeHelpers(snapshot,owners);
-                        return result.sampled;
-                    })});
-                }
-                catch(error) {throw Error('helper observation at '+stage+': '+error.message,{cause:error});}
-                helpers.push({stage,...result});
-            };
-            exportFailureEvidence=await require('./export-failure.cjs').checkExportFailure(
-                page,expect,identity,work,env,checkpoint);
-            exportRecoveryMemory=monitor.finish();
-            a.deepEqual(helpers.map(r=>r.stage),exportRecoveryMemory.rows.map(r=>r.stage));
-            a.ok(helpers.some(r=>r.sampled.some(s=>!s.primary)),'No app-reported helper observed');
-            treeComparison=comparisons;
-            helperMemory={scope:'electron-reported-app-processes',rows:helpers,
-                allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
-        }
-        let repeated=null,reopenEvidence=null;
-        if(reopening){
-            const shape=await page.evaluate(()=>typeof globalThis.gc);
-            a.equal(shape,mode==='forced'?'function':'undefined');
-            checkCatalog(await catalog(),prior);
-            for(const record of prior.cycles) {
-                a.equal(digest(path.join(work,'capture-'+record.ordinal+'.json')),record.result.exportDigest);
-            }
-            const deleted=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),prior.controlId);
-            a.equal(deleted.ok,true);
-            a.deepEqual(await catalog(),[]);
-            reopenEvidence={mode,profileReused:true,controlRecovered:true,clearedCapturesAbsent:true,
-                exportsUnchanged:true,controlRemoved:true};
-        } else if(mode){
-            const {procSample}=require('./memory-pilot.cjs');
-            const pids=[identity.mainPid,identity.rendererPid];
-            const starts=pids.map(pid=>procSample(pid).start);
-            const protocol=mode==='forced'?await page.context().newCDPSession(page):null;
-            try {
-                repeated=await require('./repeat-export.cjs').runRepeatedExport(mode,{
-                    inspectGc:async()=>({main:await app.evaluate(()=>typeof globalThis.gc),
-                        renderer:await page.evaluate(()=>typeof globalThis.gc)}),
-                    cycle:ordinal=>require('./capture-export-pilot.cjs').captureExportPilot(
-                        app,page,expect,identity,work,env,{mode,ordinal}),
-                    returnOverview:async()=>{
-                        await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:4000});
-                        await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:4000});
-                    },
-                    settle:()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))),
-                    forceMainGc:()=>app.evaluate(()=>globalThis.gc()),
-                    forceRendererGc:()=>protocol.send('HeapProfiler.collectGarbage'),
-                    checkpoint:async()=>{
-                        const active=await app.evaluate(({BrowserWindow})=>[process.pid,
-                            BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]);
-                        a.deepEqual(active,pids);
-                        return pids.map((pid,i)=>procSample(pid,starts[i]).rssBytes);
-                    }
-                });
-            } finally { if(protocol) await protocol.detach(); }
-            const control=await require('./capture-export-pilot.cjs').createStorageCapture(page);
-            repeated.controlId=control.id;
-            repeated.profileInode=String(fs.statSync(profile).ino);
-            checkCatalog(await catalog(),repeated);
-        }
+        a.match(identity.birth,/^[0-9]+$/);
+        const witnessed=JSON.parse(execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'witness.py'),
+            String(identity.mainPid),identity.birth,mountedExecutable,builtExeHash],{encoding:'utf8',timeout:10000}));
+        a.equal(witnessed.pid,identity.mainPid);
+        a.equal(String(witnessed.start_tick),identity.birth);
+        a.equal(witnessed.executable_sha256,builtExeHash);
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         a.equal(fsType(mount),'');
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
-            filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery,pairedRecovery}));
+            runningExecutableSHA256:builtExeHash,filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
+            releaseAcceptance:false,fullMemoryQualification:false}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

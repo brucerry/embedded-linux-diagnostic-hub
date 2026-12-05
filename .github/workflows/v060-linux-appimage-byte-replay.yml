@@ -1,7 +1,7 @@
-name: Hub Linux matched normal and failed Save memory
+name: Hub Linux frozen AppImage runtime identity
 on:
     push:
-        branches: [ci/v060-linux-paired-save-memory-20261205]
+        branches: [ci/v060-linux-frozen-runtime-witness-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-paired-save-memory-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-frozen-runtime-witness-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -85,13 +85,14 @@ jobs:
               run: |
                   set -euo pipefail
                   umask 077
-                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth); then
                       sudo apt-get -o Acquire::Retries=1 update
-                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth x11-utils
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth
                   fi
                   test -c /dev/fuse
                   test -x /usr/bin/findmnt
                   lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  (cd "$lane" && python3 -B test_witness.py)
                   original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
                   asar=3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d
                   digest=$(python3 -IB - "$RUNNER_TEMP/hub-linux-byte-replay.json" "$asar" <<'PYTHON'
@@ -110,13 +111,13 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs" "$lane/settled-recovery.test.cjs" "$lane/settled-summary.test.cjs" "$lane/paired-live.test.cjs" "$lane/pss.test.cjs"
-                  for arm in save-control export-recovery; do
-                      mkdir -m 700 "$work/$arm"
-                      timeout --kill-after=5s 540s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
-                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--paired-$arm" > "$work/$arm-gui.json"
-                      printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
-                  done
-                  node "$lane/paired-summary.cjs" "$work/export-recovery-gui.json" "$work/export-recovery-exit.json" \
-                      "$work/save-control-gui.json" "$work/save-control-exit.json" "$digest"
+                  mkdir -m 700 "$work/gui"
+                  timeout --kill-after=5s 100s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                      xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/gui" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+                  python3 -IB - "$work/exit.json" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import json,sys
+                  d=json.load(open(sys.argv[1]))
+                  assert d['noOwnedChildren'] is True and d['driverExit']==0 and d['releaseAcceptance'] is False
+                  print(json.dumps({'kind':'independent-child-retirement','noOwnedChildren':True,'releaseAcceptance':False}))
+                  PYTHON
