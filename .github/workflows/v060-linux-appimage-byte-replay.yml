@@ -1,7 +1,7 @@
-name: Hub Linux native export family timed diagnostic
+name: Hub Linux timed export with live package identity
 on:
     push:
-        branches: [ci/v060-linux-native-export-family-timed-20261205]
+        branches: [ci/v060-linux-native-export-attested-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-native-export-family-timed-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-native-export-attested-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 65
@@ -111,6 +111,7 @@ jobs:
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
                   node --test "$lane/export-failure.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/pss.test.cjs" "$lane/native-soak-save.test.cjs" "$lane/native-family-timing.test.cjs" "$lane/native-family-summary.test.cjs"
+                  (cd "$lane" && python3 -B test_witness.py)
                   mkdir -m 700 "$work/family"
                   timeout --kill-after=5s 3120s python3 -IB "$lane/observe-exit.py" 5 "$work/family-exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \

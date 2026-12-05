@@ -1,7 +1,7 @@
 'use strict';
 const t=require('node:test'),a=require('node:assert/strict'),{ASAR}=require('./gui.cjs'),{project,publish}=require('./native-family-summary.cjs');
 const sha='f'.repeat(64),exit={driverExit:0,noOwnedChildren:true,releaseAcceptance:false};
-const make=()=>({kind:'same-job-appimage-gui',artifactSHA256:sha,asarSHA256:ASAR,filesystem:'fuse',normalExit:true,mountReleased:true,
+const make=()=>({timedAdmission:{before:{packageSha256:sha,asarSha256:ASAR,executableSha256:'b'.repeat(64),mountType:'fuse',pid:123,rendererPid:124,startTick:'10',mount:'/tmp/should-not-print'},after:{packageSha256:sha,asarSha256:ASAR,executableSha256:'b'.repeat(64),mountType:'fuse',pid:123,rendererPid:124,startTick:'10',mount:'/tmp/should-not-print'}},kind:'same-job-appimage-gui',artifactSHA256:sha,asarSHA256:ASAR,filesystem:'fuse',normalExit:true,mountReleased:true,
     chromiumSandboxEnabled:true,releaseAcceptance:false,fullMemoryQualification:false,
     nativeFamilyDiagnostic:{kind:'packaged-native-export-family-timing',primaryIdentitiesStable:true,
         sandboxOwnership:'rooted-process-observation-only',allRequiredCases:false,reviewedLimitsApplied:false,fullMemoryQualification:false,coverageCredit:false,
@@ -23,4 +23,16 @@ t('reject case-credit claims, fake timing, candidate mismatches and surviving ch
     a.throws(()=>project(make(),{...exit,noOwnedChildren:false},sha));
     a.throws(()=>project(make(),exit,'e'.repeat(64)));
     const b=make();b.nativeFamilyDiagnostic.rows[4].tMs=300000;a.throws(()=>project(b,exit,sha));
+});
+
+t('require matched live package identity without exposing process detail',()=>{
+    const good=project(make(),exit,sha);
+    a.equal(good.livePackageIdentity,true);
+    a.ok(!publish(good).notice.includes('should-not-print'));
+    a.throws(()=>project({...make(),timedAdmission:null},exit,sha));
+    for(const change of [{startTick:'11'},{pid:125},{rendererPid:125},{executableSha256:'c'.repeat(64)}]){
+        const f=make();Object.assign(f.timedAdmission.after,change);a.throws(()=>project(f,exit,sha));
+    }
+    const wrong=make();for(const side of ['before','after'])wrong.timedAdmission[side].packageSha256='c'.repeat(64);
+    a.throws(()=>project(wrong,exit,sha));
 });

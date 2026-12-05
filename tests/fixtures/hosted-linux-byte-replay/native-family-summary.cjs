@@ -10,6 +10,16 @@ function project(g,exit,artifact){
     for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(g[k],true);
     for(const k of ['releaseAcceptance','fullMemoryQualification'])a.equal(g[k],false);
     a.equal(exit.driverExit,0);a.equal(exit.noOwnedChildren,true);a.equal(exit.releaseAcceptance,false);
+    const {before,after}=g.timedAdmission??{};
+    a.ok(before && after, 'missing timed workload identity');
+    a.deepEqual(after,before,'timed workload identity changed');
+    a.equal(before.packageSha256,artifact);
+    a.equal(before.asarSha256,ASAR);
+    a.equal(before.mountType,g.filesystem);
+    a.match(before.executableSha256,/^[0-9a-f]{64}$/);
+    a.match(before.startTick,/^[1-9][0-9]*$/);
+    a.ok(Number.isSafeInteger(before.pid)&&before.pid>1);
+    a.ok(Number.isSafeInteger(before.rendererPid)&&before.rendererPid>1&&before.rendererPid!==before.pid);
     const v=g.nativeFamilyDiagnostic;
     a.equal(v.kind,'packaged-native-export-family-timing');a.equal(v.primaryIdentitiesStable,true);
     a.equal(v.sandboxOwnership,'rooted-process-observation-only');
@@ -34,7 +44,7 @@ function project(g,exit,artifact){
     const measurements=v.rows.map(x=>[x.cycle,x.tMs,x.rootedRssBytes,pssSamples===points.length?x.rootedPssBytes:null,
         x.sharedCount,x.osOnlyCount,x.appOnlyCount]);
     return {schema:1,kind:'hub-linux-native-export-family',appImageSha:artifact,asarSha:ASAR,warmupMs,warmupCycles,measuredMs,cycles,pssSamples,
-        measurements,independentNoChildren:true,allRequiredCases:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
+        measurements,livePackageIdentity:true,independentNoChildren:true,allRequiredCases:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
 }
 function publish(r){
     const m=n=>(n/1048576).toFixed(1),raw=JSON.stringify(r);
@@ -43,7 +53,7 @@ function publish(r){
         `Warmup: ${r.warmupMs} ms; measured: ${r.measuredMs} ms; measured cycles: ${r.cycles}.`,
         'This is an exact packaged, normal-GC, synthetic-capture export-family diagnostic, not full qualification or a memory limit.',
         'RSS sums can count shared pages more than once. PSS is reported only if the whole rooted process tree was readable at every sample.',
-        'Independent driver/child closure and FUSE unmount were required.','',
+        'Same live package identity, independent driver/child closure and FUSE unmount were required.','',
         '| Cycle | Rooted RSS (MiB) | Rooted PSS (MiB) |','|---:|---:|---:|',
         ...r.measurements.map(r=>`| ${r[0]} | ${m(r[2])} | ${r[3]===null?'unavailable':m(r[3])} |`),''].join('\n');
     return {text,notice:'::notice title=Hub Linux native export family::'+raw};
