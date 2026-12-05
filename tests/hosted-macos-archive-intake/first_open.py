@@ -146,3 +146,10 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
     try:summary["gatekeeperPolicyUnchanged"]=gate()=="assessments enabled"
     except Exception:pass
     return summary
+
+def require_successful_observation(summary):
+    guard(summary.get("outcome")=="running-identity-observed" and
+          all(summary.get(key) is True for key in ("attempted","runtimeBytesMatched","windowVerified",
+              "normalQuitObserved","ownedProcessesGone","gatekeeperPolicyUnchanged")) and
+          summary.get("gatekeeperQualified") is False and "failure" not in summary,
+          "stock-first-open-unverified")

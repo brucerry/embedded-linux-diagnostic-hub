@@ -109,3 +109,31 @@ class NativeMetadataRecheck(unittest.TestCase):
             with p:
                 self.assertEqual(f.parent,actual)
                 p.require_unchanged()
+
+    def test_member_scan_rechecks_exact_bytes_before_handoff(self):
+        from collect_archive import revalidate_member_scan
+        with tempfile.TemporaryDirectory() as d:
+            f,p=self.make(Path(d))
+            with p:
+                orig=f.stat()
+                time.sleep(.02)
+                os.utime(f,ns=(orig.st_atime_ns,orig.st_mtime_ns))
+                revalidate_member_scan(p,lambda:None)
+                self.assertTrue(p.native_metadata_rechecked)
+                p.require_unchanged()
+
+    def test_member_scan_refuses_marker_change_and_digest_change(self):
+        from collect_archive import revalidate_member_scan
+        with tempfile.TemporaryDirectory() as d:
+            f,p=self.make(Path(d))
+            with p:
+                def changed():
+                    raise ValueError("marker-changed")
+                with self.assertRaisesRegex(ValueError,"^marker-changed$"):
+                    revalidate_member_scan(p,changed)
+                orig=f.stat()
+                raw=f.read_bytes()
+                f.write_bytes(raw[:-1]+b"x")
+                os.utime(f,ns=(orig.st_atime_ns,orig.st_mtime_ns))
+                with self.assertRaisesRegex(ValueError,"^native-archive-digest-changed$"):
+                    revalidate_member_scan(p,lambda:None)

@@ -8,7 +8,7 @@ from same_job_delivery import Delivery,PinnedZip
 from collect_venue import guard,output,executable,wd,wait_for,set_phase
 from check_venue import BROWSER
 from archive_expansion import APP, ZIP, UTILITY, QUARANTINE, classify_propagation, expansion_argv
-from first_open import observe_first_open
+from first_open import observe_first_open, require_successful_observation
 from same_job_delivery import identity
 import stat
 import time
@@ -206,6 +206,15 @@ def verified_finder_metadata(path):
     except OSError:
         return False
 
+def revalidate_member_scan(pin, require_markers):
+    # The browser can finish harmless native metadata bookkeeping while the
+    # member scan uses the pinned descriptor. Admit at most the existing
+    # one-time ctime-only rehash, before any Archive Utility request.
+    require_markers()
+    pin.recheck_native_metadata(require_markers)
+    require_markers()
+    pin.require_unchanged()
+
 def expansion_state(bundle, baseline, folder, source, *, allow_finder_sidecar=False):
     current=bundle.lstat()
     guard(bundle_root_key(bundle,current)==bundle_root_key(bundle,baseline),"expanded-bundle-replaced")
@@ -258,13 +267,14 @@ def observe_expansion(downloads, result, selection, server):
         print("::notice title=Hub Mac archive member categories::"+json.dumps({
             "sha256":expected["sha256"],"members":member_counts,"finalCustody":False,"appOpened":False
         },sort_keys=True,separators=(",",":")),flush=True)
-        pin.require_unchanged()
-        set_phase("archive-request")
-        opened=subprocess.run(args,capture_output=True,timeout=15)
-        guard(opened.returncode==0,"archive-utility-request-failed")
         def require_markers():
             guard(read_attr(source,QUARANTINE)==before and
                   read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
+        set_phase("archive-member-custody")
+        revalidate_member_scan(pin,require_markers)
+        set_phase("archive-request")
+        opened=subprocess.run(args,capture_output=True,timeout=15)
+        guard(opened.returncode==0,"archive-utility-request-failed")
         set_phase("archive-bundle")
         end=time.monotonic()+65
         completed=None
@@ -453,6 +463,7 @@ def browser_fixture(archive,selection):
                     "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
                     "externalDownloadProven":False,"releaseAcceptance":False
                 },sort_keys=True,separators=(",",":")),flush=True)
+                require_successful_observation(launch)
             return result
         finally:
             if sid and type(sid) is str and re.fullmatch("[0-9a-f]{32}",sid):

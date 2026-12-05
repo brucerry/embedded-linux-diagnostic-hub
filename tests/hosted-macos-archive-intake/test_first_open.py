@@ -68,3 +68,15 @@ class FirstOpen(unittest.TestCase):
         self.assertFalse(window_observed(p,42,12345,p,"birth",probe,Mock(side_effect=["birth","other"])))
         self.assertFalse(window_observed(p,42,12345,p,"birth",Mock(return_value={"outcome":"app-window-unresolved"}),Mock(return_value="birth")))
         self.assertFalse(window_observed(p,42,12345,p,"birth",Mock(side_effect=TimeoutExpired("witness",11)),Mock(return_value="birth")))
+
+    def test_diagnostic_success_requires_visible_window_and_full_retirement(self):
+        from first_open import require_successful_observation
+        passed=dict(outcome="running-identity-observed",attempted=True,runtimeBytesMatched=True,
+                    windowVerified=True,normalQuitObserved=True,ownedProcessesGone=True,
+                    gatekeeperPolicyUnchanged=True,gatekeeperQualified=False)
+        require_successful_observation(passed)
+        for k in ("attempted","runtimeBytesMatched","windowVerified","normalQuitObserved","ownedProcessesGone","gatekeeperPolicyUnchanged"):
+            with self.subTest(k=k),self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
+                require_successful_observation({**passed,k:False})
+        with self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
+            require_successful_observation({**passed,"failure":"unexpected"})
