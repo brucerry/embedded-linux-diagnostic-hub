@@ -85,6 +85,20 @@ public sealed class HubStderrObservation {
         (lineEnds==0 ? "none" : lineEnds==1 ? "one" : lineEnds<5 ? "few" : "many") + "/" +
         (otherCharacter==0 ? "ascii" : "other") + "/" +
         (characters>0 && lastCharacter=='\n' ? "terminated" : "partial");
+    int sawNodeInternalFrame, sawGeneralStackFrame, sawRuntimeHeader, sawChromiumSeverity;
+    static readonly Regex InternalFrame = new Regex(@"\A[ \t]+at .{1,180} \(node:internal/[a-zA-Z0-9_/.\-]+:[0-9]+:[0-9]+\)\z",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
+    static readonly Regex StackFrame = new Regex(@"\A[ \t]+at .{1,240}:[0-9]+:[0-9]+\)?\z",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
+    static readonly Regex RuntimeHeader = new Regex(@"\A(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|AggregateError|URIError|AssertionError)(?: \[[A-Z0-9_]{1,40}\])?: ",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
+    static readonly Regex ChromiumSeverity = new Regex(@"\A\[[0-9:/\.]{8,64}:(?:ERROR|WARNING|FATAL|INFO):",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
+    public void ObserveLineEnvelope(string value) {
+        if (InternalFrame.IsMatch(value)) sawNodeInternalFrame=1;
+        if (StackFrame.IsMatch(value)) sawGeneralStackFrame=1;
+        if (RuntimeHeader.IsMatch(value)) sawRuntimeHeader=1;
+        if (ChromiumSeverity.IsMatch(value)) sawChromiumSeverity=1;
+    }
+    public string LineEnvelopeFlags() =>
+        (sawRuntimeHeader==1?"1":"0")+(sawNodeInternalFrame==1?"1":"0")+
+        (sawGeneralStackFrame==1?"1":"0")+(sawChromiumSeverity==1?"1":"0");
     public void NoteCloseRequested() => Volatile.Write(ref closeRequested, 1);
     public void NoteRead() {
         int phase = Volatile.Read(ref closeRequested) == 0 ? 1 : 2;
@@ -150,6 +164,7 @@ public static class HubStderrClassifier {
         bool nodeAppPid = false;
         void Record(string value) {
             lineCount++;
+            observation?.ObserveLineEnvelope(value);
             if (lineCount == 1 && expectedAppPid > 0) {
                 var match = NodeWarning.Match(value);
                 nodeAppPid = match.Success && match.Groups[1].Value ==

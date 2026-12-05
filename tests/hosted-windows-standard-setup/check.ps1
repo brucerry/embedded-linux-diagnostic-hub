@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove,[switch]$SeededPortableCoexistence)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove,[switch]$SeededPortableCoexistence,[switch]$RuntimeControl)
 $ErrorActionPreference = 'Stop'
 if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($ObserveRemoveOnly -and $ConfirmRemove)) {
     throw 'Distinct diagnostic modes required.'
@@ -333,7 +333,19 @@ try {
         Write-Output 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true'
     }
     $phase = 'app-stream-verification'
+    $runtimeRefused=$false
+    if ($RuntimeControl) {
+        Write-Output ('HUB_SETUP_APP_STDERR_ENVELOPES ' + $stderrObservation.LineEnvelopeFlags())
+        try {
+            . (Join-Path $PSScriptRoot 'runtime-control.ps1')
+            Invoke-HubRuntimeOnly $PSScriptRoot $byPath['Diagnostic Hub.exe'].sha256
+        } catch {
+            $runtimeRefused=$true
+            Write-Output 'HUB_RUNTIME_ONLY refused'
+        }
+    }
     if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
+    if ($runtimeRefused) { throw 'Independent runtime control did not complete.' }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; coldDefaultProfile=$true; launchArgumentCount=0; stderrEmpty=$true; runtimeOverrideCount=0; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {

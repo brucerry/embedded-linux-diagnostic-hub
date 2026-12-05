@@ -1,7 +1,7 @@
-name: Hub Windows shutdown seeded-first matched shutdown diagnostics
+name: Hub Windows runtime-only shutdown contrast
 on:
     push:
-        branches: [ci/v060-windows-seeded-first-20261205]
+        branches: [ci/v060-windows-runtime-contrast-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-seeded-first-20261205' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-runtime-contrast-20261205' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 48
         env:
@@ -20,7 +20,7 @@ jobs:
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
-                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-seeded-first-20261205' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-runtime-contrast-20261205' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
                   if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
                   if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -259,8 +259,7 @@ jobs:
                   fetch-depth: 1
                   persist-credentials: false
                   clean: false
-            - name: Verify Setup with seeded portable profile and pinned old bytes
-              id: seeded
+            - name: Compare unchanged installed app with runtime-only control
               timeout-minutes: 15
               shell: pwsh
               run: |
@@ -268,28 +267,11 @@ jobs:
                   $controller = Join-Path $PWD '.ci-standard-setup'
                   if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_PRODUCT_TREE -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
                   $harness=Join-Path $controller 'tests/hosted-windows-standard-setup'
-                  foreach ($name in @('run.ps1','check.ps1')) {
-                      $tokens=$null; $parseErrors=$null
-                      [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $harness $name),[ref]$tokens,[ref]$parseErrors)
-                      if ($parseErrors.Count -ne 0) { throw 'Coexistence harness parse failed.' }
+                  node --test (Join-Path $harness 'check-stage.cjs')
+                  if ($LASTEXITCODE -ne 0) { throw 'Runtime staging fixture checks failed.' }
+                  foreach ($name in @('run.ps1','check.ps1','runtime-control.ps1')) {
+                      $tokens=$null; $errors=$null
+                      [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $harness $name),[ref]$tokens,[ref]$errors)
+                      if ($errors.Count -ne 0) { throw 'Runtime-control PowerShell syntax refused.' }
                   }
-                  node --test (Join-Path $harness 'portable-coexistence.test.mjs')
-                  if ($LASTEXITCODE -ne 0) { throw 'Coexistence local fixture verification failed.' }
-                  $stage=Join-Path $env:RUNNER_TEMP ('hub-legacy-' + [Guid]::NewGuid().ToString('N'))
-                  if (Test-Path -LiteralPath $stage) { throw 'Legacy stage already exists.' }
-                  [void][IO.Directory]::CreateDirectory($stage)
-                  $portable=Join-Path $stage 'Diagnostic-Hub.exe'
-                  curl.exe -q --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 100 --max-filesize 150000000 --output $portable 'https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/download/v0.5.2/Diagnostic-Hub.exe'
-                  if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $portable).Hash.ToLowerInvariant() -cne 'e8efaf74152a8d116e180a0f7c3ea8abe24658801e5210db01728240895c2224') { throw 'Published portable identity unavailable.' }
-                  & (Join-Path $harness 'run.ps1') -Source $env:HUB_PRODUCT_SHA -PortableBaseline $portable
-            - name: Verify fresh-profile Setup with strict error output check
-              id: fresh
-              if: ${{ !cancelled() && steps.controller.outcome == 'success' && (steps.seeded.outcome == 'success' || steps.seeded.outcome == 'failure') }}
-              timeout-minutes: 15
-              shell: pwsh
-              run: |
-                  $ErrorActionPreference = 'Stop'
-                  $controller = Join-Path $PWD '.ci-standard-setup'
-                  if ((git rev-parse HEAD) -cne $env:HUB_PRODUCT_SHA -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_PRODUCT_TREE -or (git -C $controller rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git -C $controller status --porcelain).Count -ne 0) { throw 'Source identities changed.' }
-                  $harness=Join-Path $controller 'tests/hosted-windows-standard-setup'
-                  & (Join-Path $harness 'run.ps1') -Source $env:HUB_PRODUCT_SHA
+                  & (Join-Path $harness 'run.ps1') -Source $env:HUB_PRODUCT_SHA -RuntimeControl

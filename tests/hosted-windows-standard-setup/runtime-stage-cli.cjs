@@ -1,0 +1,27 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {createRequire}=require('node:module');
+const {stage}=require('./stage-runtime.cjs');
+(async()=>{
+ const [root,sha]=process.argv.slice(2);
+ assert.equal(process.argv.length,4);
+ assert.ok(process.platform==='win32'&&process.arch==='x64');
+ assert.ok(/^[a-f0-9]{40}$/.test(sha));
+ assert.ok(/^[A-Z]:\\ProgramData\\HubCI-[a-f0-9]{32}$/i.test(root)&&!fs.lstatSync(root).isSymbolicLink());
+ const input=path.resolve('release','win-unpacked');
+ const manifestPath=path.join(input,'diagnostic-hub-setup-payload.json');
+ assert.ok(fs.lstatSync(manifestPath).isFile()&&fs.statSync(manifestPath).size<131073);
+ const doc=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
+ assert.equal(doc.sourceCommit,sha);assert.equal(doc.layout,'windows-nsis');assert.equal(doc.files.length,72);
+ const pkg=path.join(root,'fixture.asar');
+ const fixture=path.join(__dirname,'runtime-only');
+ const asar=createRequire(path.resolve('package.json'))('@electron/asar');
+ assert.deepEqual(fs.readdirSync(fixture).sort(),['main.cjs','package.json']);
+ await asar.createPackage(fixture,pkg);
+ assert.deepEqual(asar.listPackage(pkg).map(x=>x.replace(/^[/\\]/,'')).sort(),['main.cjs','package.json']);
+ for(const n of ['main.cjs','package.json']) assert.deepEqual(asar.extractFile(pkg,n),fs.readFileSync(path.join(fixture,n)));
+ stage(input,doc.files,path.join(root,'runtime-copy'),fs.readFileSync(pkg),root);
+ console.log('Runtime-only package verified and staged.');
+})().catch(()=>{console.error('Runtime-only staging refused.');process.exitCode=1});

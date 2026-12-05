@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove,[string]$PortableBaseline = '')
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove,[string]$PortableBaseline = '',[switch]$RuntimeControl)
 $ErrorActionPreference = 'Stop'
 if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($ObserveRemoveOnly -and $ConfirmRemove)) {
     throw 'Distinct diagnostic modes required.'
@@ -9,6 +9,10 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONM
 if ($PortableBaseline -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
     $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-seeded-first-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
     throw 'Coexistence requires the dedicated hosted diagnostic branch.'
+}
+if ($RuntimeControl -and ($PortableBaseline -or $MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
+    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-runtime-contrast-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+    throw 'Runtime control requires the dedicated hosted diagnostic branch.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 $asset = 'Diagnostic-Hub-Windows-x64-Setup.exe'
@@ -124,6 +128,11 @@ try {
         $ticketFile=[IO.File]::Open((Join-Path $root $ticketName),'CreateNew','Write','None')
         try {$ticketFile.Write($ticket,0,$ticket.Length)} finally {$ticketFile.Dispose()}
     }
+    if ($RuntimeControl) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime-control.ps1') -Destination (Join-Path $root 'runtime-control.ps1')
+        node (Join-Path $PSScriptRoot 'runtime-stage-cli.cjs') $root $Source
+        if ($LASTEXITCODE -ne 0) { throw 'Runtime control staging failed.' }
+    }
     $stage = 'credentialed-launch'
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = [IO.Path]::GetFullPath((Join-Path $PSHOME 'pwsh.exe'))
@@ -140,6 +149,7 @@ try {
     if ($ObserveRemoveOnly) { $start.ArgumentList.Add('-ObserveRemoveOnly') }
     if ($ConfirmRemove) { $start.ArgumentList.Add('-ConfirmRemove') }
     if ($PortableBaseline) { $start.ArgumentList.Add('-SeededPortableCoexistence') }
+    if ($RuntimeControl) { $start.ArgumentList.Add('-RuntimeControl') }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -164,6 +174,8 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_FIRST_READ (empty|before-close-request|after-close-request)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CHARACTER_FORM (empty|whitespace-only|non-whitespace)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_SHAPE (empty|short|medium|large|overflow)/(none|one|few|many)/(ascii|other)/(terminated|partial)$') { Write-Output $line }
+        if ($RuntimeControl -and $line -cmatch '^HUB_SETUP_APP_STDERR_ENVELOPES [01]{4}$') { Write-Output $line }
+        if ($RuntimeControl -and ($line -ceq 'HUB_RUNTIME_ONLY refused' -or $line -cmatch '^HUB_RUNTIME_ONLY category=(empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed); form=(empty|whitespace-only|non-whitespace); shape=(empty|short|medium|large|overflow)/(none|one|few|many)/(ascii|other)/(terminated|partial); first=(empty|before-close-request|after-close-request); envelopes=[01]{4}$')) { Write-Output $line }
         if ($PortableBaseline -and $line -ceq 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true') { Write-Output $line }
         if ($line -cmatch '^HUB_REMOVE_CONFIRM stage=(uninstall-posted|finish-posted)$') { Write-Output $line }
         if ($line -cmatch '^HUB_REMOVE_CANCEL stage=(launcher-handoff|copy-bound|cancel-requested)$') { Write-Output $line }
