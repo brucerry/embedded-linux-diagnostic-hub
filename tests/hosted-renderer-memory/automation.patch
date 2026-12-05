@@ -1,0 +1,36 @@
+diff --git a/src/features/automation/AutomationPage.tsx b/src/features/automation/AutomationPage.tsx
+--- a/src/features/automation/AutomationPage.tsx
++++ b/src/features/automation/AutomationPage.tsx
+@@ -1,3 +1,5 @@
++import { track as __trackPanels } from './panel-observer';
++import { trackProductPageRefs as __refs, trackProductPageRun as __run } from '/tests/fixtures/memory-product-page-refs';
+ import StoredSerialResults from './capture/StoredSerialResults';
+ import StoredConsoleResults from './capture/StoredConsoleResults';
+ import type { ConsoleResultsAdmission } from './capture/use-console-results';
+@@ -195,6 +197,8 @@ export default function AutomationPage(props: Props) {
+         latest = useRef(props),
+         runner = useRef<FlowRunner | null>(null);
+     latest.current = props;
++    __trackPanels(flowInspectionId, captureOwners);
++    __refs(flowInspectionId, activityEpoch, {arming, armAttempt, cleanupActivity, cleanupActivityRetirement, cleanupClock, cleanupConsoleResults, pendingClockSamples});
+     if (!activityRetirements.current)
+         activityRetirements.current = new ActivityReleaseQueue((message) => {
+             setActivityFailure(message);
+@@ -620,7 +624,7 @@ export default function AutomationPage(props: Props) {
+             });
+         }
+     };
+-    const start = async (once = false) => {
++    const start = __run(async (once = false) => {
+         if (arming.current || runner.current?.busy || activityRetirements.current?.hasFailures)
+             return;
+         if (fieldIssues[0]) {
+@@ -752,7 +756,7 @@ export default function AutomationPage(props: Props) {
+                 latest.current.onBusy(active);
+             }
+         }
+-    };
++    });
+     const edit = (id: string, patch: Partial<CommandStep>) =>
+         setSteps((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+     const sendsEnter = (s: CommandStep) =>
