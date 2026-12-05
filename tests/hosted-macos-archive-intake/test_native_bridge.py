@@ -1,0 +1,57 @@
+import ast, contextlib,hashlib,io,json,plistlib,sys,tempfile,unittest
+from pathlib import Path
+from types import SimpleNamespace as N
+from unittest.mock import patch
+import collect_archive as c
+import collect_venue as v
+from archive_expansion import APP,ZIP,QUARANTINE,UTILITY
+
+class NativeBridge(unittest.TestCase):
+    def test_all_static_stage_calls_are_admitted(self):
+        for module in (c,v):
+            for n in ast.walk(ast.parse(Path(module.__file__).read_text())):
+                if not (isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=="set_phase"):
+                    continue
+                if len(n.args)==1 and isinstance(n.args[0],ast.Constant):
+                    self.assertIn(n.args[0].value,v.STAGES)
+        v.set_phase("archive-expansion")
+        self.assertEqual(v.phase,"archive-expansion")
+        with self.assertRaisesRegex(ValueError,"^invalid-stage$"):
+            v.set_phase("unknown-phase")
+
+    def test_exact_zip_dispatch_bridge_with_simulated_native_response(self):
+        with tempfile.TemporaryDirectory() as wd:
+            root=Path(wd).resolve()
+            download=root/"download";download.mkdir(mode=0o700)
+            archive=download/ZIP
+            raw=b'PK\x03\x04inert';archive.write_bytes(raw)
+            digest=hashlib.sha256(raw).hexdigest()
+            sel=dict(sha256=digest,size=len(raw),payloadIdentity=dict(inventorySHA256='a'*64,files=10))
+            result=dict(archiveSHA256=digest,bytes=len(raw),metadataContention=0)
+            fake=root/"Archive Utility.app";(fake/"Contents").mkdir(parents=True)
+            (fake/"Contents"/"Info.plist").write_bytes(plistlib.dumps({'CFBundleIdentifier':'com.apple.archiveutility'}))
+            marker=b"0083;12345;Google Chrome;12345678-9abc-def0-1234-56789abcdef0"
+            srv=N(host="127.0.0.1:9876",asset="/zip",url="http://127.0.0.1:9876/list")
+            origin=plistlib.dumps(["http://127.0.0.1:9876/zip",srv.url])
+            calls=[]
+            def simulate(argv,**kw):
+                calls.append(argv)
+                if len(calls)==1:
+                    self.assertEqual(argv,("/usr/bin/open","-a",str(UTILITY),str(archive)))
+                    self.assertEqual(v.phase,"archive-request")
+                    (download/APP).mkdir()
+                    return N(returncode=0,stdout=b'')
+                self.assertEqual(len(calls),2)
+                self.assertEqual(argv[0],sys.executable)
+                self.assertTrue(argv[1].endswith("/verify-input.mjs"))
+                self.assertEqual(argv[2],str(download))
+                self.assertEqual(json.loads(kw['input']),sel)
+                return N(returncode=0,stdout=json.dumps(dict(archiveSHA256=digest,bytes=len(raw),
+                                      payloadIdentity=sel['payloadIdentity'])).encode())
+            with patch.object(c,"UTILITY",fake),patch.dict(c.os.environ,{"HUB_NODE":sys.executable}), \
+                 patch.object(c,"read_attr",side_effect=lambda _,name:marker if name==QUARANTINE else origin), \
+                 patch.object(c.subprocess,"run",side_effect=simulate),contextlib.redirect_stdout(io.StringIO()):
+                summary=c.observe_expansion(download,result,sel,srv)
+            self.assertEqual(len(calls),2)
+            self.assertFalse(summary['appOpened'])
+            self.assertEqual(summary['expandedBundleQuarantine'],'browser-event-matches')

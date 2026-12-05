@@ -1,4 +1,5 @@
 """Hosted Mac native same-job ZIP provenance diagnostic. Does not start Hub."""
+import collect_venue as venue
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
@@ -92,11 +93,14 @@ def observe_expansion(downloads, result, selection, server):
               "payloadIdentity":selection["payloadIdentity"]}
     payload=json.dumps(expected).encode()
     bundle=downloads/APP
+    set_phase("archive-pinned")
     with PinnedZip(downloads,source,"arm64",expected["sha256"],expected["size"]) as pin:
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
+        set_phase("archive-request")
         opened=subprocess.run(args,capture_output=True,timeout=15)
         guard(opened.returncode==0,"archive-utility-request-failed")
+        set_phase("archive-bundle")
         end=time.monotonic()+65
         completed=None
         while time.monotonic()<end:
@@ -105,6 +109,7 @@ def observe_expansion(downloads, result, selection, server):
                 time.sleep(.5);continue
             guard(stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid()
                   and bundle.resolve(strict=True)==bundle,"expanded-bundle-identity")
+            set_phase("archive-payload")
             p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
                              capture_output=True,timeout=15)
             if p.returncode==0:
@@ -116,6 +121,7 @@ def observe_expansion(downloads, result, selection, server):
         guard(completed["payloadIdentity"]==expected["payloadIdentity"] and
               completed["archiveSHA256"]==expected["sha256"] and completed["bytes"]==expected["size"],
               "expanded-readback-mismatch")
+        set_phase("archive-marker")
         marker=classify_propagation(before,read_attr(bundle,QUARANTINE))
         guard(identity(bundle.lstat())==identity(s) and
               set(downloads.iterdir())=={source,bundle},"expanded-bundle-changed")
@@ -247,5 +253,5 @@ if __name__=="__main__":
     except Exception as e:
         # Fixed codes only; don't print file paths, local URLs or native browser output.
         code=str(e) if type(e) is ValueError and re.fullmatch("[a-z-]{1,48}",str(e)) else "unverified-native-step"
-        print("HUB_MAC_ZIP_INTAKE_UNVERIFIED reason="+code)
+        print("HUB_MAC_ZIP_INTAKE_UNVERIFIED reason="+code+" phase="+venue.phase)
         raise SystemExit(1)
