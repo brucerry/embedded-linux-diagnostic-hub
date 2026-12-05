@@ -69,6 +69,18 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         pause(min(.85,max(0,end-now())))
     raise AssertionError("metadata collection bound")
 
+def expansion_state(bundle, baseline, folder, source):
+    current=bundle.lstat()
+    # Never follow a different bundle or accept another UID/mode.
+    guard((current.st_dev,current.st_ino,current.st_mode,current.st_uid)==
+          (baseline.st_dev,baseline.st_ino,baseline.st_mode,baseline.st_uid) and
+          bundle.resolve(strict=True)==bundle,"expanded-bundle-replaced")
+    listed=set(folder.iterdir())
+    guard({source,bundle}<=listed,"expanded-files-missing")
+    if listed!={source,bundle}: return "expanded-download-directory-extra"
+    if identity(current)!=identity(baseline): return "expanded-root-metadata-moving"
+    return "stable"
+
 def observe_expansion(downloads, result, selection, server):
     source=downloads/ZIP
     before,origin,detail=poll_marker_classes(source,server,read_attr)
@@ -105,35 +117,54 @@ def observe_expansion(downloads, result, selection, server):
         set_phase("archive-bundle")
         end=time.monotonic()+65
         completed=None
+        anchor=None
+        state="expanded-bundle-not-seen"
+        observed_notice=False
         while time.monotonic()<end:
             try:s=bundle.lstat()
             except FileNotFoundError:
+                guard(anchor is None,"expanded-bundle-disappeared")
                 time.sleep(.5);continue
             guard(stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid()
                   and bundle.resolve(strict=True)==bundle,"expanded-bundle-identity")
+            if anchor is None:
+                anchor=(s.st_dev,s.st_ino,s.st_mode,s.st_uid)
+            guard((s.st_dev,s.st_ino,s.st_mode,s.st_uid)==anchor,"expanded-bundle-replaced")
             set_phase("archive-payload")
             p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
                              capture_output=True,timeout=15)
-            if p.returncode==0:
-                guard(0<len(p.stdout)<=4096,"expanded-readback-size")
-                completed=json.loads(p.stdout)
+            if p.returncode:
+                state="expanded-payload-not-verified"
+                time.sleep(.5);continue
+            guard(0<len(p.stdout)<=4096,"expanded-readback-size")
+            current=json.loads(p.stdout)
+            guard(current["payloadIdentity"]==expected["payloadIdentity"] and
+                  current["archiveSHA256"]==expected["sha256"] and current["bytes"]==expected["size"],
+                  "expanded-readback-mismatch")
+            set_phase("archive-marker")
+            bundle_marker=read_attr(bundle,QUARANTINE)
+            if observed=="browser-marked":
+                marker=classify_propagation(before,bundle_marker)
+            else:
+                marker="absent" if bundle_marker is None else "present-unbound"
+            state=expansion_state(bundle,s,downloads,source)
+            if not observed_notice:
+                print("::notice title=Hub Mac Archive Utility payload observation::"+json.dumps({
+                    "sha256":expected["sha256"],"payloadSHA256":current["payloadIdentity"]["inventorySHA256"],
+                    "state":state,"appOpened":False,"finalCustody":False
+                },sort_keys=True,separators=(",",":")),flush=True)
+                observed_notice=True
+            if state=="stable":
+                completed=current
                 break
+            pin.require_unchanged()
             time.sleep(.5)
-        guard(completed is not None,"expanded-payload-not-verified")
-        guard(completed["payloadIdentity"]==expected["payloadIdentity"] and
-              completed["archiveSHA256"]==expected["sha256"] and completed["bytes"]==expected["size"],
-              "expanded-readback-mismatch")
-        set_phase("archive-marker")
-        bundle_marker=read_attr(bundle,QUARANTINE)
-        if observed=="browser-marked":
-            marker=classify_propagation(before,bundle_marker)
-        else:
-            marker="absent" if bundle_marker is None else "present-unbound"
-        guard(identity(bundle.lstat())==identity(s) and
-              set(downloads.iterdir())=={source,bundle},"expanded-bundle-changed")
+        guard(completed is not None,state)
         pin.require_unchanged()
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
+        final_state=expansion_state(bundle,s,downloads,source)
+        guard(final_state=="stable",final_state)
     return {"expandedPayloadSHA256":completed["payloadIdentity"]["inventorySHA256"],
             "expandedPayloadFiles":completed["payloadIdentity"]["files"],
             "expandedBundleQuarantine":marker,"quarantineEventLinked":marker=="browser-event-matches","appOpened":False,"archiveUtilityUsed":True}
