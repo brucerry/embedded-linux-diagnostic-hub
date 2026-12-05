@@ -1,7 +1,7 @@
-name: Hub Linux native export role timing
+name: Hub Linux failed export settled file descriptors
 on:
     push:
-        branches: [ci/v060-linux-native-role-long-20261205]
+        branches: [ci/v060-linux-failed-export-fd-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,10 +9,10 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-native-role-long-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-failed-export-fd-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 65
+        timeout-minutes: 30
         defaults:
             run:
                 shell: bash
@@ -81,7 +81,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Verify this build by genuine FUSE mount and sandboxed desktop exit
+            - name: Compare settled export descriptors and memory on the exact FUSE build
               run: |
                   set -euo pipefail
                   umask 077
@@ -110,11 +110,13 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/pss.test.cjs" "$lane/native-soak-save.test.cjs" "$lane/native-family-timing.test.cjs" "$lane/native-family-summary.test.cjs" "$lane/role-pss.test.cjs" "$lane/pss-breakdown.test.cjs"
-                  (cd "$lane" && python3 -B test_witness.py)
-                  mkdir -m 700 "$work/family"
-                  timeout --kill-after=5s 3120s python3 -IB "$lane/observe-exit.py" 5 "$work/family-exit.json" -- \
-                      xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/family" "$digest" --native-export-family-timed > "$work/family-gui.json"
-                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
-                  node "$lane/native-family-summary.cjs" "$work/family-gui.json" "$work/family-exit.json" "$digest" --require-long-roles
+                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs" "$lane/settled-recovery.test.cjs" "$lane/settled-summary.test.cjs" "$lane/paired-live.test.cjs" "$lane/pss.test.cjs" "$lane/export-fd-ownership.test.cjs"
+                  for arm in save-control export-recovery; do
+                      mkdir -m 700 "$work/$arm"
+                      timeout --kill-after=5s 540s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--paired-$arm" > "$work/$arm-gui.json"
+                      printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  done
+                  node "$lane/paired-summary.cjs" "$work/export-recovery-gui.json" "$work/export-recovery-exit.json" \
+                      "$work/save-control-gui.json" "$work/save-control-exit.json" "$digest" --require-settled-fd

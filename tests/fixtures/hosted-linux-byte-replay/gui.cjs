@@ -202,7 +202,11 @@ async function main(args) {
                 const after=await live();
                 a.deepEqual(after,before,'timed workload package or runtime identity changed');
                 timedAdmission={before,after};
-            } else if(pairedArm) pairedRecovery=await require('./paired-live.cjs').runArm(pairedArm,hooks);
+            } else if(pairedArm) {
+                const {settledExportOwners}=require('./export-fd-ownership.cjs');
+                hooks.ownerEvidence=(expected)=>settledExportOwners(work,liveIdentity,expected);
+                pairedRecovery=await require('./paired-live.cjs').runArm(pairedArm,hooks);
+            }
             else settledRecovery=await runSettledRecovery(hooks);
         }
         let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null, treeComparison=null;

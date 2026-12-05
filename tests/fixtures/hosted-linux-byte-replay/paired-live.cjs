@@ -46,7 +46,9 @@ async function runArm(arm,h,clock=now,wait=sleep) {
         if(pss.kind==='observed') a.ok(Number.isSafeInteger(pssBytes)&&pssBytes>0&&pssBytes%1024===0);
         else a.equal(pssBytes,null);
         a.deepEqual(await h.identity(),before);
+        const settledExportDescriptors=h.ownerEvidence ? await h.ownerEvidence(before) : null;
         rows.push({ordinal,elapsedSlotMs,elapsedIdleMs,sharedCount,osOnlyCount,appOnlyCount,
+            settledExportDescriptors,
             rootedRssBytes:rss.rootedTreeRssBytes,osOnlyRssBytes:rss.osOnlyRssBytes,rootedPssBytes:pssBytes});
     }
     return {arm,sessionNonce:randomBytes(16).toString('hex'),configuration:{cycles,idleMs,slotMs,sampleBytes},

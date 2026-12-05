@@ -3,7 +3,7 @@ const a=require('node:assert/strict'),fs=require('node:fs');
 const {ASAR}=require('./gui.cjs');
 const {checkWindow,cycles,idleMs,slotMs,sampleBytes}=require('./paired-live.cjs');
 const {read}=require('./settled-summary.cjs');
-function project(g,closure,arm,digest){
+function project(g,closure,arm,digest,requireFd){
     a.match(digest,/^[0-9a-f]{64}$/);
     a.equal(g.kind,'same-job-appimage-gui');
     a.equal(g.artifactSHA256,digest);a.equal(g.asarSHA256,ASAR);
@@ -15,6 +15,10 @@ function project(g,closure,arm,digest){
     a.equal(s.arm,arm);a.match(s.sessionNonce,/^[0-9a-f]{32}$/);a.equal(s.sameMainAndRenderer,true);
     a.deepEqual(s.configuration,{cycles,idleMs,slotMs,sampleBytes});
     a.equal(s.rows.length,cycles+1);
+    if(requireFd) {
+        const {assertSettledOwnerReceipt}=require('./export-fd-ownership.cjs');
+        for(const r of s.rows)assertSettledOwnerReceipt(r.settledExportDescriptors);
+    }
     const rows=s.rows.map(({ordinal,elapsedSlotMs,elapsedIdleMs,rootedRssBytes,osOnlyRssBytes,sharedCount,osOnlyCount,appOnlyCount,rootedPssBytes},i)=>{
         a.equal(ordinal,i);checkWindow(elapsedIdleMs,idleMs);
         if(i)checkWindow(elapsedSlotMs,slotMs);else a.equal(elapsedSlotMs,0);
@@ -27,9 +31,10 @@ function project(g,closure,arm,digest){
     });
     return {id:s.sessionNonce,rows};
 }
-function contrast(exportGui,exportExit,controlGui,controlExit,digest){
-    const e=project(exportGui,exportExit,'export-recovery',digest);
-    const c=project(controlGui,controlExit,'successful-save-control',digest);
+function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=false){
+    a.equal(typeof requireFd,'boolean');
+    const e=project(exportGui,exportExit,'export-recovery',digest,requireFd);
+    const c=project(controlGui,controlExit,'successful-save-control',digest,requireFd);
     a.notEqual(e.id,c.id);
     const pssWindows={export:e.rows.filter(x=>x.rootedPssBytes!==null).length,
         control:c.rows.filter(x=>x.rootedPssBytes!==null).length};
@@ -47,7 +52,8 @@ function contrast(exportGui,exportExit,controlGui,controlExit,digest){
     });
     return {schema:3,kind:'hub-linux-matched-save-memory',dialogsPerCycle:3,order:['successful-save-control','export-recovery'],pssWindows,pss,appImageSha:digest,asarSha:ASAR,cycles,idleMs,slotMs,sampleBytes,
         exportBaselineBytes:e.rows[0].rootedRssBytes,controlBaselineBytes:c.rows[0].rootedRssBytes,rows,
-        sharedPagesMayBeCountedMoreThanOnce:true,repeatabilityEstablished:false,fullMemoryQualification:false};
+        sharedPagesMayBeCountedMoreThanOnce:true,repeatabilityEstablished:false,fullMemoryQualification:false,
+        ...(requireFd?{settledExportDescriptors:{scope:'main-and-primary-renderer-only',pairedWindowsEach:cycles+1}}:{})};
 }
 function publish(r){
     const m=n=>(n/1048576).toFixed(1);
@@ -62,8 +68,9 @@ function publish(r){
     return {txt,notice:'::notice title=Hub Linux matched save memory::'+buf};
 }
 if(require.main===module){
-    const [eg,ee,cg,ce,sha]=process.argv.slice(2);
-    const out=publish(contrast(read(eg),read(ee),read(cg),read(ce),sha));
+    const [eg,ee,cg,ce,sha,fd]=process.argv.slice(2);
+    a.ok(fd===undefined||fd==='--require-settled-fd');
+    const out=publish(contrast(read(eg),read(ee),read(cg),read(ce),sha,fd==='--require-settled-fd'));
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,out.txt+'\n');console.log(out.notice);
 }
 module.exports={contrast,publish};
