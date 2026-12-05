@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import os from 'node:os';
 import path from 'node:path';
-import {mkdtemp,writeFile,link,symlink,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,link,symlink,mkdir,realpath,rm} from 'node:fs/promises';
 import {admitCoexistence,snapshotOwnedProfile,PUBLIC_PORTABLE_SHA} from './portable-coexistence.mjs';
 const h=x=>x.repeat(64);
 function fixture() {
@@ -35,7 +35,7 @@ for(const [name,mutate] of [
     ['private path in receipt',x=>x.prior.path='C:/Profiles/User']
 ]) test('refuses '+name,()=>{const {expected,trial}=fixture();mutate(trial);assert.throws(()=>admitCoexistence(trial,expected));});
 test('real owned fixture snapshots detect mutation, reject aliases and spare unowned files',async()=>{
-    const dir=await mkdtemp(path.join(os.tmpdir(),'hub-v060-portable-'));
+    const dir=await mkdtemp(path.join(await realpath(os.tmpdir()),'hub-v060-portable-'));
     try {
         const f=path.join(dir,'settings.json');
         await writeFile(f,'old');
@@ -47,7 +47,11 @@ test('real owned fixture snapshots detect mutation, reject aliases and spare uno
         await link(f,alias);
         await assert.rejects(snapshotOwnedProfile(dir));
         await rm(alias);
-        await symlink(f,alias);
+        if(process.platform==='win32'){
+            const owned=path.join(dir,'owned');
+            await mkdir(owned);
+            await symlink(owned,alias,'junction');
+        }else await symlink(f,alias);
         await assert.rejects(snapshotOwnedProfile(dir));
     } finally {await rm(dir,{recursive:true,force:true});}
 });
