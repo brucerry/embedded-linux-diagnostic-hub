@@ -1,0 +1,58 @@
+name: Hub hosted Mac same Electron startup control
+on:
+  push:
+    branches: [ci/v060-macos-electron-control-20261205]
+permissions:
+  contents: read
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-electron-control-20261205' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
+      PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: frozen
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Package only the disposable same-version Electron control
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C frozen rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C frozen rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C frozen status --porcelain)"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          expected="$GITHUB_WORKSPACE/controller/tests/hosted-macos-electron-control"
+          work="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/hub-electron-control.XXXXXXXX")"
+          (cd frozen && npm ci --ignore-scripts)
+          node "$expected/build.cjs" "$GITHUB_WORKSPACE/frozen" "$work"
+          test -f "$work/out/mac-arm64/Hub Witness Control.app/Contents/Info.plist"
+          printf 'HUB_CONTROL=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Observe ordinary open, visible window, bounded sample and clean quit
+        working-directory: controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/xcrun swiftc -swift-version 5 tests/hosted-macos-first-open/witness.swift -o "$HUB_CONTROL/witness"
+          (ulimit -f 2048; python3 -B tests/hosted-macos-electron-control/observe.py "$HUB_CONTROL")
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'

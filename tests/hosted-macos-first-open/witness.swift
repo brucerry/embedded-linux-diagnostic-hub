@@ -266,6 +266,12 @@ if args.count == 2 && args[1] == "--compile-probe" {
     receipt = launchOnce(path: args[2])
 } else if hosted && args.count == 3 && args[1] == "--first-open-timeline" {
     receipt = launchOnce(path: args[2], timeline: true)
+} else if hosted && args.count == 5 && args[1] == "--process-identity",
+          let pid = Int32(args[2]), let epoch = Int64(args[3]),
+          args[4].hasSuffix("/Hub Witness Control.app/Contents/MacOS/Hub Witness Control") {
+    let app = verifiedApp(pid: pid, epoch: epoch, image: args[4])
+    receipt = Receipt(outcome: app?.bundleIdentifier == "com.diagnostic-hub.ci.witness-control" ?
+        "process-identity-verified" : "process-identity-unverified")
 } else if hosted && args.count == 5 && args[1] == "--observe-window",
           let pid = Int32(args[2]), let epoch = Int64(args[3]) {
     receipt = observeWindow(pid: pid, epoch: epoch, image: args[4])
