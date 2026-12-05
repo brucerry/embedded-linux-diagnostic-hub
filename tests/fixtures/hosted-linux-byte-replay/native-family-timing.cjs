@@ -15,6 +15,7 @@ function sampleValue(v){
 }
 async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,roleSmoke=false}={}){
     a.equal(typeof roleSmoke,'boolean');
+    a.ok(h.heap===undefined||(roleSmoke&&typeof h.heap==='function'));
     const start=clock();
     a.ok(Number.isFinite(start));
     let last=start,ordinal=0;
@@ -28,12 +29,18 @@ async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,
     a.equal(pids.length,2);a.notEqual(pids[0].pid,pids[1].pid);
     for(const p of pids)a.ok(Number.isInteger(p.pid)&&p.pid>1&&/^[1-9][0-9]*$/.test(p.start));
     const stable=async()=>{time();a.deepEqual(await h.identity(),pids);time();};
-    const rows=[];
+    const rows=[], heapRows=[];
     async function sample(cycle){
         await stable();
         const v=sampleValue(await h.measure());
         await stable();
-        rows.push({cycle,tMs:Math.floor(time()-start),...v});
+        const recordedAt=Math.floor(time()-start);
+        rows.push({cycle,tMs:recordedAt,...v});
+        if(h.heap&&(cycle===0||cycle===3)){
+            const counters=await h.heap(pids);
+            await stable();
+            heapRows.push({cycle,pssAtMs:recordedAt,heapAtMs:Math.floor(time()-start),counters});
+        }
     }
     async function one(){
         const before=time();
@@ -63,6 +70,7 @@ async function runNativeFamily(h,{clock=()=>performance.now(),wait=delay,signal,
     if(roleSmoke)a.ok(warmupCycles===1&&cycles===3&&warmupMs>=MIN_PACE_MS&&measuredMs>=3*MIN_PACE_MS);
     else a.ok(warmupMs>=WARMUP_MS&&measuredMs>=MEASURED_MS&&cycles>=MIN_CYCLES);
     return {kind:roleSmoke?'packaged-native-export-role-smoke':'packaged-native-export-family-timing',warmupMs,warmupCycles,measuredMs,cycles,rows,
+        ...(h.heap?{mainHeapSamples:heapRows}:{}),
         primaryIdentitiesStable:true,sandboxOwnership:'rooted-process-observation-only',
         reviewedLimitsApplied:false,allRequiredCases:false,fullMemoryQualification:false,coverageCredit:false};
 }

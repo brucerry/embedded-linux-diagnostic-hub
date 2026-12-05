@@ -1,7 +1,7 @@
-name: Hub Linux native export role smoke
+name: Hub Linux packaged main heap paired smoke
 on:
     push:
-        branches: [ci/v060-linux-native-role-smoke-20261205]
+        branches: [ci/v060-linux-main-heap-pair-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,10 +9,10 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-native-role-smoke-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-main-heap-pair-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 25
+        timeout-minutes: 29
         defaults:
             run:
                 shell: bash
@@ -81,7 +81,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Verify this build by genuine FUSE mount and sandboxed desktop exit
+            - name: Compare sampled and control runs of the same FUSE package
               run: |
                   set -euo pipefail
                   umask 077
@@ -110,11 +110,17 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/pss.test.cjs" "$lane/native-soak-save.test.cjs" "$lane/native-family-timing.test.cjs" "$lane/native-family-summary.test.cjs" "$lane/role-pss.test.cjs" "$lane/pss-breakdown.test.cjs"
+                  node --test "$lane/export-failure.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/pss.test.cjs" "$lane/native-soak-save.test.cjs" "$lane/native-family-timing.test.cjs" "$lane/native-family-summary.test.cjs" "$lane/role-pss.test.cjs" "$lane/pss-breakdown.test.cjs" "$lane/main-memory.test.cjs" "$lane/main-memory-pair.test.cjs"
                   (cd "$lane" && python3 -B test_witness.py)
-                  mkdir -m 700 "$work/family"
-                  timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$work/family-exit.json" -- \
-                      xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/family" "$digest" --native-export-role-smoke > "$work/family-gui.json"
-                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
-                  node "$lane/native-family-summary.cjs" "$work/family-gui.json" "$work/family-exit.json" "$digest" --role-smoke
+                  run_arm() {
+                      local label="$1" mode="$2"
+                      mkdir -m 700 "$work/$label"
+                      timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$work/$label-exit.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$label" "$digest" "$mode" > "$work/$label-gui.json"
+                      printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  }
+                  run_arm control --native-export-role-smoke
+                  run_arm sampled --native-export-role-heap-smoke
+                  node "$lane/main-memory-pair.cjs" "$work/sampled-gui.json" "$work/sampled-exit.json" \
+                      "$work/control-gui.json" "$work/control-exit.json" "$digest"

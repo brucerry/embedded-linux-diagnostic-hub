@@ -87,13 +87,14 @@ async function attestLive({app,image,work,expected,builtExeHash,asar}) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--native-export-family-timed','--native-export-role-smoke','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--native-export-family-timed','--native-export-role-smoke','--native-export-role-heap-smoke','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
     const settledExport=option==='--settled-export-recovery';
     const pairedArm=option==='--paired-export-recovery'?'export-recovery':option==='--paired-save-control'?'successful-save-control':null;
-    const roleSmoke=option==='--native-export-role-smoke';
+    const heapSmoke=option==='--native-export-role-heap-smoke';
+    const roleSmoke=heapSmoke||option==='--native-export-role-smoke';
     const nativeFamily=roleSmoke||option==='--native-export-family-timed';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
         ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
@@ -198,7 +199,9 @@ async function main(args) {
                 const live=()=>attestLive({app,image,work,expected,builtExeHash,asar});
                 const before=await live();
                 a.deepEqual([before.pid,before.rendererPid],[owners.main,owners.renderer]);
-                nativeFamilyDiagnostic=await require('./native-family-timing.cjs').runNativeFamily(hooks,{roleSmoke});
+                const timedHooks={...hooks};
+                if(heapSmoke)timedHooks.heap=(pids)=>require('./main-memory.cjs').readMain(app,pids,liveIdentity);
+                nativeFamilyDiagnostic=await require('./native-family-timing.cjs').runNativeFamily(timedHooks,{roleSmoke});
                 const after=await live();
                 a.deepEqual(after,before,'timed workload package or runtime identity changed');
                 timedAdmission={before,after};
