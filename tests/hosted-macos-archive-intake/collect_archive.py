@@ -8,6 +8,7 @@ from same_job_delivery import Delivery,PinnedZip
 from collect_venue import guard,output,executable,wd,wait_for,set_phase
 from check_venue import BROWSER
 from archive_expansion import APP, ZIP, UTILITY, QUARANTINE, classify_propagation, expansion_argv
+from first_open import observe_first_open
 from same_job_delivery import identity
 import stat
 import time
@@ -426,6 +427,15 @@ def browser_fixture(archive,selection):
                     result.update(observe_expansion(downloads,result,selection,server))
                     guard(gate()=="assessments enabled","gatekeeper-not-enabled")
                     result["gatekeeperPolicyUnchanged"]=True
+                    witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
+                    if witness:
+                        set_phase("stock-first-open")
+                        launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate)
+                        print("::notice title=Hub hosted Mac stock first-open result::"+json.dumps({
+                            **launch,"source":SOURCE,"tree":TREE,"arch":"arm64",
+                            "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
+                            "externalDownloadProven":False,"releaseAcceptance":False
+                        },sort_keys=True,separators=(",",":")),flush=True)
                 finally:
                     server.shutdown()
                     thread.join(timeout=9)
@@ -471,7 +481,9 @@ def main():
         result=browser_fixture(archive,item)
     result["kind"]="hosted-mac-loopback-archive-expansion"
     result["source"]=SOURCE; result["tree"]=TREE; result["arch"]="arm64"
-    print("::notice title=Hub hosted local Mac ZIP native expansion::"+json.dumps(result,sort_keys=True,separators=(",",":")))
+    title=("Hub hosted local Mac ZIP prelaunch expansion" if os.environ.get("HUB_FIRST_OPEN_WITNESS")
+           else "Hub hosted local Mac ZIP native expansion")
+    print("::notice title="+title+"::"+json.dumps(result,sort_keys=True,separators=(",",":")))
 
 if __name__=="__main__":
     try:main()

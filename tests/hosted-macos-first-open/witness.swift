@@ -73,14 +73,34 @@ func launchOnce(path: String) -> Receipt {
     return Receipt(outcome: "open-unresolved")
 }
 
+func quitObserved(pid: Int32, epoch: Int64, image: String) -> Receipt {
+    guard pid > 0,
+          let app = NSRunningApplication(processIdentifier: pid),
+          let launch = app.launchDate,
+          Int64(launch.timeIntervalSince1970 * 1000) == epoch,
+          app.executableURL?.path == image,
+          !app.isTerminated
+    else { return Receipt(outcome: "quit-identity-unverified") }
+    guard app.terminate() else { return Receipt(outcome: "quit-request-refused") }
+    let deadline = ProcessInfo.processInfo.systemUptime + 17
+    repeat {
+        if app.isTerminated { return Receipt(outcome: "normal-quit-observed") }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    return Receipt(outcome: "quit-unresolved")
+}
+
 let args = CommandLine.arguments
 let receipt: Receipt
+let hosted = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" &&
+             ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
 if args.count == 2 && args[1] == "--compile-probe" {
     receipt = Receipt(outcome: "compiled-not-launched")
-} else if args.count == 3 && args[1] == "--first-open" &&
-            ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" &&
-            ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+} else if hosted && args.count == 3 && args[1] == "--first-open" {
     receipt = launchOnce(path: args[2])
+} else if hosted && args.count == 5 && args[1] == "--quit-observed",
+          let pid = Int32(args[2]), let epoch = Int64(args[3]) {
+    receipt = quitObserved(pid: pid, epoch: epoch, image: args[4])
 } else {
     receipt = Receipt(outcome: "invocation-refused")
 }

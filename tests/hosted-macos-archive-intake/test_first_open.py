@@ -1,0 +1,40 @@
+import hashlib, tempfile, unittest
+from pathlib import Path
+from first_open import check_session, scope, verify_images
+from archive_expansion import APP
+
+class FirstOpen(unittest.TestCase):
+    def test_session_must_be_fresh_and_quarantine_bound(self):
+        s={"sha256":"a","size":1,"payloadIdentity":{"inventorySHA256":"b","files":265}}
+        r=dict(archiveSHA256="a",bytes=1,expandedPayloadSHA256="b",expandedPayloadFiles=265,
+               appOpened=False,appLaunched=False,externalDownloadProven=False,releaseAcceptance=False,
+               gatekeeperQualified=False,archiveUtilityUsed=True,expandedRootModeClass="safe",
+               originClass="exact-loopback",quarantineClass="browser-marked",
+               expandedBundleQuarantine="browser-event-matches",quarantineEventLinked=True)
+        g=lambda:"assessments enabled"
+        check_session(s,r,g)
+        for key,value in (("appOpened",True),("quarantineEventLinked",False),
+                          ("expandedBundleQuarantine","present-unbound"),("archiveSHA256","wrong")):
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                check_session(s,{**r,key:value},g)
+
+    def test_runtime_relocation_does_not_bypass_byte_match(self):
+        with tempfile.TemporaryDirectory() as d:
+            b=Path(d).resolve()/APP
+            x=b/"Contents/MacOS/Diagnostic Hub"
+            r=b/"Contents/Resources/app.asar"
+            x.parent.mkdir(parents=True);r.parent.mkdir(parents=True)
+            x.write_bytes(b"binary");r.write_bytes(b"payload")
+            p=dict(executableSHA256=hashlib.sha256(b"binary").hexdigest(),
+                   asarSHA256=hashlib.sha256(b"payload").hexdigest())
+            verify_images(b,x,p)
+            r.write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError,"open-runtime-digest"):
+                verify_images(b,x,p)
+
+    def test_descendants_and_path_scoped_helpers(self):
+        b=Path("/tmp/Diagnostic Hub.app")
+        rows={10:(1,"t0",str(b)+"/Contents/MacOS/Diagnostic Hub"),11:(10,"t1","helper"),
+              12:(11,"t2","grandchild"),13:(1,"t3",str(b)+"/Contents/Frameworks/helper"),
+              14:(1,"t4","unrelated")}
+        self.assertEqual(set(scope(rows,10,b)),{10,11,12,13})
