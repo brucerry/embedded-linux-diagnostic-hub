@@ -130,7 +130,7 @@ try {
     }
     if ($RuntimeControl) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runtime-control.ps1') -Destination (Join-Path $root 'runtime-control.ps1')
-        node (Join-Path $PSScriptRoot 'runtime-stage-cli.cjs') $root $Source
+        node (Join-Path $PSScriptRoot 'runtime-stage-cli.cjs') $root $Source $payloadDigest
         if ($LASTEXITCODE -ne 0) { throw 'Runtime control staging failed.' }
     }
     $stage = 'credentialed-launch'
