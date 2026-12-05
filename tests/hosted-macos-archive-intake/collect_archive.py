@@ -136,6 +136,20 @@ def observe_root_anchor(bundle, observed, anchor):
     mode=mode_class(observed.st_mode)
     return (key if mode=="safe" else anchor),mode
 
+def extra_entry_counts(folder, source, bundle):
+    counts={"directory":0,"regular":0,"symlink":0,"other":0,"disappeared":0}
+    for path in folder.iterdir():
+        if path in (source,bundle):continue
+        guard(sum(counts.values())<16,"expanded-directory-observation-bound")
+        try:mode=path.lstat().st_mode
+        except FileNotFoundError:
+            counts["disappeared"]+=1
+            continue
+        key=("directory" if stat.S_ISDIR(mode) else "regular" if stat.S_ISREG(mode)
+             else "symlink" if stat.S_ISLNK(mode) else "other")
+        counts[key]+=1
+    return counts
+
 def expansion_state(bundle, baseline, folder, source):
     current=bundle.lstat()
     guard(bundle_root_key(bundle,current)==bundle_root_key(bundle,baseline),"expanded-bundle-replaced")
@@ -189,6 +203,7 @@ def observe_expansion(downloads, result, selection, server):
         state="expanded-bundle-not-seen"
         observed_notice=False
         mode_notice=False
+        extra_notice=False
         while time.monotonic()<end:
             try:s=bundle.lstat()
             except FileNotFoundError:
@@ -208,9 +223,24 @@ def observe_expansion(downloads, result, selection, server):
                 state="expanded-root-mode-"+mode
                 pin.require_unchanged()
                 time.sleep(.5);continue
+            # Wait cheaply while Archive Utility still has sibling staging
+            # entries. The final directory must contain only the ZIP and app.
+            state=expansion_state(bundle,s,downloads,source)
+            if state!="stable":
+                if state=="expanded-download-directory-extra" and not extra_notice:
+                    print("::notice title=Hub Mac staging-entry observation::"+json.dumps({
+                        "sha256":expected["sha256"],"entryTypes":extra_entry_counts(downloads,source,bundle),
+                        "finalCustody":False,"appOpened":False
+                    },sort_keys=True,separators=(",",":")),flush=True)
+                    extra_notice=True
+                pin.require_unchanged()
+                time.sleep(.5);continue
             set_phase("archive-payload")
-            p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
-                             capture_output=True,timeout=15)
+            try:
+                p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
+                                 capture_output=True,timeout=15)
+            except subprocess.TimeoutExpired:
+                raise ValueError("expanded-payload-verifier-timeout") from None
             if p.returncode:
                 state="expanded-payload-not-verified"
                 time.sleep(.5);continue

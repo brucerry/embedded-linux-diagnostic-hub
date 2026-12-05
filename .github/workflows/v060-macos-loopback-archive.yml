@@ -1,7 +1,7 @@
 name: Hub hosted Mac archive expansion
 on:
   push:
-    branches: [ci/v060-macos-pin-first-safe-archive-root-20261205]
+    branches: [ci/v060-macos-settle-before-payload-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-pin-first-safe-archive-root-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-settle-before-payload-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 24
@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos-pin-first-safe-archive-root-20261205 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-settle-before-payload-20261205 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]

@@ -1,6 +1,6 @@
 import io,os,stat,tempfile,time,unittest,zipfile
 from pathlib import Path
-from collect_archive import expansion_state,archived_root_mode,observe_root_anchor
+from collect_archive import expansion_state,archived_root_mode,observe_root_anchor,extra_entry_counts
 from archive_expansion import APP,ZIP
 class ExpansionState(unittest.TestCase):
     def setUp(self):
@@ -69,3 +69,13 @@ class ExpansionState(unittest.TestCase):
         self.b.symlink_to(self.d/'actual',target_is_directory=True)
         with self.assertRaisesRegex(ValueError,'^expanded-bundle-path$'):
             observe_root_anchor(self.b,self.b.lstat(),None)
+
+
+    def test_side_entry_observation_only_returns_type_counts(self):
+        (self.d/'custom-hidden-name').touch()
+        (self.d/'custom-scratch-directory').mkdir()
+        (self.d/'not-followed').symlink_to(self.d/'unavailable-target')
+        counts=extra_entry_counts(self.d,self.a,self.b)
+        self.assertEqual(counts,dict(directory=1,regular=1,symlink=1,other=0,disappeared=0))
+        self.assertNotIn('custom',str(counts))
+        self.assertEqual(self.state(),'expanded-download-directory-extra')
