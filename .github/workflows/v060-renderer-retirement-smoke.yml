@@ -1,0 +1,50 @@
+name: Hub v0.6.0 Automation retirement observer smoke
+on:
+  push:
+    branches: [ci/v060-renderer-retirement-root-base-20261205]
+permissions:
+  contents: read
+jobs:
+  retirement-observer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Prepare frozen Automation renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen=f39aa271c60b974028c4fb8b7e96143fb8076f44
+          test "$(git rev-parse HEAD^)" = "$frozen"
+          test "$(git rev-parse "$frozen^{tree}")" = 410e22151e36349f50e4e1a063a6c5ca3b49366a
+          root="$RUNNER_TEMP/hub-source"
+          mkdir "$root"
+          git archive "$frozen" | tar -xf - -C "$root"
+          source="$GITHUB_WORKSPACE/tests/hosted-retirement"
+          cd "$root"
+          test "$(git hash-object src/features/automation/activity-release.ts)" = e2ff4fd80f25cbb6778f62d7b53593937722489e
+          printf '%s  %s\n' 53c4e9f4d6348698e09ffad6a151aa87a1408d2c58207a6833b634223cae36e2 src/features/automation/AutomationPage.tsx | sha256sum -c
+          git apply --check "$source/observed-source.patch"
+          git apply "$source/observed-source.patch"
+          cp "$source/observed-activity-release-retry.spec.ts" tests/ui/
+          cp "$source/playwright.retirement.config.ts" .
+          test "$(node -p 'require("./package-lock.json").packages["node_modules/playwright"].version')" = 1.63.0
+          npm ci --no-audit --no-fund
+          WEB_BASE_PATH=/ node node_modules/vite/bin/vite.js build --mode web --outDir private-observed-renderer
+          node node_modules/playwright/cli.js test --config playwright.retirement.config.ts --list
+      - name: Verify the live failure remains owned until explicit retry acknowledgement
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/hub-source"
+          export HUB_TEST_CHROME="$(command -v google-chrome)"
+          test -x "$HUB_TEST_CHROME"
+          "$HUB_TEST_CHROME" --version
+          timeout 80 node node_modules/playwright/cli.js test --config playwright.retirement.config.ts
+          echo '::notice title=Hub live Automation retirement witness::{"actualRenderer":true,"syntheticHost":true,"idleOwned":0,"failedOwned":1,"retryPending":1,"acknowledgedOwned":0,"hardwareAccess":false,"packagedMemoryQualification":false}'
