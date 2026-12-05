@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,[string]$EvidenceDirectory = '',[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove,[string]$PortableBaseline = '')
 $ErrorActionPreference = 'Stop'
 if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($ObserveRemoveOnly -and $ConfirmRemove)) {
     throw 'Distinct diagnostic modes required.'
@@ -6,6 +6,10 @@ if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($Observ
 if (($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove) -and $EvidenceDirectory) { throw 'Maintenance cannot emit a first-launch receipt.' }
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
+if ($PortableBaseline -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
+    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-portable-coexistence-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+    throw 'Coexistence requires the dedicated hosted diagnostic branch.'
+}
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 $asset = 'Diagnostic-Hub-Windows-x64-Setup.exe'
 $manifest = 'release/win-unpacked/diagnostic-hub-setup-payload.json'
@@ -15,6 +19,15 @@ function Read-Ordinary([string]$File,[long]$Limit) {
     $item = Get-Item -LiteralPath $File -Force
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt $Limit) { throw 'Unexpected staged input.' }
     return $item
+}
+$legacyHash='e8efaf74152a8d116e180a0f7c3ea8abe24658801e5210db01728240895c2224'
+if ($PortableBaseline) {
+    $legacySource=Read-Ordinary $PortableBaseline 150000000
+    if ($legacySource.FullName -ine [IO.Path]::GetFullPath($PortableBaseline) -or
+        $legacySource.Directory.Parent.FullName -ine [IO.Path]::GetFullPath($env:RUNNER_TEMP) -or
+        $legacySource.Directory.Name -cnotmatch '^hub-legacy-[a-f0-9]{32}$' -or
+        $legacySource.Name -cne 'Diagnostic-Hub.exe' -or
+        (Get-FileHash -LiteralPath $legacySource.FullName).Hash.ToLowerInvariant() -cne $legacyHash) { throw 'Pinned legacy portable refused.' }
 }
 $meta = Read-Ordinary $descriptor 2048
 $info = Get-Content -LiteralPath $meta.FullName -Raw | ConvertFrom-Json
@@ -77,6 +90,18 @@ try {
     foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','repair.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
+    if ($PortableBaseline) {
+        $nodePath=(Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        $nodeInput=Read-Ordinary $nodePath 268435456
+        foreach ($inputItem in @(@{Source=$legacySource.FullName; Name='prior-portable.exe'; SHA=$legacyHash},
+             @{Source=$nodeInput.FullName; Name='hub-node.exe'; SHA=(Get-FileHash -LiteralPath $nodeInput.FullName).Hash.ToLowerInvariant()},
+             @{Source=(Join-Path $PSScriptRoot 'portable-coexistence.mjs'); Name='portable-coexistence.mjs';
+               SHA=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'portable-coexistence.mjs')).Hash.ToLowerInvariant()})) {
+            $dst=Join-Path $root $inputItem.Name
+            Copy-Item -LiteralPath $inputItem.Source -Destination $dst
+            if ((Get-FileHash -LiteralPath $dst).Hash.ToLowerInvariant() -cne $inputItem.SHA) { throw 'Coexistence staging changed.' }
+        }
+    }
     if ($ObserveRemoveOnly -or $ConfirmRemove) {
         $nativeNode = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
         $nodeFile = Read-Ordinary $nativeNode.Source 268435456
@@ -114,6 +139,7 @@ try {
     if ($MaintenanceOnly) { $start.ArgumentList.Add('-MaintenanceOnly') }
     if ($ObserveRemoveOnly) { $start.ArgumentList.Add('-ObserveRemoveOnly') }
     if ($ConfirmRemove) { $start.ArgumentList.Add('-ConfirmRemove') }
+    if ($PortableBaseline) { $start.ArgumentList.Add('-SeededPortableCoexistence') }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -185,6 +211,17 @@ try {
         if ($rows.Count -ne 1 -or $repairRows.Count -ne 0 -or $cancelRows.Count -ne 0) { throw 'Expected one first-launch receipt only.' }
         $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
         & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
+        if ($PortableBaseline) {
+            $markers=@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true' })
+            if ($markers.Count -ne 1) { throw 'Coexistence witness missing.' }
+            $record.kind='seeded-portable-coexistence'
+            $record.priorPortableSHA256=$legacyHash
+            $record.seededProfilePreserved=$true
+            $record.dedicatedProfileObserved=$true
+            $record.priorPortableExecuted=$false
+            $record.setupUpgradeTested=$false
+            $record.rollbackTested=$false
+        }
     }
 } catch {
     $inner = $_.Exception
@@ -227,6 +264,10 @@ if ($MaintenanceOnly) {
     return
 }
 
+if ($PortableBaseline) {
+    Write-Output ('::notice title=Windows Setup seeded portable coexistence::' + ($record | ConvertTo-Json -Compress))
+    return
+}
 if ($EvidenceDirectory) {
     $base = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
     $destination = [IO.Path]::GetFullPath($EvidenceDirectory)

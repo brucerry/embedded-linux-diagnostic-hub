@@ -1,11 +1,12 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,[switch]$MaintenanceOnly,[switch]$ObserveRemoveOnly,[switch]$ConfirmRemove,[switch]$SeededPortableCoexistence)
 $ErrorActionPreference = 'Stop'
 if (($MaintenanceOnly -and ($ObserveRemoveOnly -or $ConfirmRemove)) -or ($ObserveRemoveOnly -and $ConfirmRemove)) {
     throw 'Distinct diagnostic modes required.'
 }
+if ($SeededPortableCoexistence -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove)) { throw 'Coexistence mode is distinct.' }
 $ObserveRemoveOnly = $ObserveRemoveOnly -or $ConfirmRemove
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -105,6 +106,26 @@ $privateHome = Join-Path $env:USERPROFILE ('Hub-CI-owned-' + [guid]::NewGuid().T
 if (Test-Path -LiteralPath $privateHome) { throw 'Install path already exists.' }
 New-Item -ItemType Directory -Path $privateHome | Out-Null
 if ((Get-Item -LiteralPath $privateHome).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Install target ancestor is aliased.' }
+function Get-PortableSeedSnapshot([string]$Profile) {
+    $item=Get-Item -LiteralPath $Profile -Force
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Seeded profile scope invalid.' }
+    $json=@(& (Join-Path $PSScriptRoot 'hub-node.exe') (Join-Path $PSScriptRoot 'portable-coexistence.mjs') --profile-snapshot $item.FullName)
+    if ($LASTEXITCODE -ne 0 -or $json.Count -ne 1 -or $json[0].Length -gt 512) { throw 'Seeded profile sample refused.' }
+    $proof=$json[0] | ConvertFrom-Json
+    if ($proof.entries -ne 3 -or $proof.bytes -le 0 -or $proof.bytes -gt 128 -or $proof.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Seeded profile shape differed.' }
+    return $json[0]
+}
+if ($SeededPortableCoexistence) {
+    $portable=Join-Path $PSScriptRoot 'prior-portable.exe'
+    $portableSHA='e8efaf74152a8d116e180a0f7c3ea8abe24658801e5210db01728240895c2224'
+    if ((Get-FileHash -LiteralPath $portable).Hash.ToLowerInvariant() -cne $portableSHA) { throw 'Prior portable bytes changed.' }
+    $oldProfile=Join-Path $privateHome 'PortableFixture'
+    [void][IO.Directory]::CreateDirectory($oldProfile)
+    [void][IO.Directory]::CreateDirectory((Join-Path $oldProfile 'reports'))
+    [IO.File]::WriteAllText((Join-Path $oldProfile 'settings.json'),'{"ciOwned":true}')
+    [IO.File]::WriteAllText((Join-Path $oldProfile 'reports/fixture.json'),'{"ciReport":true}')
+    $oldBefore=Get-PortableSeedSnapshot $oldProfile
+}
 $install = Join-Path $privateHome 'App'
 if ($install -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$' -or (Test-Path -LiteralPath $install)) { throw 'Install path cannot be bound unambiguously.' }
 $manifestPath = Join-Path $PWD 'release/win-unpacked/diagnostic-hub-setup-payload.json'
@@ -296,6 +317,20 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE final-installed-app-hash-verified'
     $phase = 'app-stream-verification'
     if ($appOutputPresence -ceq 'overflow' -or $appErrorPresence -cne 'empty') { throw 'Installed app wrote unexpected error output or exceeded its output bound.' }
+    if ($SeededPortableCoexistence) {
+        if ((Get-PortableSeedSnapshot $oldProfile) -cne $oldBefore -or
+            (Get-FileHash -LiteralPath $portable).Hash.ToLowerInvariant() -cne $portableSHA) { throw 'Seeded legacy profile or EXE changed.' }
+        $installID=$registration.installationId
+        if ($installID -isnot [string] -or $installID -cnotmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$') { throw 'Dedicated profile identity missing.' }
+        $hubData=Join-Path $env:APPDATA 'DiagnosticHub'
+        $profiles=Join-Path $hubData 'profiles'
+        $newProfile=Join-Path $profiles $installID
+        foreach ($d in @($hubData,$profiles,$newProfile)) {
+            $entry=Get-Item -LiteralPath $d -Force
+            if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Dedicated profile invalid.' }
+        }
+        Write-Output 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true'
+    }
     $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; coldDefaultProfile=$true; launchArgumentCount=0; stderrEmpty=$true; runtimeOverrideCount=0; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
