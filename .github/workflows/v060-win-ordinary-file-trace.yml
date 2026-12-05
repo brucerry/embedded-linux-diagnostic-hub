@@ -1,7 +1,7 @@
 name: Hub Windows ordinary-file known writer trace
 on:
   push:
-    branches: [ci/v060-windows-file-trace-owned-completion-20261205]
+    branches: [ci/v060-windows-file-trace-extra-event-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
           github.event.repository.private == false && github.event_name == 'push' &&
-          github.ref == 'refs/heads/ci/v060-windows-file-trace-owned-completion-20261205' &&
+          github.ref == 'refs/heads/ci/v060-windows-file-trace-extra-event-20261205' &&
           github.run_attempt == 1 }}
     runs-on: windows-2025
     timeout-minutes: 5

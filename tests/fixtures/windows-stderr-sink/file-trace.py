@@ -20,6 +20,32 @@ def utc(raw):
 EXPECT = {"first": (0, 37, "shared"), "second": (37, 61, "shared"), "decoy": (0, 79, "decoy")}
 
 
+def unbound_writer_class(writers, pid, tid, stamp, fields, objects):
+    pairs = [role for role, v in writers.items() if (pid, tid) == (v["pid"], v["thread"])]
+    if pairs:
+        return f"{pairs[0]}_writer_outside_window"
+    pid_known = any(v["pid"] == pid for v in writers.values())
+    tid_known = any(v["thread"] == tid for v in writers.values())
+    if pid_known and tid_known:
+        return "known_writer_crossed_identity"
+    pid_kind = "system" if pid == 4 else "zero" if pid == 0 else "known" if pid_known else "foreign"
+    tid_kind = "known" if tid_known else "other"
+    if stamp < min(v["begin"] for v in writers.values()):
+        phase = "early"
+    elif stamp > max(v["end"] for v in writers.values()):
+        phase = "late"
+    elif any(v["begin"] <= stamp <= v["end"] for v in writers.values()):
+        phase = "during"
+    else:
+        phase = "between"
+    n = fields.get("iosize") or fields.get("transfersize")
+    n = num(n) if n else 0
+    size = "page" if n and n % 4096 == 0 else "other"
+    obj = fields.get("fileobject")
+    same = "same" if obj and num(obj) in objects.values() else "other"
+    return f"extra_{pid_kind}_{tid_kind}_{phase}_{size}_{same}"
+
+
 def evaluate(xml, loss, truth, counts):
     trace.loss_known_zero(loss)
     require(truth["kind"] == "hub-file-truth" and truth["order"] == ["first", "second"] and
@@ -108,7 +134,8 @@ def evaluate(xml, loss, truth, counts):
         pid, tid = num(exe.get("ProcessID")), num(threads[0])
         matches = [k for k, v in writers.items() if (pid, tid) == (v["pid"], v["thread"]) and
                    v["begin"] <= stamp <= v["end"]]
-        require(len(matches) == 1, "unexpected_owned_file_writer")
+        if len(matches) != 1:
+            raise trace.Unverified(unbound_writer_class(writers,pid,tid,stamp,fields,objects))
         who = matches[0]
         off, count, want = EXPECT[who]
         require(role == want, f"{who}_wrong_sink")

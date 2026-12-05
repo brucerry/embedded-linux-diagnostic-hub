@@ -74,7 +74,7 @@ class FileTrace(unittest.TestCase):
         event(r,10,4000,{"FileName":ROOT+r"\other.bin","FileKey":"0xabc"})
         with self.assertRaisesRegex(trace.trace.Unverified,"file_key_reused"): run(r)
     def test_unexpected_writer_and_range(self):
-        for key,value,why in (("IssuingThreadId","99","unexpected_owned_file_writer"),
+        for key,value,why in (("IssuingThreadId","99","extra_known_other_during"),
                               ("Offset","36","second_offset_other"),
                               ("IoSize","60","second_length_short"),
                               ("FileObject","81","file_writer_closure_unverified")):
@@ -142,10 +142,24 @@ class FileTrace(unittest.TestCase):
         r=fixture()
         r[3].find("EventData/Data[@Name='Offset']").text="0xffffffffffffffff"
         with self.assertRaisesRegex(trace.trace.Unverified,"second_offset_sentinel"): run(r)
+    def test_extra_writer_reasons_keep_rejection(self):
+        for pid,tid,stamp,reason in (
+            (4,99,3500,"extra_system_other_late_page_same"),
+            (0,30,3500,"extra_zero_known_late_page_same"),
+            (29,99,3500,"extra_foreign_other_late_page_same"),
+            (20,31,3500,"known_writer_crossed_identity"),
+            (20,30,3500,"first_writer_outside_window"),
+            (29,99,500,"extra_foreign_other_during_page_same"),
+        ):
+            with self.subTest(reason=reason):
+                r=fixture()
+                event(r,16,stamp,{"FileKey":"0xabc","Offset":0,"IoSize":4096,"FileObject":50,
+                                  "IssuingThreadId":tid},pid)
+                with self.assertRaisesRegex(trace.trace.Unverified,reason): run(r)
     def test_wrong_time_or_provider(self):
         r=fixture()
         r[2].find("System/TimeCreated").set("SystemTime","2023-11-14T22:13:20.004000Z")
-        with self.assertRaisesRegex(trace.trace.Unverified,"unexpected_owned_file_writer"): run(r)
+        with self.assertRaisesRegex(trace.trace.Unverified,"first_writer_outside_window"): run(r)
         r=fixture()
         r[2].find("System/Provider").set("Guid","{00000000-0000-0000-0000-000000000000}")
         with self.assertRaisesRegex(trace.trace.Unverified,"file_writer_closure_unverified"): run(r)
