@@ -1,7 +1,7 @@
-name: Hub hosted Mac main-thread sampler control
+name: Hub hosted Mac sampler shape controls
 on:
   push:
-    branches: [ci/v060-macos-main-sampler-control-20261205]
+    branches: [ci/v060-macos-sampler-shape-control-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-main-sampler-control-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-sampler-shape-control-20261205' &&
       github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Sample a disposable control process, not Hub
+      - name: Validate native sample shape controls without opening Hub
         working-directory: tests/hosted-macos-main-sampler
         shell: bash
         run: |
