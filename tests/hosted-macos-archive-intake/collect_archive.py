@@ -2,6 +2,7 @@
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
+from marker_shape import shape
 from same_job_delivery import Delivery,PinnedZip
 from collect_venue import guard,output,executable,wd,wait_for,set_phase
 from check_venue import BROWSER
@@ -71,7 +72,8 @@ def observe_expansion(downloads, result, selection, server):
     before,origin,detail=poll_marker_classes(source,server,read_attr)
     print("::notice title=Hub local Mac ZIP metadata admission::"+json.dumps({
         **detail,"archiveSHA256":result["archiveSHA256"],"bytes":result["bytes"],
-        "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False
+        "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False,
+        "quarantineShape":shape(before)
     },sort_keys=True,separators=(",",":")),flush=True)
     guard(detail["quarantineClass"]=="browser-marked","zip-quarantine-"+detail["quarantineClass"])
     guard(detail["originClass"]=="exact-loopback","zip-origin-"+detail["originClass"])
