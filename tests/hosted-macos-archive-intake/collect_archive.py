@@ -415,7 +415,8 @@ def observe_cleanup(resource, stage):
     value=resource.__enter__()
     owned_identity=None
     runner=None
-    if stage=="helper-directory-cleanup" and os.environ.get("HUB_MAC_FINDER_FINALIZATION")=="1":
+    if (stage=="helper-directory-cleanup" and os.environ.get("HUB_MAC_FINDER_FINALIZATION")=="1"
+        and isinstance(resource,tempfile.TemporaryDirectory) and type(value) is str):
         runner=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
         root=Path(value)
         if root.parent==runner and root.name.startswith("hub-local-archive-browser-"):
@@ -481,7 +482,7 @@ def browser_fixture(archive,selection,*,expansion=None,post_download=None):
         guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-quarantined-electron-20261205",
               "refs/heads/ci/v060-macos-quarantined-appkit-20261205",
               "refs/heads/ci/v060-macos-downloaded-lifecycle-20261205",
-              "refs/heads/ci/v060-macos-finder-install-control-20261205")
+              "refs/heads/ci/v060-macos-finder-environment-20261205")
               and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","control-venue")
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and

@@ -88,7 +88,7 @@ def open_control(folder,result,selection,gate):
           "control-witness")
     finder_move=os.environ.get("HUB_CONTROL_FINDER_MOVE")=="1"
     if finder_move:
-        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-finder-install-control-20261205"
+        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-finder-environment-20261205"
               and selection.get("runtimeKind")=="appkit","finder-move-venue")
         from control_finder_move import move_once
         destination=folder.parent/"Applications"
@@ -100,7 +100,7 @@ def open_control(folder,result,selection,gate):
     lifecycle_root=None
     if os.environ.get("HUB_CONTROL_LIFECYCLE")=="1":
         guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-downloaded-lifecycle-20261205",
-              "refs/heads/ci/v060-macos-finder-install-control-20261205")
+              "refs/heads/ci/v060-macos-finder-environment-20261205")
               and selection.get("runtimeKind")=="appkit","lifecycle-venue")
         lifecycle_root=witness.parent/"lifecycle"
         info=lifecycle_root.lstat()
