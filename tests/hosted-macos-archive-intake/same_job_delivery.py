@@ -19,32 +19,32 @@ def identity(st): return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_cti
 class PinnedZip:
     def __init__(self, job_root, path, arch, sha, expected_bytes):
         if arch not in ("x64","arm64") or not re.fullmatch("[0-9a-f]{64}",sha):
-            raise ValueError("unselected archive")
+            raise ValueError("archive-pin-unselected")
         if type(expected_bytes) is not int or not 0 < expected_bytes <= LIMIT:
-            raise ValueError("archive size")
+            raise ValueError("archive-pin-size")
         self.name=f"Diagnostic-Hub-macos-{arch}.zip"
         root=Path(job_root)
         item=Path(path)
         if not root.is_absolute() or item != root/self.name or root.resolve(strict=True)!=root:
-            raise ValueError("archive outside exact job directory")
+            raise ValueError("archive-pin-path")
         seen=item.lstat()
         if not stat.S_ISREG(seen.st_mode) or seen.st_nlink!=1 or seen.st_size!=expected_bytes:
-            raise ValueError("not exact ordinary archive")
+            raise ValueError("archive-pin-file")
         f=os.fdopen(os.open(item,os.O_RDONLY|os.O_NOFOLLOW),"rb")
         try:
             self.file,self.before,self.path=f,identity(seen),item
             self.sha,self.size=sha,expected_bytes
             self.require_unchanged()
-            if f.read(4)!=b"PK\x03\x04": raise ValueError("not a zip")
+            if f.read(4)!=b"PK\x03\x04": raise ValueError("archive-pin-zip-format")
             f.seek(0)
-            if hashlib.file_digest(f,"sha256").hexdigest()!=self.sha: raise ValueError("wrong archive bytes")
+            if hashlib.file_digest(f,"sha256").hexdigest()!=self.sha: raise ValueError("archive-pin-digest")
             self.require_unchanged()
         except Exception:
             f.close()
             raise
     def require_unchanged(self):
         if identity(os.fstat(self.file.fileno()))!=self.before or identity(self.path.lstat())!=self.before:
-            raise ValueError("archive changed")
+            raise ValueError("archive-pin-identity-changed")
     def __enter__(self): return self
     def __exit__(self,*_): self.file.close()
 

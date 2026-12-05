@@ -69,6 +69,42 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         pause(min(.85,max(0,end-now())))
     raise AssertionError("metadata collection bound")
 
+def reopen_download(root, source, expected, marker, origin, inspect, factory=PinnedZip):
+    # Before the only native open request, retry just the identity/ctime race.
+    # Each attempt must independently compare the complete archive digest.
+    def data_bound():
+        s=source.lstat()
+        guard(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_uid==os.getuid(),
+              "archive-reopen-file")
+        return (s.st_dev,s.st_ino,s.st_size,s.st_mode,s.st_uid,s.st_nlink,s.st_mtime_ns)
+    try:
+        bound=data_bound()
+        for i in range(3):
+            guard(data_bound()==bound,"archive-reopen-data-identity")
+            guard(inspect(source,QUARANTINE)==marker and
+                  inspect(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
+            try:
+                result=factory(root,source,"arm64",expected["sha256"],expected["size"])
+            except ValueError as err:
+                if str(err) != "archive-pin-identity-changed": raise
+                if i==2: raise ValueError("archive-pin-identity-unsettled") from None
+                time.sleep(.2)
+                continue
+            try:
+                guard(data_bound()==bound,"archive-reopen-data-identity")
+                result.require_unchanged()
+            except Exception:
+                result.file.close()
+                raise
+            return result
+    except FileNotFoundError:
+        raise ValueError("archive-reopen-missing") from None
+    except PermissionError:
+        raise ValueError("archive-reopen-denied") from None
+    except OSError:
+        raise ValueError("archive-reopen-io") from None
+    raise AssertionError("archive retry bound")
+
 def expansion_state(bundle, baseline, folder, source):
     current=bundle.lstat()
     # Never follow a different bundle or accept another UID/mode.
@@ -108,7 +144,7 @@ def observe_expansion(downloads, result, selection, server):
     payload=json.dumps(expected).encode()
     bundle=downloads/APP
     set_phase("archive-pinned")
-    with PinnedZip(downloads,source,"arm64",expected["sha256"],expected["size"]) as pin:
+    with reopen_download(downloads,source,expected,before,origin,read_attr) as pin:
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
         set_phase("archive-request")
