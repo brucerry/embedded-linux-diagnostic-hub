@@ -86,6 +86,15 @@ def open_control(folder,result,selection,gate):
     witness=Path(os.environ["HUB_CONTROL_WITNESS"])
     guard(witness.is_absolute() and witness.resolve(strict=True)==witness and os.access(witness,os.X_OK),
           "control-witness")
+    lifecycle_root=None
+    if os.environ.get("HUB_CONTROL_LIFECYCLE")=="1":
+        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-downloaded-lifecycle-20261205"
+              and selection.get("runtimeKind")=="appkit","lifecycle-venue")
+        lifecycle_root=witness.parent/"lifecycle"
+        info=lifecycle_root.lstat()
+        guard(lifecycle_root.resolve(strict=True)==lifecycle_root and stat.S_ISDIR(info.st_mode)
+              and info.st_uid==os.getuid() and not info.st_mode&0o077
+              and not any(lifecycle_root.iterdir()),"lifecycle-not-fresh")
     row=run_observer(witness,"--control-open",str(bundle),timeout=40)
     pid,epoch,actual,image=launch_identity(row,selection)
     before=root_proc(pid)
@@ -98,6 +107,14 @@ def open_control(folder,result,selection,gate):
               "control-window-result")
         mount_class="read-only" if os.statvfs(actual).f_flag&os.ST_RDONLY else "writable-mount"
         relocated=actual!=bundle
+        lifecycle={}
+        if lifecycle_root is not None:
+            sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"hosted-macos-first-open"))
+            from lifecycle_receipt import stages
+            guard(root_proc(pid)==before,"lifecycle-process")
+            lifecycle={"nativeStages":stages(lifecycle_root,pid),
+                       "independentMarkers":True}
+            guard(root_proc(pid)==before,"lifecycle-process")
     finally:
         quit=run_observer(witness,"--quit-observed",str(pid),str(epoch),str(image),timeout=22)
         guard(quit=={"outcome":"normal-quit-observed"},"control-quit")
@@ -107,7 +124,7 @@ def open_control(folder,result,selection,gate):
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
         "windowObservation":window,"runtimePathDiffers":relocated,"runtimeMount":mount_class,
         "normalQuitObserved":True,"policyUnchanged":True,"hubLaunched":False,
-        "externalDownloadProven":False,"firstOpenQualified":False}
+        "externalDownloadProven":False,"firstOpenQualified":False,**lifecycle}
     print("::notice title=Browser-quarantined app control::"+json.dumps(receipt,sort_keys=True),flush=True)
     return receipt
 
