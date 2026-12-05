@@ -1,0 +1,54 @@
+name: Hub bounded Node component memory calibration
+on:
+  push:
+    branches: [ci/v060-hosted-node-calibration-20261206]
+permissions:
+  contents: read
+jobs:
+  collect-component:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-hosted-node-calibration-20261206' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 52
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: f39aa271c60b974028c4fb8b7e96143fb8076f44
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.22.3
+          check-latest: false
+          package-manager-cache: false
+      - name: Verify exact source and component prerequisites
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$(git rev-parse HEAD)" == f39aa271c60b974028c4fb8b7e96143fb8076f44 ]]
+          [[ "$(git rev-parse 'HEAD^{tree}')" == 410e22151e36349f50e4e1a063a6c5ca3b49366a ]]
+          [[ -z "$(git status --porcelain)" && "$(node -v)" == v24.22.3 ]]
+          (cd ../controller/tests/hosted-memory-calibration && python3 -B -m unittest -q)
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --import tsx tests/fixtures/memory-resource-identity.ts . | grep -Fx 56227b49468dab61d691a453a4bc09b668dfeae128b001ef7f878e04680d5585
+          node scripts/memory-runtime.mjs --entry=identity --out=validation/memory/hosted-identity.json > "$RUNNER_TEMP/hub-memory-identity.log"
+      - name: Collect and verify ten matched component pairs
+        shell: bash
+        working-directory: candidate
+        timeout-minutes: 46
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/hub-component-calibration.XXXXXXXX")"
+          mkdir "$work/receipts"
+          if ! timeout --signal=TERM --kill-after=10s 2700s node scripts/memory-runtime.mjs --entry=calibrate --profile=fast --out="$work/receipts" >"$work/calibration.log" 2>&1; then
+            printf '::error title=Component collection failed::One or more matched component runs did not close and validate. No policy was promoted.\n'
+            exit 1
+          fi
+          python3 ../controller/tests/hosted-memory-calibration/verify.py "$work/receipts"
