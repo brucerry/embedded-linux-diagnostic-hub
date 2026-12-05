@@ -459,7 +459,11 @@ def require_helper_observation(launch):
           "helper-diagnostic-unverified")
 
 
-def browser_fixture(archive,selection):
+def browser_fixture(archive,selection,*,expansion=None,post_download=None):
+    guard((expansion is None)==(post_download is None),"invalid-control-shape")
+    if expansion is not None:
+        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-quarantined-electron-20261205"
+              and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","control-venue")
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
           os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","wrong-runner")
@@ -526,7 +530,7 @@ def browser_fixture(archive,selection):
                 thread.start()
                 try:
                     result=intake(send,server,downloads,read_attr)
-                    result.update(observe_expansion(downloads,result,selection,server))
+                    result.update((expansion or observe_expansion)(downloads,result,selection,server))
                     guard(gate()=="assessments enabled","gatekeeper-not-enabled")
                     result["gatekeeperPolicyUnchanged"]=True
                 finally:
@@ -539,6 +543,8 @@ def browser_fixture(archive,selection):
             # The browser and response server are finished before asking
             # Launch Services to open anything. Keep the package in this same
             # private directory and recheck its bytes/markers in the caller.
+            if post_download is not None:
+                return post_download(downloads,result,selection,gate)
             witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
             if witness:
                 set_phase("stock-first-open")
