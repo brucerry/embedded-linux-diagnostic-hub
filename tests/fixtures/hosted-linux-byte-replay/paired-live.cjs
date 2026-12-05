@@ -9,7 +9,7 @@ async function waitUntil(deadline,clock,wait) {
     while(clock()<deadline) await wait(Math.max(1,Math.ceil(deadline-clock())));
 }
 async function runArm(arm,h,clock=now,wait=sleep) {
-    a.ok(['export-recovery','native-save-cancel','successful-save-control'].includes(arm));
+    a.ok(['export-recovery','native-save-cancel','native-save-csv','successful-save-control'].includes(arm));
     const before=await h.identity();
     a.equal(before.length,2);a.notEqual(before[0].pid,before[1].pid);
     const rows=[],seen=new Set();
@@ -21,6 +21,7 @@ async function runArm(arm,h,clock=now,wait=sleep) {
             a.ok(!seen.has(r.captureId));seen.add(r.captureId);
             a.equal(r.sampleBytes,sampleBytes);
             a.equal(r.dialogInvocations,3);
+            if(arm==='native-save-csv') a.equal(r.format,'csv');
             const keys=arm==='export-recovery'?
                 ['captureDeleted','priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified']:
                 arm==='native-save-cancel'?

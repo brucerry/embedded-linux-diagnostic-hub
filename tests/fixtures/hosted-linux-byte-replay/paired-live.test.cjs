@@ -76,3 +76,10 @@ test('Cancel is a distinct arm, with real completion evidence and descriptor che
     e.pairedRecovery.rows[1].settledExportDescriptors=null;
     a.throws(()=>contrast(e,end,c,end,sha,true,'native-save-cancel'));
 });
+test('CSV pair requires a verified CSV result and reserves JSON for the matched control',async()=>{
+    await a.rejects(measure('native-save-csv',{proof:{format:'json'}}));
+    await a.rejects(measure('native-save-csv',{proof:{format:'csv',threeSavesVerified:false}}));
+    const csv=await measure('native-save-csv',{proof:{format:'csv'}});
+    a.equal(csv.rows.length,cycles+1);
+    a.throws(()=>contrast(wrap(csv),end,wrap(csv),end,sha,false,'native-save-csv'));
+});

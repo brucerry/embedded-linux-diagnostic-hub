@@ -69,10 +69,26 @@ async function retireCapture(page,row,work) {
     a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);
     a.ok(!fs.readdirSync(work).some(name=>name.startsWith('.diagnostic-hub-export-')));
 }
-async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal) {
-    const names=cycleNames(ordinal);
+async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal,format='json') {
+    a.ok(['json','csv'].includes(format));
+    const names=cycleNames(ordinal).map(name=>name.replace(/\.json$/,'.'+format));
     const {row,results}=await prepareCapture(page,expect);
-    const {invoke,verify}=exportActions(results,identity,work,env,row);
+    const {invoke,verify:verifyJSON}=exportActions(results,identity,work,env,row);
+    await results.getByLabel('Export format',{exact:true}).selectOption(format,{timeout:4000});
+    const verify=format==='json'?verifyJSON:async name=>{
+        const {verifyOwnedCsv}=await import('./csv-owned-pilot.mjs');
+        a.equal(row.bytes,1048576);
+        const fd=fs.openSync(path.join(work,name),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+        try {
+            const one=fs.fstatSync(fd);
+            a.ok(one.isFile()&&one.uid===process.getuid()&&one.nlink===1&&one.size>0&&one.size<=8*1024**2);
+            const bytes=fs.readFileSync(fd);
+            const two=fs.fstatSync(fd);
+            a.deepEqual([bytes.length,two.ino,two.mtimeMs,two.ctimeMs],[one.size,one.ino,one.mtimeMs,one.ctimeMs]);
+            const report=verifyOwnedCsv(bytes,{id:row.id,bytes:row.bytes,sha256:sha(Buffer.alloc(row.bytes,65))});
+            return {digest:report.rawSHA256,fileDigest:report.fileSHA256};
+        } finally {fs.closeSync(fd);}
+    };
     const proofs=[];
     for(const name of names) {
         a.ok(!fs.existsSync(path.join(work,name)));
@@ -84,7 +100,7 @@ async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal) {
     a.equal((await verify(names[0])).fileDigest,proofs[0].fileDigest);
     await retireCapture(page,row,work);
     return {captureId:row.id,captureDeleted:true,threeSavesVerified:true,priorExportUnchanged:true,
-        sampleBytes:row.bytes,dialogInvocations:proofs.length};
+        sampleBytes:row.bytes,dialogInvocations:proofs.length,format};
 }
 async function checkCancelledSave(page,expect,identity,work,env,ordinal) {
     const [first,cancelled,last]=cycleNames(ordinal);

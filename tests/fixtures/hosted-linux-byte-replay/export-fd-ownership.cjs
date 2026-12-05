@@ -8,7 +8,7 @@ function projectPath(target,ownedRoot) {
     const rel=p.slice(ownedRoot.length+1);
     if (rel.startsWith('profile/captures-v1/') && rel.endsWith('/raw.jsonl')) return 'captureJournal';
     if (!rel.includes('/') && rel.startsWith('.diagnostic-hub-export-')) return 'exportTemporary';
-    if (/^capture-[1-9][0-9]*\.json$/.test(rel)) return 'exportOutput';
+    if (/^capture-[1-9][0-9]*\.(?:json|csv)$/.test(rel)) return 'exportOutput';
     return null;
 }
 function readCounts(pid,ownedRoot,io=fs) {

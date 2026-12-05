@@ -11,6 +11,7 @@ test('classifies owned names and deleted FD paths, not sibling directories',()=>
     a.equal(projectPath(root+'/profile/captures-v1/a/raw.jsonl (deleted)',root),'captureJournal');
     a.equal(projectPath(root+'/.diagnostic-hub-export-unique',root),'exportTemporary');
     a.equal(projectPath(root+'/capture-1.json (deleted)',root),'exportOutput');
+    a.equal(projectPath(root+'/capture-1.csv (deleted)',root),'exportOutput');
     a.equal(projectPath(root+'-other/capture-1.json',root),null);
     a.equal(projectPath(root+'/secret.txt',root),null);
 });
