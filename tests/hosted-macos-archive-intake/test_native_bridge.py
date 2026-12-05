@@ -28,7 +28,10 @@ class NativeBridge(unittest.TestCase):
     def test_mutable_safe_root_mode_requires_full_reverification(self):
         self.bridge(True,changing_mode=True)
 
-    def bridge(self, has_event, changing_mode=False):
+    def test_initial_unsafe_mode_waits_before_payload_read(self):
+        self.bridge(True,unsafe_initial=True)
+
+    def bridge(self, has_event, changing_mode=False, unsafe_initial=False):
         with tempfile.TemporaryDirectory() as wd:
             root=Path(wd).resolve()
             download=root/"download";download.mkdir(mode=0o700)
@@ -50,7 +53,7 @@ class NativeBridge(unittest.TestCase):
                     self.assertEqual(argv,("/usr/bin/open","-a",str(UTILITY),str(archive)))
                     self.assertEqual(v.phase,"archive-request")
                     (download/APP).mkdir(mode=0o755)
-                    (download/APP).chmod(0o755)
+                    (download/APP).chmod(0o775 if unsafe_initial else 0o755)
                     return N(returncode=0,stdout=b'')
                 self.assertIn(len(calls),(2,3) if changing_mode else (2,))
                 if changing_mode and len(calls)==2:
@@ -61,12 +64,19 @@ class NativeBridge(unittest.TestCase):
                 self.assertEqual(json.loads(kw['input']),sel)
                 return N(returncode=0,stdout=json.dumps(dict(archiveSHA256=digest,bytes=len(raw),
                                       payloadIdentity=sel['payloadIdentity'])).encode())
+            def settling_sleep(_):
+                if unsafe_initial:
+                    self.assertEqual(len(calls),1)
+                    (download/APP).chmod(0o755)
             with patch.object(c,"UTILITY",fake),patch.dict(c.os.environ,{"HUB_NODE":sys.executable}), \
                  patch.object(c,"read_attr",side_effect=lambda f,name:(zip_marker if f==archive else marker) if name==QUARANTINE else origin), \
-                 patch.object(c.subprocess,"run",side_effect=simulate),contextlib.redirect_stdout(io.StringIO()):
+                 patch.object(c.subprocess,"run",side_effect=simulate), \
+                 patch.object(c.time,"sleep",side_effect=settling_sleep),contextlib.redirect_stdout(io.StringIO()) as output:
                 summary=c.observe_expansion(download,result,sel,srv)
             self.assertEqual(len(calls),3 if changing_mode else 2)
             self.assertFalse(summary['appOpened'])
+            if unsafe_initial:self.assertIn('group-or-other-write',output.getvalue())
+            self.assertEqual(summary['expandedRootModeClass'],'safe')
             self.assertEqual(summary['expandedBundleQuarantine'],'browser-event-matches' if has_event else 'present-unbound')
             self.assertEqual(summary['quarantineEventLinked'],has_event)
             self.assertEqual(result['quarantineClass'],'browser-marked' if has_event else 'browser-marked-no-event')

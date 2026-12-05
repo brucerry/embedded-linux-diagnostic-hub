@@ -11,6 +11,7 @@ from archive_expansion import APP, ZIP, UTILITY, QUARANTINE, classify_propagatio
 from same_job_delivery import identity
 import stat
 import time
+import zipfile
 
 SOURCE="f39aa271c60b974028c4fb8b7e96143fb8076f44"
 TREE="410e22151e36349f50e4e1a063a6c5ca3b49366a"
@@ -105,16 +106,33 @@ def reopen_download(root, source, expected, marker, origin, inspect, factory=Pin
         raise ValueError("archive-reopen-io") from None
     raise AssertionError("archive retry bound")
 
+def mode_class(mode):
+    perms=stat.S_IMODE(mode)
+    if perms&0o7000:return "special-bits"
+    if perms&0o022:return "group-or-other-write"
+    if (perms&0o500)!=0o500:return "owner-read-or-search-missing"
+    return "safe"
+
+def archived_root_mode(file):
+    try:
+        with zipfile.ZipFile(file) as z:
+            roots=[info for info in z.infolist() if info.filename in (APP,APP+"/")]
+            if len(roots)!=1 or roots[0].create_system!=3:
+                return "not-recorded"
+            mode=roots[0].external_attr>>16
+            return mode_class(mode) if stat.S_ISDIR(mode) else "not-recorded"
+    except zipfile.BadZipFile:
+        return "not-readable"
+
 def bundle_root_key(bundle,s):
     guard(stat.S_ISDIR(s.st_mode) and bundle.resolve(strict=True)==bundle,"expanded-bundle-path")
     guard(s.st_uid==os.getuid(),"expanded-root-owner-changed")
-    perms=stat.S_IMODE(s.st_mode)
-    guard((perms&0o500)==0o500 and perms&0o7022==0,"expanded-root-unsafe-mode")
     return (s.st_dev,s.st_ino,s.st_uid)
 
 def expansion_state(bundle, baseline, folder, source):
     current=bundle.lstat()
     guard(bundle_root_key(bundle,current)==bundle_root_key(bundle,baseline),"expanded-bundle-replaced")
+    if mode_class(current.st_mode)!="safe": return "expanded-root-unsafe-mode"
     listed=set(folder.iterdir())
     guard({source,bundle}<=listed,"expanded-files-missing")
     if listed!={source,bundle}: return "expanded-download-directory-extra"
@@ -152,6 +170,8 @@ def observe_expansion(downloads, result, selection, server):
     with reopen_download(downloads,source,expected,before,origin,read_attr) as pin:
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
+        archived_mode=archived_root_mode(pin.file)
+        pin.require_unchanged()
         set_phase("archive-request")
         opened=subprocess.run(args,capture_output=True,timeout=15)
         guard(opened.returncode==0,"archive-utility-request-failed")
@@ -161,6 +181,7 @@ def observe_expansion(downloads, result, selection, server):
         anchor=None
         state="expanded-bundle-not-seen"
         observed_notice=False
+        mode_notice=False
         while time.monotonic()<end:
             try:s=bundle.lstat()
             except FileNotFoundError:
@@ -170,6 +191,17 @@ def observe_expansion(downloads, result, selection, server):
             if anchor is None:
                 anchor=key
             guard(key==anchor,"expanded-bundle-replaced")
+            mode=mode_class(s.st_mode)
+            if not mode_notice:
+                print("::notice title=Hub Mac archive root mode observation::"+json.dumps({
+                    "sha256":expected["sha256"],"archivedRootModeClass":archived_mode,
+                    "firstExpandedRootModeClass":mode,"finalCustody":False,"appOpened":False
+                },sort_keys=True,separators=(",",":")),flush=True)
+                mode_notice=True
+            if mode!="safe":
+                state="expanded-root-mode-"+mode
+                pin.require_unchanged()
+                time.sleep(.5);continue
             set_phase("archive-payload")
             p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
                              capture_output=True,timeout=15)
@@ -206,7 +238,7 @@ def observe_expansion(downloads, result, selection, server):
         final_state=expansion_state(bundle,s,downloads,source)
         guard(final_state=="stable",final_state)
     return {"expandedPayloadSHA256":completed["payloadIdentity"]["inventorySHA256"],
-            "expandedPayloadFiles":completed["payloadIdentity"]["files"],
+            "expandedPayloadFiles":completed["payloadIdentity"]["files"],"expandedRootModeClass":mode_class(s.st_mode),
             "expandedBundleQuarantine":marker,"quarantineEventLinked":marker=="browser-event-matches","appOpened":False,"archiveUtilityUsed":True}
 
 def browser_fixture(archive,selection):

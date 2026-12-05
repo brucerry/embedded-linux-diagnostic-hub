@@ -1,6 +1,6 @@
-import os,tempfile,time,unittest
+import io,os,stat,tempfile,time,unittest,zipfile
 from pathlib import Path
-from collect_archive import expansion_state
+from collect_archive import expansion_state,archived_root_mode
 from archive_expansion import APP,ZIP
 class ExpansionState(unittest.TestCase):
     def setUp(self):
@@ -37,4 +37,13 @@ class ExpansionState(unittest.TestCase):
 
     def test_unsafe_group_write_is_never_admitted(self):
         self.b.chmod(0o770)
-        with self.assertRaisesRegex(ValueError,'^expanded-root-unsafe-mode$'): self.state()
+        self.assertEqual(self.state(),'expanded-root-unsafe-mode')
+
+    def test_archive_mode_compared_without_reading_payload(self):
+        raw=io.BytesIO()
+        root=zipfile.ZipInfo(APP+'/')
+        root.create_system=3
+        root.external_attr=(stat.S_IFDIR|0o775)<<16
+        with zipfile.ZipFile(raw,'w') as z:z.writestr(root,b'')
+        self.assertEqual(archived_root_mode(raw),'group-or-other-write')
+        self.assertEqual(archived_root_mode(io.BytesIO(b'inert')),'not-readable')
