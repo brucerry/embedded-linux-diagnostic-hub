@@ -64,22 +64,45 @@ def executable(paths):
 def same_file(st):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
+def ready_archive(download, first):
+    # Chrome's final filename can precede its last metadata write. Require a
+    # quiet interval on that same inode; never accept a path swap or data edit.
+    baseline=first
+    deadline=time.monotonic()+2.0
+    while time.monotonic()<deadline:
+        time.sleep(.2)
+        sample=download.lstat()
+        guard(stat.S_ISREG(sample.st_mode) and sample.st_nlink==1 and
+              same_file(sample)[:4]==same_file(first)[:4],
+              "download-identity-changed-before-read")
+        if same_file(sample)==same_file(baseline):
+            return sample
+        baseline=sample
+    raise ValueError("download-metadata-not-settled")
+
+def check_open_file(info, observed, when):
+    guard(same_file(observed)[:4]==same_file(info)[:4],
+          "download-identity-changed-"+when)
+    guard(observed.st_ctime_ns==info.st_ctime_ns,
+          "download-metadata-changed-"+when)
+
 def accession(download):
     set_phase("bytes")
     info=download.lstat()
     guard(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size==SIZE,
           "unexpected-download-file")
+    info=ready_archive(download,info)
     with os.fdopen(os.open(download,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
-        guard(same_file(os.fstat(f.fileno()))==same_file(info),"download-changed")
+        check_open_file(info,os.fstat(f.fileno()),"at-open")
         digest=hashlib.sha256()
         remain=SIZE
         while remain:
             chunk=f.read(min(1048576,remain))
-            guard(chunk,"download-changed")
+            guard(chunk,"download-truncated-during-read")
             digest.update(chunk)
             remain-=len(chunk)
-        guard(not f.read(1) and same_file(os.fstat(f.fileno()))==same_file(info),
-              "download-changed")
+        guard(not f.read(1),"download-grew-during-read")
+        check_open_file(info,os.fstat(f.fileno()),"after-read")
     digest=digest.hexdigest()
     guard(digest==SHA and info.st_size==SIZE,"wrong-fixture-bytes")
     def attr(name,stage):

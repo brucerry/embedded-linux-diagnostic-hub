@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from collect_venue import ELEMENT, accession, exactly_one_download_link
+from collect_venue import ELEMENT, accession, exactly_one_download_link, ready_archive, same_file
 from check_venue import ASSETS, NAME, SOURCE
 
 class TestCollector(unittest.TestCase):
@@ -53,6 +53,38 @@ class TestCollector(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,"wrong-fixture-bytes"):
                         accession(p)
                     xattr.assert_not_called()
+
+    @unittest.skipUnless(hasattr(__import__("os"),"setxattr"),"needs native xattr fixture")
+    def test_only_metadata_change_can_settle_before_read(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"archive"
+            p.write_bytes(b"fixed")
+            first=p.lstat()
+            def add_meta(_):
+                os.setxattr(p,"user.hub-test",b"fresh")
+            with patch("collect_venue.time.sleep",side_effect=[None,None]) as sleep:
+                add_meta(None)
+                after=ready_archive(p,first)
+            self.assertEqual(same_file(after)[:4],same_file(first)[:4])
+            self.assertNotEqual(after.st_ctime_ns,first.st_ctime_ns)
+            self.assertEqual(sleep.call_count,2)
+            p.write_bytes(b"other")
+            with patch("collect_venue.time.sleep"):
+                with self.assertRaisesRegex(ValueError,"download-identity-changed-before-read"):
+                    ready_archive(p,first)
+
+    def test_same_length_replacement_cannot_settle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"archive"
+            p.write_bytes(b"fixed")
+            first=p.lstat()
+            other=p.with_name("different")
+            other.write_bytes(b"fixed")
+            other.replace(p)
+            with patch("collect_venue.time.sleep"):
+                with self.assertRaisesRegex(ValueError,"download-identity-changed-before-read"):
+                    ready_archive(p,first)
 
     def test_exact_link_and_refusals(self):
         good={("POST","/url"):None,("GET","/url"):ASSETS,
