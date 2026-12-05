@@ -160,7 +160,7 @@ try {
     if (-not $owned.WaitForExit(735000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
-        if ($line -cmatch '^HUB_REAL_PORTABLE_PHASE (prior-launch|prior-window|prior-profile-stable|new-profile-stable)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_REAL_PORTABLE_PHASE (prior-launch|prior-window|close-posted|child-exited|wrapper-exited|streams-drained|streams-admitted|no-helpers|one-profile|snapshot-read|prior-profile-stable|new-profile-stable)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_PROFILE_WITNESS point=(before-setup|welcome|options|review|finish|before-app); product=(missing|unexpected-type|empty|over-bound|crashpad-only|profile-shaped|other|unavailable); package=(missing|unexpected-type|empty|over-bound|crashpad-only|profile-shaped|other|unavailable)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
         if ($line -cmatch '^HUB_SETUP_COLD_PROFILE (empty|installer-lock-only|app-profile-present|unexpected-namespace)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }

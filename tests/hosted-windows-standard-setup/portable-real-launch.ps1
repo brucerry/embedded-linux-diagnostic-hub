@@ -69,10 +69,18 @@ function Start-RealPortableProfile([string]$LauncherPath,[string]$OwnedHome) {
             }
             if ($null -eq $child) { Start-Sleep -Milliseconds 200 }
         }
-        if ($ownerVerified) { Write-Information 'HUB_REAL_PORTABLE_PHASE prior-window' -InformationAction Continue }
-        if (-not $ownerVerified -or -not $child.CloseMainWindow() -or -not $child.WaitForExit(20000) -or $child.ExitCode -ne 0 -or
-            -not $launcher.WaitForExit(15000) -or $launcher.ExitCode -ne 0) { throw 'Normal portable shutdown not confirmed.' }
-        if(-not $out.Wait(1500) -or -not $err.Wait(1500) -or $out.Result -ceq 'overflow' -or $err.Result -cne 'empty') { throw 'Old portable output was not admitted.' }
+        if (-not $ownerVerified) { throw 'Normal portable window not confirmed.' }
+        Write-Information 'HUB_REAL_PORTABLE_PHASE prior-window' -InformationAction Continue
+        if (-not $child.CloseMainWindow()) { throw 'Normal portable close not posted.' }
+        Write-Information 'HUB_REAL_PORTABLE_PHASE close-posted' -InformationAction Continue
+        if (-not $child.WaitForExit(20000) -or $child.ExitCode -ne 0) { throw 'Normal portable child exit not confirmed.' }
+        Write-Information 'HUB_REAL_PORTABLE_PHASE child-exited' -InformationAction Continue
+        if (-not $launcher.WaitForExit(15000) -or $launcher.ExitCode -ne 0) { throw 'Normal portable wrapper exit not confirmed.' }
+        Write-Information 'HUB_REAL_PORTABLE_PHASE wrapper-exited' -InformationAction Continue
+        if (-not $out.Wait(1500) -or -not $err.Wait(1500)) { throw 'Old portable streams did not drain.' }
+        Write-Information 'HUB_REAL_PORTABLE_PHASE streams-drained' -InformationAction Continue
+        if ($out.Result -ceq 'overflow' -or $err.Result -cne 'empty') { throw 'Old portable output was not admitted.' }
+        Write-Information 'HUB_REAL_PORTABLE_PHASE streams-admitted' -InformationAction Continue
         $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
             $left=@(Get-CimInstance Win32_Process -Filter "Name='Diagnostic Hub.exe'" -ErrorAction Stop | Where-Object {
@@ -82,9 +90,12 @@ function Start-RealPortableProfile([string]$LauncherPath,[string]$OwnedHome) {
             if ($timer.ElapsedMilliseconds -gt 10000) {throw 'Old portable helper remained.'}
             Start-Sleep -Milliseconds 200
         } while($true)
+        Write-Information 'HUB_REAL_PORTABLE_PHASE no-helpers' -InformationAction Continue
         $found=@($oldProfiles | Where-Object {Test-Path -LiteralPath $_ -PathType Container})
         if ($found.Count -ne 1) {throw 'Old default profile identity is missing or ambiguous.'}
+        Write-Information 'HUB_REAL_PORTABLE_PHASE one-profile' -InformationAction Continue
         $baseline=Get-RealProfile $found[0]
+        Write-Information 'HUB_REAL_PORTABLE_PHASE snapshot-read' -InformationAction Continue
         if ((Get-FileHash -LiteralPath $LauncherPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha) {throw 'Old pinned portable bytes changed.'}
         return [pscustomobject]@{profile=$found[0]; baseline=$baseline; closed=$true}
     } finally {
