@@ -132,7 +132,7 @@ def evaluate(trace,stats,ground,counts=None):
                         if (ordinary and issuing==ordinary['thread'] and number(exe.get('ProcessID'))==ordinary['pid']
                                 and number(raw_size)==ordinary['bytes'] and number(raw_obj)>0 and write_marker(system,local)
                                 and ordinary['start_ns']<=utc_ns(when.get('SystemTime',''))<=ordinary['end_ns']):
-                            bump(counts,'ordinaryFileWriteMatch','namedPipeWriteMatch','knownThreadBeforeWindow','knownThreadAfterWindow')
+                            bump(counts,'ordinaryFileWriteMatch')
                         if (named and issuing==named['thread'] and number(exe.get('ProcessID'))==named['pid']
                                 and number(raw_size)==named['bytes'] and number(raw_obj)>0 and write_marker(system,local)
                                 and named['start_ns']<=utc_ns(when.get('SystemTime',''))<=named['end_ns']):

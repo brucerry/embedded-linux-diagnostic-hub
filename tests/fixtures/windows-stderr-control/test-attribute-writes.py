@@ -16,11 +16,11 @@ def row(pid,thread,n,obj,keyword='0x200',date=when):
 rows=[row(300,110,37,10),row(301,111,61,10),row(302,112,79,900)]
 zero=dict(source='ControlTraceW-stop',eventsLost=0,logBuffersLost=0,realTimeBuffersLost=0,buffersWritten=1)
 class Reduce(unittest.TestCase):
-    def run_rows(self, chosen=rows, loss=zero, counts=None):
+    def run_rows(self, chosen=rows, loss=zero, counts=None, ground=truth):
         with tempfile.TemporaryDirectory() as td:
             p=pathlib.Path(td)/'test.xml'
             p.write_text('<Events>'+''.join(chosen)+'</Events>')
-            return m.evaluate(p,loss,truth,counts)
+            return m.evaluate(p,loss,ground,counts)
     def test_positive(self):
         self.assertEqual(self.run_rows()['writerAttribution'],'verified')
     def test_nonzero_and_missing_loss(self):
@@ -60,4 +60,18 @@ class Reduce(unittest.TestCase):
         obsolete='edd08927-9cc4-4e65-b970-c256e0bfc289'
         with self.assertRaisesRegex(m.Unverified,'missing_or_extra_writer_event'):
             self.run_rows([r.replace(m.PROVIDER,obsolete) for r in actual])
+    def test_named_and_ordinary_positives_reach_only_their_intended_counters(self):
+        start=truth['start_ns']
+        ground=dict(truth,ordinary=dict(verified=True,bytes=4096,pid=600,thread=610,
+            start_ns=start-350000,end_ns=start-250000),named=dict(verified=True,bytes=113,pid=601,thread=611,
+            start_ns=start-250000,end_ns=start-150000))
+        a=row(600,610,4096,40,date='2025-12-01T00:00:00.0002Z')
+        b=row(601,611,113,41,date='2025-12-01T00:00:00.0003Z')
+        counts=dict.fromkeys(m.STAGES,0)
+        r=self.run_rows([a,b,*rows],counts=counts,ground=ground)
+        self.assertEqual(r['writerAttribution'],'verified')
+        self.assertEqual(counts['ordinaryFileWriteMatch'],1)
+        self.assertEqual(counts['namedPipeWriteMatch'],1)
+        self.assertEqual(counts['joinedWrite'],3)
+        self.assertEqual((counts['knownThreadBeforeWindow'],counts['knownThreadAfterWindow']),(0,0))
 if __name__=='__main__':unittest.main()
