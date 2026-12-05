@@ -7,7 +7,7 @@ class ExpansionState(unittest.TestCase):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup)
         self.d=Path(t.name).resolve()
         self.a=self.d/ZIP;self.a.touch()
-        self.b=self.d/APP;self.b.mkdir()
+        self.b=self.d/APP;self.b.mkdir(mode=0o755);self.b.chmod(0o755)
         self.start=self.b.lstat()
     def state(self,based=None):
         return expansion_state(self.b,based or self.start,self.d,self.a)
@@ -29,3 +29,12 @@ class ExpansionState(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'^expanded-bundle-replaced$'): self.state()
         self.a.unlink()
         with self.assertRaisesRegex(ValueError,'^expanded-files-missing$'): self.state(self.b.lstat())
+
+    def test_safe_chmod_is_a_mutable_attribute_not_inode_replacement(self):
+        self.b.chmod(0o700)
+        self.assertEqual(self.state(),'expanded-root-mode-moving')
+        self.assertEqual(self.state(self.b.lstat()),'stable')
+
+    def test_unsafe_group_write_is_never_admitted(self):
+        self.b.chmod(0o770)
+        with self.assertRaisesRegex(ValueError,'^expanded-root-unsafe-mode$'): self.state()

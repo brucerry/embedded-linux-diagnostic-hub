@@ -25,7 +25,10 @@ class NativeBridge(unittest.TestCase):
     def test_exact_zip_dispatch_bridge_with_simulated_native_response(self):
         self.bridge(True)
 
-    def bridge(self, has_event):
+    def test_mutable_safe_root_mode_requires_full_reverification(self):
+        self.bridge(True,changing_mode=True)
+
+    def bridge(self, has_event, changing_mode=False):
         with tempfile.TemporaryDirectory() as wd:
             root=Path(wd).resolve()
             download=root/"download";download.mkdir(mode=0o700)
@@ -46,9 +49,12 @@ class NativeBridge(unittest.TestCase):
                 if len(calls)==1:
                     self.assertEqual(argv,("/usr/bin/open","-a",str(UTILITY),str(archive)))
                     self.assertEqual(v.phase,"archive-request")
-                    (download/APP).mkdir()
+                    (download/APP).mkdir(mode=0o755)
+                    (download/APP).chmod(0o755)
                     return N(returncode=0,stdout=b'')
-                self.assertEqual(len(calls),2)
+                self.assertIn(len(calls),(2,3) if changing_mode else (2,))
+                if changing_mode and len(calls)==2:
+                    (download/APP).chmod(0o700)
                 self.assertEqual(argv[0],sys.executable)
                 self.assertTrue(argv[1].endswith("/verify-input.mjs"))
                 self.assertEqual(argv[2],str(download))
@@ -59,7 +65,7 @@ class NativeBridge(unittest.TestCase):
                  patch.object(c,"read_attr",side_effect=lambda f,name:(zip_marker if f==archive else marker) if name==QUARANTINE else origin), \
                  patch.object(c.subprocess,"run",side_effect=simulate),contextlib.redirect_stdout(io.StringIO()):
                 summary=c.observe_expansion(download,result,sel,srv)
-            self.assertEqual(len(calls),2)
+            self.assertEqual(len(calls),3 if changing_mode else 2)
             self.assertFalse(summary['appOpened'])
             self.assertEqual(summary['expandedBundleQuarantine'],'browser-event-matches' if has_event else 'present-unbound')
             self.assertEqual(summary['quarantineEventLinked'],has_event)

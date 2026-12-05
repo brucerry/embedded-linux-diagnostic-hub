@@ -105,15 +105,20 @@ def reopen_download(root, source, expected, marker, origin, inspect, factory=Pin
         raise ValueError("archive-reopen-io") from None
     raise AssertionError("archive retry bound")
 
+def bundle_root_key(bundle,s):
+    guard(stat.S_ISDIR(s.st_mode) and bundle.resolve(strict=True)==bundle,"expanded-bundle-path")
+    guard(s.st_uid==os.getuid(),"expanded-root-owner-changed")
+    perms=stat.S_IMODE(s.st_mode)
+    guard((perms&0o500)==0o500 and perms&0o7022==0,"expanded-root-unsafe-mode")
+    return (s.st_dev,s.st_ino,s.st_uid)
+
 def expansion_state(bundle, baseline, folder, source):
     current=bundle.lstat()
-    # Never follow a different bundle or accept another UID/mode.
-    guard((current.st_dev,current.st_ino,current.st_mode,current.st_uid)==
-          (baseline.st_dev,baseline.st_ino,baseline.st_mode,baseline.st_uid) and
-          bundle.resolve(strict=True)==bundle,"expanded-bundle-replaced")
+    guard(bundle_root_key(bundle,current)==bundle_root_key(bundle,baseline),"expanded-bundle-replaced")
     listed=set(folder.iterdir())
     guard({source,bundle}<=listed,"expanded-files-missing")
     if listed!={source,bundle}: return "expanded-download-directory-extra"
+    if current.st_mode!=baseline.st_mode: return "expanded-root-mode-moving"
     if identity(current)!=identity(baseline): return "expanded-root-metadata-moving"
     return "stable"
 
@@ -161,11 +166,10 @@ def observe_expansion(downloads, result, selection, server):
             except FileNotFoundError:
                 guard(anchor is None,"expanded-bundle-disappeared")
                 time.sleep(.5);continue
-            guard(stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid()
-                  and bundle.resolve(strict=True)==bundle,"expanded-bundle-identity")
+            key=bundle_root_key(bundle,s)
             if anchor is None:
-                anchor=(s.st_dev,s.st_ino,s.st_mode,s.st_uid)
-            guard((s.st_dev,s.st_ino,s.st_mode,s.st_uid)==anchor,"expanded-bundle-replaced")
+                anchor=key
+            guard(key==anchor,"expanded-bundle-replaced")
             set_phase("archive-payload")
             p=subprocess.run((str(node),str(verifier),str(downloads)),input=payload,
                              capture_output=True,timeout=15)
