@@ -46,7 +46,8 @@ function Invoke-HubRuntimeOnly([string]$Root,[string]$ExpectedAppHash) {
         if(-not (Test-Path -LiteralPath $profile -PathType Container)){throw 'Runtime profile not observed.'}
         if((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -cne $ExpectedAppHash -or
             (Get-FileHash -LiteralPath $asar).Hash -cne (Get-FileHash -LiteralPath $checkAsar).Hash){throw 'Control bytes changed.'}
-        Write-Output ('HUB_RUNTIME_ONLY category=' + $stderr.Result + '; form=' + $ob.CharacterForm() + '; shape=' + $ob.Shape() + '; first=' + $ob.FirstReadTiming() + '; envelopes=' + $ob.LineEnvelopeFlags())
+        Write-Output ('HUB_RUNTIME_ONLY category=' + $stderr.Result + '; form=' + $ob.CharacterForm() + '; shape=' + $ob.Shape() + '; first=' + $ob.FirstReadTiming() + '; envelopes=' + $ob.LineEnvelopeFlags() + '; ipc=' + $ob.IpcRejectFlags())
+        if ($stderr.Result -ceq 'overflow' -or $ob.IpcRejectFlags() -cne '11111') { throw 'Native IPC calibration failed.' }
     } finally {
         if(-not $p.HasExited){$p.Kill($true);if(-not $p.WaitForExit(5000)){throw 'Runtime control process did not stop.'}}
         $p.Dispose()

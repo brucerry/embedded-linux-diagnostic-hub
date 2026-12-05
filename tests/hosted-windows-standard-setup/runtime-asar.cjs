@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const {finished}=require('node:stream/promises');
-const names=['main.cjs','package.json'];
+const names=['main.cjs','package.json','preload.cjs'];
 module.exports=async function makeControlAsar(asar,fixture,pkg,mark=()=>{}){
  mark('asar-create');
  assert.deepEqual(fs.readdirSync(fixture).sort(),names);
