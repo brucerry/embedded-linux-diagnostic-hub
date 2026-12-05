@@ -32,17 +32,23 @@ def classify(data):
         graph.append(line)
     headings=[i for i,s in enumerate(graph) if THREAD.fullmatch(s)]
     mains=[i for i in headings if MAIN.search(graph[i])]
-    if len(mains)!=1:
-        return {"status":"main-thread-unverified"}
+    if not headings:
+        return {"status":"thread-headings-unrecognized"}
+    if len(mains)>1:
+        return {"status":"main-thread-label-ambiguous"}
+    if not mains:
+        if any(MAIN.search(line) for line in graph):
+            return {"status":"main-thread-heading-unrecognized"}
+        return {"status":"main-thread-label-not-observed"}
     start=mains[0]
     end=next((i for i in headings if i>start),len(graph))
     frames=[m.group("symbol") for line in graph[start+1:end] if (m:=FRAME.match(line))]
     if not frames:
-        return {"status":"main-thread-unverified"}
+        return {"status":"main-thread-frames-unrecognized"}
     classes=[name for name,r in SYMBOLS.items() if any(r.search(f) for f in frames)]
     return {"status":"main-thread-sample","classes":classes}
 
-def observe(pid,root,folder,*,identity,read_gate,run=subprocess.run):
+def observe(pid,root,folder,*,identity,read_gate,run=subprocess.run,classifier=classify):
     if type(pid) is not int or pid<=1 or not isinstance(root,str) or not root:
         return {"status":"identity-unverified"}
     if not (os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_ACTIONS")=="true"
@@ -63,6 +69,6 @@ def observe(pid,root,folder,*,identity,read_gate,run=subprocess.run):
                 st=os.fstat(f.fileno())
                 if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or not 0<st.st_size<=MAX:
                     return {"status":"unavailable"}
-                return classify(f.read(MAX+1))
+                return classifier(f.read(MAX+1))
     except (OSError,subprocess.TimeoutExpired,ValueError):
         return {"status":"native-sample-unavailable"}

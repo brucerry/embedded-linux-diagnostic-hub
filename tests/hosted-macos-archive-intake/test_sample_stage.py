@@ -20,8 +20,14 @@ class Sample(unittest.TestCase):
     def test_scoped(self):
         self.assertEqual(classify(sample),{"status":"main-thread-sample","classes":["loader","electron","wait"]})
     def test_no_main_or_duplicate(self):
-        self.assertEqual(classify(sample.replace(b"com.apple.main-thread",b"worker"))["status"],"main-thread-unverified")
-        self.assertEqual(classify(sample.replace(b"Thread_2",b"Thread_2 com.apple.main-thread"))["status"],"main-thread-unverified")
+        self.assertEqual(classify(sample.replace(b"com.apple.main-thread",b"worker"))["status"],"main-thread-label-not-observed")
+        self.assertEqual(classify(sample.replace(b"Thread_2",b"Thread_2 com.apple.main-thread"))["status"],"main-thread-label-ambiguous")
+    def test_shape_distinctions_emit_no_input(self):
+        odd=sample.replace(b"Thread_1",b"DifferentHeader")
+        self.assertEqual(classify(odd),{"status":"main-thread-heading-unrecognized"})
+        self.assertEqual(classify(sample.replace(b"Thread_",b"Unknown_")),{"status":"thread-headings-unrecognized"})
+        odd=sample.replace(b"(in ",b"[image ").replace(b"com.apple.main-thread",b"com.apple.main-thread PRIVATE")
+        self.assertEqual(classify(odd),{"status":"main-thread-frames-unrecognized"})
     def test_bounded(self):
         self.assertEqual(classify(b"x"*600000),{"status":"unavailable"})
     def test_sampler_removes_private_output_and_validates_identity(self):

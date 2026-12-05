@@ -530,11 +530,11 @@ def browser_fixture(archive,selection):
                 set_phase("stock-first-open")
                 helper_diagnostic=os.environ.get("HUB_MAC_HELPER_DIAGNOSTIC")=="1"
                 if helper_diagnostic:
-                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-packaged-main-thread-20261205" and
+                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-packaged-sampler-shape-20261205" and
                           os.environ.get("GITHUB_RUN_ATTEMPT")=="1","helper-diagnostic-venue")
                 launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
                                           helper_diagnostic=helper_diagnostic,timeline_diagnostic=helper_diagnostic,main_thread_diagnostic=helper_diagnostic)
-                label="Hub hosted Mac packaged main-thread diagnostic" if helper_diagnostic else "Hub hosted Mac stock first-open result"
+                label="Hub hosted Mac packaged sample shape diagnostic" if helper_diagnostic else "Hub hosted Mac stock first-open result"
                 print("::notice title="+label+"::"+json.dumps({
                     **launch,"source":SOURCE,"tree":TREE,"arch":"arm64",
                     "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],

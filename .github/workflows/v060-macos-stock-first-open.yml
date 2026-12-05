@@ -1,7 +1,7 @@
-name: Hub hosted Mac packaged main-thread diagnostic
+name: Hub hosted Mac packaged sample shape diagnostic
 on:
   push:
-    branches: [ci/v060-macos-packaged-main-thread-20261205]
+    branches: [ci/v060-macos-packaged-sampler-shape-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-packaged-main-thread-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-packaged-sampler-shape-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 24
@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos-packaged-main-thread-20261205 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-packaged-sampler-shape-20261205 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
@@ -130,5 +130,6 @@ jobs:
           /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors ../hosted-macos-first-open/witness.swift -o "$d/witness"
           [[ "$("$d/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
           export HUB_FIRST_OPEN_WITNESS="$(cd "$d" && pwd -P)/witness"
+          test "$(shasum -a 256 sample_stage.py | cut -d ' ' -f1)" = a5e16588e7f274953f2079c260727cc8f2ee65e3d943735e7d8066e88c1d67c3
           export HUB_MAC_HELPER_DIAGNOSTIC=1
           (ulimit -f 1048576; python3 -B collect_archive.py --directory "$HUB_LOCAL_ZIP_SELECTION")
