@@ -1,7 +1,7 @@
-name: Hub native Finder installation comparison with fixture-safe cleanup
+name: Hub browser-quarantined native Finder open comparison
 on:
   push:
-    branches: [ci/v060-macos-finder-environment-20261205]
+    branches: [ci/v060-macos-browser-finder-open-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-finder-environment-20261205' && github.run_attempt == 1
+      github.ref == 'refs/heads/ci/v060-macos-browser-finder-open-20261205' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 15
     env:

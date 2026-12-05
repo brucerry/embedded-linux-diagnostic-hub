@@ -76,6 +76,14 @@ def launch_identity(row,selection):
     guard(row["executable"]==str(image),"control-runtime-image")
     return row["pid"],row["launchEpochMs"],bundle,image
 
+def no_candidate(row,dispatched):
+    # A callback-free, inconclusive report is not a Gatekeeper verdict.
+    return dispatched is True and row.get("outcome")=="open-unresolved" and (
+        row.get("bundleProcessObservation")=="none-visible" and
+        row.get("launchEventObserved") is False and row.get("terminationEventObserved") is False and
+        row.get("callbackReturned") is False and not any(k in row for k in
+            ("pid","executable","runtimeBundle","launchEpochMs","startupTimeline")))
+
 def open_control(folder,result,selection,gate):
     guard(approved_input(result,selection) and result.get("quarantineEventLinked") is True,
           "control-open-intake")
@@ -88,7 +96,7 @@ def open_control(folder,result,selection,gate):
           "control-witness")
     finder_move=os.environ.get("HUB_CONTROL_FINDER_MOVE")=="1"
     if finder_move:
-        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-finder-environment-20261205"
+        guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-finder-environment-20261205","refs/heads/ci/v060-macos-browser-finder-open-20261205")
               and selection.get("runtimeKind")=="appkit","finder-move-venue")
         from control_finder_move import move_once
         destination=folder.parent/"Applications"
@@ -100,14 +108,31 @@ def open_control(folder,result,selection,gate):
     lifecycle_root=None
     if os.environ.get("HUB_CONTROL_LIFECYCLE")=="1":
         guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-downloaded-lifecycle-20261205",
-              "refs/heads/ci/v060-macos-finder-environment-20261205")
+              "refs/heads/ci/v060-macos-finder-environment-20261205","refs/heads/ci/v060-macos-browser-finder-open-20261205")
               and selection.get("runtimeKind")=="appkit","lifecycle-venue")
         lifecycle_root=witness.parent/"lifecycle"
         info=lifecycle_root.lstat()
         guard(lifecycle_root.resolve(strict=True)==lifecycle_root and stat.S_ISDIR(info.st_mode)
               and info.st_uid==os.getuid() and not info.st_mode&0o077
               and not any(lifecycle_root.iterdir()),"lifecycle-not-fresh")
-    row=run_observer(witness,"--control-open",str(bundle),timeout=40)
+    finder_dispatch=os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-browser-finder-open-20261205"
+    if finder_dispatch:
+        from finder_passive import observe_finder
+        guard(finder_move and lifecycle_root is not None,"finder-dispatch-venue")
+        row,dispatched=observe_finder(witness,bundle)
+        if no_candidate(row,dispatched):
+            guard(gate()=="assessments enabled","control-closure")
+            set_phase("helper-diagnostic-finalization")
+            receipt={"kind":"browser-quarantined-appkit-control","archiveSHA256":selection["sha256"],
+                "launchRoute":"ordinary-Finder-Apple-Event","observerPassive":True,"finderDispatched":True,
+                "processObservation":"no-fresh-candidate-at-deadline","promptObservation":"unobserved",
+                "windowObservation":"not-observable-without-process","finderMoveBeforeOpen":True,
+                "normalQuitObserved":False,"policyUnchanged":True,"hubLaunched":False,
+                "externalDownloadProven":False,"firstOpenQualified":False}
+            print("::notice title=Browser-quarantined app control::"+json.dumps(receipt,sort_keys=True),flush=True)
+            return receipt
+    else:
+        row=run_observer(witness,"--control-open",str(bundle),timeout=40)
     pid,epoch,actual,image=launch_identity(row,selection)
     before=root_proc(pid)
     guard(before and before.split(None,5)[5]==str(image),"control-process-image")
@@ -131,6 +156,10 @@ def open_control(folder,result,selection,gate):
         quit=run_observer(witness,"--quit-observed",str(pid),str(epoch),str(image),timeout=22)
         guard(quit=={"outcome":"normal-quit-observed"},"control-quit")
     guard(root_proc(pid) is None and gate()=="assessments enabled","control-closure")
+    if finder_dispatch:
+        guard(dispatched,"finder-dispatch-unverified")
+        lifecycle.update({"launchRoute":"ordinary-Finder-Apple-Event","observerPassive":True,
+                          "finderDispatched":True,"promptObservation":"unobserved"})
     set_phase("helper-diagnostic-finalization")
     receipt={"kind":"browser-quarantined-"+selection.get("runtimeKind","electron")+"-control","archiveSHA256":selection["sha256"],
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
@@ -156,7 +185,9 @@ if __name__=="__main__":
         import collect_venue
         reason=str(exc) if type(exc) is ValueError and str(exc) in {
             "finder-move-unavailable","finder-move-quarantine-or-custody-unverified",
-            "finder-move-target-not-private-empty","finder-move-unmarked-source","finder-move-scope"
+            "finder-move-target-not-private-empty","finder-move-unmarked-source","finder-move-scope",
+            "finder-dispatch-venue","finder-dispatch-unverified","finder-observer-not-ready",
+            "finder-observer-response","control-launch-identity"
         } else "unverified"
         print("BROWSER_ELECTRON_CONTROL_UNVERIFIED phase="+collect_venue.phase+" reason="+reason,file=sys.stderr)
         sys.exit(1)
