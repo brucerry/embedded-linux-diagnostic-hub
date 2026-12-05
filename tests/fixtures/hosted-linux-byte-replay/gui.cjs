@@ -190,9 +190,16 @@ async function main(args) {
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         a.equal(fsType(mount),'');
         a.equal(digest(image),expected);
+        const exportRecoveryJoin=exportFailureEvidence
+            ? require('./export-memory-join.cjs').join({
+                artifact:expected,asar:ASAR,failure:exportFailureEvidence,
+                phases:exportRecoveryMemory,helpers:helperMemory,exit:await exit,
+                mountReleased:!fsType(mount),sandbox:identity.rendererSandbox===true&&identity.bypass===false,
+            })
+            : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory}));
+            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
