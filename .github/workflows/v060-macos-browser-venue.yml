@@ -1,15 +1,15 @@
-name: Hub macOS pinned fixture origin
+name: Hub macOS public archive intake control
 on:
   push:
-    branches: [ci/v060-macos-pinned-fixture-origin-20261204]
+    branches: [ci/v060-macos-public-archive-intake-20261206]
 permissions:
   contents: read
 jobs:
-  inert-download:
+  archive-intake:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-pinned-fixture-origin-20261204' &&
+      github.ref == 'refs/heads/ci/v060-macos-public-archive-intake-20261206' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 5
@@ -26,16 +26,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos-pinned-fixture-origin-20261204 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-public-archive-intake-20261206 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$RUNNER_ENVIRONMENT" == github-hosted &&
              "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]]
           cd tests/hosted-macos-browser-venue
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q test_venue test_collector
-      - name: Check quarantine from an inert public browser download
+      - name: Check quarantine and exact bytes of the published v0.5.2 browser download
         shell: bash
-        timeout-minutes: 3
+        timeout-minutes: 4
         run: |
           set -euo pipefail
           cd tests/hosted-macos-browser-venue

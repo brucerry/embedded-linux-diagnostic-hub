@@ -1,4 +1,4 @@
-"""Hosted macOS inert download collector; never launch a Hub binary."""
+"""Hosted macOS public archive intake collector; never launch a Hub binary."""
 import hashlib
 import http.client
 import json
@@ -67,14 +67,20 @@ def same_file(st):
 def accession(download):
     set_phase("bytes")
     info=download.lstat()
-    guard(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size==97,
+    guard(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_size==SIZE,
           "unexpected-download-file")
     with os.fdopen(os.open(download,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
         guard(same_file(os.fstat(f.fileno()))==same_file(info),"download-changed")
-        data=f.read(98)
-        guard(len(data)==97 and same_file(os.fstat(f.fileno()))==same_file(info),
+        digest=hashlib.sha256()
+        remain=SIZE
+        while remain:
+            chunk=f.read(min(1048576,remain))
+            guard(chunk,"download-changed")
+            digest.update(chunk)
+            remain-=len(chunk)
+        guard(not f.read(1) and same_file(os.fstat(f.fileno()))==same_file(info),
               "download-changed")
-    digest=hashlib.sha256(data).hexdigest()
+    digest=digest.hexdigest()
     guard(digest==SHA and info.st_size==SIZE,"wrong-fixture-bytes")
     def attr(name,stage):
         set_phase(stage)
@@ -130,7 +136,7 @@ def browser_fixture():
     guard(mv and re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,5}){3}",cv) and
           mv[1].split(".")[:3]==cv.split(".")[:3],"version-mismatch")
     runner=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="hub-inert-browser-",dir=runner) as tmp:
+    with tempfile.TemporaryDirectory(prefix="hub-public-archive-",dir=runner) as tmp:
         folder=Path(tmp)
         downloads=folder/"downloads"; downloads.mkdir(mode=0o700)
         profile=folder/"profile"; profile.mkdir(mode=0o700)
@@ -180,7 +186,7 @@ def browser_fixture():
                 guard(len(paths)<=2,"unexpected-downloads")
                 incomplete|=any(p.suffix==".crdownload" for p in paths)
                 return paths[0] if len(paths)==1 and paths[0].name==NAME else None
-            file=wait_for(available,20,"fixture-download-unconfirmed")
+            file=wait_for(available,105,"fixture-download-unconfirmed")
             q,o,digest,size=accession(file)
             evidence={"venue":"github-hosted","os":"macOS","architecture":"arm64","gatekeeper":gate(),
                       "headed":True,"disposable_profile":True,"unexpected_overrides":0,"browser_id":BROWSER,
@@ -218,4 +224,4 @@ if __name__=="__main__":
         code=str(exc) if type(exc) is ValueError and re.fullmatch("[a-z-]{1,48}",str(exc)) else "unverified-native-step"
         print("HUB_MAC_BROWSER_VENUE_UNVERIFIED stage=" + phase + "; reason=" + code)
         raise SystemExit(1)
-    print("HUB_MAC_BROWSER_VENUE " + json.dumps(evidence,sort_keys=True,separators=(",",":")))
+    print("::notice title=Published v0.5.2 archive browser intake::" + json.dumps(evidence,sort_keys=True,separators=(",",":")))

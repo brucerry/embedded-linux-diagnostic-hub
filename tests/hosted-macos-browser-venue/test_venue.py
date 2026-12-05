@@ -15,6 +15,8 @@ class TestVenue(unittest.TestCase):
         r=verify(M,Q,O,measured_sha=SHA,measured_size=SIZE)
         self.assertFalse(r["releaseAcceptance"])
         self.assertFalse(r["candidate_executed"])
+        self.assertFalse(r["archive_expanded"])
+        self.assertFalse(r["first_open_qualified"])
         self.assertNotIn("ephemeral",str(r))
 
     def test_metadata_reports_independent_fixed_categories(self):

@@ -10,7 +10,7 @@ from check_venue import ASSETS, NAME, SOURCE
 
 class TestCollector(unittest.TestCase):
     def test_witness_is_read_only_and_rejects_unsafe_file_shapes(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch("collect_venue.SIZE",97):
             d=Path(tmp)
             p=d/"fixed-fixture"
             payload=b"x"*97
@@ -38,6 +38,21 @@ class TestCollector(unittest.TestCase):
             with patch("collect_venue.SHA",hashlib.sha256(payload).hexdigest()), patch("collect_venue.output", side_effect=change):
                 with self.assertRaisesRegex(ValueError,"download-changed"):
                     accession(p)
+
+    def test_streamed_download_spans_chunks_and_rejects_a_changed_last_byte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"archive"
+            payload=b"a"*1048576+b"b"
+            digest=hashlib.sha256(payload).hexdigest()
+            p.write_bytes(payload)
+            with patch("collect_venue.SIZE",len(payload)), patch("collect_venue.SHA",digest):
+                with patch("collect_venue.output",side_effect=[b"6162",b"6364"]):
+                    self.assertEqual(accession(p),(b"ab",b"cd",digest,len(payload)))
+                p.write_bytes(payload[:-1]+b"c")
+                with patch("collect_venue.output") as xattr:
+                    with self.assertRaisesRegex(ValueError,"wrong-fixture-bytes"):
+                        accession(p)
+                    xattr.assert_not_called()
 
     def test_exact_link_and_refusals(self):
         good={("POST","/url"):None,("GET","/url"):ASSETS,

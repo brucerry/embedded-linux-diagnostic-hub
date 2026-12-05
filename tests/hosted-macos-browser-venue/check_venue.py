@@ -1,19 +1,19 @@
-"""Validate evidence from an inert browser fixture; never accept a release."""
+"""Validate evidence from the previously public macOS archive; never accept a release."""
 import hashlib
 import plistlib
 import re
 from urllib.parse import urlsplit
 
-NAME = "Diagnostic-Hub-macos-arm64.zip.sha256"
+NAME = "Diagnostic-Hub-macos-arm64.zip"
 PAGE = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/tag/v0.5.2"
 ASSETS = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/expanded_assets/v0.5.2"
 SOURCE = "https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/download/v0.5.2/" + NAME
-SHA = "002f4c3d58e7d975b716df6931a66cc3a02bda276d12f10295ef03803039ca52"
-SIZE = 97
+SHA = "4de352d3b2fbef11ccb1a347dbc40478ea6b5ca9dfde02626e8f3b8139d3bef3"
+SIZE = 134454712
 HOSTED = "release-assets.githubusercontent.com"
-# Exact public fixture redirect path, independently measured after a byte-for-byte
-# fixture check. Signed query strings intentionally are not used or retained.
-CDN_PATH_SHA256 = "72e251c25a3aac591d52d0eb880bdc86bfbeaef9f66cf070f21a0150dabde88d"
+# Exact public fixture redirect path, measured via a public HEAD request. Archive bytes are
+# independently checked against the GitHub asset digest. Signed query strings intentionally are not used or retained.
+CDN_PATH_SHA256 = "2d2bb1f0b433eb864219779f9157cc7f18fa1d42bf588f6e815c993088b542a2"
 ORIGIN_ONLY_REFERRER = "https://github.com/"
 BROWSER = "com.google.chrome.for.testing"
 
@@ -105,7 +105,8 @@ def verify(meta, quarantine, where, *, measured_sha, measured_size):
     q,o=check_quarantine(quarantine),check_origins(where)
     if (q,o)!=("accepted","accepted"):
         raise MetadataRefused(q,o)
-    return {"kind":"hub_macos_browser_venue_probe","fixture_size":SIZE,"fixture_sha256":SHA,
+    return {"kind":"hub_macos_browser_venue_probe","archive_size":SIZE,"archive_sha256":SHA,
             "browser_version":cv,"driver_version":dv,"quarantine_observed":True,
             "gatekeeper_assessments_enabled":True,"releaseAcceptance":False,
-            "candidate_executed":False,"tested_artifact":"inert_text_only"}
+            "candidate_executed":False,"tested_artifact":"public_v0.5.2_arm64_zip",
+            "archive_expanded":False,"first_open_qualified":False}
