@@ -33,7 +33,7 @@ function project(g,closure,arm,digest,requireFd){
 }
 function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=false,workload='export-recovery'){
     a.equal(typeof requireFd,'boolean');
-    a.ok(['export-recovery','native-save-cancel','native-save-csv'].includes(workload));
+    a.ok(['export-recovery','native-save-cancel','native-save-csv','native-save-markdown'].includes(workload));
     if(workload!=='export-recovery') a.equal(requireFd,true);
     const e=project(exportGui,exportExit,workload,digest,requireFd);
     const c=project(controlGui,controlExit,'successful-save-control',digest,requireFd);
@@ -60,7 +60,7 @@ function contrast(exportGui,exportExit,controlGui,controlExit,digest,requireFd=f
 function publish(r){
     const m=n=>(n/1048576).toFixed(1);
     const buf=JSON.stringify(r);a.ok(Buffer.byteLength(buf)<=4096&&!/[\r\n%]/.test(buf));
-    const label=r.order[1]==='native-save-cancel'?'native Save cancellation':r.order[1]==='native-save-csv'?'CSV Save':'export recovery';
+    const label=r.order[1]==='native-save-cancel'?'native Save cancellation':r.order[1]==='native-save-csv'?'CSV Save':r.order[1]==='native-save-markdown'?'Markdown Save':'export recovery';
     const txt=[`## Linux ${label} vs successful Save control`,'',
          'Six same-byte cycles per independent session, successful Save first, with three native Save dialogs per arm, with 45-second workload slots and 20 seconds of settled idle.',
         r.pss?'Complete-tree proportional memory (PSS) at every window.':

@@ -70,13 +70,12 @@ async function retireCapture(page,row,work) {
     a.ok(!fs.readdirSync(work).some(name=>name.startsWith('.diagnostic-hub-export-')));
 }
 async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal,format='json') {
-    a.ok(['json','csv'].includes(format));
-    const names=cycleNames(ordinal).map(name=>name.replace(/\.json$/,'.'+format));
+    a.ok(['json','csv','markdown'].includes(format));
+    const names=cycleNames(ordinal).map(name=>name.replace(/\.json$/,'.'+(format==='markdown'?'md':format)));
     const {row,results}=await prepareCapture(page,expect);
     const {invoke,verify:verifyJSON}=exportActions(results,identity,work,env,row);
     await results.getByLabel('Export format',{exact:true}).selectOption(format,{timeout:4000});
     const verify=format==='json'?verifyJSON:async name=>{
-        const {verifyOwnedCsv}=await import('./csv-owned-pilot.mjs');
         a.equal(row.bytes,1048576);
         const fd=fs.openSync(path.join(work,name),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
         try {
@@ -85,7 +84,10 @@ async function checkSuccessfulSaves(page,expect,identity,work,env,ordinal,format
             const bytes=fs.readFileSync(fd);
             const two=fs.fstatSync(fd);
             a.deepEqual([bytes.length,two.ino,two.mtimeMs,two.ctimeMs],[one.size,one.ino,one.mtimeMs,one.ctimeMs]);
-            const report=verifyOwnedCsv(bytes,{id:row.id,bytes:row.bytes,sha256:sha(Buffer.alloc(row.bytes,65))});
+            const raw=Buffer.alloc(row.bytes,65);
+            const report=format==='markdown'?
+                (await import('./markdown-owned-pilot.mjs')).verifyMarkdown(bytes,raw,{id:row.id,rawSHA256:sha(raw)}):
+                (await import('./csv-owned-pilot.mjs')).verifyOwnedCsv(bytes,{id:row.id,bytes:row.bytes,sha256:sha(raw)});
             return {digest:report.rawSHA256,fileDigest:report.fileSHA256};
         } finally {fs.closeSync(fd);}
     };

@@ -12,7 +12,7 @@ action = sys.argv[3]
 assert action in ("save", "cancel")
 root = pathlib.Path(os.environ["HUB_ROUNDTRIP_ROOT"])
 assert root == pathlib.Path(os.environ["HUB_TEST_WORK"])
-assert dst.parent.parent == root and re.fullmatch(r"(?:capture-(?:[1-9]|1[0-8])\.(?:json|csv)|cancelled\.json)", dst.name)
+assert dst.parent.parent == root and re.fullmatch(r"(?:capture-(?:[1-9]|1[0-8])\.(?:json|csv|md)|cancelled\.json)", dst.name)
 assert dst.is_absolute() and not os.path.lexists(dst)
 for owner in (root, dst.parent):
     meta = owner.lstat()

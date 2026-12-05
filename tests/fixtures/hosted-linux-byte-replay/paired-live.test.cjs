@@ -83,3 +83,11 @@ test('CSV pair requires a verified CSV result and reserves JSON for the matched 
     a.equal(csv.rows.length,cycles+1);
     a.throws(()=>contrast(wrap(csv),end,wrap(csv),end,sha,false,'native-save-csv'));
 });
+
+test('Markdown pair requires a verified Markdown result and reserves JSON for the matched control',async()=>{
+    await a.rejects(measure('native-save-markdown',{proof:{format:'json'}}));
+    await a.rejects(measure('native-save-markdown',{proof:{format:'markdown',threeSavesVerified:false}}));
+    const md=await measure('native-save-markdown',{proof:{format:'markdown'}});
+    a.equal(md.rows.length,cycles+1);
+    a.throws(()=>contrast(wrap(md),end,wrap(md),end,sha,false,'native-save-markdown'));
+});
