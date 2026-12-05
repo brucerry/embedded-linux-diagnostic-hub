@@ -21,6 +21,7 @@ struct Receipt: Codable {
     var appKitFinished: Bool? = nil
     var appHidden: Bool? = nil
     var activationClass: String? = nil
+    var startupTimeline: [String: Int]? = nil
 }
 
 final class CompletionBox: @unchecked Sendable {
@@ -54,7 +55,7 @@ final class EventEvidence: @unchecked Sendable {
     }
 }
 
-func launchOnce(path: String, control: Bool = false) -> Receipt {
+func launchOnce(path: String, control: Bool = false, timeline: Bool = false) -> Receipt {
     let requested = URL(fileURLWithPath: path, isDirectory: true)
     guard path.hasPrefix("/"), requested.lastPathComponent == (control ? "Hub Witness Control.app" : "Diagnostic Hub.app"),
           requested.resolvingSymlinksInPath().path == path,
@@ -105,15 +106,63 @@ func launchOnce(path: String, control: Bool = false) -> Receipt {
                         executable: image.path, runtimeBundle: actual.path,
                         launchEpochMs: Int64(openedAt.timeIntervalSince1970 * 1000)))
     }
-    let deadline = ProcessInfo.processInfo.systemUptime + 35
+    let sampleStart = ProcessInfo.processInfo.systemUptime
+    let deadline = sampleStart + 35
+    var nextSample = sampleStart
+    var sampleCount = 0
+    var matchedPID: Int32? = nil
+    var matchedEpoch: Int64? = nil
+    var matchedImage: String? = nil
+    var firstSeen: Int? = nil
+    var finishedSeen: Int? = nil
+    var ambiguous = false
+
+    func withTimeline(_ receipt: Receipt) -> Receipt {
+        guard timeline, !ambiguous, let first = firstSeen,
+              matchedPID == receipt.pid, matchedEpoch == receipt.launchEpochMs,
+              matchedImage == receipt.executable else { return receipt }
+        var result = receipt
+        var report = ["samples":sampleCount, "firstSeenMs":first]
+        if let finished = finishedSeen { report["appKitFinishedSeenMs"] = finished }
+        result.startupTimeline = report
+        return result
+    }
+
+    func collectTimeline(_ now: TimeInterval) {
+        guard timeline, !ambiguous, now >= nextSample, sampleCount < 71 else { return }
+        nextSample = now + 0.5
+        sampleCount += 1
+        let live = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .filter { !$0.isTerminated }
+        if live.count > 1 { ambiguous = true; return }
+        guard let app = live.first, let launched = app.launchDate, launched >= requestedAt,
+              app.processIdentifier > 0, let image = app.executableURL, let bundle = app.bundleURL,
+              image.isFileURL, bundle.isFileURL, image.lastPathComponent == executable.lastPathComponent,
+              image.deletingLastPathComponent().path ==
+                bundle.appendingPathComponent("Contents/MacOS", isDirectory: true).path else { return }
+        let epoch = Int64(launched.timeIntervalSince1970 * 1000)
+        if let existing = matchedPID,
+           existing != app.processIdentifier || matchedEpoch != epoch || matchedImage != image.path {
+            ambiguous = true
+            return
+        }
+        matchedPID = app.processIdentifier
+        matchedEpoch = epoch
+        matchedImage = image.path
+        let ms = Int((now - sampleStart) * 1000)
+        if firstSeen == nil { firstSeen = ms }
+        if app.isFinishedLaunching && finishedSeen == nil { finishedSeen = ms }
+    }
+
     repeat {
-        if let value = box.get() { return value }
+        collectTimeline(ProcessInfo.processInfo.systemUptime)
+        if let value = box.get() { return withTimeline(value) }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     } while ProcessInfo.processInfo.systemUptime < deadline
     // A missing completion callback is not a Gatekeeper denial or a launch.
     // Independently classify current processes by exact bundle identifier as
     // bounded, count-only evidence; do not publish their names, IDs or paths.
-    if let completed = box.get() { return completed }
+    if let completed = box.get() { return withTimeline(completed) }
     let current = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
         .filter { !$0.isTerminated }
     let fresh = current.filter { app in
@@ -124,7 +173,7 @@ func launchOnce(path: String, control: Bool = false) -> Receipt {
                image.deletingLastPathComponent().path ==
                  bundle.appendingPathComponent("Contents/MacOS", isDirectory: true).path
     }
-    if let completed = box.get() { return completed }
+    if let completed = box.get() { return withTimeline(completed) }
     let observation = current.isEmpty ? "none-visible" :
         (current.count == 1 && fresh.count == 1 ? "one-fresh-candidate" : "ambiguous")
     let (didLaunch, didTerminate) = events.flags()
@@ -140,7 +189,7 @@ func launchOnce(path: String, control: Bool = false) -> Receipt {
         result.runtimeBundle = bundle.path
         result.runtimeBundleIdentifier = identifier
     }
-    return result
+    return withTimeline(result)
 }
 
 func verifiedApp(pid: Int32, epoch: Int64, image: String) -> NSRunningApplication? {
@@ -215,6 +264,8 @@ if args.count == 2 && args[1] == "--compile-probe" {
     receipt = launchOnce(path: args[2], control: true)
 } else if hosted && args.count == 3 && args[1] == "--first-open" {
     receipt = launchOnce(path: args[2])
+} else if hosted && args.count == 3 && args[1] == "--first-open-timeline" {
+    receipt = launchOnce(path: args[2], timeline: true)
 } else if hosted && args.count == 5 && args[1] == "--observe-window",
           let pid = Int32(args[2]), let epoch = Int64(args[3]) {
     receipt = observeWindow(pid: pid, epoch: epoch, image: args[4])

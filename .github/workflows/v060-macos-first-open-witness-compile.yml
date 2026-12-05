@@ -1,7 +1,7 @@
-name: Hub hosted Mac visible-window witness compile
+name: Hub hosted Mac startup timeline compile
 on:
   push:
-    branches: [ci/v060-macos-visible-window-witness-compile-20261205]
+    branches: [ci/v060-macos-startup-timeline-compile-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-visible-window-witness-compile-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-startup-timeline-compile-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 6
@@ -26,7 +26,9 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
           f="$(mktemp -d "$RUNNER_TEMP/hub-first-open-compile.XXXXXXXX")"
+          test "$(shasum -a 256 tests/hosted-macos-first-open/witness.swift | cut -d ' ' -f1)" = 71a796cdb8eb7a81073bf6f649fc82a3551ac241a47ff9130da02bd5a5f8b9e7
+          (cd tests/hosted-macos-first-open && python3 -B -m unittest -q test_timeline_receipt)
           /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors tests/hosted-macos-first-open/witness.swift -o "$f/witness"
           [[ "$("$f/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
           [[ "$("$f/witness")" == '{"outcome":"invocation-refused"}' ]]
-          printf '%s\n' '::notice title=Hub Mac first-open witness compile::{"compiled":true,"appOpened":false,"gatekeeperQualified":false}'
+          printf '%s\n' '::notice title=Hub Mac startup timeline compile::{"compiled":true,"appOpened":false,"timelineObserved":false,"gatekeeperQualified":false}'
