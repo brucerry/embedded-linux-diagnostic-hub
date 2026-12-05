@@ -124,6 +124,17 @@ class FileTrace(unittest.TestCase):
                     with self.assertRaisesRegex(trace.trace.Unverified,reason): run(r)
                 else:
                     self.assertEqual(run(r)["corroboratedRepeat"],1)
+    def test_unrelated_completion_burst_does_not_exhaust_owned_budget(self):
+        r=fixture()
+        ET.SubElement(r[3].find("EventData"),"Data",Name="Irp").text="0x123"
+        r.append(copy.deepcopy(r[3]))
+        for i in range(258):
+            # Two cases: same request value but outside known writer window,
+            # and unrelated request in the writer window.
+            event(r,24,1800 if i % 2 else 4100,
+                  {"Irp":"0x777" if i % 2 else "0x123","Status":0})
+        event(r,24,1900,{"Irp":"0x123","Status":0})
+        self.assertEqual(run(r)["corroboratedRepeat"],1)
     def test_distinct_reason_for_wrong_sink_and_sentinel(self):
         r=fixture()
         r[3].find("EventData/Data[@Name='FileKey']").text="0xdef"

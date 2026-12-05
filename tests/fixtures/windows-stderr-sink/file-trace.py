@@ -48,8 +48,6 @@ def evaluate(xml, loss, truth, counts):
     names = {k: set() for k in suffix}
     previous_names = {}
     writes = []
-    completions = {}
-    lifetimes = {}
     stack = []
     for action, event in ET.iterparse(xml, events=("start", "end")):
         if action == "start":
@@ -82,18 +80,6 @@ def evaluate(xml, loss, truth, counts):
                                 require(key > 0, "invalid_name_object")
                                 names[k].add(key)
                                 counts["ownedNames"] += 1
-                    if event_id == "24":
-                        req = fields.get("irp") or fields.get("irpptr")
-                        status = fields.get("status") or fields.get("ntstatus")
-                        if req and status:
-                            stamp = utc(clock.get("SystemTime", ""))
-                            rows = completions.setdefault(num(req), [])
-                            rows.append((stamp, status))
-                            require(len(rows) <= 128 and len(completions) <= 20_000, "completion_metadata_limit")
-                    if event_id in ("12", "13", "14") and fields.get("fileobject"):
-                        rows = lifetimes.setdefault(num(fields["fileobject"]), [])
-                        rows.append(utc(clock.get("SystemTime", "")))
-                        require(len(rows) <= 128 and len(lifetimes) <= 20_000, "file_lifetime_metadata_limit")
                     if event_id == "16":
                         counts["writeRecords"] += 1
                         if fields.get("filekey"):
@@ -157,16 +143,59 @@ def evaluate(xml, loss, truth, counts):
         counts["joined"] += 1
     require(set(admitted) == set(EXPECT) and objects["first"] == objects["second"] != objects["decoy"],
             "file_writer_closure_unverified")
+    repeating = {who: data for who, data in admitted.items() if len(data[2]) > 1}
+    completions = {who: [] for who in repeating}
+    lifetimes = {who: [] for who in repeating}
+    if repeating:
+        # The first pass identifies exact owned writes. This pass considers only
+        # those I/O requests and opened objects in their known writer windows.
+        # Unrelated traffic cannot consume an owned request's ambiguity budget.
+        stack = []
+        for action, event in ET.iterparse(xml, events=("start", "end")):
+            if action == "start":
+                stack.append(event)
+                continue
+            if event.tag in (trace.NS + "Event", "Event"):
+                ns = event.tag[:-5]
+                system = event.find(ns + "System")
+                provider = None if system is None else system.find(ns + "Provider")
+                if provider is not None and provider.get("Guid", "").strip("{}").lower() == trace.PROVIDER:
+                    code = system.findtext(ns + "EventID", "").strip()
+                    data = event.find(ns + "EventData")
+                    clock = system.find(ns + "TimeCreated")
+                    if code in ("12","13","14","24") and data is not None and clock is not None:
+                        stamp = utc(clock.get("SystemTime", ""))
+                        owners = [who for who in repeating if writers[who]["begin"] <= stamp <= writers[who]["end"]]
+                        if owners:
+                            fields = {}
+                            for item in data.findall(ns + "Data"):
+                                key = item.get("Name", "").casefold()
+                                fields[key] = item.text if key not in fields else None
+                            for who in owners:
+                                req, shape, _ = repeating[who]
+                                if code == "24":
+                                    n = fields.get("irp") or fields.get("irpptr")
+                                    if n and num(n) == req:
+                                        status = fields.get("status") or fields.get("ntstatus")
+                                        require(status is not None, f"{who}_completion_status_missing")
+                                        completions[who].append((stamp, status))
+                                        require(len(completions[who]) <= 2, f"{who}_duplicate_completion_count")
+                                else:
+                                    obj = fields.get("fileobject")
+                                    if obj and num(obj) == shape[1]:
+                                        lifetimes[who].append(stamp)
+                                        require(len(lifetimes[who]) <= 8, f"{who}_file_lifetime_metadata_limit")
+                if len(stack) > 1:
+                    stack[-2].remove(event)
+            stack.pop()
     for who, (req, shape, times) in admitted.items():
         if len(times) == 1:
             continue
-        owner = writers[who]
-        local = [(t, status) for t, status in completions.get(req, [])
-                 if owner["begin"] <= t <= owner["end"]]
+        local = completions[who]
         require(len(local) == 1, f"{who}_duplicate_completion_count")
         (finished, status), = local
         require(max(times) < finished and num(status) == 0, f"{who}_duplicate_completion_unverified")
-        require(not any(min(times) <= t <= finished for t in lifetimes.get(shape[1], [])),
+        require(not any(min(times) <= t <= finished for t in lifetimes[who]),
                 f"{who}_duplicate_file_lifetime_conflict")
         counts["corroboratedRepeat"] += 1
     return {"kind":"hub-ordinary-file-trace-control","knownWrites":3,"ordinaryFileAttribution":True,
