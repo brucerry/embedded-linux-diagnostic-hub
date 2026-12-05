@@ -32,13 +32,13 @@ const ordinary=(root, rel)=>{
 };
 const excluded=(rel)=>rel==='resources/app.asar'||rel.startsWith('resources/app.asar.unpacked/')||
     rel==='diagnostic-hub-setup-payload.json'||rel==='Uninstall Diagnostic Hub.exe';
-function stage(input, rows, out, appAsar, privateParent = path.dirname(input), mark = () => {}) {
+function stage(input, rows, out, appAsar, privateParent = path.dirname(input), mark = () => {}, retainUnpacked = false) {
     assert.ok(path.isAbsolute(input)&&path.isAbsolute(out)&&path.dirname(out)===privateParent&&input!==out);
     assert.ok(fs.lstatSync(input).isDirectory()&&!fs.lstatSync(input).isSymbolicLink());
     assert.ok(fs.lstatSync(privateParent).isDirectory()&&!fs.lstatSync(privateParent).isSymbolicLink());
     assert.ok(!fs.existsSync(out));
     assert.ok(Array.isArray(rows)&&rows.length<=90&&rows.length>=3);
-    assert.ok(Buffer.isBuffer(appAsar)&&appAsar.length>0&&appAsar.length<=65536);
+    assert.ok(Buffer.isBuffer(appAsar)&&appAsar.length>0&&appAsar.length<=(retainUnpacked?96*1024*1024:65536));
     mark('manifest-entries');
     const byName=new Map();let bytes=0;
     for(const e of rows){
@@ -56,7 +56,7 @@ function stage(input, rows, out, appAsar, privateParent = path.dirname(input), m
         assert.equal(before.size,e.bytes);
         const got=hashFile(p);const after=fs.lstatSync(p);
         assert.equal(got,e.sha256);assert.equal(after.size,before.size);assert.equal(after.mtimeMs,before.mtimeMs);
-        if(!excluded(e.path))originals.push([e,p]);
+        if(!excluded(e.path)||(retainUnpacked&&e.path.startsWith('resources/app.asar.unpacked/')))originals.push([e,p]);
     }
     const prior=byName.get('resources/app.asar');
     assert.notEqual(hash(appAsar),prior.sha256);

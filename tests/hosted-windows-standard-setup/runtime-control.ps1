@@ -23,14 +23,14 @@ function Invoke-HubRuntimeOnly([string]$Root,[string]$ExpectedAppHash) {
     $p=[Diagnostics.Process]::Start($s)
     if($null -eq $p){throw 'Runtime control not started.'}
     try {
-        $stdout=[HubAppStreamPresence]::Read($p.StandardOutput)
+        $stdout=[HubSetupCallbackCapture]::new($p.StandardOutput)
         $ob=[HubStderrObservation]::new()
         $stderr=[HubStderrClassifier]::Classify($p.StandardError,$ob,$p.Id)
         $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
             $p.Refresh()
             if($p.HasExited -or $timer.ElapsedMilliseconds -gt 45000){throw 'Runtime control window not observed.'}
-            if($p.MainWindowHandle -ne [IntPtr]::Zero -and $p.MainWindowTitle -ceq 'Diagnostic Hub Runtime Control'){break}
+            if($p.MainWindowHandle -ne [IntPtr]::Zero -and $p.MainWindowTitle -match 'Diagnostic Hub'){break}
             Start-Sleep -Milliseconds 200
         } while ($true)
         Require-Standard $p $exe
@@ -42,12 +42,15 @@ function Invoke-HubRuntimeOnly([string]$Root,[string]$ExpectedAppHash) {
             if($timer.ElapsedMilliseconds -gt 10000){throw 'Runtime-only helper did not retire.'}
             Start-Sleep -Milliseconds 200
         }while($true)
-        if(-not $stdout.Wait(1500) -or -not $stderr.Wait(1500) -or $stdout.Result -cne 'present'){throw 'Runtime-only streams incomplete.'}
+        if(-not $stdout.Completion.Wait(1500) -or -not $stderr.Wait(1500)){throw 'Diagnostic streams incomplete.'}
+        $rows=@($stdout.FinalText() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_JS_WRITER (?:[0-9]|[1-5][0-9]|6[0-4]) (?:[0-9]|[1-5][0-9]|6[0-4]) (?:[0-9]|[1-5][0-9]|6[0-4]) [01] 1$' })
+        if($rows.Count -ne 1){throw 'A single active JS writer receipt was not observed.'}
+        Write-Output $rows[0]
         if(-not (Test-Path -LiteralPath $profile -PathType Container)){throw 'Runtime profile not observed.'}
         if((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() -cne $ExpectedAppHash -or
             (Get-FileHash -LiteralPath $asar).Hash -cne (Get-FileHash -LiteralPath $checkAsar).Hash){throw 'Control bytes changed.'}
         Write-Output ('HUB_RUNTIME_ONLY category=' + $stderr.Result + '; form=' + $ob.CharacterForm() + '; shape=' + $ob.Shape() + '; first=' + $ob.FirstReadTiming() + '; envelopes=' + $ob.LineEnvelopeFlags() + '; ipc=' + $ob.IpcRejectFlags())
-        if ($stderr.Result -ceq 'overflow' -or $ob.IpcRejectFlags() -cne '11111') { throw 'Native IPC calibration failed.' }
+        if ($stderr.Result -ceq 'overflow') { throw 'Diagnostic stderr exceeded the bound.' }
     } finally {
         if(-not $p.HasExited){$p.Kill($true);if(-not $p.WaitForExit(5000)){throw 'Runtime control process did not stop.'}}
         $p.Dispose()

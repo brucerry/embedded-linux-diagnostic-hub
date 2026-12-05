@@ -11,7 +11,7 @@ if ($PortableBaseline -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $Confirm
     throw 'Coexistence requires the dedicated hosted diagnostic branch.'
 }
 if ($RuntimeControl -and ($PortableBaseline -or $MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
-    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ipc-native-calibration-20261206' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-js-writer-contrast-20261206' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
     throw 'Runtime control requires the dedicated hosted diagnostic branch.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -175,6 +175,7 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_IPC [01]{5}$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CHARACTER_FORM (empty|whitespace-only|non-whitespace)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_SHAPE (empty|short|medium|large|overflow)/(none|one|few|many)/(ascii|other)/(terminated|partial)$') { Write-Output $line }
+        if ($RuntimeControl -and $line -cmatch '^HUB_JS_WRITER (?:[0-9]|[1-5][0-9]|6[0-4]) (?:[0-9]|[1-5][0-9]|6[0-4]) (?:[0-9]|[1-5][0-9]|6[0-4]) [01] 1$') { Write-Output $line }
         if ($RuntimeControl -and $line -cmatch '^HUB_SETUP_APP_STDERR_ENVELOPES [01]{4}$') { Write-Output $line }
         if ($RuntimeControl -and ($line -ceq 'HUB_RUNTIME_ONLY refused' -or $line -cmatch '^HUB_RUNTIME_ONLY category=(empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed); form=(empty|whitespace-only|non-whitespace); shape=(empty|short|medium|large|overflow)/(none|one|few|many)/(ascii|other)/(terminated|partial); first=(empty|before-close-request|after-close-request); envelopes=[01]{4}; ipc=[01]{5}$')) { Write-Output $line }
         if ($PortableBaseline -and $line -ceq 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true') { Write-Output $line }
