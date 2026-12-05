@@ -184,13 +184,38 @@ def extra_entry_counts(folder, source, bundle):
         counts[key]+=1
     return counts
 
-def expansion_state(bundle, baseline, folder, source):
+def verified_finder_metadata(path):
+    # Observation only: inspect no plist/records/full file, and never remove
+    # or modify the OS-generated sidecar. Do not follow a link or block on a pipe.
+    try:
+        before=path.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_uid!=os.getuid() or before.st_nlink!=1:
+            return False
+        if stat.S_IMODE(before.st_mode)&0o7133 or not 36<=before.st_size<=1048576:
+            return False
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        try:
+            if identity(os.fstat(fd))!=identity(before):
+                return False
+            magic=os.read(fd,8)
+            return (magic==bytes.fromhex("0000000142756431") and
+                    identity(os.fstat(fd))==identity(before) and identity(path.lstat())==identity(before))
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+
+def expansion_state(bundle, baseline, folder, source, *, allow_finder_sidecar=False):
     current=bundle.lstat()
     guard(bundle_root_key(bundle,current)==bundle_root_key(bundle,baseline),"expanded-bundle-replaced")
     if mode_class(current.st_mode)!="safe": return "expanded-root-unsafe-mode"
     listed=set(folder.iterdir())
     guard({source,bundle}<=listed,"expanded-files-missing")
-    if listed!={source,bundle}: return "expanded-download-directory-extra"
+    extra=listed-{source,bundle}
+    if extra:
+        sidecar=folder/".DS_Store"
+        if not (allow_finder_sidecar and extra=={sidecar} and verified_finder_metadata(sidecar)):
+            return "expanded-download-directory-extra"
     if current.st_mode!=baseline.st_mode: return "expanded-root-mode-moving"
     if identity(current)!=identity(baseline): return "expanded-root-metadata-moving"
     return "stable"
@@ -228,6 +253,7 @@ def observe_expansion(downloads, result, selection, server):
         archived_mode=archived_root_mode(pin.file)
         set_phase("archive-members")
         member_counts=archive_member_counts(pin.file)
+        finder_observation_allowed=member_counts["finder-metadata"]==member_counts["unexpected"]==0
         print("::notice title=Hub Mac archive member categories::"+json.dumps({
             "sha256":expected["sha256"],"members":member_counts,"finalCustody":False,"appOpened":False
         },sort_keys=True,separators=(",",":")),flush=True)
@@ -264,7 +290,7 @@ def observe_expansion(downloads, result, selection, server):
                 time.sleep(.5);continue
             # Wait cheaply while Archive Utility still has sibling staging
             # entries. The final directory must contain only the ZIP and app.
-            state=expansion_state(bundle,s,downloads,source)
+            state=expansion_state(bundle,s,downloads,source,allow_finder_sidecar=finder_observation_allowed)
             if state!="stable":
                 if state=="expanded-download-directory-extra" and not extra_notice:
                     print("::notice title=Hub Mac staging-entry observation::"+json.dumps({
@@ -294,7 +320,7 @@ def observe_expansion(downloads, result, selection, server):
                 marker=classify_propagation(before,bundle_marker)
             else:
                 marker="absent" if bundle_marker is None else "present-unbound"
-            state=expansion_state(bundle,s,downloads,source)
+            state=expansion_state(bundle,s,downloads,source,allow_finder_sidecar=finder_observation_allowed)
             if not observed_notice:
                 print("::notice title=Hub Mac Archive Utility payload observation::"+json.dumps({
                     "sha256":expected["sha256"],"payloadSHA256":current["payloadIdentity"]["inventorySHA256"],
@@ -316,10 +342,15 @@ def observe_expansion(downloads, result, selection, server):
         pin.require_unchanged()
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
-        final_state=expansion_state(bundle,s,downloads,source)
+        final_state=expansion_state(bundle,s,downloads,source,allow_finder_sidecar=finder_observation_allowed)
         guard(final_state=="stable",final_state)
+        sidecar_present=(downloads/".DS_Store") in set(downloads.iterdir())
+        if sidecar_present:
+            guard(finder_observation_allowed and verified_finder_metadata(downloads/".DS_Store"),
+                  "finder-metadata-not-verified")
     return {"expandedPayloadSHA256":completed["payloadIdentity"]["inventorySHA256"],
             "expandedPayloadFiles":completed["payloadIdentity"]["files"],"expandedRootModeClass":mode_class(s.st_mode),
+            "finderMetadata":"verified-header-outside-app" if sidecar_present else "absent",
             "expandedBundleQuarantine":marker,"quarantineEventLinked":marker=="browser-event-matches","appOpened":False,"archiveUtilityUsed":True}
 
 def browser_fixture(archive,selection):

@@ -95,3 +95,23 @@ class ExpansionState(unittest.TestCase):
         self.assertEqual(extra_entry_classes(self.d,self.a,self.b),{
             'finder-metadata:regular':1,'resource-metadata:symlink':1})
         self.assertEqual(self.state(),'expanded-download-directory-extra')
+
+
+    def test_only_verified_finder_metadata_may_coexist_with_zip_and_app(self):
+        f=self.d/'.DS_Store'
+        f.write_bytes(bytes.fromhex('0000000142756431')+bytes(32))
+        f.chmod(0o600)
+        probe=lambda: expansion_state(self.b,self.start,self.d,self.a,allow_finder_sidecar=True)
+        self.assertEqual(probe(),'stable')
+        self.assertEqual(self.state(),'expanded-download-directory-extra')
+        f.chmod(0o700)
+        self.assertEqual(probe(),'expanded-download-directory-extra')
+        f.chmod(0o600)
+        (self.d/'extra-ordinary-file').touch()
+        self.assertEqual(probe(),'expanded-download-directory-extra')
+        (self.d/'extra-ordinary-file').unlink()
+        f.write_bytes(b'bad header'+bytes(32))
+        self.assertEqual(probe(),'expanded-download-directory-extra')
+        f.unlink()
+        f.symlink_to(self.a)
+        self.assertEqual(probe(),'expanded-download-directory-extra')
