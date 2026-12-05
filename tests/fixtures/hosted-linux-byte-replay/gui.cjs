@@ -6,7 +6,7 @@ const {once} = require('node:events');
 const fs = require('node:fs');
 const {constants} = fs;
 const path = require('node:path');
-const {phaseWriter}=require('./console-cancel-phase.cjs');
+const {phaseFile,phaseWriter}=require('./console-cancel-phase.cjs');
 const ASAR = '3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d';
 
 function digest(file,max=200*2**20) {
@@ -88,7 +88,7 @@ async function attestLive({app,image,work,expected,builtExeHash,asar}) {
 async function main(args) {
     const option=args[4];
     const consoleArm=option==='--console-cancel'? 'cancel' : option==='--console-control' ? 'control' : null;
-    const mark=consoleArm?phaseWriter(fs.writeSync):()=>{};
+    const mark=consoleArm?phaseWriter(phaseFile(args[2])):()=>{};
     mark('arguments');
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
     a.ok(args.length===4 || (args.length===5 && ['--console-cancel','--console-control','--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--paired-save-cancel','--paired-save-csv','--paired-save-markdown','--native-export-family-timed','--native-export-role-smoke','--repeat-normal','--repeat-forced'].includes(option))

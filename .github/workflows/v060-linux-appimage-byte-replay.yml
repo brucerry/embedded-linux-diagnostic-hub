@@ -114,9 +114,13 @@ jobs:
                   node --test "$lane"/console-cancel-*.test.cjs
                   for arm in control cancel; do
                       mkdir -m 700 "$work/$arm"
+                      printf 'HUB_LINUX_CONSOLE_START %s\n' "$arm"
+                      rc=0
                       timeout --kill-after=5s 150s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
-                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--console-$arm" > "$work/$arm-gui.json"
+                          xvfb-run -a -e "$work/$arm/xvfb-error.txt" -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--console-$arm" > "$work/$arm-gui.json" || rc=$?
+                      node "$lane/console-cancel-phase.cjs" "$work/$arm" "$arm"
+                      test "$rc" = 0
                       printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   done
                   node "$lane/console-cancel-summary.cjs" "$work/control-gui.json" "$work/control-exit.json" \
