@@ -28,7 +28,7 @@ let phase='arguments';
  phase='diagnostic-archive';
  const entry=doc.files.find(row=>row.path==='resources/app.asar');
  assert.ok(entry&&/^[a-f0-9]{64}$/.test(entry.sha256));
- const proof=await require('./js-writer-archive.cjs').variant(asar,appOrigin,pkg,path.join(root,'repack-source'),entry.sha256,fs.readFileSync(path.join(__dirname,'js-writer-observer.cjs'),'utf8'));
+ const proof=await require('./js-writer-archive.cjs').variant(asar,appOrigin,pkg,path.join(root,'repack-source'),entry.sha256,fs.readFileSync(path.join(__dirname,'js-writer-observer.cjs'),'utf8'),(value)=>{phase=value});
  assert.equal(proof.modifiedEntries,1);
  stage(input,doc.files,path.join(root,'runtime-copy'),fs.readFileSync(pkg),root,(value)=>{phase=value},true);
  console.log('Diagnostic app variant verified and staged.');

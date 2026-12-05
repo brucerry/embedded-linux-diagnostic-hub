@@ -26,18 +26,20 @@ function walk(node,root='',rows=new Map()){
     return rows;
 }
 function read(v){return fs.readFileSync(v);}
-async function variant(asar,input,out,work,expectedSHA,probe){
+async function variant(asar,input,out,work,expectedSHA,probe,mark=()=>{}){
     assert.ok(path.isAbsolute(input)&&path.isAbsolute(out)&&path.isAbsolute(work)&&input!==out&&!fs.existsSync(out)&&!fs.existsSync(work));
     assert.ok(probe.length<=4096&&fs.statSync(input).size<=96*1024*1024);
     assert.equal(digest(read(input)),expectedSHA);
+    mark('diagnostic-original-header');
     const source=walk(asar.getRawHeader(input).header);
     assert.ok(source.size>2&&source.has(target)&&!source.get(target).unpacked);
     fs.mkdirSync(work,{mode:0o700});
     const files=[], originals=new Map(), loose=[];
     let total=0;
+    mark('diagnostic-original-entries');
     for(const [name,entry] of source){
         assert.ok((total+=entry.size)<=96*1024*1024);
-        const original=asar.extractFile(input,name);
+        const original=asar.extractFile(input,path.join(...name.split('/')));
         assert.equal(original.length,entry.size); originals.set(name,digest(original));
         if(entry.unpacked){
             // The explicit brace list must be literal under minimatch, or fail closed.
@@ -56,14 +58,16 @@ async function variant(asar,input,out,work,expectedSHA,probe){
         files.push(outFile);
     }
     const options=loose.length ? {unpack:loose.length===1?'**/'+loose[0]:'**/{'+loose.join(',')+'}'}:{};
+    mark('diagnostic-repack');
     const stream=await asar.createPackageFromFiles(work,out,files,{},options);
     await finished(stream,{signal:AbortSignal.timeout(15000),cleanup:true});
     assert.ok(stream.writableFinished);
+    mark('diagnostic-verify-copy');
     const result=walk(asar.getRawHeader(out).header);
     assert.deepEqual([...result.keys()].sort(),[...source.keys()].sort());
     for(const [name,entry] of result){
         assert.equal(!!entry.unpacked,!!source.get(name).unpacked);
-        const b=asar.extractFile(out,name);
+        const b=asar.extractFile(out,path.join(...name.split('/')));
         if(name===target)assert.deepEqual(b,read(path.join(work,...name.split('/'))));
         else assert.equal(digest(b),originals.get(name));
     }
