@@ -1,7 +1,7 @@
-name: Hub Linux Markdown vs JSON packaged memory diagnostic
+name: Hub Linux hosted SSH between-command Cancel
 on:
     push:
-        branches: [ci/v060-linux-markdown-memory-20261205]
+        branches: [ci/v060-linux-console-cancel-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-markdown-memory-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-console-cancel-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -81,7 +81,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Compare Markdown and JSON memory and descriptors on the exact FUSE build
+            - name: Verify SSH cancellation between commands on the exact FUSE build
               run: |
                   set -euo pipefail
                   umask 077
@@ -110,13 +110,14 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/os-census.test.cjs" "$lane/tree-summary.test.cjs" "$lane/settled-recovery.test.cjs" "$lane/settled-summary.test.cjs" "$lane/paired-live.test.cjs" "$lane/pss.test.cjs" "$lane/export-fd-ownership.test.cjs"
-                  for arm in save-control save-markdown; do
+                  export HUB_PEER_SSH2="$HUB_CAPTURE_SOURCE/node_modules/ssh2"
+                  node --test "$lane"/console-cancel-*.test.cjs
+                  for arm in control cancel; do
                       mkdir -m 700 "$work/$arm"
-                      timeout --kill-after=5s 540s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
+                      timeout --kill-after=5s 150s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
                           xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--paired-$arm" > "$work/$arm-gui.json"
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--console-$arm" > "$work/$arm-gui.json"
                       printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   done
-                  node "$lane/paired-summary.cjs" "$work/save-markdown-gui.json" "$work/save-markdown-exit.json" \
-                      "$work/save-control-gui.json" "$work/save-control-exit.json" "$digest" --require-settled-fd native-save-markdown
+                  node "$lane/console-cancel-summary.cjs" "$work/control-gui.json" "$work/control-exit.json" \
+                      "$work/cancel-gui.json" "$work/cancel-exit.json" "$digest"

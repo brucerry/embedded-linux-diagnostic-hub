@@ -86,8 +86,9 @@ async function attestLive({app,image,work,expected,builtExeHash,asar}) {
 
 async function main(args) {
     const option=args[4];
+    const consoleArm=option==='--console-cancel'? 'cancel' : option==='--console-control' ? 'control' : null;
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--paired-save-cancel','--paired-save-csv','--paired-save-markdown','--native-export-family-timed','--native-export-role-smoke','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--console-cancel','--console-control','--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--paired-save-cancel','--paired-save-csv','--paired-save-markdown','--native-export-family-timed','--native-export-role-smoke','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
@@ -123,7 +124,7 @@ async function main(args) {
         a.equal(String(stat.ino),prior.profileInode);
     }
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure||settledExport||pairedArm||nativeFamily){
+    if(capturePilot||mode||exportFailure||settledExport||pairedArm||nativeFamily||consoleArm){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -291,6 +292,15 @@ async function main(args) {
             repeated.profileInode=String(fs.statSync(profile).ino);
             checkCatalog(await catalog(),repeated);
         }
+        let consoleDiagnostic=null;
+        if(consoleArm){
+            const asar=require(path.join(root,'node_modules/@electron/asar'));
+            const builtExeHash=digest(path.join(root,'release/linux-unpacked/diagnostic-hub'),1024**3);
+            const attest=()=>attestLive({app,image,work,expected,builtExeHash,asar});
+            const before=await attest();
+            consoleDiagnostic=await require('./console-cancel-arm.cjs').runArm({page,expect,identity,work,env,root,arm:consoleArm});
+            a.deepEqual(await attest(),before);
+        }
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
@@ -298,7 +308,7 @@ async function main(args) {
         a.equal(digest(image),expected);
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery,pairedRecovery,nativeFamilyDiagnostic,timedAdmission}));
+            releaseAcceptance:false,fullMemoryQualification:false,consoleDiagnostic,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,treeComparison,settledRecovery,pairedRecovery,nativeFamilyDiagnostic,timedAdmission}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

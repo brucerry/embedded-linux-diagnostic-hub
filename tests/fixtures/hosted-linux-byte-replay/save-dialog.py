@@ -9,6 +9,9 @@ import stat
 import time
 pid, dst = int(sys.argv[1]), pathlib.Path(sys.argv[2])
 action = sys.argv[3]
+assert len(sys.argv) in (4, 5)
+assert len(sys.argv) == 4 or sys.argv[4] == "console"
+dialog_title = "Export stored console captures" if len(sys.argv) == 5 else "Export stored command captures"
 assert action in ("save", "cancel")
 root = pathlib.Path(os.environ["HUB_ROUNDTRIP_ROOT"])
 assert root == pathlib.Path(os.environ["HUB_TEST_WORK"])
@@ -23,7 +26,7 @@ deadline = time.monotonic() + 6
 target = None
 while time.monotonic() < deadline:
     out = subprocess.check_output(["/usr/bin/xwininfo", "-root", "-tree"], text=True, timeout=2)
-    found = re.findall(r'^\s*(0x[0-9a-f]+) "Export stored command captures":', out, re.M)
+    found = re.findall(rf'^\s*(0x[0-9a-f]+) "{re.escape(dialog_title)}":', out, re.M)
     assert len(found) <= 1
     if found:
         prop = subprocess.check_output(["/usr/bin/xprop", "-id", found[0], "_NET_WM_PID"], text=True, timeout=2)
