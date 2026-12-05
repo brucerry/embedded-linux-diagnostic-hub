@@ -87,9 +87,11 @@ async function main(args) {
     let indexPrior;
     if(indexReopen) {
         const receipt=fs.realpathSync(args[5]);
-        a.equal(receipt,path.join(path.dirname(work),'index-before-reopen.json'));
+        a.equal(path.dirname(receipt),path.dirname(work));
+        a.match(path.basename(receipt),/^index-before-reopen-[12]\.json$/);
         indexPrior=JSON.parse(fs.readFileSync(receipt,'utf8'));
         index.preOpen(work,indexPrior,expected);
+        a.equal(path.basename(receipt),'index-before-reopen-'+indexPrior.ordinal+'.json');
     }
     const appArgs=[`--user-data-dir=${work}/profile`];
     if(capturePilot||mode||exportFailure||indexProof){
@@ -153,15 +155,24 @@ async function main(args) {
             return l.value.records.map(row=>row.id);
         });
         let indexReceipt;
+        const indexMemory=indexProof?require('./index-memory.cjs').start(
+            {main:identity.mainPid,renderer:identity.rendererPid},
+            ()=>app.evaluate(({app})=>app.getAppMetrics()
+                .map(({pid,type,creationTime})=>({pid,type,creationTime}))),
+        ):null;
+        await indexMemory?.checkpoint('before-native-capture-access');
         if(indexSeed) {
             const row=await require('./capture-export-pilot.cjs').createStorageCapture(page);
             a.deepEqual(await catalog(),[row.id]);
             a.equal(index.indexes(work).length,1);
+            await indexMemory.checkpoint('after-catalog-open');
+            await indexMemory.checkpoint('after-content-read');
             indexReceipt={phase:'seed',id:row.id,evidence:index.snapshot(work,row.id),
                 profileInode:index.ownedDirectory(profile)};
         }
         if(indexReopen) {
             index.verifyOpen(work,indexPrior,await catalog());
+            await indexMemory.checkpoint('after-catalog-open');
             const bytes=await page.evaluate(async id=>{
                 const call=async request=>{
                     const reply=await window.diagnosticHub.captureStorage(request);
@@ -192,8 +203,9 @@ async function main(args) {
                 }finally{await call({op:'return',handle});}
             },indexPrior.id);
             a.equal(bytes,1024*1024);
+            await indexMemory.checkpoint('after-content-read');
             indexReceipt={phase:'reopen',staleRemoved:true,oneNewIndex:true,contentUnchanged:true,
-                profileReused:true,bytesRead:bytes};
+                profileReused:true,profileInode:index.ownedDirectory(profile),ordinal:indexPrior.ordinal,bytesRead:bytes};
         }
         if(reopening){
             const shape=await page.evaluate(()=>typeof globalThis.gc);
@@ -238,6 +250,7 @@ async function main(args) {
             repeated.profileInode=String(fs.statSync(profile).ino);
             checkCatalog(await catalog(),repeated);
         }
+        await indexMemory?.checkpoint('before-native-close');
         await app.close();
         a.deepEqual(await exit,[0,null]);
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
@@ -249,7 +262,8 @@ async function main(args) {
             indexReceipt.newIndexRemovedOnClose=true;
         }
         if(indexProof) {
-            console.log(JSON.stringify({...indexReceipt,artifactSHA256:expected,asarSHA256:ASAR,
+            console.log(JSON.stringify({...indexReceipt,indexMemory:indexMemory.finish(),
+                artifactSHA256:expected,asarSHA256:ASAR,
                 normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,releaseAcceptance:false,
                 indexedDbVersionchangeQualified:false,packagedMemoryQualified:false}));
             return;

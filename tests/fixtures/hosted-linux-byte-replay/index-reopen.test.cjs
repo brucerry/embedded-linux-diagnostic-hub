@@ -42,3 +42,16 @@ test('refuses replaced journal, symlink, and changed stale bytes',t=>{
     fs.unlinkSync(x.raw);fs.symlinkSync(x.stale,x.raw);
     a.throws(()=>h.snapshot(x.work,id));
 });
+test('second stale comparison requires a completed previous reopen and fresh marker',t=>{
+    const x=create(t),p=h.seed(x.work,x.receipt,closure,image);
+    const r={phase:'reopen',ordinal:1,artifactSHA256:image,profileInode:p.profileInode,bytesRead:1024*1024,
+        normalExit:true,mountReleased:true,chromiumSandboxEnabled:true,newIndexRemovedOnClose:true,
+        staleRemoved:true,oneNewIndex:true,contentUnchanged:true,profileReused:true};
+    a.throws(()=>h.reseed(x.work,p,r,closure,image));
+    fs.unlinkSync(x.stale);
+    a.throws(()=>h.reseed(x.work,p,r,{...closure,noOwnedChildren:false},image));
+    const q=h.reseed(x.work,p,r,closure,image);
+    a.equal(q.ordinal,2);
+    a.notEqual(q.staleSHA256,p.staleSHA256);
+    h.preOpen(x.work,q,image);
+});

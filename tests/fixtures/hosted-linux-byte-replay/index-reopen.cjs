@@ -55,18 +55,36 @@ function seed(work,receipt,closure,expected) {
     a.deepEqual(indexes(work),[]);
     a.deepEqual(snapshot(work,receipt.id),receipt.evidence);
     a.equal(ownedDirectory(path.join(work,'profile')),receipt.profileInode);
+    return insertStale(work,receipt,expected,1);
+}
+function insertStale(work,receipt,expected,ordinal) {
     const stale=path.join(rootOf(work),staleName);
     fs.closeSync(fs.openSync(stale,'wx',0o600));
     const db=new DatabaseSync(stale);
     try {
-        db.exec("PRAGMA user_version=99; CREATE TABLE unused(id TEXT); INSERT INTO unused VALUES ('not an authoritative capture');");
+        db.exec("PRAGMA user_version=99; CREATE TABLE unused(id INTEGER);");
+        db.prepare("INSERT INTO unused VALUES (?)").run(ordinal);
         a.equal(db.prepare("PRAGMA user_version").get().user_version,99);
     } finally {db.close();}
     a.deepEqual(indexes(work),[staleName]);
-    return {phase:'old-index-present',artifactSHA256:expected,id:receipt.id,evidence:receipt.evidence,
+    return {phase:'old-index-present',ordinal,artifactSHA256:expected,id:receipt.id,evidence:receipt.evidence,
         profileInode:receipt.profileInode,staleSHA256:stableFile(stale)};
 }
+function reseed(work,pre,reopened,closure,expected){
+    a.equal(closure.driverExit,0);a.equal(closure.noOwnedChildren,true);
+    a.equal(pre.ordinal,1);a.equal(pre.artifactSHA256,expected);
+    a.equal(reopened.phase,'reopen');a.equal(reopened.ordinal,1);a.equal(reopened.artifactSHA256,expected);
+    a.equal(reopened.profileInode,pre.profileInode);
+    a.equal(reopened.bytesRead,1024*1024);
+    for(const name of ['normalExit','mountReleased','chromiumSandboxEnabled','newIndexRemovedOnClose',
+        'staleRemoved','oneNewIndex','contentUnchanged','profileReused']) a.equal(reopened[name],true);
+    verifyClosed(work,pre);
+    const next=insertStale(work,pre,expected,2);
+    a.notEqual(next.staleSHA256,pre.staleSHA256);
+    return next;
+}
 function preOpen(work,pre,expected) {
+    a.ok([1,2].includes(pre.ordinal));
     a.match(expected,hex);
     a.equal(pre.phase,'old-index-present');
     a.equal(pre.artifactSHA256,expected);
@@ -87,9 +105,11 @@ function verifyClosed(work,pre) {
     a.deepEqual(snapshot(work,pre.id),pre.evidence);
     a.equal(ownedDirectory(path.join(work,'profile')),pre.profileInode);
 }
-module.exports={seed,preOpen,verifyOpen,verifyClosed,snapshot,ownedDirectory,indexes,staleName};
+module.exports={seed,reseed,preOpen,verifyOpen,verifyClosed,snapshot,ownedDirectory,indexes,staleName};
 if(require.main===module) {
-    const [work,receipt,closure,digest]=process.argv.slice(2);
+    const [work,receipt,closure,digest,prior]=process.argv.slice(2);
     const read=n=>JSON.parse(fs.readFileSync(n,'utf8'));
-    process.stdout.write(JSON.stringify(seed(work,read(receipt),read(closure),digest))+'\n');
+    const result=prior?reseed(work,read(prior),read(receipt),read(closure),digest):
+        seed(work,read(receipt),read(closure),digest);
+    process.stdout.write(JSON.stringify(result)+'\n');
 }
