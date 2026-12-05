@@ -306,6 +306,7 @@ try {
         Write-Output ('HUB_SETUP_APP_STDERR_FIRST_READ ' + $stderrObservation.FirstReadTiming())
         Write-Output ('HUB_SETUP_APP_STDERR_CHARACTER_FORM ' + $stderrObservation.CharacterForm())
         Write-Output ('HUB_SETUP_APP_STDERR_SHAPE ' + $stderrObservation.Shape())
+        Write-Output ('HUB_SETUP_APP_STDERR_IPC ' + $stderrObservation.IpcRejectFlags())
         Write-Output ('HUB_SETUP_APP_STREAMS stdout=' + $appOutputPresence + '; stderr=' + $appErrorPresence)
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }

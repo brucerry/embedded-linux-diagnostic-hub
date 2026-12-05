@@ -90,7 +90,19 @@ public sealed class HubStderrObservation {
     static readonly Regex StackFrame = new Regex(@"\A[ \t]+at .{1,240}:[0-9]+:[0-9]+\)?\z",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
     static readonly Regex RuntimeHeader = new Regex(@"\A(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|AggregateError|URIError|AssertionError)(?: \[[A-Z0-9_]{1,40}\])?: ",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
     static readonly Regex ChromiumSeverity = new Regex(@"\A\[[0-9:/\.]{8,64}:(?:ERROR|WARNING|FATAL|INFO):",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
+    int ipcRejection, ipcQuitRefusal, ipcMissingHandler;
+    static readonly Regex IpcRejectLine = new Regex(@"\AError occurred in handler for '([a-zA-Z0-9_.:\-]{1,80})': (?:[A-Za-z]+Error|Error): (.{1,600})\z",
+        RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
+    public string IpcRejectFlags() => (ipcRejection==1?"1":"0")+(ipcQuitRefusal==1?"1":"0")+(ipcMissingHandler==1?"1":"0");
     public void ObserveLineEnvelope(string value) {
+        var ipc = IpcRejectLine.Match(value);
+        if (ipc.Success) {
+            ipcRejection=1;
+            var reason=ipc.Groups[2].Value;
+            if (ipc.Groups[1].Value.StartsWith("hub:",StringComparison.Ordinal) &&
+                reason=="Diagnostic Hub is shutting down.") ipcQuitRefusal=1;
+            if (reason=="No handler registered for '"+ipc.Groups[1].Value+"'") ipcMissingHandler=1;
+        }
         if (InternalFrame.IsMatch(value)) sawNodeInternalFrame=1;
         if (StackFrame.IsMatch(value)) sawGeneralStackFrame=1;
         if (RuntimeHeader.IsMatch(value)) sawRuntimeHeader=1;

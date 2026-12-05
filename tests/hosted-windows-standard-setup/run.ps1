@@ -172,6 +172,7 @@ try {
         if ($line -cmatch '^HUB_SETUP_APP_STREAMS stdout=(empty|present|overflow); stderr=(empty|present|overflow)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CATEGORY (empty|overflow|hub-cleanup-prefix|hub-setup-prefix|chromium-shaped|chromium-colon-shaped|chromium-sqlite-warning-site-shaped|node-warning-app-pid|unknown|mixed)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_FIRST_READ (empty|before-close-request|after-close-request)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_APP_STDERR_IPC [01]{3}$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_CHARACTER_FORM (empty|whitespace-only|non-whitespace)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_APP_STDERR_SHAPE (empty|short|medium|large|overflow)/(none|one|few|many)/(ascii|other)/(terminated|partial)$') { Write-Output $line }
         if ($RuntimeControl -and $line -cmatch '^HUB_SETUP_APP_STDERR_ENVELOPES [01]{4}$') { Write-Output $line }
