@@ -43,9 +43,13 @@ def run(events,loss=None,truth=None):
         p=Path(d)/"input.xml"
         ET.ElementTree(events).write(p)
         return trace.evaluate(p,LOSS if loss is None else loss,TRUTH if truth is None else truth,
-                              dict.fromkeys(("provider","ownedNames","writeRecords","writeWithKnownKey","joined"),0))
+                              dict.fromkeys(("provider","ownedNames","writeRecords","writeWithKnownKey","joined","corroboratedRepeat"),0))
 
 class FileTrace(unittest.TestCase):
+    def test_event_time_keeps_100ns_order(self):
+        a = trace.utc("2023-11-14T22:13:20.0010001Z")
+        b = trace.utc("2023-11-14T22:13:20.0010002Z")
+        self.assertEqual(b-a,100)
     def test_ordinary_only(self):
         r=run(fixture())
         self.assertTrue(r["ordinaryFileAttribution"])
@@ -89,7 +93,7 @@ class FileTrace(unittest.TestCase):
         t["writers"][1]["pid"]=t["writers"][0]["pid"]
         with self.assertRaisesRegex(trace.trace.Unverified,"fixture_duplicate_identity"): run(fixture(),truth=t)
     def test_request_repeat_stays_rejected(self):
-        for change, reason in (("same","second_duplicate_same_request_shape"),
+        for change, reason in (("same","second_duplicate_completion_count"),
                                ("other","second_duplicate_other_request"),
                                ("size","second_duplicate_request_conflict")):
             with self.subTest(change=change):
@@ -100,6 +104,26 @@ class FileTrace(unittest.TestCase):
                 if change == "size": duplicate.find("EventData/Data[@Name='IoSize']").text="62"
                 r.append(duplicate)
                 with self.assertRaisesRegex(trace.trace.Unverified,reason): run(r)
+    def test_repeat_requires_single_successful_completion_same_lifetime(self):
+        for mode,reason in (("ok",None),("early","second_duplicate_completion_unverified"),
+                            ("status","second_duplicate_completion_unverified"),
+                            ("two","second_duplicate_completion_count"),
+                            ("foreign","second_duplicate_completion_count"),
+                            ("lifetime","second_duplicate_file_lifetime_conflict"),
+                            ("third","second_duplicate_extra_start")):
+            with self.subTest(mode=mode):
+                r=fixture()
+                ET.SubElement(r[3].find("EventData"),"Data",Name="Irp").text="0x123"
+                r.append(copy.deepcopy(r[3]))
+                if mode == "third": r.append(copy.deepcopy(r[3]))
+                event(r,24,1400 if mode=="early" else 1900,
+                      {"Irp":"0x777" if mode=="foreign" else "0x123","Status":8 if mode=="status" else 0})
+                if mode == "two": event(r,24,1850,{"Irp":"0x123","Status":0})
+                if mode == "lifetime": event(r,14,1800,{"FileObject":50})
+                if reason:
+                    with self.assertRaisesRegex(trace.trace.Unverified,reason): run(r)
+                else:
+                    self.assertEqual(run(r)["corroboratedRepeat"],1)
     def test_distinct_reason_for_wrong_sink_and_sentinel(self):
         r=fixture()
         r[3].find("EventData/Data[@Name='FileKey']").text="0xdef"

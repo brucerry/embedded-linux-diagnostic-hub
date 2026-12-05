@@ -37,9 +37,12 @@ try {
     $nameShape = Has-TemplateFields 10 @('FileKey','FileName')
     $writeShape = Has-TemplateFields 16 @('ByteOffset','FileKey','FileObject','IoSize') @('IssuingThreadId','ThreadId')
     Write-Output ('HUB_FILE_TRACE installedNameShape={0} installedWriteShape={1}' -f [int]$nameShape,[int]$writeShape)
-    if (-not ($nameShape -and $writeShape)) { throw 'FILE_TRACE_MANIFEST_REFUSED' }
+    $endShape = Has-TemplateFields 24 @('Irp') @('Status','NtStatus')
+    $closeShape = Has-TemplateFields 14 @('FileObject')
+    Write-Output ('HUB_FILE_TRACE installedEndShape={0} installedCloseShape={1}' -f [int]$endShape,[int]$closeShape)
+    if (-not ($nameShape -and $writeShape -and $endShape -and $closeShape)) { throw 'FILE_TRACE_MANIFEST_REFUSED' }
     # Existing bounded provider configuration; no stacks or event payload contents.
-    $null = & $logman start $session -p ($expectedProvider.ToString('B')) 0x210 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
+    $null = & $logman start $session -p ($expectedProvider.ToString('B')) 0x270 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
     if ($LASTEXITCODE -ne 0) { throw 'FILE_TRACE_START_REFUSED' }
     $started = $true
     & $py -IB (Join-Path $PSScriptRoot 'compare-sinks.py') file-ground $dir
@@ -64,14 +67,14 @@ try {
     if ($v.kind -cne 'hub-ordinary-file-trace-control') { throw 'FILE_TRACE_RECEIPT_REFUSED' }
     if ($status -ne 0) {
         if ($v.reason -notmatch '^[a-z_]{1,60}$') { throw 'FILE_TRACE_RECEIPT_REFUSED' }
-        $counts = foreach ($key in @('provider','ownedNames','writeRecords','writeWithKnownKey','joined')) {
+        $counts = foreach ($key in @('provider','ownedNames','writeRecords','writeWithKnownKey','joined','corroboratedRepeat')) {
             $n = $v.counts.PSObject.Properties[$key].Value
             if ($null -eq $n -or $n -lt 0 -or $n -gt 200000) { throw 'FILE_TRACE_RECEIPT_REFUSED' }
             '{0}={1}' -f $key,$n
         }
         throw ('FILE_TRACE_UNVERIFIED: {0}; {1}' -f $v.reason,($counts -join ','))
     }
-    if ($v.knownWrites -ne 3 -or $v.lossObservedZero -ne $true -or $v.ordinaryFileAttribution -ne $true -or
+    if ($null -eq $v.corroboratedRepeat -or $v.corroboratedRepeat -lt 0 -or $v.corroboratedRepeat -gt 3 -or $v.knownWrites -ne 3 -or $v.lossObservedZero -ne $true -or $v.ordinaryFileAttribution -ne $true -or
         $v.pipeAttribution -ne $false -or $v.productTraced -ne $false -or $v.releaseAcceptance -ne $false) {
         throw 'FILE_TRACE_WRONG_SCOPE'
     }

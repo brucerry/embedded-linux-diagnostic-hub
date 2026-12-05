@@ -11,7 +11,12 @@ spec = importlib.util.spec_from_file_location(
 )
 trace = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(trace)
-require, num, utc = trace.require, trace.number, trace.utc_ns
+require, num = trace.require, trace.number
+
+
+def utc(raw):
+    fraction = re.search(r"\.(\d{1,9})(?:Z|\+00:00)$", raw)
+    return trace.utc_ns(raw) + (int(fraction[1].ljust(9, "0")) % 1000 if fraction else 0)
 EXPECT = {"first": (0, 37, "shared"), "second": (37, 61, "shared"), "decoy": (0, 79, "decoy")}
 
 
@@ -43,6 +48,8 @@ def evaluate(xml, loss, truth, counts):
     names = {k: set() for k in suffix}
     previous_names = {}
     writes = []
+    completions = {}
+    lifetimes = {}
     stack = []
     for action, event in ET.iterparse(xml, events=("start", "end")):
         if action == "start":
@@ -75,6 +82,18 @@ def evaluate(xml, loss, truth, counts):
                                 require(key > 0, "invalid_name_object")
                                 names[k].add(key)
                                 counts["ownedNames"] += 1
+                    if event_id == "24":
+                        req = fields.get("irp") or fields.get("irpptr")
+                        status = fields.get("status") or fields.get("ntstatus")
+                        if req and status:
+                            stamp = utc(clock.get("SystemTime", ""))
+                            rows = completions.setdefault(num(req), [])
+                            rows.append((stamp, status))
+                            require(len(rows) <= 128 and len(completions) <= 20_000, "completion_metadata_limit")
+                    if event_id in ("12", "13", "14") and fields.get("fileobject"):
+                        rows = lifetimes.setdefault(num(fields["fileobject"]), [])
+                        rows.append(utc(clock.get("SystemTime", "")))
+                        require(len(rows) <= 128 and len(lifetimes) <= 20_000, "file_lifetime_metadata_limit")
                     if event_id == "16":
                         counts["writeRecords"] += 1
                         if fields.get("filekey"):
@@ -115,16 +134,13 @@ def evaluate(xml, loss, truth, counts):
         request = num(irp) if irp else 0
         shape = (key,obj,observed_off,observed_n)
         if who in admitted:
-            prior_request, prior_shape = admitted[who]
-            if not request or not prior_request:
-                reason = "duplicate_no_request"
-            elif request != prior_request:
-                reason = "duplicate_other_request"
-            elif shape != prior_shape:
-                reason = "duplicate_request_conflict"
-            else:
-                reason = "duplicate_same_request_shape"
-            raise trace.Unverified(f"{who}_{reason}")
+            prior_request, prior_shape, times = admitted[who]
+            require(request and prior_request, f"{who}_duplicate_no_request")
+            require(request == prior_request, f"{who}_duplicate_other_request")
+            require(shape == prior_shape, f"{who}_duplicate_request_conflict")
+            require(len(times) == 1, f"{who}_duplicate_extra_start")
+            times.append(stamp)
+            continue
         if observed_off != off:
             if observed_off == 0:
                 offset_kind = "zero"
@@ -137,16 +153,29 @@ def evaluate(xml, loss, truth, counts):
             size_kind = "zero" if observed_n == 0 else "short" if observed_n < count else "long"
             raise trace.Unverified(f"{who}_length_{size_kind}")
         objects[who] = obj
-        admitted[who] = (request, shape)
+        admitted[who] = (request, shape, [stamp])
         counts["joined"] += 1
     require(set(admitted) == set(EXPECT) and objects["first"] == objects["second"] != objects["decoy"],
             "file_writer_closure_unverified")
+    for who, (req, shape, times) in admitted.items():
+        if len(times) == 1:
+            continue
+        owner = writers[who]
+        local = [(t, status) for t, status in completions.get(req, [])
+                 if owner["begin"] <= t <= owner["end"]]
+        require(len(local) == 1, f"{who}_duplicate_completion_count")
+        (finished, status), = local
+        require(max(times) < finished and num(status) == 0, f"{who}_duplicate_completion_unverified")
+        require(not any(min(times) <= t <= finished for t in lifetimes.get(shape[1], [])),
+                f"{who}_duplicate_file_lifetime_conflict")
+        counts["corroboratedRepeat"] += 1
     return {"kind":"hub-ordinary-file-trace-control","knownWrites":3,"ordinaryFileAttribution":True,
+            "corroboratedRepeat":counts["corroboratedRepeat"],
             "lossObservedZero":True,"pipeAttribution":False,"productTraced":False,"releaseAcceptance":False}
 
 
 def main(args):
-    counters = dict.fromkeys(("provider","ownedNames","writeRecords","writeWithKnownKey","joined"), 0)
+    counters = dict.fromkeys(("provider","ownedNames","writeRecords","writeWithKnownKey","joined","corroboratedRepeat"), 0)
     try:
         xml, stats, truth = map(Path, args)
         require(all(0 < p.stat().st_size <= 8192 for p in (stats, truth)), "fixture_metadata_size")
