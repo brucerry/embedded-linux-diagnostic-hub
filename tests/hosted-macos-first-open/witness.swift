@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CoreGraphics
 
 // Observe one ordinary NSWorkspace request. This helper never clicks a dialog,
 // changes an attribute, bypasses a refusal, or starts the executable directly.
@@ -73,6 +74,38 @@ func launchOnce(path: String) -> Receipt {
     return Receipt(outcome: "open-unresolved")
 }
 
+func verifiedApp(pid: Int32, epoch: Int64, image: String) -> NSRunningApplication? {
+    guard pid > 0, let app = NSRunningApplication(processIdentifier: pid),
+          let launch = app.launchDate, Int64(launch.timeIntervalSince1970 * 1000) == epoch,
+          app.executableURL?.path == image, !app.isTerminated else { return nil }
+    return app
+}
+
+func observeWindow(pid: Int32, epoch: Int64, image: String) -> Receipt {
+    let deadline = ProcessInfo.processInfo.systemUptime + 8
+    repeat {
+        guard verifiedApp(pid: pid, epoch: epoch, image: image) != nil
+        else { return Receipt(outcome: "window-identity-unverified") }
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]]
+        else { return Receipt(outcome: "window-census-unavailable") }
+        let options = rows.contains { row in
+            guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let opacity = row[kCGWindowAlpha as String] as? NSNumber,
+                  opacity.doubleValue > 0,
+                  let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+            return rect.width.isFinite && rect.height.isFinite && rect.width >= 200 && rect.height >= 120
+        }
+        if options && verifiedApp(pid: pid, epoch: epoch, image: image) != nil {
+            return Receipt(outcome: "app-window-observed")
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    return Receipt(outcome: "app-window-unresolved")
+}
+
 func quitObserved(pid: Int32, epoch: Int64, image: String) -> Receipt {
     guard pid > 0,
           let app = NSRunningApplication(processIdentifier: pid),
@@ -98,6 +131,9 @@ if args.count == 2 && args[1] == "--compile-probe" {
     receipt = Receipt(outcome: "compiled-not-launched")
 } else if hosted && args.count == 3 && args[1] == "--first-open" {
     receipt = launchOnce(path: args[2])
+} else if hosted && args.count == 5 && args[1] == "--observe-window",
+          let pid = Int32(args[2]), let epoch = Int64(args[3]) {
+    receipt = observeWindow(pid: pid, epoch: epoch, image: args[4])
 } else if hosted && args.count == 5 && args[1] == "--quit-observed",
           let pid = Int32(args[2]), let epoch = Int64(args[3]) {
     receipt = quitObserved(pid: pid, epoch: epoch, image: args[4])

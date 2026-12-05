@@ -1,7 +1,7 @@
-name: Hub hosted Mac first-open witness compile
+name: Hub hosted Mac visible-window witness compile
 on:
   push:
-    branches: [ci/v060-macos-first-open-witness-compile-20261205]
+    branches: [ci/v060-macos-visible-window-witness-compile-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-first-open-witness-compile-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-visible-window-witness-compile-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 6

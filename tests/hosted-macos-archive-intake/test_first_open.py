@@ -56,3 +56,15 @@ class FirstOpen(unittest.TestCase):
             close_browser_session(1234,"/session/example",Mock(side_effect=TimeoutError))
         with self.assertRaisesRegex(ValueError,"browser-session-close-response"):
             close_browser_session(1234,"/session/example",Mock(return_value={"not":"empty"}))
+
+    def test_visible_window_observer_requires_same_process_and_exact_outcome(self):
+        from first_open import window_observed
+        from unittest.mock import Mock
+        from subprocess import TimeoutExpired
+        p=Path("/tmp/Diagnostic Hub.app")
+        probe=Mock(return_value={"outcome":"app-window-observed"})
+        self.assertTrue(window_observed(p,42,12345,p,"birth",probe,Mock(return_value="birth")))
+        probe.assert_called_once_with(p,"--observe-window","42","12345",str(p),timeout=11)
+        self.assertFalse(window_observed(p,42,12345,p,"birth",probe,Mock(side_effect=["birth","other"])))
+        self.assertFalse(window_observed(p,42,12345,p,"birth",Mock(return_value={"outcome":"app-window-unresolved"}),Mock(return_value="birth")))
+        self.assertFalse(window_observed(p,42,12345,p,"birth",Mock(side_effect=TimeoutExpired("witness",11)),Mock(return_value="birth")))

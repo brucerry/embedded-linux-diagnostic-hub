@@ -78,6 +78,14 @@ def run_observer(path, *args, timeout):
     guard(type(row) is dict,"open-witness-output")
     return row
 
+def window_observed(witness, pid, epoch, image, launch_before, probe=run_observer, process=root_proc):
+    try:
+        if process(pid)!=launch_before:return False
+        row=probe(witness,"--observe-window",str(pid),str(epoch),str(image),timeout=11)
+        return row == {"outcome":"app-window-observed"} and process(pid)==launch_before
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
 def observe_first_open(witness, folder, selection, result, read_attr, gate):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
@@ -117,6 +125,7 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
             guard(root_proc(pid)==before,"open-process-identity")
             summary["runtimeBytesMatched"]=True
             summary["runtimePathDiffers"]=actual!=bundle
+            summary["windowVerified"]=window_observed(witness,pid,epoch,image,before)
             owned=scope(census(),pid,actual)
             guard(pid in owned and owned[pid][1]==str(image),"open-census-root")
             guard(root_proc(pid)==before,"open-process-identity")
