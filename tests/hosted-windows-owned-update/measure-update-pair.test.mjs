@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync, linkSync, symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {measurePair} from './measure-update-pair.mjs';
+const hex=x=>createHash('sha256').update(x).digest('hex');
+const asset='Diagnostic-Hub-Windows-x64-Setup.exe';
+const exe='Diagnostic Hub.exe';
+const names=['fixture','candidate'];
+function scenario(t, mutate={}) {
+  const root=mkdtempSync(join(realpathSync.native(tmpdir()),'hub-pair-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  names.forEach((lane,i)=>{
+    const out=join(root,lane,'release'), p=join(out,'win-unpacked');
+    mkdirSync(join(p,'resources'),{recursive:true});
+    const version=['0.6.0-ci.0','0.6.0'][i];
+    const commit=['a21a377c4cdb55789073eecb73e37acaf91819ad','f39aa271c60b974028c4fb8b7e96143fb8076f44'][i];
+    const asar=mutate.sameAsar?'same':version;
+    writeFileSync(join(p,'resources','app.asar'),asar);
+    writeFileSync(join(p,exe),'same-exe');
+    const row=(path,data)=>({path,bytes:Buffer.byteLength(data),sha256:hex(data)});
+    const files=[row('resources/app.asar',asar),row(exe,'same-exe')];
+    if(i&&mutate.duplicate) files.push(row('Resources/App.asar',asar));
+    const payload=JSON.stringify({sourceCommit:commit,version,platform:'win32',arch:'x64',layout:'windows-nsis',entryPoint:exe,files});
+    writeFileSync(join(p,'diagnostic-hub-setup-payload.json'),payload);
+    const binary=mutate.sameSetup?'same-setup':'test-only-'+version;
+    writeFileSync(join(out,asset),binary);
+    writeFileSync(join(out,asset+'.info.json'),JSON.stringify({asset,version,commit:i&&mutate.wrongCommit?'1'.repeat(40):commit,
+      bytes:Buffer.byteLength(binary),sha256:hex(binary),payloadManifestSHA256:hex(payload)}));
+  });
+  return root;
+}
+test('distinct verified ASARs admit even with identical Electron entrypoints', t=>{
+  const r=measurePair(scenario(t));
+  assert.equal(r.baseline.exeSHA256,r.successor.exeSHA256);
+  assert.notEqual(r.baseline.asarSHA256,r.successor.asarSHA256);
+  assert.equal(r.nativeUpdateVerified,false);
+});
+for(const flag of ['sameAsar','sameSetup','duplicate','wrongCommit'])
+  test('refuses '+flag,t=>assert.throws(()=>measurePair(scenario(t,{[flag]:true}))));
+test('refuses same-size ASAR mutation',t=>{
+  const root=scenario(t);
+  writeFileSync(join(root,'candidate','release','win-unpacked','resources','app.asar'),'9.9.9');
+  assert.throws(()=>measurePair(root));
+});
+test('refuses installer hardlink',t=>{
+  const root=scenario(t);
+  linkSync(join(root,'candidate','release',asset),join(root,'hardlink'));
+  assert.throws(()=>measurePair(root));
+});
+test('refuses aliased sibling roots',t=>{
+  const root=scenario(t);
+  rmSync(join(root,'candidate'),{recursive:true});
+  symlinkSync(join(root,'fixture'),join(root,'candidate'),process.platform==='win32'?'junction':'dir');
+  assert.throws(()=>measurePair(root));
+});
