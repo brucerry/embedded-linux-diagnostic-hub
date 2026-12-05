@@ -1,0 +1,51 @@
+name: Hub AppKit independent lifecycle control
+on:
+  push:
+    branches: [ci/v060-macos-appkit-lifecycle-20261205]
+permissions:
+  contents: read
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-appkit-lifecycle-20261205' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compare observer against independent native markers on local control
+        working-directory: tests/hosted-macos-first-open
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          umask 077
+          work="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/hub-lifecycle.XXXXXXXX")"
+          app="$work/Hub Witness Control.app"
+          mkdir -m 700 "$work/lifecycle"
+          mkdir -p "$app/Contents/MacOS"
+          python3 - "$work" "$app" <<'PYTHON'
+          import pathlib,plistlib,re,sys
+          work,app=map(pathlib.Path,sys.argv[1:])
+          assert re.fullmatch(r"/[A-Za-z0-9_./-]+",str(work))
+          source=pathlib.Path("lifecycle-control.swift").read_text()
+          assert source.count("__WITNESS_MARKER_ROOT__")==1
+          (work/"control.swift").write_text(source.replace("__WITNESS_MARKER_ROOT__",str(work/"lifecycle")))
+          with (app/"Contents/Info.plist").open("xb") as f:
+              plistlib.dump({"CFBundleIdentifier":"com.diagnostic-hub.ci.witness-control",
+                  "CFBundleExecutable":"Hub Witness Control","CFBundleName":"Hub Witness Control",
+                  "CFBundlePackageType":"APPL","CFBundleVersion":"1"},f)
+          PYTHON
+          python3 -B -m unittest -q test_lifecycle_receipt
+          /usr/bin/xcrun swiftc -swift-version 5 "$work/control.swift" -o "$app/Contents/MacOS/Hub Witness Control"
+          /usr/bin/codesign --sign - "$app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          /usr/bin/xcrun swiftc -swift-version 5 witness.swift -o "$work/witness"
+          python3 -B lifecycle_receipt.py "$work"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
