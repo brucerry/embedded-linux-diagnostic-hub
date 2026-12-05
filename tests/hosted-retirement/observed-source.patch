@@ -1,0 +1,58 @@
+diff --git a/src/features/automation/AutomationPage.tsx b/src/features/automation/AutomationPage.tsx
+index 6c0f2cc..4daf07b 100644
+--- a/src/features/automation/AutomationPage.tsx
++++ b/src/features/automation/AutomationPage.tsx
+@@ -28,7 +28,7 @@ import type { DesktopBridge } from '../../../shared/types';
+ import type { DeviceClockResponse } from '../../../shared/diagnostics/device-clock';
+ import { SerialSession } from '../serial/session';
+ import { FlowRunner, ResultStore, type FlowBackend, type FlowState } from './runner';
+-import { ActivityReleaseQueue } from './activity-release';
++import { ActivityReleaseQueue, observePrivateReleaseQueue } from './activity-release';
+ import { downloadResults, exportResults, type ExportFormat } from './exports';
+ import { draftIssues, type FieldIssue } from './draft-validation';
+ import { formatReceivedOutput } from './received-output';
+@@ -205,6 +205,7 @@ export default function AutomationPage(props: Props) {
+             setRunning(active);
+             latest.current.onBusy(active);
+         });
++    observePrivateReleaseQueue(activityRetirements.current);
+     if (!runner.current)
+         runner.current = new FlowRunner(
+             (next) => {
+diff --git a/src/features/automation/activity-release.ts b/src/features/automation/activity-release.ts
+index e2ff4fd..5d51f34 100644
+--- a/src/features/automation/activity-release.ts
++++ b/src/features/automation/activity-release.ts
+@@ -15,6 +15,15 @@ export class ActivityReleaseQueue {
+     private attempts = new Set<ReleaseAttempt>();
+     constructor(private changed: (message: string) => void) {}
+
++    readPrivateReleaseCounts() {
++        return {
++            owned: this.attempts.size,
++            pending: [...this.attempts].filter(a => Boolean(a.task)).length,
++            failed: [...this.attempts].filter(a => a.failed).length,
++            unacknowledged: [...this.attempts].filter(a => !a.acknowledged).length,
++        };
++    }
++
+     get hasFailures() {
+         return [...this.attempts].some((attempt) => attempt.failed);
+     }
+@@ -128,3 +137,16 @@ export class ActivityReleaseQueue {
+             );
+     }
+ }
++
++
++let privateQueue: WeakRef<ActivityReleaseQueue> | undefined;
++export function observePrivateReleaseQueue(queue: ActivityReleaseQueue) {
++    if (privateQueue?.deref() !== queue) privateQueue = new WeakRef(queue);
++}
++Object.defineProperty(globalThis, '__hubPrivateReleaseCounts', {
++    value: () => {
++        const queue = privateQueue?.deref();
++        if (!queue) throw Error('No actual Automation queue observed.');
++        return queue.readPrivateReleaseCounts();
++    },
++});
