@@ -55,7 +55,7 @@ final class EventEvidence: @unchecked Sendable {
     }
 }
 
-func launchOnce(path: String, control: Bool = false, timeline: Bool = false) -> Receipt {
+func launchOnce(path: String, control: Bool = false, timeline: Bool = false, passiveFinder: Bool = false) -> Receipt {
     let requested = URL(fileURLWithPath: path, isDirectory: true)
     guard path.hasPrefix("/"), requested.lastPathComponent == (control ? "Hub Witness Control.app" : "Diagnostic Hub.app"),
           requested.resolvingSymlinksInPath().path == path,
@@ -84,6 +84,9 @@ func launchOnce(path: String, control: Bool = false, timeline: Bool = false) -> 
             }
         }
     defer { for token in observed { center.removeObserver(token) } }
+    if passiveFinder {
+        FileHandle.standardOutput.write(Data("READY\n".utf8))
+    } else {
     NSWorkspace.shared.openApplication(at: requested, configuration: NSWorkspace.OpenConfiguration()) { app, error in
         if let error {
             let e = error as NSError
@@ -105,6 +108,7 @@ func launchOnce(path: String, control: Bool = false, timeline: Bool = false) -> 
         box.put(Receipt(outcome: "running-identity-observed", pid: app.processIdentifier,
                         executable: image.path, runtimeBundle: actual.path,
                         launchEpochMs: Int64(openedAt.timeIntervalSince1970 * 1000)))
+    }
     }
     let sampleStart = ProcessInfo.processInfo.systemUptime
     let deadline = sampleStart + 35
@@ -260,6 +264,8 @@ let hosted = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "githu
              ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
 if args.count == 2 && args[1] == "--compile-probe" {
     receipt = Receipt(outcome: "compiled-not-launched")
+} else if hosted && args.count == 3 && args[1] == "--control-observe-finder" {
+    receipt = launchOnce(path: args[2], control: true, timeline: true, passiveFinder: true)
 } else if hosted && args.count == 3 && args[1] == "--control-open" {
     receipt = launchOnce(path: args[2], control: true)
 } else if hosted && args.count == 3 && args[1] == "--first-open" {

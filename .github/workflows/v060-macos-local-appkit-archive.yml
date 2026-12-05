@@ -1,7 +1,7 @@
-name: Hub AppKit local Archive Utility comparison
+name: Hub AppKit ordinary Finder open positive control
 on:
   push:
-    branches: [ci/v060-macos-local-appkit-archive-20261205]
+    branches: [ci/v060-macos-finder-open-control-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-local-appkit-archive-20261205' && github.run_attempt == 1
+      github.ref == 'refs/heads/ci/v060-macos-finder-open-control-20261205' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 15
     env:
@@ -78,7 +78,7 @@ jobs:
                   "runtimeKind":"appkit","asar":sha(app/"Contents/Resources/appkit-control-marker"),"info":sha(app/"Contents/Info.plist")},f)
           PYTHON
           printf 'HUB_CONTROL=%s\n' "$work" >> "$GITHUB_ENV"
-      - name: Observe an ordinarily expanded local archive with policy unchanged
+      - name: Observe ordinary Finder open of a local archive with policy unchanged
         working-directory: controller
         shell: bash
         run: |
