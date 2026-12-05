@@ -107,3 +107,30 @@ class FirstOpen(unittest.TestCase):
                   ownedProcessesGone=True,gatekeeperPolicyUnchanged=True,gatekeeperQualified=False)
         with self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
             require_successful_observation(base|full)
+
+    def test_window_categories_are_distinct_and_bounded(self):
+        from first_open import window_evidence
+        from subprocess import TimeoutExpired
+        from unittest.mock import Mock
+        p=Path("/tmp/Diagnostic Hub.app")
+        base=(p,9,11,p,"birth")
+        for state in ("app-window-observed","app-window-unresolved","window-census-unavailable","window-identity-unverified"):
+            self.assertEqual(window_evidence(*base,Mock(return_value={"outcome":state}),Mock(return_value="birth")),state)
+        self.assertEqual(window_evidence(*base,Mock(return_value={"outcome":"private detail"}),Mock(return_value="birth")),"window-observer-invalid-response")
+        self.assertEqual(window_evidence(*base,Mock(side_effect=TimeoutExpired("x",11)),Mock(return_value="birth")),"window-observer-timeout")
+        self.assertEqual(window_evidence(*base,Mock(return_value={"outcome":"app-window-observed"}),Mock(side_effect=["birth","reused"])),"window-identity-unverified")
+
+    def test_unresolved_window_appkit_class_not_a_window_pass(self):
+        from first_open import window_evidence
+        from unittest.mock import Mock
+        p=Path("/tmp/Diagnostic Hub.app")
+        row=dict(outcome="app-window-unresolved",appKitFinished=True,appHidden=False,activationClass="regular")
+        details={}
+        def read(r, proc):
+            return window_evidence(p,9,11,p,"birth",Mock(return_value=r),proc,details=details)
+        self.assertEqual(read(row,Mock(return_value="birth")),"app-window-unresolved")
+        self.assertEqual(details,dict(appKitFinished=True,appHidden=False,activationClass="regular"))
+        details.clear()
+        self.assertEqual(read(row|{"appHidden":0},Mock(return_value="birth")),"window-observer-invalid-response")
+        self.assertEqual(read(row,Mock(side_effect=["birth","other"])),"window-identity-unverified")
+        self.assertFalse(details)

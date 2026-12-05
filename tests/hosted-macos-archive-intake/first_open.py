@@ -79,13 +79,34 @@ def run_observer(path, *args, timeout):
     guard(type(row) is dict,"open-witness-output")
     return row
 
-def window_observed(witness, pid, epoch, image, launch_before, probe=run_observer, process=root_proc):
+def window_evidence(witness, pid, epoch, image, launch_before, probe=run_observer, process=root_proc, details=None):
     try:
-        if process(pid)!=launch_before:return False
+        if process(pid)!=launch_before:
+            return "window-identity-unverified"
         row=probe(witness,"--observe-window",str(pid),str(epoch),str(image),timeout=11)
-        return row == {"outcome":"app-window-observed"} and process(pid)==launch_before
+        if process(pid)!=launch_before:
+            return "window-identity-unverified"
+        outcome=row.get("outcome") if type(row) is dict else None
+        if outcome not in ("app-window-observed","window-identity-unverified",
+                            "window-census-unavailable","app-window-unresolved"):
+            return "window-observer-invalid-response"
+        keys={"outcome","appKitFinished","appHidden","activationClass"}
+        if set(row)==keys and outcome in ("window-census-unavailable","app-window-unresolved"):
+            if (type(row["appKitFinished"]) is not bool or type(row["appHidden"]) is not bool or
+                row["activationClass"] not in ("regular","accessory","prohibited","other")):
+                return "window-observer-invalid-response"
+            if details is not None:
+                details.update({k:row[k] for k in keys-{"outcome"}})
+        elif set(row)!={"outcome"}:
+            return "window-observer-invalid-response"
+        return outcome
+    except subprocess.TimeoutExpired:
+        return "window-observer-timeout"
     except (OSError, subprocess.SubprocessError, ValueError):
-        return False
+        return "window-observer-error"
+
+def window_observed(witness, pid, epoch, image, launch_before, probe=run_observer, process=root_proc):
+    return window_evidence(witness,pid,epoch,image,launch_before,probe,process)=="app-window-observed"
 
 def bundle_identifier(bundle):
     p=bundle/"Contents/Info.plist"
@@ -162,7 +183,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
             guard(root_proc(pid)==before,"open-process-identity")
             summary["runtimeBytesMatched"]=True
             summary["runtimePathDiffers"]=actual!=bundle
-            summary["windowVerified"]=window_observed(witness,pid,epoch,image,before)
+            summary["windowObservation"]=window_evidence(witness,pid,epoch,image,before,details=summary)
+            summary["windowVerified"]=summary["windowObservation"]=="app-window-observed"
             owned=scope(census(),pid,actual)
             guard(pid in owned and owned[pid][1]==str(image),"open-census-root")
             guard(root_proc(pid)==before,"open-process-identity")

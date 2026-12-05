@@ -18,6 +18,9 @@ struct Receipt: Codable {
     var launchEventObserved: Bool? = nil
     var terminationEventObserved: Bool? = nil
     var runtimeBundleIdentifier: String? = nil
+    var appKitFinished: Bool? = nil
+    var appHidden: Bool? = nil
+    var activationClass: String? = nil
 }
 
 final class CompletionBox: @unchecked Sendable {
@@ -148,13 +151,26 @@ func verifiedApp(pid: Int32, epoch: Int64, image: String) -> NSRunningApplicatio
 }
 
 func observeWindow(pid: Int32, epoch: Int64, image: String) -> Receipt {
+    func unresolved(_ outcome: String) -> Receipt {
+        guard let app = verifiedApp(pid: pid, epoch: epoch, image: image)
+        else { return Receipt(outcome: "window-identity-unverified") }
+        let classification: String
+        switch app.activationPolicy {
+        case .regular: classification = "regular"
+        case .accessory: classification = "accessory"
+        case .prohibited: classification = "prohibited"
+        @unknown default: classification = "other"
+        }
+        return Receipt(outcome: outcome, appKitFinished: app.isFinishedLaunching,
+                       appHidden: app.isHidden, activationClass: classification)
+    }
     let deadline = ProcessInfo.processInfo.systemUptime + 8
     repeat {
         guard verifiedApp(pid: pid, epoch: epoch, image: image) != nil
         else { return Receipt(outcome: "window-identity-unverified") }
         guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]]
-        else { return Receipt(outcome: "window-census-unavailable") }
+        else { return unresolved("window-census-unavailable") }
         let options = rows.contains { row in
             guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
                   (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
@@ -169,7 +185,7 @@ func observeWindow(pid: Int32, epoch: Int64, image: String) -> Receipt {
         }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
     } while ProcessInfo.processInfo.systemUptime < deadline
-    return Receipt(outcome: "app-window-unresolved")
+    return unresolved("app-window-unresolved")
 }
 
 func quitObserved(pid: Int32, epoch: Int64, image: String) -> Receipt {
