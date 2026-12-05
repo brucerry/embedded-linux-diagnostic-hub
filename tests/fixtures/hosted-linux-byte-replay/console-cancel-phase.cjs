@@ -1,7 +1,7 @@
 'use strict';
 const a=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
 const names=new Set(['arguments','launch','first-window','overview','packaged-attestation','peer-listen',
-    'connection-dialog','read-fingerprint','ssh-connect','ordinary-terminal','automation-setup',
+    'connection-dialog','native-host-key','ssh-connect','ordinary-terminal','automation-setup',
     'automation-arm','delay-observed','cancel-click','control-finish','observation-window',
     'retained-card','save-request','retained-projection','main-close','gui-receipt']);
 function phaseWriter(write) {

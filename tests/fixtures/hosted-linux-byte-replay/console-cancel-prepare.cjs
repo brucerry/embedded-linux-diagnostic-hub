@@ -5,17 +5,22 @@ async function prepare(page,expect,peer,mark) {
     mark('connection-dialog');
     await page.getByRole('button',{name:'Connect device',exact:true}).first().click();
     const modal=page.getByRole('dialog',{name:'Connect a Linux device'});
+    await expect(modal.getByLabel('Gateway HTTPS address',{exact:true})).toHaveCount(0);
+    await expect(modal.getByRole('button',{name:'Read fingerprint',exact:true})).toHaveCount(0);
     await modal.getByLabel('Hostname or IP address').fill('127.0.0.1');
     await modal.getByLabel('Port',{exact:true}).fill(String(peer.port));
     await modal.getByLabel('SSH username').fill(peer.account);
     await modal.getByLabel('Password',{exact:true}).fill(peer.password);
-    mark('read-fingerprint');
-    await modal.getByRole('button',{name:'Read fingerprint',exact:true}).click();
-    await expect(modal.locator('.fingerprint-panel code')).toHaveText(peer.fingerprint,{timeout:8000});
-    await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
     mark('ssh-connect');
-    await modal.getByRole('button',{name:'Connect via SSH',exact:true}).click();
+    await modal.getByRole('button',{name:'Connect via SSH',exact:true}).click({timeout:6000});
+    mark('native-host-key');
+    const verify=modal.getByRole('alertdialog',{name:'Verify SSH device identity',exact:true});
+    await expect(verify.locator('strong')).toHaveText('127.0.0.1:'+peer.port,{timeout:8000});
+    await expect(verify.locator('.host-fingerprint code')).toHaveText(peer.fingerprint,{timeout:8000});
+    await verify.getByRole('button',{name:'Trust device',exact:true}).click({timeout:6000});
     await expect(modal).not.toBeVisible({timeout:20000});
+    const live=page.getByRole('switch',{name:'Live updates',exact:true});
+    if(await live.count() && await live.getAttribute('aria-checked')==='true') await live.click({timeout:4000});
     mark('ordinary-terminal');
     await expect.poll(()=>peer.readyForArm,{timeout:8000}).toBe(true);
     await page.getByRole('button',{name:'Automation',exact:true}).click();
@@ -34,7 +39,7 @@ async function prepare(page,expect,peer,mark) {
     await flow.getByLabel('Command 2 script',{exact:true}).fill(second);
     await stage('Timing');
     await flow.getByLabel('Command 2 delay',{exact:true}).fill(String(delayMs/1000));
-    await stage('Review');
+    await stage('Review & Run');
     await expect(flow.getByRole('button',{name:'Run once',exact:true})).toBeEnabled();
     return flow;
 }

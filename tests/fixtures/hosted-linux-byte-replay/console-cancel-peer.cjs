@@ -27,7 +27,7 @@ async function openPeer(ssh2, {nativeUi=false}={}) {
         let owned=false;
         c.on('error',()=>{if(!closing&&owned)stop();});
         c.once('close',()=>clients.delete(c));
-        if(++connections>(nativeUi?2:1)||info.ip!=='127.0.0.1'){stop();return;}
+        if(++connections>1||info.ip!=='127.0.0.1'){stop();return;}
         c.on('authentication',ctx=>{
             const supplied=Buffer.from(ctx.method==='password'?ctx.password:'','utf8');
             const expected=Buffer.from(password);
@@ -94,7 +94,7 @@ async function openPeer(ssh2, {nativeUi=false}={}) {
     a.equal(server.address().address,'127.0.0.1');
     return {account,password,port:server.address().port,publicKey:parsed.getPublicSSH(),
         fingerprint:'SHA256:'+createHash('sha256').update(parsed.getPublicSSH()).digest('base64').replace(/=+$/,''),now,
-        get readyForArm(){return nativeUi&&connections===2&&authenticated&&passiveShells===1&&!armed&&failure===null;},
+        get readyForArm(){return nativeUi&&connections===1&&authenticated&&passiveShells===1&&!armed&&failure===null;},
         arm(){a.ok(this.readyForArm);armed=true;},
         events(){a.equal(failure,null);return [...ledger];},
         async sleepUntil(t){a.ok(Number.isSafeInteger(t)&&t-now()<=12000);while(now()<t)await sleep(Math.min(100,t-now()));},
