@@ -1,7 +1,7 @@
-name: Hub Linux frozen AppImage runtime identity
+name: Hub Linux AppImage memory admission smoke
 on:
     push:
-        branches: [ci/v060-linux-frozen-runtime-fuse-name-20261205]
+        branches: [ci/v060-linux-live-memory-admission-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-frozen-runtime-fuse-name-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-live-memory-admission-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -92,7 +92,7 @@ jobs:
                   test -c /dev/fuse
                   test -x /usr/bin/findmnt
                   lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
-                  node --test "$lane/fuse-admission.test.cjs"
+                  node --test "$lane/fuse-admission.test.cjs" "$lane/memory-smoke.test.cjs"
                   (cd "$lane" && python3 -B test_witness.py)
                   original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
                   asar=3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d
@@ -115,10 +115,14 @@ jobs:
                   mkdir -m 700 "$work/gui"
                   timeout --kill-after=5s 100s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/gui" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
-                  python3 -IB - "$work/exit.json" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/gui" "$digest" > "$work/gui.json"
+                  python3 -IB - "$work/exit.json" "$work/gui.json" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
                   import json,sys
                   d=json.load(open(sys.argv[1]))
                   assert d['noOwnedChildren'] is True and d['driverExit']==0 and d['releaseAcceptance'] is False
-                  print(json.dumps({'kind':'independent-child-retirement','noOwnedChildren':True,'releaseAcceptance':False}))
+                  g=json.load(open(sys.argv[2]))
+                  assert g['kind']=='same-job-appimage-gui' and g['mountReleased'] is True and g['normalExit'] is True
+                  assert g['artifactSHA256']==sys.argv[3] and g['chromiumSandboxEnabled'] is True
+                  assert g['sameProcessSamples']==3 and g['fullMemoryQualification'] is False
+                  print(json.dumps({'kind':'packaged-memory-admission-smoke','samples':3,'noOwnedChildren':True,'mountReleased':True,'fullMemoryQualification':False,'releaseAcceptance':False}))
                   PYTHON
