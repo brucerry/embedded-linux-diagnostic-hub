@@ -90,3 +90,20 @@ class FirstOpen(unittest.TestCase):
             with self.subTest(kind=kind),self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
                 require_successful_observation(base|dict(bundleProcessObservation=kind,
                     launchEventObserved=True,terminationEventObserved=True))
+
+    def test_callbackless_candidate_requires_unambiguous_bundle_and_process(self):
+        from first_open import candidate_runtime,require_successful_observation
+        b=Path("/tmp/AppTranslocation/example/Diagnostic Hub.app")
+        p=b/"Contents/MacOS/Diagnostic Hub"
+        base=dict(outcome="open-unresolved",callbackReturned=False,bundleProcessObservation="one-fresh-candidate",
+                  runtimeBundleIdentifier="example.hub",pid=100,launchEpochMs=2000,runtimeBundle=str(b),executable=str(p))
+        self.assertEqual(candidate_runtime(base,"example.hub",p.name),(100,2000,b,p))
+        for k in ("none-visible","ambiguous"):
+            self.assertIsNone(candidate_runtime(base|{"bundleProcessObservation":k},"example.hub",p.name))
+        for patch in ({"pid":True},{"runtimeBundleIdentifier":"wrong"},{"executable":"/other/Diagnostic Hub"},{"launchEpochMs":0}):
+            with self.subTest(patch=patch),self.assertRaises(ValueError):
+                candidate_runtime(base|patch,"example.hub",p.name)
+        full=dict(attempted=True,runtimeBytesMatched=True,windowVerified=True,normalQuitObserved=True,
+                  ownedProcessesGone=True,gatekeeperPolicyUnchanged=True,gatekeeperQualified=False)
+        with self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
+            require_successful_observation(base|full)

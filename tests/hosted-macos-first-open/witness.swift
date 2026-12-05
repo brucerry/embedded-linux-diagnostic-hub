@@ -17,6 +17,7 @@ struct Receipt: Codable {
     var bundleProcessObservation: String? = nil
     var launchEventObserved: Bool? = nil
     var terminationEventObserved: Bool? = nil
+    var runtimeBundleIdentifier: String? = nil
 }
 
 final class CompletionBox: @unchecked Sendable {
@@ -124,9 +125,19 @@ func launchOnce(path: String, control: Bool = false) -> Receipt {
     let observation = current.isEmpty ? "none-visible" :
         (current.count == 1 && fresh.count == 1 ? "one-fresh-candidate" : "ambiguous")
     let (didLaunch, didTerminate) = events.flags()
-    return Receipt(outcome: "open-unresolved", callbackReturned: false,
-                   bundleProcessObservation: observation, launchEventObserved: didLaunch,
-                   terminationEventObserved: didTerminate)
+    var result = Receipt(outcome: "open-unresolved", callbackReturned: false,
+                         bundleProcessObservation: observation, launchEventObserved: didLaunch,
+                         terminationEventObserved: didTerminate)
+    if observation == "one-fresh-candidate", let app = fresh.first,
+       let started = app.launchDate, let image = app.executableURL, let bundle = app.bundleURL,
+       !app.isTerminated, app.bundleIdentifier == identifier {
+        result.pid = app.processIdentifier
+        result.launchEpochMs = Int64(started.timeIntervalSince1970 * 1000)
+        result.executable = image.path
+        result.runtimeBundle = bundle.path
+        result.runtimeBundleIdentifier = identifier
+    }
+    return result
 }
 
 func verifiedApp(pid: Int32, epoch: Int64, image: String) -> NSRunningApplication? {

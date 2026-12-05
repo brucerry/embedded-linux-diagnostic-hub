@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import plistlib
 from pathlib import Path
 import re
 import stat
@@ -86,6 +87,32 @@ def window_observed(witness, pid, epoch, image, launch_before, probe=run_observe
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
 
+def bundle_identifier(bundle):
+    p=bundle/"Contents/Info.plist"
+    guard(p.resolve(strict=True)==p,"open-bundle-info-path")
+    with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+        st=os.fstat(f.fileno())
+        guard(stat.S_ISREG(st.st_mode) and st.st_nlink==1 and 0<st.st_size<=65536,"open-bundle-info-file")
+        raw=f.read(65537)
+        guard(len(raw)==st.st_size and identity(os.fstat(f.fileno()))==identity(st) and
+              identity(p.lstat())==identity(st),"open-bundle-info-changed")
+    name=plistlib.loads(raw).get("CFBundleIdentifier")
+    guard(type(name) is str and re.fullmatch(r"[A-Za-z0-9.-]{1,128}",name),"open-bundle-identifier")
+    return name
+
+def candidate_runtime(row, expected_bundle_id, expected_executable):
+    if not (row.get("outcome")=="open-unresolved" and row.get("callbackReturned") is False and
+            row.get("bundleProcessObservation")=="one-fresh-candidate"):
+        return None
+    if not all(k in row for k in ("pid","launchEpochMs","runtimeBundle","executable","runtimeBundleIdentifier")):
+        return None
+    guard(row["runtimeBundleIdentifier"]==expected_bundle_id and type(row["pid"]) is int and row["pid"]>1 and
+          type(row["launchEpochMs"]) is int and row["launchEpochMs"]>0, "open-candidate-identity")
+    bundle,image=Path(row["runtimeBundle"]),Path(row["executable"])
+    guard(bundle.is_absolute() and bundle.name==APP and image.name==expected_executable and
+          image.parent==bundle/"Contents/MacOS","open-candidate-path")
+    return row["pid"],row["launchEpochMs"],bundle,image
+
 def observe_first_open(witness, folder, selection, result, read_attr, gate):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
@@ -101,6 +128,7 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
         guard(len(images)==1,"open-executable-selection")
         with PinnedZip(folder,source,"arm64",selection["sha256"],selection["size"]) as pin:
             verify_images(bundle,images[0],payload)
+            expected_bundle_id=bundle_identifier(bundle)
             guard(classify_propagation(read_attr(source,QUARANTINE),read_attr(bundle,QUARANTINE))
                   =="browser-event-matches","open-quarantine-changed")
             pin.require_unchanged()
@@ -121,7 +149,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
         if outcome=="open-error":
             if row.get("errorKind") in ("osstatus","cocoa") and type(row.get("errorCode")) is int:
                 summary.update(errorKind=row["errorKind"],errorCode=row["errorCode"])
-        if outcome=="running-identity-observed":
+        candidate=candidate_runtime(row,expected_bundle_id,images[0].name)
+        if outcome=="running-identity-observed" or candidate is not None:
             pid,epoch=row.get("pid"),row.get("launchEpochMs")
             guard(type(pid) is int and pid>0 and type(epoch) is int and epoch>0,"open-witness-identity")
             image=Path(row["executable"])
@@ -129,6 +158,7 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
             before=root_proc(pid)
             guard(before and before.split(None,5)[5]==str(image),"open-process-image")
             verify_images(actual,image,payload)
+            guard(bundle_identifier(actual)==expected_bundle_id,"open-runtime-bundle-id")
             guard(root_proc(pid)==before,"open-process-identity")
             summary["runtimeBytesMatched"]=True
             summary["runtimePathDiffers"]=actual!=bundle
