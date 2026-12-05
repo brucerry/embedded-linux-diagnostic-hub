@@ -37,7 +37,8 @@ function admit(identity, image, mount, work, mountType, asar) {
     a.ok(Number.isSafeInteger(identity.rendererPid) && identity.rendererPid > 1 && identity.rendererPid !== identity.mainPid);
     a.equal(path.dirname(mount),work);
     a.ok(path.basename(mount).startsWith('.mount_'));
-    a.match(mountType,/^fuse(?:\.[a-z0-9_-]+)?$/i);
+    a.ok(mountType === 'fuse' || mountType === `fuse.${path.basename(image)}`,
+        'expected FUSE type for the selected AppImage');
     a.equal(asar,ASAR);
 }
 

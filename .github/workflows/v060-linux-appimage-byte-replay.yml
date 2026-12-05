@@ -1,7 +1,7 @@
 name: Hub Linux frozen AppImage runtime identity
 on:
     push:
-        branches: [ci/v060-linux-frozen-runtime-witness-20261205]
+        branches: [ci/v060-linux-frozen-runtime-fuse-name-20261205]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-frozen-runtime-witness-20261205' &&
+            github.ref == 'refs/heads/ci/v060-linux-frozen-runtime-fuse-name-20261205' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -92,6 +92,7 @@ jobs:
                   test -c /dev/fuse
                   test -x /usr/bin/findmnt
                   lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  node --test "$lane/fuse-admission.test.cjs"
                   (cd "$lane" && python3 -B test_witness.py)
                   original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
                   asar=3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d
