@@ -1,5 +1,6 @@
 """Fixture-only comparison of inherited stderr sinks. No trace or Hub launch."""
 import contextlib
+import ctypes as c
 import importlib.util
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 THIS = Path(__file__).resolve()
 spec = importlib.util.spec_from_file_location(
@@ -31,19 +33,32 @@ def child(role):
     if os.name == "nt":
         import msvcrt
         msvcrt.setmode(2, os.O_BINARY)
+    born = known.birth()
+    thread = None
+    if os.name == "nt":
+        k = c.WinDLL("kernel32", use_last_error=True)
+        k.GetCurrentThreadId.restype = known.w.DWORD
+        thread = int(k.GetCurrentThreadId())
+    begin = time.time_ns()
+    time.sleep(.025)
     require(os.write(2, token * count) == count, "fixture_short_write")
-    print(json.dumps({"role": role, "pid": os.getpid(), "birth": known.birth()}))
+    time.sleep(.025)
+    print(json.dumps({"role":role, "pid":os.getpid(), "birth":born, "thread":thread,
+                      "begin":begin, "end":time.time_ns()}))
 
 
 def ledger(raw, role, pid):
     item = json.loads(raw)
-    require(type(item) is dict and set(item) == {"role", "pid", "birth"}, "fixture_receipt_keys")
+    require(type(item) is dict and set(item) == {"role", "pid", "birth", "thread", "begin", "end"}, "fixture_receipt_keys")
     require(item["role"] == role and type(item["pid"]) is int and item["pid"] == pid,
             "fixture_receipt_identity")
     if os.name == "nt":
         require(type(item["birth"]) is int and item["birth"] > 0, "fixture_native_birth_missing")
+        require(type(item["thread"]) is int and item["thread"] > 0, "fixture_native_thread_missing")
     else:
-        require(item["birth"] is None, "fixture_unexpected_birth")
+        require(item["birth"] is None and item["thread"] is None, "fixture_unexpected_birth")
+    require(type(item["begin"]) is int and type(item["end"]) is int and
+            0 < item["end"] - item["begin"] < 2_000_000_000, "fixture_invalid_window")
     return item
 
 
@@ -64,7 +79,7 @@ def launcher(roles):
     print(json.dumps(results))
 
 
-def run_arm(root, mode, order):
+def run_arm(root, mode, order, truth=False):
     require(mode in ("file", "pipe"), "unexpected_fixture_sink")
     ledgers, outputs = [], []
     for roles, name in ((order, "shared"), (("decoy",), "decoy")):
@@ -89,6 +104,10 @@ def run_arm(root, mode, order):
         ledgers.extend(data)
         outputs.append(len(observed))
     require(len({v["pid"] for v in ledgers}) == 3, "duplicate_fixture_process")
+    if truth:
+        require(mode == "file", "trace_requires_file")
+        return {"kind":"hub-file-truth", "paths":[str(root / name) for name in ("shared.bin","decoy.bin")],
+                "order":list(order), "writers":ledgers, "byteCounts":outputs}
     return tuple(outputs)
 
 
@@ -112,6 +131,12 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if not args:
         print(json.dumps(compare(), sort_keys=True))
+    elif len(args) == 2 and args[0] == "file-ground" and os.name == "nt":
+        p = Path(args[1]).resolve(strict=True)
+        require(p.is_dir() and p.name.startswith("HubKnownFileWriters-"), "fixture_ground_root_refused")
+        truth = run_arm(p, "file", ("first","second"), truth=True)
+        with (p/"truth.json").open("x", encoding="ascii") as handle:
+            json.dump(truth,handle,ensure_ascii=True)
     elif len(args) == 2 and args[0] == "writer" and args[1] in ROWS:
         child(args[1])
     elif args[0] == "launcher" and tuple(args[1:]) in (

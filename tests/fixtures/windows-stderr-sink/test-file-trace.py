@@ -1,0 +1,92 @@
+import copy
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+spec = importlib.util.spec_from_file_location("runtrace", Path(__file__).with_name("file-trace.py"))
+trace = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(trace)
+ROOT = r"C:\release\HubKnownFileWriters-0123456789abcdef0123456789abcdef"
+BASE = 1_700_000_000_000_000_000
+TRUTH = {"kind":"hub-file-truth","order":["first","second"],"byteCounts":[98,79],
+         "paths":[ROOT+r"\shared.bin", ROOT+r"\decoy.bin"], "writers":[
+             {"role":name,"pid":i+20,"thread":i+30,"birth":116444736000000000+BASE//100,
+              "begin":BASE+i*1_000_000,"end":BASE+(i+1)*1_000_000}
+             for i,name in enumerate(("first","second","decoy"))]}
+LOSS = {"source":"ControlTraceW-stop","eventsLost":0,"logBuffersLost":0,"realTimeBuffersLost":0,"buffersWritten":4}
+
+def event(root, id, stamp, fields, pid=999, provider=None):
+    e = ET.SubElement(root,"Event")
+    sys = ET.SubElement(e,"System")
+    ET.SubElement(sys,"Provider",Guid=provider or "{"+trace.trace.PROVIDER+"}")
+    ET.SubElement(sys,"EventID").text=str(id)
+    ET.SubElement(sys,"Execution",ProcessID=str(pid))
+    ET.SubElement(sys,"TimeCreated",SystemTime=f"2023-11-14T22:13:20.{stamp:06d}Z")
+    d = ET.SubElement(e,"EventData")
+    for k,v in fields.items():
+        ET.SubElement(d,"Data",Name=k).text=str(v)
+    return e
+
+def fixture():
+    r=ET.Element("Events")
+    event(r,10,0,{"FileName":ROOT+r"\shared.bin","FileObject":"0xabc"})
+    event(r,10,0,{"FileName":ROOT+r"\decoy.bin","FileObject":"0xdef"})
+    for i,(key,offset,size,obj) in enumerate((("0xabc",0,37,50),("0xabc",37,61,50),("0xdef",0,79,51))):
+        event(r,16,500+1000*i,{"FileKey":key,"Offset":offset,"IoSize":size,"FileObject":obj,
+                              "IssuingThreadId":30+i},20+i)
+    return r
+
+def run(events,loss=None,truth=None):
+    with tempfile.TemporaryDirectory() as d:
+        p=Path(d)/"input.xml"
+        ET.ElementTree(events).write(p)
+        return trace.evaluate(p,LOSS if loss is None else loss,TRUTH if truth is None else truth,
+                              dict.fromkeys(("provider","ownedNames","writeRecords","writeWithKnownKey","joined"),0))
+
+class FileTrace(unittest.TestCase):
+    def test_ordinary_only(self):
+        r=run(fixture())
+        self.assertTrue(r["ordinaryFileAttribution"])
+        self.assertFalse(r["pipeAttribution"])
+        self.assertFalse(r["releaseAcceptance"])
+    def test_loss_fail_closed(self):
+        with self.assertRaisesRegex(trace.trace.Unverified,"loss_not_verified_zero"):
+            run(fixture(),loss={**LOSS,"eventsLost":1})
+    def test_missing_or_foreign_name(self):
+        r=fixture()
+        r.remove(r[0])
+        with self.assertRaisesRegex(trace.trace.Unverified,"file_name_key_unverified"): run(r)
+    def test_reused_file_key(self):
+        r=fixture()
+        event(r,10,4000,{"FileName":ROOT+r"\other.bin","FileObject":"0xabc"})
+        with self.assertRaisesRegex(trace.trace.Unverified,"file_key_reused"): run(r)
+    def test_unexpected_writer_and_range(self):
+        for key,value,why in (("IssuingThreadId","99","unexpected_owned_file_writer"),
+                              ("Offset","36","write_range_unverified"),
+                              ("IoSize","60","write_range_unverified"),
+                              ("FileObject","81","file_writer_closure_unverified")):
+            with self.subTest(key=key):
+                r=fixture()
+                r[3].find(f"EventData/Data[@Name='{key}']").text=value
+                with self.assertRaisesRegex(trace.trace.Unverified,why): run(r)
+    def test_missing_extra_and_duplicate_writer(self):
+        r=fixture()
+        r.remove(r[3])
+        with self.assertRaisesRegex(trace.trace.Unverified,"file_writer_closure_unverified"): run(r)
+        r=fixture()
+        r.append(copy.deepcopy(r[3]))
+        with self.assertRaisesRegex(trace.trace.Unverified,"write_range_unverified"): run(r)
+        t=copy.deepcopy(TRUTH)
+        t["writers"][1]["pid"]=t["writers"][0]["pid"]
+        with self.assertRaisesRegex(trace.trace.Unverified,"fixture_duplicate_identity"): run(fixture(),truth=t)
+    def test_wrong_time_or_provider(self):
+        r=fixture()
+        r[2].find("System/TimeCreated").set("SystemTime","2023-11-14T22:13:20.004000Z")
+        with self.assertRaisesRegex(trace.trace.Unverified,"unexpected_owned_file_writer"): run(r)
+        r=fixture()
+        r[2].find("System/Provider").set("Guid","{00000000-0000-0000-0000-000000000000}")
+        with self.assertRaisesRegex(trace.trace.Unverified,"file_writer_closure_unverified"): run(r)
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
