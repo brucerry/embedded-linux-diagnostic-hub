@@ -36,7 +36,12 @@ def parse_selection(selection, run, attempt):
 
 def read_attr(file,name):
     guard(name in ("com.apple.quarantine","com.apple.metadata:kMDItemWhereFroms"),"xattr-label")
-    p=subprocess.run(("/usr/bin/xattr","-p","-x",name,str(file)),capture_output=True,timeout=8)
+    try:
+        p=subprocess.run(("/usr/bin/xattr","-p","-x",name,str(file)),capture_output=True,timeout=8)
+    except subprocess.TimeoutExpired:
+        raise ValueError("xattr-read-timeout") from None
+    except OSError:
+        raise ValueError("xattr-command-io") from None
     if p.returncode:
         # Do not label denied or failed metadata collection as absent.
         if len(p.stderr)<1024 and name.encode() in p.stderr and b"No such xattr" in p.stderr:return None
@@ -136,6 +141,35 @@ def observe_root_anchor(bundle, observed, anchor):
     mode=mode_class(observed.st_mode)
     return (key if mode=="safe" else anchor),mode
 
+def reserved_entry_name(name):
+    return {"__MACOSX":"resource-metadata",".DS_Store":"finder-metadata"}.get(name,"unexpected")
+
+def archive_member_counts(file):
+    counts={"app":0,"resource-metadata":0,"finder-metadata":0,"unexpected":0}
+    with zipfile.ZipFile(file) as archive:
+        members=archive.infolist()
+        guard(0<len(members)<=32768,"archive-member-observation-bound")
+        for item in members:
+            name=item.filename.split("/",1)[0]
+            key="app" if name==APP else reserved_entry_name(name)
+            counts[key]+=1
+    return counts
+
+def extra_entry_classes(folder, source, bundle):
+    classes={}
+    for path in folder.iterdir():
+        if path in (source,bundle):continue
+        guard(sum(classes.values())<16,"expanded-directory-observation-bound")
+        try:mode=path.lstat().st_mode
+        except FileNotFoundError:
+            kind="disappeared"
+        else:
+            kind=("directory" if stat.S_ISDIR(mode) else "regular" if stat.S_ISREG(mode)
+                  else "symlink" if stat.S_ISLNK(mode) else "other")
+        key=reserved_entry_name(path.name)+":"+kind
+        classes[key]=classes.get(key,0)+1
+    return classes
+
 def extra_entry_counts(folder, source, bundle):
     counts={"directory":0,"regular":0,"symlink":0,"other":0,"disappeared":0}
     for path in folder.iterdir():
@@ -192,6 +226,11 @@ def observe_expansion(downloads, result, selection, server):
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
         archived_mode=archived_root_mode(pin.file)
+        set_phase("archive-members")
+        member_counts=archive_member_counts(pin.file)
+        print("::notice title=Hub Mac archive member categories::"+json.dumps({
+            "sha256":expected["sha256"],"members":member_counts,"finalCustody":False,"appOpened":False
+        },sort_keys=True,separators=(",",":")),flush=True)
         pin.require_unchanged()
         set_phase("archive-request")
         opened=subprocess.run(args,capture_output=True,timeout=15)
@@ -230,7 +269,7 @@ def observe_expansion(downloads, result, selection, server):
                 if state=="expanded-download-directory-extra" and not extra_notice:
                     print("::notice title=Hub Mac staging-entry observation::"+json.dumps({
                         "sha256":expected["sha256"],"entryTypes":extra_entry_counts(downloads,source,bundle),
-                        "finalCustody":False,"appOpened":False
+                        "entryClasses":extra_entry_classes(downloads,source,bundle),"finalCustody":False,"appOpened":False
                     },sort_keys=True,separators=(",",":")),flush=True)
                     extra_notice=True
                 pin.require_unchanged()
@@ -267,6 +306,12 @@ def observe_expansion(downloads, result, selection, server):
                 break
             pin.require_unchanged()
             time.sleep(.5)
+        if completed is None:
+            set_phase("archive-settle")
+            print("::notice title=Hub Mac archive settle result::"+json.dumps({
+                "sha256":expected["sha256"],"state":state,"entryClasses":extra_entry_classes(downloads,source,bundle),
+                "finalCustody":False,"appOpened":False
+            },sort_keys=True,separators=(",",":")),flush=True)
         guard(completed is not None,state)
         pin.require_unchanged()
         guard(read_attr(source,QUARANTINE)==before and

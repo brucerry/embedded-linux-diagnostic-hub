@@ -1,4 +1,4 @@
-import ast, contextlib,hashlib,io,json,plistlib,sys,tempfile,unittest
+import ast, contextlib,hashlib,io,json,plistlib,sys,tempfile,unittest,zipfile
 from pathlib import Path
 from types import SimpleNamespace as N
 from unittest.mock import patch
@@ -36,7 +36,9 @@ class NativeBridge(unittest.TestCase):
             root=Path(wd).resolve()
             download=root/"download";download.mkdir(mode=0o700)
             archive=download/ZIP
-            raw=b'PK\x03\x04inert';archive.write_bytes(raw)
+            with zipfile.ZipFile(archive,'w') as z:
+                z.writestr(APP+'/Contents/test',b'inert')
+            raw=archive.read_bytes()
             digest=hashlib.sha256(raw).hexdigest()
             sel=dict(sha256=digest,size=len(raw),payloadIdentity=dict(inventorySHA256='a'*64,files=10))
             result=dict(archiveSHA256=digest,bytes=len(raw),metadataContention=0)

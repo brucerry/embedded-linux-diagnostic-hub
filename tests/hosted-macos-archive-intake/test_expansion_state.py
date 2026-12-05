@@ -1,6 +1,6 @@
 import io,os,stat,tempfile,time,unittest,zipfile
 from pathlib import Path
-from collect_archive import expansion_state,archived_root_mode,observe_root_anchor,extra_entry_counts
+from collect_archive import expansion_state,archived_root_mode,observe_root_anchor,extra_entry_counts,archive_member_counts,extra_entry_classes
 from archive_expansion import APP,ZIP
 class ExpansionState(unittest.TestCase):
     def setUp(self):
@@ -78,4 +78,20 @@ class ExpansionState(unittest.TestCase):
         counts=extra_entry_counts(self.d,self.a,self.b)
         self.assertEqual(counts,dict(directory=1,regular=1,symlink=1,other=0,disappeared=0))
         self.assertNotIn('custom',str(counts))
+        self.assertEqual(self.state(),'expanded-download-directory-extra')
+
+
+    def test_archive_metadata_categories_do_not_echo_paths(self):
+        raw=io.BytesIO()
+        with zipfile.ZipFile(raw,'w') as z:
+            for name in (APP+'/Contents/test','__MACOSX/._test','.DS_Store','__MACOSX-not-metadata/private'):
+                z.writestr(name,b'')
+        self.assertEqual(archive_member_counts(raw),dict(app=1,**{
+            'resource-metadata':1,'finder-metadata':1,'unexpected':1}))
+
+    def test_finder_name_does_not_waive_strict_final_shape(self):
+        (self.d/'.DS_Store').touch()
+        (self.d/'__MACOSX').symlink_to(self.d/'missing')
+        self.assertEqual(extra_entry_classes(self.d,self.a,self.b),{
+            'finder-metadata:regular':1,'resource-metadata:symlink':1})
         self.assertEqual(self.state(),'expanded-download-directory-extra')
