@@ -14,6 +14,7 @@ from same_job_delivery import PinnedZip, identity
 from helper_phase import project as project_helper_phase
 from timeline_receipt import classify as classify_startup_timeline
 from sample_stage import observe as observe_main_thread
+from runtime_location import classify as classify_runtime_location
 
 def check_session(selection, result, gate):
     guard(result.get("archiveSHA256")==selection["sha256"] and
@@ -211,6 +212,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, h
             guard(root_proc(pid)==before,"open-process-identity")
             summary["runtimeBytesMatched"]=True
             summary["runtimePathDiffers"]=actual!=bundle
+            if helper_diagnostic is True:
+                summary["runtimeLocation"]=classify_runtime_location(bundle,actual)
             if timeline_diagnostic is True:
                 try:
                     summary["startupTimeline"]=classify_startup_timeline(row.get("startupTimeline"))

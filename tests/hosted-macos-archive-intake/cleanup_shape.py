@@ -25,3 +25,38 @@ def project(error,owned):
         elif raw and "/" not in raw and raw not in (".",".."):
             where="relative-entry-unattributable"
     return {"errnoClass":system,"locationClass":where}
+
+def residual_root(owned):
+    """After ENOTEMPTY, observe only the first 32 entries of the owned root."""
+    import os
+    import stat
+    from pathlib import Path
+    p=Path(owned)
+    result={"status":"unavailable"}
+    if not p.is_absolute() or not p.name.startswith("hub-local-archive-browser-"):
+        return result
+    try:
+        if p.resolve(strict=True)!=p:return result
+        fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        try:
+            before=os.fstat(fd)
+            if before.st_uid!=os.getuid() or before.st_mode&0o077:return result
+            counts={}
+            with os.scandir(fd) as rows:
+                for n,row in enumerate(rows):
+                    if n>=32:
+                        return {"status":"too-many-entries"}
+                    name=row.name
+                    group=("download-tree" if name=="downloads" else "browser-profile" if name=="profile"
+                        else "finder-metadata" if name==".DS_Store" else "other")
+                    mode=row.stat(follow_symlinks=False).st_mode
+                    kind=("directory" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode)
+                          else "symlink" if stat.S_ISLNK(mode) else "other")
+                    key=group+":"+kind
+                    counts[key]=counts.get(key,0)+1
+            after=p.lstat()
+            if (before.st_dev,before.st_ino)!=(after.st_dev,after.st_ino):return result
+            return {"status":"observed","entryTypes":counts}
+        finally:os.close(fd)
+    except (OSError,ValueError,NotImplementedError):
+        return result

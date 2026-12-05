@@ -1,7 +1,7 @@
 """Hosted Mac native same-job ZIP provenance diagnostic. Does not start Hub."""
 import collect_venue as venue
 from contextlib import contextmanager
-from cleanup_shape import project as project_cleanup
+from cleanup_shape import project as project_cleanup, residual_root
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, sys, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
@@ -416,6 +416,8 @@ def observe_cleanup(resource, stage):
         global cleanup_diagnostic
         if stage=="helper-directory-cleanup" and after_helper_observation():
             cleanup_diagnostic=project_cleanup(error,value)
+            if cleanup_diagnostic=={"errnoClass":"not-empty","locationClass":"disposable-root"}:
+                cleanup_diagnostic["residualRoot"]=residual_root(value)
     try:
         yield value
     except BaseException:
@@ -542,7 +544,7 @@ def browser_fixture(archive,selection):
                 set_phase("stock-first-open")
                 helper_diagnostic=os.environ.get("HUB_MAC_HELPER_DIAGNOSTIC")=="1"
                 if helper_diagnostic:
-                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-startup-frame-classes-20261205" and
+                    guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-runtime-location-20261205" and
                           os.environ.get("GITHUB_RUN_ATTEMPT")=="1","helper-diagnostic-venue")
                 launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
                                           helper_diagnostic=helper_diagnostic,timeline_diagnostic=helper_diagnostic,main_thread_diagnostic=helper_diagnostic)
