@@ -106,12 +106,38 @@ def evaluate(xml, loss, truth, counts):
         require(len(matches) == 1, "unexpected_owned_file_writer")
         who = matches[0]
         off, count, want = EXPECT[who]
-        require(role == want and who not in admitted and off == num(fields.get("byteoffset") or fields.get("offset"))
-                and count == num(fields.get("iosize") or fields.get("transfersize")), "write_range_unverified")
+        require(role == want, f"{who}_wrong_sink")
+        observed_off = num(fields.get("byteoffset") or fields.get("offset"))
+        observed_n = num(fields.get("iosize") or fields.get("transfersize"))
         obj = num(fields.get("fileobject"))
         require(obj > 0, "write_file_object_missing")
+        irp = fields.get("irp") or fields.get("irpptr")
+        request = num(irp) if irp else 0
+        shape = (key,obj,observed_off,observed_n)
+        if who in admitted:
+            prior_request, prior_shape = admitted[who]
+            if not request or not prior_request:
+                reason = "duplicate_no_request"
+            elif request != prior_request:
+                reason = "duplicate_other_request"
+            elif shape != prior_shape:
+                reason = "duplicate_request_conflict"
+            else:
+                reason = "duplicate_same_request_shape"
+            raise trace.Unverified(f"{who}_{reason}")
+        if observed_off != off:
+            if observed_off == 0:
+                offset_kind = "zero"
+            elif observed_off in (0xfffffffe, 0xffffffff, 0xfffffffffffffffe, 0xffffffffffffffff):
+                offset_kind = "sentinel"
+            else:
+                offset_kind = "other"
+            raise trace.Unverified(f"{who}_offset_{offset_kind}")
+        if observed_n != count:
+            size_kind = "zero" if observed_n == 0 else "short" if observed_n < count else "long"
+            raise trace.Unverified(f"{who}_length_{size_kind}")
         objects[who] = obj
-        admitted[who] = stamp
+        admitted[who] = (request, shape)
         counts["joined"] += 1
     require(set(admitted) == set(EXPECT) and objects["first"] == objects["second"] != objects["decoy"],
             "file_writer_closure_unverified")

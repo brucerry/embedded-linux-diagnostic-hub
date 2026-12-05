@@ -71,8 +71,8 @@ class FileTrace(unittest.TestCase):
         with self.assertRaisesRegex(trace.trace.Unverified,"file_key_reused"): run(r)
     def test_unexpected_writer_and_range(self):
         for key,value,why in (("IssuingThreadId","99","unexpected_owned_file_writer"),
-                              ("Offset","36","write_range_unverified"),
-                              ("IoSize","60","write_range_unverified"),
+                              ("Offset","36","second_offset_other"),
+                              ("IoSize","60","second_length_short"),
                               ("FileObject","81","file_writer_closure_unverified")):
             with self.subTest(key=key):
                 r=fixture()
@@ -84,10 +84,29 @@ class FileTrace(unittest.TestCase):
         with self.assertRaisesRegex(trace.trace.Unverified,"file_writer_closure_unverified"): run(r)
         r=fixture()
         r.append(copy.deepcopy(r[3]))
-        with self.assertRaisesRegex(trace.trace.Unverified,"write_range_unverified"): run(r)
+        with self.assertRaisesRegex(trace.trace.Unverified,"second_duplicate_no_request"): run(r)
         t=copy.deepcopy(TRUTH)
         t["writers"][1]["pid"]=t["writers"][0]["pid"]
         with self.assertRaisesRegex(trace.trace.Unverified,"fixture_duplicate_identity"): run(fixture(),truth=t)
+    def test_request_repeat_stays_rejected(self):
+        for change, reason in (("same","second_duplicate_same_request_shape"),
+                               ("other","second_duplicate_other_request"),
+                               ("size","second_duplicate_request_conflict")):
+            with self.subTest(change=change):
+                r=fixture()
+                ET.SubElement(r[3].find("EventData"),"Data",Name="Irp").text="0x123"
+                duplicate=copy.deepcopy(r[3])
+                if change == "other": duplicate.find("EventData/Data[@Name='Irp']").text="0x124"
+                if change == "size": duplicate.find("EventData/Data[@Name='IoSize']").text="62"
+                r.append(duplicate)
+                with self.assertRaisesRegex(trace.trace.Unverified,reason): run(r)
+    def test_distinct_reason_for_wrong_sink_and_sentinel(self):
+        r=fixture()
+        r[3].find("EventData/Data[@Name='FileKey']").text="0xdef"
+        with self.assertRaisesRegex(trace.trace.Unverified,"second_wrong_sink"): run(r)
+        r=fixture()
+        r[3].find("EventData/Data[@Name='Offset']").text="0xffffffffffffffff"
+        with self.assertRaisesRegex(trace.trace.Unverified,"second_offset_sentinel"): run(r)
     def test_wrong_time_or_provider(self):
         r=fixture()
         r[2].find("System/TimeCreated").set("SystemTime","2023-11-14T22:13:20.004000Z")
