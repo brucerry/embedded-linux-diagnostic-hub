@@ -23,3 +23,13 @@ def shape(raw):
         "event":check(3,lambda v:bool(re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}",v))),
     })
     return result
+
+def archive_marker(raw, strict):
+    # This category is solely for the archive-extraction diagnostic. An
+    # empty correlation ID never counts as a matched quarantine event.
+    if strict=="unexpected" and shape(raw)=={
+        "encoding":"ascii","fields":4,"flags":"matched","time":"matched",
+        "agent":"matched","event":"empty",
+    }:
+        return "browser-marked-no-event"
+    return strict

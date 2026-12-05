@@ -1,5 +1,5 @@
 import json,unittest
-from marker_shape import shape
+from marker_shape import shape,archive_marker
 from browser_intake import classify
 from types import SimpleNamespace as N
 
@@ -23,3 +23,10 @@ class Shape(unittest.TestCase):
         self.assertEqual(shape(b'x'*1025),dict(encoding='invalid-bound'))
         self.assertEqual(shape(b'83;bad-time;Google Chrome')['event'],'missing')
         self.assertEqual(shape(b'1;2;3;4;5;6')['fields'],'five-or-more')
+
+    def test_empty_uuid_is_limited_to_exact_recognized_shape(self):
+        whole=b'0083;12345;Google Chrome;'
+        self.assertEqual(archive_marker(whole,'unexpected'),'browser-marked-no-event')
+        for value in (None,b'0083;12345;Google Chrome',b'0083;12345;Google Chrome;unknown',
+                      b'0083;abc;Unknown Browser;',b'83;12345;Google Chrome;',b'0083;;Google Chrome;'):
+            self.assertEqual(archive_marker(value,'unexpected'),'unexpected')

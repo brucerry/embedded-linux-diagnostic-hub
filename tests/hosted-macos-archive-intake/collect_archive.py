@@ -3,7 +3,7 @@ import collect_venue as venue
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
-from marker_shape import shape
+from marker_shape import shape,archive_marker
 from same_job_delivery import Delivery,PinnedZip
 from collect_venue import guard,output,executable,wd,wait_for,set_phase
 from check_venue import BROWSER
@@ -60,9 +60,10 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         before=inspect(archive,QUARANTINE)
         origin=inspect(archive,"com.apple.metadata:kMDItemWhereFroms")
         q,o=classify(before,origin,server)
+        q=archive_marker(before,q)
         guard(fingerprint()==bound,"metadata-file-changed")
         if first is None: first=(q,o)
-        if (q,o)==("browser-marked","exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:
+        if (q in ("browser-marked","browser-marked-no-event") and o=="exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:
             return before,origin,{"initialQuarantineClass":first[0],"initialOriginClass":first[1],
                                   "quarantineClass":q,"originClass":o,"samples":count}
         pause(min(.85,max(0,end-now())))
@@ -76,10 +77,11 @@ def observe_expansion(downloads, result, selection, server):
         "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False,
         "quarantineShape":shape(before),"downloadMetadataContention":result["metadataContention"]
     },sort_keys=True,separators=(",",":")),flush=True)
-    guard(detail["quarantineClass"]=="browser-marked","zip-quarantine-"+detail["quarantineClass"])
+    observed=detail["quarantineClass"]
+    guard(observed in ("browser-marked","browser-marked-no-event"),"zip-quarantine-"+observed)
     guard(detail["originClass"]=="exact-loopback","zip-origin-"+detail["originClass"])
     result.update({"originClass":detail["originClass"],"quarantineClass":detail["quarantineClass"]})
-    classify_propagation(before,None)
+    if observed=="browser-marked": classify_propagation(before,None)
     node=Path(os.environ["HUB_NODE"])
     guard(node.is_absolute() and node.is_file() and os.access(node,os.X_OK),"node-unverified")
     guard(UTILITY.resolve(strict=True)==UTILITY and UTILITY.is_dir(),"archive-utility-unavailable")
@@ -122,7 +124,11 @@ def observe_expansion(downloads, result, selection, server):
               completed["archiveSHA256"]==expected["sha256"] and completed["bytes"]==expected["size"],
               "expanded-readback-mismatch")
         set_phase("archive-marker")
-        marker=classify_propagation(before,read_attr(bundle,QUARANTINE))
+        bundle_marker=read_attr(bundle,QUARANTINE)
+        if observed=="browser-marked":
+            marker=classify_propagation(before,bundle_marker)
+        else:
+            marker="absent" if bundle_marker is None else "present-unbound"
         guard(identity(bundle.lstat())==identity(s) and
               set(downloads.iterdir())=={source,bundle},"expanded-bundle-changed")
         pin.require_unchanged()
@@ -130,7 +136,7 @@ def observe_expansion(downloads, result, selection, server):
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
     return {"expandedPayloadSHA256":completed["payloadIdentity"]["inventorySHA256"],
             "expandedPayloadFiles":completed["payloadIdentity"]["files"],
-            "expandedBundleQuarantine":marker,"appOpened":False,"archiveUtilityUsed":True}
+            "expandedBundleQuarantine":marker,"quarantineEventLinked":marker=="browser-event-matches","appOpened":False,"archiveUtilityUsed":True}
 
 def browser_fixture(archive,selection):
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and

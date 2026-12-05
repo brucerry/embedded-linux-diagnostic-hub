@@ -19,7 +19,13 @@ class NativeBridge(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"^invalid-stage$"):
             v.set_phase("unknown-phase")
 
+    def test_no_event_can_only_prove_unbound_xattr_presence(self):
+        self.bridge(False)
+
     def test_exact_zip_dispatch_bridge_with_simulated_native_response(self):
+        self.bridge(True)
+
+    def bridge(self, has_event):
         with tempfile.TemporaryDirectory() as wd:
             root=Path(wd).resolve()
             download=root/"download";download.mkdir(mode=0o700)
@@ -31,6 +37,7 @@ class NativeBridge(unittest.TestCase):
             fake=root/"Archive Utility.app";(fake/"Contents").mkdir(parents=True)
             (fake/"Contents"/"Info.plist").write_bytes(plistlib.dumps({'CFBundleIdentifier':'com.apple.archiveutility'}))
             marker=b"0083;12345;Google Chrome;12345678-9abc-def0-1234-56789abcdef0"
+            zip_marker=marker if has_event else b"0083;12345;Google Chrome;"
             srv=N(host="127.0.0.1:9876",asset="/zip",url="http://127.0.0.1:9876/list")
             origin=plistlib.dumps(["http://127.0.0.1:9876/zip",srv.url])
             calls=[]
@@ -49,9 +56,11 @@ class NativeBridge(unittest.TestCase):
                 return N(returncode=0,stdout=json.dumps(dict(archiveSHA256=digest,bytes=len(raw),
                                       payloadIdentity=sel['payloadIdentity'])).encode())
             with patch.object(c,"UTILITY",fake),patch.dict(c.os.environ,{"HUB_NODE":sys.executable}), \
-                 patch.object(c,"read_attr",side_effect=lambda _,name:marker if name==QUARANTINE else origin), \
+                 patch.object(c,"read_attr",side_effect=lambda f,name:(zip_marker if f==archive else marker) if name==QUARANTINE else origin), \
                  patch.object(c.subprocess,"run",side_effect=simulate),contextlib.redirect_stdout(io.StringIO()):
                 summary=c.observe_expansion(download,result,sel,srv)
             self.assertEqual(len(calls),2)
             self.assertFalse(summary['appOpened'])
-            self.assertEqual(summary['expandedBundleQuarantine'],'browser-event-matches')
+            self.assertEqual(summary['expandedBundleQuarantine'],'browser-event-matches' if has_event else 'present-unbound')
+            self.assertEqual(summary['quarantineEventLinked'],has_event)
+            self.assertEqual(result['quarantineClass'],'browser-marked' if has_event else 'browser-marked-no-event')
