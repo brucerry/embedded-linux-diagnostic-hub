@@ -95,6 +95,7 @@ try {
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach($line in ($out.Result -split '\r?\n')){
         if($line -cmatch '^HUB_OWNED_WIZARD action=(baseline|update); stage=(welcome|location|options|review|finish)$'){Write-Output $line}
+        if($line -cmatch '^HUB_OWNED_UPDATE_FINISH observation=(?:review-handle-changed|root-missing|root-ambiguous|root-enumeration-failed|modal-enumeration-failed|modal-ambiguous|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|update-review-still-visible|finish-button-without-identity|working-or-unclassified|owned-modal:(?:elevated-user|worker-no-result|location-refused|payload-refused|review-token-refused|installed-copy-busy|became-active|initial-journal-refused|unexpected-initial-material|space-refused|uninstaller-refused|installed-identity-refused|destination-refused|registration-refused|worker-busy|unclassified))$'){Write-Output $line}
     }
     $witness='HUB_NATIVE_OWNED_UPDATE staged=true; previous-verified=true; profile-preserved=true; successor-not-confirmed=true'
     if($owned.ExitCode -ne 0 -or $err.Result.Length -ne 0 -or

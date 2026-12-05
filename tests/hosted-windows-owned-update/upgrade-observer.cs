@@ -123,6 +123,17 @@ public static class HubHostedInstall {
         if (ContainsStatic(modal,pid,"The setup package does not match its native version/platform.") ||
             ContainsStatic(modal,pid,"Package bytes failed verification:"))
             return "payload-refused";
+        if (ContainsStatic(modal,pid,"Installation state changed or that maintenance action is unavailable. Review again.") || ContainsStatic(modal,pid,"Reviewed installation changed while acquiring maintenance. Review again.")) return "review-token-refused";
+        if (ContainsStatic(modal,pid,"Close this installation before setup; no process will be terminated.")) return "installed-copy-busy";
+        if (ContainsStatic(modal,pid,"The app became active during setup. Close it and review again.")) return "became-active";
+        if (ContainsStatic(modal,pid,"Confirm or recover the previous transaction first.")) return "initial-journal-refused";
+        if (ContainsStatic(modal,pid,"Unexpected initial recovery material; preserve it.")) return "unexpected-initial-material";
+        if (ContainsStatic(modal,pid,"Insufficient space for verified staging and recovery.")) return "space-refused";
+        if (ContainsStatic(modal,pid,"Uninstaller must be the setup-owned embedded payload.")) return "uninstaller-refused";
+        if (ContainsStatic(modal,pid,"Installation changed during verification.")) return "installed-identity-refused";
+        if (ContainsStatic(modal,pid,"The empty destination changed during verification.")) return "destination-refused";
+        if (ContainsStatic(modal,pid,"The user uninstall registration belongs to a different location.")) return "registration-refused";
+        if (ContainsStatic(modal,pid,"Another setup worker is using this installation.")) return "worker-busy";
         return "unclassified";
     }
     // Read-only diagnostic. Never emit captions, paths, or raw worker text.
@@ -557,5 +568,19 @@ public static class HubHostedInstall {
         if (PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) return true;
         SetProp(review,RollbackIntent,(IntPtr)1);
         return false;
+    }
+    public static string ObserveUpdateFinish(IntPtr review,int pid,string root) {
+        if (review==IntPtr.Zero || pid<=0 || !Owned(review,pid) || ClassOf(review)!="#32770" ||
+            GetWindow(review,4)!=IntPtr.Zero || GetProp(review,UpdateIntent)!=(IntPtr)1)
+            return "review-handle-changed";
+        string stage=FinishObservation(pid,root);
+        if(stage!="root-stage-unclassified") return stage;
+        var found=Find(pid);
+        if(found!=review) return "review-handle-changed";
+        if(UpdateReviewReady(review,pid,root)) return "update-review-still-visible";
+        var button=GetDlgItem(review,1);
+        if (Owned(button,pid) && ControlText(button).Replace("&","").Trim()=="Finish")
+            return "finish-button-without-identity";
+        return "working-or-unclassified";
     }
 }

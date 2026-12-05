@@ -44,6 +44,7 @@ function Invoke-HubOwnedWizard {
         $out=[HubAppStreamPresence]::Read($p.StandardOutput)
         $err=[HubAppStreamPresence]::Read($p.StandardError)
         $review=[IntPtr]::Zero
+        $lastWitness=""
         foreach($stage in @('welcome','location','options','review','finish')){
             $clock=[Diagnostics.Stopwatch]::StartNew()
             $done=$false
@@ -87,6 +88,14 @@ function Invoke-HubOwnedWizard {
                         }else{$done=$method.Invoke($null,@($w,$pidOwned,$root))}
                     }else{$done=[HubHostedInstall]::Advance($w,$pidOwned,$stage,$root)}
                     if($done -and $stage -ceq 'review'){$review=$w}
+                }
+                if($Action -ceq 'update' -and $stage -ceq 'finish' -and -not $done){
+                    $witness=[HubHostedInstall]::ObserveUpdateFinish($review,$pidOwned,$root)
+                    if($witness -cne $lastWitness){
+                        Write-Information "HUB_OWNED_UPDATE_FINISH observation=$witness"
+                        $lastWitness=$witness
+                    }
+                    if($witness.StartsWith('owned-modal:',[StringComparison]::Ordinal)){throw 'Owned Update worker refused after Review.'}
                 }
                 if(-not $done){Start-Sleep -Milliseconds 150}
             }while(-not $done -and $clock.ElapsedMilliseconds -lt 65000)
