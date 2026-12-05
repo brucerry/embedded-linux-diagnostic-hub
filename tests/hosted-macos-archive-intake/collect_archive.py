@@ -73,7 +73,7 @@ def observe_expansion(downloads, result, selection, server):
     print("::notice title=Hub local Mac ZIP metadata admission::"+json.dumps({
         **detail,"archiveSHA256":result["archiveSHA256"],"bytes":result["bytes"],
         "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False,
-        "quarantineShape":shape(before)
+        "quarantineShape":shape(before),"downloadMetadataContention":result["metadataContention"]
     },sort_keys=True,separators=(",",":")),flush=True)
     guard(detail["quarantineClass"]=="browser-marked","zip-quarantine-"+detail["quarantineClass"])
     guard(detail["originClass"]=="exact-loopback","zip-origin-"+detail["originClass"])

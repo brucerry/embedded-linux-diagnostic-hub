@@ -40,6 +40,37 @@ def classify(quarantine, origins, server):
            v[0]=="http://"+server.host+server.asset else "unexpected")
     return q,o
 
+def data_identity(s):
+    return (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_mode,s.st_uid,s.st_nlink)
+
+def verified_file(target, archive, inspect, server, folder, hash_file=hashlib.file_digest):
+    s=target.lstat()
+    guard(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_size==archive.size and
+          s.st_uid==os.getuid(),"private-download-file")
+    bound=data_identity(s)
+    metadata_contention=0
+    with os.fdopen(os.open(target,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
+        for _ in range(3):
+            start=os.fstat(f.fileno())
+            guard(data_identity(start)==bound and data_identity(target.lstat())==bound
+                  and list(folder.iterdir())==[target],"private-download-replaced")
+            f.seek(0)
+            digest=hash_file(f,"sha256").hexdigest()
+            end=os.fstat(f.fileno())
+            guard(data_identity(end)==bound and data_identity(target.lstat())==bound,
+                  "private-download-data-changed")
+            guard(digest==archive.sha,"private-download-wrong-bytes")
+            q,o=classify(inspect(target,"com.apple.quarantine"),
+                         inspect(target,"com.apple.metadata:kMDItemWhereFroms"),server)
+            after=os.fstat(f.fileno())
+            final=target.lstat()
+            guard(data_identity(after)==bound==data_identity(final),"private-download-data-changed")
+            guard(list(folder.iterdir())==[target],"private-download-changed")
+            if identity(start)==identity(end)==identity(after)==identity(final):
+                return digest,s.st_size,q,o,metadata_contention
+            metadata_contention+=1
+    raise ValueError("private-download-ctime-did-not-settle")
+
 def intake(send, server, downloads, read_attr, time_limit=90):
     folder=Path(downloads)
     info=folder.lstat()
@@ -61,20 +92,8 @@ def intake(send, server, downloads, read_attr, time_limit=90):
         if any(p.name not in (target.name,target.name+".crdownload") for p in folder.iterdir()):
             raise ValueError("unexpected-private-download-persisted") from None
         raise
-    s=target.lstat()
-    guard(stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_size==server.archive.size and
-          s.st_uid==os.getuid(),"private-download-file")
-    original=identity(s)
-    with os.fdopen(os.open(target,os.O_RDONLY|os.O_NOFOLLOW),"rb") as f:
-        guard(identity(os.fstat(f.fileno()))==original,"private-download-replaced")
-        digest=hashlib.file_digest(f,"sha256").hexdigest()
-        guard(digest==server.archive.sha and identity(os.fstat(f.fileno()))==original,
-              "private-download-digest")
-    guard(identity(target.lstat())==original,"private-download-changed")
-    q,o=classify(read_attr(target,"com.apple.quarantine"),
-                 read_attr(target,"com.apple.metadata:kMDItemWhereFroms"),server)
-    guard(identity(target.lstat())==original and list(folder.iterdir())==[target],
-          "private-download-changed")
-    return {"kind":"hosted-mac-loopback-archive-intake","archiveSHA256":digest,"bytes":s.st_size,
+    digest,size,q,o,contention=verified_file(target,server.archive,read_attr,server,folder)
+    return {"kind":"hosted-mac-loopback-archive-intake","archiveSHA256":digest,"bytes":size,
+            "metadataContention":contention,
             "originClass":o,"quarantineClass":q,"appLaunched":False,
             "externalDownloadProven":False,"gatekeeperQualified":False,"releaseAcceptance":False}

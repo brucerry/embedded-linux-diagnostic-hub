@@ -1,7 +1,7 @@
 name: Hub hosted Mac archive expansion
 on:
   push:
-    branches: [ci/v060-macos-expansion-marker-shape-20261205]
+    branches: [ci/v060-macos-expansion-download-custody-20261205]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-expansion-marker-shape-20261205' &&
+      github.ref == 'refs/heads/ci/v060-macos-expansion-download-custody-20261205' &&
       github.run_attempt == 1 }}
     runs-on: macos-15
     timeout-minutes: 24
@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos-expansion-marker-shape-20261205 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos-expansion-download-custody-20261205 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
@@ -121,7 +121,7 @@ jobs:
              -z "$(git -C .ci-mac-intake status --porcelain)" ]]
           cmp scripts/lib/macos-payload-identity.mjs .ci-mac-intake/tests/hosted-macos-archive-intake/macos-payload-identity.mjs
           cd .ci-mac-intake/tests/hosted-macos-archive-intake
-          python3 -B -m unittest -q test_collect_archive test_intake test_expansion test_marker_poll test_marker_shape
+          python3 -B -m unittest -q test_collect_archive test_intake test_expansion test_marker_poll test_marker_shape test_download_custody
           node --test verify-expanded.test.mjs
           export HUB_NODE="$(command -v node)"
           python3 -B collect_archive.py --directory "$HUB_LOCAL_ZIP_SELECTION"
