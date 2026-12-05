@@ -86,9 +86,21 @@ def open_control(folder,result,selection,gate):
     witness=Path(os.environ["HUB_CONTROL_WITNESS"])
     guard(witness.is_absolute() and witness.resolve(strict=True)==witness and os.access(witness,os.X_OK),
           "control-witness")
+    finder_move=os.environ.get("HUB_CONTROL_FINDER_MOVE")=="1"
+    if finder_move:
+        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-finder-install-control-20261205"
+              and selection.get("runtimeKind")=="appkit","finder-move-venue")
+        from control_finder_move import move_once
+        destination=folder.parent/"Applications"
+        destination.mkdir(mode=0o700)
+        bundle=move_once(bundle,destination,quarantine=lambda path:read_attr(path,QUARANTINE),
+                         verify=lambda path:match_control(path,selection))
+        guard(gate()=="assessments enabled","finder-move-policy")
+        print('::notice title=Native control Finder move::{"quarantineUnchanged":true,"hubLaunched":false}',flush=True)
     lifecycle_root=None
     if os.environ.get("HUB_CONTROL_LIFECYCLE")=="1":
-        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-downloaded-lifecycle-20261205"
+        guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-downloaded-lifecycle-20261205",
+              "refs/heads/ci/v060-macos-finder-install-control-20261205")
               and selection.get("runtimeKind")=="appkit","lifecycle-venue")
         lifecycle_root=witness.parent/"lifecycle"
         info=lifecycle_root.lstat()
@@ -122,7 +134,7 @@ def open_control(folder,result,selection,gate):
     set_phase("helper-diagnostic-finalization")
     receipt={"kind":"browser-quarantined-"+selection.get("runtimeKind","electron")+"-control","archiveSHA256":selection["sha256"],
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
-        "windowObservation":window,"runtimePathDiffers":relocated,"runtimeMount":mount_class,
+        "windowObservation":window,"finderMoveBeforeOpen":finder_move,"runtimePathDiffers":relocated,"runtimeMount":mount_class,
         "normalQuitObserved":True,"policyUnchanged":True,"hubLaunched":False,
         "externalDownloadProven":False,"firstOpenQualified":False,**lifecycle}
     print("::notice title=Browser-quarantined app control::"+json.dumps(receipt,sort_keys=True),flush=True)
@@ -140,7 +152,11 @@ def main():
 
 if __name__=="__main__":
     try:main()
-    except (KeyError,ValueError,TypeError,subprocess.SubprocessError,OSError):
+    except (KeyError,ValueError,TypeError,subprocess.SubprocessError,OSError) as exc:
         import collect_venue
-        print("BROWSER_ELECTRON_CONTROL_UNVERIFIED phase="+collect_venue.phase,file=sys.stderr)
+        reason=str(exc) if type(exc) is ValueError and str(exc) in {
+            "finder-move-unavailable","finder-move-quarantine-or-custody-unverified",
+            "finder-move-target-not-private-empty","finder-move-unmarked-source","finder-move-scope"
+        } else "unverified"
+        print("BROWSER_ELECTRON_CONTROL_UNVERIFIED phase="+collect_venue.phase+" reason="+reason,file=sys.stderr)
         sys.exit(1)

@@ -2,6 +2,7 @@
 import collect_venue as venue
 from contextlib import contextmanager
 from cleanup_shape import project as project_cleanup, residual_root
+from finder_finalization import finish as finish_finder_residue
 import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, sys, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
@@ -412,6 +413,15 @@ def after_helper_observation():
 def observe_cleanup(resource, stage):
     """Observe a resource's native cleanup without suppressing any exception."""
     value=resource.__enter__()
+    owned_identity=None
+    runner=None
+    if stage=="helper-directory-cleanup" and os.environ.get("HUB_MAC_FINDER_FINALIZATION")=="1":
+        runner=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+        root=Path(value)
+        if root.parent==runner and root.name.startswith("hub-local-archive-browser-"):
+            info=root.lstat()
+            if stat.S_ISDIR(info.st_mode) and info.st_uid==os.getuid() and not info.st_mode&0o077:
+                owned_identity=(info.st_dev,info.st_ino)
     def note(error):
         global cleanup_diagnostic
         if stage=="helper-directory-cleanup" and after_helper_observation():
@@ -438,7 +448,13 @@ def observe_cleanup(resource, stage):
             resource.__exit__(None,None,None)
         except BaseException as exc:
             note(exc)
-            raise
+            if (owned_identity and after_helper_observation() and cleanup_diagnostic and
+                cleanup_diagnostic.get("errnoClass")=="not-empty" and
+                cleanup_diagnostic.get("locationClass")=="disposable-root" and
+                finish_finder_residue(value,runner,owned_identity)):
+                print('::notice title=Mac disposable cleanup recovered::{"finderSidecarOnly":true,"rootRemoved":true,"firstOpenCredit":false}')
+            else:
+                raise
 
 
 def retire_driver(proc):
@@ -464,7 +480,8 @@ def browser_fixture(archive,selection,*,expansion=None,post_download=None):
     if expansion is not None:
         guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-quarantined-electron-20261205",
               "refs/heads/ci/v060-macos-quarantined-appkit-20261205",
-              "refs/heads/ci/v060-macos-downloaded-lifecycle-20261205")
+              "refs/heads/ci/v060-macos-downloaded-lifecycle-20261205",
+              "refs/heads/ci/v060-macos-finder-install-control-20261205")
               and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","control-venue")
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
