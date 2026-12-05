@@ -1,0 +1,484 @@
+diff --git a/electron/capture-export-ipc.ts b/electron/capture-export-ipc.ts
+new file mode 100644
+index 0000000..d424f51
+--- /dev/null
++++ b/electron/capture-export-ipc.ts
+@@ -0,0 +1,36 @@
++import {captureScope} from '../shared/capture-query';
++import type {CaptureReportFormat} from '../shared/capture-report';
++import type {NativeCaptureHost} from './capture-host';
++import {trustedFrameReadyHandler} from './trusted-ipc';
++
++const formats = ['json','csv','markdown','text'] as const;
++function exportId(value:unknown): string {
++    if (typeof value!=='string' || !/^[a-f0-9]{32}$/.test(value))
++        throw Error('Invalid retained export identity.');
++    return value;
++}
++type WindowOf = Parameters<typeof trustedFrameReadyHandler>[0];
++type Host = Pick<NativeCaptureHost,'startOwnedExport'|'cancelOwnedExport'>;
++export function captureExportHandlers<T extends Host>(
++    current:WindowOf, appUrl:string, epoch:()=>number, ready:()=>Promise<T>, guard:()=>void,
++){
++    return {
++        start: trustedFrameReadyHandler(current,appUrl,epoch,ready,(host,input)=>{
++            guard();
++            if(!input||typeof input!=='object'||Array.isArray(input)||
++               ![Object.prototype,null].includes(Object.getPrototypeOf(input)))
++                throw Error('Invalid retained export request.');
++            const row=input as Record<string,unknown>;
++            if(Object.keys(row).sort().join(',')!=='format,id,scope'||
++               typeof row.format!=='string'||!formats.includes(row.format as CaptureReportFormat))
++                throw Error('Invalid retained export fields.');
++            const key={id:exportId(row.id),owner:current().webContents,generation:epoch()};
++            const scope=captureScope(row.scope);
++            return host.startOwnedExport(key,row.format as CaptureReportFormat,scope);
++        }),
++        cancel: trustedFrameReadyHandler(current,appUrl,epoch,ready,(host,id)=>{
++            guard();
++            return host.cancelOwnedExport({id:exportId(id),owner:current().webContents,generation:epoch()});
++        }),
++    };
++}
+diff --git a/electron/capture-export-jobs.ts b/electron/capture-export-jobs.ts
+new file mode 100644
+index 0000000..ad5f0d5
+--- /dev/null
++++ b/electron/capture-export-jobs.ts
+@@ -0,0 +1,57 @@
++import type { RetainedExportCancellation } from '../shared/retained-export';
++// Prototype only: not callable from renderer, no FS or persistence.
++type Phase = 'awaiting-destination' | 'writing' | 'commit-started' | 'aborting';
++export type Key = { id: string; owner: object; generation: number };
++export class CaptureExportJobs {
++    private jobs = new Map<string, { key: Key; ctrl: AbortController; phase: Phase }>();
++    open(key: Key) {
++        if (
++            !/^[a-f0-9]{32}$/.test(key.id) ||
++            !Number.isSafeInteger(key.generation) ||
++            key.generation < 0 ||
++            this.jobs.has(key.id) ||
++            this.jobs.size >= 2
++        )
++            throw Error('export-lane-unavailable');
++        const ctrl = new AbortController();
++        this.jobs.set(key.id, { key: { ...key }, ctrl, phase: 'awaiting-destination' });
++        return ctrl.signal;
++    }
++    private lookup(key: Key) {
++        const job = this.jobs.get(key.id);
++        return job && job.key.owner === key.owner && job.key.generation === key.generation
++            ? job
++            : null;
++    }
++    destinationConfirmed(key: Key) {
++        const j = this.lookup(key);
++        if (!j || j.phase !== 'awaiting-destination') return false;
++        j.phase = 'writing';
++        return true;
++    }
++    cancel(key: Key): RetainedExportCancellation {
++        const j = this.lookup(key);
++        if (!j) return 'unavailable';
++        if (j.phase === 'commit-started') return 'too-late';
++        if (j.phase !== 'aborting') {
++            j.phase = 'aborting';
++            j.ctrl.abort();
++        }
++        return 'cancellation-requested';
++    }
++    beginCommit(key: Key) {
++        const j = this.lookup(key);
++        if (!j || j.phase !== 'writing' || j.ctrl.signal.aborted) return false;
++        j.phase = 'commit-started';
++        return true;
++    }
++    retireGeneration(generation: number) {
++        for (const job of this.jobs.values())
++            if (job.key.generation === generation) this.cancel(job.key);
++    }
++    settle(key: Key) {
++        if (!this.lookup(key)) return false;
++        this.jobs.delete(key.id);
++        return true;
++    }
++}
+diff --git a/electron/capture-host.ts b/electron/capture-host.ts
+index 5fdfee0..512c4e3 100644
+--- a/electron/capture-host.ts
++++ b/electron/capture-host.ts
+@@ -1,4 +1,6 @@
+-import { NativeCaptureStore, saveCaptureExport } from './capture-store';
++import { CaptureExportJobs, type Key as CaptureExportKey } from './capture-export-jobs';
++import { CaptureExportCancelled, NativeCaptureStore, saveCaptureExport } from './capture-store';
++import type { RetainedExportOutcome } from '../shared/retained-export';
+ import { CaptureRpcServer, type CaptureRpcReply } from '../shared/capture-rpc';
+ import { CaptureStorageError } from '../shared/capture-store';
+ import { captureScope } from '../shared/capture-query';
+@@ -11,6 +13,7 @@ import {
+ /** Destination selection remains in trusted main; renderer requests contain no paths. */
+ export class NativeCaptureHost {
+     private server: CaptureRpcServer;
++    private jobs = new CaptureExportJobs();
+     private exports = new Set<Promise<boolean>>();
+     private shutting?: Promise<void>;
+     private closing = false;
+@@ -41,26 +44,65 @@ export class NativeCaptureHost {
+     reset() {
+         return this.server.reset();
+     }
+-    private save(format: CaptureReportFormat, scope: CaptureReportScope) {
++    // Only trusted main may pass the owner and current renderer generation.
++    async startOwnedExport(
++        key: CaptureExportKey,
++        format: CaptureReportFormat,
++        scope: CaptureReportScope,
++    ): Promise<RetainedExportOutcome> {
++        if (this.closing || this.exports.size >= 2)
++            return Promise.reject(
++                new CaptureStorageError('busy', 'Finish another native capture export first.'),
++            );
++        scope = captureScope(scope);
++        const signal = this.jobs.open(key);
++        try {
++            return (await this.save(format, scope, { key, signal })) ? 'saved' : 'dialog-dismissed';
++        } catch (error) {
++            if (error instanceof CaptureExportCancelled) return 'cancelled';
++            throw error;
++        }
++    }
++    retireRendererExports(generation: number) {
++        this.jobs.retireGeneration(generation);
++    }
++    cancelOwnedExport(key: CaptureExportKey) {
++        return this.jobs.cancel(key);
++    }
++    private save(
++        format: CaptureReportFormat,
++        scope: CaptureReportScope,
++        request?: { key: CaptureExportKey; signal: AbortSignal },
++    ) {
+         if (this.closing || this.exports.size >= 2)
+             return Promise.reject(
+                 new CaptureStorageError('busy', 'Finish another native capture export first.'),
+             );
+         scope = captureScope(scope);
+         const pending = (async () => {
+-            const pin = await this.store.pin();
+             try {
+-                const file = await this.destination(format);
+-                if (!file) return false;
+-                // Native Save dialog confirmation is the sole authority to replace a destination.
+-                await saveCaptureExport(
+-                    file,
+-                    streamCaptureReport(this.store, format, scope, pin.through),
+-                    true,
+-                );
+-                return true;
++                const pin = await this.store.pin();
++                try {
++                    if (request?.signal.aborted) throw new CaptureExportCancelled();
++                    const file = await this.destination(format);
++                    if (request?.signal.aborted) throw new CaptureExportCancelled();
++                    if (!file) return false;
++                    if (request && !this.jobs.destinationConfirmed(request.key))
++                        throw new CaptureStorageError('io', 'Retained export could not start.');
++                    // Native dialog confirmation remains the sole file replacement authority.
++                    await saveCaptureExport(
++                        file,
++                        streamCaptureReport(this.store, format, scope, pin.through),
++                        true,
++                        request?.signal,
++                        request ? () => this.jobs.beginCommit(request.key) : undefined,
++                    );
++                    return true;
++                } finally {
++                    await pin.release();
++                }
+             } finally {
+-                await pin.release();
++                if (request) this.jobs.settle(request.key);
+             }
+         })();
+         this.exports.add(pending);
+@@ -79,7 +121,11 @@ export class NativeCaptureHost {
+             }
+             const exports = await Promise.allSettled(pendingExports);
+             for (const result of exports)
+-                if (result.status === 'rejected') failures.push(result.reason);
++                if (
++                    result.status === 'rejected' &&
++                    !(result.reason instanceof CaptureExportCancelled)
++                )
++                    failures.push(result.reason);
+             try {
+                 await this.store.close();
+             } catch (error) {
+diff --git a/electron/capture-store.ts b/electron/capture-store.ts
+index 772f75c..5ea8ecf 100644
+--- a/electron/capture-store.ts
++++ b/electron/capture-store.ts
+@@ -975,16 +975,22 @@ export class NativeCaptureStore implements CaptureRepository {
+     }
+ }
+ 
++export class CaptureExportCancelled extends CaptureStorageError {
++    constructor() {
++        super('io', 'Export cancelled before file commit.');
++    }
++}
++
+ /** Destination comes only from a trusted native Save dialog. Failure never replaces an existing file. */
+ export async function saveCaptureExport(
+     destination: string,
+     source: AsyncIterable<Uint8Array>,
+     overwrite = false,
+     signal?: AbortSignal,
++    admitCommit?: () => boolean,
+ ) {
+     const check = () => {
+-        if (signal?.aborted)
+-            throw new CaptureStorageError('io', 'Export cancelled before file commit.');
++        if (signal?.aborted) throw new CaptureExportCancelled();
+     };
+     check();
+     destination = path.resolve(destination);
+@@ -1043,9 +1049,11 @@ export async function saveCaptureExport(
+                     'Export destination changed; previous file preserved.',
+                 );
+             check();
++            if (admitCommit && !admitCommit()) throw new CaptureExportCancelled();
+             await fs.rename(temporary, destination);
+         } else {
+             check();
++            if (admitCommit && !admitCommit()) throw new CaptureExportCancelled();
+             await fs.link(temporary, destination);
+             await fs.unlink(temporary);
+         }
+@@ -1053,7 +1061,20 @@ export async function saveCaptureExport(
+     } catch (error) {
+         throw storageError(error);
+     } finally {
+-        await handle?.close();
+-        if (created && !committed) await fs.unlink(temporary).catch(() => {});
++        try {
++            await handle?.close();
++        } finally {
++            if (created && !committed) {
++                try {
++                    await fs.unlink(temporary);
++                } catch (error) {
++                    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
++                        throw new CaptureStorageError(
++                            'io',
++                            'Could not remove incomplete export output.',
++                        );
++                }
++            }
++        }
+     }
+ }
+diff --git a/electron/main.ts b/electron/main.ts
+index d07b429..407679b 100644
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -7,6 +7,7 @@ import {
+ } from '../shared/quit-cleanup';
+ import { trustedFrameHandler, trustedFrameReadyHandler } from './trusted-ipc';
+ import { NativeCaptureHost } from './capture-host';
++import { captureExportHandlers } from './capture-export-ipc';
+ import { NativeConsoleService } from './console-service';
+ import { NativeReportExports } from './report-export';
+ import * as reportFileSystem from 'node:fs/promises';
+@@ -262,12 +263,15 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
+     };
+     const resetCaptureRenderer = () => {
+         if (quit.phase !== 'idle') return;
+-        captureRendererEpoch++;
++        const retiredCaptureEpoch = captureRendererEpoch++;
+         void consoleService
+             .reset()
+             .catch((error) => console.error('Console reader cleanup:', String(error)));
+         void captureHostPromise
+-            ?.then((host) => host.reset())
++            ?.then((host) => {
++                host.retireRendererExports(retiredCaptureEpoch);
++                return host.reset();
++            })
+             .catch((error) => console.error('Capture cleanup:', String(error)));
+     };
+ 
+@@ -495,6 +499,11 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
+                 },
+             ),
+         );
++        const retainedExport = captureExportHandlers(
++            () => window, appUrl, () => captureRendererEpoch, captureHost, assertNotQuitting,
++        );
++        ipcMain.handle('hub:retained-export-start', retainedExport.start);
++        ipcMain.handle('hub:retained-export-cancel', retainedExport.cancel);
+         registerHandler('hub:automation-activity-acquire', () => activity!.acquire());
+         registerHandler('hub:automation-activity-release', (id) => activity!.release(id));
+         powerMonitor.on('suspend', () => {
+@@ -890,7 +899,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
+         if (quit.phase !== 'idle') return;
+         const snapshot = { connection: connectionAttempts.snapshot, capture: captureHostPromise };
+         // Invalidate privileged capture calls already waiting for initialization.
+-        captureRendererEpoch++;
++        const retiredCaptureEpoch = captureRendererEpoch++;
+         void quit.begin(snapshot).then((outcome) => {
+             if (quitConnectionFailure) {
+                 // Keep the original operation error; only ownership joins establish closure.
+diff --git a/electron/preload.ts b/electron/preload.ts
+index 0304178..ef8b94e 100644
+--- a/electron/preload.ts
++++ b/electron/preload.ts
+@@ -20,6 +20,10 @@ const bridge: DesktopBridge = {
+     automationStream: (request) =>
+         ipcRenderer.invoke('hub:automation-stream', streamRequest(request)),
+     captureStorage: (request) => ipcRenderer.invoke('hub:capture', captureRpcRequest(request)),
++    retainedExport: {
++        start: (request) => ipcRenderer.invoke('hub:retained-export-start', request),
++        cancel: (id) => ipcRenderer.invoke('hub:retained-export-cancel', id),
++    },
+     acquireAutomationActivity: () => ipcRenderer.invoke('hub:automation-activity-acquire'),
+     releaseAutomationActivity: (id) => ipcRenderer.invoke('hub:automation-activity-release', id),
+     onAutomationInterrupted: (callback) => {
+diff --git a/shared/retained-export.ts b/shared/retained-export.ts
+new file mode 100644
+index 0000000..225acd1
+--- /dev/null
++++ b/shared/retained-export.ts
+@@ -0,0 +1,15 @@
++import type { CaptureReportFormat, CaptureReportScope } from './capture-report';
++
++export interface RetainedExportRequest {
++    id: string;
++    format: CaptureReportFormat;
++    scope: CaptureReportScope;
++}
++
++export type RetainedExportOutcome = 'saved' | 'dialog-dismissed' | 'cancelled';
++export type RetainedExportCancellation = 'cancellation-requested' | 'too-late' | 'unavailable';
++
++export interface RetainedExportBridge {
++    start(request: RetainedExportRequest): Promise<RetainedExportOutcome>;
++    cancel(id: string): Promise<RetainedExportCancellation>;
++}
+diff --git a/shared/types.ts b/shared/types.ts
+index 3cf63bb..db729f7 100644
+--- a/shared/types.ts
++++ b/shared/types.ts
+@@ -56,6 +56,7 @@ export interface DesktopBridge
+         Partial<import('./serial').SerialDesktopBridge>,
+         Partial<import('./automation').AutomationTransport> {
+     captureStorage?: import('./capture-rpc').CaptureRpcTransport;
++    retainedExport?: import('./retained-export').RetainedExportBridge;
+     consoleStorage?: import('./console-archive-rpc').ConsoleArchiveRpc;
+     acquireAutomationActivity?(): Promise<string>;
+     releaseAutomationActivity?(id: string): Promise<void>;
+diff --git a/src/features/automation/capture/StoredSerialResults.tsx b/src/features/automation/capture/StoredSerialResults.tsx
+index 65356f5..77f08f0 100644
+--- a/src/features/automation/capture/StoredSerialResults.tsx
++++ b/src/features/automation/capture/StoredSerialResults.tsx
+@@ -10,6 +10,7 @@ import {
+ } from '../../../../shared/capture-query';
+ import { CaptureStorageError, type CaptureRepository } from '../../../../shared/capture-store';
+ import type { CaptureReportFormat } from '../../../../shared/capture-report';
++import type { RetainedExportBridge } from '../../../../shared/retained-export';
+ import { openCaptureRepository } from './repository';
+ import { startBrowserCaptureExport } from './browser-export';
+ 
+@@ -44,7 +45,13 @@ export default function StoredSerialResults(props: Props) {
+         [scope, setScope] = useState<'selected' | 'filtered' | 'all'>('filtered'),
+         [format, setFormat] = useState<CaptureReportFormat>('json'),
+         [revision, setRevision] = useState(0),
+-        [confirmClear, setConfirmClear] = useState(false);
++        [confirmClear, setConfirmClear] = useState(false),
++        [canCancelNative, setCanCancelNative] = useState(false);
++    const nativeJob = useRef<{
++        id: string;
++        bridge: RetainedExportBridge;
++        cancelling: boolean;
++    } | null>(null);
+     const job = useRef<Awaited<ReturnType<typeof startBrowserCaptureExport>> | null>(null);
+     const filter = useMemo<CaptureFilter>(
+         () => ({
+@@ -119,7 +126,7 @@ export default function StoredSerialResults(props: Props) {
+             return value;
+         });
+     const exportClicked = async () => {
+-        if (!store || props.running || busy) return;
++        if (!store || props.running || busy || nativeJob.current) return;
+         // Display search is debounced; an explicit export snapshots the current input.
+         const exportFilter: CaptureFilter = {
+             transport,
+@@ -141,7 +148,21 @@ export default function StoredSerialResults(props: Props) {
+         setFailure('');
+         setNotice('Preparing the complete stored export…');
+         try {
+-            if (window.diagnosticHub) {
++            const native = window.diagnosticHub?.retainedExport;
++            if (native) {
++                const id = crypto.randomUUID().replaceAll('-', '');
++                nativeJob.current = { id, bridge: native, cancelling: false };
++                setCanCancelNative(true);
++                const result = await native.start({ id, format, scope: chosen });
++                setFailure('');
++                setNotice(
++                    result === 'saved'
++                        ? 'Export saved.'
++                        : result === 'dialog-dismissed'
++                          ? 'Save dialog dismissed.'
++                          : 'Export cancelled before saving.',
++                );
++            } else if (window.diagnosticHub) {
+                 const bridge = window.diagnosticHub.captureStorage;
+                 if (!bridge)
+                     throw new CaptureStorageError(
+@@ -181,10 +202,33 @@ export default function StoredSerialResults(props: Props) {
+             setFailure(message(error));
+             setNotice('Export did not complete; stored captures are retained.');
+         } finally {
++            nativeJob.current = null;
++            setCanCancelNative(false);
+             job.current = null;
+             action(false);
+         }
+     };
++    const cancelNativeExport = async () => {
++        const active = nativeJob.current;
++        if (!active || active.cancelling) return;
++        active.cancelling = true;
++        setCanCancelNative(false);
++        try {
++            const result = await active.bridge.cancel(active.id);
++            // The export can settle before its separate cancellation response arrives.
++            if (nativeJob.current !== active) return;
++            if (result === 'cancellation-requested')
++                setNotice('Cancellation requested. Waiting for export cleanup…');
++            else if (result === 'too-late')
++                setNotice('Too late to cancel. Waiting for the save result…');
++            else setNotice('Cancellation is unavailable. Waiting for the export result…');
++        } catch (error) {
++            if (nativeJob.current !== active) return;
++            active.cancelling = false;
++            setCanCancelNative(true);
++            setFailure(message(error));
++        }
++    };
+     const clear = async (all: boolean) => {
+         if (!store || props.running || busy) return;
+         action(true);
+@@ -537,6 +581,11 @@ export default function StoredSerialResults(props: Props) {
+                 >
+                     Download QA results
+                 </button>
++                {busy && canCancelNative && (
++                    <button className="button danger" onClick={() => void cancelNativeExport()}>
++                        Cancel export
++                    </button>
++                )}
+                 {busy && job.current && (
+                     <button
+                         className="button danger"
