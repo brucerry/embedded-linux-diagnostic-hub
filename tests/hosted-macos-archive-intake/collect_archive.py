@@ -1,6 +1,7 @@
 """Hosted Mac native same-job ZIP provenance diagnostic. Does not start Hub."""
 import collect_venue as venue
-import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, tempfile, threading
+from contextlib import contextmanager
+import argparse, json, os, platform, plistlib, pwd, re, socket, subprocess, sys, tempfile, threading
 from pathlib import Path
 from browser_intake import intake, classify
 from marker_shape import shape,archive_marker
@@ -388,6 +389,62 @@ def close_browser_session(port, prefix, request):
         raise ValueError("browser-session-close-unverified") from None
     guard(result is None or result=={},"browser-session-close-response")
 
+def finalization_code(error):
+    # Never send native exception messages, paths or process output.
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "native-finalization-timeout"
+    if isinstance(error, PermissionError):
+        return "native-finalization-permission"
+    if isinstance(error, OSError):
+        return "native-finalization-os-error"
+    return "native-finalization-unclassified"
+
+
+def after_helper_observation():
+    return venue.phase in ("helper-diagnostic-finalization","helper-driver-cleanup",
+                           "helper-directory-cleanup","helper-archive-cleanup")
+
+
+@contextmanager
+def observe_cleanup(resource, stage):
+    """Observe a resource's native cleanup without suppressing any exception."""
+    value=resource.__enter__()
+    try:
+        yield value
+    except BaseException:
+        # Preserve the original operation's error unless native cleanup also
+        # fails. The ordinary stock path retains the previous phase semantics.
+        try:
+            resource.__exit__(*sys.exc_info())
+        except BaseException:
+            if after_helper_observation():
+                set_phase(stage)
+            raise
+        raise
+    else:
+        if after_helper_observation():
+            set_phase(stage)
+        resource.__exit__(None,None,None)
+
+
+def retire_driver(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=4)
+
+
+def require_helper_observation(launch):
+    guard(all(launch.get(k) is True for k in ("runtimeBytesMatched","normalQuitObserved",
+              "ownedProcessesGone","gatekeeperPolicyUnchanged")) and
+          launch.get("helperPhase",{}).get("kind")=="macos-native-startup-helper-observation" and
+          launch["helperPhase"].get("firstOpenQualified") is False and "failure" not in launch,
+          "helper-diagnostic-unverified")
+
+
 def browser_fixture(archive,selection):
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -411,7 +468,8 @@ def browser_fixture(archive,selection):
     guard(mv and re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,5}){3}",cv) and
           mv[1].split(".")[:3]==cv.split(".")[:3],"version-mismatch")
     runner=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="hub-local-archive-browser-",dir=runner) as tmp:
+    with observe_cleanup(tempfile.TemporaryDirectory(prefix="hub-local-archive-browser-",dir=runner),
+                         "helper-directory-cleanup") as tmp:
         folder=Path(tmp)
         downloads=folder/"downloads"; downloads.mkdir(mode=0o700)
         profile=folder/"profile"; profile.mkdir(mode=0o700)
@@ -483,11 +541,8 @@ def browser_fixture(archive,selection):
                     "externalDownloadProven":False,"releaseAcceptance":False
                 },sort_keys=True,separators=(",",":")),flush=True)
                 if helper_diagnostic:
-                    guard(all(launch.get(k) is True for k in ("runtimeBytesMatched","normalQuitObserved",
-                              "ownedProcessesGone","gatekeeperPolicyUnchanged")) and
-                          launch.get("helperPhase",{}).get("kind")=="macos-native-startup-helper-observation" and
-                          launch["helperPhase"].get("firstOpenQualified") is False and "failure" not in launch,
-                          "helper-diagnostic-unverified")
+                    require_helper_observation(launch)
+                    set_phase("helper-diagnostic-finalization")
                 else:
                     require_successful_observation(launch)
             return result
@@ -497,13 +552,9 @@ def browser_fixture(archive,selection):
                     wd(port,"DELETE","/session/"+sid)
                 except Exception:
                     pass
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=4)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=4)
+            if after_helper_observation():
+                set_phase("helper-driver-cleanup")
+            retire_driver(proc)
 
 
 def main():
@@ -525,8 +576,10 @@ def main():
         raw=f.read(1025)
         guard(len(raw)<=1024,"selection-file")
     item=parse_selection(json.loads(raw),os.environ.get("GITHUB_RUN_ID"),os.environ.get("GITHUB_RUN_ATTEMPT"))
-    with PinnedZip(directory,directory/"Diagnostic-Hub-macos-arm64.zip","arm64",item["sha256"],item["size"]) as archive:
+    with observe_cleanup(PinnedZip(directory,directory/"Diagnostic-Hub-macos-arm64.zip","arm64",item["sha256"],item["size"]),
+                         "helper-archive-cleanup") as archive:
         result=browser_fixture(archive,item)
+    set_phase("receipt")
     result["kind"]="hosted-mac-loopback-archive-expansion"
     result["source"]=SOURCE; result["tree"]=TREE; result["arch"]="arm64"
     title=("Hub hosted local Mac ZIP prelaunch expansion" if os.environ.get("HUB_FIRST_OPEN_WITNESS")
@@ -538,5 +591,7 @@ if __name__=="__main__":
     except Exception as e:
         # Fixed codes only; don't print file paths, local URLs or native browser output.
         code=str(e) if type(e) is ValueError and re.fullmatch("[a-z-]{1,48}",str(e)) else "unverified-native-step"
+        if after_helper_observation() and code=="unverified-native-step":
+            code=finalization_code(e)
         print("HUB_MAC_ZIP_INTAKE_UNVERIFIED reason="+code+" phase="+venue.phase)
         raise SystemExit(1)

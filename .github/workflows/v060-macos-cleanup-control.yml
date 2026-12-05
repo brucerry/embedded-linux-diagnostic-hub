@@ -1,0 +1,31 @@
+name: Hub hosted Mac cleanup controls without launching Hub
+on:
+  push:
+    branches: [ci/v060-macos-cleanup-control-20261205]
+permissions:
+  contents: read
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-cleanup-control-20261205' &&
+      github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify driver, disposable directory and archive cleanup separately
+        working-directory: tests/hosted-macos-archive-intake
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          python3 -B -m unittest -v test_cleanup_boundaries test_helper_finalization test_first_open
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          printf '::notice title=Mac cleanup control::{"kind":"cleanup-control","hubLaunched":false,"gatekeeperPolicyUnchanged":true,"firstOpenQualified":false}\n'
