@@ -1,0 +1,85 @@
+name: Hub hosted Mac browser-quarantined AppKit control
+on:
+  push:
+    branches: [ci/v060-macos-quarantined-appkit-20261205]
+permissions:
+  contents: read
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-quarantined-appkit-20261205' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
+      PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: frozen
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Package only the disposable native AppKit control
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C frozen rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C frozen rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C frozen status --porcelain)"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          umask 077
+          work="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/hub-appkit-control.XXXXXXXX")"
+          app="$work/Hub Witness Control.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          /usr/bin/xcrun swiftc -swift-version 5 controller/tests/hosted-macos-first-open/control-window.swift -o "$app/Contents/MacOS/Hub Witness Control"
+          python3 - "$app" <<'BUNDLE'
+          import pathlib,plistlib,sys
+          root=pathlib.Path(sys.argv[1])
+          with (root/"Contents/Info.plist").open("xb") as f:
+              plistlib.dump({"CFBundleIdentifier":"com.diagnostic-hub.ci.witness-control",
+                  "CFBundleExecutable":"Hub Witness Control","CFBundleName":"Hub Witness Control",
+                  "CFBundlePackageType":"APPL","CFBundleVersion":"1"},f)
+          (root/"Contents/Resources/appkit-control-marker").write_bytes(b"owned AppKit control")
+          BUNDLE
+          /usr/bin/codesign --sign - "$app"
+          archive="$work/Diagnostic-Hub-macos-arm64.zip"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+          python3 - "$app" "$archive" "$work/selection.json" <<'PYTHON'
+          import hashlib,json,pathlib,sys
+          app,archive,out=map(pathlib.Path,sys.argv[1:])
+          def sha(p):
+              with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          size=archive.stat().st_size
+          assert 0<size<=268435456
+          with out.open("x") as f:
+              json.dump({"sha256":sha(archive),"size":size,
+                  "exec":sha(app/"Contents/MacOS/Hub Witness Control"),
+                  "runtimeKind":"appkit","asar":sha(app/"Contents/Resources/appkit-control-marker"),"info":sha(app/"Contents/Info.plist")},f)
+          PYTHON
+          printf 'HUB_CONTROL=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Observe the downloaded control without changing quarantine or policy
+        working-directory: controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/xcrun swiftc -swift-version 5 tests/hosted-macos-first-open/witness.swift -o "$HUB_CONTROL/witness"
+          export HUB_CONTROL_WITNESS="$HUB_CONTROL/witness"
+          python3 -B -m unittest discover -s tests/hosted-macos-archive-intake -q
+          (ulimit -f 1048576; python3 -B tests/hosted-macos-archive-intake/electron_quarantine_control.py "$HUB_CONTROL")
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'

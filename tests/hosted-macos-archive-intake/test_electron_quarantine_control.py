@@ -29,3 +29,9 @@ class Control(unittest.TestCase):
             with self.assertRaises(ValueError):launch_identity({**r,"executable":"/other"},selection)
             image.write_bytes(b"inconsistent")
             with self.assertRaises(ValueError):launch_identity(r,selection)
+
+    def test_native_marker_is_fixed_and_separate_from_electron(self):
+        from electron_quarantine_control import resource
+        self.assertEqual(resource({"runtimeKind":"appkit"}),"appkit-control-marker")
+        self.assertEqual(resource({"runtimeKind":"electron"}),"app.asar")
+        with self.assertRaises(ValueError):resource({"runtimeKind":"../../fixture"})

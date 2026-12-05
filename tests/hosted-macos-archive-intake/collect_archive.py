@@ -462,7 +462,8 @@ def require_helper_observation(launch):
 def browser_fixture(archive,selection,*,expansion=None,post_download=None):
     guard((expansion is None)==(post_download is None),"invalid-control-shape")
     if expansion is not None:
-        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-quarantined-electron-20261205"
+        guard(os.environ.get("GITHUB_REF") in ("refs/heads/ci/v060-macos-quarantined-electron-20261205",
+              "refs/heads/ci/v060-macos-quarantined-appkit-20261205")
               and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","control-venue")
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and

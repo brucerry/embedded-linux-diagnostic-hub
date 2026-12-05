@@ -18,12 +18,17 @@ NAME="Hub Witness Control"
 KEY="com.diagnostic-hub.ci.witness-control"
 ORIGIN="com.apple.metadata:kMDItemWhereFroms"
 
+def resource(selection):
+    k=selection.get("runtimeKind","electron")
+    guard(k in ("appkit","electron"),"control-runtime-kind")
+    return "app.asar" if k=="electron" else "appkit-control-marker"
+
 def match_control(bundle, selection):
     image=bundle/"Contents/MacOS"/NAME
     guard(bundle.is_absolute() and bundle.name==APP and bundle.resolve(strict=True)==bundle,
           "control-bundle-path")
     guard(file_hash(image,134217728)==selection["exec"]
-        and file_hash(bundle/"Contents/Resources/app.asar",4194304)==selection["asar"],
+        and file_hash(bundle/"Contents/Resources"/resource(selection),4194304)==selection["asar"],
           "control-payload-mismatch")
     info=bundle/"Contents/Info.plist"
     guard(file_hash(info,65536)==selection["info"],"control-info-mismatch")
@@ -48,7 +53,7 @@ def expansion(folder,result,selection,server):
         subprocess.run(args,check=True,timeout=10,capture_output=True)
         bundle=folder/APP
         def propagated():
-            if not (bundle/"Contents/Resources/app.asar").is_file():return False
+            if not (bundle/"Contents/Resources"/resource(selection)).is_file():return False
             return classify_propagation(before,read_attr(bundle,QUARANTINE))=="browser-event-matches"
         wait_for(propagated,45,"control-quarantine-not-propagated")
         def markers():
@@ -98,12 +103,12 @@ def open_control(folder,result,selection,gate):
         guard(quit=={"outcome":"normal-quit-observed"},"control-quit")
     guard(root_proc(pid) is None and gate()=="assessments enabled","control-closure")
     set_phase("helper-diagnostic-finalization")
-    receipt={"kind":"browser-quarantined-electron-control","archiveSHA256":selection["sha256"],
+    receipt={"kind":"browser-quarantined-"+selection.get("runtimeKind","electron")+"-control","archiveSHA256":selection["sha256"],
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
         "windowObservation":window,"runtimePathDiffers":relocated,"runtimeMount":mount_class,
         "normalQuitObserved":True,"policyUnchanged":True,"hubLaunched":False,
         "externalDownloadProven":False,"firstOpenQualified":False}
-    print("::notice title=Browser-quarantined Electron control::"+json.dumps(receipt,sort_keys=True),flush=True)
+    print("::notice title=Browser-quarantined app control::"+json.dumps(receipt,sort_keys=True),flush=True)
     return receipt
 
 def main():
@@ -114,7 +119,7 @@ def main():
     selection=json.loads(p.read_bytes())
     with PinnedZip(root,root/ZIP,"arm64",selection["sha256"],selection["size"]) as archive:
         browser_fixture(archive,selection,expansion=expansion,post_download=open_control)
-    print('::notice title=Electron control teardown::{"completed":true,"hubLaunched":false}')
+    print('::notice title=Browser-quarantined control teardown::{"completed":true,"hubLaunched":false}')
 
 if __name__=="__main__":
     try:main()
