@@ -13,6 +13,7 @@ from collect_venue import guard
 from same_job_delivery import PinnedZip, identity
 from helper_phase import project as project_helper_phase
 from timeline_receipt import classify as classify_startup_timeline
+from sample_stage import observe as observe_main_thread
 
 def check_session(selection, result, gate):
     guard(result.get("archiveSHA256")==selection["sha256"] and
@@ -160,7 +161,7 @@ def observe_helper_phase(extracted, actual, image, pid, launch_before, *,
         return {"status":"unavailable"}
 
 
-def observe_first_open(witness, folder, selection, result, read_attr, gate, *, helper_diagnostic=False, timeline_diagnostic=False):
+def observe_first_open(witness, folder, selection, result, read_attr, gate, *, helper_diagnostic=False, timeline_diagnostic=False, main_thread_diagnostic=False):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
              "gatekeeperQualified":False,"windowVerified":False}
@@ -218,6 +219,10 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, h
 
             summary["windowObservation"]=window_evidence(witness,pid,epoch,image,before,details=summary)
             summary["windowVerified"]=summary["windowObservation"]=="app-window-observed"
+            if (main_thread_diagnostic is True and summary["windowObservation"]=="app-window-unresolved"
+                and summary.get("appKitFinished") is False):
+                summary["mainThreadSample"]=observe_main_thread(pid,before,folder,
+                                                               identity=root_proc,read_gate=gate)
             if helper_diagnostic is True:
                 summary["helperPhase"]=observe_helper_phase(bundle,actual,image,pid,before)
             owned=scope(census(),pid,actual)
