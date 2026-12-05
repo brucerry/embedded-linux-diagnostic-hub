@@ -47,3 +47,53 @@ class ArchiveReopen(unittest.TestCase):
             self.run_pin(lambda *_: (_ for _ in ()).throw(ValueError("archive-pin-identity-changed")))
         with self.assertRaisesRegex(ValueError,"^archive-reopen-denied$"):
             self.run_pin(lambda *_: (_ for _ in ()).throw(PermissionError("local detail must not escape")))
+
+
+class NativeMetadataRecheck(unittest.TestCase):
+    def make(self, root):
+        import hashlib
+        from same_job_delivery import PinnedZip
+        f=root/"Diagnostic-Hub-macos-arm64.zip"
+        raw=b"PK"+bytes([3,4])+b"inert-test"
+        f.write_bytes(raw)
+        return f,PinnedZip(root,f,"arm64",hashlib.sha256(raw).hexdigest(),len(raw))
+
+    def test_ctime_only_rehash_once_and_require_markers(self):
+        import os,time
+        with tempfile.TemporaryDirectory() as d:
+            f,p=self.make(Path(d))
+            with p:
+                orig=f.stat()
+                time.sleep(.02)
+                os.utime(f,ns=(orig.st_atime_ns,orig.st_mtime_ns))
+                checked=[]
+                p.recheck_native_metadata(lambda:checked.append(True))
+                self.assertEqual(len(checked),2)
+                self.assertTrue(p.native_metadata_rechecked)
+                p.require_unchanged()
+                time.sleep(.02)
+                os.utime(f,ns=(orig.st_atime_ns,orig.st_mtime_ns))
+                with self.assertRaisesRegex(ValueError,"^native-archive-metadata-unsettled$"):
+                    p.recheck_native_metadata(lambda:None)
+
+    def test_same_size_content_and_reset_mtime_still_refused(self):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            f,p=self.make(Path(d))
+            with p:
+                orig=f.stat()
+                raw=f.read_bytes()
+                f.write_bytes(raw[:-1]+b"x")
+                os.utime(f,ns=(orig.st_atime_ns,orig.st_mtime_ns))
+                with self.assertRaisesRegex(ValueError,"^native-archive-digest-changed$"):
+                    p.recheck_native_metadata(lambda:None)
+
+    def test_replaced_file_never_rehashed_as_same_zip(self):
+        with tempfile.TemporaryDirectory() as d:
+            f,p=self.make(Path(d))
+            with p:
+                raw=f.read_bytes()
+                f.rename(f.with_suffix(".away"))
+                f.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError,"^native-archive-data-changed$"):
+                    p.recheck_native_metadata(lambda:None)

@@ -261,6 +261,9 @@ def observe_expansion(downloads, result, selection, server):
         set_phase("archive-request")
         opened=subprocess.run(args,capture_output=True,timeout=15)
         guard(opened.returncode==0,"archive-utility-request-failed")
+        def require_markers():
+            guard(read_attr(source,QUARANTINE)==before and
+                  read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
         set_phase("archive-bundle")
         end=time.monotonic()+65
         completed=None
@@ -286,7 +289,7 @@ def observe_expansion(downloads, result, selection, server):
                 mode_notice=True
             if mode!="safe":
                 state="expanded-root-mode-"+mode
-                pin.require_unchanged()
+                pin.recheck_native_metadata(require_markers)
                 time.sleep(.5);continue
             # Wait cheaply while Archive Utility still has sibling staging
             # entries. The final directory must contain only the ZIP and app.
@@ -298,7 +301,7 @@ def observe_expansion(downloads, result, selection, server):
                         "entryClasses":extra_entry_classes(downloads,source,bundle),"finalCustody":False,"appOpened":False
                     },sort_keys=True,separators=(",",":")),flush=True)
                     extra_notice=True
-                pin.require_unchanged()
+                pin.recheck_native_metadata(require_markers)
                 time.sleep(.5);continue
             set_phase("archive-payload")
             try:
@@ -330,7 +333,7 @@ def observe_expansion(downloads, result, selection, server):
             if state=="stable":
                 completed=current
                 break
-            pin.require_unchanged()
+            pin.recheck_native_metadata(require_markers)
             time.sleep(.5)
         if completed is None:
             set_phase("archive-settle")
@@ -339,7 +342,7 @@ def observe_expansion(downloads, result, selection, server):
                 "finalCustody":False,"appOpened":False
             },sort_keys=True,separators=(",",":")),flush=True)
         guard(completed is not None,state)
-        pin.require_unchanged()
+        pin.recheck_native_metadata(require_markers)
         guard(read_attr(source,QUARANTINE)==before and
               read_attr(source,"com.apple.metadata:kMDItemWhereFroms")==origin,"archive-marker-changed")
         final_state=expansion_state(bundle,s,downloads,source,allow_finder_sidecar=finder_observation_allowed)
@@ -351,6 +354,7 @@ def observe_expansion(downloads, result, selection, server):
     return {"expandedPayloadSHA256":completed["payloadIdentity"]["inventorySHA256"],
             "expandedPayloadFiles":completed["payloadIdentity"]["files"],"expandedRootModeClass":mode_class(s.st_mode),
             "finderMetadata":"verified-header-outside-app" if sidecar_present else "absent",
+            "nativeZipMetadataRehashed":pin.native_metadata_rechecked,
             "expandedBundleQuarantine":marker,"quarantineEventLinked":marker=="browser-event-matches","appOpened":False,"archiveUtilityUsed":True}
 
 def browser_fixture(archive,selection):

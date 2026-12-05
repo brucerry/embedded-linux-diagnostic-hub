@@ -16,6 +16,10 @@ from html import escape
 LIMIT=268435456
 def identity(st): return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
 
+def data_identity(st):
+    return (*identity(st)[:-1],st.st_mode,st.st_uid,st.st_gid,st.st_nlink,
+            getattr(st,"st_flags",0))
+
 class PinnedZip:
     def __init__(self, job_root, path, arch, sha, expected_bytes):
         if arch not in ("x64","arm64") or not re.fullmatch("[0-9a-f]{64}",sha):
@@ -34,6 +38,8 @@ class PinnedZip:
         try:
             self.file,self.before,self.path=f,identity(seen),item
             self.sha,self.size=sha,expected_bytes
+            self.data=data_identity(seen)
+            self.native_metadata_rechecked=False
             self.require_unchanged()
             if f.read(4)!=b"PK\x03\x04": raise ValueError("archive-pin-zip-format")
             f.seek(0)
@@ -45,6 +51,34 @@ class PinnedZip:
     def require_unchanged(self):
         if identity(os.fstat(self.file.fileno()))!=self.before or identity(self.path.lstat())!=self.before:
             raise ValueError("archive-pin-identity-changed")
+    def recheck_native_metadata(self, require_markers):
+        # Native Archive Utility can update metadata on the original ZIP.
+        # Permit one ctime-only transition, never replacement or changed data.
+        try:
+            self.require_unchanged()
+        except ValueError as exc:
+            if str(exc)!="archive-pin-identity-changed":raise
+        else:
+            return
+        if self.native_metadata_rechecked:
+            raise ValueError("native-archive-metadata-unsettled")
+        fd=self.file.fileno()
+        def matching():
+            f,p=os.fstat(fd),self.path.lstat()
+            if data_identity(f)!=self.data or data_identity(p)!=self.data or identity(f)!=identity(p):
+                raise ValueError("native-archive-data-changed")
+            return identity(f)
+        frozen=matching()
+        require_markers()
+        self.file.seek(0)
+        digest=hashlib.file_digest(self.file,"sha256").hexdigest()
+        require_markers()
+        if digest!=self.sha:raise ValueError("native-archive-digest-changed")
+        if matching()!=frozen:raise ValueError("native-archive-metadata-unsettled")
+        self.before=frozen
+        self.native_metadata_rechecked=True
+        self.require_unchanged()
+
     def __enter__(self): return self
     def __exit__(self,*_): self.file.close()
 
