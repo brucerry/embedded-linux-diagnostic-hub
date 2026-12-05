@@ -5,8 +5,9 @@ if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Window
 $py = (Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $logman = Join-Path $env:SystemRoot 'System32/logman.exe'
 $tracerpt = Join-Path $env:SystemRoot 'System32/tracerpt.exe'
-$session = 'HubKnownFileWriters-' + [Guid]::NewGuid().ToString('N')
-$dir = Join-Path $env:RUNNER_TEMP $session
+$nonce = [Guid]::NewGuid().ToString('N')
+$session = 'HubKnownWriters-' + $nonce
+$dir = Join-Path $env:RUNNER_TEMP ('HubKnownFileWriters-' + $nonce)
 $null = New-Item -ItemType Directory -Path $dir -ErrorAction Stop
 $etl = Join-Path $dir 'control.etl'
 $xml = Join-Path $dir 'control.xml'
