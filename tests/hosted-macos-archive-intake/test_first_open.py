@@ -38,3 +38,21 @@ class FirstOpen(unittest.TestCase):
               12:(11,"t2","grandchild"),13:(1,"t3",str(b)+"/Contents/Frameworks/helper"),
               14:(1,"t4","unrelated")}
         self.assertEqual(set(scope(rows,10,b)),{10,11,12,13})
+
+
+    def test_browser_session_must_close_before_unique_first_open_call(self):
+        import ast, inspect
+        from collect_archive import browser_fixture, close_browser_session
+        from unittest.mock import Mock
+        src=inspect.getsource(browser_fixture)
+        calls={n.func.id:n.lineno for n in ast.walk(ast.parse(src))
+               if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and
+               n.func.id in ("close_browser_session","observe_first_open")}
+        self.assertLess(calls["close_browser_session"],calls["observe_first_open"])
+        request=Mock(return_value=None)
+        close_browser_session(1234,"/session/example",request)
+        request.assert_called_once_with(1234,"DELETE","/session/example")
+        with self.assertRaisesRegex(ValueError,"browser-session-close-unverified"):
+            close_browser_session(1234,"/session/example",Mock(side_effect=TimeoutError))
+        with self.assertRaisesRegex(ValueError,"browser-session-close-response"):
+            close_browser_session(1234,"/session/example",Mock(return_value={"not":"empty"}))

@@ -358,6 +358,13 @@ def observe_expansion(downloads, result, selection, server):
             "nativeZipMetadataRehashed":pin.native_metadata_rechecked,
             "expandedBundleQuarantine":marker,"quarantineEventLinked":marker=="browser-event-matches","appOpened":False,"archiveUtilityUsed":True}
 
+def close_browser_session(port, prefix, request):
+    try:
+        result=request(port,"DELETE",prefix)
+    except Exception:
+        raise ValueError("browser-session-close-unverified") from None
+    guard(result is None or result=={},"browser-session-close-response")
+
 def browser_fixture(archive,selection):
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -427,21 +434,25 @@ def browser_fixture(archive,selection):
                     result.update(observe_expansion(downloads,result,selection,server))
                     guard(gate()=="assessments enabled","gatekeeper-not-enabled")
                     result["gatekeeperPolicyUnchanged"]=True
-                    witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
-                    if witness:
-                        set_phase("stock-first-open")
-                        launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate)
-                        print("::notice title=Hub hosted Mac stock first-open result::"+json.dumps({
-                            **launch,"source":SOURCE,"tree":TREE,"arch":"arm64",
-                            "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
-                            "externalDownloadProven":False,"releaseAcceptance":False
-                        },sort_keys=True,separators=(",",":")),flush=True)
                 finally:
                     server.shutdown()
                     thread.join(timeout=9)
                     guard(not thread.is_alive(),"private-delivery-not-closed")
             set_phase("close")
-            wd(port,"DELETE",prefix); sid=None
+            close_browser_session(port,prefix,wd)
+            sid=None
+            # The browser and response server are finished before asking
+            # Launch Services to open anything. Keep the package in this same
+            # private directory and recheck its bytes/markers in the caller.
+            witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
+            if witness:
+                set_phase("stock-first-open")
+                launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate)
+                print("::notice title=Hub hosted Mac stock first-open result::"+json.dumps({
+                    **launch,"source":SOURCE,"tree":TREE,"arch":"arm64",
+                    "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
+                    "externalDownloadProven":False,"releaseAcceptance":False
+                },sort_keys=True,separators=(",",":")),flush=True)
             return result
         finally:
             if sid and type(sid) is str and re.fullmatch("[0-9a-f]{32}",sid):
