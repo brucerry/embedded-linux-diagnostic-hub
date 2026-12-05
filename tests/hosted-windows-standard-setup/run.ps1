@@ -7,7 +7,7 @@ if (($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove) -and $EvidenceD
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 if ($PortableBaseline -and ($MaintenanceOnly -or $ObserveRemoveOnly -or $ConfirmRemove -or $EvidenceDirectory -or
-    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-portable-coexistence-20261205' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
+    $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-real-portable-profile-20261206' -or $env:GITHUB_RUN_ATTEMPT -cne '1')) {
     throw 'Coexistence requires the dedicated hosted diagnostic branch.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -26,7 +26,7 @@ if ($PortableBaseline) {
     if ($legacySource.FullName -ine [IO.Path]::GetFullPath($PortableBaseline) -or
         $legacySource.Directory.Parent.FullName -ine [IO.Path]::GetFullPath($env:RUNNER_TEMP) -or
         $legacySource.Directory.Name -cnotmatch '^hub-legacy-[a-f0-9]{32}$' -or
-        $legacySource.Name -cne 'Diagnostic-Hub.exe' -or
+        $legacySource.Name -cne 'Diagnostic-Hub.exe' -or $legacySource.Length -ne 102619027 -or
         (Get-FileHash -LiteralPath $legacySource.FullName).Hash.ToLowerInvariant() -cne $legacyHash) { throw 'Pinned legacy portable refused.' }
 }
 $meta = Read-Ordinary $descriptor 2048
@@ -96,7 +96,11 @@ try {
         foreach ($inputItem in @(@{Source=$legacySource.FullName; Name='prior-portable.exe'; SHA=$legacyHash},
              @{Source=$nodeInput.FullName; Name='hub-node.exe'; SHA=(Get-FileHash -LiteralPath $nodeInput.FullName).Hash.ToLowerInvariant()},
              @{Source=(Join-Path $PSScriptRoot 'portable-coexistence.mjs'); Name='portable-coexistence.mjs';
-               SHA=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'portable-coexistence.mjs')).Hash.ToLowerInvariant()})) {
+               SHA=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'portable-coexistence.mjs')).Hash.ToLowerInvariant()},
+             @{Source=(Join-Path $PSScriptRoot 'portable-real-profile.mjs'); Name='portable-real-profile.mjs';
+               SHA=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'portable-real-profile.mjs')).Hash.ToLowerInvariant()},
+             @{Source=(Join-Path $PSScriptRoot 'portable-real-launch.ps1'); Name='portable-real-launch.ps1';
+               SHA=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'portable-real-launch.ps1')).Hash.ToLowerInvariant()})) {
             $dst=Join-Path $root $inputItem.Name
             Copy-Item -LiteralPath $inputItem.Source -Destination $dst
             if ((Get-FileHash -LiteralPath $dst).Hash.ToLowerInvariant() -cne $inputItem.SHA) { throw 'Coexistence staging changed.' }
@@ -139,7 +143,7 @@ try {
     if ($MaintenanceOnly) { $start.ArgumentList.Add('-MaintenanceOnly') }
     if ($ObserveRemoveOnly) { $start.ArgumentList.Add('-ObserveRemoveOnly') }
     if ($ConfirmRemove) { $start.ArgumentList.Add('-ConfirmRemove') }
-    if ($PortableBaseline) { $start.ArgumentList.Add('-SeededPortableCoexistence') }
+    if ($PortableBaseline) { $start.ArgumentList.Add('-RealPortableCoexistence') }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -156,6 +160,7 @@ try {
     if (-not $owned.WaitForExit(735000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
+        if ($line -cmatch '^HUB_REAL_PORTABLE_PHASE (prior-launch|prior-window|prior-profile-stable|new-profile-stable)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|final-setup-hash-verified|final-installed-app-hash-verified)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_PROFILE_WITNESS point=(before-setup|welcome|options|review|finish|before-app); product=(missing|unexpected-type|empty|over-bound|crashpad-only|profile-shaped|other|unavailable); package=(missing|unexpected-type|empty|over-bound|crashpad-only|profile-shaped|other|unavailable)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
         if ($line -cmatch '^HUB_SETUP_COLD_PROFILE (empty|installer-lock-only|app-profile-present|unexpected-namespace)$') { Write-Output $line; if ($env:GITHUB_STEP_SUMMARY) { $line | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY } }
@@ -212,13 +217,14 @@ try {
         $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
         & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
         if ($PortableBaseline) {
-            $markers=@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_PORTABLE_COEXISTENCE seeded-profile-preserved=true; old-portable-executed=false; dedicated-profile-observed=true' })
+            $markers=@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_PORTABLE_COEXISTENCE real-profile-preserved=true; old-portable-executed=true; dedicated-profile-observed=true' })
             if ($markers.Count -ne 1) { throw 'Coexistence witness missing.' }
-            $record.kind='seeded-portable-coexistence'
+            $record.kind='real-portable-coexistence'
             $record.priorPortableSHA256=$legacyHash
-            $record.seededProfilePreserved=$true
+            $record.realProfilePreserved=$true
+            $record.credentialsMigrated=$false
             $record.dedicatedProfileObserved=$true
-            $record.priorPortableExecuted=$false
+            $record.priorPortableExecuted=$true
             $record.setupUpgradeTested=$false
             $record.rollbackTested=$false
         }
@@ -265,7 +271,7 @@ if ($MaintenanceOnly) {
 }
 
 if ($PortableBaseline) {
-    Write-Output ('::notice title=Windows Setup seeded portable coexistence::' + ($record | ConvertTo-Json -Compress))
+    Write-Output ('::notice title=Windows Setup real portable profile preservation::' + ($record | ConvertTo-Json -Compress))
     return
 }
 if ($EvidenceDirectory) {
