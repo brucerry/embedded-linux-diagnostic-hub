@@ -75,7 +75,7 @@ function observeSelected(root,selected,io=host) {
     return {rows,scope:'operator-selected-pid-ancestry-only',unlistedDescendantsChecked:false};
 }
 async function describeTreeComparison(main,observation,io=host,
-    readExe=pid=>fs.readlinkSync('/proc/'+pid+'/exe'),sample,pssSample) {
+    readExe=pid=>fs.readlinkSync('/proc/'+pid+'/exe'),sample,pssSample,primary) {
     let byPid=new Map();
     const result=await compareToMetrics(main,async()=>{
         const reported=await observation();
@@ -104,7 +104,18 @@ async function describeTreeComparison(main,observation,io=host,
         osOnlyClasses[category]=(osOnlyClasses[category]??0)+1;
     }
     const rss=sampleTreeRss(checked,result.onlyTree,sample);
-    const pss=pssSample?pssSample(checked,pid=>parseStat(io.read('/proc/'+pid+'/stat'),pid)):undefined;
+    const inspect=pid=>parseStat(io.read('/proc/'+pid+'/stat'),pid);
+    let pss;
+    if(primary){
+        a.ok(!pssSample && primary.main===main && result.both.includes(primary.renderer) && primary.renderer!==main);
+        const osOnly=new Set(result.onlyTree);
+        const roleByPid=new Map(checked.map(({pid})=>[pid,pid===main?'main':pid===primary.renderer?'renderer':
+            osOnly.has(pid)?'os-only':'electron-helper']));
+        const byRole=require('./role-pss.cjs').sampleByRole(checked,roleByPid,inspect);
+        const total=byRole===null?null:Object.values(byRole).reduce((n,r)=>n+(r?.totalPssBytes??0),0);
+        a.ok(total===null||Number.isSafeInteger(total));
+        pss={kind:byRole===null?'unavailable':'observed',totalPssBytes:total,count:checked.length,byRole};
+    } else pss=pssSample?pssSample(checked,inspect):undefined;
     a.deepEqual(census(main,io),checked,'Process tree changed across rooted memory observation');
     return {rss,pss,scope:result.scope,sharedCount:result.both.length,appOnlyCount:result.onlyApp.length,
         osOnlyCount:result.onlyTree.length,appOnlyRoles:rootlessLabels,osOnlyClasses,

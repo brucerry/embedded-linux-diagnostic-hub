@@ -87,13 +87,14 @@ async function attestLive({app,image,work,expected,builtExeHash,asar}) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--native-export-family-timed','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--settled-export-recovery','--paired-export-recovery','--paired-save-control','--native-export-family-timed','--native-export-role-smoke','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure';
     const settledExport=option==='--settled-export-recovery';
     const pairedArm=option==='--paired-export-recovery'?'export-recovery':option==='--paired-save-control'?'successful-save-control':null;
-    const nativeFamily=option==='--native-export-family-timed';
+    const roleSmoke=option==='--native-export-role-smoke';
+    const nativeFamily=roleSmoke||option==='--native-export-family-timed';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
         ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
@@ -187,7 +188,7 @@ async function main(args) {
                     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
                 },
                 measure:()=>describeTreeComparison(owners.main,async()=>(await observeHelpers(snapshot,owners)).sampled,
-                    undefined,undefined,undefined,(pairedArm||nativeFamily)?require('./pss.cjs').sample:undefined),
+                    undefined,undefined,undefined,pairedArm?require('./pss.cjs').sample:undefined,nativeFamily?owners:undefined),
             };
             if(nativeFamily) {
                 hooks.cycle=require('./native-soak-save.cjs').nativeSaveCase(page,expect,identity,work,env);
@@ -197,7 +198,7 @@ async function main(args) {
                 const live=()=>attestLive({app,image,work,expected,builtExeHash,asar});
                 const before=await live();
                 a.deepEqual([before.pid,before.rendererPid],[owners.main,owners.renderer]);
-                nativeFamilyDiagnostic=await require('./native-family-timing.cjs').runNativeFamily(hooks);
+                nativeFamilyDiagnostic=await require('./native-family-timing.cjs').runNativeFamily(hooks,{roleSmoke});
                 const after=await live();
                 a.deepEqual(after,before,'timed workload package or runtime identity changed');
                 timedAdmission={before,after};

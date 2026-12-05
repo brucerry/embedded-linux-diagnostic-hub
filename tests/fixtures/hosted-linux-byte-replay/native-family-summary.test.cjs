@@ -36,3 +36,36 @@ t('require matched live package identity without exposing process detail',()=>{
     const wrong=make();for(const side of ['before','after'])wrong.timedAdmission[side].packageSha256='c'.repeat(64);
     a.throws(()=>project(wrong,exit,sha));
 });
+
+t('role breakdown uses fixed groups reconciled to total, and rejects extra identity data',()=>{
+    const g=make();
+    const role=(count,miB)=>({count,totalPssBytes:miB*1048576,
+        anonPssBytes:null,filePssBytes:0,shmemPssBytes:null});
+    g.nativeFamilyDiagnostic.rows[0].pssByRole={
+        main:role(1,70),renderer:role(1,50),'electron-helper':role(2,50),'os-only':role(3,10)};
+    const shown=project(g,exit,sha);
+    a.deepEqual(shown.roleSamples[0],[
+        0,[1,70*1048576,null,0,null],[1,50*1048576,null,0,null],
+        [2,50*1048576,null,0,null],[3,10*1048576,null,0,null]]);
+    a.equal(shown.roleSamples[1],null);
+    a.ok(publish(shown).notice.length<4096);
+    g.nativeFamilyDiagnostic.rows[0].pssByRole.main.pid=123;
+    a.throws(()=>project(g,exit,sha));
+    delete g.nativeFamilyDiagnostic.rows[0].pssByRole.main.pid;
+    g.nativeFamilyDiagnostic.rows[0].pssByRole.main.count=2;
+    a.throws(()=>project(g,exit,sha));
+});
+
+t('short role proof requires complete samples and cannot be accepted as a long run',()=>{
+    const g=make(),v=g.nativeFamilyDiagnostic;
+    const role=(count,miB)=>({count,totalPssBytes:miB*1048576,anonPssBytes:null,filePssBytes:0,shmemPssBytes:null});
+    Object.assign(v,{kind:'packaged-native-export-role-smoke',warmupMs:12000,warmupCycles:1,measuredMs:36000,cycles:3,
+        rows:[0,1,2,3].map(i=>({...v.rows[0],cycle:i,tMs:12000*(i+1),
+            pssByRole:{main:role(1,70),renderer:role(1,50),'electron-helper':role(2,50),'os-only':role(3,10)}}))});
+    a.throws(()=>project(g,exit,sha));
+    const r=project(g,exit,sha,true);
+    a.equal(r.kind,'hub-linux-native-export-role-smoke');a.equal(r.roleSamples.length,4);
+    a.equal(r.fullMemoryQualification,false);a.ok(publish(r).notice.length<4096);
+    v.rows[1].pssByRole=null;
+    a.throws(()=>project(g,exit,sha,true),/complete role samples/);
+});

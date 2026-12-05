@@ -14,14 +14,37 @@ function parseRollup(s) {
     a.ok(Number.isSafeInteger(b)&&b>=0);
     return b;
 }
-function readOne(pid) {
+function parseBreakdown(text) {
+    const totalPssBytes=parseRollup(text);
+    const fields={anonPssBytes:'Pss_Anon', filePssBytes:'Pss_File', shmemPssBytes:'Pss_Shmem'};
+    const split={};
+    const lines=text.split('\n');
+    for(const [alias,key] of Object.entries(fields)){
+        const candidates=lines.filter(l=>l.startsWith(key+':'));
+        if(!candidates.length){split[alias]=null;continue;}
+        a.equal(candidates.length,1);
+        const match=/^[A-Za-z_]+:[ \t]+([0-9]+)[ \t]+kB[ \t]*$/.exec(candidates[0]);
+        a.ok(match);
+        const bytes=Number(match[1])*1024;
+        a.ok(Number.isSafeInteger(bytes)&&bytes>=0&&bytes<=totalPssBytes);
+        split[alias]=bytes;
+    }
+    const values=Object.values(split);
+    if(values.every(x=>x!==null)){
+        const sum=values.reduce((x,y)=>x+y,0);
+        // Kernel emits independently truncated KiB rows: 3 fractions can add 2 KiB.
+        a.ok(Number.isSafeInteger(sum)&&sum<=totalPssBytes&&totalPssBytes-sum<=2048);
+    }
+    return {totalPssBytes,...split};
+}
+function readOne(pid, parser=parseRollup) {
     const fd=fs.openSync('/proc/'+pid+'/smaps_rollup',fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
     try{
         const buf=Buffer.alloc(caps+1);
         let n=0,r;
         while(n<buf.length&&(r=fs.readSync(fd,buf,n,buf.length-n,null)))n+=r;
         a.ok(n>0&&n<=caps);
-        return parseRollup(buf.subarray(0,n).toString('utf8'));
+        return parser(buf.subarray(0,n).toString('utf8'));
     }finally{fs.closeSync(fd);}
 }
 // Caller supplies already admitted rooted identities, never process names or a system-wide scan.
@@ -48,4 +71,4 @@ function sample(owned,inspectIdentity,read=readOne) {
     for(const x of owned)a.deepEqual(key(inspectIdentity(x.pid)),key(x));
     return {kind:'observed',totalPssBytes:total,count:owned.length};
 }
-module.exports={parseRollup,readOne,sample};
+module.exports={parseRollup,parseBreakdown,readOne,sample};
