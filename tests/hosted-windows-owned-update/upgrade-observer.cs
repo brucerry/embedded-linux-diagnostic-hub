@@ -495,7 +495,7 @@ public static class HubHostedInstall {
     }
 
     public static bool FinalizeFinishReady(IntPtr review,int pid,string root) {
-        return Root(review,pid) && Find(pid)==review &&
+        return !String.IsNullOrWhiteSpace(root) && Owned(review,pid) && ClassOf(review)=="#32770" &&
             GetWindow(review,4)==IntPtr.Zero && IsWindowEnabled(review) &&
             GetProp(review,Intent)==IntPtr.Zero && GetProp(review,FinalizeIntent)==(IntPtr)1 &&
             ContainsStatic(review,pid,FinishHeading) && ContainsStatic(review,pid,"Application: "+root);
@@ -504,7 +504,8 @@ public static class HubHostedInstall {
         if (!FinalizeFinishReady(review,pid,root)) return false;
         IntPtr button=GetDlgItem(review,1);
         if (!Owned(button,pid) || GetParent(button)!=review || ClassOf(button)!="Button" ||
-            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish") return false;
+            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish" ||
+            !FinalizeFinishReady(review,pid,root) || GetDlgItem(review,1)!=button) return false;
         if (!SetProp(review,FinalizeIntent,(IntPtr)2)) return false;
         if (PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) return true;
         SetProp(review,FinalizeIntent,(IntPtr)1);
@@ -561,7 +562,7 @@ public static class HubHostedInstall {
     }
 
     public static bool RollbackFinishReady(IntPtr review,int pid,string root) {
-        return Root(review,pid) && Find(pid)==review &&
+        return !String.IsNullOrWhiteSpace(root) && Owned(review,pid) && ClassOf(review)=="#32770" &&
             GetWindow(review,4)==IntPtr.Zero && IsWindowEnabled(review) &&
             GetProp(review,Intent)==IntPtr.Zero && GetProp(review,RollbackIntent)==(IntPtr)1 &&
             ContainsStatic(review,pid,FinishHeading) && ContainsStatic(review,pid,"Application: "+root);
@@ -570,7 +571,8 @@ public static class HubHostedInstall {
         if (!RollbackFinishReady(review,pid,root)) return false;
         IntPtr button=GetDlgItem(review,1);
         if (!Owned(button,pid) || GetParent(button)!=review || ClassOf(button)!="Button" ||
-            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish") return false;
+            !IsWindowEnabled(button) || ControlText(button).Replace("&","").Trim()!="Finish" ||
+            !RollbackFinishReady(review,pid,root) || GetDlgItem(review,1)!=button) return false;
         if (!SetProp(review,RollbackIntent,(IntPtr)2)) return false;
         if (PostMessage(button,0x00f5,IntPtr.Zero,IntPtr.Zero)) return true;
         SetProp(review,RollbackIntent,(IntPtr)1);

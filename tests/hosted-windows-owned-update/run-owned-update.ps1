@@ -1,9 +1,9 @@
-param([Parameter(Mandatory)][string]$Workspace)
+param([Parameter(Mandatory)][string]$Workspace,[Parameter(Mandatory)][ValidateSet('confirm','rollback')][string]$OutcomeMode)
 $ErrorActionPreference='Stop'
 if(-not $IsWindows -or -not [Environment]::UserInteractive -or $env:GITHUB_ACTIONS -cne 'true' -or
    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_ARCH -cne 'X64' -or
    $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-owned-update-20261206' -or $env:GITHUB_RUN_ATTEMPT -cne '1'){
+   $env:GITHUB_REF -cne ('refs/heads/ci/v060-windows-update-'+$OutcomeMode+'-20261206') -or $env:GITHUB_RUN_ATTEMPT -cne '1'){
     throw 'Require the isolated hosted Windows native-update push.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -62,7 +62,7 @@ try {
         Copy-Checked (Join-Path $release $asset) (Join-Path $target $asset) $package.setupSHA256
         Copy-Checked (Join-Path $release 'win-unpacked/diagnostic-hub-setup-payload.json') (Join-Path $target 'manifest.json') $package.payloadSHA256
     }
-    foreach($name in @('check-owned-update.ps1','TargetToken.cs','CallbackCapture.cs','baseline-observer.cs','upgrade-observer.cs','invoke-owned-wizard.ps1')){
+    foreach($name in @('check-owned-update.ps1','TargetToken.cs','CallbackCapture.cs','baseline-observer.cs','upgrade-observer.cs','invoke-owned-wizard.ps1','SuccessorWindow.cs','confirm-ack.ps1','read-live-ack.ps1','confirm-owned-update.ps1')){
         $inputPath=Join-Path $PSScriptRoot $name
         Copy-Checked $inputPath (Join-Path $root $name) (Get-FileHash -LiteralPath $inputPath).Hash.ToLowerInvariant()
     }
@@ -77,7 +77,7 @@ try {
     $start.LoadUserProfile = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check-owned-update.ps1'),'-AccountSid',$accountSid,'-PairHash',$pairHash)) { $start.ArgumentList.Add($arg) }
+    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check-owned-update.ps1'),'-AccountSid',$accountSid,'-PairHash',$pairHash,'-OutcomeMode',$OutcomeMode)) { $start.ArgumentList.Add($arg) }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -94,13 +94,14 @@ try {
     if (-not $owned.WaitForExit(735000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach($line in ($out.Result -split '\r?\n')){
-        if($line -cmatch '^HUB_OWNED_WIZARD action=(baseline|update); stage=(welcome|location|options|review|finish)$'){Write-Output $line}
+        if($line -cmatch '^HUB_OWNED_WIZARD action=(baseline|update|finalize|rollback); stage=(welcome|location|options|review|finish)$'){Write-Output $line}
         if($line -cmatch '^HUB_OWNED_UPDATE_FINISH observation=(?:review-handle-changed|root-missing|root-ambiguous|root-enumeration-failed|modal-enumeration-failed|modal-ambiguous|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|update-review-still-visible|finish-button-without-identity|working-or-unclassified|owned-modal:(?:elevated-user|worker-no-result|location-refused|payload-refused|review-token-refused|installed-copy-busy|became-active|initial-journal-refused|unexpected-initial-material|space-refused|uninstaller-refused|installed-identity-refused|destination-refused|registration-refused|worker-busy|unclassified))$'){Write-Output $line}
+        if($line -cmatch '^HUB_OWNED_CONFIRM phase=(live-successor-bound|committed-and-closed)$'){Write-Output $line}
     }
-    $witness='HUB_NATIVE_OWNED_UPDATE staged=true; previous-verified=true; profile-preserved=true; successor-not-confirmed=true'
+    $witness='HUB_WINDOWS_UPDATE_OUTCOME mode='+$OutcomeMode+'; exact-app=true; profile-preserved=true'
     if($owned.ExitCode -ne 0 -or $err.Result.Length -ne 0 -or
         @($out.Result -split '\r?\n' | Where-Object {$_ -ceq $witness}).Count -ne 1){
-        throw 'Native staged-update receipt missing.'
+        throw 'Exact native outcome receipt missing.'
     }
     $passed=$true
 } catch {
@@ -127,11 +128,11 @@ try {
         if ($rootCreated -and (Test-Path -LiteralPath $root)) { Remove-Item -LiteralPath $root -Recurse -Force }
     }
 }
-if(-not $passed){throw 'No verified native staged update.'}
-Write-Output ('::notice title=Owned Windows native update retained previous::'+(@{
+if(-not $passed){throw 'No verified native update outcome.'}
+Write-Output ('::notice title=Owned Windows native update outcome::'+(@{
     source=$pair.successor.commit; baselineSource=$pair.baseline.commit;
     baselineSetup=$pair.baseline.setupSHA256; successorSetup=$pair.successor.setupSHA256;
     baselineAsar=$pair.baseline.asarSHA256; successorAsar=$pair.successor.asarSHA256;
     ownedAccountRemoved=$true; stagedUpdate=$true; profilePreserved=$true; retainedPreviousVerified=$true;
-    nativeConfirmation=$false; rollbackVerified=$false; releaseAcceptance=$false
+    nativeConfirmation=($OutcomeMode -ceq 'confirm'); rollbackVerified=($OutcomeMode -ceq 'rollback'); releaseAcceptance=$false
 }|ConvertTo-Json -Compress))

@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid,
-      [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$PairHash)
+      [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$PairHash,
+      [Parameter(Mandatory)][ValidateSet('confirm','rollback')][string]$OutcomeMode)
 $ErrorActionPreference='Stop'
 $InformationPreference='Continue'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
@@ -47,10 +48,11 @@ foreach($key in @('setupSHA256','payloadSHA256','asarSHA256')){
     if($pair.baseline.$key -cnotmatch '^[a-f0-9]{64}$' -or $pair.successor.$key -cnotmatch '^[a-f0-9]{64}$' -or
        $pair.baseline.$key -ceq $pair.successor.$key){throw 'Update identities must be distinct.'}
 }
-foreach($file in @('TargetToken.cs','CallbackCapture.cs','baseline-observer.cs','upgrade-observer.cs')){
+foreach($file in @('TargetToken.cs','CallbackCapture.cs','baseline-observer.cs','upgrade-observer.cs','SuccessorWindow.cs')){
     Add-Type -LiteralPath (Join-Path $PSScriptRoot $file)
 }
 . (Join-Path $PSScriptRoot 'invoke-owned-wizard.ps1')
+foreach($file in @('confirm-ack.ps1','read-live-ack.ps1','confirm-owned-update.ps1')){. (Join-Path $PSScriptRoot $file)}
 function Require-Standard([Diagnostics.Process]$Process,[string]$Exe){
     $state=[HubHostedTargetToken]::Observe($Process)
     if($state.pid -ne $Process.Id -or $state.image -ine $Exe -or $state.token.userSid -cne $AccountSid -or
@@ -166,4 +168,48 @@ $prior=Read-Installed (Join-Path $work ('previous-'+$next.tx)) $pair.baseline $o
 if($prior.id -cne $initial.id -or $prior.tx -cne $initial.tx -or $prior.digest -cne $initial.digest -or
    (Get-Digest $marker 128) -cne $markerSHA){throw 'Old app or shared profile did not remain intact.'}
 Require-Quiescent
-Write-Output 'HUB_NATIVE_OWNED_UPDATE staged=true; previous-verified=true; profile-preserved=true; successor-not-confirmed=true'
+$retained=Join-Path $work ('previous-'+$next.tx)
+$pendingGuard={
+    Require-PlainDir $work
+    Require-PlainDir $retained
+    Require-PlainDir $profile
+    $current=Read-Json $journalPath
+    if($current.phase -cne 'candidate-active' -or $current.installationId -cne $initial.id -or
+       $current.transactionId -cne $next.tx -or $current.oldDigest -cne $initial.digest -or
+       $current.candidateDigest -cne $next.digest -or
+       (Get-Digest $marker 128) -cne $markerSHA -or
+       (Get-Digest (Join-Path $retained '.diagnostic-hub-release.json') 131072) -cne $initial.digest -or
+       (Get-Digest (Join-Path $retained 'resources/app.asar') 536870912) -cne $pair.baseline.asarSHA256 -or
+       (Get-Digest (Join-Path $install 'resources/app.asar') 536870912) -cne $pair.successor.asarSHA256){
+        throw 'Pending install or retained previous identity changed.'
+    }
+}
+$outcomeGuard={
+    param($expected,$package,$payload)
+    if((Test-Path -LiteralPath $journalPath) -or (Test-Path -LiteralPath $retained) -or
+       (Test-Path -LiteralPath $ackPath) -or (Test-Path -LiteralPath (Join-Path $work ('stage-'+$next.tx))) -or
+       (Test-Path -LiteralPath (Join-Path $work ('cleanup-'+$next.tx+'.json'))) -or
+       (Get-Digest $marker 128) -cne $markerSHA){throw 'Maintenance cleanup or profile canary not verified.'}
+    $done=Read-Installed $install $package $payload
+    if($done.id -cne $initial.id -or $done.digest -cne $expected.digest -or $done.tx -cne $expected.tx){
+        throw 'Final installed identity disagrees with selected outcome.'
+    }
+}
+if($OutcomeMode -ceq 'confirm'){
+    $expected=@{root=$install;exe=(Join-Path $install 'Diagnostic Hub.exe');profile=$profile;
+        id=$next.id;tx=$next.tx;digest=$next.digest;activatedMs=$j.candidateActivatedAt}
+    $confirmGuard={& $outcomeGuard $next $pair.successor $newPayload}
+    Invoke-HubConfirmOwnedUpdate -Expected $expected -Package $pair.successor -Installer $newSetup -AckPath $ackPath -RetainedPath $retained -RequireStandardProcess $tokenCheck -RequirePreservedStage $pendingGuard -RequireCommittedOutcome $confirmGuard
+}else{
+    $rollbackGuard={
+        param($action,$point)
+        if($action -cne 'rollback'){throw 'Expected rollback only.'}
+        Require-Quiescent
+        if(Test-Path -LiteralPath $ackPath){throw 'Unexpected successor acknowledgement during rollback case.'}
+        if($point -cin @('before-start','before-review')){& $pendingGuard}
+        else{& $outcomeGuard $initial $pair.baseline $oldPayload}
+    }
+    Invoke-HubOwnedWizard -Action rollback -Installer $newSetup -InstallRoot $install -SetupHash $pair.successor.setupSHA256 -RequireStandardProcess $tokenCheck -RequireOperationState $rollbackGuard
+}
+Require-Quiescent
+Write-Output ('HUB_WINDOWS_UPDATE_OUTCOME mode='+$OutcomeMode+'; exact-app=true; profile-preserved=true')
