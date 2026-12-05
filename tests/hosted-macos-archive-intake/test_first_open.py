@@ -80,3 +80,13 @@ class FirstOpen(unittest.TestCase):
                 require_successful_observation({**passed,k:False})
         with self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
             require_successful_observation({**passed,"failure":"unexpected"})
+
+    def test_no_callback_remains_unverified_even_with_launch_events(self):
+        from first_open import require_successful_observation
+        base=dict(outcome="open-unresolved",callbackReturned=False,attempted=True,
+                  runtimeBytesMatched=False,windowVerified=False,normalQuitObserved=False,
+                  ownedProcessesGone=False,gatekeeperPolicyUnchanged=True,gatekeeperQualified=False)
+        for kind in ("none-visible","one-fresh-candidate","ambiguous"):
+            with self.subTest(kind=kind),self.assertRaisesRegex(ValueError,"stock-first-open-unverified"):
+                require_successful_observation(base|dict(bundleProcessObservation=kind,
+                    launchEventObserved=True,terminationEventObserved=True))

@@ -111,6 +111,13 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
                           "matching-app-already-running","running-identity-unverified",
                           "running-identity-observed"),"open-witness-output")
         summary["outcome"]=outcome
+        if outcome=="open-unresolved":
+            category=row.get("bundleProcessObservation")
+            if row.get("callbackReturned") is False and category in ("none-visible","one-fresh-candidate","ambiguous"):
+                summary.update(callbackReturned=False,bundleProcessObservation=category)
+                for key in ("launchEventObserved","terminationEventObserved"):
+                    if type(row.get(key)) is bool:
+                        summary[key]=row[key]
         if outcome=="open-error":
             if row.get("errorKind") in ("osstatus","cocoa") and type(row.get("errorCode")) is int:
                 summary.update(errorKind=row["errorKind"],errorCode=row["errorCode"])
