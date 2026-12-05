@@ -85,8 +85,13 @@ function publish(r){
 }
 if(require.main===module){
     const [gui,exit,sha,mode,...extra]=process.argv.slice(2);
-    a.ok(!extra.length&&(mode===undefined||mode==='--role-smoke'));
-    const out=publish(project(read(gui),read(exit),sha,mode==='--role-smoke'));
+    a.ok(!extra.length&&(mode===undefined||mode==='--role-smoke'||mode==='--require-long-roles'));
+    const report=project(read(gui),read(exit),sha,mode==='--role-smoke');
+    if(mode==='--require-long-roles'){
+        a.deepEqual(report.roleSamples.map(row=>row?.[0]),[0,40,report.cycles]);
+        a.equal(report.pssSamples,report.measurements.length);
+    }
+    const out=publish(report);
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,out.text+'\n');console.log(out.notice);
 }
 module.exports={project,publish};
