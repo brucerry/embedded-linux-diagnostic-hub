@@ -31,8 +31,8 @@ def event(root, id, stamp, fields, pid=999, provider=None):
 
 def fixture():
     r=ET.Element("Events")
-    event(r,10,0,{"FileName":ROOT+r"\shared.bin","FileObject":"0xabc"})
-    event(r,10,0,{"FileName":ROOT+r"\decoy.bin","FileObject":"0xdef"})
+    event(r,10,0,{"FileName":ROOT+r"\shared.bin","FileKey":"0xabc"})
+    event(r,10,0,{"FileName":ROOT+r"\decoy.bin","FileKey":"0xdef"})
     for i,(key,offset,size,obj) in enumerate((("0xabc",0,37,50),("0xabc",37,61,50),("0xdef",0,79,51))):
         event(r,16,500+1000*i,{"FileKey":key,"Offset":offset,"IoSize":size,"FileObject":obj,
                               "IssuingThreadId":30+i},20+i)
@@ -58,9 +58,16 @@ class FileTrace(unittest.TestCase):
         r=fixture()
         r.remove(r[0])
         with self.assertRaisesRegex(trace.trace.Unverified,"file_name_key_unverified"): run(r)
+    def test_modern_name_key_not_classic_object(self):
+        r=fixture()
+        r[0].find("EventData/Data[@Name='FileKey']").set("Name","FileObject")
+        with self.assertRaisesRegex(trace.trace.Unverified,"file_name_key_unverified"): run(r)
+        r=fixture()
+        r[1].find("System/EventID").text="12"
+        with self.assertRaisesRegex(trace.trace.Unverified,"file_name_key_unverified"): run(r)
     def test_reused_file_key(self):
         r=fixture()
-        event(r,10,4000,{"FileName":ROOT+r"\other.bin","FileObject":"0xabc"})
+        event(r,10,4000,{"FileName":ROOT+r"\other.bin","FileKey":"0xabc"})
         with self.assertRaisesRegex(trace.trace.Unverified,"file_key_reused"): run(r)
     def test_unexpected_writer_and_range(self):
         for key,value,why in (("IssuingThreadId","99","unexpected_owned_file_writer"),

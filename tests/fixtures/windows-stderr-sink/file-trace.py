@@ -63,8 +63,11 @@ def evaluate(xml, loss, truth, counts):
                             fields[key] = None
                         else:
                             fields[key] = item.text
-                    if fields.get("filename") and fields.get("fileobject"):
-                        key = num(fields["fileobject"])
+                    event_id = system.findtext(ns + "EventID", "").strip()
+                    # The manifest provider's NameCreate (10) and NameDelete (11)
+                    # carry FileKey, unlike the classic FileIo_Name schema.
+                    if event_id in ("10", "11") and fields.get("filename") and fields.get("filekey"):
+                        key = num(fields["filekey"])
                         path = fields["filename"].casefold().replace("/", "\\")
                         previous_names.setdefault(key, set()).add(path)
                         for k, end in suffix.items():
@@ -72,7 +75,7 @@ def evaluate(xml, loss, truth, counts):
                                 require(key > 0, "invalid_name_object")
                                 names[k].add(key)
                                 counts["ownedNames"] += 1
-                    if system.findtext(ns + "EventID", "").strip() == "16":
+                    if event_id == "16":
                         counts["writeRecords"] += 1
                         if fields.get("filekey"):
                             key = num(fields["filekey"])

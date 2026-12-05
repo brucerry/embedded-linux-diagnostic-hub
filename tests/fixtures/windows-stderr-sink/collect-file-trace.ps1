@@ -23,6 +23,21 @@ try {
     if ($providers.Count -ne 1 -or $providers[0].Name -cne $providerName -or $providers[0].Id -ne $expectedProvider) {
         throw 'FILE_TRACE_PROVIDER_UNVERIFIED'
     }
+    function Has-TemplateFields([int]$eventId, [string[]]$needed, [string[]]$oneOf = @()) {
+        foreach ($event in $providers[0].Events) {
+            if ($event.Id -ne $eventId -or [string]::IsNullOrWhiteSpace($event.Template)) { continue }
+            [xml]$template = $event.Template
+            $names = @($template.SelectNodes("//*[local-name()='data']") | ForEach-Object { $_.GetAttribute('name') })
+            $missing = @($needed | Where-Object { $_ -notin $names })
+            $any = @($oneOf | Where-Object { $_ -in $names })
+            if ($missing.Count -eq 0 -and ($oneOf.Count -eq 0 -or $any.Count -eq 1)) { return $true }
+        }
+        return $false
+    }
+    $nameShape = Has-TemplateFields 10 @('FileKey','FileName')
+    $writeShape = Has-TemplateFields 16 @('ByteOffset','FileKey','FileObject','IoSize') @('IssuingThreadId','ThreadId')
+    Write-Output ('HUB_FILE_TRACE installedNameShape={0} installedWriteShape={1}' -f [int]$nameShape,[int]$writeShape)
+    if (-not ($nameShape -and $writeShape)) { throw 'FILE_TRACE_MANIFEST_REFUSED' }
     # Existing bounded provider configuration; no stacks or event payload contents.
     $null = & $logman start $session -p ($expectedProvider.ToString('B')) 0x210 0x5 -o $etl -f bincirc -max 8 -bs 64 -nb 16 64 -ets
     if ($LASTEXITCODE -ne 0) { throw 'FILE_TRACE_START_REFUSED' }
