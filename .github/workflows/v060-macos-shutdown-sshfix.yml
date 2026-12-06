@@ -1,14 +1,14 @@
 name: Hub final-candidate unsigned macOS native checks
 on:
     push:
-        branches: [ci/v060-all-platform-candidate-20261204]
+        branches: [ci/v060-macos-native-patched-20261206]
 permissions:
     contents: read
 jobs:
     package-mac:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-            github.ref == 'refs/heads/ci/v060-all-platform-candidate-20261204' &&
+            github.ref == 'refs/heads/ci/v060-macos-native-patched-20261206' &&
             github.event_name == 'push' && github.run_attempt == 1 }}
         strategy:
             fail-fast: false
@@ -25,8 +25,8 @@ jobs:
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 42
         env:
-            HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-            HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+            HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+            HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
             HUB_MAC_ARCH: ${{ matrix.arch }}
             HUB_MAC_UNAME: ${{ matrix.uname }}
             HUB_MAC_APP_DIR: ${{ matrix.app-dir }}
