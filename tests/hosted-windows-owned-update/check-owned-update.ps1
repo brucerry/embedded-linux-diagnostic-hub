@@ -41,7 +41,7 @@ if((Get-Digest $pairFile 4096) -cne $PairHash){throw 'Protected pair receipt mis
 $pair=Read-Json $pairFile
 if($pair.scope -cne 'same-hosted-job-measurement' -or $pair.nativeUpdateVerified -ne $false -or
    $pair.baseline.commit -cne 'a21a377c4cdb55789073eecb73e37acaf91819ad' -or $pair.baseline.version -cne '0.6.0-ci.0' -or
-   $pair.successor.commit -cne 'f39aa271c60b974028c4fb8b7e96143fb8076f44' -or $pair.successor.version -cne '0.6.0'){
+   $pair.successor.commit -cne '84eaa2f27949c3964950bea0f371b512aab75d91' -or $pair.successor.version -cne '0.6.0'){
     throw 'Exact pair source mismatch.'
 }
 foreach($key in @('setupSHA256','payloadSHA256','asarSHA256')){

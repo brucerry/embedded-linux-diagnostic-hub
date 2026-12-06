@@ -16,7 +16,7 @@ function scenario(t, mutate={}) {
     const out=join(root,lane,'release'), p=join(out,'win-unpacked');
     mkdirSync(join(p,'resources'),{recursive:true});
     const version=['0.6.0-ci.0','0.6.0'][i];
-    const commit=['a21a377c4cdb55789073eecb73e37acaf91819ad','f39aa271c60b974028c4fb8b7e96143fb8076f44'][i];
+    const commit=['a21a377c4cdb55789073eecb73e37acaf91819ad','84eaa2f27949c3964950bea0f371b512aab75d91'][i];
     const asar=mutate.sameAsar?'same':version;
     writeFileSync(join(p,'resources','app.asar'),asar);
     writeFileSync(join(p,exe),'same-exe');

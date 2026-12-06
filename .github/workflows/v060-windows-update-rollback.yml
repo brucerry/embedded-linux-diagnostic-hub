@@ -2,15 +2,16 @@ name: Hub Windows native rollback verification
 'on':
   push:
     branches:
-    - ci/v060-windows-update-rollback-20261206
+    - ci/v060-windows-paired-patched-20261206
 permissions:
   contents: read
 jobs:
   paired:
-    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-update-rollback-20261206' && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-paired-patched-20261206' && github.run_attempt == 1 }}
     runs-on: windows-latest
     timeout-minutes: 48
     env:
+      HUB_SUCCESSOR_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
       HUB_FROZEN_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
       HUB_FROZEN_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
       HUB_PRODUCT_SHA: a21a377c4cdb55789073eecb73e37acaf91819ad
@@ -20,7 +21,7 @@ jobs:
       shell: pwsh
       run: '$ErrorActionPreference = ''Stop''
 
-        if ($env:GITHUB_EVENT_NAME -ne ''push'' -or $env:GITHUB_RUN_ATTEMPT -ne ''1'' -or $env:GITHUB_REF -ne ''refs/heads/ci/v060-windows-update-rollback-20261206'' -or $env:GITHUB_REPOSITORY -ne ''brucerry/embedded-linux-diagnostic-hub'') { throw ''Unexpected Setup candidate context.'' }
+        if ($env:GITHUB_EVENT_NAME -ne ''push'' -or $env:GITHUB_RUN_ATTEMPT -ne ''1'' -or $env:GITHUB_REF -ne ''refs/heads/ci/v060-windows-paired-patched-20261206'' -or $env:GITHUB_REPOSITORY -ne ''brucerry/embedded-linux-diagnostic-hub'') { throw ''Unexpected Setup candidate context.'' }
 
         if ($env:RUNNER_ENVIRONMENT -ne ''github-hosted'' -or $env:RUNNER_OS -ne ''Windows'' -or $env:RUNNER_ARCH -ne ''X64'') { throw ''Require the standard hosted Windows x64 runner.'' }
 
@@ -39,7 +40,7 @@ jobs:
         path: fixture
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
-        ref: ${{ env.HUB_FROZEN_SHA }}
+        ref: ${{ env.HUB_SUCCESSOR_SHA }}
         fetch-depth: 1
         persist-credentials: false
         clean: false
@@ -137,31 +138,31 @@ jobs:
       run: "$ErrorActionPreference = 'Stop'\n$program = @'\nimport assert from 'node:assert/strict';\nimport { readFileSync, lstatSync } from 'node:fs';\nimport { execFileSync } from 'node:child_process';\nconst git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();\nassert.equal(git('rev-parse', 'HEAD'), process.env.HUB_PRODUCT_SHA);\nassert.equal(git('rev-parse', 'HEAD^{tree}'), process.env.HUB_PRODUCT_TREE);\nassert.equal(git('status', '--porcelain', '--untracked-files=all'), '');\nconst [pkg, lock] = ['package.json', 'package-lock.json'].map(name => {\n  const bytes = readFileSync(name);\n  assert.ok(bytes.equals(execFileSync('git', ['show', 'HEAD:' + name])));\n  return JSON.parse(bytes);\n});\nassert.equal(pkg.name, 'embedded-linux-diagnostic-hub');\nassert.equal(pkg.version, '0.6.0');\nassert.equal(lock.name, pkg.name);\nassert.equal(lock.version, pkg.version);\nassert.equal(lock.packages[''].version, pkg.version);\nassert.equal(lock.lockfileVersion, 3);\nassert.equal(pkg.scripts['package:win-setup'], 'npm run build && node scripts/package-windows-portable.mjs --dir && tsx scripts/package-windows-setup.mts');\nassert.equal(pkg.scripts['prepackage:win-setup'], undefined);\nassert.equal(pkg.scripts['postpackage:win-setup'], undefined);\nfor (const name of ['dist', 'dist-web', 'dist-electron', 'release']) {\n  try { lstatSync(name); assert.fail('Existing output slot.'); }\n  catch (error) { if (error.code !== 'ENOENT') throw error; }\n}\nconsole.log('::notice title=Windows Setup source::' + JSON.stringify({ source: process.env.HUB_PRODUCT_SHA, tree: git('rev-parse', 'HEAD^{tree}'), version: pkg.version, releaseAcceptance: false }));\n'@\nnode --input-type=module -e $program\nif ($LASTEXITCODE -ne 0) { throw 'Setup source and lock admission failed.' }\n"
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: 'Candidate: Verify the installer worker uses its private native profile'
       run: node --test tests/windows-setup-worker-profile.test.mjs
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: 'Candidate: Install the committed build dependencies'
       run: npm ci --ignore-scripts
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - run: node scripts/verify-shipping-ssh2.cjs
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: 'Candidate: Build the unpacked Windows payload and compile Setup without executing it'
       run: npm run package:win-setup
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: 'Candidate: Recheck pinned SSH2 directly in the actual Windows ASAR'
       shell: pwsh
       run: '$ErrorActionPreference = ''Stop''
@@ -173,16 +174,16 @@ jobs:
         '
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: 'Candidate: Independently measure and validate the three Setup output files'
       shell: pwsh
       run: "$ErrorActionPreference = 'Stop'\nif ((git rev-parse HEAD) -ne $env:HUB_PRODUCT_SHA) { throw 'Checkout identity changed.' }\ngit diff --exit-code -- package.json package-lock.json\nif ($LASTEXITCODE -ne 0) { throw 'Package or lock bytes changed.' }\n$measurements = @()\nforeach ($file in @('release/Diagnostic-Hub-Windows-x64-Setup.exe', 'release/Diagnostic-Hub-Windows-x64-Setup.exe.sha256', 'release/Diagnostic-Hub-Windows-x64-Setup.exe.info.json', 'release/win-unpacked/diagnostic-hub-setup-payload.json')) {\n    $before = Get-Item -LiteralPath $file\n    if ($before.PSIsContainer -or ($before.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Setup output must be an ordinary file.' }\n    $hash = Get-FileHash -LiteralPath $file -Algorithm SHA256\n    $after = Get-Item -LiteralPath $file\n    if ($before.Length -ne $after.Length -or $before.LastWriteTimeUtc -ne $after.LastWriteTimeUtc) { throw 'Setup output changed during measurement.' }\n    $measurements += @{ file = $file; bytes = $after.Length; sha256 = $hash.Hash.ToLowerInvariant() }\n}\n$env:HUB_SETUP_MEASUREMENTS = ConvertTo-Json -InputObject $measurements -Compress\ntry {\n    $program = @'\nimport assert from 'node:assert/strict';\nimport { readFileSync, statSync } from 'node:fs';\nimport { createHash } from 'node:crypto';\nimport { validateWindowsSetupInfo, WINDOWS_SETUP_ASSET, MAX_WINDOWS_SETUP_INFO_BYTES } from './scripts/lib/windows-setup-release.mjs';\nconst rows = JSON.parse(process.env.HUB_SETUP_MEASUREMENTS);\nassert.equal(rows.length, 4);\nconst names = ['release/' + WINDOWS_SETUP_ASSET, 'release/' + WINDOWS_SETUP_ASSET + '.sha256', 'release/' + WINDOWS_SETUP_ASSET + '.info.json', 'release/win-unpacked/diagnostic-hub-setup-payload.json'];\nassert.deepEqual(rows.map(row => row.file), names);\nfor (const row of rows) {\n  assert.ok(Number.isSafeInteger(row.bytes) && row.bytes > 0);\n  assert.match(row.sha256, /^[a-f0-9]{64}$/);\n}\nassert.ok(rows[1].bytes <= 256 && rows[2].bytes <=\
         \ MAX_WINDOWS_SETUP_INFO_BYTES);\nconst version = JSON.parse(readFileSync('package.json', 'utf8')).version;\nassert.equal(version, '0.6.0');\nassert.match(process.env.HUB_PRODUCT_SHA, /^[a-f0-9]{40}$/);\nconst infoBytes = readFileSync(names[2]);\nassert.equal(infoBytes.length, rows[2].bytes);\nassert.equal(createHash('sha256').update(infoBytes).digest('hex'), rows[2].sha256);\nconst info = validateWindowsSetupInfo(JSON.parse(infoBytes), { version, commit: process.env.HUB_PRODUCT_SHA, asset: WINDOWS_SETUP_ASSET, bytes: rows[0].bytes, sha256: rows[0].sha256 });\nassert.equal(info.payloadManifestSHA256, rows[3].sha256);\nconst checksumBytes = readFileSync(names[1]);\nassert.equal(checksumBytes.length, rows[1].bytes);\nassert.equal(createHash('sha256').update(checksumBytes).digest('hex'), rows[1].sha256);\nassert.equal(checksumBytes.toString('utf8'), rows[0].sha256 + '  ' + WINDOWS_SETUP_ASSET + '\\n');\nfor (const row of rows) assert.equal(statSync(row.file).size, row.bytes);\nconst record = { source: process.env.HUB_PRODUCT_SHA, version, artifacts: rows.slice(0, 3), payloadManifestSHA256: rows[3].sha256, installerExecuted: false, embeddedBytesExtracted: false, releaseAcceptance: false };\nconst message = JSON.stringify(record);\nassert.ok(Buffer.byteLength(message) <= 2048);\nconsole.log('::notice title=Windows private baseline package identity::' + message);\nconsole.log('::notice title=Windows Setup validation::Setup bytes, checksum and descriptor are consistent with this job and measured input payload manifest. Installer not executed; release acceptance false.');\n'@\n    node --input-type=module -e $program\n    if ($LASTEXITCODE -ne 0) { throw 'Setup output validation failed.' }\n} finally {\n    $env:HUB_SETUP_MEASUREMENTS = $null\n}\n"
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: 'Candidate: Verify the exact manifest embedded in Setup without executing Setup'
       timeout-minutes: 5
       shell: pwsh
@@ -192,8 +193,8 @@ jobs:
         \ failed.' }\n"
       working-directory: candidate
       env:
-        HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-        HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+        HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+        HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
     - name: Test pair admission and alias refusals
       shell: pwsh
       working-directory: candidate

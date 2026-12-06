@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {constants, lstatSync, openSync, closeSync, fstatSync, readSync, realpathSync} from 'node:fs';
 import {resolve, join, dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-const frozen='f39aa271c60b974028c4fb8b7e96143fb8076f44';
+const frozen='84eaa2f27949c3964950bea0f371b512aab75d91';
 const fixture='a21a377c4cdb55789073eecb73e37acaf91819ad';
 const setup='Diagnostic-Hub-Windows-x64-Setup.exe';
 const hashPattern=/^[a-f0-9]{64}$/;
