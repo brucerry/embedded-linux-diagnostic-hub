@@ -52,10 +52,11 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
-    const checkedAsar=sshRearm?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
+    const repeatedSsh=option==='--ssh-rearm-repeat';
+    const checkedAsar=(sshRearm||repeatedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
     const mark=require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
@@ -171,6 +172,26 @@ async function main(args) {
             mark('peer-closed');
             rearm={...rearm,samples,peerListenerClosed:true,reviewedLimitsApplied:false};
         }
+        let repeatedSshEvidence=null;
+        if(repeatedSsh){
+            const peerEntry=path.join(path.dirname(work),'peer','owned-rearm.ts');
+            const {openOwnedRearmPeer}=require(peerEntry);
+            const {procSample}=require('./memory-pilot.cjs');
+            const {observeHelpers}=require('./helper-probe.cjs');
+            const {repeatCapture}=require('./repeat-ssh-capture.cjs');
+            const {attemptRearm}=require('./rearm-ui.cjs');
+            const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,creationTime})=>({pid,type,creationTime})));
+            a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+            const stageFile=path.join(path.dirname(work),'repeat-stage.txt');
+            const stage=label=>{a.match(label,/^[a-z-]{2,40}$/);fs.appendFileSync(stageFile,label+'\n',{mode:0o600});};
+            stage('admitted');
+            repeatedSshEvidence=await repeatCapture({page,openPeer:openOwnedRearmPeer,cycles:3,
+                replay:(peer,checkpoint)=>attemptRearm({app,page,expect,peer,procSample,identity,mark:stage,
+                     checkpoint:async name=>{await checkpoint(name);stage(name);}}),
+                observe:async()=>(await observeHelpers(snapshot,{main:identity.mainPid,renderer:identity.rendererPid})).sampled
+            });
+            stage('pilot-complete');
+        }
         let repeated=null,reopenEvidence=null;
         const catalog=()=>page.evaluate(async()=>{
             const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
@@ -237,7 +258,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:checkedAsar,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,sshRearm:rearm,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,sshRearm:rearm,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

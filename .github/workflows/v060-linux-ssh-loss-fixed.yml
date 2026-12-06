@@ -1,7 +1,7 @@
-name: Hub patched SSH loss AppImage diagnostic
+name: Hub packaged SSH repeated memory diagnostic
 on:
     push:
-        branches: [ci/v060-linux-ssh-rearm-await-20261206]
+        branches: [ci/v060-linux-ssh-repeat-memory-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-ssh-rearm-await-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-ssh-repeat-memory-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -107,6 +107,7 @@ jobs:
                   PYTHON
                   )
                   test "$(sha256sum "$HUB_CAPTURE_SOURCE/release/linux-unpacked/resources/app.asar" | cut -d ' ' -f1)" = "$asar"
+                  test "$asar" = 351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73
                   export HUB_REARM_PATCHED_ASAR="$asar"
                   work="$(mktemp -d "$RUNNER_TEMP/hub-linux-live.XXXXXXXX")"
                   image="$work/Diagnostic-Hub-linux-x64.AppImage"
@@ -114,7 +115,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs"
                   mkdir -m 700 "$work/rearm" "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
                   # Increase only the disposable SSH peer's bounded test ledger. Retain the no-drop guard.
@@ -130,39 +131,34 @@ jobs:
                   (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts)
                   export HUB_REARM_STAGE_PATH="$work/stages.txt"
                   driver_status=0
-                  timeout --kill-after=5s 195s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                  timeout --kill-after=5s 480s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-rearm > "$work/gui.json" || driver_status=$?
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-rearm-repeat > "$work/gui.json" || driver_status=$?
                   if (( driver_status != 0 )); then
-                      stage=$(node -e 'console.log(require(process.argv[1]).last(process.argv[2]))' "$lane/rearm-stage.cjs" "$HUB_REARM_STAGE_PATH")
-                      printf '::error title=AppImage reconnect last observed stage::%s (observer exit %s)\n' "$stage" "$driver_status"
-                      if [[ -f "$work/capture-status.txt" && ! -L "$work/capture-status.txt" && $(wc -c < "$work/capture-status.txt") -le 110 ]]; then
-                          read -r diagnosis < "$work/capture-status.txt"
-                          if [[ "$diagnosis" =~ ^(capture|old|new)-[a-z-]{1,60}([[:space:]]peer-[a-z-]{1,35})?$ ]]; then
-                              printf '::error title=SSH capture evidence::%s\n' "$diagnosis"
-                          fi
+                      stage=pre-pilot
+                      if [[ -f "$work/repeat-stage.txt" && ! -L "$work/repeat-stage.txt" && $(wc -c < "$work/repeat-stage.txt") -le 8192 ]]; then
+                          last=$(tail -n 1 "$work/repeat-stage.txt")
+                          if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
                       fi
+                      printf '::error title=Packaged SSH repeat last stage::%s (observer exit %s)\n' "$stage" "$driver_status"
                       exit "$driver_status"
                   fi
                   node - "$work" "$digest" "$asar" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
                   const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
                   const [work,image,asar]=process.argv.slice(2);
                   const read=name=>JSON.parse(fs.readFileSync(path.join(work,name),'utf8'));
-                  const closure=read('exit.json'), gui=read('gui.json'), proof=gui.sshRearm;
+                  const closure=read('exit.json'), gui=read('gui.json'), proof=gui.repeatedSshEvidence;
                   a.equal(closure.noOwnedChildren,true);a.equal(closure.driverExit,0);
                   a.equal(gui.artifactSHA256,image);a.equal(gui.asarSHA256,asar);
                   for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
-                  a.equal(gui.releaseAcceptance,false);a.equal(gui.fullMemoryQualification,false);
-                  a.deepEqual(proof.lifecycle,{distinctGenerations:true,sameMainRendererLifetime:true,mainFrameNavigations:0});
-                  a.deepEqual(proof.peer,{originalExecutions:1,recoveredExecutions:1,recoveredBytes:96,retired:true});
-                  a.deepEqual(proof.oldCapture,{completion:'transport-error',bytes:0});
-                  a.deepEqual(proof.newCapture,{completion:'exit',bytes:96});
-                  a.equal(proof.peerListenerClosed,true);a.equal(proof.reviewedLimitsApplied,false);
-                  a.deepEqual(proof.samples.map(x=>x.stage),['clean-start','connect','interrupt','reconnect','recover','disconnect']);
-                  console.log('::notice title=Packaged SSH reconnect slice::'+JSON.stringify({
-                      kind:'packaged-patched-ssh-reconnect-slice',source:process.env.HUB_PRODUCT_SHA,appImageSha256:image,asarSha256:asar,
-                      sameRenderer:true,oldOutcome:proof.oldCapture.completion,newOutcome:proof.newCapture.completion,
-                      recoveredRawBytes:96,oldExecutions:1,newExecutions:1,cleanExit:true,checkpoints:proof.samples.length,
-                      packagedMemoryQualified:false,releaseQualified:false
+                  a.equal(proof.cycles,3);a.equal(proof.mode,'normal');a.equal(proof.helperObserved,true);
+                  a.equal(proof.fullMemoryQualification,false);a.equal(proof.reviewedLimitsApplied,false);
+                  a.equal(proof.releaseQualified,false);a.equal(gui.releaseAcceptance,false);
+                  a.deepEqual(proof.samples.map(s=>[s.cycle,s.stage]),[1,2,3].flatMap(c=>['before','captures-saved','retired-and-cleared'].map(s=>[c,s])));
+                  const mib=bytes=>Math.round(10*bytes/(2**20))/10;
+                  const rss=proof.samples.map(s=>[s.cycle,s.stage,mib(s.rows.reduce((n,r)=>n+r.rssBytes,0)),s.rows.length]);
+                  console.log('::notice title=Packaged SSH repeat diagnostic::'+JSON.stringify({
+                    source:process.env.HUB_PRODUCT_SHA,image,asar,cycles:proof.cycles,samples:rss,
+                    processScope:'electron-reported-app-processes',cleanExit:true,fullMemoryQualification:false,releaseQualified:false
                   }));
                   NODE
