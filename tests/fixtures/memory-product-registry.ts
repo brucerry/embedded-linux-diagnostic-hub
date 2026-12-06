@@ -25,10 +25,20 @@ type Tracked = { id: number; kind: ProductKind; value: WeakRef<object> };
 const tracked: Tracked[] = [];
 let sequence = 0;
 const tasks = new WeakMap<object, Map<string, Set<number>>>();
+const activeNativeOps = new WeakMap<object, Map<number, string>>();
+const nativeOps = new Set([
+    'info', 'page', 'begin', 'append', 'seal', 'record', 'result', 'read',
+    'pull', 'close', 'fail', 'delete', 'trim', 'remove', 'clear', 'sweep',
+]);
+function safeNativeOp(request: unknown) {
+    const op = request && typeof request === 'object' ? (request as { op?: unknown }).op : null;
+    return typeof op === 'string' && nativeOps.has(op) ? op : 'other';
+}
 export function trackProductTask<T>(
     owner: object,
     kind: 'rpc' | 'httpReader' | 'cleanup',
     task: Promise<T>,
+    nativeOp?: string,
 ): Promise<T> {
     let record = tasks.get(owner);
     if (!record) {
@@ -42,8 +52,14 @@ export function trackProductTask<T>(
     }
     const id = ++sequence;
     active.add(id);
+    let ops = activeNativeOps.get(owner);
+    if (nativeOp !== undefined) {
+        if (!ops) activeNativeOps.set(owner, (ops = new Map()));
+        ops.set(id, nativeOp);
+    }
     const release = () => {
         active!.delete(id);
+        ops?.delete(id);
     };
     void task.then(release, release);
     return task;
@@ -107,7 +123,10 @@ export function trackProduct(kind: ProductKind, value: object) {
             if (typeof original !== 'function')
                 throw Error(`Private async boundary missing: ${kind}.${method}`);
             row[method] = function (...args: unknown[]) {
-                return trackProductTask(this, 'rpc', original.apply(this, args));
+                return trackProductTask(
+                    this, 'rpc', original.apply(this, args),
+                    kind === 'native-repository' ? safeNativeOp(args[0]) : undefined,
+                );
             };
         }
     }
@@ -172,12 +191,15 @@ export function productOwnership() {
         queuedInput: 0,
         cleanup: 0,
     };
+    const nativeRpcOperations: Record<string, number> = {};
     const retained: { id: number; kind: ProductKind; details: Record<string, number | boolean> }[] =
         [];
     for (const entry of tracked) {
         const value = entry.value.deref();
         if (!value) continue;
         owners.rpc += tasks.get(value)?.get('rpc')?.size ?? 0;
+        for (const op of activeNativeOps.get(value)?.values() ?? [])
+            nativeRpcOperations[op] = (nativeRpcOperations[op] ?? 0) + 1;
         owners.httpReader += tasks.get(value)?.get('httpReader')?.size ?? 0;
         owners.cleanup += tasks.get(value)?.get('cleanup')?.size ?? 0;
         if (entry.kind === 'serial') {
@@ -349,5 +371,5 @@ export function productOwnership() {
         pageCustody.clockSuspensions +
         pageCustody.consoleSuspensions +
         pageCustody.pendingClockSamples;
-    return { owners, retained, modules: { browserExports, pageCustody } };
+    return { owners, nativeRpcOperations, retained, modules: { browserExports, pageCustody } };
 }

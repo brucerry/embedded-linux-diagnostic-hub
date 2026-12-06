@@ -6,7 +6,8 @@ import path from 'node:path';
 import { createReadStream } from 'node:fs';
 import { expect, type Download, type Locator, type Page } from '@playwright/test';
 import {
-    base64Bytes,
+    CAPTURE_STORAGE,
+    CaptureStorageError,
     captureVerifier,
     storedCapture,
     type CaptureFrame,
@@ -15,6 +16,7 @@ import {
 import type { CaptureReportFormat } from '../../shared/capture-report';
 import type {} from './memory-product-app';
 import type { ProductViewerDownload } from './memory-product-ui';
+import type { NativeSaveFaultMode, runNativeSaveFault } from './memory-product-native-save-fault';
 
 type Stream = CaptureFrame['stream'];
 export interface ResultsCapture {
@@ -55,6 +57,7 @@ export interface ResultsExportReadFault {
     snapshot?(): Promise<unknown>;
 }
 export interface ProductResultsOptions {
+    timingMark?(label: string): void;
     transport: 'serial' | 'ssh';
     /** Complete actual catalog, including other-transport captures that must be preserved. */
     catalog: readonly ResultsCapture[];
@@ -70,6 +73,16 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    hashOnlyNativeEvidence?: boolean;
+    nativeEmptyRefusal?: (action: () => Promise<void>) => Promise<void>;
+    nativeWriteFault?: (
+        mode: NativeSaveFaultMode,
+        ui: {
+            invoke(): Promise<void>;
+            cancel(): Promise<void>;
+            expectResult(): Promise<void>;
+        },
+    ) => ReturnType<typeof runNativeSaveFault>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -93,6 +106,16 @@ function outcome(actual: unknown, expected: ResultsCapture) {
     const value = record(actual);
     assert.equal(value.completion, expected.completion);
     assert.equal(value.exitCode, expected.exitCode);
+}
+// Node-only verifier: canonical re-encoding rejects every non-alphabet/padding variation
+// that Buffer would otherwise tolerate. Keep the same encoded and decoded frame bounds.
+export function reportBase64Bytes(value: string): Uint8Array {
+    if (typeof value !== 'string' || value.length > Math.ceil(CAPTURE_STORAGE.frameBytes / 3) * 4)
+        throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
+    const bytes = Buffer.from(value, 'base64');
+    if (bytes.length > CAPTURE_STORAGE.frameBytes || bytes.toString('base64') !== value)
+        throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
+    return bytes;
 }
 function streamAccumulator() {
     const values = new Map<Stream, { bytes: number; hash: ReturnType<typeof createHash> }>();
@@ -156,6 +179,7 @@ export function parseResultsCsv(text: string): string[][] {
         quoted = false,
         afterQuote = false,
         atStart = true;
+    const unquotedSpan = /[^",\r\n]+/y;
     for (let index = 0; index < text.length; index++) {
         const c = text[index];
         if (quoted) {
@@ -167,7 +191,12 @@ export function parseResultsCsv(text: string): string[][] {
                     quoted = false;
                     afterQuote = true;
                 }
-            } else field += c;
+            } else {
+                const next = text.indexOf('"', index);
+                assert.ok(next !== -1, 'Truncated quoted CSV field.');
+                field += text.slice(index, next);
+                index = next - 1;
+            }
             continue;
         }
         if (c === '"') {
@@ -191,7 +220,11 @@ export function parseResultsCsv(text: string): string[][] {
             }
         } else {
             assert.ok(!afterQuote, 'Text after closing CSV quote.');
-            field += c;
+            unquotedSpan.lastIndex = index;
+            const chunk = unquotedSpan.exec(text);
+            assert.ok(chunk);
+            field += chunk[0];
+            index = unquotedSpan.lastIndex - 1;
             atStart = false;
         }
     }
@@ -320,7 +353,7 @@ export function inspectProductResultsReport(
             assert.ok(Array.isArray(row.rawObservations));
             for (const encoded of row.rawObservations) {
                 const { base64, ...provenance } = record(encoded),
-                    frame = { ...provenance, bytes: base64Bytes(base64) } as CaptureFrame;
+                    frame = { ...provenance, bytes: reportBase64Bytes(base64) } as CaptureFrame;
                 verify.append(frame);
                 raw.add(frame.stream, frame.bytes);
             }
@@ -395,7 +428,7 @@ export function inspectProductResultsReport(
                 assert.ok(row.raw_base64_prefixed.startsWith('base64:'));
                 accumulator.add(
                     row.stream as Stream,
-                    base64Bytes(row.raw_base64_prefixed.slice(7)),
+                    reportBase64Bytes(row.raw_base64_prefixed.slice(7)),
                 );
             } else assert.equal(row.raw_base64_prefixed, 'base64:');
             if (wanted.completion !== undefined) {
@@ -573,6 +606,7 @@ async function boundedDownload(
     limit: number,
     nativeDownload?: ProductViewerDownload,
     browserDownloads?: { count(): number },
+    hashOnlyNativeEvidence = false,
 ) {
     await view.getByLabel('Export format', { exact: true }).selectOption(format);
     if (nativeDownload) {
@@ -581,8 +615,10 @@ async function boundedDownload(
             view.getByRole('button', { name: 'Download QA results', exact: true }).click(),
         );
         assert.ok(bytes.length > 0 && bytes.length <= limit);
-        const destination = path.join(directory, randomUUID() + '.' + extension);
-        await fs.writeFile(destination, bytes, { flag: 'wx' });
+        const destination = hashOnlyNativeEvidence
+            ? null
+            : path.join(directory, randomUUID() + '.' + extension);
+        if (destination !== null) await fs.writeFile(destination, bytes, { flag: 'wx' });
         const result = inspectProductResultsReport(format, bytes, expected);
         await expect(
             view.getByRole('button', { name: 'Download QA results', exact: true }),
@@ -752,6 +788,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     const scoped = all
         .filter((value) => value.transport === input.transport)
         .map((value) => byId.get(value.id)!);
+    input.timingMark?.('results-catalog-and-selection');
     assertCatalog(await actualCatalog(page), all);
     const evolution = input.evolution
         ? assertResultsCatalogEvolution(
@@ -759,12 +796,22 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
               input.evolution,
           )
         : null;
-    await fs.mkdir(input.evidenceDirectory, { recursive: true });
-    const directory = path.join(
-        await fs.realpath(input.evidenceDirectory),
-        'results-' + randomUUID(),
-    );
-    await fs.mkdir(directory);
+    if (input.hashOnlyNativeEvidence)
+        assert.ok(
+            input.nativeDownload && !input.browserDownloads,
+            'Raw output copy may be skipped only by the bounded native evidence consumer.',
+        );
+    const directory = input.hashOnlyNativeEvidence
+        ? input.evidenceDirectory
+        : await (async () => {
+              await fs.mkdir(input.evidenceDirectory, { recursive: true });
+              const target = path.join(
+                  await fs.realpath(input.evidenceDirectory),
+                  'results-' + randomUUID(),
+              );
+              await fs.mkdir(target);
+              return target;
+          })();
     let view = await resultsView(page, input.transport);
     await resetFilters(view);
     await waitFirstPage(
@@ -816,6 +863,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
     const exports = [];
     for (const format of ['json', 'csv', 'markdown', 'text'] as const) {
+        input.timingMark?.('selected-' + format);
         exports.push(
             await boundedDownload(
                 page,
@@ -826,10 +874,12 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
                 input.maxDownloadBytes,
                 input.nativeDownload,
                 input.browserDownloads,
+                input.hashOnlyNativeEvidence,
             ),
         );
         covered.push('stored-results-' + format + '-download-semantics');
     }
+    input.timingMark?.('results-filter-search');
     const searchExpected = input.search.expectedIds
         .map((id) => {
             const value = byId.get(id);
@@ -840,6 +890,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     await view.getByLabel('Search automation results', { exact: true }).fill(input.search.query);
     await expect.poll(() => visibleIds(view)).toEqual(searchExpected.map((value) => value.id));
     await ready(view);
+    input.timingMark?.('results-filtered-export');
     await view.getByLabel('Export scope', { exact: true }).selectOption('filtered');
     exports.push(
         await boundedDownload(
@@ -851,14 +902,17 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             input.maxDownloadBytes,
             input.nativeDownload,
             input.browserDownloads,
+            input.hashOnlyNativeEvidence,
         ),
     );
     covered.push('stored-results-search-filtered-export');
+    input.timingMark?.('results-reset-filters');
     await resetFilters(view);
     await waitFirstPage(
         view,
         scoped.map((value) => value.id),
     );
+    input.timingMark?.('results-all-export');
     await view.getByLabel('Export scope', { exact: true }).selectOption('all');
     exports.push(
         await boundedDownload(
@@ -870,9 +924,60 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             input.maxDownloadBytes,
             input.nativeDownload,
             input.browserDownloads,
+            input.hashOnlyNativeEvidence,
         ),
     );
     covered.push('stored-results-all-export-membership');
+    input.timingMark?.('results-faults-and-finalize');
+    const nativeWriteFaults = [];
+    if (input.nativeWriteFault) {
+        assert.ok(input.nativeDownload && !input.browserDownloads);
+        await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
+        await view.getByLabel('Export format', { exact: true }).selectOption('json');
+        const download = view.getByRole('button', { name: 'Download QA results', exact: true });
+        const invoke = () => download.click();
+        for (const mode of ['cancel', 'enospc'] as const) {
+            const receipt = await input.nativeWriteFault(mode, {
+                invoke,
+                async cancel() {
+                    await view.getByRole('button', { name: 'Cancel export', exact: true }).click();
+                    await expect(
+                        view.getByText('Waiting for export cleanup…', { exact: true }),
+                    ).toBeVisible();
+                    await expect(download).toBeDisabled();
+                },
+                async expectResult() {
+                    if (mode === 'cancel') {
+                        await expect(
+                            view.getByText('Export cancelled.', { exact: true }),
+                        ).toBeVisible();
+                    } else {
+                        await expect(
+                            view.getByText(
+                                'Export did not complete; stored captures are retained.',
+                                { exact: true },
+                            ),
+                        ).toBeVisible();
+                        await expect(view.getByRole('alert')).toContainText('ENOSPC');
+                        await expect(
+                            view.getByText('Export cancelled.', { exact: true }),
+                        ).toHaveCount(0);
+                    }
+                    await expect(download).toBeEnabled();
+                },
+            });
+            assert.equal(receipt.mode, mode);
+            assert.equal(receipt.writerJoined, true);
+            assert.equal(receipt.temporaryAbsent, true);
+            assertCatalog(await actualCatalog(page), all);
+            const bytes = await input.nativeDownload('json', invoke);
+            assert.ok(bytes.length > 0 && bytes.length <= input.maxDownloadBytes);
+            const retry = inspectProductResultsReport('json', bytes, input.selection);
+            await expect(view.getByText('Export saved.', { exact: true })).toBeVisible();
+            assertCatalog(await actualCatalog(page), all);
+            nativeWriteFaults.push({ ...receipt, retry });
+        }
+    }
     const faultResults = [];
     if (input.exportReadFault) {
         await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
@@ -905,13 +1010,21 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     page.on('download', refusalListener);
     const browserRefusalBaseline = input.browserDownloads?.count();
     try {
-        await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
-        await expect(view.getByRole('alert')).toContainText(
-            'No stored captures match this export.',
-        );
-        await expect(
-            view.getByRole('button', { name: 'Download QA results', exact: true }),
-        ).toBeEnabled();
+        const attempt = async () => {
+            await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
+            await expect(view.getByRole('alert')).toContainText(
+                'No stored captures match this export.',
+            );
+            await expect(
+                view.getByRole('button', { name: 'Download QA results', exact: true }),
+            ).toBeEnabled();
+        };
+        if (input.nativeEmptyRefusal) {
+            assert.ok(input.nativeDownload && !input.browserDownloads);
+            await input.nativeEmptyRefusal(attempt);
+        } else {
+            await attempt();
+        }
         await assertFailedDownloads(refusedDownloads);
         if (input.browserDownloads)
             assert.equal(
@@ -1001,6 +1114,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         pages,
         exports,
         faultResults,
+        nativeWriteFaults,
         evolution,
         remainingIds: remaining.map((value) => value.id),
         reopenSnapshot,

@@ -1,6 +1,7 @@
 import {
     observerSourceIdentity,
     currentNativePinChanges,
+    resultsHostPinChanges,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 /** Private qualification only. Reads existing local snapshots; never acknowledges or cleans work. */
@@ -54,12 +55,14 @@ export function hostPins(realm: HostRealm, profile: ObserverSourceProfile = 'his
         throw Error('Unsupported host observation realm.');
     return Object.fromEntries(
         Object.entries(
-            profile === 'current-e9bb9bc'
-                ? {
-                      ...hostOwnerSourcePins,
-                      'backend/ssh/session.ts': currentNativePinChanges['backend/ssh/session.ts'],
-                  }
-                : hostOwnerSourcePins,
+            profile === 'results-tail-search'
+                ? { ...hostOwnerSourcePins, ...resultsHostPinChanges }
+                : profile === 'current-e9bb9bc'
+                  ? {
+                        ...hostOwnerSourcePins,
+                        'backend/ssh/session.ts': currentNativePinChanges['backend/ssh/session.ts'],
+                    }
+                  : hostOwnerSourcePins,
         ).filter(([name]) => realm === 'gateway' || name !== 'gateway/server.ts'),
     );
 }
