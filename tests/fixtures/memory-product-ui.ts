@@ -1,3 +1,4 @@
+import { productSerialFaultMode } from './memory-product-serial';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -127,6 +128,7 @@ export async function exerciseProductSerial(
         viewer: boolean;
         faults?: boolean;
         nativeDownload?: ProductViewerDownload;
+        timingMark?(label: string): void;
     },
 ) {
     const coverage: string[] = [];
@@ -143,10 +145,18 @@ export async function exerciseProductSerial(
             }),
         context.payloadBytes,
     );
+    context.timingMark?.('serial-connect');
     await connectProductSerial(page);
     const command = 'product-qualification-' + context.ordinal;
     await setProductCommand(page, command);
+    if (context.timingMark)
+        await page.evaluate(() => window.memoryProduct.serialReceiveTiming.begin());
+    context.timingMark?.('serial-large-run');
     await runProductOnce(page);
+    const receiveTiming = context.timingMark
+        ? await page.evaluate(() => window.memoryProduct.serialReceiveTiming.finish())
+        : undefined;
+    context.timingMark?.('serial-large-read-summary');
     let rows = await page.evaluate(() => window.memoryProduct.catalog());
     const first = rows.find((r) => r.command === command);
     assert.ok(first);
@@ -159,16 +169,19 @@ export async function exerciseProductSerial(
     capturedBytes += read.bytes;
     coverage.push('run-success');
     if (context.payloadBytes > 32 * 1024 ** 2) coverage.push('large-slow-capture');
+    context.timingMark?.('serial-rearm');
     await page.evaluate(() => window.memoryProduct.serial.configure({ bytes: 64, delayMs: 0 }));
     await runProductOnce(page);
     rows = await page.evaluate(() => window.memoryProduct.catalog());
     assert.equal(rows.filter((r) => r.command === command).length, 2);
     coverage.push('same-generation-rearm');
+    context.timingMark?.('serial-viewer');
     if (context.viewer) {
         const viewer = await exerciseProductViewer(page, context.nativeDownload);
         coverage.push(...viewer.coverage);
         exportedBytes += viewer.exportedBytes;
     }
+    context.timingMark?.('serial-cancel-faults');
     if (context.faults) {
         for (const [method, label] of [
             ['begin', 'start'],
@@ -176,10 +189,13 @@ export async function exerciseProductSerial(
             ['seal', 'seal'],
             ['record', 'outcome'],
         ] as const) {
-            await page.evaluate((m) => {
-                window.memoryProduct.faults.arm(m, 'hold');
-                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0 });
-            }, method);
+            await page.evaluate(
+                ({ method, mode }) => {
+                    window.memoryProduct.faults.arm(method, 'hold');
+                    window.memoryProduct.serial.configure(mode);
+                },
+                { method, mode: productSerialFaultMode },
+            );
             await setProductCommand(page, command + '-cancel-' + label);
             await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();
             await page.waitForFunction(
@@ -200,14 +216,18 @@ export async function exerciseProductSerial(
             await page.evaluate(() => window.memoryProduct.faults.clear());
             coverage.push('cancel-' + label);
         }
+        context.timingMark?.('serial-quota-faults');
         for (const [method, label] of [
             ['begin', 'quota-before-begin'],
             ['append', 'quota-append'],
         ] as const) {
-            await page.evaluate((m) => {
-                window.memoryProduct.faults.arm(m, 'quota');
-                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0 });
-            }, method);
+            await page.evaluate(
+                ({ method, mode }) => {
+                    window.memoryProduct.faults.arm(method, 'quota');
+                    window.memoryProduct.serial.configure(mode);
+                },
+                { method, mode: productSerialFaultMode },
+            );
             const before = await page.evaluate(() => window.memoryProduct.serial.snapshot().sent);
             await setProductCommand(page, command + '-' + label);
             await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();
@@ -237,9 +257,27 @@ export async function exerciseProductSerial(
             coverage.push(label);
         }
     }
+    context.timingMark?.('serial-disconnect');
     await disconnectProductSerial(page);
     coverage.push('connect-disconnect');
     await expect(flowOf(page).locator('.automation-results')).toHaveAttribute('aria-busy', 'false');
+    // Only this opt-in diagnostic waits for the actual catalog effect promises after view readiness.
+    const catalogJoin = context.timingMark
+        ? await page.evaluate(async () => {
+              const before = window.memoryProduct.ownership();
+              const at = performance.now();
+              const result = await window.memoryProduct.joinSerialCatalog();
+              const after = window.memoryProduct.ownership();
+              return {
+                  joined: result.joined,
+                  elapsedMs: Math.round(performance.now() - at),
+                  rpcBefore: before.owners.rpc,
+                  rpcAfter: after.owners.rpc,
+                  nativeBefore: before.nativeRpcOperations,
+                  nativeAfter: after.nativeRpcOperations,
+              };
+          })
+        : undefined;
     const ownership = await page.evaluate(() => window.memoryProduct.ownership());
     for (const [kind, count] of Object.entries(ownership.owners))
         assert.equal(count, 0, `Product ${kind} remains: ${JSON.stringify(ownership)}`);
@@ -248,6 +286,8 @@ export async function exerciseProductSerial(
         capturedBytes,
         exportedBytes,
         catalog: await page.evaluate(() => window.memoryProduct.catalog()),
+        catalogJoin,
+        receiveTiming,
         ownership,
     };
 }
