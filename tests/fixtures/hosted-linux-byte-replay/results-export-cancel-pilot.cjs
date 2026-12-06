@@ -5,8 +5,11 @@ const call=require('node:util').promisify(execFile);
 const deadline=10000;
 async function runResultsCancel({app,page,expect,identity,work,env,stage}){
     a.equal(new URL(page.url()).protocol,'app:');
-    const dir=fs.mkdtempSync(path.join(work,'owned-results-export-'));
-    const destination=path.join(dir,'cancelled.json'),retry=path.join(dir,'completed.json');
+    const dir=fs.realpathSync(work);
+    a.equal(dir,work);
+    const destination=path.join(dir,'cancelled.json'),retry=path.join(dir,'capture-1.json');
+    const temps=()=>fs.readdirSync(dir).filter(name=>name.startsWith('.diagnostic-hub-export-'));
+    a.ok(!fs.existsSync(destination)&&!fs.existsSync(retry));a.deepEqual(temps(),[]);
     const capture=await require('./capture-export-pilot.cjs').createStorageCapture(page);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
     const flow=page.getByRole('region',{name:'Automation',exact:true});
@@ -37,7 +40,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage}){
         stage('results-writer-held');
         await expect.poll(async()=>(await state()).entered,{timeout:deadline}).toBe(true);
         a.equal((await state()).joined,false);
-        a.equal(fs.readdirSync(dir).length,1);
+        a.equal(temps().length,1);
         a.equal(fs.existsSync(destination),false);
         stage('results-ui-cancel');
         await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
@@ -48,7 +51,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage}){
         await app.evaluate((_e,key)=>globalThis[Symbol.for(key)].unblock(),key);
         await expect(results.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:deadline});
         a.deepEqual(await state(),{entered:true,released:true,joined:true,calls:1});
-        a.deepEqual(fs.readdirSync(dir),[]);
+        a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
     }finally{
         await app.evaluate((_e,key)=>{const k=Symbol.for(key);globalThis[k].restore();delete globalThis[k];},key);
@@ -58,7 +61,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage}){
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:deadline});
     await call(process.execPath,[path.join(__dirname,'verify-export.cjs'),retry,'verify',capture.id,String(capture.bytes)],
         {encoding:'utf8',maxBuffer:4096,timeout:15000});
-    a.deepEqual(fs.readdirSync(dir),['completed.json']);
+    a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);a.ok(fs.lstatSync(retry).isFile());
     const deletion=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),capture.id);
     a.equal(deletion.ok,true);
     return {explicitUiCancel:true,waitingBeforeWriterClose:true,noPartialFile:true,normalRetry:true,

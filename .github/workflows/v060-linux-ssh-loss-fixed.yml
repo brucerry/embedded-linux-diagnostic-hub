@@ -1,7 +1,7 @@
-name: Hub Linux Results cancel prototype package admission
+name: Hub Linux Results Cancel packaged UI
 on:
     push:
-        branches: [ci/v060-linux-results-cancel-package-20261206]
+        branches: [ci/v060-linux-results-cancel-ui-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-results-cancel-package-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-results-cancel-ui-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -105,3 +105,52 @@ jobs:
                   assert out[names[2]]['sha256']!='351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73'
                   print('::notice title=Results Cancel package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'releaseQualified':False},separators=(',',':')))
                   PYTHON
+            - name: Exercise packaged Cancel and retry in private native Save
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  test -c /dev/fuse
+                  test -x /usr/bin/findmnt
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  export HUB_REARM_PATCHED_ASAR="bf09ad79d505dbcfb6e872e44e8d6378570085ac446c371858e37e9d676d3e86"
+                  test "$(sha256sum "$HUB_CAPTURE_SOURCE/release/linux-unpacked/resources/app.asar" | cut -d ' ' -f1)" = "$HUB_REARM_PATCHED_ASAR"
+                  original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  digest="$(sha256sum "$original" | cut -d ' ' -f1)"
+                  run="$(mktemp -d "$RUNNER_TEMP/hub-results-cancel.XXXXXXXX")"
+                  mkdir -m 700 "$run/work"
+                  image="$run/Diagnostic-Hub-linux-x64.AppImage"
+                  install -m 0500 "$original" "$image"
+                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$HUB_REARM_PATCHED_ASAR" | tee -a "$GITHUB_STEP_SUMMARY"
+                  export HUB_REARM_STAGE_PATH="$run/stages.txt"
+                  driver_status=0
+                  timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$run/exit.json" -- \
+                      xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
+                      "$HUB_CAPTURE_SOURCE" "$image" "$run/work" "$digest" --results-cancel > "$run/gui.json" || driver_status=$?
+                  if (( driver_status != 0 )); then
+                      stage=pre-driver
+                      if [[ -f "$run/stages.txt" && ! -L "$run/stages.txt" && $(wc -c < "$run/stages.txt") -le 1024 ]]; then
+                          last=$(tail -n 1 "$run/stages.txt")
+                          if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
+                      fi
+                      printf '::error title=Packaged Results Cancel failed::%s (observer exit %s)\n' "$stage" "$driver_status"
+                      exit "$driver_status"
+                  fi
+                  test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
+                  node - "$run" "$digest" "$HUB_REARM_PATCHED_ASAR" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
+                  const a=require('node:assert/strict'), fs=require('node:fs');
+                  const [run,digest,asar]=process.argv.slice(2);
+                  const read=name=>JSON.parse(fs.readFileSync(run+'/'+name));
+                  const gui=read('gui.json'), outer=read('exit.json');
+                  a.equal(gui.artifactSHA256,digest);a.equal(gui.asarSHA256,asar);
+                  for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
+                  a.equal(outer.noOwnedChildren,true);a.equal(outer.driverExit,0);
+                  const r=gui.resultsCancel;
+                  for(const k of ['explicitUiCancel','waitingBeforeWriterClose','noPartialFile','normalRetry','captureUnchangedUntilDelete'])a.equal(r[k],true);
+                  a.equal(r.fullMemoryQualification,false);a.equal(gui.releaseAcceptance,false);
+                  console.log('::notice title=Packaged Results Cancel::'+JSON.stringify({source:process.env.HUB_PRODUCT_SHA,image:digest,asar,...r,cleanExit:true,releaseQualified:false}));
+                  NODE
