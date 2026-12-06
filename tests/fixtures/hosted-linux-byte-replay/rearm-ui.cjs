@@ -116,7 +116,19 @@ async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint
         await checkpoint(stage);
         stage='reconnect';await connect(page,expect,peer,true,mark);await witness.record('reconnected');mark('reconnect-lifetime');await checkpoint(stage);
         stage='recover';await startFixedCommand(page,expect,next,mark);
-        const newCapture=await awaitCapture(page,next);await checkpoint(stage);
+        let newCapture;
+        try {newCapture=await awaitCapture(page,next);}
+        catch(error) {
+            const peerPhase=peer.failurePhase();
+            const {diagnoseNew}=require('./classify-new-capture.cjs');
+            const read=await Promise.race([
+                diagnoseNew(page,next).catch(()=> 'new-probe-invalid'),
+                sleep(2000).then(()=> 'new-probe-invalid')
+            ]);
+            diagnose(read,peerPhase);
+            throw error;
+        }
+        mark('new-capture-verified');await checkpoint(stage);
         stage='disconnect';await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:T});
         await connected(page).click({timeout:T});
         await page.waitForFunction(()=>window.diagnosticHub.automationConnection()==='',undefined,{timeout:T});

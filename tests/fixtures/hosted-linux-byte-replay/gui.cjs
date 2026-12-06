@@ -156,9 +156,10 @@ async function main(args) {
             try{
                 rearm=await require('./rearm-ui.cjs').attemptRearm({
                     app,page,expect,peer,procSample,identity,mark,
-                    diagnose:label=>{
-                        a.match(label,/^(?:capture|old)-[a-z-]{1,60}$/);
-                        fs.writeFileSync(path.join(path.dirname(work),'capture-status.txt'),label+'\n',{mode:0o600,flag:'wx'});
+                    diagnose:(label,peerPhase)=>{
+                        a.match(label,/^(?:capture|old|new)-[a-z-]{1,60}$/);
+                        if(peerPhase!==undefined)a.match(peerPhase,/^peer-[a-z-]{1,35}$/);
+                        fs.writeFileSync(path.join(path.dirname(work),'capture-status.txt'),[label,peerPhase].filter(Boolean).join(' ')+'\n',{mode:0o600,flag:'wx'});
                     },
                     checkpoint:async stage=>{
                         mark(stage);

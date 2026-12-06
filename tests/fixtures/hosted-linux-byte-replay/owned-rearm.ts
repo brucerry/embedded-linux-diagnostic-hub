@@ -30,6 +30,15 @@ export async function openOwnedRearmPeer(){
             target.control({action:'disconnect-clients'});
             await bounded(retired);
         },
+        failurePhase(){
+            const snapshot=target.snapshot();
+            if(snapshot.cache.droppedEvents!==0)return 'peer-unverified';
+            const exec=events(snapshot,'exec-command',newCommand), done=events(snapshot,'program-complete',newCommand);
+            if(exec.length===0&&done.length===0)return 'peer-not-executed';
+            if(exec.length!==1||done.length>1)return 'peer-duplicate-or-inconsistent';
+            if(!done.length)return 'peer-executed-no-completion';
+            return done[0].bytes===96?'peer-returned-exact-length':'peer-wrong-length';
+        },
         async evidence(){
             const s=await bounded(s=>events(s,'program-complete',newCommand).length===1&&retired(s));
             const old=events(s,'exec-command',oldCommand), next=events(s,'exec-command',newCommand);

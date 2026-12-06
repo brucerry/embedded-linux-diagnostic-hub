@@ -1,6 +1,6 @@
 'use strict';
 const a=require('node:assert/strict'),fs=require('node:fs');
-const phases=['driver','before-launch','electron-launched','app-window','package-admitted','peer-open','clean-start','connect','old-automation-open','old-transport-selected','old-command-entered','old-timing-set','old-run-clicked','peer-loss-observed','preload-disarmed','interrupt','reconnect-overview','reconnect-cleared-badge','reconnect-dialog','reconnect-submit','reconnect-authenticated','reconnect-lifetime','reconnect','new-automation-open','new-transport-selected','new-command-entered','new-timing-set','new-run-clicked','recover','disconnect','peer-closed','before-app-close','app-closed','mount-released'];
+const phases=['driver','before-launch','electron-launched','app-window','package-admitted','peer-open','clean-start','connect','old-automation-open','old-transport-selected','old-command-entered','old-timing-set','old-run-clicked','peer-loss-observed','preload-disarmed','interrupt','reconnect-overview','reconnect-cleared-badge','reconnect-dialog','reconnect-submit','reconnect-authenticated','reconnect-lifetime','reconnect','new-automation-open','new-transport-selected','new-command-entered','new-timing-set','new-run-clicked','new-capture-verified','recover','disconnect','peer-closed','before-app-close','app-closed','mount-released'];
 function marker(file){
     if(!file) return ()=>{};
     a.ok(file.endsWith('/stages.txt'));
