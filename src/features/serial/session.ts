@@ -19,6 +19,8 @@ import {
     type LocalSerialPort,
 } from '../../../shared/serial';
 
+import type { CaptureAdmissionSample } from '../../../shared/capture-writer';
+
 export type SerialState =
     'idle' | 'selecting' | 'selected' | 'opening' | 'connected' | 'closing' | 'error';
 export interface SerialStatus {
@@ -70,6 +72,19 @@ export class SerialSession {
         this.automationInput = consume;
     }
     private framingValue = '';
+    /** Diagnostic-only callback on the owned synthetic serial port. */
+    captureAdmissionObserver() {
+        const generation = this.status.generation;
+        const port = this.port as (LocalSerialPort & {
+            __hubOwnedSerialRecordAdmission?: (sample: CaptureAdmissionSample) => void;
+        }) | undefined;
+        const observe = port?.__hubOwnedSerialRecordAdmission;
+        if (!observe) return undefined;
+        return (sample: CaptureAdmissionSample) => {
+            if (this.port === port && this.status.generation === generation && this.capture)
+                observe(sample);
+        };
+    }
     get framing() {
         return this.framingValue;
     }

@@ -99,6 +99,7 @@ export function serialCaptureBackend(
                             },
                         },
                     ),
+                session.captureAdmissionObserver(),
             );
             return { ...capture, requestBytes: bytesBase64(payload), deviceTime: clock.finish() };
         },

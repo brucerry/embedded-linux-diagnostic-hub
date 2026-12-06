@@ -1,4 +1,4 @@
-import { CaptureWriter } from './capture-writer';
+import { CaptureWriter, type CaptureAdmissionSample } from './capture-writer';
 import { storageError, type CaptureHeader, type CaptureRepository } from './capture-store';
 import type {
     CommandOutputSink,
@@ -12,6 +12,7 @@ export async function captureToRepository(
     header: CaptureHeader,
     signal: AbortSignal,
     produce: (sink: CommandOutputSink, signal: AbortSignal) => Promise<StreamedCommandCapture>,
+    observe?: (sample: CaptureAdmissionSample) => void,
 ): Promise<StoredCommandCapture> {
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -19,7 +20,7 @@ export async function captureToRepository(
     if (signal.aborted) cancel();
     let writer: CaptureWriter;
     try {
-        writer = await CaptureWriter.begin(store, header, cancel);
+        writer = await CaptureWriter.begin(store, header, cancel, observe);
     } catch (error) {
         signal.removeEventListener('abort', cancel);
         throw error; // No command was sent; storage initialization must fail closed.

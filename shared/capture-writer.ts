@@ -12,6 +12,12 @@ import {
 } from './capture-store';
 
 /** One producer awaits append; flush/seal is the durable fence before any later command. */
+export interface CaptureAdmissionSample {
+    readonly bytes: number;
+    readonly elapsedMs: number;
+    readonly batchGateMs: number;
+    readonly batchGateCount: number;
+}
 export class CaptureWriter {
     private pending: CaptureFrame[] = [];
     private pendingBytes = 0;
@@ -32,6 +38,7 @@ export class CaptureWriter {
         private store: CaptureRepository,
         capture: StoredCapture,
         private onFailure: (error: CaptureStorageError) => void,
+        private onAdmissionSample?: (sample: CaptureAdmissionSample) => void,
     ) {
         this.last = capture;
     }
@@ -39,8 +46,9 @@ export class CaptureWriter {
         store: CaptureRepository,
         header: CaptureHeader,
         onFailure: (error: CaptureStorageError) => void = () => {},
+        onAdmissionSample?: (sample: CaptureAdmissionSample) => void,
     ) {
-        return new CaptureWriter(store, await store.begin(header), onFailure);
+        return new CaptureWriter(store, await store.begin(header), onFailure, onAdmissionSample);
     }
     get id() {
         return this.last.id;
@@ -129,6 +137,9 @@ export class CaptureWriter {
                 ),
             );
         this.accepting = true;
+        const observe = stream === 'serial' ? this.onAdmissionSample : undefined;
+        const start = observe ? performance.now() : 0;
+        let gateMs = 0, gateCount = 0, admitted = false;
         try {
             isoTime(receivedAt);
             if (!(bytes instanceof Uint8Array) || !['stdout', 'stderr', 'serial'].includes(stream))
@@ -149,12 +160,17 @@ export class CaptureWriter {
                 this.check();
                 const length = Math.min(CAPTURE_STORAGE.frameBytes, bytes.length - offset);
                 if (this.pendingBytes + length + 256 > CAPTURE_STORAGE.batchBytes) {
+                    const gateStart = observe ? performance.now() : 0;
                     await this.drain();
                     this.check();
                     // A previous in-flight batch may have left the pending batch full.
                     if (this.pendingBytes + length + 256 > CAPTURE_STORAGE.batchBytes) {
                         await this.drain();
                         this.check();
+                    }
+                    if (observe) {
+                        gateCount++;
+                        gateMs += performance.now() - gateStart;
                     }
                 }
                 // Buffer.slice aliases its input in Node; always copy into an owned Uint8Array.
@@ -180,9 +196,18 @@ export class CaptureWriter {
                     this.timer = undefined;
                     void this.flushPending().catch(() => {});
                 }, 50);
+            admitted = true;
         } catch (error) {
             throw this.broken(error);
         } finally {
+            if (observe && admitted) {
+                try {
+                    observe({ bytes: bytes.byteLength, elapsedMs: performance.now() - start,
+                        batchGateMs: gateMs, batchGateCount: gateCount });
+                } catch {
+                    // A diagnostic observation cannot change the storage outcome.
+                }
+            }
             this.accepting = false;
         }
     }
