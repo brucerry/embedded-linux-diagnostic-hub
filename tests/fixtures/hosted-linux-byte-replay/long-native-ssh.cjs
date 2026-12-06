@@ -61,7 +61,10 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     };
     const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
     const previewMode=/^persistent-preview-(match|exclude)$/.exec(workload)?.[1];
-    const heapMode=/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
+    const setupMode=/^persistent-setup-(rebuild|reuse)$/.exec(workload)?.[1];
+    const setupWitness=setupMode?require('./reuse-setup.cjs'):null;
+    const setupActions=[];
+    const heapMode=setupMode?'sparse':/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
     const heapProbe=heapMode?require('./renderer-heap-calibration.cjs'):null;
     const heapProbes=[];
     const shortCleanup=Boolean(readback||previewMode||heapMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
@@ -115,10 +118,14 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;},
                 async run(){return marker('persistent-run',async()=>{
                     const command=require('./rearm-capture.cjs').next;
-                    await startFixedCommand(page,expect,command,stage,controls?{label:preview.LABEL,beforeRun:()=>controls.arm()}:{});
+                    const setupAction=setupWitness?.action(setupMode,setupActions.length+1);
+                    if(setupAction)stage('persistent-setup-'+setupAction);
+                    if(setupAction==='reuse')await setupWitness.runConfigured(page,expect,stage);
+                    else await startFixedCommand(page,expect,command,stage,controls?{label:preview.LABEL,beforeRun:()=>controls.arm()}:{});
                     try{
                         const pinned=await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
                         stage('persistent-capture-ready');
+                        if(setupWitness){setupWitness.assertCommand(pinned.record,command);setupActions.push(setupAction);}
                         if(controls){
                             stage('persistent-preview-witness');
                             const receipt=await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,'external');
@@ -174,7 +181,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
             if(controls)a.deepEqual(shown,Array(3).fill(previewMode==='match'));
             if(heapProbe)a.deepEqual(heapProbes.map(x=>x[0]),heapProbe.LABELS);
-            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {}),...(heapProbe?{heapProbes}: {})};
+            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {}),...(heapProbe?{heapProbes}: {}),...(setupWitness?{setupActions}: {})};
         }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();
