@@ -7,7 +7,6 @@ import {
     CAPTURE_STORAGE,
     CaptureStorageError,
     appendFrames,
-    base64Bytes,
     boundedCapturePage,
     captureHeader,
     captureVerifier,
@@ -29,6 +28,22 @@ import {
 } from '../shared/capture-store';
 
 /** Journal bytes are already frame-validated; the view must not include surrounding bytes. */
+export function decodeNativeJournalBytes(value: unknown): Uint8Array {
+    if (
+        typeof value !== 'string' ||
+        value.length > Math.ceil(CAPTURE_STORAGE.frameBytes / 3) * 4 ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+    )
+        throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
+    const decoded = Buffer.from(value, 'base64');
+    if (decoded.byteLength > CAPTURE_STORAGE.frameBytes)
+        throw new CaptureStorageError('backlog', 'Raw byte encoder exceeded its bounded frame budget.');
+    if (decoded.toString('base64') !== value)
+        throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
+    // Keep the same owned, plain Uint8Array as the shared decoder.
+    return Uint8Array.from(decoded);
+}
+
 function encodeNativeJournalBytes(bytes: Uint8Array) {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
@@ -178,7 +193,7 @@ async function* committedFrames(
                     'integrity',
                     'Native journal has unexpected committed frames.',
                 );
-            const frame = { ...raw, bytes: base64Bytes(raw.bytes) } as CaptureFrame;
+            const frame = { ...raw, bytes: decodeNativeJournalBytes(raw.bytes) } as CaptureFrame;
             verifier.append(frame);
             yield { type: 'frame', frame };
         }
