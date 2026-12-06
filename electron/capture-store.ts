@@ -975,6 +975,11 @@ export class NativeCaptureStore implements CaptureRepository {
     }
 }
 
+export class CaptureExportCancelled extends CaptureStorageError {
+    constructor() {
+        super('io', 'Export cancelled before file commit.');
+    }
+}
 /** Destination comes only from a trusted native Save dialog. Failure never replaces an existing file. */
 export async function saveCaptureExport(
     destination: string,
@@ -983,8 +988,7 @@ export async function saveCaptureExport(
     signal?: AbortSignal,
 ) {
     const check = () => {
-        if (signal?.aborted)
-            throw new CaptureStorageError('io', 'Export cancelled before file commit.');
+        if (signal?.aborted) throw new CaptureExportCancelled();
     };
     check();
     destination = path.resolve(destination);
@@ -1053,7 +1057,14 @@ export async function saveCaptureExport(
     } catch (error) {
         throw storageError(error);
     } finally {
-        await handle?.close();
-        if (created && !committed) await fs.unlink(temporary).catch(() => {});
+        try {
+            await handle?.close();
+        } finally {
+            if (created && !committed)
+                await fs.unlink(temporary).catch((error) => {
+                    if (signal?.aborted && (error as NodeJS.ErrnoException).code !== 'ENOENT')
+                        throw storageError(error);
+                });
+        }
     }
 }

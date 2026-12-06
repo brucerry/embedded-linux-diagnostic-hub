@@ -45,7 +45,22 @@ export default function StoredSerialResults(props: Props) {
         [format, setFormat] = useState<CaptureReportFormat>('json'),
         [revision, setRevision] = useState(0),
         [confirmClear, setConfirmClear] = useState(false);
-    const job = useRef<Awaited<ReturnType<typeof startBrowserCaptureExport>> | null>(null);
+    const job = useRef<{ cancel(): Promise<void> } | null>(null);
+    const [canCancel, setCanCancel] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
+    const cancelExport = async () => {
+        const owned = job.current;
+        if (!owned || cancelling) return;
+        setCancelling(true);
+        setNotice('Waiting for export cleanup…');
+        try {
+            await owned.cancel();
+        } catch (error) {
+            if (job.current === owned) setFailure(message(error));
+        } finally {
+            if (job.current === owned) setCancelling(false);
+        }
+    };
     const filter = useMemo<CaptureFilter>(
         () => ({
             transport,
@@ -148,13 +163,29 @@ export default function StoredSerialResults(props: Props) {
                         'unsupported',
                         'Native capture export is unavailable.',
                     );
-                const result = await bridge({ op: 'export', format, scope: chosen });
-                if (!result.ok)
-                    throw new CaptureStorageError(
-                        result.error.code as CaptureStorageError['code'],
-                        result.error.message,
-                    );
-                setNotice(result.value ? 'Export saved.' : 'Export cancelled.');
+                const call = async (request: Parameters<typeof bridge>[0]) => {
+                    const result = await bridge(request);
+                    if (!result.ok)
+                        throw new CaptureStorageError(
+                            result.error.code as CaptureStorageError['code'],
+                            result.error.message,
+                        );
+                    return result.value;
+                };
+                const attempt = await call({ op: 'export-prepare', format, scope: chosen });
+                if (typeof attempt !== 'string')
+                    throw new CaptureStorageError('integrity', 'Native export attempt missing.');
+                const completed = call({ op: 'export-run', attempt });
+                job.current = {
+                    cancel: async () => {
+                        await call({ op: 'export-cancel', attempt });
+                    },
+                };
+                setCanCancel(true);
+                const saved = await completed;
+                if (typeof saved !== 'boolean')
+                    throw new CaptureStorageError('integrity', 'Native export result missing.');
+                setNotice(saved ? 'Export saved.' : 'Export cancelled.');
             } else {
                 const download = await startBrowserCaptureExport(
                     format,
@@ -170,6 +201,7 @@ export default function StoredSerialResults(props: Props) {
                     },
                 );
                 job.current = download;
+                setCanCancel(true);
                 setNotice('Exporting complete stored captures…');
                 await download.completed;
                 setFailure('');
@@ -182,6 +214,8 @@ export default function StoredSerialResults(props: Props) {
             setNotice('Export did not complete; stored captures are retained.');
         } finally {
             job.current = null;
+            setCanCancel(false);
+            setCancelling(false);
             action(false);
         }
     };
@@ -537,12 +571,11 @@ export default function StoredSerialResults(props: Props) {
                 >
                     Download QA results
                 </button>
-                {busy && job.current && (
+                {busy && canCancel && (
                     <button
                         className="button danger"
-                        onClick={() =>
-                            void job.current?.cancel().catch((error) => setFailure(message(error)))
-                        }
+                        disabled={cancelling}
+                        onClick={() => void cancelExport()}
                     >
                         Cancel export
                     </button>

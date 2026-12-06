@@ -1,6 +1,7 @@
-import { NativeCaptureStore, saveCaptureExport } from './capture-store';
-import { CaptureRpcServer, type CaptureRpcReply } from '../shared/capture-rpc';
-import { CaptureStorageError } from '../shared/capture-store';
+import { randomUUID } from 'node:crypto';
+import { CaptureExportCancelled, NativeCaptureStore, saveCaptureExport } from './capture-store';
+import { captureRpcRequest, CaptureRpcServer, type CaptureRpcReply } from '../shared/capture-rpc';
+import { CaptureStorageError, storageError } from '../shared/capture-store';
 import { captureScope } from '../shared/capture-query';
 import {
     streamCaptureReport,
@@ -14,6 +15,18 @@ export class NativeCaptureHost {
     private exports = new Set<Promise<boolean>>();
     private shutting?: Promise<void>;
     private closing = false;
+    private epoch = 0;
+    private attempts = new Map<
+        string,
+        {
+            epoch: number;
+            until: number;
+            format: CaptureReportFormat;
+            scope: CaptureReportScope;
+            controller: AbortController;
+            done?: Promise<boolean>;
+        }
+    >();
     private constructor(
         private store: NativeCaptureStore,
         private destination: (format: CaptureReportFormat) => Promise<string | null>,
@@ -36,12 +49,69 @@ export class NativeCaptureHost {
                 ok: false,
                 error: { code: 'io', message: 'Native capture storage is shutting down.' },
             });
+        if (
+            request &&
+            typeof request === 'object' &&
+            'op' in request &&
+            ['export-prepare', 'export-run', 'export-cancel'].includes(String(request.op))
+        )
+            return this.ownedExport(request);
         return this.server.dispatch(request);
     }
+    private async ownedExport(input: unknown): Promise<CaptureRpcReply> {
+        try {
+            const r = captureRpcRequest(input),
+                now = performance.now();
+            for (const [id, job] of this.attempts)
+                if (!job.done && now >= job.until) this.attempts.delete(id);
+            if (r.op === 'export-prepare') {
+                if (this.attempts.size >= 2)
+                    throw new CaptureStorageError(
+                        'busy',
+                        'Finish another native capture export first.',
+                    );
+                const id = randomUUID();
+                this.attempts.set(id, {
+                    epoch: this.epoch,
+                    until: now + 15000,
+                    format: r.format as CaptureReportFormat,
+                    scope: captureScope(r.scope),
+                    controller: new AbortController(),
+                });
+                return { ok: true, value: id };
+            }
+            const id = r.attempt as string,
+                job = this.attempts.get(id);
+            if (!job || job.epoch !== this.epoch) {
+                if (r.op === 'export-cancel') return { ok: true, value: null };
+                throw new CaptureStorageError('invalid', 'Export attempt is no longer current.');
+            }
+            if (r.op === 'export-cancel') {
+                job.controller.abort();
+                if (!job.done) {
+                    this.attempts.delete(id);
+                    return { ok: true, value: false };
+                }
+                return { ok: true, value: await job.done };
+            }
+            if (job.done) throw new CaptureStorageError('busy', 'Export attempt already started.');
+            job.done = this.save(job.format, job.scope, job.controller.signal);
+            try {
+                return { ok: true, value: await job.done };
+            } finally {
+                if (this.attempts.get(id) === job) this.attempts.delete(id);
+            }
+        } catch (error) {
+            const e = storageError(error);
+            return { ok: false, error: { code: e.code, message: e.message } };
+        }
+    }
     reset() {
+        this.epoch++;
+        for (const [id, job] of this.attempts) if (!job.done) this.attempts.delete(id);
         return this.server.reset();
     }
-    private save(format: CaptureReportFormat, scope: CaptureReportScope) {
+    private save(format: CaptureReportFormat, scope: CaptureReportScope, signal?: AbortSignal) {
         if (this.closing || this.exports.size >= 2)
             return Promise.reject(
                 new CaptureStorageError('busy', 'Finish another native capture export first.'),
@@ -50,15 +120,22 @@ export class NativeCaptureHost {
         const pending = (async () => {
             const pin = await this.store.pin();
             try {
+                if (signal?.aborted) return false;
                 const file = await this.destination(format);
-                if (!file) return false;
+                if (!file || signal?.aborted) return false;
                 // Native Save dialog confirmation is the sole authority to replace a destination.
                 await saveCaptureExport(
                     file,
-                    streamCaptureReport(this.store, format, scope, pin.through),
+                    streamCaptureReport(this.store, format, scope, pin.through, () => {
+                        if (signal?.aborted) throw new CaptureExportCancelled();
+                    }),
                     true,
+                    signal,
                 );
                 return true;
+            } catch (error) {
+                if (error instanceof CaptureExportCancelled) return false;
+                throw error;
             } finally {
                 await pin.release();
             }
@@ -70,6 +147,7 @@ export class NativeCaptureHost {
     shutdown() {
         return (this.shutting ??= (async () => {
             this.closing = true;
+            for (const [id, job] of this.attempts) if (!job.done) this.attempts.delete(id);
             const failures: unknown[] = [],
                 pendingExports = [...this.exports];
             try {
