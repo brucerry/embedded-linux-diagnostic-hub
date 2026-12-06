@@ -1,7 +1,7 @@
-name: Hub Linux matched persistent SSH detail memory
+name: Hub Linux short paired SSH capture cleanup
 on:
     push:
-        branches: [ci/v060-linux-persistent-detail-timed-20261206]
+        branches: [ci/v060-linux-persistent-cleanup-comparison-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,10 +12,10 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-persistent-detail-timed-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-persistent-cleanup-comparison-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 155
+        timeout-minutes: 30
         defaults:
             run:
                 shell: bash
@@ -86,7 +86,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Compare timed persistent SSH captures with and without details
+            - name: Compare exact selected capture cleanup paths
               run: |
                   set -euo pipefail
                   umask 077
@@ -118,11 +118,10 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs" "$lane/persistent-timed-pair.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs" "$lane/persistent-timed-pair.test.cjs" "$lane/short-cleanup-pair.test.cjs"
                   mkdir -m 700 "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend electron shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
-                  # At most 182 captures per fresh arm. The disposable 4096-event ledger
-                  # leaves headroom above the six ordinary events per capture; no drops allowed.
+                  # Preserve the disposable no-drop ledger guard in each fresh three-capture arm.
                   python3 -IB - "$work/peer/tests/fixtures/memory-product-gateway-target.ts" <<'PYTHON'
                   import pathlib,sys
                   p=pathlib.Path(sys.argv[1]);s=p.read_text()
@@ -133,20 +132,20 @@ jobs:
                   ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
                   install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$lane/owned-persistent.test.ts" "$lane/owned-persistent-native.test.ts" "$lane/persistent-channel-origin.ts" "$lane/persistent-channel-origin.test.ts" "$work/peer/"
                   (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts owned-persistent.test.ts owned-persistent-native.test.ts persistent-channel-origin.test.ts)
-                  for arm in control details; do
+                  for arm in ui storage; do
                       mkdir -m 700 "$work/$arm"
                       export HUB_REARM_STAGE_PATH="$work/$arm/stages.txt"
                       driver_status=0
-                      timeout --kill-after=5s 4290s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
+                      timeout --kill-after=5s 360s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
                           xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--ssh-persistent-timed-$arm" > "$work/$arm-gui.json" || driver_status=$?
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--ssh-persistent-cleanup-$arm" > "$work/$arm-gui.json" || driver_status=$?
                       if (( driver_status != 0 )); then
                           stage=pre-pilot
                           if [[ -f "$work/repeat-stage.txt" && ! -L "$work/repeat-stage.txt" && $(wc -c < "$work/repeat-stage.txt") -le 262144 ]]; then
                               last=$(tail -n 1 "$work/repeat-stage.txt")
                               if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
                           fi
-                          printf '::error title=Packaged timed SSH pair failed::%s %s (observer exit %s)\n' "$arm" "$stage" "$driver_status"
+                          printf '::error title=Packaged short SSH cleanup pair failed::%s %s (observer exit %s)\n' "$arm" "$stage" "$driver_status"
                           exit "$driver_status"
                       fi
                       test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
@@ -156,9 +155,9 @@ jobs:
                   const fs=require('node:fs'),path=require('node:path');
                   const [work,image,asar,lane]=process.argv.slice(2);
                   const read=name=>JSON.parse(fs.readFileSync(path.join(work,name),'utf8'));
-                  const rows=['control','details'].map(arm=>({closure:read(arm+'-exit.json'),gui:read(arm+'-gui.json')}));
-                  const result=require(path.join(lane,'persistent-timed-pair.cjs')).auditPair(rows,{image,asar});
-                  console.log('::notice title=Packaged timed SSH capture detail comparison::'+JSON.stringify({
+                  const rows=['ui','storage'].map(arm=>({closure:read(arm+'-exit.json'),gui:read(arm+'-gui.json')}));
+                  const result=require(path.join(lane,'short-cleanup-pair.cjs')).auditCleanupPair(rows,{image,asar});
+                  console.log('::notice title=Packaged short SSH capture cleanup comparison::'+JSON.stringify({
                       source:process.env.HUB_PRODUCT_SHA,...result
                   }));
                   NODE

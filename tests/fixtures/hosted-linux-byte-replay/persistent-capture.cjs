@@ -13,8 +13,8 @@ function auditCatalog(rows,seen){
     a.equal(row.pendingObservation,null);
     return row.id;
 }
-async function drive({generation,identity,catalog,run,verifyPeer,openUi,clearUi,deleteOne,settle,sample,disconnect},count=3){
-    a.equal(count,3);
+async function drive({generation,identity,catalog,run,verifyPeer,openUi,clearUi,deleteOne,settle,sample,disconnect},count=3,details=true){
+    a.equal(count,3);a.equal(typeof details,"boolean");
     const token=await generation(), owners=await identity(), seen=new Set(), samples=[];
     a.match(token,/^.{1,128}$/);
     const unchanged=async()=>{
@@ -32,11 +32,13 @@ async function drive({generation,identity,catalog,run,verifyPeer,openUi,clearUi,
         const id=auditCatalog(await catalog(),seen);
         seen.add(id);
         samples.push(await sample('stored-'+i));
-        a.equal(await openUi(id),true);
-        samples.push(await sample('ui-open-'+i));
-        a.equal(await clearUi(id),true);
-        a.equal(auditCatalog(await catalog(),new Set()),id);
-        samples.push(await sample('ui-cleared-'+i));
+        if(details){
+            a.equal(await openUi(id),true);
+            samples.push(await sample('ui-open-'+i));
+            a.equal(await clearUi(id),true);
+            a.equal(auditCatalog(await catalog(),new Set()),id);
+            samples.push(await sample('ui-cleared-'+i));
+        }
         a.equal(await deleteOne(id),true);
         a.deepEqual(await catalog(),[]);
         await settle();
@@ -47,7 +49,7 @@ async function drive({generation,identity,catalog,run,verifyPeer,openUi,clearUi,
     a.equal(await generation(),'');
     a.deepEqual(await identity(),owners);
     a.equal(await verifyPeer(count,true),true);
-    return {connectionGenerations:1,completedCaptures:count,verifiedBytes:96*count,uiCleared:true,storageCleared:true,
+    return {connectionGenerations:1,completedCaptures:count,verifiedBytes:96*count,uiCleared:details,storageCleared:true,
         retired:true,samples,fullMemoryQualification:false,reviewedLimitsApplied:false};
 }
 async function driveTimed({generation,identity,catalog,run,verifyPeer,openUi,clearUi,deleteOne,settle,sample,disconnect},

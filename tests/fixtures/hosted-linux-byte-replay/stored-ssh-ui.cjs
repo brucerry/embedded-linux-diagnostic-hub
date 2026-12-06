@@ -38,6 +38,19 @@ function controls(page,expect,id,stage=()=>{}){
             await label.click({timeout:T});await expect(detail).toHaveJSProperty('open',false,{timeout:T});
             await expect(item).toBeVisible({timeout:T});return true;
         },
+        async removeViaStorage(){
+            await validate();
+            stage('stored-direct-delete');
+            await expect(item).not.toBeChecked({timeout:T});
+            const response=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),id);
+            a.equal(response.ok,true);
+            stage('stored-direct-refresh');
+            const refresh=scope.getByRole('button',{name:'Refresh stored results',exact:true});
+            await expect(refresh).toBeEnabled({timeout:T});await refresh.click({timeout:T});
+            await expect(scope.getByRole('checkbox')).toHaveCount(0,{timeout:T});
+            await expect(row).toHaveCount(0,{timeout:T});
+            return true;
+        },
         async remove(){
             await validate();
             stage('stored-selection');

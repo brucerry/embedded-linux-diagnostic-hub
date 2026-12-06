@@ -59,6 +59,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             return {main:m,renderer:r,mainNavigation:navigations};
         }
     };
+    const shortCleanup=['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
     const series=[];
     const boundaries=new Map();
     const sample=async(label)=>{
@@ -77,10 +78,17 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             if(total.pssBytes!==null)a.equal(buckets.reduce((n,r)=>n+r.pssBytes,0),total.pssBytes);
             boundaries.set(label,grouped);
         }
+        if(shortCleanup){
+            const groups=checkpointByRole(rows);
+            const rolePssBytes=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v.pssBytes]));
+            a.ok(Object.values(rolePssBytes).every(x=>Number.isSafeInteger(x)&&x>0));
+            a.equal(Object.values(rolePssBytes).reduce((x,y)=>x+y),total.pssBytes);
+            return {label,...total,rolePssBytes};
+        }
         return {label,...total};
     };
     try{
-        if(['persistent-capture','persistent-timed-control','persistent-timed-details'].includes(workload)){
+        if(shortCleanup||['persistent-capture','persistent-timed-control','persistent-timed-details'].includes(workload)){
             stage('persistent-connect');
             await linkIo.connect();
             const marker=async(name,fn)=>{stage(name);return await fn();};
@@ -120,14 +128,19 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 },
                 openUi:id=>marker('persistent-open-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).open()),
                 clearUi:id=>marker('persistent-close-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).close()),
-                deleteOne:id=>marker('persistent-delete-stored-ui',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).remove()),
+                deleteOne:id=>{
+                    const c=require('./stored-ssh-ui.cjs').controls(page,expect,id,stage);
+                    return workload==='persistent-cleanup-storage'?
+                        marker('persistent-delete-exact-storage',()=>c.removeViaStorage()):
+                        marker('persistent-delete-stored-ui',()=>c.remove());
+                },
                 settle:()=>sleep(750), sample,
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
             };
-            const result=workload==='persistent-capture'?await drive(io):
+            const result=shortCleanup?await drive(io,3,false):workload==='persistent-capture'?await drive(io):
                 await driveTimed(io,{details:workload==='persistent-timed-details',runTiming:runTimedNative});
             a.equal(navigations,0);
-            const rolePss=workload==='persistent-capture'?null:
+            const rolePss=(shortCleanup||workload==='persistent-capture')?null:
                 compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
             return {...result,rolePss,workload,mode:'normal'};
         }
