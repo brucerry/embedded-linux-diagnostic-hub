@@ -48,7 +48,7 @@ function flow(page){return page.getByRole('region',{name:'Automation',exact:true
 async function setup(page,section){
     await flow(page).getByRole('navigation',{name:'Automation setup steps'}).getByRole('button',{name:new RegExp(section)}).click({timeout:T});
 }
-async function startFixedCommand(page,expect,command,mark=()=>{}){
+async function startFixedCommand(page,expect,command,mark=()=>{},options={}){
     const lane=command===old?'old-':'new-';
     a.ok(command===old||command===next);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:T});
@@ -64,6 +64,7 @@ async function startFixedCommand(page,expect,command,mark=()=>{}){
     a.ok(await removes.count()<=1);
     await label('Enabled').check({timeout:T});
     await label('Command 1 script').fill(command,{timeout:T});
+    if(options.label!==undefined)await label('Step 1 name (optional)').fill(options.label,{timeout:T});
     mark(lane+'command-entered');
     await setup(page,'Timing');
     await label('Command timeout').fill('60',{timeout:T});
@@ -73,6 +74,7 @@ async function startFixedCommand(page,expect,command,mark=()=>{}){
     await label('Capture device time').uncheck({timeout:T});
     mark(lane+'timing-set');
     await setup(page,'Review');
+    if(options.beforeRun)await options.beforeRun();
     const run=flow(page).getByRole('button',{name:'Run once',exact:true});
     await expect(run).toBeEnabled({timeout:T});await run.click({timeout:T});mark(lane+'run-clicked');
 }

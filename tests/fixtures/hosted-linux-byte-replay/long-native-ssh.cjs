@@ -60,7 +60,8 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
         }
     };
     const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
-    const shortCleanup=Boolean(readback)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
+    const previewMode=/^persistent-preview-(match|exclude)$/.exec(workload)?.[1];
+    const shortCleanup=Boolean(readback||previewMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
     const series=[];
     const boundaries=new Map();
     const sample=async(label)=>{
@@ -93,15 +94,25 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             stage('persistent-connect');
             await linkIo.connect();
             const marker=async(name,fn)=>{stage(name);return await fn();};
+            const preview=previewMode?require('./short-preview-ui.cjs'):null;
+            const controls=preview?.previewControls(page,expect,previewMode);
+            const shown=[];
             const io={
                 generation:linkIo.generation, identity:linkIo.identity,
                 async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;},
                 async run(){return marker('persistent-run',async()=>{
                     const command=require('./rearm-capture.cjs').next;
-                    await startFixedCommand(page,expect,command,stage);
+                    await startFixedCommand(page,expect,command,stage,controls?{label:preview.LABEL,beforeRun:()=>controls.arm()}:{});
                     try{
                         const pinned=await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
                         stage('persistent-capture-ready');
+                        if(controls){
+                            stage('persistent-preview-witness');
+                            const receipt=await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,'external');
+                            stage('persistent-preview-observe');
+                            shown.push(await controls.observe(pinned.record));
+                            return receipt;
+                        }
                         if(readback){
                             stage('persistent-readback-'+readback);
                             return await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,readback);
@@ -134,6 +145,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 openUi:id=>marker('persistent-open-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).open()),
                 clearUi:id=>marker('persistent-close-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).close()),
                 deleteOne:id=>{
+                    if(controls)return marker('persistent-preview-delete',()=>controls.remove(id));
                     const c=require('./stored-ssh-ui.cjs').controls(page,expect,id,stage);
                     return workload==='persistent-cleanup-storage'?
                         marker('persistent-delete-exact-storage',()=>c.removeViaStorage()):
@@ -147,7 +159,8 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             a.equal(navigations,0);
             const rolePss=(shortCleanup||workload==='persistent-capture')?null:
                 compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
-            return {...result,rolePss,workload,mode:'normal'};
+            if(controls)a.deepEqual(shown,Array(3).fill(previewMode==='match'));
+            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {})};
         }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();
