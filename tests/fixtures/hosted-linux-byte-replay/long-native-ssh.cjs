@@ -2,7 +2,8 @@
 const a=require('node:assert/strict'),fs=require('node:fs');
 const {runTimedNative}=require('./timed-native-cycle.cjs');
 const {clearOwnedCaptures}=require('./repeat-ssh-capture.cjs');
-const {attemptRearm}=require('./rearm-ui.cjs');
+const {attemptRearm,connect}=require('./rearm-ui.cjs');
+const {linkOnlyCycle}=require('./link-only-cycle.cjs');
 const {procSample}=require('./memory-pilot.cjs');
 const {observeHelpers}=require('./helper-probe.cjs');
 const {parsePss,aggregate}=require('./pss-sample.cjs');
@@ -20,7 +21,7 @@ function memoryPss(row){
     a.equal(procSample(row.pid,row.start).start,row.start);
     return {...row,pssBytes:raw===undefined?null:parsePss(raw)};
 }
-async function runLongNative({app,page,expect,identity,openPeer,stage}){
+async function runLongNative({app,page,expect,identity,openPeer,stage,workload='capture'}){
     a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
     const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
     a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
@@ -28,7 +29,34 @@ async function runLongNative({app,page,expect,identity,openPeer,stage}){
     const peer=await openPeer();
     const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,creationTime})=>({pid,type,creationTime})));
     const owners={main:identity.mainPid,renderer:identity.rendererPid};
-    let original,known=false;
+    let original,known=false,prior=[],navigations=0;
+    const onNav=f=>{if(f===page.mainFrame())navigations++;};
+    page.on('framenavigated',onNav);
+    const linkIo={
+        async connect(){await connect(page,expect,peer,known,stage);known=true;},
+        async drop(){
+            await peer.dropLinkOnly();
+            await page.waitForFunction(()=>window.diagnosticHub.automationConnection()==='',undefined,{timeout:10000});
+        },
+        async disconnect(){
+            await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:10000});
+            await page.locator('.connection-button[data-connection="connected"]').click({timeout:10000});
+            await page.waitForFunction(()=>window.diagnosticHub.automationConnection()==='',undefined,{timeout:10000});
+        },
+        generation:()=>page.evaluate(()=>window.diagnosticHub.automationConnection()),
+        verifyPeer:which=>peer.verifyLinkOnly(which),
+        async catalog(){
+            const x=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
+            return {ok:x.ok,records:x.value?.records,next:x.value?.next};
+        },
+        reset:()=>peer.resetLinkOnly(),
+        async identity(){
+            const ids=await app.evaluate(({BrowserWindow})=>[process.pid,BrowserWindow.getAllWindows()[0]?.webContents.getOSProcessId()]);
+            a.deepEqual(ids,[identity.mainPid,identity.rendererPid]);
+            const [m,r]=ids.map(pid=>pid+'@'+procSample(pid).start);
+            return {main:m,renderer:r,mainNavigation:navigations};
+        }
+    };
     const series=[];
     const boundaries=new Map();
     const sample=async(label)=>{
@@ -50,9 +78,16 @@ async function runLongNative({app,page,expect,identity,openPeer,stage}){
         return {label,...total};
     };
     try{
-        const result=await runTimedNative({checkpoint:sample,cycle:async({phase,ordinal})=>{
+        const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();
             stage(phase+'-cycle');
+            if(workload==='link-only'){
+                const r=await linkOnlyCycle(linkIo,prior);
+                prior=r.generations;
+                if(phase==='measured'&&ordinal%5===0)series.push(await sample('measured-'+ordinal));
+                return {retired:r.retired,captureCatalogEmpty:r.captureCatalogEmpty,
+                    transportLossObserved:r.transportLossObserved,distinctGenerations:r.distinctGenerations};
+            }
             const r=await attemptRearm({app,page,expect,peer,procSample,identity,mark:stage,
                 checkpoint:async name=>stage(name),alreadyTrusted:known});
             a.deepEqual(r.lifecycle,{distinctGenerations:true,sameMainRendererLifetime:true,mainFrameNavigations:0});
@@ -67,7 +102,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage}){
         }});
         a.equal(boundaries.size,2);
         const rolePss=compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
-        return {...result,series,rolePss,mode:'normal',fullMemoryQualification:false};
-    }finally{await peer.close();}
+        return {...result,series,rolePss,workload,mode:'normal',fullMemoryQualification:false};
+    }finally{page.off('framenavigated',onNav);await peer.close();}
 }
 module.exports={runLongNative};

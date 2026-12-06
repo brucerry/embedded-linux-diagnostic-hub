@@ -21,8 +21,36 @@ export async function openOwnedRearmPeer(){
     };
     const events=(s:ProductTargetSnapshot, type:string, command:string)=>
         s.events.filter(e=>e.type===type&&e.command===command);
+    const controlEvidence=(s:ProductTargetSnapshot,ready:number,closed:boolean)=>{
+        a.equal(s.cache.droppedEvents,0);
+        a.equal(events(s,'exec-command',oldCommand).length,0);
+        a.equal(events(s,'exec-command',newCommand).length,0);
+        a.equal(events(s,'program-start',oldCommand).length,0);
+        a.equal(events(s,'program-start',newCommand).length,0);
+        const readyCount=s.events.filter(e=>e.type==='client-ready').length;
+        a.ok(readyCount<=ready,'extra authenticated client');
+        return readyCount===ready&&(closed?retired(s):s.owners.clients===1);
+    };
     return {
         descriptor:target.descriptor,
+        async verifyLinkOnly(which:string){
+            const phases:Record<string,[number,boolean]>={'before':[0,true],'first-ready':[1,false],
+                'loss-retired':[1,true],'second-ready':[2,false],'disconnect-retired':[2,true]};
+            a.ok(Object.hasOwn(phases,which));
+            const [ready,closed]=phases[which];
+            await bounded(s=>controlEvidence(s,ready,closed));
+            return true;
+        },
+        async dropLinkOnly(){
+            await bounded(s=>controlEvidence(s,1,false));
+            target.control({action:'disconnect-clients'});
+            await bounded(s=>controlEvidence(s,1,true));
+        },
+        resetLinkOnly(){
+            a.equal(controlEvidence(target.snapshot(),2,true),true);
+            target.control({action:'reset-events'});
+            a.equal(target.snapshot().cache.droppedEvents,0);
+        },
         async dropStalledCommand(){
             const s=await bounded(s=>events(s,'program-start',oldCommand).length===1&&s.owners.outputGates===1);
             a.equal(events(s,'program-complete',oldCommand).length,0);

@@ -3,7 +3,8 @@ const a=require('node:assert/strict');
 const {performance}=require('node:perf_hooks');
 const {setTimeout:sleep}=require('node:timers/promises');
 const POLICY=Object.freeze({warmupMs:300_000,measureMs:1_800_000,minCycles:100,minSpacingMs:18_000,hardMs:4_200_000});
-async function runTimedNative({cycle,checkpoint,now=()=>performance.now(),wait=sleep}) {
+async function runTimedNative({cycle,checkpoint,now=()=>performance.now(),wait=sleep,workload='capture'}) {
+    a.ok(['capture','link-only'].includes(workload));
     const p=POLICY;
     let previous=-Infinity;
     const clock=()=>{
@@ -15,7 +16,10 @@ async function runTimedNative({cycle,checkpoint,now=()=>performance.now(),wait=s
     const execute=async(phase,ordinal)=>{
         const start=bounded();
         const r=await cycle({phase,ordinal});
-        a.deepEqual(r,{retired:true,captureReadback:true,ownedRecordsCleared:true});
+        const evidence=workload==='capture'
+            ? {retired:true,captureReadback:true,ownedRecordsCleared:true}
+            : {retired:true,captureCatalogEmpty:true,transportLossObserved:true,distinctGenerations:true};
+        a.deepEqual(r,evidence);
         const end=bounded();
         if(end-start<p.minSpacingMs) await wait(p.minSpacingMs-(end-start));
         bounded();

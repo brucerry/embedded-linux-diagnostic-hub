@@ -1,7 +1,7 @@
 name: Hub packaged SSH timed memory diagnostic
 on:
     push:
-        branches: [ci/v060-linux-ssh-role-memory-20261206]
+        branches: [ci/v060-linux-ssh-link-control-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-ssh-role-memory-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-ssh-link-control-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -118,7 +118,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs"
                   mkdir -m 700 "$work/rearm" "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
                   # Increase only the disposable SSH peer's bounded test ledger. Retain the no-drop guard.
@@ -136,7 +136,7 @@ jobs:
                   driver_status=0
                   timeout --kill-after=5s 4450s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-rearm-timed > "$work/gui.json" || driver_status=$?
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-link-timed > "$work/gui.json" || driver_status=$?
                   if (( driver_status != 0 )); then
                       stage=pre-pilot
                       if [[ -f "$work/repeat-stage.txt" && ! -L "$work/repeat-stage.txt" && $(wc -c < "$work/repeat-stage.txt") -le 262144 ]]; then
@@ -154,7 +154,7 @@ jobs:
                   a.equal(closure.noOwnedChildren,true);a.equal(closure.driverExit,0);
                   a.equal(gui.artifactSHA256,image);a.equal(gui.asarSHA256,asar);
                   for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
-                  a.equal(proof.mode,'normal');
+                  a.equal(proof.mode,'normal');a.equal(proof.workload,'link-only');
                   a.ok(proof.warmupMs>=300000&&proof.measuredMs>=1800000&&proof.measuredCycles>=100);
                   a.equal(proof.series.length,Math.floor(proof.measuredCycles/5));
                   a.equal(proof.fullMemoryQualification,false);a.equal(proof.reviewedLimitsApplied,false);
@@ -173,8 +173,8 @@ jobs:
                   }
                   a.equal(Object.values(p.roles).reduce((n,r)=>n+r.beforePssObserved,0),proof.measuredBaseline.pssObserved);
                   a.equal(Object.values(p.roles).reduce((n,r)=>n+r.afterPssObserved,0),proof.final.pssObserved);
-                  console.log('::notice title=Packaged timed SSH memory diagnostic::'+JSON.stringify({
-                    source:process.env.HUB_PRODUCT_SHA,image,asar,mode:proof.mode,warmupMs:Math.round(proof.warmupMs),
+                  console.log('::notice title=Packaged SSH link-only role memory::'+JSON.stringify({
+                    source:process.env.HUB_PRODUCT_SHA,image,asar,mode:proof.mode,workload:proof.workload,warmupMs:Math.round(proof.warmupMs),
                     measuredMs:Math.round(proof.measuredMs),measuredCycles:proof.measuredCycles,
                     cold:s(proof.cold),baseline:s(proof.measuredBaseline),final:s(proof.final),readings:proof.series.length,
                     processScope:'electron-reported-app-processes',cleanExit:true,fullMemoryQualification:false,releaseQualified:false,rolePss
