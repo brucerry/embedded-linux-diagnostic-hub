@@ -1,7 +1,7 @@
 name: Hub Linux persistent SSH capture retirement
 on:
     push:
-        branches: [ci/v060-linux-persistent-peer-proof-20261206]
+        branches: [ci/v060-linux-persistent-channel-origin-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-persistent-peer-proof-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-persistent-channel-origin-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -130,8 +130,8 @@ jobs:
                   p.write_text(s.replace(line,'if (events.length === 4096)'))
                   PYTHON
                   ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
-                  install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$lane/owned-persistent.test.ts" "$lane/owned-persistent-native.test.ts" "$work/peer/"
-                  (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts owned-persistent.test.ts owned-persistent-native.test.ts)
+                  install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$lane/owned-persistent.test.ts" "$lane/owned-persistent-native.test.ts" "$lane/persistent-channel-origin.ts" "$lane/persistent-channel-origin.test.ts" "$work/peer/"
+                  (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts owned-persistent.test.ts owned-persistent-native.test.ts persistent-channel-origin.test.ts)
                   export HUB_REARM_STAGE_PATH="$work/stages.txt"
                   driver_status=0
                   timeout --kill-after=5s 360s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \

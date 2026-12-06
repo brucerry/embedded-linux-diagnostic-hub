@@ -1,3 +1,4 @@
+import {channelOrigin} from './persistent-channel-origin';
 import a from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createProductTarget,type ProductTargetSnapshot} from './tests/fixtures/memory-product-gateway-target';
@@ -45,7 +46,8 @@ export async function openOwnedRearmPeer(){
             if(commands.length!==count||new Set(commands.map(e=>e.channel)).size!==count)return 'peer-exec-count';
             if(done.length!==count||!done.every((e,i)=>e.channel===commands[i].channel&&e.sequence>commands[i].sequence&&e.bytes===96))return 'peer-completion-count';
             if(x.clients!==(finished?0:1))return 'peer-client-owners';
-            for(const [value,label] of [[x.channels,'peer-channel-owners'],[x.pumps,'peer-pump-owners'],
+            if(x.channels>0)return channelOrigin(s.events,x.channels,newCommand);
+            for(const [value,label] of [[x.pumps,'peer-pump-owners'],
                 [x.pendingOpen,'peer-pending-opens'],[x.pendingWriteCallbacks,'peer-pending-writes'],
                 [x.delays,'peer-delay-owners'],[x.outputGates,'peer-output-gates']] as const)if(value!==0)return label;
             return 'peer-owners-idle';

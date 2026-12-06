@@ -1,0 +1,28 @@
+import {DEVICE_CLOCK_COMMAND} from './shared/diagnostics/device-clock';
+type Row={type:string;channel?:number;command?:string};
+export function channelOrigin(events:readonly Row[],count:number,command:string){
+    if(!Number.isSafeInteger(count)||count<=0||count>64)return 'peer-channel-invalid';
+    const active=new Map<number,'exec'|'shell'>();
+    const executed=new Map<number,string>();
+    for(const e of events){
+        if(!['exec-open','shell-open','exec-command','channel-close'].includes(e.type))continue;
+        if(!Number.isSafeInteger(e.channel)||e.channel!<=0)return 'peer-channel-invalid';
+        const id=e.channel!;
+        if(e.type==='exec-open'||e.type==='shell-open'){
+            if(active.has(id)||executed.has(id))return 'peer-channel-invalid';
+            active.set(id,e.type==='exec-open'?'exec':'shell');
+        }else if(e.type==='exec-command'){
+            if(active.get(id)!=='exec'||executed.has(id)||typeof e.command!=='string')return 'peer-channel-invalid';
+            executed.set(id,e.command);
+        }else{
+            if(!active.delete(id))return 'peer-channel-invalid';
+        }
+    }
+    if(active.size!==count)return 'peer-channel-invalid';
+    const kinds=new Set<string>();
+    for(const [id,kind] of active){
+        const raw=executed.get(id);
+        kinds.add(kind==='shell'?'shell':raw===command?'capture':raw?.endsWith(DEVICE_CLOCK_COMMAND)?'clock':raw===undefined?'unknown':'ancillary');
+    }
+    return kinds.size===1?'peer-channel-'+[...kinds][0]:'peer-channel-mixed';
+}
