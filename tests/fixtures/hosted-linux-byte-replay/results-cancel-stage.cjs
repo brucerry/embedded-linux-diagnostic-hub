@@ -3,11 +3,15 @@ const a=require('node:assert/strict'),fs=require('node:fs');
 const phases=['driver','before-launch','electron-launched','app-window','package-admitted',
     'results-save-confirmed','results-writer-held','results-ui-cancel','results-writer-release',
     'results-retry','before-app-close','app-closed','mount-released'];
-function marker(file){
+function marker(file,quitMode){
+    a.ok(quitMode===undefined||quitMode==='save'||quitMode==='cancel');
+    const order=quitMode?[...phases.slice(0,7),...(quitMode==='cancel'?['results-ui-cancel']:[]),
+        'results-quit-request','results-quit-waiting','results-writer-release','results-quit-exit',
+        ...phases.slice(-3)]:phases;
     a.ok(typeof file==='string'&&file.endsWith('/stages.txt'));
     let i=0;
     return phase=>{
-        a.equal(phase,phases[i++],'Unexpected Results Cancel driver stage');
+        a.equal(phase,order[i++],'Unexpected Results Cancel driver stage');
         fs.appendFileSync(file,phase+'\n',{encoding:'utf8',mode:0o600,flag:'a'});
     };
 }

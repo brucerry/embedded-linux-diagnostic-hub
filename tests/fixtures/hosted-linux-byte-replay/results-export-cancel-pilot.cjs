@@ -2,8 +2,9 @@
 const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {execFile}=require('node:child_process');
 const call=require('node:util').promisify(execFile);
+const {setTimeout:sleep}=require('node:timers/promises');
 const deadline=10000;
-async function runResultsCancel({app,page,expect,identity,work,env,stage}){
+async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,exit}){
     a.equal(new URL(page.url()).protocol,'app:');
     const dir=fs.realpathSync(work);
     a.equal(dir,work);
@@ -34,6 +35,11 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage}){
         globalThis[k]=load(helper).attachHeldWriter(load('original-fs'),dir);
     },{dir,key,helper});
     const state=()=>app.evaluate((_e,key)=>globalThis[Symbol.for(key)].state(),key);
+    let gateRestored=false;
+    const restore=async()=>{
+        await app.evaluate((_e,key)=>{const k=Symbol.for(key);globalThis[k].restore();delete globalThis[k];},key);
+        gateRestored=true;
+    };
     try{
         stage('results-save-confirmed');
         await invoke(destination);
@@ -42,11 +48,43 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage}){
         a.equal((await state()).joined,false);
         a.equal(temps().length,1);
         a.equal(fs.existsSync(destination),false);
-        stage('results-ui-cancel');
-        await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
-        await expect(results.getByText('Waiting for export cleanup…',{exact:true})).toBeVisible({timeout:4000});
-        await expect(results.getByRole('button',{name:'Download QA results',exact:true})).toBeDisabled();
-        a.equal((await state()).joined,false);
+        if(quitMode!=='save'){
+            stage('results-ui-cancel');
+            await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
+            await expect(results.getByText('Waiting for export cleanup…',{exact:true})).toBeVisible({timeout:4000});
+            await expect(results.getByRole('button',{name:'Download QA results',exact:true})).toBeDisabled();
+            a.equal((await state()).joined,false);
+        }
+        if(quitMode){
+            stage('results-quit-request');
+            await app.evaluate(({app},key)=>{
+                const owner=globalThis[Symbol.for(key)];
+                owner.quitSeen=false;
+                app.once('before-quit',()=>{owner.quitSeen=true;});
+                app.quit();
+            },key);
+            await expect.poll(()=>app.evaluate((_e,key)=>globalThis[Symbol.for(key)].quitSeen,key),{timeout:deadline}).toBe(true);
+            stage('results-quit-waiting');
+            await sleep(250);
+            a.equal(app.process().exitCode,null);a.equal(app.process().signalCode,null);
+            a.deepEqual(await state(),{entered:true,released:false,joined:false,calls:1});
+            a.equal(temps().length,1);a.equal(fs.existsSync(destination),false);
+            stage('results-writer-release');
+            await restore(); // Restore the hook and release the only owned write.
+            let watchdog;
+            try{
+                a.deepEqual(await Promise.race([exit,new Promise((_,reject)=>{
+                    watchdog=setTimeout(()=>reject(Error('Quit did not settle once export was released')),deadline);
+                })]),[0,null]);
+            }finally{clearTimeout(watchdog);}
+            stage('results-quit-exit');
+            a.deepEqual(temps(),[]);
+            if(quitMode==='cancel')a.equal(fs.existsSync(destination),false);
+            else await call(process.execPath,[path.join(__dirname,'verify-export.cjs'),destination,'verify',
+                capture.id,String(capture.bytes)],{encoding:'utf8',maxBuffer:4096,timeout:15000});
+            return {quitMode,waitedForWriter:true,tempAbsent:true,approvedSaved:quitMode==='save',
+                cancelledDestinationAbsent:quitMode==='cancel',fullMemoryQualification:false};
+        }
         stage('results-writer-release');
         await app.evaluate((_e,key)=>globalThis[Symbol.for(key)].unblock(),key);
         await expect(results.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:deadline});
@@ -54,7 +92,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage}){
         a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
     }finally{
-        await app.evaluate((_e,key)=>{const k=Symbol.for(key);globalThis[k].restore();delete globalThis[k];},key);
+        if(!gateRestored&&app.process().exitCode===null&&app.process().signalCode===null)await restore();
     }
     stage('results-retry');
     await invoke(retry);

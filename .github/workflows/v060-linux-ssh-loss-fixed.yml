@@ -1,7 +1,7 @@
-name: Hub Linux Results Cancel packaged UI
+name: Hub Linux Results export quit behavior
 on:
     push:
-        branches: [ci/v060-linux-results-cancel-ui-20261206]
+        branches: [ci/v060-linux-results-export-quit-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-results-cancel-ui-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-results-export-quit-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -105,7 +105,7 @@ jobs:
                   assert out[names[2]]['sha256']!='351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73'
                   print('::notice title=Results Cancel package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'releaseQualified':False},separators=(',',':')))
                   PYTHON
-            - name: Exercise packaged Cancel and retry in private native Save
+            - name: Check that quitting waits for Results export to settle
               run: |
                   set -euo pipefail
                   umask 077
@@ -121,36 +121,44 @@ jobs:
                   original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
                   digest="$(sha256sum "$original" | cut -d ' ' -f1)"
                   run="$(mktemp -d "$RUNNER_TEMP/hub-results-cancel.XXXXXXXX")"
-                  mkdir -m 700 "$run/work"
                   image="$run/Diagnostic-Hub-linux-x64.AppImage"
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$HUB_REARM_PATCHED_ASAR" | tee -a "$GITHUB_STEP_SUMMARY"
-                  export HUB_REARM_STAGE_PATH="$run/stages.txt"
-                  driver_status=0
-                  timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$run/exit.json" -- \
-                      xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$run/work" "$digest" --results-cancel > "$run/gui.json" || driver_status=$?
-                  if (( driver_status != 0 )); then
-                      stage=pre-driver
-                      if [[ -f "$run/stages.txt" && ! -L "$run/stages.txt" && $(wc -c < "$run/stages.txt") -le 1024 ]]; then
-                          last=$(tail -n 1 "$run/stages.txt")
-                          if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
+                  for mode in save cancel; do
+                      mkdir -m 700 "$run/$mode"
+                      export HUB_REARM_STAGE_PATH="$run/$mode-stages/stages.txt"
+                      mkdir -m 700 "$run/$mode-stages"
+                      driver_status=0
+                      timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$run/$mode-exit.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$run/$mode" "$digest" "--results-quit-$mode" > "$run/$mode-gui.json" || driver_status=$?
+                      if (( driver_status != 0 )); then
+                          stage=pre-driver
+                          if [[ -f "$HUB_REARM_STAGE_PATH" && ! -L "$HUB_REARM_STAGE_PATH" && $(wc -c < "$HUB_REARM_STAGE_PATH") -le 1024 ]]; then
+                              last=$(tail -n 1 "$HUB_REARM_STAGE_PATH")
+                              if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
+                          fi
+                          printf '::error title=Packaged Results quit failed::%s %s (observer exit %s)\n' "$mode" "$stage" "$driver_status"
+                          exit "$driver_status"
                       fi
-                      printf '::error title=Packaged Results Cancel failed::%s (observer exit %s)\n' "$stage" "$driver_status"
-                      exit "$driver_status"
-                  fi
-                  test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
+                      test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
+                  done
                   node - "$run" "$digest" "$HUB_REARM_PATCHED_ASAR" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
-                  const a=require('node:assert/strict'), fs=require('node:fs');
+                  const a=require('node:assert/strict'),fs=require('node:fs');
                   const [run,digest,asar]=process.argv.slice(2);
                   const read=name=>JSON.parse(fs.readFileSync(run+'/'+name));
-                  const gui=read('gui.json'), outer=read('exit.json');
-                  a.equal(gui.artifactSHA256,digest);a.equal(gui.asarSHA256,asar);
-                  for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
-                  a.equal(outer.noOwnedChildren,true);a.equal(outer.driverExit,0);
-                  const r=gui.resultsCancel;
-                  for(const k of ['explicitUiCancel','waitingBeforeWriterClose','noPartialFile','normalRetry','captureUnchangedUntilDelete'])a.equal(r[k],true);
-                  a.equal(r.fullMemoryQualification,false);a.equal(gui.releaseAcceptance,false);
-                  console.log('::notice title=Packaged Results Cancel::'+JSON.stringify({source:process.env.HUB_PRODUCT_SHA,image:digest,asar,...r,cleanExit:true,releaseQualified:false}));
+                  const lanes=['save','cancel'].map(mode=>{
+                      const gui=read(mode+'-gui.json'),outer=read(mode+'-exit.json'),r=gui.resultsCancel;
+                      a.equal(gui.artifactSHA256,digest);a.equal(gui.asarSHA256,asar);
+                      for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
+                      a.equal(outer.noOwnedChildren,true);a.equal(outer.driverExit,0);
+                      a.equal(r.quitMode,mode);a.equal(r.waitedForWriter,true);a.equal(r.tempAbsent,true);
+                      a.equal(r.approvedSaved,mode==='save');a.equal(r.cancelledDestinationAbsent,mode==='cancel');
+                      a.equal(r.fullMemoryQualification,false);a.equal(gui.releaseAcceptance,false);
+                      return {...r,cleanExit:true};
+                  });
+                  console.log('::notice title=Packaged Results quit during save and cancellation::'+JSON.stringify({
+                      source:process.env.HUB_PRODUCT_SHA,image:digest,asar,lanes,releaseQualified:false
+                  }));
                   NODE
