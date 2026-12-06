@@ -1,0 +1,160 @@
+name: Hub patched SSH loss AppImage diagnostic
+on:
+    push:
+        branches: [ci/v060-linux-ssh-loss-handoff-fixed-20261206]
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-linux-ssh-loss-handoff-fixed-20261206' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: 6038a0f5076c56f351e71fae5b618e698d13f9a0
+            HUB_PRODUCT_TREE: c92c27ef2ebf958e4e97ac9cdb31686ce5327bd9
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: control
+                  persist-credentials: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: product
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Admit clean source and owner-controlled build inputs
+              working-directory: product
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test -x /usr/bin/cc && test -x /usr/bin/7z
+                  bash ../control/tests/fixtures/hosted-linux-byte-replay/stage.sh
+            - name: Package frozen source without publishing or launching
+              run: |
+                  set -euo pipefail
+                  cd "$HUB_CAPTURE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(node -v)" = v24.22.2
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-linux-replay.XXXXXXXX")"
+                  export npm_config_cache="$scratch/npm" electron_config_cache="$scratch/electron"
+                  export ELECTRON_BUILDER_CACHE="$scratch/builder" TMPDIR="$scratch/tmp"
+                  export ELECTRON_BUILDER_7ZIP_PATH=/usr/bin/7z
+                  mkdir "$TMPDIR"
+                  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node - <<'NODE'
+                  const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
+                  const pkg=require('./package.json');
+                  a.equal(pkg.scripts['package:linux'], 'umask 022 && npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never');
+                  a.equal(require('./node_modules/electron/package.json').version,'44.5.1');
+                  a.equal(require('./node_modules/electron/checksums.json')['electron-v44.5.1-linux-x64.zip'],'5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5');
+                  a.equal(c.createHash('sha256').update(f.readFileSync('node_modules/electron/install.js')).digest('hex'),'3b9e0c3c9070edbdb732dc05ed23c6f1c6b7a404bd623033a2f0b71052534e93');
+                  a.equal(require('./node_modules/electron-builder/package.json').version, '26.15.3');
+                  for(const key of Object.keys(process.env)) {
+                    a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/i.test(key.replaceAll('_','')));
+                  }
+                  NODE
+                  ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run typecheck
+                  node --import tsx --test tests/ssh-transport-loss-{handoff,loopback}.test.ts
+                  umask 022
+                  npm run build
+                  npm run build:linux-native
+                  ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
+            - name: Compare built bytes with independent existing reference
+              run: |
+                  set -euo pipefail
+                  python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            - name: Verify native SSH reconnect and witnessed process retirement
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  test -c /dev/fuse
+                  test -x /usr/bin/findmnt
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  read -r digest asar < <(python3 -IB - "$RUNNER_TEMP/hub-linux-byte-replay.json" <<'PYTHON'
+                  import json, re, sys
+                  r=json.load(open(sys.argv[1]))
+                  assert r['kind']=='linux-appimage-byte-replay' and r['releaseAcceptance'] is False
+                  assert r['classification']=='outer-and-asar-differ'
+                  a=r['files']['linux-unpacked/resources/app.asar']['sha256']
+                  h=r['files']['Diagnostic-Hub-linux-x64.AppImage']['sha256']
+                  assert all(re.fullmatch('[0-9a-f]{64}',key) for key in (a,h))
+                  print(h,a)
+                  PYTHON
+                  )
+                  test "$(sha256sum "$HUB_CAPTURE_SOURCE/release/linux-unpacked/resources/app.asar" | cut -d ' ' -f1)" = "$asar"
+                  export HUB_REARM_PATCHED_ASAR="$asar"
+                  work="$(mktemp -d "$RUNNER_TEMP/hub-linux-live.XXXXXXXX")"
+                  image="$work/Diagnostic-Hub-linux-x64.AppImage"
+                  test "$(sha256sum "$original" | cut -d ' ' -f1)" = "$digest"
+                  install -m 0500 "$original" "$image"
+                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs"
+                  mkdir -m 700 "$work/rearm" "$work/peer"
+                  git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
+                  ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
+                  install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$work/peer/"
+                  (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts)
+                  export HUB_REARM_STAGE_PATH="$work/stages.txt"
+                  driver_status=0
+                  timeout --kill-after=5s 195s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                      xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-rearm > "$work/gui.json" || driver_status=$?
+                  if (( driver_status != 0 )); then
+                      stage=$(node -e 'console.log(require(process.argv[1]).last(process.argv[2]))' "$lane/rearm-stage.cjs" "$HUB_REARM_STAGE_PATH")
+                      printf '::error title=AppImage reconnect last observed stage::%s (observer exit %s)\n' "$stage" "$driver_status"
+                      if [[ -f "$work/capture-status.txt" && ! -L "$work/capture-status.txt" && $(wc -c < "$work/capture-status.txt") -le 72 ]]; then
+                          read -r diagnosis < "$work/capture-status.txt"
+                          if [[ "$diagnosis" =~ ^(capture|old)-[a-z-]{1,60}$ ]]; then
+                              printf '::error title=Old SSH capture evidence::%s\n' "$diagnosis"
+                          fi
+                      fi
+                      exit "$driver_status"
+                  fi
+                  node - "$work" "$digest" "$asar" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
+                  const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+                  const [work,image,asar]=process.argv.slice(2);
+                  const read=name=>JSON.parse(fs.readFileSync(path.join(work,name),'utf8'));
+                  const closure=read('exit.json'), gui=read('gui.json'), proof=gui.sshRearm;
+                  a.equal(closure.noOwnedChildren,true);a.equal(closure.driverExit,0);
+                  a.equal(gui.artifactSHA256,image);a.equal(gui.asarSHA256,asar);
+                  for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
+                  a.equal(gui.releaseAcceptance,false);a.equal(gui.fullMemoryQualification,false);
+                  a.deepEqual(proof.lifecycle,{distinctGenerations:true,sameMainRendererLifetime:true,mainFrameNavigations:0});
+                  a.deepEqual(proof.peer,{originalExecutions:1,recoveredExecutions:1,recoveredBytes:96,retired:true});
+                  a.deepEqual(proof.oldCapture,{completion:'transport-error',bytes:0});
+                  a.deepEqual(proof.newCapture,{completion:'exit',bytes:96});
+                  a.equal(proof.peerListenerClosed,true);a.equal(proof.reviewedLimitsApplied,false);
+                  a.deepEqual(proof.samples.map(x=>x.stage),['clean-start','connect','interrupt','reconnect','recover','disconnect']);
+                  console.log('::notice title=Packaged SSH reconnect slice::'+JSON.stringify({
+                      kind:'packaged-patched-ssh-reconnect-slice',source:process.env.HUB_PRODUCT_SHA,appImageSha256:image,asarSha256:asar,
+                      sameRenderer:true,oldOutcome:proof.oldCapture.completion,newOutcome:proof.newCapture.completion,
+                      recoveredRawBytes:96,oldExecutions:1,newExecutions:1,cleanExit:true,checkpoints:proof.samples.length,
+                      packagedMemoryQualified:false,releaseQualified:false
+                  }));
+                  NODE

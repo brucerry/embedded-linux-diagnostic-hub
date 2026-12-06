@@ -1,0 +1,56 @@
+import a from 'node:assert/strict';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {createProductTarget,type ProductTargetSnapshot} from './tests/fixtures/memory-product-gateway-target';
+
+export const oldCommand='hub-fixture-rearm-old';
+export const newCommand='hub-fixture-rearm-new';
+const retired=(s:ProductTargetSnapshot)=>Object.values(s.owners).every(n=>n===0);
+export async function openOwnedRearmPeer(){
+    const target=await createProductTarget({clients:new Set(),channels:new Set(),pumps:new Set()});
+    a.equal(target.descriptor.host,'127.0.0.1');
+    target.control({action:'program',program:{command:oldCommand,stdoutBytes:16,stall:true}});
+    target.control({action:'program',program:{command:newCommand,stdoutBytes:64,stderrBytes:32}});
+    const bounded=async (accept:(s:ProductTargetSnapshot)=>boolean)=>{
+        const deadline=Date.now()+8000;
+        do{
+            const s=target.snapshot();a.equal(s.cache.droppedEvents,0);
+            if(accept(s))return s;
+            await sleep(15);
+        }while(Date.now()<deadline);
+        throw Error('Owned loopback peer timed out');
+    };
+    const events=(s:ProductTargetSnapshot, type:string, command:string)=>
+        s.events.filter(e=>e.type===type&&e.command===command);
+    return {
+        descriptor:target.descriptor,
+        async dropStalledCommand(){
+            const s=await bounded(s=>events(s,'program-start',oldCommand).length===1&&s.owners.outputGates===1);
+            a.equal(events(s,'program-complete',oldCommand).length,0);
+            a.equal(events(s,'exec-command',newCommand).length,0);
+            target.control({action:'disconnect-clients'});
+            await bounded(retired);
+        },
+        async evidence(){
+            const s=await bounded(s=>events(s,'program-complete',newCommand).length===1&&retired(s));
+            const old=events(s,'exec-command',oldCommand), next=events(s,'exec-command',newCommand);
+            a.equal(old.length,1);a.equal(next.length,1);
+            a.equal(events(s,'program-complete',oldCommand).length,0);
+            a.notEqual(old[0].channel,next[0].channel);
+            a.equal(events(s,'program-complete',newCommand)[0].bytes,96);
+            const ready=s.events.filter(e=>e.type==='client-ready');
+            const closed=s.events.filter(e=>e.type==='client-close');
+            a.ok(ready.some(e=>e.sequence<old[0].sequence));
+            a.ok(closed.some(e=>e.sequence>old[0].sequence&&e.sequence<next[0].sequence));
+            a.ok(ready.some(e=>e.sequence>old[0].sequence&&e.sequence<next[0].sequence));
+            return {originalExecutions:1,recoveredExecutions:1,recoveredBytes:96,retired:true};
+        },
+        async close(){
+            target.beforeStop();
+            target.control({action:'disconnect-clients'});
+            await new Promise<void>((resolve,reject)=>{
+                const timeout=setTimeout(()=>reject(Error('Owned peer listener failed to retire')),8000);
+                target.server.close((err)=>{clearTimeout(timeout);err?reject(err):resolve()});
+            });
+        }
+    };
+}
