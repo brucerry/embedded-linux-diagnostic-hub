@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { capturePreview, matchesCapture, PlainCaptureText } from '../shared/capture-query';
+import { CaptureTextSearch } from '../shared/capture-search';
 import { matchesConsoleCapture } from '../shared/console-query';
 import {
     applyConsoleRecord,
@@ -221,8 +222,6 @@ async function matchBoth(parts: Uint8Array[], query: string) {
     return result;
 }
 
-import { CaptureTextSearch } from '../shared/capture-search';
-
 test('actual capture and console search agree with whole projected lowercase at every byte split', async () => {
     for (const [raw, queries] of [
         ['ΟΣ', ['ος', 'οσ', 'ς', 'σ']],
@@ -340,4 +339,31 @@ test('cancellation and read errors preserve original failures and close owned it
         matchesCapture(f.store, f.capture, { filter: { query: 'ς' } }),
         (error) => error === failure,
     );
+});
+
+test('printable fast path preserves control projection and mixed sigma boundaries', () => {
+    const plain = new PlainCaptureText();
+    assert.equal(plain.append('ascii\r'), 'ascii\n');
+    assert.equal(plain.append('\n'), '');
+    assert.equal(plain.append('text'), 'text');
+    assert.equal(plain.append('\u001b['), '');
+    assert.equal(plain.append('31mvisible'), 'visible');
+    for (const chunks of [
+        ['AΣ', 'B123'],
+        ['AΣ', '1B23'],
+        ['XYZAB', 'CD123'],
+        ['AΣ', '\u0301', 'B12'],
+        ['AΣ', '\u0301', '3B'],
+    ]) {
+        const expected = chunks.join('').toLowerCase();
+        for (const query of ['ςb', 'σb', 'ς1', 'σ1', 'abcd', 'σ\u0301b', 'ς\u03013']) {
+            const matcher = new CaptureTextSearch(query);
+            for (const chunk of chunks) matcher.append(chunk);
+            assert.equal(
+                matcher.finish(),
+                expected.includes(query),
+                JSON.stringify({ chunks, query }),
+            );
+        }
+    }
 });
