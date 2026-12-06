@@ -1,0 +1,67 @@
+'use strict';
+const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {execFile}=require('node:child_process');
+const call=require('node:util').promisify(execFile);
+const deadline=10000;
+async function runResultsCancel({app,page,expect,identity,work,env,stage}){
+    a.equal(new URL(page.url()).protocol,'app:');
+    const dir=fs.mkdtempSync(path.join(work,'owned-results-export-'));
+    const destination=path.join(dir,'cancelled.json'),retry=path.join(dir,'completed.json');
+    const capture=await require('./capture-export-pilot.cjs').createStorageCapture(page);
+    await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
+    const flow=page.getByRole('region',{name:'Automation',exact:true});
+    await flow.getByRole('navigation',{name:'Automation setup steps'}).getByRole('button',{name:/Connection/}).click({timeout:4000});
+    await flow.getByLabel('Automation transport',{exact:true}).selectOption('serial',{timeout:4000});
+    const results=flow.locator('[aria-label="Stored Serial captures"]');
+    await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:6000});
+    const invoke=async file=>{
+        await results.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
+        await call('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],
+            {encoding:'utf8',maxBuffer:8192,timeout:7000,env});
+        await call('/usr/bin/python3',['-IB',path.join(__dirname,'save-dialog.py'),
+            String(identity.mainPid),file,'save'],
+            {encoding:'utf8',maxBuffer:8192,timeout:12000,env:{
+                ...env,HUB_TEST_WORK:path.dirname(work),HUB_ROUNDTRIP_ROOT:path.dirname(work)}});
+    };
+    const key='hub-owned-results-export-test';
+    const helper=path.join(__dirname,'owned-results-export-gate.cjs');
+    await app.evaluate((_electron,{dir,key,helper})=>{
+        const k=Symbol.for(key);if(globalThis[k])throw Error('Results gate already installed');
+        const load=process.getBuiltinModule('module').createRequire(process.execPath);
+        globalThis[k]=load(helper).attachHeldWriter(load('original-fs'),dir);
+    },{dir,key,helper});
+    const state=()=>app.evaluate((_e,key)=>globalThis[Symbol.for(key)].state(),key);
+    try{
+        stage('results-save-confirmed');
+        await invoke(destination);
+        stage('results-writer-held');
+        await expect.poll(async()=>(await state()).entered,{timeout:deadline}).toBe(true);
+        a.equal((await state()).joined,false);
+        a.equal(fs.readdirSync(dir).length,1);
+        a.equal(fs.existsSync(destination),false);
+        stage('results-ui-cancel');
+        await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
+        await expect(results.getByText('Waiting for export cleanup…',{exact:true})).toBeVisible({timeout:4000});
+        await expect(results.getByRole('button',{name:'Download QA results',exact:true})).toBeDisabled();
+        a.equal((await state()).joined,false);
+        stage('results-writer-release');
+        await app.evaluate((_e,key)=>globalThis[Symbol.for(key)].unblock(),key);
+        await expect(results.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:deadline});
+        a.deepEqual(await state(),{entered:true,released:true,joined:true,calls:1});
+        a.deepEqual(fs.readdirSync(dir),[]);
+        await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
+    }finally{
+        await app.evaluate((_e,key)=>{const k=Symbol.for(key);globalThis[k].restore();delete globalThis[k];},key);
+    }
+    stage('results-retry');
+    await invoke(retry);
+    await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:deadline});
+    await call(process.execPath,[path.join(__dirname,'verify-export.cjs'),retry,'verify',capture.id,String(capture.bytes)],
+        {encoding:'utf8',maxBuffer:4096,timeout:15000});
+    a.deepEqual(fs.readdirSync(dir),['completed.json']);
+    const deletion=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),capture.id);
+    a.equal(deletion.ok,true);
+    return {explicitUiCancel:true,waitingBeforeWriterClose:true,noPartialFile:true,normalRetry:true,
+        captureUnchangedUntilDelete:true,fullMemoryQualification:false};
+}
+module.exports={runResultsCancel};
