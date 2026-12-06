@@ -137,3 +137,15 @@ export class ProcessSampler {
             throw Error(`Owned descendants still running: ${JSON.stringify(remaining)}`);
     }
 }
+
+/** Preserve every PID, creation token and metric; a generic row only gains its known root's label. */
+export function labelOwnedDescendants<T extends { role: string }>(
+    rows: readonly T[],
+    rootRole: string,
+): T[] {
+    if (!['desktop-electron', 'gateway-node', 'ssh-fixture-node'].includes(rootRole))
+        throw Error('Unknown reviewed process root role.');
+    return rows.map((row) =>
+        row.role === 'owned-descendant' ? { ...row, role: rootRole + '-owned-descendant' } : row,
+    );
+}
