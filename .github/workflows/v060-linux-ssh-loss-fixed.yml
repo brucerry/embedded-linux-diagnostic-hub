@@ -1,7 +1,7 @@
 name: Hub Linux persistent SSH capture retirement
 on:
     push:
-        branches: [ci/v060-linux-persistent-diagnosis-20261206]
+        branches: [ci/v060-linux-persistent-peer-proof-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-persistent-diagnosis-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-persistent-peer-proof-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -120,7 +120,7 @@ jobs:
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
                   node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs"
                   mkdir -m 700 "$work/rearm" "$work/peer"
-                  git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
+                  git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend electron shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
                   # Increase only the disposable SSH peer's bounded test ledger. Retain the no-drop guard.
                   python3 -IB - "$work/peer/tests/fixtures/memory-product-gateway-target.ts" <<'PYTHON'
                   import pathlib,sys
@@ -130,8 +130,8 @@ jobs:
                   p.write_text(s.replace(line,'if (events.length === 4096)'))
                   PYTHON
                   ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
-                  install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$lane/owned-persistent.test.ts" "$work/peer/"
-                  (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts owned-persistent.test.ts)
+                  install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$lane/owned-persistent.test.ts" "$lane/owned-persistent-native.test.ts" "$work/peer/"
+                  (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts owned-persistent.test.ts owned-persistent-native.test.ts)
                   export HUB_REARM_STAGE_PATH="$work/stages.txt"
                   driver_status=0
                   timeout --kill-after=5s 360s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
@@ -141,7 +141,7 @@ jobs:
                       stage=pre-pilot
                       if [[ -f "$work/repeat-stage.txt" && ! -L "$work/repeat-stage.txt" && $(wc -c < "$work/repeat-stage.txt") -le 262144 ]]; then
                           while IFS= read -r marker; do
-                              if [[ "$marker" =~ ^(peer|new|app)-[a-z-]{1,35}$ ]]; then
+                              if [[ "$marker" =~ ^((peer|new|app)-[a-z-]{1,35}|persistent-(before-capture|after-capture|after-disconnect))$ ]]; then
                                   printf '::notice title=Persistent SSH diagnostic marker::%s\n' "$marker"
                               fi
                           done < <(tail -n 3 "$work/repeat-stage.txt")

@@ -33,6 +33,23 @@ export async function openOwnedRearmPeer(){
     };
     return {
         descriptor:target.descriptor,
+        persistentPeerPhase(count:number,finished:boolean){
+            const s=target.snapshot(), x=s.owners;
+            if(s.cache.droppedEvents!==0)return 'peer-ledger-overflow';
+            const ready=s.events.filter(e=>e.type==='client-ready').length;
+            const closed=s.events.filter(e=>e.type==='client-close').length;
+            if(ready!==1)return 'peer-auth-count';
+            if(closed!==(finished?1:0))return 'peer-close-count';
+            if(events(s,'exec-command',oldCommand).length!==0)return 'peer-unexpected-command';
+            const commands=events(s,'exec-command',newCommand),done=events(s,'program-complete',newCommand);
+            if(commands.length!==count||new Set(commands.map(e=>e.channel)).size!==count)return 'peer-exec-count';
+            if(done.length!==count||!done.every((e,i)=>e.channel===commands[i].channel&&e.sequence>commands[i].sequence&&e.bytes===96))return 'peer-completion-count';
+            if(x.clients!==(finished?0:1))return 'peer-client-owners';
+            for(const [value,label] of [[x.channels,'peer-channel-owners'],[x.pumps,'peer-pump-owners'],
+                [x.pendingOpen,'peer-pending-opens'],[x.pendingWriteCallbacks,'peer-pending-writes'],
+                [x.delays,'peer-delay-owners'],[x.outputGates,'peer-output-gates']] as const)if(value!==0)return label;
+            return 'peer-owners-idle';
+        },
         async verifyPersistent(count:number,finished:boolean){
             a.ok(Number.isInteger(count)&&count>=0&&count<=3);
             await bounded(s=>{

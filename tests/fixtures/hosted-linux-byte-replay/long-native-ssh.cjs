@@ -113,7 +113,11 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                         throw err;
                     }
                 });},
-                verifyPeer:(n,closed)=>marker('persistent-peer-check',()=>peer.verifyPersistent(n,closed)),
+                async verifyPeer(n,closed){
+                    stage(closed?'persistent-after-disconnect':n?'persistent-after-capture':'persistent-before-capture');
+                    try{return await peer.verifyPersistent(n,closed);}
+                    catch(err){stage(peer.persistentPeerPhase(n,closed));throw err;}
+                },
                 clearUi:()=>marker('persistent-clear-ui',async()=>{
                     const header=page.locator('.automation-results-heading').filter({has:page.locator('#automation-results-title')});
                     const clear=header.getByRole('button',{name:'Clear retained results',exact:true});
