@@ -153,7 +153,7 @@ async function main(args) {
             mark('peer-open');
             try{
                 rearm=await require('./rearm-ui.cjs').attemptRearm({
-                    app,page,expect,peer,procSample,identity,
+                    app,page,expect,peer,procSample,identity,mark,
                     checkpoint:async stage=>{
                         mark(stage);
                         const rss=[identity.mainPid,identity.rendererPid].map(pid=>procSample(pid).rssBytes);

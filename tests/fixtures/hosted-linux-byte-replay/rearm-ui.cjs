@@ -47,28 +47,33 @@ function flow(page){return page.getByRole('region',{name:'Automation',exact:true
 async function setup(page,section){
     await flow(page).getByRole('navigation',{name:'Automation setup steps'}).getByRole('button',{name:new RegExp(section)}).click({timeout:T});
 }
-async function startFixedCommand(page,expect,command){
+async function startFixedCommand(page,expect,command,mark=()=>{}){
+    const lane=command===old?'old-':'new-';
     a.ok(command===old||command===next);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:T});
+    mark(lane+'automation-open');
     await setup(page,'Connection');
     const label=name=>flow(page).getByLabel(name,{exact:true});
     await label('Automation transport').selectOption('ssh',{timeout:T});
     await label('SSH execution mode').selectOption('independent-script',{timeout:T});
+    mark(lane+'transport-selected');
     await setup(page,'Commands');
     const removes=flow(page).getByRole('button',{name:'Remove',exact:true});
     for(let i=0;i<8&&await removes.count()>1;i++)await removes.last().click({timeout:T});
     a.ok(await removes.count()<=1);
     await label('Enabled').check({timeout:T});
     await label('Command 1 script').fill(command,{timeout:T});
+    mark(lane+'command-entered');
     await setup(page,'Timing');
     await label('Command timeout').fill('60',{timeout:T});
     await label('Command 1 delay').fill('0',{timeout:T});
     await label('Run mode').selectOption('immediate',{timeout:T});
     await label('Repeat completed flow').uncheck({timeout:T});
     await label('Capture device time').uncheck({timeout:T});
+    mark(lane+'timing-set');
     await setup(page,'Review');
     const run=flow(page).getByRole('button',{name:'Run once',exact:true});
-    await expect(run).toBeEnabled({timeout:T});await run.click({timeout:T});
+    await expect(run).toBeEnabled({timeout:T});await run.click({timeout:T});mark(lane+'run-clicked');
 }
 async function awaitCapture(page,command){
     await page.waitForFunction(async command=>{
@@ -84,7 +89,7 @@ async function awaitCapture(page,command){
     },command,{timeout:15000,polling:100});
     return readProductionCapture(page,command);
 }
-async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint}){
+async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint,mark=()=>{}}){
     const witness=observeProductionPreload(app,page,procSample,{
         main:{pid:identity.mainPid,start:procSample(identity.mainPid).start},
         renderer:{pid:identity.rendererPid,start:procSample(identity.rendererPid).start}
@@ -93,12 +98,12 @@ async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint
     try{
         await checkpoint(stage);
         stage='connect';await connect(page,expect,peer,false);await witness.record('connected');await checkpoint(stage);
-        stage='interrupt';await startFixedCommand(page,expect,old);await peer.dropStalledCommand();
+        stage='interrupt';await startFixedCommand(page,expect,old,mark);await peer.dropStalledCommand();mark('peer-loss-observed');
         await page.waitForFunction(()=>window.diagnosticHub.automationConnection()==='',undefined,{timeout:T});
-        await witness.record('server-loss');
+        await witness.record('server-loss');mark('preload-disarmed');
         const oldCapture=await awaitCapture(page,old);await checkpoint(stage);
         stage='reconnect';await connect(page,expect,peer,true);await witness.record('reconnected');await checkpoint(stage);
-        stage='recover';await startFixedCommand(page,expect,next);
+        stage='recover';await startFixedCommand(page,expect,next,mark);
         const newCapture=await awaitCapture(page,next);await checkpoint(stage);
         stage='disconnect';await page.getByRole('button',{name:'Overview',exact:true}).click({timeout:T});
         await connected(page).click({timeout:T});

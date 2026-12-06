@@ -1,6 +1,6 @@
 'use strict';
 const a=require('node:assert/strict'),fs=require('node:fs');
-const phases=['driver','before-launch','electron-launched','app-window','package-admitted','peer-open','clean-start','connect','interrupt','reconnect','recover','disconnect','peer-closed','before-app-close','app-closed','mount-released'];
+const phases=['driver','before-launch','electron-launched','app-window','package-admitted','peer-open','clean-start','connect','old-automation-open','old-transport-selected','old-command-entered','old-timing-set','old-run-clicked','peer-loss-observed','preload-disarmed','interrupt','reconnect','new-automation-open','new-transport-selected','new-command-entered','new-timing-set','new-run-clicked','recover','disconnect','peer-closed','before-app-close','app-closed','mount-released'];
 function marker(file){
     if(!file) return ()=>{};
     a.ok(file.endsWith('/stages.txt'));
@@ -14,7 +14,7 @@ function last(file){
     let rows=[];
     try{
         const st=fs.lstatSync(file);
-        a.ok(st.isFile()&&st.uid===process.getuid()&&st.size<=512);
+        a.ok(st.isFile()&&st.uid===process.getuid()&&st.size<=1024);
         rows=fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean);
         a.deepEqual(rows,phases.slice(0,rows.length));
     }catch(e){if(e.code!=='ENOENT')throw e;}
