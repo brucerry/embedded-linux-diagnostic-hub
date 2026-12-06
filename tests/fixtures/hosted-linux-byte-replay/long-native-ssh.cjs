@@ -179,7 +179,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 visit:()=>require('./reuse-setup.cjs').visitStages(page,expect,stage),
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
             };
-            const result=idleHarness?await idleHarness.driveIdleSeed(io,idleMode):shortCleanup?await drive(io,3,false):workload==='persistent-capture'?await drive(io):
+            const result=idleHarness?await idleHarness.driveIdleSeed(io,idleMode,{mark:stage}):shortCleanup?await drive(io,3,false):workload==='persistent-capture'?await drive(io):
                 await driveTimed(io,{details:workload==='persistent-timed-details',runTiming:runTimedNative});
             a.equal(navigations,0);
             const rolePss=(shortCleanup||workload==='persistent-capture')?null:

@@ -21,3 +21,19 @@ for(const mode of ['visit','review'])t('one seed and matched idle windows in '+m
 for(const bad of ['extra-peer','extra-row','owner','time'])t('refuses '+bad,async()=>{
  const x=fixture(bad);await a.rejects(driveIdleSeed(x.io,'visit',x.opts));
 });
+
+t('rechecks the same deadline after an early wake without relaxing duration',async()=>{
+ const {parkUntil}=require('./idle-seed.cjs');let now=30.5,waits=[],marks=[];
+ a.equal(await parkUntil({now:()=>now,wait:async d=>{waits.push(d);now+=d-(waits.length===1?1:0)},mark:s=>marks.push(s)},0,50),50);
+ a.deepEqual(waits,[20,1]);a.equal(marks.at(-1),'idle-window-budget');
+});
+t('classifies a late window without relaxing the tolerance',async()=>{
+ const {parkUntil}=require('./idle-seed.cjs');let now=5,marker;
+ await a.rejects(parkUntil({now:()=>now,wait:async d=>{now+=d+651},mark:s=>marker=s},0,10),/window duration/);
+ a.equal(marker,'idle-window-budget');
+});
+for(const [bad,marker] of [['extra-peer','idle-peer'],['extra-row','idle-catalog'],['owner','idle-generation'],['time','idle-window-budget']])t('separates failure stage '+bad,async()=>{
+ const x=fixture(bad);let stage;
+ await a.rejects(driveIdleSeed(x.io,'visit',{...x.opts,mark:s=>stage=s}));
+ a.equal(stage,marker);
+});
