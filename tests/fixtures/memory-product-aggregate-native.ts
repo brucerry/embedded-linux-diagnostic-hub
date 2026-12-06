@@ -1,3 +1,5 @@
+import { measureLinuxNativeProfile } from './memory-product-native-profile-size';
+import { keepCycleFailure } from './memory-product-native-cycle-custody';
 import { productStartup } from './memory-product-startup';
 import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown';
 import assert from 'node:assert/strict';
@@ -37,6 +39,7 @@ import {
 } from './memory-product-aggregate-scope';
 import { sourceFingerprint, nodeRuntimeIdentity } from './memory-resource-identity';
 import { ownerKinds, viewerOwnerKinds, type QualificationDriver } from './memory-resource-core';
+import { labelOwnedDescendants } from './memory-resource-processes';
 import type { ProductViewerWorkers } from './memory-product-viewer-lifecycle';
 
 /** Actual native main/preload/renderer/IPC/capture workload; browser fixtures are never substituted. */
@@ -48,6 +51,9 @@ export async function createNativeAggregateDriver(context: {
     component?: boolean;
     signal?: AbortSignal;
     workDeadlineMs?: number;
+    hashOnlyOutputs?: boolean;
+    timingMark?(phase: string): void;
+    detailMark?(group: "serial" | "results", label: string): void;
     emit(stage: string, data: unknown): Promise<void>;
 }): Promise<QualificationDriver & { inspect(): Promise<unknown> }> {
     const admit = productStartup(context);
@@ -56,17 +62,12 @@ export async function createNativeAggregateDriver(context: {
     assert.equal(Boolean(context.component), false);
     assert.ok(['normal', 'forced'].includes(context.gcMode) && path.isAbsolute(context.profile));
     const sourceSHA256 = await sourceFingerprint(path.resolve(import.meta.dirname, '../..'));
-    const unsupported = {
+    const unsupported: Record<string, string> = {
         versionchange:
             'The native capture backend has no IndexedDB versionchange. A backend-specific mandatory-case contract requires review; browser receipts cannot qualify it.',
-        'export-cancel':
-            'The native Results UI has no cancel control while its trusted-main Save/export promise is active. No browser mid-read cancellation substitution is allowed.',
-        'export-failure':
-            'Native Results held/failure orchestration is not yet composed through the trusted-main Save boundary.',
+        'export-cancel': 'No admitted Linux native Save cancellation adapter in this venue.',
+        'export-failure': 'No admitted Linux native Save disk-full adapter in this venue.',
     };
-    const supported = aggregateSupported(Boolean(context.viewer)).filter(
-        (id) => !Object.hasOwn(unsupported, id),
-    );
     let host: Awaited<ReturnType<typeof createProductNative>> | undefined,
         gateway: Awaited<ReturnType<typeof createProductGateway>> | undefined,
         workers: ProductViewerWorkers | undefined,
@@ -84,7 +85,7 @@ export async function createNativeAggregateDriver(context: {
         runtimeIdentity: {},
         unsupported: {
             mandatoryCases:
-                'Three native mandatory cases remain explicit; no full qualification or calibration pass.',
+                'Native IndexedDB versionchange has no approved native replacement; no full qualification or calibration pass.',
         },
     };
     let destroyed = 0;
@@ -102,7 +103,7 @@ export async function createNativeAggregateDriver(context: {
         assert.ok(!input?.forceGc || context.gcMode === 'forced');
         const rows = [
             await sampleAggregateHarness(Boolean(input?.forceGc)),
-            ...(await host.sample(input)),
+            ...labelOwnedDescendants(await host.sample(input), 'desktop-electron'),
             ...(await gateway.sample(input)),
         ];
         assert.equal(new Set(rows.map((row) => `${row.pid}/${row.created}`)).size, rows.length);
@@ -160,15 +161,18 @@ export async function createNativeAggregateDriver(context: {
     try {
         admit();
         host = await createProductNative({
+            observerProfile: 'results-tail-search',
             signal: context.signal,
             workDeadlineMs: context.workDeadlineMs,
             profile: context.profile,
             gcMode: context.gcMode,
             coldStart: true,
+            hashOnlyOutputs: context.hashOnlyOutputs,
             emit: context.emit,
         });
         admit();
         gateway = await createProductGateway({
+            observerProfile: 'results-tail-search',
             signal: context.signal,
             workDeadlineMs: context.workDeadlineMs,
             profile: path.join(path.dirname(context.profile), 'target-profile'),
@@ -222,6 +226,13 @@ export async function createNativeAggregateDriver(context: {
         }
         throw error;
     }
+    if (host?.reportWriteFault) {
+        delete unsupported['export-cancel'];
+        delete unsupported['export-failure'];
+    }
+    const supported = aggregateSupported(Boolean(context.viewer)).filter(
+        (id) => !Object.hasOwn(unsupported, id),
+    );
     return {
         versions: {
             sourceSHA256,
@@ -238,6 +249,7 @@ export async function createNativeAggregateDriver(context: {
                 const page = host!.page,
                     coverage = new Set<string>(),
                     count = scheduledCatalog(input.ordinal, input.catalogMode);
+                context.timingMark?.('serial-start');
                 await page.evaluate(() => window.memoryProduct.mount());
                 const before = await page.evaluate(() => window.memoryProduct.catalog());
                 const commandOrdinal = ordinal++,
@@ -246,21 +258,44 @@ export async function createNativeAggregateDriver(context: {
                     (tail) => window.memoryProduct.serial.configure({ tail }),
                     tail,
                 );
-                const token = workers!.baseline();
-                const serial = await exerciseProductSerial(page, {
-                    ordinal: commandOrdinal,
-                    payloadBytes: input.payloadBytes,
-                    viewer: Boolean(context.viewer),
-                    faults: true,
-                    nativeDownload: host!.download,
-                });
-                await host!.joinDedicatedWorkers();
-                const seen = workers!.since(token);
-                await Promise.all(seen.map((row) => row.closed));
-                workers!.releaseBaseline(token);
-                workers!.retireClosed(seen);
-                for (const id of serial.coverage) coverage.add(id);
-                const primary = serial.catalog
+                const workerObserver = workers!;
+                const token = workerObserver.baseline();
+                const serial = await keepCycleFailure(
+                    async () => {
+                        await context.emit('aggregate-native-serial-start', {
+                            ordinal: commandOrdinal,
+                        });
+                        const result = await exerciseProductSerial(page, {
+                            ordinal: commandOrdinal,
+                            payloadBytes: input.payloadBytes,
+                            viewer: Boolean(context.viewer),
+                            faults: true,
+                            timingMark: context.detailMark && ((label) => context.detailMark!("serial", label)),
+                            nativeDownload: host!.download,
+                        });
+                        context.detailMark?.("serial", "end");
+                        if (result.receiveTiming)
+                            await context.emit('aggregate-native-serial-receive-timing', result.receiveTiming);
+                        if (result.catalogJoin)
+                            await context.emit('aggregate-native-serial-catalog-join', result.catalogJoin);
+                        context.timingMark?.('serial-worker-drain');
+                        await context.emit('aggregate-native-serial-worker-join', {
+                            ordinal: commandOrdinal,
+                        });
+                        await host!.joinDedicatedWorkers();
+                        const seen = workerObserver.since(token);
+                        await Promise.all(seen.map((row) => row.closed));
+                        return { result, seen };
+                    },
+                    async () => {
+                        // Release only this comparison token; still require real close acknowledgements.
+                        workerObserver.releaseBaseline(token);
+                    },
+                );
+                workerObserver.retireClosed(serial.seen);
+                const serialResult = serial.result;
+                for (const id of serialResult.coverage) coverage.add(id);
+                const primary = serialResult.catalog
                     .filter((row) => row.command === 'product-qualification-' + commandOrdinal)
                     .sort((a, b) => a.sequence - b.sequence)
                     .map((row, index): ResultsCapture => ({
@@ -277,6 +312,7 @@ export async function createNativeAggregateDriver(context: {
                         ),
                     }));
                 assert.equal(primary.length, 2);
+                context.timingMark?.('catalog-seed');
                 const cross = input.ordinal % 8 === 0,
                     extra = await produceAggregateCrossPage(page, ordinal++, cross ? 21 : 1);
                 const catalog = await page.evaluate(() => window.memoryProduct.catalog());
@@ -289,7 +325,9 @@ export async function createNativeAggregateDriver(context: {
                             .map((row) => row.id),
                     };
                 assertDistinctAggregateScopes(scopes);
+                context.timingMark?.('results-and-exports');
                 const results = await exerciseProductResults(page, {
+                    timingMark: context.detailMark && ((label) => context.detailMark!("results", label)),
                     transport: 'serial',
                     catalog: catalog.map(
                         (row) =>
@@ -305,7 +343,11 @@ export async function createNativeAggregateDriver(context: {
                     clear: 'none',
                     reopen: 'none',
                     nativeDownload: host!.reportDownload,
+                    hashOnlyNativeEvidence: context.hashOnlyOutputs,
+                    nativeEmptyRefusal: host!.reportRefusal,
+                    nativeWriteFault: input.ordinal % 8 === 0 ? host!.reportWriteFault : undefined,
                 });
+                context.detailMark?.("results", "end");
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
                     filtered: results.exports[4].captureIds!,
@@ -313,7 +355,10 @@ export async function createNativeAggregateDriver(context: {
                 });
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
+                for (const receipt of results.nativeWriteFaults)
+                    coverage.add(receipt.mode === 'cancel' ? 'export-cancel' : 'export-failure');
                 if (cross) coverage.add('search-page-offscreen-selection');
+                context.timingMark?.('held-viewer');
                 if (input.ordinal % 8 === 0) {
                     const held = await exerciseAggregateHeldViewer(page, {
                         ordinal: ordinal++,
@@ -324,6 +369,7 @@ export async function createNativeAggregateDriver(context: {
                     });
                     for (const id of held.coverage) coverage.add(id);
                 }
+                context.timingMark?.('serial-lifecycle');
                 const names = Object.keys(serialLifecycleCoverage) as ProductSerialLifecycleCase[],
                     name = names[input.ordinal % names.length];
                 const lifecycle = await exerciseProductSerialLifecycle(page, {
@@ -333,6 +379,7 @@ export async function createNativeAggregateDriver(context: {
                 });
                 assert.equal(lifecycle.receipts.length, 1);
                 for (const id of serialLifecycleCoverage[name]) coverage.add(id);
+                context.timingMark?.('ssh');
                 const ssh = await exerciseProductNativeSsh(page, gateway!, {
                     ordinal: ordinal++,
                     payloadBytes: 65536,
@@ -356,6 +403,7 @@ export async function createNativeAggregateDriver(context: {
                 coverage.add('transport-switch');
                 if (input.ordinal % 4 === 2) coverage.add('server-loss');
                 if (input.ordinal % 4 === 3) coverage.add('client-loss');
+                context.timingMark?.('clear-and-reopen');
                 const all = await page.evaluate(() => window.memoryProduct.catalog()),
                     accounting = aggregateCaptureAccounting(before, all);
                 anchor ??= all.find(
@@ -405,24 +453,39 @@ export async function createNativeAggregateDriver(context: {
                 for (const id of coverage)
                     assert.ok(supported.includes(id as never), 'Unadvertised native case: ' + id);
                 assert.deepEqual(host!.errors(), []);
+                context.timingMark?.('profile-accounting');
                 let diskBytes = 0;
-                async function disk(directory: string) {
-                    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-                        assert.ok(!entry.isSymbolicLink());
-                        const file = path.join(directory, entry.name);
-                        if (entry.isDirectory()) await disk(file);
-                        else diskBytes += (await fs.stat(file)).size;
+                let linuxProfileSize:
+                    Awaited<ReturnType<typeof measureLinuxNativeProfile>> | undefined;
+                if (process.platform === 'linux') {
+                    linuxProfileSize = await measureLinuxNativeProfile(context.profile);
+                    diskBytes = linuxProfileSize.bytes;
+                    await context.emit('aggregate-native-profile-size', linuxProfileSize);
+                } else {
+                    async function disk(directory: string) {
+                        for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+                            assert.ok(!entry.isSymbolicLink());
+                            const file = path.join(directory, entry.name);
+                            if (entry.isDirectory()) await disk(file);
+                            else diskBytes += (await fs.lstat(file)).size;
+                        }
                     }
+                    await disk(context.profile);
                 }
-                await disk(context.profile);
+                // Only a semantically verified cycle may archive hashes and retire output files.
+                context.timingMark?.('output-custody');
+                const retiredOutput = await host!.retireVerifiedOutputs();
+                context.timingMark?.('cycle-receipt');
                 latestCycle = {
                     input,
+                    retiredOutput,
                     coverage: [...coverage],
                     accounting,
                     keep,
                     ssh,
                     results,
                     lifecycle,
+                    linuxProfileSize,
                     diskBytes,
                 };
                 await context.emit('aggregate-native-cycle', latestCycle);
@@ -430,8 +493,9 @@ export async function createNativeAggregateDriver(context: {
                     coverage: [...coverage],
                     capturedBytes: accounting.committedBytes,
                     exportedBytes:
-                        serial.exportedBytes +
-                        results.exports.reduce((sum, row) => sum + row.bytes, 0),
+                        serialResult.exportedBytes +
+                        results.exports.reduce((sum, row) => sum + row.bytes, 0) +
+                        results.nativeWriteFaults.reduce((sum, row) => sum + row.retry.bytes, 0),
                     diskBytes,
                     diskRecords: keep.length,
                     cache: {
@@ -460,7 +524,12 @@ export async function createNativeAggregateDriver(context: {
             return shutdownHistory(
                 [
                     await sampleAggregateHarness(false),
-                    ...(host ? await host.sampleProcessHistory() : []),
+                    ...(host
+                        ? labelOwnedDescendants(
+                              await host.sampleProcessHistory(),
+                              'desktop-electron',
+                          )
+                        : []),
                     ...(gateway ? await gateway.sampleProcessHistory() : []),
                 ],
                 processRoles,

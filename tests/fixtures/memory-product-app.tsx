@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../../src/app/App';
 import '../../src/styles/workspace.css';
 import { productInstances, productOwnership, productFaults } from './memory-product-registry';
+import { productCatalogJoin } from './memory-product-catalog-join';
+import { serialReceiveTiming } from './memory-product-serial-receive-timing';
 import { installProductSerial } from './memory-product-serial';
 import { openCaptureRepository } from '../../src/features/automation/capture/repository';
 import type { SerialSession } from '../../src/features/serial/session';
@@ -34,6 +36,7 @@ function latest<T>(kind: Parameters<typeof productInstances>[0]): T {
 }
 const api = {
     serial,
+    serialReceiveTiming,
     faults: productFaults,
     joinAggregatePageOperations,
     mount() {
@@ -59,6 +62,7 @@ const api = {
         return { ...serial.current, isOwned: serial.isOwned };
     },
     ownership: productOwnership,
+    joinSerialCatalog: () => productCatalogJoin.join(),
     async createInspectionFixtureCapture(ordinal: number) {
         if (!Number.isInteger(ordinal) || ordinal < 1 || ordinal > 3)
             throw Error('Inspection fixture ordinal outside the three-record bound.');

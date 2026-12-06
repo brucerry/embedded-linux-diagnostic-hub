@@ -305,3 +305,48 @@ for (const fault of ['EINTR', 'EACCES', 'EACCES-with-cancel'] as const)
             }
         },
     );
+
+test('empty native filtered export waits for trusted Save, then refuses without leaving a file', async (t) => {
+    const entered = gate(),
+        released = gate();
+    const { dir, file, host, repo, cap } = await fixture(t, async (name) => {
+        entered.open();
+        await released.promise;
+        return name;
+    });
+    await fs.unlink(file);
+    const before = (await fs.readdir(dir)).sort();
+    const armed = await host.dispatch({
+        op: 'export-prepare',
+        format: 'json',
+        scope: { filter: { transport: 'serial', query: '__no_results_owned_fixture' } },
+    });
+    assert.ok(armed.ok && typeof armed.value === 'string');
+    const pending = host.dispatch({ op: 'export-run', attempt: armed.value });
+    try {
+        await Promise.race([
+            entered.promise,
+            pending.then(() =>
+                assert.fail('no-matches check did not reach the trusted Save selector'),
+            ),
+        ]);
+        assert.deepEqual((await fs.readdir(dir)).sort(), before);
+        released.open();
+        const result = await pending;
+        assert.equal(result.ok, false);
+        if (!result.ok)
+            assert.deepEqual(result.error, {
+                code: 'invalid',
+                message: 'No stored captures match this export.',
+            });
+        assert.deepEqual((await fs.readdir(dir)).sort(), before);
+        const retained = await repo.page(0, 20);
+        assert.deepEqual(
+            retained.records.map((r) => r.id),
+            [cap.id],
+        );
+    } finally {
+        released.open();
+        await pending;
+    }
+});
