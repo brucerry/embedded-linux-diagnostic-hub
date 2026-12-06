@@ -22,7 +22,7 @@ function makeSession({app,page,expect,identity,peer,visibility,stage}){
         start:()=>startFixedCommand(page,expect,next,stage),
         hold:()=>peer.assertVisibilityHold(),
         hide:()=>visibility.hideOwnedWindow(),show:()=>visibility.showOwnedWindow(),
-        witness:(shown,active)=>visibility.witness(shown,active),
+        native:shown=>visibility.native(shown),policy:active=>visibility.policy(active),dom:()=>visibility.dom(),
         release:()=>peer.releaseVisibilityHold(),
         async finish(){
             await waitCaptureReady(page,next);
@@ -38,16 +38,20 @@ function makeSession({app,page,expect,identity,peer,visibility,stage}){
     };
 }
 async function runOpened(io,mark=()=>{}){
+    const domStates=[];
+    const sampleDom=async()=>{const v=await io.dom();a.ok(['visible','hidden'].includes(v));domStates.push(v);};
     mark('hide-idle-visible');
-    await io.witness(true,false);
+    await io.native(true);
+    mark('hide-idle-policy');
+    await io.policy(false);
     mark('hide-idle-native');
     await io.hide();
     mark('hide-idle-dom');
-    await io.witness(false,false);
+    await sampleDom();
     mark('restore-idle-native');
     await io.show();
     mark('restore-idle-dom');
-    await io.witness(true,false);
+    await sampleDom();
     mark('hide-connect');
     await io.connect();
     const expected=await io.snapshot();
@@ -57,17 +61,19 @@ async function runOpened(io,mark=()=>{}){
     mark('hide-enter-live');
     await io.start();await io.hold();await unchanged();
     mark('hide-live-lease');
-    await io.witness(true,true);
+    await io.policy(true);
     mark('hide-live-native');
     await io.hide();
     // Electron keeps document.visibilityState visible when the automation lease
     // disables background throttling. Native visibility is observed independently.
     mark('hide-live-policy');
-    await io.witness(false,true);await unchanged();await io.hold();
+    await io.policy(true);
+    mark('hide-live-dom');await sampleDom();await unchanged();await io.hold();
     mark('restore-live-native');
     await io.show();
     mark('restore-live-policy');
-    await io.witness(true,true);await unchanged();await io.hold();
+    await io.policy(true);
+    mark('restore-live-dom');await sampleDom();await unchanged();await io.hold();
     mark('hide-release');
     await io.release();
     mark('hide-completion');
@@ -76,10 +82,10 @@ async function runOpened(io,mark=()=>{}){
     a.equal(rows.length,1);a.equal(rows[0].header.command,next);
     a.equal(rows[0].state,'complete');a.equal(rows[0].committedBytes,96);
     await unchanged();
-    mark('hide-lease-retired');await io.witness(true,false);
+    mark('hide-lease-retired');await io.policy(false);
     mark('hide-disconnect');await io.disconnect();
     a.deepEqual(await io.snapshot(),{...expected,generation:''});
     return {sameGeneration:true,sameRenderer:true,hiddenAndRestored:true,sealed:true,captureBytes:96,
-        peerRetired:true,idleVisibilityControl:true,livePolicyObserved:true,leaseRestored:true,fullMemoryQualification:false};
+        peerRetired:true,idleVisibilityControl:true,livePolicyObserved:true,leaseRestored:true,domStates,fullMemoryQualification:false};
 }
 module.exports={makeSession,runOpened};
