@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { fork, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { ProcessSampler, readProcessTable } from './memory-resource-processes';
+import {
+    ProcessSampler,
+    readProcessTable,
+    labelOwnedDescendants,
+} from './memory-resource-processes';
 import type { QualificationDriver } from './memory-resource-core';
 import type { ConnectOptions } from '../../shared/types';
 
@@ -48,6 +52,7 @@ type HostOptions = {
     terminationMs?: number;
     /** Private test entry only; never changes production gateway resolution. */
     hostFiles?: Partial<Record<Role, string>>;
+    distinguishOwnedDescendants?: boolean;
 };
 export class OwnedHost {
     readonly nonce = randomBytes(32).toString('hex');
@@ -405,7 +410,10 @@ export async function isolatedGateway(
         }
         try {
             assert.ok(entry.sampler, 'Assigned root has no process-history sampler.');
-            const rows = await entry.sampler.sample();
+            const observed = await entry.sampler.sample();
+            const rows = options.distinguishOwnedDescendants
+                ? labelOwnedDescendants(observed, entry.host.role)
+                : observed;
             const root = rows.find(
                 (row) => row.pid === entry.pid && (!entry.created || row.created === entry.created),
             );
