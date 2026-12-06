@@ -1,3 +1,4 @@
+import { productSerialFaultMode } from './memory-product-serial';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -176,10 +177,13 @@ export async function exerciseProductSerial(
             ['seal', 'seal'],
             ['record', 'outcome'],
         ] as const) {
-            await page.evaluate((m) => {
-                window.memoryProduct.faults.arm(m, 'hold');
-                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0 });
-            }, method);
+            await page.evaluate(
+                ({ method, mode }) => {
+                    window.memoryProduct.faults.arm(method, 'hold');
+                    window.memoryProduct.serial.configure(mode);
+                },
+                { method, mode: productSerialFaultMode },
+            );
             await setProductCommand(page, command + '-cancel-' + label);
             await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();
             await page.waitForFunction(
@@ -204,10 +208,13 @@ export async function exerciseProductSerial(
             ['begin', 'quota-before-begin'],
             ['append', 'quota-append'],
         ] as const) {
-            await page.evaluate((m) => {
-                window.memoryProduct.faults.arm(m, 'quota');
-                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0 });
-            }, method);
+            await page.evaluate(
+                ({ method, mode }) => {
+                    window.memoryProduct.faults.arm(method, 'quota');
+                    window.memoryProduct.serial.configure(mode);
+                },
+                { method, mode: productSerialFaultMode },
+            );
             const before = await page.evaluate(() => window.memoryProduct.serial.snapshot().sent);
             await setProductCommand(page, command + '-' + label);
             await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();

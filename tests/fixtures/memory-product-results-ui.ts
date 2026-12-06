@@ -15,6 +15,7 @@ import {
 import type { CaptureReportFormat } from '../../shared/capture-report';
 import type {} from './memory-product-app';
 import type { ProductViewerDownload } from './memory-product-ui';
+import type { NativeSaveFaultMode, runNativeSaveFault } from './memory-product-native-save-fault';
 
 type Stream = CaptureFrame['stream'];
 export interface ResultsCapture {
@@ -70,6 +71,16 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    hashOnlyNativeEvidence?: boolean;
+    nativeEmptyRefusal?: (action: () => Promise<void>) => Promise<void>;
+    nativeWriteFault?: (
+        mode: NativeSaveFaultMode,
+        ui: {
+            invoke(): Promise<void>;
+            cancel(): Promise<void>;
+            expectResult(): Promise<void>;
+        },
+    ) => ReturnType<typeof runNativeSaveFault>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -573,6 +584,7 @@ async function boundedDownload(
     limit: number,
     nativeDownload?: ProductViewerDownload,
     browserDownloads?: { count(): number },
+    hashOnlyNativeEvidence = false,
 ) {
     await view.getByLabel('Export format', { exact: true }).selectOption(format);
     if (nativeDownload) {
@@ -581,8 +593,10 @@ async function boundedDownload(
             view.getByRole('button', { name: 'Download QA results', exact: true }).click(),
         );
         assert.ok(bytes.length > 0 && bytes.length <= limit);
-        const destination = path.join(directory, randomUUID() + '.' + extension);
-        await fs.writeFile(destination, bytes, { flag: 'wx' });
+        const destination = hashOnlyNativeEvidence
+            ? null
+            : path.join(directory, randomUUID() + '.' + extension);
+        if (destination !== null) await fs.writeFile(destination, bytes, { flag: 'wx' });
         const result = inspectProductResultsReport(format, bytes, expected);
         await expect(
             view.getByRole('button', { name: 'Download QA results', exact: true }),
@@ -759,12 +773,22 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
               input.evolution,
           )
         : null;
-    await fs.mkdir(input.evidenceDirectory, { recursive: true });
-    const directory = path.join(
-        await fs.realpath(input.evidenceDirectory),
-        'results-' + randomUUID(),
-    );
-    await fs.mkdir(directory);
+    if (input.hashOnlyNativeEvidence)
+        assert.ok(
+            input.nativeDownload && !input.browserDownloads,
+            'Raw output copy may be skipped only by the bounded native evidence consumer.',
+        );
+    const directory = input.hashOnlyNativeEvidence
+        ? input.evidenceDirectory
+        : await (async () => {
+              await fs.mkdir(input.evidenceDirectory, { recursive: true });
+              const target = path.join(
+                  await fs.realpath(input.evidenceDirectory),
+                  'results-' + randomUUID(),
+              );
+              await fs.mkdir(target);
+              return target;
+          })();
     let view = await resultsView(page, input.transport);
     await resetFilters(view);
     await waitFirstPage(
@@ -826,6 +850,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
                 input.maxDownloadBytes,
                 input.nativeDownload,
                 input.browserDownloads,
+                input.hashOnlyNativeEvidence,
             ),
         );
         covered.push('stored-results-' + format + '-download-semantics');
@@ -851,6 +876,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             input.maxDownloadBytes,
             input.nativeDownload,
             input.browserDownloads,
+            input.hashOnlyNativeEvidence,
         ),
     );
     covered.push('stored-results-search-filtered-export');
@@ -870,9 +896,59 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             input.maxDownloadBytes,
             input.nativeDownload,
             input.browserDownloads,
+            input.hashOnlyNativeEvidence,
         ),
     );
     covered.push('stored-results-all-export-membership');
+    const nativeWriteFaults = [];
+    if (input.nativeWriteFault) {
+        assert.ok(input.nativeDownload && !input.browserDownloads);
+        await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
+        await view.getByLabel('Export format', { exact: true }).selectOption('json');
+        const download = view.getByRole('button', { name: 'Download QA results', exact: true });
+        const invoke = () => download.click();
+        for (const mode of ['cancel', 'enospc'] as const) {
+            const receipt = await input.nativeWriteFault(mode, {
+                invoke,
+                async cancel() {
+                    await view.getByRole('button', { name: 'Cancel export', exact: true }).click();
+                    await expect(
+                        view.getByText('Waiting for export cleanup…', { exact: true }),
+                    ).toBeVisible();
+                    await expect(download).toBeDisabled();
+                },
+                async expectResult() {
+                    if (mode === 'cancel') {
+                        await expect(
+                            view.getByText('Export cancelled.', { exact: true }),
+                        ).toBeVisible();
+                    } else {
+                        await expect(
+                            view.getByText(
+                                'Export did not complete; stored captures are retained.',
+                                { exact: true },
+                            ),
+                        ).toBeVisible();
+                        await expect(view.getByRole('alert')).toContainText('ENOSPC');
+                        await expect(
+                            view.getByText('Export cancelled.', { exact: true }),
+                        ).toHaveCount(0);
+                    }
+                    await expect(download).toBeEnabled();
+                },
+            });
+            assert.equal(receipt.mode, mode);
+            assert.equal(receipt.writerJoined, true);
+            assert.equal(receipt.temporaryAbsent, true);
+            assertCatalog(await actualCatalog(page), all);
+            const bytes = await input.nativeDownload('json', invoke);
+            assert.ok(bytes.length > 0 && bytes.length <= input.maxDownloadBytes);
+            const retry = inspectProductResultsReport('json', bytes, input.selection);
+            await expect(view.getByText('Export saved.', { exact: true })).toBeVisible();
+            assertCatalog(await actualCatalog(page), all);
+            nativeWriteFaults.push({ ...receipt, retry });
+        }
+    }
     const faultResults = [];
     if (input.exportReadFault) {
         await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
@@ -905,13 +981,21 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     page.on('download', refusalListener);
     const browserRefusalBaseline = input.browserDownloads?.count();
     try {
-        await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
-        await expect(view.getByRole('alert')).toContainText(
-            'No stored captures match this export.',
-        );
-        await expect(
-            view.getByRole('button', { name: 'Download QA results', exact: true }),
-        ).toBeEnabled();
+        const attempt = async () => {
+            await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
+            await expect(view.getByRole('alert')).toContainText(
+                'No stored captures match this export.',
+            );
+            await expect(
+                view.getByRole('button', { name: 'Download QA results', exact: true }),
+            ).toBeEnabled();
+        };
+        if (input.nativeEmptyRefusal) {
+            assert.ok(input.nativeDownload && !input.browserDownloads);
+            await input.nativeEmptyRefusal(attempt);
+        } else {
+            await attempt();
+        }
         await assertFailedDownloads(refusedDownloads);
         if (input.browserDownloads)
             assert.equal(
@@ -1001,6 +1085,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         pages,
         exports,
         faultResults,
+        nativeWriteFaults,
         evolution,
         remainingIds: remaining.map((value) => value.id),
         reopenSnapshot,
