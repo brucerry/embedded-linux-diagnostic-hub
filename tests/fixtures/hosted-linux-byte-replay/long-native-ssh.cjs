@@ -2,7 +2,7 @@
 const a=require('node:assert/strict'),fs=require('node:fs');
 const {runTimedNative}=require('./timed-native-cycle.cjs');
 const {clearOwnedCaptures}=require('./repeat-ssh-capture.cjs');
-const {attemptRearm,connect,startFixedCommand,awaitCapture}=require('./rearm-ui.cjs');
+const {attemptRearm,connect,startFixedCommand}=require('./rearm-ui.cjs');
 const {setTimeout:sleep}=require('node:timers/promises');
 const {drive}=require('./persistent-capture.cjs');
 const {linkOnlyCycle}=require('./link-only-cycle.cjs');
@@ -88,10 +88,32 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 generation:linkIo.generation, identity:linkIo.identity,
                 async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;},
                 async run(){return marker('persistent-run',async()=>{
-                    await startFixedCommand(page,expect,require('./rearm-capture.cjs').next,stage);
-                    return awaitCapture(page,require('./rearm-capture.cjs').next);
+                    const command=require('./rearm-capture.cjs').next;
+                    await startFixedCommand(page,expect,command,stage);
+                    try{
+                        await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
+                        stage('persistent-capture-ready');
+                        return await require('./rearm-capture.cjs').readProductionCapture(page,command);
+                    }catch(err){
+                        const probe=Promise.all([
+                            require('./classify-new-capture.cjs').diagnoseNew(page,command).catch(()=> 'new-probe-invalid'),
+                            page.evaluate(()=>{
+                                const allowed=[
+                                    ['Wait for the selected transport and current collection.','app-collection-busy'],
+                                    ['Automation eligibility changed while arming. Arm explicitly to resume.','app-arm-eligibility'],
+                                    ['Unable to open SSH automation stream','app-stream-refused'],
+                                ];
+                                const nodes=Array.from(document.querySelectorAll('[role="alert"]'));
+                                return allowed.find(([text])=>nodes.some(n=>n.textContent?.includes(text)))?.[1]??
+                                    (nodes.length?'app-other-alert':'app-no-alert');
+                            }).catch(()=> 'app-probe-invalid')
+                        ]);
+                        const result=await Promise.race([probe,sleep(2500).then(()=>['new-probe-invalid','app-probe-invalid'])]);
+                        for(const x of [peer.failurePhase(),...result])stage(x);
+                        throw err;
+                    }
                 });},
-                verifyPeer:(n,closed)=>peer.verifyPersistent(n,closed),
+                verifyPeer:(n,closed)=>marker('persistent-peer-check',()=>peer.verifyPersistent(n,closed)),
                 clearUi:()=>marker('persistent-clear-ui',async()=>{
                     const header=page.locator('.automation-results-heading').filter({has:page.locator('#automation-results-title')});
                     const clear=header.getByRole('button',{name:'Clear retained results',exact:true});
