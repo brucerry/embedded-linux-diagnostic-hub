@@ -52,11 +52,11 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
-    const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||['--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage'].includes(option);
+    const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||['--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external'].includes(option);
     const checkedAsar=(sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
     const mark=require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
@@ -77,6 +77,7 @@ async function main(args) {
     a.ok(env.DISPLAY && env.XAUTHORITY);
     if(!reopening) fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
     const profile=path.join(work,'profile');
+    if(option?.startsWith('--ssh-persistent-readback-'))fs.mkdirSync(profile,{mode:0o700});
     const {admitReopen,checkCatalog}=require('./reopen-export.cjs');
     let prior=null;
     if(reopening){
@@ -180,7 +181,7 @@ async function main(args) {
             const stage=label=>{a.match(label,/^[a-z-]{2,40}$/);fs.appendFileSync(stageFile,label+'\n',{mode:0o600});};
             stage('admitted');
             timedSshEvidence=await require('./long-native-ssh.cjs').runLongNative({
-                app,page,expect,identity,openPeer:openOwnedRearmPeer,stage,
+                app,page,expect,identity,openPeer:openOwnedRearmPeer,stage,profile,
                 workload:option?.startsWith('--ssh-persistent-')?option.slice(6):option==='--ssh-link-timed'?'link-only':'capture',
             });
             stage('pilot-complete');

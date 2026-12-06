@@ -2,8 +2,8 @@
 const t=require('node:test'),a=require('node:assert/strict');
 const {waitCaptureReady}=require('./wait-capture-ready.cjs');
 const opts={timeout:500,interval:1};
-t('native readiness awaits false, false, then true',async()=>{
-    let calls=0;await waitCaptureReady({evaluate:async()=>++calls===3},'fixed',opts);a.equal(calls,3);
+t('native readiness awaits false, false, then pinned result',async()=>{
+    let calls=0;await waitCaptureReady({evaluate:async()=>++calls===3?{record:{id:'fixture'},result:{completion:'exit'}}:false},'fixed',opts);a.equal(calls,3);
 });
 t('stalled IPC is bounded without concurrent reads',async()=>{
     let calls=0;const page={evaluate:()=>{calls++;return new Promise(()=>{});}};

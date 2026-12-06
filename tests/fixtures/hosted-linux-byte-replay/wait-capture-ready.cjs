@@ -20,14 +20,14 @@ async function waitCaptureReady(page,command,{timeout=15000,interval=100}={}){
                 if(rows.length===0||rows[0].state==='active')return false;
                 const outcome=await api({op:'result',id:rows[0].id});
                 if(!outcome.ok)throw Error('Native result refused');
-                return outcome.value!==null&&typeof outcome.value==='object';
+                return outcome.value!==null&&typeof outcome.value==='object' ? {record:rows[0],result:outcome.value} : false;
             },command);
-            if(ready===true)return;
+            if(ready && typeof ready==='object' && typeof ready.record?.id==='string' && ready.result && typeof ready.result==='object')return ready;
             if(ready!==false)throw Error('Invalid native capture readiness');
             if(performance.now()<deadline)await sleep(interval);
         }
         throw Error('Native capture did not become ready');
     };
-    try{await Promise.race([poll(),expired]);}finally{clearTimeout(alarm);}
+    try{return await Promise.race([poll(),expired]);}finally{clearTimeout(alarm);}
 }
 module.exports={waitCaptureReady};

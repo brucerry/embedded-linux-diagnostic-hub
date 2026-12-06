@@ -23,7 +23,7 @@ function memoryPss(row){
     a.equal(procSample(row.pid,row.start).start,row.start);
     return {...row,pssBytes:raw===undefined?null:parsePss(raw)};
 }
-async function runLongNative({app,page,expect,identity,openPeer,stage,workload='capture'}){
+async function runLongNative({app,page,expect,identity,openPeer,stage,workload='capture',profile}){
     a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
     const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
     a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
@@ -59,7 +59,8 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             return {main:m,renderer:r,mainNavigation:navigations};
         }
     };
-    const shortCleanup=['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
+    const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
+    const shortCleanup=Boolean(readback)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
     const series=[];
     const boundaries=new Map();
     const sample=async(label)=>{
@@ -99,8 +100,12 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                     const command=require('./rearm-capture.cjs').next;
                     await startFixedCommand(page,expect,command,stage);
                     try{
-                        await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
+                        const pinned=await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
                         stage('persistent-capture-ready');
+                        if(readback){
+                            stage('persistent-readback-'+readback);
+                            return await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,readback);
+                        }
                         return await require('./rearm-capture.cjs').readProductionCapture(page,command);
                     }catch(err){
                         const probe=Promise.all([
