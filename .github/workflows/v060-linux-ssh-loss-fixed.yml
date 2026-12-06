@@ -1,7 +1,7 @@
 name: Hub Linux live graph viewer
 on:
     push:
-        branches: [ci/v060-linux-live-graph-viewer-20261206]
+        branches: [ci/v060-linux-viewer-active-contract-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-live-graph-viewer-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-viewer-active-contract-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30

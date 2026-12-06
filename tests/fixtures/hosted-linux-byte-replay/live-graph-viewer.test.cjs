@@ -1,13 +1,14 @@
 'use strict';
 const a=require('node:assert/strict'),test=require('node:test');
 const {held,audit,phases}=require('./live-graph-viewer.cjs');
-const snapshot=()=>({catalog:[{id:'example',header:{command:'hub-fixture-rearm-new',transport:'ssh'},state:'active',committedBytes:0,observedBytes:0}],
+const snapshot=()=>({catalog:[{id:'example',header:{command:'hub-fixture-rearm-new',transport:'ssh'},state:'active',committedBytes:0,committedFrames:0,observations:0,observedBytes:null,finalizedAt:null,pendingObservation:null}],
     generation:'owned',owner:{main:'1@1',renderer:'2@2',mainNavigation:0},channel:1,workers:0});
 test('requires a live capture and rejects extra owners, navigation, bytes and workers',()=>{
     a.equal(held(snapshot()).capture,'example');
     for(const change of [
         s=>s.catalog.push(s.catalog[0]),s=>s.catalog[0].state='complete',
-        s=>s.catalog[0].committedBytes++,s=>s.catalog[0].observedBytes++,
+        s=>s.catalog[0].committedBytes++,s=>s.catalog[0].observedBytes=0,
+        s=>s.catalog[0].committedFrames++,s=>s.catalog[0].observations++,s=>s.catalog[0].finalizedAt='bad',
         s=>s.owner.mainNavigation++,s=>s.generation='',s=>s.channel=0,s=>s.workers++,
     ]){const s=snapshot();change(s);a.throws(()=>held(s));}
 });

@@ -57,6 +57,15 @@ test('viewer peer holds exactly one native exec, then releases the original capt
         void pending.catch(()=>{});
         const channel=await peer.verifyViewerHeld();
         a.equal(await peer.verifyViewerHeld(),channel);
+        const page=await store.page();
+        a.equal(page.next,null);a.equal(page.records.length,1);
+        const record=page.records[0];
+        a.equal(record.header.command,newCommand);a.equal(record.state,'active');
+        a.equal(record.committedBytes,0);a.equal(record.committedFrames,0);
+        a.equal(record.observations,0);a.equal(record.pendingObservation,null);
+        a.equal(record.observedBytes,null);a.equal(record.finalizedAt,null);
+        // Reproduce the original controller assertion on a real native held record.
+        a.throws(()=>a.equal(record.observedBytes,0),{code:'ERR_ASSERTION'});
         await peer.releaseViewer();
         const capture=await pending;
         a.equal(capture.completion,'exit');a.equal(capture.stored.committedBytes,96);

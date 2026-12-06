@@ -14,7 +14,10 @@ function held({catalog,generation,owner,channel,workers}){
     const [row]=catalog;
     a.ok(typeof row.id==='string'&&row.id.length>0);
     a.equal(row.header.command,next);a.equal(row.header.transport,'ssh');
-    a.equal(row.state,'active');a.equal(row.committedBytes,0);a.equal(row.observedBytes,0);
+    a.equal(row.state,'active');
+    a.equal(row.committedBytes,0);a.equal(row.committedFrames,0);a.equal(row.observations,0);
+    a.equal(row.observedBytes,null,'Final observed byte count is unavailable while active');
+    a.equal(row.finalizedAt,null);a.equal(row.pendingObservation,null);
     return {capture:row.id,generation,owner,channel};
 }
 async function run({page,expect,peer,stage,io}){
@@ -40,9 +43,14 @@ async function run({page,expect,peer,stage,io}){
         const cancel=flow.getByRole('button',{name:'Cancel run',exact:true});
         const observe=async which=>{
             stage(which);
+            stage('viewer-held-peer');
             a.equal(await peer.verifyViewerHeld(),channel);
+            stage('viewer-held-identity');
+            const owner=await io.identity();
+            stage('viewer-held-capture');
             const fact=held({catalog:await io.catalog(),generation:await io.generation(),
-                owner:await io.identity(),channel,workers:workerStarts});
+                owner,channel,workers:workerStarts});
+            stage('viewer-held-memory');
             return {fact,sample:await io.sample(which)};
         };
         const first=await observe(phases[0]),samples=[first.sample];
