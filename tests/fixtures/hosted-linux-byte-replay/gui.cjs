@@ -52,11 +52,11 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-capture-hide-show','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
-    const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||option==='--ssh-persistent-capture';
+    const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||option==='--ssh-persistent-capture'||option==='--ssh-capture-hide-show';
     const checkedAsar=(sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
     const mark=require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
@@ -179,10 +179,27 @@ async function main(args) {
             const stageFile=path.join(path.dirname(work),'repeat-stage.txt');
             const stage=label=>{a.match(label,/^[a-z-]{2,40}$/);fs.appendFileSync(stageFile,label+'\n',{mode:0o600});};
             stage('admitted');
-            timedSshEvidence=await require('./long-native-ssh.cjs').runLongNative({
-                app,page,expect,identity,openPeer:openOwnedRearmPeer,stage,
-                workload:option==='--ssh-persistent-capture'?'persistent-capture':option==='--ssh-link-timed'?'link-only':'capture',
-            });
+            if(option==='--ssh-capture-hide-show'){
+                a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+                const {makeSession,runOpened}=require('./hide-show-native.cjs');
+                const visibility=require('./visibility.cjs').ownedVisibility(app,page,identity);
+                const peer=await openOwnedRearmPeer(true);
+                let navigations=0;
+                const onNav=f=>{if(f===page.mainFrame())navigations++;};
+                page.on('framenavigated',onNav);
+                try{
+                    timedSshEvidence=await runOpened(makeSession({app,page,expect,identity,peer,visibility,stage}),stage);
+                    a.equal(navigations,0);
+                }finally{
+                    page.off('framenavigated',onNav);
+                    await peer.close();
+                }
+            }else{
+                timedSshEvidence=await require('./long-native-ssh.cjs').runLongNative({
+                    app,page,expect,identity,openPeer:openOwnedRearmPeer,stage,
+                    workload:option==='--ssh-persistent-capture'?'persistent-capture':option==='--ssh-link-timed'?'link-only':'capture',
+                });
+            }
             stage('pilot-complete');
         }
         let repeatedSshEvidence=null;

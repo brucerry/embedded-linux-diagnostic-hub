@@ -1,7 +1,7 @@
-name: Hub Linux persistent SSH capture retirement
+name: Hub Linux live capture window hide and restore
 on:
     push:
-        branches: [ci/v060-linux-persistent-exact-row-20261206]
+        branches: [ci/v060-linux-capture-hide-show-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-persistent-exact-row-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-capture-hide-show-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -86,7 +86,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Verify persistent SSH capture and witnessed process retirement
+            - name: Verify live capture through window hide and restore
               run: |
                   set -euo pipefail
                   umask 077
@@ -118,7 +118,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs" "$lane/hide-show-native.test.cjs"
                   mkdir -m 700 "$work/rearm" "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend electron shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
                   # Increase only the disposable SSH peer's bounded test ledger. Retain the no-drop guard.
@@ -136,7 +136,7 @@ jobs:
                   driver_status=0
                   timeout --kill-after=5s 360s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-persistent-capture > "$work/gui.json" || driver_status=$?
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-capture-hide-show > "$work/gui.json" || driver_status=$?
                   if (( driver_status != 0 )); then
                       stage=pre-pilot
                       if [[ -f "$work/repeat-stage.txt" && ! -L "$work/repeat-stage.txt" && $(wc -c < "$work/repeat-stage.txt") -le 262144 ]]; then
@@ -159,24 +159,13 @@ jobs:
                   a.equal(closure.noOwnedChildren,true);a.equal(closure.driverExit,0);
                   a.equal(gui.artifactSHA256,image);a.equal(gui.asarSHA256,asar);
                   for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
-                  a.equal(proof.mode,'normal');a.equal(proof.workload,'persistent-capture');
-                  a.equal(proof.connectionGenerations,1);a.equal(proof.completedCaptures,3);
-                  a.equal(proof.verifiedBytes,288);
-                  for(const k of ['uiCleared','storageCleared','retired'])a.equal(proof[k],true);
-                  a.equal(proof.fullMemoryQualification,false);a.equal(proof.reviewedLimitsApplied,false);
+                  a.deepEqual(proof,{
+                      sameGeneration:true,sameRenderer:true,hiddenAndRestored:true,sealed:true,
+                      captureBytes:96,peerRetired:true,fullMemoryQualification:false
+                  });
                   a.equal(gui.releaseAcceptance,false);
-                  a.deepEqual(proof.samples.map(x=>x.label),['connected-empty',
-                    ...Array.from({length:3},(_,i)=>['stored-','ui-open-','ui-cleared-','storage-cleared-'].map(x=>x+(i+1))).flat()]);
-                  for(const p of proof.samples){
-                    a.equal(p.pssObserved,p.processCount);
-                    a.ok(p.processCount>=3&&Number.isSafeInteger(p.pssBytes)&&p.pssBytes>0);
-                  }
-                  const mib=n=>Math.round(10*n/(2**20))/10;
-                  console.log('::notice title=Packaged persistent SSH capture retirement::'+JSON.stringify({
-                      source:process.env.HUB_PRODUCT_SHA,image,asar,mode:proof.mode,workload:proof.workload,
-                      connectionGenerations:proof.connectionGenerations,completedCaptures:proof.completedCaptures,
-                      uiCleared:proof.uiCleared,storageCleared:proof.storageCleared,cleanExit:true,
-                      readings:proof.samples.map(p=>[p.label,mib(p.pssBytes),p.processCount]),
-                      fullMemoryQualification:false,releaseQualified:false
+                  console.log('::notice title=Packaged SSH capture window hide and restore::'+JSON.stringify({
+                      source:process.env.HUB_PRODUCT_SHA,image,asar,...proof,normalExit:true,
+                      mountReleased:true,releaseQualified:false
                   }));
                   NODE

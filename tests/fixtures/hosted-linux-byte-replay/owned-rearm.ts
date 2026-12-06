@@ -6,11 +6,11 @@ import {createProductTarget,type ProductTargetSnapshot} from './tests/fixtures/m
 export const oldCommand='hub-fixture-rearm-old';
 export const newCommand='hub-fixture-rearm-new';
 const retired=(s:ProductTargetSnapshot)=>Object.values(s.owners).every(n=>n===0);
-export async function openOwnedRearmPeer(){
+export async function openOwnedRearmPeer(visibilityHold=false){
     const target=await createProductTarget({clients:new Set(),channels:new Set(),pumps:new Set()});
     a.equal(target.descriptor.host,'127.0.0.1');
     target.control({action:'program',program:{command:oldCommand,stdoutBytes:16,stall:true}});
-    target.control({action:'program',program:{command:newCommand,stdoutBytes:64,stderrBytes:32}});
+    target.control({action:'program',program:{command:newCommand,stdoutBytes:64,stderrBytes:32,...(visibilityHold?{stall:true}:{})}});
     const bounded=async (accept:(s:ProductTargetSnapshot)=>boolean)=>{
         const deadline=Date.now()+8000;
         do{
@@ -34,6 +34,20 @@ export async function openOwnedRearmPeer(){
     };
     return {
         descriptor:target.descriptor,
+        async assertVisibilityHold(){
+            a.equal(visibilityHold,true);
+            await bounded(s=>{
+                a.equal(s.owners.clients,1);
+                a.ok(events(s,'exec-command',newCommand).length<=1);
+                a.equal(events(s,'program-complete',newCommand).length,0);
+                a.equal(events(s,'exec-command',oldCommand).length,0);
+                return events(s,'program-start',newCommand).length===1&&s.owners.outputGates===1;
+            });
+        },
+        async releaseVisibilityHold(){
+            await this.assertVisibilityHold();
+            target.control({action:'release-output'});
+        },
         persistentPeerPhase(count:number,finished:boolean){
             const s=target.snapshot(), x=s.owners;
             if(s.cache.droppedEvents!==0)return 'peer-ledger-overflow';
