@@ -1,6 +1,7 @@
 import { currentProductPinChanges } from './memory-product-renderer-source';
 import {
     observerSourceIdentity,
+    resultsRendererPinChanges,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 import { createHash } from 'node:crypto';
@@ -69,11 +70,19 @@ const currentProbePreimages = Object.freeze(
         Object.freeze([file, name, kind, currentProductPinChanges[file] ?? hash] as const),
     ),
 );
+const resultsProbePreimages = Object.freeze(
+    currentProbePreimages.map(([file, name, kind, hash]) =>
+        Object.freeze([file, name, kind, resultsRendererPinChanges[file] ?? hash] as const),
+    ),
+);
 export function productProbePins(profile: ObserverSourceProfile = 'historical-96a56cd') {
     observerSourceIdentity(profile);
+    if (profile === 'results-tail-search') return resultsProbePreimages;
     return profile === 'current-e9bb9bc' ? currentProbePreimages : productProbePreimages;
 }
 function selectedPreimage(file: string, historical: string, profile: ObserverSourceProfile) {
+    if (profile === 'results-tail-search')
+        return resultsRendererPinChanges[file] ?? currentProductPinChanges[file] ?? historical;
     return profile === 'current-e9bb9bc'
         ? (currentProductPinChanges[file] ?? historical)
         : historical;
@@ -85,6 +94,25 @@ export function instrumentProductSource(
 ) {
     observerSourceIdentity(profile);
     const normalized = id.replaceAll('\\', '/').split('?')[0];
+    if (
+        profile === 'results-tail-search' &&
+        normalized.endsWith('/src/features/automation/capture/StoredSerialResults.tsx')
+    ) {
+        if (createHash('sha256').update(source).digest('hex') !== 'bd5f11240ee19ab1f40e978d9e15303a0fc3e7a7777fcecd62d42861243476c3')
+            throw Error('Actual stored Serial results catalog preimage changed.');
+        const start = 'void catalogPage(store, filter, cursor, controller.signal)';
+        const end = '            });\n        return () => controller.abort();';
+        if (source.split(start).length !== 2 || source.split(end).length !== 2)
+            throw Error('Actual Serial catalog effect boundary changed.');
+        return {
+            code:
+                "import {trackProductCatalog as __trackProductCatalog} from '/tests/fixtures/memory-product-catalog-join';\n" +
+                source
+                    .replace(start, 'void __trackProductCatalog(transport, catalogPage(store, filter, cursor, controller.signal)')
+                    .replace(end, '            }));\n        return () => controller.abort();'),
+            map: null,
+        };
+    }
     if (normalized.endsWith('/src/features/automation/AutomationPage.tsx')) {
         if (
             createHash('sha256').update(source).digest('hex') !==

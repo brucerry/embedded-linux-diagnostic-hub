@@ -1,7 +1,10 @@
+import { NativeOutputCustody } from './memory-product-native-output-custody';
+import { keepCycleFailure } from './memory-product-native-cycle-custody';
+import * as currentObserver from './memory-product-current-observer';
+import * as resultsObserver from './memory-product-results-observer';
+import { runNativeSaveFault, type NativeSaveFaultMode } from './memory-product-native-save-fault';
 import { prepareNativeBuild } from './memory-product-native-preparation';
-import { nativeObserverBuildPlugin } from './memory-product-current-observer';
-import { verifyNativeMainSources } from './memory-product-current-observer';
-import { verifyProductHostSources } from './memory-product-current-observer';
+
 import { productStartup } from './memory-product-startup';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +18,7 @@ import { sshQualificationProfile } from './memory-resource-ssh-profile';
 import type { ProcessSample } from './memory-resource-verdict';
 import type {} from './memory-product-app';
 import { runNativeCleanup } from './memory-product-native-cleanup';
-import { assertProductNativeShutdown } from './memory-product-current-observer';
+
 import type { AggregateWindowTransition } from './memory-product-aggregate-contract';
 
 export async function createProductNative(options: {
@@ -24,9 +27,17 @@ export async function createProductNative(options: {
     profile: string;
     gcMode: string;
     coldStart?: boolean;
+    observerProfile?: 'results-tail-search';
+    hashOnlyOutputs?: boolean;
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     const admit = productStartup(options);
+    const {
+        nativeObserverBuildPlugin,
+        verifyNativeMainSources,
+        verifyProductHostSources,
+        assertProductNativeShutdown,
+    } = options.observerProfile === 'results-tail-search' ? resultsObserver : currentObserver;
     admit();
     if (!options.profile || !path.isAbsolute(options.profile))
         throw Error('Private product native profile must be an explicit absolute path.');
@@ -41,6 +52,7 @@ export async function createProductNative(options: {
         renderer = path.join(root, 'dist'),
         desktop = path.join(root, 'dist-electron');
     const downloads = path.resolve(options.profile, '..', 'native-downloads');
+    const outputCustody = options.hashOnlyOutputs ? new NativeOutputCustody(downloads) : null;
     const run = async (args: string[], env: NodeJS.ProcessEnv = process.env) =>
         new Promise<{ stdout: string; stderr: string }>(
             (resolve, reject) => (
@@ -76,7 +88,7 @@ export async function createProductNative(options: {
         directories: async () => {
             await fs.mkdir(desktop, { recursive: true });
             await fs.mkdir(options.profile, { recursive: true });
-            await fs.mkdir(downloads, { recursive: true });
+            await fs.mkdir(downloads, { recursive: true, mode: 0o700 });
         },
         renderer: async () => {
             await options.emit(
@@ -94,6 +106,7 @@ export async function createProductNative(options: {
                         ...process.env,
                         HUB_PRODUCT_BUILD_OUT: renderer,
                         HUB_PRODUCT_AGGREGATE_COLD_START: options.coldStart ? '1' : '0',
+                        HUB_PRODUCT_OBSERVER_PROFILE: options.observerProfile ?? '',
                     },
                 ),
             );
@@ -315,6 +328,15 @@ export async function createProductNative(options: {
             sshProfile: profile,
             initial: await snapshot(),
         });
+        const diskFull =
+            process.platform === 'linux'
+                ? await fs.lstat('/dev/full').catch((error: NodeJS.ErrnoException) => {
+                      if (error.code === 'ENOENT') return undefined;
+                      throw error;
+                  })
+                : undefined;
+        const nativeFaultAvailable =
+            options.observerProfile === 'results-tail-search' && diskFull?.isCharacterDevice();
         return {
             page,
             root,
@@ -354,15 +376,195 @@ export async function createProductNative(options: {
                 const stat = await fs.lstat(file);
                 if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 128 * 1024 ** 2)
                     throw Error('Native report file is invalid/oversized.');
-                const bytes = await fs.readFile(file);
+                const captured = await outputCustody?.capture(file);
+                const bytes = captured?.data ?? (await fs.readFile(file));
                 await options.emit('actual-native-results-file', {
                     ...receipt,
                     bytes: bytes.length,
-                    sha256: createHash('sha256').update(bytes).digest('hex'),
+                    sha256: captured?.sha256 ?? createHash('sha256').update(bytes).digest('hex'),
                     scope: 'Actual UI/IPC/native store/export writer; private deterministic trusted-main destination replaces only Save selection, not the report pipeline.',
                 });
                 return bytes;
             },
+            async reportRefusal(action: () => Promise<void>) {
+                const file = path.join(downloads, 'refused-' + cryptoRandomId() + '.json');
+                const baseline = (await fs.readdir(downloads)).sort();
+                if (
+                    baseline.some((name) => name.startsWith('.diagnostic-hub-export-')) ||
+                    (await snapshot()).capture?.owners.export !== 0
+                )
+                    throw Error('Native empty-report fixture requires an idle Save owner.');
+                await application.evaluate(
+                    (_e, file) =>
+                        (globalThis as any).__memoryNativeQualification.prepareReport(file),
+                    file,
+                );
+                const joined = () =>
+                    expect
+                        .poll(async () => (await snapshot()).capture?.owners.export, {
+                            timeout: 10000,
+                        })
+                        .toBe(0);
+                await keepCycleFailure(
+                    async () => {
+                        await action();
+                        await joined();
+                        const status = await application.evaluate(() =>
+                            (globalThis as any).__memoryNativeQualification.reportStatus(),
+                        );
+                        if (!status?.invoked || status.file !== file || status.format !== 'json')
+                            throw Error(
+                                'Empty Results refusal never joined the trusted native Save selection.',
+                            );
+                        const current = (await fs.readdir(downloads)).sort();
+                        if (JSON.stringify(current) !== JSON.stringify(baseline))
+                            throw Error(
+                                'Native empty Results export left output or temporary files.',
+                            );
+                    },
+                    async () => {
+                        await joined();
+                        await application.evaluate(() =>
+                            (globalThis as any).__memoryNativeQualification.finishReport(),
+                        );
+                    },
+                );
+                await options.emit('native-empty-report-refusal', {
+                    trustedSave: true,
+                    ownerJoined: true,
+                    noOutputOrTemp: true,
+                });
+            },
+            reportWriteFault: nativeFaultAvailable
+                ? async (
+                      mode: NativeSaveFaultMode,
+                      ui: {
+                          invoke(): Promise<void>;
+                          cancel(): Promise<void>;
+                          expectResult(): Promise<void>;
+                      },
+                  ) => {
+                      admit();
+                      const file = path.join(downloads, 'fault-' + cryptoRandomId() + '.json');
+                      const baseline = (await fs.readdir(downloads)).sort();
+                      const names = async () => (await fs.readdir(downloads)).sort();
+                      const key = 'memory-native-results-owned-writer';
+                      const helper = path.join(
+                          sourceRoot,
+                          'tests',
+                          'fixtures',
+                          'owned-results-export-gate.cjs',
+                      );
+                      if (baseline.some((name) => name.startsWith('.diagnostic-hub-export-')))
+                          throw Error('Another native report temporary file has not retired.');
+                      if ((await snapshot()).capture?.owners.export !== 0)
+                          throw Error('Another native report still owns the capture store.');
+                      await application.evaluate(
+                          (_e, { file, key, dir, helper, mode }) => {
+                              const q = (globalThis as any).__memoryNativeQualification;
+                              const k = Symbol.for(key);
+                              if (!q || (globalThis as any)[k])
+                                  throw Error('Native fault adapter is busy.');
+                              const builtin = (process as any).getBuiltinModule('module');
+                              const load = builtin.createRequire(process.execPath);
+                              const owner = load(helper).attachHeldWriter(
+                                  load('original-fs'),
+                                  dir,
+                                  {
+                                      injectEnospc: mode === 'enospc',
+                                  },
+                              );
+                              try {
+                                  q.prepareReport(file);
+                                  (globalThis as any)[k] = owner;
+                              } catch (error) {
+                                  owner.restore();
+                                  throw error;
+                              }
+                          },
+                          { file, key, dir: downloads, helper, mode },
+                      );
+                      const witness = () =>
+                          application.evaluate((_e, key) => {
+                              const owner = (globalThis as any)[Symbol.for(key)];
+                              const q = (globalThis as any).__memoryNativeQualification;
+                              if (!owner || !q)
+                                  throw Error('Native fault ownership witness missing.');
+                              return {
+                                  state: owner.state(),
+                                  kernelError: owner.failure(),
+                                  report: q.reportStatus(),
+                              };
+                          }, key);
+                      const joined = () =>
+                          expect
+                              .poll(async () => (await snapshot()).capture?.owners.export, {
+                                  timeout: 10000,
+                              })
+                              .toBe(0);
+                      return runNativeSaveFault(mode, {
+                          ...ui,
+                          async waitHeld() {
+                              await expect
+                                  .poll(async () => (await witness()).state.entered, {
+                                      timeout: 10000,
+                                  })
+                                  .toBe(true);
+                              const observed = await witness();
+                              if (
+                                  !observed.report?.invoked ||
+                                  observed.report.file !== file ||
+                                  observed.report.format !== 'json' ||
+                                  (await snapshot()).capture?.owners.export !== 1
+                              )
+                                  throw Error(
+                                      'The trusted native Save and writer were not both admitted.',
+                                  );
+                              return observed.state;
+                          },
+                          async verifyHeldFiles() {
+                              const current = await names();
+                              const extra = current.filter((name) => !baseline.includes(name));
+                              if (
+                                  extra.length !== 1 ||
+                                  current.length !== baseline.length + 1 ||
+                                  !/^\.diagnostic-hub-export-[a-f0-9-]{36}\.tmp$/.test(extra[0])
+                              )
+                                  throw Error(
+                                      'Native Save did not hold exactly one private temporary path.',
+                                  );
+                          },
+                          release: () =>
+                              application.evaluate(
+                                  (_e, key) => (globalThis as any)[Symbol.for(key)].unblock(),
+                                  key,
+                              ),
+                          async waitJoined() {
+                              await joined();
+                              const { state, kernelError } = await witness();
+                              return { state, kernelError };
+                          },
+                          async verifyRetiredFiles() {
+                              const current = await names();
+                              if (JSON.stringify(current) !== JSON.stringify(baseline))
+                                  throw Error(
+                                      'Failed native Save left a destination or temporary file.',
+                                  );
+                          },
+                          async restore() {
+                              await application.evaluate((_e, key) => {
+                                  const k = Symbol.for(key);
+                                  (globalThis as any)[k].restore();
+                                  delete (globalThis as any)[k];
+                              }, key);
+                              await joined();
+                              await application.evaluate(() =>
+                                  (globalThis as any).__memoryNativeQualification.finishReport(),
+                              );
+                          },
+                      });
+                  }
+                : undefined,
             readFault: {
                 realm: 'native-main' as const,
                 quotaMessage: 'Private synthetic export read quota control.',
@@ -490,7 +692,8 @@ export async function createProductNative(options: {
                 }
                 if (!record.name.toLowerCase().endsWith('.' + format.toLowerCase()))
                     throw Error('Unexpected native download name.');
-                const bytes = await fs.readFile(record.file);
+                const captured = await outputCustody?.capture(record.file, record.receivedBytes);
+                const bytes = captured?.data ?? (await fs.readFile(record.file));
                 if (bytes.length !== record.receivedBytes)
                     throw Error('Native download byte receipt mismatch.');
                 await options.emit('actual-native-download', record);
@@ -507,6 +710,11 @@ export async function createProductNative(options: {
                     records.splice(position, 1);
                 }, ordinal);
                 return bytes;
+            },
+            async retireVerifiedOutputs() {
+                return outputCustody?.retire((result) =>
+                    options.emit('native-test-output-receipt', result),
+                );
             },
             snapshot,
             errors: () => [...errors],
