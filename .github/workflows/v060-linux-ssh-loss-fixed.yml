@@ -1,7 +1,7 @@
-name: Hub Linux short paired SSH list preview
+name: Hub Linux paired renderer heap calibration
 on:
     push:
-        branches: [ci/v060-linux-persistent-preview-comparison-20261206]
+        branches: [ci/v060-linux-renderer-heap-calibration-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-persistent-preview-comparison-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-renderer-heap-calibration-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -86,7 +86,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Compare matching and excluded capture previews
+            - name: Calibrate exact packaged renderer heap counters
               run: |
                   set -euo pipefail
                   umask 077
@@ -118,7 +118,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs" "$lane/persistent-timed-pair.test.cjs" "$lane/short-cleanup-pair.test.cjs" "$lane/short-readback-pair.test.cjs" "$lane/short-preview-pair.test.cjs" "$lane/paired-readback.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs" "$lane/link-only-cycle.test.cjs" "$lane/persistent-capture.test.cjs" "$lane/persistent-timed-pair.test.cjs" "$lane/short-cleanup-pair.test.cjs" "$lane/short-readback-pair.test.cjs" "$lane/short-preview-pair.test.cjs" "$lane/short-heap-pair.test.cjs" "$lane/renderer-heap-calibration.test.cjs" "$lane/paired-readback.test.cjs"
                   mkdir -m 700 "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend electron shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
                   # Preserve the disposable no-drop ledger guard in each fresh three-capture arm.
@@ -132,20 +132,20 @@ jobs:
                   ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
                   install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$lane/owned-persistent.test.ts" "$lane/owned-persistent-native.test.ts" "$lane/persistent-channel-origin.ts" "$lane/persistent-channel-origin.test.ts" "$work/peer/"
                   (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts owned-persistent.test.ts owned-persistent-native.test.ts persistent-channel-origin.test.ts)
-                  for arm in match exclude; do
+                  for arm in quiet sparse; do
                       mkdir -m 700 "$work/$arm"
                       export HUB_REARM_STAGE_PATH="$work/$arm/stages.txt"
                       driver_status=0
                       timeout --kill-after=5s 360s python3 -IB "$lane/observe-exit.py" 5 "$work/$arm-exit.json" -- \
                           xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--ssh-persistent-preview-$arm" > "$work/$arm-gui.json" || driver_status=$?
+                          "$HUB_CAPTURE_SOURCE" "$image" "$work/$arm" "$digest" "--ssh-persistent-heap-$arm" > "$work/$arm-gui.json" || driver_status=$?
                       if (( driver_status != 0 )); then
                           stage=pre-pilot
                           if [[ -f "$work/repeat-stage.txt" && ! -L "$work/repeat-stage.txt" && $(wc -c < "$work/repeat-stage.txt") -le 262144 ]]; then
                               last=$(tail -n 1 "$work/repeat-stage.txt")
                               if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
                           fi
-                          printf '::error title=Packaged short SSH list preview pair failed::%s %s (observer exit %s)\n' "$arm" "$stage" "$driver_status"
+                          printf '::error title=Packaged renderer heap calibration failed::%s %s (observer exit %s)\n' "$arm" "$stage" "$driver_status"
                           exit "$driver_status"
                       fi
                       test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
@@ -155,9 +155,9 @@ jobs:
                   const fs=require('node:fs'),path=require('node:path');
                   const [work,image,asar,lane]=process.argv.slice(2);
                   const read=name=>JSON.parse(fs.readFileSync(path.join(work,name),'utf8'));
-                  const rows=['match','exclude'].map(arm=>({closure:read(arm+'-exit.json'),gui:read(arm+'-gui.json')}));
-                  const result=require(path.join(lane,'short-preview-pair.cjs')).auditPreviewPair(rows,{image,asar});
-                  console.log('::notice title=Packaged short SSH list preview comparison::'+JSON.stringify({
+                  const rows=['quiet','sparse'].map(arm=>({closure:read(arm+'-exit.json'),gui:read(arm+'-gui.json')}));
+                  const result=require(path.join(lane,'short-heap-pair.cjs')).auditHeapPair(rows,{image,asar});
+                  console.log('::notice title=Packaged renderer heap calibration::'+JSON.stringify({
                       source:process.env.HUB_PRODUCT_SHA,...result
                   }));
                   NODE

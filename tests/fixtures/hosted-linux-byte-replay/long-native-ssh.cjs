@@ -61,7 +61,10 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     };
     const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
     const previewMode=/^persistent-preview-(match|exclude)$/.exec(workload)?.[1];
-    const shortCleanup=Boolean(readback||previewMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
+    const heapMode=/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
+    const heapProbe=heapMode?require('./renderer-heap-calibration.cjs'):null;
+    const heapProbes=[];
+    const shortCleanup=Boolean(readback||previewMode||heapMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
     const series=[];
     const boundaries=new Map();
     const sample=async(label)=>{
@@ -85,6 +88,16 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             const rolePssBytes=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v.pssBytes]));
             a.ok(Object.values(rolePssBytes).every(x=>Number.isSafeInteger(x)&&x>0));
             a.equal(Object.values(rolePssBytes).reduce((x,y)=>x+y),total.pssBytes);
+            if(heapProbe?.LABELS.includes(label)){
+                stage('renderer-calibration-'+heapMode);
+                const renderer=rows.find(row=>row.pid===identity.rendererPid);
+                a.ok(renderer&&Number.isSafeInteger(renderer.pssBytes)&&renderer.pssBytes>0);
+                const before=renderer.pssBytes;
+                const heap=await heapProbe.observe(app,identity,heapMode);
+                const after=memoryPss(renderer).pssBytes;
+                a.ok(Number.isSafeInteger(after)&&after>0);
+                heapProbes.push([label,before,after,heap]);
+            }
             return {label,...total,rolePssBytes};
         }
         return {label,...total};
@@ -113,9 +126,9 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                             shown.push(await controls.observe(pinned.record));
                             return receipt;
                         }
-                        if(readback){
-                            stage('persistent-readback-'+readback);
-                            return await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,readback);
+                        if(readback||heapMode){
+                            stage('persistent-readback-'+(readback??'external'));
+                            return await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,readback??'external');
                         }
                         return await require('./rearm-capture.cjs').readProductionCapture(page,command);
                     }catch(err){
@@ -160,7 +173,8 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             const rolePss=(shortCleanup||workload==='persistent-capture')?null:
                 compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
             if(controls)a.deepEqual(shown,Array(3).fill(previewMode==='match'));
-            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {})};
+            if(heapProbe)a.deepEqual(heapProbes.map(x=>x[0]),heapProbe.LABELS);
+            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {}),...(heapProbe?{heapProbes}: {})};
         }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();
