@@ -37,6 +37,7 @@ import {
 } from './memory-product-aggregate-scope';
 import { sourceFingerprint, nodeRuntimeIdentity } from './memory-resource-identity';
 import { ownerKinds, viewerOwnerKinds, type QualificationDriver } from './memory-resource-core';
+import { labelOwnedDescendants } from './memory-resource-processes';
 import type { ProductViewerWorkers } from './memory-product-viewer-lifecycle';
 
 /** Actual native main/preload/renderer/IPC/capture workload; browser fixtures are never substituted. */
@@ -56,17 +57,12 @@ export async function createNativeAggregateDriver(context: {
     assert.equal(Boolean(context.component), false);
     assert.ok(['normal', 'forced'].includes(context.gcMode) && path.isAbsolute(context.profile));
     const sourceSHA256 = await sourceFingerprint(path.resolve(import.meta.dirname, '../..'));
-    const unsupported = {
+    const unsupported: Record<string, string> = {
         versionchange:
             'The native capture backend has no IndexedDB versionchange. A backend-specific mandatory-case contract requires review; browser receipts cannot qualify it.',
-        'export-cancel':
-            'The native Results UI has no cancel control while its trusted-main Save/export promise is active. No browser mid-read cancellation substitution is allowed.',
-        'export-failure':
-            'Native Results held/failure orchestration is not yet composed through the trusted-main Save boundary.',
+        'export-cancel': 'No admitted Linux native Save cancellation adapter in this venue.',
+        'export-failure': 'No admitted Linux native Save disk-full adapter in this venue.',
     };
-    const supported = aggregateSupported(Boolean(context.viewer)).filter(
-        (id) => !Object.hasOwn(unsupported, id),
-    );
     let host: Awaited<ReturnType<typeof createProductNative>> | undefined,
         gateway: Awaited<ReturnType<typeof createProductGateway>> | undefined,
         workers: ProductViewerWorkers | undefined,
@@ -84,7 +80,7 @@ export async function createNativeAggregateDriver(context: {
         runtimeIdentity: {},
         unsupported: {
             mandatoryCases:
-                'Three native mandatory cases remain explicit; no full qualification or calibration pass.',
+                'Native IndexedDB versionchange has no approved native replacement; no full qualification or calibration pass.',
         },
     };
     let destroyed = 0;
@@ -102,7 +98,7 @@ export async function createNativeAggregateDriver(context: {
         assert.ok(!input?.forceGc || context.gcMode === 'forced');
         const rows = [
             await sampleAggregateHarness(Boolean(input?.forceGc)),
-            ...(await host.sample(input)),
+            ...labelOwnedDescendants(await host.sample(input), 'desktop-electron'),
             ...(await gateway.sample(input)),
         ];
         assert.equal(new Set(rows.map((row) => `${row.pid}/${row.created}`)).size, rows.length);
@@ -160,6 +156,7 @@ export async function createNativeAggregateDriver(context: {
     try {
         admit();
         host = await createProductNative({
+            observerProfile: 'results-b6d8e21',
             signal: context.signal,
             workDeadlineMs: context.workDeadlineMs,
             profile: context.profile,
@@ -169,6 +166,7 @@ export async function createNativeAggregateDriver(context: {
         });
         admit();
         gateway = await createProductGateway({
+            observerProfile: 'results-b6d8e21',
             signal: context.signal,
             workDeadlineMs: context.workDeadlineMs,
             profile: path.join(path.dirname(context.profile), 'target-profile'),
@@ -222,6 +220,13 @@ export async function createNativeAggregateDriver(context: {
         }
         throw error;
     }
+    if (host?.reportWriteFault) {
+        delete unsupported['export-cancel'];
+        delete unsupported['export-failure'];
+    }
+    const supported = aggregateSupported(Boolean(context.viewer)).filter(
+        (id) => !Object.hasOwn(unsupported, id),
+    );
     return {
         versions: {
             sourceSHA256,
@@ -305,6 +310,7 @@ export async function createNativeAggregateDriver(context: {
                     clear: 'none',
                     reopen: 'none',
                     nativeDownload: host!.reportDownload,
+                    nativeWriteFault: input.ordinal % 8 === 0 ? host!.reportWriteFault : undefined,
                 });
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
@@ -313,6 +319,8 @@ export async function createNativeAggregateDriver(context: {
                 });
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
+                for (const receipt of results.nativeWriteFaults)
+                    coverage.add(receipt.mode === 'cancel' ? 'export-cancel' : 'export-failure');
                 if (cross) coverage.add('search-page-offscreen-selection');
                 if (input.ordinal % 8 === 0) {
                     const held = await exerciseAggregateHeldViewer(page, {
@@ -431,7 +439,8 @@ export async function createNativeAggregateDriver(context: {
                     capturedBytes: accounting.committedBytes,
                     exportedBytes:
                         serial.exportedBytes +
-                        results.exports.reduce((sum, row) => sum + row.bytes, 0),
+                        results.exports.reduce((sum, row) => sum + row.bytes, 0) +
+                        results.nativeWriteFaults.reduce((sum, row) => sum + row.retry.bytes, 0),
                     diskBytes,
                     diskRecords: keep.length,
                     cache: {
@@ -460,7 +469,12 @@ export async function createNativeAggregateDriver(context: {
             return shutdownHistory(
                 [
                     await sampleAggregateHarness(false),
-                    ...(host ? await host.sampleProcessHistory() : []),
+                    ...(host
+                        ? labelOwnedDescendants(
+                              await host.sampleProcessHistory(),
+                              'desktop-electron',
+                          )
+                        : []),
                     ...(gateway ? await gateway.sampleProcessHistory() : []),
                 ],
                 processRoles,
