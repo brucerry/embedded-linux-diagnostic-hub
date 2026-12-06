@@ -2,7 +2,7 @@
 const a=require('node:assert/strict');
 const roles=['main','renderer','helpers'];
 const lanes=['quiet','sparse'];
-const {LABELS,KEYS}=require('./renderer-heap-calibration.cjs');
+const {LABELS,KEYS,DOM_KEYS}=require('./renderer-heap-calibration.cjs');
 function auditHeapPair(rows,{image,asar}){
     a.match(image,/^[a-f0-9]{64}$/);a.match(asar,/^[a-f0-9]{64}$/);
     a.equal(rows.length,lanes.length);
@@ -33,14 +33,14 @@ function auditHeapPair(rows,{image,asar}){
             a.ok(Number.isSafeInteger(after)&&after>0);
             if(i===0)a.equal(counters,null);
             else {
-                a.equal(counters.length,KEYS.length);
+                a.equal(counters.length,KEYS.length+DOM_KEYS.length);
                 a.ok(counters.every(x=>Number.isSafeInteger(x)&&x>=0));
-                a.ok(counters[1]>0&&counters[0]<=counters[1]);
+                a.ok(counters[1]>0&&counters[0]<=counters[1]&&counters[4]>0&&counters[5]>0);
             }
         });
         return {path:lanes[i],captures:3,cleanExit:true,readings,heapProbes:p.heapProbes};
     });
     return {image,asar,readingsColumns:['phase','totalPssBytes','mainPssBytes','rendererPssBytes','helperPssBytes'],
-        heapCounterColumns:KEYS,lanes:result,fullMemoryQualification:false,releaseQualified:false};
+        heapCounterColumns:KEYS,domCounterColumns:DOM_KEYS,lanes:result,fullMemoryQualification:false,releaseQualified:false};
 }
 module.exports={auditHeapPair};

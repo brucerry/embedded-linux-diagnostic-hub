@@ -19,7 +19,7 @@ const testPair=()=>['quiet','sparse'].map(path=>({closure:{driverExit:0,noOwnedC
  artifactSHA256:image,asarSHA256:asar,normalExit:true,mountReleased:true,chromiumSandboxEnabled:true,releaseAcceptance:false,
  timedSshEvidence:{workload:'persistent-heap-'+path,mode:'normal',connectionGenerations:1,completedCaptures:3,verifiedBytes:288,
  uiCleared:false,storageCleared:true,retired:true,fullMemoryQualification:false,reviewedLimitsApplied:false,
- heapProbes:['connected-empty','storage-cleared-1','storage-cleared-3'].map(label=>[label,2000,2050,path==='quiet'?null:[20,60,0,0]]),
+ heapProbes:['connected-empty','storage-cleared-1','storage-cleared-3'].map(label=>[label,2000,2050,path==='quiet'?null:[20,60,0,0,1,20,0]]),
  samples:['connected-empty','stored-1','storage-cleared-1','stored-2','storage-cleared-2','stored-3','storage-cleared-3']
   .map(label=>({label,pssBytes:3100,processCount:3,pssObserved:3,rolePssBytes:{main:1000,renderer:2000,helpers:100}}))}}}));
 test('admits a short matched pair without qualification',()=>a.equal(auditHeapPair(testPair(),{image,asar}).fullMemoryQualification,false));
@@ -32,6 +32,7 @@ for(const [name,change] of [
  ['partial lifecycle',x=>x.gui.timedSshEvidence.retired=false],
  ['missing probe',x=>x.gui.timedSshEvidence.heapProbes.pop()],
  ['mismatched before value',x=>x.gui.timedSshEvidence.heapProbes[0][1]++],
- ['implausible heap',x=>x.gui.timedSshEvidence.heapProbes[0][3]=[61,60,0,0]],
+ ['implausible heap',x=>x.gui.timedSshEvidence.heapProbes[0][3]=[61,60,0,0,1,20,0]],
+ ['missing DOM counters',x=>x.gui.timedSshEvidence.heapProbes[0][3].pop()],
  ['crossed arms',x=>x.gui.timedSshEvidence.workload='persistent-heap-quiet'],
 ])test('refuses '+name,()=>{const p=testPair();change(p[1]);a.throws(()=>auditHeapPair(p,{image,asar}));});

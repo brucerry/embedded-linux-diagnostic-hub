@@ -1,7 +1,7 @@
-name: Hub Linux paired renderer heap calibration
+name: Hub Linux paired renderer DOM counts
 on:
     push:
-        branches: [ci/v060-linux-renderer-heap-calibration-20261206]
+        branches: [ci/v060-linux-renderer-dom-counts-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-renderer-heap-calibration-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-renderer-dom-counts-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -86,7 +86,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Calibrate exact packaged renderer heap counters
+            - name: Compare packaged renderer heap and DOM counters
               run: |
                   set -euo pipefail
                   umask 077
@@ -145,7 +145,7 @@ jobs:
                               last=$(tail -n 1 "$work/repeat-stage.txt")
                               if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
                           fi
-                          printf '::error title=Packaged renderer heap calibration failed::%s %s (observer exit %s)\n' "$arm" "$stage" "$driver_status"
+                          printf '::error title=Packaged renderer DOM count pair failed::%s %s (observer exit %s)\n' "$arm" "$stage" "$driver_status"
                           exit "$driver_status"
                       fi
                       test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
@@ -157,7 +157,7 @@ jobs:
                   const read=name=>JSON.parse(fs.readFileSync(path.join(work,name),'utf8'));
                   const rows=['quiet','sparse'].map(arm=>({closure:read(arm+'-exit.json'),gui:read(arm+'-gui.json')}));
                   const result=require(path.join(lane,'short-heap-pair.cjs')).auditHeapPair(rows,{image,asar});
-                  console.log('::notice title=Packaged renderer heap calibration::'+JSON.stringify({
+                  console.log('::notice title=Packaged renderer DOM count comparison::'+JSON.stringify({
                       source:process.env.HUB_PRODUCT_SHA,...result
                   }));
                   NODE
