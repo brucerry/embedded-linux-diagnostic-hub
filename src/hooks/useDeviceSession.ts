@@ -139,7 +139,8 @@ export function useDeviceSession(onResetView: () => void) {
                 }
                 if (!wasConnected || disconnectingRef.current) return;
                 setError('SSH closed unexpectedly. Reconnect to resume updates.');
-                void transport.disconnect().catch(() => {});
+                // Native transport already closed. A second disconnect would discard pending SSH evidence.
+                if (transport instanceof GatewayClient) void transport.disconnect().catch(() => {});
             }),
         [transport, connected],
     );

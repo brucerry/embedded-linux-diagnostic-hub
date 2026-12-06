@@ -175,7 +175,7 @@ for (const loss of ['unexpected', 'update', 'none', 'disposed'] as const)
                 assert.doesNotMatch(ui.error, /SSH is connected/);
             }
             assert.equal(ui.connected, loss === 'none' || loss === 'disposed');
-            assert.equal(disconnects, loss === 'unexpected' ? 1 : 0);
+            assert.equal(disconnects, 0, 'native loss must not issue a second hard disconnect');
             assert.equal(operation.running, false);
         } finally {
             pending.reject(Error('Private gate final settlement'));
@@ -348,7 +348,7 @@ for (const loss of ['unexpected', 'none'] as const)
                 loss === 'none' ? '' : 'SSH closed unexpectedly. Reconnect to resume updates.',
             );
             assert.equal(ui.connected, loss === 'none');
-            assert.equal(disconnects, loss === 'unexpected' ? 1 : 0);
+            assert.equal(disconnects, 0, 'native loss must not issue a second hard disconnect');
             assert.equal(operation.running, false);
         } finally {
             pending.resolve();
