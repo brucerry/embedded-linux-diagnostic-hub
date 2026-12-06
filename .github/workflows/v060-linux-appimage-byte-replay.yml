@@ -1,7 +1,7 @@
 name: Hub Linux hosted SSH between-command Cancel
 on:
     push:
-        branches: [ci/v060-linux-console-cancel-20261206]
+        branches: [ci/v060-linux-console-cancel-patched-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-console-cancel-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-console-cancel-patched-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -17,8 +17,8 @@ jobs:
             run:
                 shell: bash
         env:
-            HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-            HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+            HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+            HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -93,7 +93,7 @@ jobs:
                   test -x /usr/bin/findmnt
                   lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
                   original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
-                  asar=3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d
+                  asar=351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73
                   digest=$(python3 -IB - "$RUNNER_TEMP/hub-linux-byte-replay.json" "$asar" <<'PYTHON'
                   import json, re, sys
                   r=json.load(open(sys.argv[1]))

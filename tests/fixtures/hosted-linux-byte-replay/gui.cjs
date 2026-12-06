@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const {constants} = fs;
 const path = require('node:path');
 const {phaseFile,phaseWriter}=require('./console-cancel-phase.cjs');
-const ASAR = '3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d';
+const ASAR = '351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73';
 
 function digest(file,max=200*2**20) {
     const fd = fs.openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -49,7 +49,7 @@ function fsType(mount) {
     catch (e) { if(e.status === 1 && !e.signal && !e.stdout) return ''; throw e; }
 }
 
-async function attestLive({app,image,work,expected,builtExeHash,asar}) {
+async function attestLive({app,image,work,expected,builtExeHash,asar,root}) {
     a.match(expected,/^[a-f0-9]{64}$/);
     a.equal(digest(image),expected);
     const identity=await app.evaluate(({app,BrowserWindow})=>{
@@ -69,11 +69,11 @@ async function attestLive({app,image,work,expected,builtExeHash,asar}) {
     const mountedExecutable=path.join(mount,'diagnostic-hub');
     a.equal(identity.execPath,mountedExecutable);
     a.equal(identity.appPath,path.join(mount,'resources/app.asar'));
-    for (const [file, expected] of [
-        ['dist-electron/main.cjs','249da2082c057141866649ad073e3506dbf66a996579912142c65b58febd7042'],
-        ['dist-electron/preload.cjs','38d029db3e6d2a51cc0f30107d34528d2b9ac7105c6758bbf9d8a1536a784b31'],
-    ]) {
-        a.equal(createHash('sha256').update(asar.extractFile(identity.appPath,file)).digest('hex'),expected);
+    const builtAsar=path.join(root,'release/linux-unpacked/resources/app.asar');
+    a.equal(digest(builtAsar),ASAR,'independently pinned staged ASAR');
+    for (const file of ['dist-electron/main.cjs','dist-electron/preload.cjs']) {
+        const stagedHash=createHash('sha256').update(asar.extractFile(builtAsar,file)).digest('hex');
+        a.equal(createHash('sha256').update(asar.extractFile(identity.appPath,file)).digest('hex'),stagedHash,file);
     }
     a.match(identity.birth,/^[0-9]+$/);
     const witnessed=JSON.parse(execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'witness.py'),
@@ -206,7 +206,7 @@ async function main(args) {
                 const builtExeHash=digest(path.join(root,'release/linux-unpacked/diagnostic-hub'),1024**3);
                 const asar=require(path.join(root,'node_modules/@electron/asar'));
                 a.equal(typeof asar.extractFile,'function');
-                const live=()=>attestLive({app,image,work,expected,builtExeHash,asar});
+                const live=()=>attestLive({app,image,work,expected,builtExeHash,asar,root});
                 const before=await live();
                 a.deepEqual([before.pid,before.rendererPid],[owners.main,owners.renderer]);
                 nativeFamilyDiagnostic=await require('./native-family-timing.cjs').runNativeFamily(hooks,{roleSmoke});
@@ -302,7 +302,7 @@ async function main(args) {
         if(consoleArm){
             const asar=require(path.join(root,'node_modules/@electron/asar'));
             const builtExeHash=digest(path.join(root,'release/linux-unpacked/diagnostic-hub'),1024**3);
-            const attest=()=>attestLive({app,image,work,expected,builtExeHash,asar});
+            const attest=()=>attestLive({app,image,work,expected,builtExeHash,asar,root});
             mark('packaged-attestation');
             const before=await attest();
             consoleDiagnostic=await require('./console-cancel-arm.cjs').runArm({page,expect,identity,work,env,root,arm:consoleArm,mark});
