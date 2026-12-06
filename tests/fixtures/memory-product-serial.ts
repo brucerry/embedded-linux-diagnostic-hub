@@ -1,5 +1,7 @@
 import type { LocalSerialPort } from '../../shared/serial';
 
+/** Fault captures must not inherit the successful capture's output-only search marker. */
+export const productSerialFaultMode = Object.freeze({ bytes: 32768, delayMs: 0, tail: '' });
 type Mode = {
     bytes: number;
     chunkBytes: number;
