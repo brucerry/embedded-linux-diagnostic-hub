@@ -62,7 +62,10 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
     const previewMode=/^persistent-preview-(match|exclude)$/.exec(workload)?.[1];
     const setupMode=/^persistent-setup-(rebuild|reuse|visit)$/.exec(workload)?.[1];
-    const idleMode=/^persistent-idle-(visit|review)$/.exec(workload)?.[1];
+    const scrollMode=/^persistent-heading-(scroll-on|scroll-off)$/.exec(workload)?.[1];
+    const scrollFixture=scrollMode?require('./heading-scroll.cjs'):null;
+    let scrollProof=null, focusedSteps=0;
+    const idleMode=scrollMode?'visit':/^persistent-idle-(visit|review)$/.exec(workload)?.[1];
     const idleHarness=idleMode?require('./idle-seed.cjs'):null;
     const setupWitness=setupMode?require('./reuse-setup.cjs'):null;
     const setupActions=[];
@@ -176,7 +179,24 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                         marker('persistent-delete-stored-ui',()=>c.remove());
                 },
                 settle:()=>sleep(750), sample,
-                visit:()=>require('./reuse-setup.cjs').visitStages(page,expect,stage),
+                visit:()=>require('./reuse-setup.cjs').visitStages(page,expect,stage,scrollFixture?async name=>{
+                    stage('heading-focus-observation');
+                    const expected=name==='Review'?'Review & Run':name;
+                    const focusHandle=await page.waitForFunction(({label,step})=>{
+                        const node=document.getElementById('automation-guide-title');
+                        const state=window[Symbol.for('hub-test-heading-scroll-only')];
+                        return !!node&&document.activeElement===node&&node.textContent.trim()===label&&state?.requested===step;
+                    },{label:expected,step:focusedSteps+1},{timeout:4000});
+                    await focusHandle.dispose();
+                    const read=await page.evaluate(scrollFixture.browserScroll,['observe']);
+                    a.equal(read.focused,true);a.equal(read.label.trim(),expected);
+                    a.equal(read.requested,++focusedSteps);
+                    a.equal(read.forwarded,scrollMode==='scroll-on'?focusedSteps:0);
+                }:undefined),
+                ...(scrollFixture?{
+                    async armProbe(){stage('heading-scroll-scope');a.equal(await page.evaluate(scrollFixture.browserScroll,['arm',scrollMode]),true);},
+                    async retireProbe(){stage('heading-scroll-restore');scrollProof=await page.evaluate(scrollFixture.browserScroll,['close']);}
+                }:{}),
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
             };
             const result=idleHarness?await idleHarness.driveIdleSeed(io,idleMode,{mark:stage}):shortCleanup?await drive(io,3,false):workload==='persistent-capture'?await drive(io):
@@ -186,7 +206,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
             if(controls)a.deepEqual(shown,Array(3).fill(previewMode==='match'));
             if(heapProbe)a.deepEqual(heapProbes.map(x=>x[0]),idleHarness?.LABELS??heapProbe.LABELS);
-            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {}),...(heapProbe?{heapProbes}: {}),...(setupWitness?{setupActions}: {})};
+            return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {}),...(heapProbe?{heapProbes}: {}),...(setupWitness?{setupActions}: {}),...(scrollFixture?{scrollProof,focusedSteps}: {})};
         }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();

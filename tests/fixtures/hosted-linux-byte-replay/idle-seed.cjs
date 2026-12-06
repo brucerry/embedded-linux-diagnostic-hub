@@ -27,6 +27,7 @@ async function driveIdleSeed(io,mode,{now=()=>performance.now(),wait=sleep,minim
  a.equal(await io.verifyPeer(1,false),true);
  const id=auditCatalog(await io.catalog(),new Set());
  a.equal(await io.deleteOne(id),true);await io.settle();await idle();
+ if(io.armProbe)await io.armProbe();
  mark('idle-before-sample');const samples=[await io.sample(LABELS[0])],durations=[];
  for(const label of LABELS.slice(1)){
    const begin=now();
@@ -34,6 +35,7 @@ async function driveIdleSeed(io,mode,{now=()=>performance.now(),wait=sleep,minim
    durations.push(await parkUntil({now,wait,mark},begin,minimumMs));
    await idle();mark('idle-after-sample');samples.push(await io.sample(label));
  }
+ if(io.retireProbe)await io.retireProbe();
  await io.disconnect();a.equal(await io.generation(),'');a.deepEqual(await io.identity(),owner);
  a.equal(await io.verifyPeer(1,true),true);
  return {connectionGenerations:1,completedCaptures:1,verifiedBytes:96,storageCleared:true,
