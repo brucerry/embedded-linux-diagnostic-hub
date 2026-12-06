@@ -80,7 +80,7 @@ async function awaitCapture(page,command){
     await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
     return readProductionCapture(page,command);
 }
-async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint,mark=()=>{},diagnose=()=>{}}){
+async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint,mark=()=>{},diagnose=()=>{},alreadyTrusted=false}){
     const witness=observeProductionPreload(app,page,procSample,{
         main:{pid:identity.mainPid,start:procSample(identity.mainPid).start},
         renderer:{pid:identity.rendererPid,start:procSample(identity.rendererPid).start}
@@ -88,7 +88,7 @@ async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint
     let stage='clean-start';
     try{
         await checkpoint(stage);
-        stage='connect';await connect(page,expect,peer,false);await witness.record('connected');await checkpoint(stage);
+        stage='connect';await connect(page,expect,peer,alreadyTrusted);await witness.record('connected');await checkpoint(stage);
         stage='interrupt';await startFixedCommand(page,expect,old,mark);await peer.dropStalledCommand();mark('peer-loss-observed');
         await page.waitForFunction(()=>window.diagnosticHub.automationConnection()==='',undefined,{timeout:T});
         await witness.record('server-loss');mark('preload-disarmed');

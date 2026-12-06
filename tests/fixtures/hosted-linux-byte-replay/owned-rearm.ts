@@ -39,6 +39,16 @@ export async function openOwnedRearmPeer(){
             if(!done.length)return 'peer-executed-no-completion';
             return done[0].bytes===96?'peer-returned-exact-length':'peer-wrong-length';
         },
+        resetAfterVerifiedCycle(){
+            const s=target.snapshot();
+            a.equal(s.cache.droppedEvents,0);
+            a.equal(retired(s),true);
+            a.equal(events(s,'exec-command',oldCommand).length,1);
+            a.equal(events(s,'exec-command',newCommand).length,1);
+            a.equal(events(s,'program-complete',newCommand).length,1);
+            target.control({action:'reset-events'});
+            a.equal(target.snapshot().cache.droppedEvents,0);
+        },
         async evidence(){
             const s=await bounded(s=>events(s,'program-complete',newCommand).length===1&&retired(s));
             const old=events(s,'exec-command',oldCommand), next=events(s,'exec-command',newCommand);

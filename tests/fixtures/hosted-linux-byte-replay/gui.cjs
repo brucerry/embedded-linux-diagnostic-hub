@@ -52,11 +52,12 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
-    const checkedAsar=(sshRearm||repeatedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
+    const timedSsh=option==='--ssh-rearm-timed';
+    const checkedAsar=(sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
     const mark=require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
@@ -172,6 +173,17 @@ async function main(args) {
             mark('peer-closed');
             rearm={...rearm,samples,peerListenerClosed:true,reviewedLimitsApplied:false};
         }
+        let timedSshEvidence=null;
+        if(timedSsh){
+            const {openOwnedRearmPeer}=require(path.join(path.dirname(work),'peer','owned-rearm.ts'));
+            const stageFile=path.join(path.dirname(work),'repeat-stage.txt');
+            const stage=label=>{a.match(label,/^[a-z-]{2,40}$/);fs.appendFileSync(stageFile,label+'\n',{mode:0o600});};
+            stage('admitted');
+            timedSshEvidence=await require('./long-native-ssh.cjs').runLongNative({
+                app,page,expect,identity,openPeer:openOwnedRearmPeer,stage,
+            });
+            stage('pilot-complete');
+        }
         let repeatedSshEvidence=null;
         if(repeatedSsh){
             const peerEntry=path.join(path.dirname(work),'peer','owned-rearm.ts');
@@ -258,7 +270,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:checkedAsar,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,sshRearm:rearm,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

@@ -1,0 +1,59 @@
+'use strict';
+const a=require('node:assert/strict'),fs=require('node:fs');
+const {runTimedNative}=require('./timed-native-cycle.cjs');
+const {clearOwnedCaptures}=require('./repeat-ssh-capture.cjs');
+const {attemptRearm}=require('./rearm-ui.cjs');
+const {procSample}=require('./memory-pilot.cjs');
+const {observeHelpers}=require('./helper-probe.cjs');
+const {parsePss,aggregate}=require('./pss-sample.cjs');
+function pressure(){
+    const raw=fs.readFileSync('/proc/meminfo','utf8');
+    const m=/^MemAvailable:\s+([0-9]+) kB$/m.exec(raw);
+    a.ok(m&&Number(m[1])>=1_310_720,'host memory guard');
+}
+function memoryPss(row){
+    let raw;
+    a.equal(procSample(row.pid,row.start).start,row.start);
+    try {raw=fs.readFileSync('/proc/'+row.pid+'/smaps_rollup','utf8');}
+    catch(e){if(!['EACCES','EPERM','ENOENT'].includes(e.code))throw e;}
+    a.equal(procSample(row.pid,row.start).start,row.start);
+    return {...row,pssBytes:raw===undefined?null:parsePss(raw)};
+}
+async function runLongNative({app,page,expect,identity,openPeer,stage}){
+    a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+    const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
+    a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
+    pressure();
+    const peer=await openPeer();
+    const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,creationTime})=>({pid,type,creationTime})));
+    const owners={main:identity.mainPid,renderer:identity.rendererPid};
+    let original,known=false;
+    const series=[];
+    const sample=async(label)=>{
+        pressure();
+        const info=await observeHelpers(snapshot,owners);
+        a.ok(info.sampled.some(x=>!x.primary));
+        const ids=info.sampled.filter(x=>x.primary).map(x=>[x.pid,x.start]);
+        original??=ids;a.deepEqual(ids,original);
+        return {label,...aggregate(info.sampled.map(memoryPss))};
+    };
+    try{
+        const result=await runTimedNative({checkpoint:sample,cycle:async({phase,ordinal})=>{
+            pressure();
+            stage(phase+'-cycle');
+            const r=await attemptRearm({app,page,expect,peer,procSample,identity,mark:stage,
+                checkpoint:async name=>stage(name),alreadyTrusted:known});
+            a.deepEqual(r.lifecycle,{distinctGenerations:true,sameMainRendererLifetime:true,mainFrameNavigations:0});
+            a.deepEqual(r.peer,{originalExecutions:1,recoveredExecutions:1,recoveredBytes:96,retired:true});
+            a.deepEqual(r.oldCapture,{completion:'transport-error',bytes:0});
+            a.deepEqual(r.newCapture,{completion:'exit',bytes:96});
+            await clearOwnedCaptures(page);
+            known=true;
+            peer.resetAfterVerifiedCycle();
+            if(phase==='measured'&&ordinal%5===0)series.push(await sample('measured-'+ordinal));
+            return {retired:true,captureReadback:true,ownedRecordsCleared:true};
+        }});
+        return {...result,series,mode:'normal',fullMemoryQualification:false};
+    }finally{await peer.close();}
+}
+module.exports={runLongNative};
