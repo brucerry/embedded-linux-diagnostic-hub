@@ -720,7 +720,14 @@ export class SerialSession {
                 // A delivery acknowledgement belongs to the capture present at this read.
                 // Never notify a replacement capture after cancellation or generation changes.
                 const receivingCapture = this.capture;
+                // Diagnostic-only: the owned synthetic port has this optional callback.
+                const timingPort = receivingCapture ? this.port as (LocalSerialPort & {
+                    __hubOwnedSerialRecordRead?: (length: number, start: number, stored: number, delivered: number) => void;
+                }) | undefined : undefined;
+                const timing = timingPort?.__hubOwnedSerialRecordRead;
+                const admittedAt = this.lastReceived;
                 await receivingCapture?.append(value, new Date().toISOString());
+                const storedAt = timing ? performance.now() : 0;
                 if (value.byteLength > SERIAL_QUEUE_BYTES)
                     throw Error('Serial output exceeded its buffer limit.');
                 for (
@@ -752,6 +759,13 @@ export class SerialSession {
                 }
                 this.receiveBusy = false;
                 receivingCapture?.delivered?.();
+                if (timing && generation === this.status.generation && timingPort === this.port) {
+                    try {
+                        timing(value.byteLength, admittedAt, storedAt, performance.now());
+                    } catch {
+                        // Observation cannot affect the session; the diagnostic rejects missing data.
+                    }
+                }
             }
         } catch (error) {
             if (generation === this.status.generation) {
