@@ -6,7 +6,7 @@ const {once} = require('node:events');
 const fs = require('node:fs');
 const {constants} = fs;
 const path = require('node:path');
-const ASAR = '3101d435dbccf88160b7e3cf154405cc9ccdf5eb08d1ac561644ae88a6dc657d';
+const ASAR = '351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73';
 
 function digest(file) {
     const fd = fs.openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

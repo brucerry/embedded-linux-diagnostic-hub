@@ -1,7 +1,7 @@
 name: Hub exact AppImage four-format export memory slice
 on:
     push:
-        branches: [ci/v060-linux-export-family-patched-20261206]
+        branches: [ci/v060-linux-export-patched-admission-fixed-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-family-patched-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-patched-admission-fixed-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -94,6 +94,7 @@ jobs:
                   lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
                   original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
                   asar=351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73
+                  node -e 'require("node:assert/strict").equal(require(process.argv[1]).ASAR, process.argv[2])' "$lane/gui.cjs" "$asar"
                   digest=$(python3 -IB - "$RUNNER_TEMP/hub-linux-byte-replay.json" "$asar" <<'PYTHON'
                   import json, re, sys
                   r=json.load(open(sys.argv[1]))
