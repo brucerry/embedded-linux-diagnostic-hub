@@ -1,0 +1,74 @@
+name: Hub Linux one native Save aggregate cycle
+on:
+    push:
+        branches: [ci/v060-linux-native-save-search-scope-20261206]
+concurrency:
+    group: diagnostic-hub-native-ssh-extended-memory
+    cancel-in-progress: false
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name == 'push' && github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 16
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: b6d8e21ec918465fc8a8533437f5414baae3277e
+            HUB_PRODUCT_TREE: fe08a36d85ca6c9f4528564aec67e34b9716061b
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify exact product parent and test-only changes
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$GITHUB_REF" = refs/heads/ci/v060-linux-native-save-search-scope-20261206
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse "$HUB_PRODUCT_SHA^{tree}")" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git status --porcelain)"
+                  git diff --check HEAD^ HEAD
+                  git diff --name-only HEAD^ HEAD | python3 -c 'import sys; p=sys.stdin.read().splitlines(); assert p and all(x.startswith("tests/") or x==".github/workflows/v060-linux-native-save-cycle.yml" for x in p)'
+            - name: Prepare locked test tooling and exact Electron
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  work="$(mktemp -d "$RUNNER_TEMP/hub-native-save-cycle.XXXXXXXX")"
+                  export npm_config_cache="$work/npm" electron_config_cache="$work/electron"
+                  mkdir -m 700 "$work/private"
+                  printf 'HUB_MEMORY_SAVE_CYCLE_WORK=%s\n' "$work/private" >> "$GITHUB_ENV"
+                  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node - <<'NODE'
+                  const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
+                  a.equal(process.version,'v24.22.2');
+                  a.equal(require('./node_modules/electron/package.json').version,'44.5.1');
+                  a.equal(require('./node_modules/electron/checksums.json')['electron-v44.5.1-linux-x64.zip'],'5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5');
+                  a.equal(c.createHash('sha256').update(f.readFileSync('node_modules/electron/install.js')).digest('hex'),'3b9e0c3c9070edbdb732dc05ed23c6f1c6b7a404bd623033a2f0b71052534e93');
+                  for(const key of Object.keys(process.env)) {
+                      a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/i.test(key.replaceAll('_','')));
+                  }
+                  NODE
+                  ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+                  npm run typecheck
+                  node --import tsx --test --test-concurrency=1 tests/memory-product-native-save-fault.test.ts tests/memory-product-save-scope-roles.test.ts tests/memory-product-serial-output.test.ts tests/memory-product-results-source.test.ts tests/native-results-cancel-integration.test.ts
+            - name: Observe native Save cancellation and disk full in one aggregate cycle
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth); then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth
+                  fi
+                  test -c /dev/full
+                  timeout --kill-after=15s 240s xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" \
+                      node tests/fixtures/memory-product-native-save-cycle-bootstrap.mjs
