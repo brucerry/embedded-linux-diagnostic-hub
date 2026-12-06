@@ -1,7 +1,7 @@
 name: Hub Windows worker profile isolation
 on:
     push:
-        branches: [ci/v060-windows-worker-profile-isolation-20261204]
+        branches: [ci/v060-windows-standard-patched-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,18 +9,18 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-worker-profile-isolation-20261204' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-standard-patched-20261206' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 42
         env:
-            HUB_PRODUCT_SHA: f39aa271c60b974028c4fb8b7e96143fb8076f44
-            HUB_PRODUCT_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
+            HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+            HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
         steps:
             - name: Check the exact runner and source context before checkout
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
-                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-worker-profile-isolation-20261204' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-standard-patched-20261206' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
                   if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
                   if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
