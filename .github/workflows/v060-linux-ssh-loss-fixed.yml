@@ -1,7 +1,7 @@
 name: Hub Linux live capture window hide and restore
 on:
     push:
-        branches: [ci/v060-linux-capture-hide-show-20261206]
+        branches: [ci/v060-linux-capture-hide-policy-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-capture-hide-show-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-capture-hide-policy-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -161,7 +161,7 @@ jobs:
                   for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
                   a.deepEqual(proof,{
                       sameGeneration:true,sameRenderer:true,hiddenAndRestored:true,sealed:true,
-                      captureBytes:96,peerRetired:true,fullMemoryQualification:false
+                      captureBytes:96,peerRetired:true,idleVisibilityControl:true,livePolicyObserved:true,leaseRestored:true,fullMemoryQualification:false
                   });
                   a.equal(gui.releaseAcceptance,false);
                   console.log('::notice title=Packaged SSH capture window hide and restore::'+JSON.stringify({

@@ -1,5 +1,9 @@
 'use strict';
 const a=require('node:assert/strict');
+function witnessMatches(v,{shown,active}){
+    return v.windowVisible===shown&&v.backgroundThrottling===!active&&
+        v.rendererState===(shown||active?'visible':'hidden');
+}
 function ownedVisibility(app,page,{mainPid,rendererPid},{pause=(ms)=>new Promise(r=>setTimeout(r,ms)),now=()=>performance.now()}={}){
     a.ok(Number.isSafeInteger(mainPid)&&mainPid>1&&Number.isSafeInteger(rendererPid)&&rendererPid>1&&mainPid!==rendererPid);
     const operate=action=>app.evaluate(({BrowserWindow},x)=>{
@@ -9,20 +13,23 @@ function ownedVisibility(app,page,{mainPid,rendererPid},{pause=(ms)=>new Promise
         const win=matches[0];
         if(x.action==='hide')win.hide();
         else if(x.action==='show')win.show();
-        return win.isVisible();
+        return {windowVisible:win.isVisible(),backgroundThrottling:win.webContents.getBackgroundThrottling()};
     },{action,mainPid,rendererPid});
-    const visibility=async()=>({windowVisible:await operate('sample'),
-        rendererState:await page.evaluate(()=>document.visibilityState)});
-    const change=async shown=>{
-        await operate(shown?'show':'hide');
+    const wait=async(read,expect,msg)=>{
         const deadline=now()+5000;
         do{
-            const v=await visibility();
-            if(v.windowVisible===shown&&v.rendererState===(shown?'visible':'hidden'))return;
+            if(expect(await read()))return;
             await pause(25);
         }while(now()<deadline);
-        throw Error('window and exact renderer visibility did not agree');
+        throw Error(msg);
     };
-    return {visibility,hideOwnedWindow:()=>change(false),showOwnedWindow:()=>change(true)};
+    const visibility=async()=>({...await operate('sample'),rendererState:await page.evaluate(()=>document.visibilityState)});
+    const change=async shown=>{
+        await operate(shown?'show':'hide');
+        await wait(()=>operate('sample'),v=>v.windowVisible===shown,'native window visibility did not change');
+    };
+    const witness=(shown,active)=>wait(visibility,v=>witnessMatches(v,{shown,active}),
+        'observed renderer and background policy did not match expected phase');
+    return {visibility,witness,hideOwnedWindow:()=>change(false),showOwnedWindow:()=>change(true)};
 }
-module.exports={ownedVisibility};
+module.exports={ownedVisibility,witnessMatches};
