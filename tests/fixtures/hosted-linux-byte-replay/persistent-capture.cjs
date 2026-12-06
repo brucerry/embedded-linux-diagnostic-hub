@@ -13,7 +13,7 @@ function auditCatalog(rows,seen){
     a.equal(row.pendingObservation,null);
     return row.id;
 }
-async function drive({generation,identity,catalog,run,verifyPeer,clearUi,deleteOne,settle,sample,disconnect},count=3){
+async function drive({generation,identity,catalog,run,verifyPeer,openUi,clearUi,deleteOne,settle,sample,disconnect},count=3){
     a.equal(count,3);
     const token=await generation(), owners=await identity(), seen=new Set(), samples=[];
     a.match(token,/^.{1,128}$/);
@@ -32,7 +32,9 @@ async function drive({generation,identity,catalog,run,verifyPeer,clearUi,deleteO
         const id=auditCatalog(await catalog(),seen);
         seen.add(id);
         samples.push(await sample('stored-'+i));
-        a.equal(await clearUi(),true);
+        a.equal(await openUi(id),true);
+        samples.push(await sample('ui-open-'+i));
+        a.equal(await clearUi(id),true);
         a.equal(auditCatalog(await catalog(),new Set()),id);
         samples.push(await sample('ui-cleared-'+i));
         a.equal(await deleteOne(id),true);

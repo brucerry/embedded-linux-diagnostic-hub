@@ -118,18 +118,9 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                     try{return await peer.verifyPersistent(n,closed,true);}
                     catch(err){stage(peer.persistentPeerPhase(n,closed));throw err;}
                 },
-                clearUi:()=>marker('persistent-clear-ui',async()=>{
-                    const header=page.locator('.automation-results-heading').filter({has:page.locator('#automation-results-title')});
-                    const clear=header.getByRole('button',{name:'Clear retained results',exact:true});
-                    await expect(clear).toBeEnabled({timeout:10000});
-                    await clear.click({timeout:10000});
-                    await expect(header).toHaveCount(0,{timeout:10000});
-                    return true;
-                }),
-                deleteOne:id=>marker('persistent-clear-storage',()=>page.evaluate(async(id)=>{
-                    const r=await window.diagnosticHub.captureStorage({op:'delete',id});
-                    return r.ok===true;
-                },id)),
+                openUi:id=>marker('persistent-open-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id).open()),
+                clearUi:id=>marker('persistent-close-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id).close()),
+                deleteOne:id=>marker('persistent-delete-stored-ui',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id).remove()),
                 settle:()=>sleep(750), sample,
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
             });

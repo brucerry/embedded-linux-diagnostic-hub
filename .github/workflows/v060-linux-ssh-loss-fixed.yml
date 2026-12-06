@@ -1,7 +1,7 @@
 name: Hub Linux persistent SSH capture retirement
 on:
     push:
-        branches: [ci/v060-linux-persistent-owned-terminal-20261206]
+        branches: [ci/v060-linux-persistent-stored-ui-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-persistent-owned-terminal-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-persistent-stored-ui-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -166,7 +166,7 @@ jobs:
                   a.equal(proof.fullMemoryQualification,false);a.equal(proof.reviewedLimitsApplied,false);
                   a.equal(gui.releaseAcceptance,false);
                   a.deepEqual(proof.samples.map(x=>x.label),['connected-empty',
-                    ...Array.from({length:3},(_,i)=>['stored-','ui-cleared-','storage-cleared-'].map(x=>x+(i+1))).flat()]);
+                    ...Array.from({length:3},(_,i)=>['stored-','ui-open-','ui-cleared-','storage-cleared-'].map(x=>x+(i+1))).flat()]);
                   for(const p of proof.samples){
                     a.equal(p.pssObserved,p.processCount);
                     a.ok(p.processCount>=3&&Number.isSafeInteger(p.pssBytes)&&p.pssBytes>0);

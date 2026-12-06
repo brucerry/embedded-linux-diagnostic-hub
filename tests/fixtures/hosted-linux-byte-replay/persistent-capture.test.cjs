@@ -16,7 +16,8 @@ const simulate=(bad)=>{
             return {completion:'exit',bytes:bad==='bytes'?95:96};
         },
         verifyPeer:async(i,retired)=>i===n&&retired===!active&&bad!=='duplicate',
-        clearUi:async()=>{clearedUI=true;if(bad==='unexpected-delete')row=null;return bad!=='ui';},
+        openUi:async id=>{a.equal(id,row.id);return bad!=='ui-open';},
+        clearUi:async id=>{a.equal(id,row.id);clearedUI=true;if(bad==='unexpected-delete')row=null;return bad!=='ui';},
         deleteOne:async id=>{a.equal(clearedUI,true);a.equal(id,row.id);if(bad!=='kept')row=null;return true;},
         settle:async()=>{clock++;},
         sample:async label=>({label,clock}),
@@ -25,8 +26,8 @@ const simulate=(bad)=>{
 }
 test('three distinct captures, UI clear, storage clear, one transport, retire',async()=>{
     const r=await drive(simulate());
-    a.equal(r.completedCaptures,3);a.equal(r.samples.length,10);
+    a.equal(r.completedCaptures,3);a.equal(r.samples.length,13);
     a.equal(r.samples.at(-1).clock,3);a.equal(r.fullMemoryQualification,false);
 });
-for(const bad of ['changed','renderer','extra','stale-id','foreign','bytes','duplicate','unexpected-delete','ui','kept','not-retired'])
+for(const bad of ['changed','renderer','extra','stale-id','foreign','bytes','duplicate','unexpected-delete','ui-open','ui','kept','not-retired'])
     test('refuses '+bad,async()=>await a.rejects(()=>drive(simulate(bad))));
