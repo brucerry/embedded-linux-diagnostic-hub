@@ -2,7 +2,9 @@
 const a=require('node:assert/strict'),fs=require('node:fs');
 const {runTimedNative}=require('./timed-native-cycle.cjs');
 const {clearOwnedCaptures}=require('./repeat-ssh-capture.cjs');
-const {attemptRearm,connect}=require('./rearm-ui.cjs');
+const {attemptRearm,connect,startFixedCommand,awaitCapture}=require('./rearm-ui.cjs');
+const {setTimeout:sleep}=require('node:timers/promises');
+const {drive}=require('./persistent-capture.cjs');
 const {linkOnlyCycle}=require('./link-only-cycle.cjs');
 const {procSample}=require('./memory-pilot.cjs');
 const {observeHelpers}=require('./helper-probe.cjs');
@@ -78,6 +80,36 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
         return {label,...total};
     };
     try{
+        if(workload==='persistent-capture'){
+            stage('persistent-connect');
+            await linkIo.connect();
+            const marker=async(name,fn)=>{stage(name);return await fn();};
+            const result=await drive({
+                generation:linkIo.generation, identity:linkIo.identity,
+                async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;},
+                async run(){return marker('persistent-run',async()=>{
+                    await startFixedCommand(page,expect,require('./rearm-capture.cjs').next,stage);
+                    return awaitCapture(page,require('./rearm-capture.cjs').next);
+                });},
+                verifyPeer:(n,closed)=>peer.verifyPersistent(n,closed),
+                clearUi:()=>marker('persistent-clear-ui',async()=>{
+                    const header=page.locator('.automation-results-heading').filter({has:page.locator('#automation-results-title')});
+                    const clear=header.getByRole('button',{name:'Clear retained results',exact:true});
+                    await expect(clear).toBeEnabled({timeout:10000});
+                    await clear.click({timeout:10000});
+                    await expect(header).toHaveCount(0,{timeout:10000});
+                    return true;
+                }),
+                deleteOne:id=>marker('persistent-clear-storage',()=>page.evaluate(async(id)=>{
+                    const r=await window.diagnosticHub.captureStorage({op:'delete',id});
+                    return r.ok===true;
+                },id)),
+                settle:()=>sleep(750), sample,
+                disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
+            });
+            a.equal(navigations,0);
+            return {...result,workload,mode:'normal'};
+        }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();
             stage(phase+'-cycle');

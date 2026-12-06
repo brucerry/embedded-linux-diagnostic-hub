@@ -33,6 +33,24 @@ export async function openOwnedRearmPeer(){
     };
     return {
         descriptor:target.descriptor,
+        async verifyPersistent(count:number,finished:boolean){
+            a.ok(Number.isInteger(count)&&count>=0&&count<=3);
+            await bounded(s=>{
+                a.equal(s.cache.droppedEvents,0);
+                const opened=s.events.filter(e=>e.type==='client-ready');
+                const closed=s.events.filter(e=>e.type==='client-close');
+                a.equal(opened.length,1);
+                a.ok(closed.length<=(finished?1:0));
+                a.equal(events(s,'exec-command',oldCommand).length,0);
+                const commands=events(s,'exec-command',newCommand),done=events(s,'program-complete',newCommand);
+                a.equal(commands.length,count);
+                a.equal(new Set(commands.map(e=>e.channel)).size,count);
+                a.ok(done.length<=count&&done.every((e,i)=>e.channel===commands[i].channel&&e.sequence>commands[i].sequence&&e.bytes===96));
+                if(finished) return closed.length===1&&done.length===count&&retired(s);
+                return done.length===count&&s.owners.clients===1&&Object.entries(s.owners).every(([k,n])=>k==='clients'||n===0);
+            });
+            return true;
+        },
         async verifyLinkOnly(which:string){
             const phases:Record<string,[number,boolean]>={'before':[0,true],'first-ready':[1,false],
                 'loss-retired':[1,true],'second-ready':[2,false],'disconnect-retired':[2,true]};
