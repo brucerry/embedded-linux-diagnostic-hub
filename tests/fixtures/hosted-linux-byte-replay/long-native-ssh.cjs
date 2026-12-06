@@ -61,7 +61,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     };
     const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
     const previewMode=/^persistent-preview-(match|exclude)$/.exec(workload)?.[1];
-    const setupMode=/^persistent-setup-(rebuild|reuse)$/.exec(workload)?.[1];
+    const setupMode=/^persistent-setup-(rebuild|reuse|visit)$/.exec(workload)?.[1];
     const setupWitness=setupMode?require('./reuse-setup.cjs'):null;
     const setupActions=[];
     const heapMode=setupMode?'sparse':/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
@@ -121,6 +121,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                     const setupAction=setupWitness?.action(setupMode,setupActions.length+1);
                     if(setupAction)stage('persistent-setup-'+setupAction);
                     if(setupAction==='reuse')await setupWitness.runConfigured(page,expect,stage);
+                    else if(setupAction==='navigate')await setupWitness.visitConfigured(page,expect,stage);
                     else await startFixedCommand(page,expect,command,stage,controls?{label:preview.LABEL,beforeRun:()=>controls.arm()}:{});
                     try{
                         const pinned=await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
