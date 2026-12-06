@@ -154,6 +154,10 @@ async function main(args) {
             try{
                 rearm=await require('./rearm-ui.cjs').attemptRearm({
                     app,page,expect,peer,procSample,identity,mark,
+                    diagnose:label=>{
+                        a.match(label,/^(?:capture|old)-[a-z-]{1,60}$/);
+                        fs.writeFileSync(path.join(path.dirname(work),'capture-status.txt'),label+'\n',{mode:0o600,flag:'wx'});
+                    },
                     checkpoint:async stage=>{
                         mark(stage);
                         const rss=[identity.mainPid,identity.rendererPid].map(pid=>procSample(pid).rssBytes);

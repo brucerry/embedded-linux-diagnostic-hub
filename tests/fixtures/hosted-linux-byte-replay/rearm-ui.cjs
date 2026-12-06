@@ -89,7 +89,7 @@ async function awaitCapture(page,command){
     },command,{timeout:15000,polling:100});
     return readProductionCapture(page,command);
 }
-async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint,mark=()=>{}}){
+async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint,mark=()=>{},diagnose=()=>{}}){
     const witness=observeProductionPreload(app,page,procSample,{
         main:{pid:identity.mainPid,start:procSample(identity.mainPid).start},
         renderer:{pid:identity.rendererPid,start:procSample(identity.rendererPid).start}
@@ -101,7 +101,18 @@ async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint
         stage='interrupt';await startFixedCommand(page,expect,old,mark);await peer.dropStalledCommand();mark('peer-loss-observed');
         await page.waitForFunction(()=>window.diagnosticHub.automationConnection()==='',undefined,{timeout:T});
         await witness.record('server-loss');mark('preload-disarmed');
-        const oldCapture=await awaitCapture(page,old);await checkpoint(stage);
+        let oldCapture;
+        try {oldCapture=await awaitCapture(page,old);}
+        catch(error){
+            const {readAfterLoss}=require('./classify-old-capture.cjs');
+            const probe=await Promise.race([
+                readAfterLoss(page,old).catch(()=> 'capture-probe-invalid'),
+                sleep(2000).then(()=> 'capture-probe-invalid')
+            ]);
+            diagnose(probe);
+            throw error;
+        }
+        await checkpoint(stage);
         stage='reconnect';await connect(page,expect,peer,true);await witness.record('reconnected');await checkpoint(stage);
         stage='recover';await startFixedCommand(page,expect,next,mark);
         const newCapture=await awaitCapture(page,next);await checkpoint(stage);

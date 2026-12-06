@@ -1,7 +1,7 @@
 name: Hub exact AppImage SSH reconnect slice bound to exact AppImage
 on:
     push:
-        branches: [ci/v060-linux-native-ssh-rearm-command-20261206]
+        branches: [ci/v060-linux-native-ssh-rearm-capture-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-native-ssh-rearm-command-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-native-ssh-rearm-capture-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -124,6 +124,12 @@ jobs:
                   if (( driver_status != 0 )); then
                       stage=$(node -e 'console.log(require(process.argv[1]).last(process.argv[2]))' "$lane/rearm-stage.cjs" "$HUB_REARM_STAGE_PATH")
                       printf '::error title=AppImage reconnect last observed stage::%s (observer exit %s)\n' "$stage" "$driver_status"
+                      if [[ -f "$work/capture-status.txt" && ! -L "$work/capture-status.txt" && $(wc -c < "$work/capture-status.txt") -le 72 ]]; then
+                          read -r diagnosis < "$work/capture-status.txt"
+                          if [[ "$diagnosis" =~ ^(capture|old)-[a-z-]{1,60}$ ]]; then
+                              printf '::error title=Old SSH capture evidence::%s\n' "$diagnosis"
+                          fi
+                      fi
                       exit "$driver_status"
                   fi
                   node - "$work" "$digest" "$asar" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
