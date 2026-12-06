@@ -1,7 +1,7 @@
 name: Hub packaged SSH timed memory diagnostic
 on:
     push:
-        branches: [ci/v060-linux-ssh-timed-memory-20261206]
+        branches: [ci/v060-linux-ssh-role-memory-20261206]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-ssh-timed-memory-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-ssh-role-memory-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 90
@@ -118,7 +118,7 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs" "$lane/repeat-ssh-capture.test.cjs" "$lane/timed-native-cycle.test.cjs" "$lane/role-pss.test.cjs"
                   mkdir -m 700 "$work/rearm" "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
                   # Increase only the disposable SSH peer's bounded test ledger. Retain the no-drop guard.
@@ -161,10 +161,22 @@ jobs:
                   a.equal(gui.releaseAcceptance,false);
                   const mib=bytes=>bytes===null?null:Math.round(10*bytes/(2**20))/10;
                   const s=m=>[m.label,mib(m.rssBytes),mib(m.pssBytes),m.pssObserved,m.processCount];
+                  const p=proof.rolePss;
+                  a.equal(p.scope,'electron-reported-app-processes');
+                  a.equal(p.includesAllDescendants,false);a.equal(p.fullMemoryQualification,false);
+                  a.deepEqual(Object.keys(p.roles),['main','renderer','helpers']);
+                  const rolePss={};
+                  for(const [role,row] of Object.entries(p.roles)){
+                    a.deepEqual(Object.keys(row),['beforeProcesses','afterProcesses','beforePssObserved','afterPssObserved','stable','comparable','beforePssBytes','afterPssBytes','pssDeltaBytes']);
+                    rolePss[role]={beforeMiB:mib(row.beforePssBytes),afterMiB:mib(row.afterPssBytes),deltaMiB:mib(row.pssDeltaBytes),
+                      beforeProcesses:row.beforeProcesses,afterProcesses:row.afterProcesses,stable:row.stable,comparable:row.comparable};
+                  }
+                  a.equal(Object.values(p.roles).reduce((n,r)=>n+r.beforePssObserved,0),proof.measuredBaseline.pssObserved);
+                  a.equal(Object.values(p.roles).reduce((n,r)=>n+r.afterPssObserved,0),proof.final.pssObserved);
                   console.log('::notice title=Packaged timed SSH memory diagnostic::'+JSON.stringify({
                     source:process.env.HUB_PRODUCT_SHA,image,asar,mode:proof.mode,warmupMs:Math.round(proof.warmupMs),
                     measuredMs:Math.round(proof.measuredMs),measuredCycles:proof.measuredCycles,
                     cold:s(proof.cold),baseline:s(proof.measuredBaseline),final:s(proof.final),readings:proof.series.length,
-                    processScope:'electron-reported-app-processes',cleanExit:true,fullMemoryQualification:false,releaseQualified:false
+                    processScope:'electron-reported-app-processes',cleanExit:true,fullMemoryQualification:false,releaseQualified:false,rolePss
                   }));
                   NODE

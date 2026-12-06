@@ -6,6 +6,7 @@ const {attemptRearm}=require('./rearm-ui.cjs');
 const {procSample}=require('./memory-pilot.cjs');
 const {observeHelpers}=require('./helper-probe.cjs');
 const {parsePss,aggregate}=require('./pss-sample.cjs');
+const {checkpointByRole,compareRoleCheckpoints}=require('./role-pss.cjs');
 function pressure(){
     const raw=fs.readFileSync('/proc/meminfo','utf8');
     const m=/^MemAvailable:\s+([0-9]+) kB$/m.exec(raw);
@@ -29,13 +30,24 @@ async function runLongNative({app,page,expect,identity,openPeer,stage}){
     const owners={main:identity.mainPid,renderer:identity.rendererPid};
     let original,known=false;
     const series=[];
+    const boundaries=new Map();
     const sample=async(label)=>{
         pressure();
         const info=await observeHelpers(snapshot,owners);
         a.ok(info.sampled.some(x=>!x.primary));
         const ids=info.sampled.filter(x=>x.primary).map(x=>[x.pid,x.start]);
         original??=ids;a.deepEqual(ids,original);
-        return {label,...aggregate(info.sampled.map(memoryPss))};
+        const rows=info.sampled.map(memoryPss), total=aggregate(rows);
+        if(label==='measured-baseline'||label==='measured-final'){
+            a.equal(boundaries.has(label),false);
+            const grouped=checkpointByRole(rows), buckets=Object.values(grouped);
+            a.equal(buckets.reduce((n,r)=>n+r.rssBytes,0),total.rssBytes);
+            a.equal(buckets.reduce((n,r)=>n+r.observed,0),total.pssObserved);
+            a.equal(buckets.reduce((n,r)=>n+r.processes,0),total.processCount);
+            if(total.pssBytes!==null)a.equal(buckets.reduce((n,r)=>n+r.pssBytes,0),total.pssBytes);
+            boundaries.set(label,grouped);
+        }
+        return {label,...total};
     };
     try{
         const result=await runTimedNative({checkpoint:sample,cycle:async({phase,ordinal})=>{
@@ -53,7 +65,9 @@ async function runLongNative({app,page,expect,identity,openPeer,stage}){
             if(phase==='measured'&&ordinal%5===0)series.push(await sample('measured-'+ordinal));
             return {retired:true,captureReadback:true,ownedRecordsCleared:true};
         }});
-        return {...result,series,mode:'normal',fullMemoryQualification:false};
+        a.equal(boundaries.size,2);
+        const rolePss=compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
+        return {...result,series,rolePss,mode:'normal',fullMemoryQualification:false};
     }finally{await peer.close();}
 }
 module.exports={runLongNative};
