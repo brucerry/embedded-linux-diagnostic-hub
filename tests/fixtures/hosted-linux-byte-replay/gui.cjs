@@ -51,8 +51,9 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
+    const sshRearm=option==='--ssh-rearm';
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure', exportFamily=option==='--export-family';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
@@ -137,6 +138,23 @@ async function main(args) {
                 allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
         const family=exportFamily?await require('./export-family.cjs').run(app,page,expect,identity,work,env):null;
+        let rearm=null;
+        if(sshRearm){
+            const peerEntry=path.join(path.dirname(work),'peer','owned-rearm.ts');
+            const {openOwnedRearmPeer}=require(peerEntry);
+            const {procSample}=require('./memory-pilot.cjs');
+            const peer=await openOwnedRearmPeer(), samples=[];
+            try{
+                rearm=await require('./rearm-ui.cjs').attemptRearm({
+                    app,page,expect,peer,procSample,identity,
+                    checkpoint:async stage=>{
+                        const rss=[identity.mainPid,identity.rendererPid].map(pid=>procSample(pid).rssBytes);
+                        a.ok(rss.every(Number.isSafeInteger)); samples.push({stage,rss});
+                    }
+                });
+            }finally{await peer.close();}
+            rearm={...rearm,samples,peerListenerClosed:true,reviewedLimitsApplied:false};
+        }
         let repeated=null,reopenEvidence=null;
         const catalog=()=>page.evaluate(async()=>{
             const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
@@ -200,7 +218,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,sshRearm:rearm,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
