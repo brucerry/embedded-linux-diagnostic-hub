@@ -9,7 +9,6 @@ import {
     appendFrames,
     base64Bytes,
     boundedCapturePage,
-    bytesBase64,
     captureHeader,
     captureVerifier,
     failedCapture,
@@ -28,6 +27,11 @@ import {
     type CaptureRepository,
     type StoredCapture,
 } from '../shared/capture-store';
+
+/** Journal bytes are already frame-validated; the view must not include surrounding bytes. */
+function encodeNativeJournalBytes(bytes: Uint8Array) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+}
 
 const fs = physicalFS.promises,
     owners = new Set<string>(),
@@ -486,7 +490,7 @@ export class NativeCaptureStore implements CaptureRepository {
                 frames
                     .map(
                         (frame) =>
-                            JSON.stringify({ ...frame, bytes: bytesBase64(frame.bytes) }) + '\n',
+                            JSON.stringify({ ...frame, bytes: encodeNativeJournalBytes(frame.bytes) }) + '\n',
                     )
                     .join(''),
             );
