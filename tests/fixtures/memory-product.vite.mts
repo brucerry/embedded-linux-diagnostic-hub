@@ -2,6 +2,7 @@ import { defineConfig, mergeConfig, type Plugin } from 'vite';
 import path from 'node:path';
 import config from '../../vite.config.mts';
 import { productQualificationPlugin } from './memory-product-current-instrument';
+import { productQualificationPlugin as sourceBoundProbe } from './memory-product-instrument';
 import { build as bundle } from 'esbuild';
 import { productExportWorker } from './memory-product-export-build';
 import { createPrivateViewerQualification } from './memory-product-viewer-transform';
@@ -10,6 +11,9 @@ export default defineConfig((env) => {
     const out = process.env.HUB_PRODUCT_BUILD_OUT;
     if (!out || !path.isAbsolute(out))
         throw Error('Private product build needs an absolute isolated output.');
+    const selected = process.env.HUB_PRODUCT_OBSERVER_PROFILE || '';
+    if (selected && (selected !== 'results-csv-atomic' || env.mode !== 'desktop'))
+        throw Error('Unreviewed private observer profile or mode.');
     const inherited = typeof config === 'function' ? config(env) : config;
     const viewer = createPrivateViewerQualification({
         sourceRoot: path.resolve(import.meta.dirname, '../..'),
@@ -23,7 +27,7 @@ export default defineConfig((env) => {
         },
         plugins: [
             viewer.renderer,
-            productQualificationPlugin(),
+            selected ? sourceBoundProbe('results-csv-atomic') : productQualificationPlugin(),
             {
                 name: 'private-actual-product-entry',
                 transformIndexHtml: {

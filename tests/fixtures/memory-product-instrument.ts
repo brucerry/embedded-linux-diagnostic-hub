@@ -1,6 +1,7 @@
 import { currentProductPinChanges } from './memory-product-renderer-source';
 import {
     observerSourceIdentity,
+    resultsRendererPinChanges,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 import { createHash } from 'node:crypto';
@@ -69,11 +70,19 @@ const currentProbePreimages = Object.freeze(
         Object.freeze([file, name, kind, currentProductPinChanges[file] ?? hash] as const),
     ),
 );
+const resultsProbePreimages = Object.freeze(
+    currentProbePreimages.map(([file, name, kind, hash]) =>
+        Object.freeze([file, name, kind, resultsRendererPinChanges[file] ?? hash] as const),
+    ),
+);
 export function productProbePins(profile: ObserverSourceProfile = 'historical-96a56cd') {
     observerSourceIdentity(profile);
+    if (profile === 'results-csv-atomic') return resultsProbePreimages;
     return profile === 'current-e9bb9bc' ? currentProbePreimages : productProbePreimages;
 }
 function selectedPreimage(file: string, historical: string, profile: ObserverSourceProfile) {
+    if (profile === 'results-csv-atomic')
+        return resultsRendererPinChanges[file] ?? currentProductPinChanges[file] ?? historical;
     return profile === 'current-e9bb9bc'
         ? (currentProductPinChanges[file] ?? historical)
         : historical;

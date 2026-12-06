@@ -1,5 +1,6 @@
 import {
     currentNativePinChanges,
+    resultsNativePinChanges,
     observerSourceIdentity,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
@@ -35,10 +36,15 @@ const currentNativeMainSourcePins = Object.freeze({
     ...nativeMainSourcePins,
     ...currentNativePinChanges,
 });
+const resultsNativeMainSourcePins = Object.freeze({
+    ...currentNativeMainSourcePins,
+    ...resultsNativePinChanges,
+});
 export function nativeMainPins(
     profile: ObserverSourceProfile = 'historical-96a56cd',
 ): Readonly<Record<string, string>> {
     observerSourceIdentity(profile);
+    if (profile === 'results-csv-atomic') return resultsNativeMainSourcePins;
     return profile === 'current-e9bb9bc' ? currentNativeMainSourcePins : nativeMainSourcePins;
 }
 const mainProbe = String.raw`
@@ -125,17 +131,23 @@ export function transformNativeOwnedSource(
             if (source.split(boundary).length !== 2)
                 throw Error('Native main observation boundary changed.');
         const hostModule =
-            profile === 'current-e9bb9bc'
-                ? 'memory-product-current-observer'
-                : 'memory-product-host-ownership';
+            profile === 'results-csv-atomic'
+                ? 'memory-product-results-observer'
+                : profile === 'current-e9bb9bc'
+                  ? 'memory-product-current-observer'
+                  : 'memory-product-host-ownership';
         const stateModule =
-            profile === 'current-e9bb9bc'
-                ? 'memory-product-current-observer'
-                : 'memory-product-native-main-state';
+            profile === 'results-csv-atomic'
+                ? 'memory-product-results-observer'
+                : profile === 'current-e9bb9bc'
+                  ? 'memory-product-current-observer'
+                  : 'memory-product-native-main-state';
         const verdictModule =
-            profile === 'current-e9bb9bc'
-                ? 'memory-product-current-observer'
-                : 'memory-product-native-verdict';
+            profile === 'results-csv-atomic'
+                ? 'memory-product-results-observer'
+                : profile === 'current-e9bb9bc'
+                  ? 'memory-product-current-observer'
+                  : 'memory-product-native-verdict';
         const imports =
             "import {writeFileSync as __memoryWriteSnapshot} from 'node:fs';\n" +
             "import {workerReadFault as __memoryNativeReadFault} from '../tests/fixtures/memory-product-worker-faults';\n" +
