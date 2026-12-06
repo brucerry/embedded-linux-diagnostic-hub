@@ -1,0 +1,37 @@
+name: Hub Linux AppImage Serial and native Save
+on:
+    push:
+        branches: [ci/v060-linux-serial-save-stage-20261207]
+concurrency:
+    group: diagnostic-hub-native-ssh-extended-memory
+    cancel-in-progress: false
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-linux-serial-save-stage-20261207' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 45
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+            HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 3
+                  path: control
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify exact AppImage Serial capture and native Save
+              run: bash control/tests/fixtures/hosted-linux-byte-replay/native-encoder-pair.sh
