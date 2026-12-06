@@ -118,9 +118,9 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                     try{return await peer.verifyPersistent(n,closed,true);}
                     catch(err){stage(peer.persistentPeerPhase(n,closed));throw err;}
                 },
-                openUi:id=>marker('persistent-open-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id).open()),
-                clearUi:id=>marker('persistent-close-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id).close()),
-                deleteOne:id=>marker('persistent-delete-stored-ui',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id).remove()),
+                openUi:id=>marker('persistent-open-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).open()),
+                clearUi:id=>marker('persistent-close-stored-details',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).close()),
+                deleteOne:id=>marker('persistent-delete-stored-ui',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).remove()),
                 settle:()=>sleep(750), sample,
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
             });
