@@ -34,6 +34,23 @@ export async function openOwnedRearmPeer(){
     };
     return {
         descriptor:target.descriptor,
+        armViewer(){
+            a.equal(events(target.snapshot(),'exec-command',newCommand).length,0);
+            target.control({action:'program',program:{command:newCommand,stdoutBytes:64,stderrBytes:32,stall:true}});
+        },
+        async verifyViewerHeld(){
+            const s=await bounded(s=>s.owners.outputGates===1&&events(s,'program-start',newCommand).length===1);
+            const exec=events(s,'exec-command',newCommand);
+            a.equal(exec.length,1);a.equal(s.events.filter(e=>e.type==='client-ready').length,1);
+            a.equal(s.owners.clients,1);a.equal(events(s,'exec-command',oldCommand).length,0);
+            a.equal(events(s,'program-complete',newCommand).length,0);
+            a.equal(events(s,'program-start',newCommand)[0].channel,exec[0].channel);
+            a.ok(exec[0].channel);return exec[0].channel;
+        },
+        async releaseViewer(){
+            await this.verifyViewerHeld();
+            target.control({action:'release-output'});
+        },
         persistentPeerPhase(count:number,finished:boolean){
             const s=target.snapshot(), x=s.owners;
             if(s.cache.droppedEvents!==0)return 'peer-ledger-overflow';

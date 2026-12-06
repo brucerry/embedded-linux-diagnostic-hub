@@ -72,7 +72,8 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     const heapMode=setupMode||idleMode?'sparse':/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
     const heapProbe=heapMode?require('./renderer-heap-calibration.cjs'):null;
     const heapProbes=[];
-    const shortCleanup=Boolean(readback||previewMode||heapMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
+    const viewer=workload==='persistent-viewer-live';
+    const shortCleanup=viewer||Boolean(readback||previewMode||heapMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
     const series=[];
     const boundaries=new Map();
     const sample=async(label)=>{
@@ -111,6 +112,9 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
         return {label,...total};
     };
     try{
+        if(viewer)return await require('./live-graph-viewer.cjs').run({page,expect,peer,stage,io:{
+            ...linkIo,sample,async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;}
+        }});
         if(shortCleanup||['persistent-capture','persistent-timed-control','persistent-timed-details'].includes(workload)){
             stage('persistent-connect');
             await linkIo.connect();

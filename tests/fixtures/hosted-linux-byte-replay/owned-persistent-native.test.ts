@@ -39,3 +39,30 @@ test('production stream retires precisely while one manual terminal stays warm',
         await peer.verifyPersistent(3,true,true);
     }finally{ssh.disconnect();await ssh.joinAutomationCleanup();await store.close();await peer.close();await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test('viewer peer holds exactly one native exec, then releases the original capture', async()=>{
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'hub-viewer-fixture-'));
+    const peer=await openOwnedRearmPeer(), ssh=new SshSession();
+    const store=await NativeCaptureStore.open(dir,{profileOwned:true});
+    const stream=new SshStreamClient(input=>ssh.automationStream(input),'local-client');
+    try{
+        const {host,port,fingerprint}=peer.descriptor;
+        await ssh.connect({host,port,username:'engineer',password:'device-test-password',auth:'password'},key=>Promise.resolve(key===fingerprint));
+        const token=ssh.automationConnection, id='capture-fixture-viewer';
+        peer.armViewer();
+        const pending=captureToRepository(store,
+            {transport:'ssh',receiveTimeSource:'local-client',runId:id,stepId:'one',command:newCommand,name:'Owned',
+             startedAt:new Date().toISOString(),execution:{mode:'independent-script',intent:'script',timeoutMs:10000}},
+            new AbortController().signal,(sink,signal)=>stream.execute({id,connection:token,command:newCommand,timeoutMs:10000},sink,signal));
+        void pending.catch(()=>{});
+        const channel=await peer.verifyViewerHeld();
+        a.equal(await peer.verifyViewerHeld(),channel);
+        await peer.releaseViewer();
+        const capture=await pending;
+        a.equal(capture.completion,'exit');a.equal(capture.stored.committedBytes,96);
+        await stream.finalize();
+        await peer.verifyPersistent(1,false);
+        ssh.disconnect();await ssh.joinAutomationCleanup();
+        await peer.verifyPersistent(1,true);
+    }finally{ssh.disconnect();await ssh.joinAutomationCleanup();await store.close();await peer.close();await fs.rm(dir,{recursive:true,force:true});}
+});
