@@ -1,7 +1,7 @@
-name: Hub Linux packaged export recovery helper memory
+name: Hub exact AppImage four-format export memory slice
 on:
     push:
-        branches: [ci/v060-linux-export-memory-join-20261206]
+        branches: [ci/v060-linux-export-family-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-export-memory-join-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-export-family-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -81,7 +81,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -IB control/tests/fixtures/hosted-linux-byte-replay/compare.py "$HUB_CAPTURE_SOURCE/release" | tee "$RUNNER_TEMP/hub-linux-byte-replay.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            - name: Verify this build by genuine FUSE mount and sandboxed desktop exit
+            - name: Verify four native exports, cleanup and witnessed process retirement
               run: |
                   set -euo pipefail
                   umask 077
@@ -110,48 +110,28 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/export-failure.test.cjs" "$lane/export-recovery-memory.test.cjs" "$lane/helper-probe.test.cjs" "$lane/export-memory-join.test.cjs"
-                  mkdir -m 700 "$work/failure"
-                  timeout --kill-after=5s 155s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
+                  node --test "$lane/export-family.test.cjs"
+                  mkdir -m 700 "$work/family"
+                  timeout --kill-after=5s 180s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/failure" "$digest" --export-failure | tee "$work/gui.json"
-                  python3 -IB - "$work/exit.json" "$work/gui.json" "$digest" <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
-                  import json, sys
-                  exit_path, gui_path, digest = sys.argv[1:]
-                  closure=json.load(open(exit_path))
-                  assert closure['noOwnedChildren'] is True and closure['driverExit']==0
-                  gui=json.load(open(gui_path))
-                  assert gui['artifactSHA256']==digest and gui['normalExit'] is True and gui['mountReleased'] is True
-                  proof=gui['exportFailureEvidence']
-                  for name in ('priorExportUnchanged','refusedWithNoPartialFile','journalRestored','retryVerified','captureDeleted'):
-                      assert proof[name] is True
-                  assert proof['fullMemoryQualification'] is False and gui['releaseAcceptance'] is False
-                  mem=gui['exportRecoveryMemory']
-                  assert mem['kind']=='packaged-export-recovery-memory-checkpoints'
-                  assert mem['rssScope']=='main-and-primary-renderer-only'
-                  assert mem['reviewedLimitsApplied'] is False and mem['fullMemoryQualification'] is False
-                  rows=mem['rows']
-                  assert [r['stage'] for r in rows]==['before-capture','prior-export-saved','damage-present',
-                      'failure-settled','journal-restored','retry-verified','capture-deleted']
-                  assert all(type(r[k]) is int and r[k]>0 for r in rows for k in ('main','renderer'))
-                  t=[r['elapsedMs'] for r in rows]
-                  assert t[0]==0 and sorted(t)==t and t[-1]<=100000
-                  helpers=gui['helperMemory']
-                  assert helpers['scope']=='electron-reported-app-processes'
-                  assert all(helpers[k] is False for k in ('allDescendantsVerified','reviewedLimitsApplied','fullMemoryQualification'))
-                  assert [r['stage'] for r in helpers['rows']]==[r['stage'] for r in rows]
-                  assert any(any(s['primary'] is False for s in row['sampled']) for row in helpers['rows'])
-                  for row in helpers['rows']:
-                      assert len({s['pid'] for s in row['sampled']})==len(row['sampled'])
-                      assert sorted(s['role'] for s in row['sampled'] if s['primary'])==['main','renderer']
-                      assert all(type(s['rssBytes']) is int and s['rssBytes']>0 for s in row['sampled'])
-                  joined=gui['exportRecoveryJoin']
-                  assert joined['artifact']==digest and joined['asar']==gui['asarSHA256']
-                  assert joined['caseObserved']=='export-failure' and joined['checkpoints']==7
-                  assert all(joined[k] is True for k in ('helpersObserved','primaryIdentityStable','normalExitObserved'))
-                  assert all(joined[k] is False for k in ('allOwnersCovered','packagedMemoryQualified','releaseQualified'))
-                  print('::notice title=AppImage export recovery memory slice::'+json.dumps(joined,sort_keys=True))
-                  print(json.dumps({'kind':'same-job-native-export-recovery-memory','sha256':digest,
-                      'noOwnedChildren':True,'reviewedLimitsApplied':False,'rssScope':mem['rssScope'],
-                      'checkpoints':len(rows),'helperScope':helpers['scope'],'allDescendantsVerified':False,**proof}))
-                  PYTHON
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/family" "$digest" --export-family > "$work/gui.json"
+                  node - "$lane" "$work" "$digest" "$asar" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
+                  const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+                  const [lane,work,image,asar]=process.argv.slice(2);
+                  const read=name=>JSON.parse(fs.readFileSync(path.join(work,name),'utf8'));
+                  const closure=read('exit.json'), gui=read('gui.json'), family=gui.exportFamily;
+                  a.equal(closure.noOwnedChildren,true);a.equal(closure.driverExit,0);
+                  a.equal(gui.artifactSHA256,image);a.equal(gui.asarSHA256,asar);
+                  for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
+                  a.equal(gui.releaseAcceptance,false);a.equal(gui.fullMemoryQualification,false);
+                  a.deepEqual(family.formats,['json','csv','markdown','text']);
+                  for(const k of ['renderedContentVerified','outputsRetainedAfterCleanup','captureDeleted'])a.equal(family[k],true);
+                  const observed=require(path.join(lane,'export-family.cjs')).verifyScope(family.readings);
+                  a.equal(observed.checkpoints,7);
+                  for(const [k,v] of Object.entries(observed))a.equal(family[k],v);
+                  console.log('::notice title=Packaged four-format export slice::'+JSON.stringify({
+                    kind:'packaged-four-format-export-memory-slice',appImageSha256:image,asarSha256:asar,
+                    formats:family.formats,rawBytesVerified:['json','csv'],utf8ProjectionVerified:['markdown','text'],
+                    cleanExit:true,outputsRetainedAfterCleanup:true,captureDeleted:true,...observed
+                  }));
+                  NODE

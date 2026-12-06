@@ -51,10 +51,10 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
-    const exportFailure=option==='--export-failure';
+    const exportFailure=option==='--export-failure', exportFamily=option==='--export-family';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
         ['--repeat-normal','--reopen-normal'].includes(option)?'normal':null;
     const [root,image,work]=args.slice(0,3).map(p=>fs.realpathSync(p));
@@ -82,7 +82,7 @@ async function main(args) {
         a.equal(String(stat.ino),prior.profileInode);
     }
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure){
+    if(capturePilot||mode||exportFailure||exportFamily){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -136,6 +136,7 @@ async function main(args) {
             helperMemory={scope:'electron-reported-app-processes',rows:helpers,
                 allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
+        const family=exportFamily?await require('./export-family.cjs').run(app,page,expect,identity,work,env):null;
         let repeated=null,reopenEvidence=null;
         const catalog=()=>page.evaluate(async()=>{
             const l=await window.diagnosticHub.captureStorage({op:'page',limit:50});
@@ -199,7 +200,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:ASAR,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,exportFamily:family,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
