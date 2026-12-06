@@ -1,0 +1,111 @@
+'use strict';
+const a=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+const {execFile}=require('node:child_process'), runFile=require('node:util').promisify(execFile);
+const {performance}=require('node:perf_hooks');
+const command='fixture-only', name='Owned serial export fixture';
+async function run(page,expect,identity,work,env,mark,fixturePath) {
+    a.equal(new URL(page.url()).protocol,'app:');
+    const fixture=fs.readFileSync(fixturePath,'utf8');
+    a.ok(fixture.length>0&&fixture.length<16000);
+    await page.addInitScript({content:`
+        if(window.top===window&&location.protocol==='app:'){
+            ${fixture}
+            const producer=HubOwnedSerialFixture.installProductSerial();
+            producer.configure({bytes:33*1024**2,chunkBytes:16384,delayMs:1,tail:'rawtail33mibmarker',prompt:'qualification# '});
+            Object.defineProperty(window,'__hubOwnedSerialExportFixture',
+                {value:{api:navigator.serial,port:producer.port,snapshot:producer.snapshot}});
+        }
+    `});
+    await page.reload({timeout:15000});
+    await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
+    a.equal(await page.evaluate(async()=>{
+        const f=window.__hubOwnedSerialExportFixture;
+        if(!f||f.api!==navigator.serial||typeof window.diagnosticHub?.captureStorage!=='function')return false;
+        const ports=await navigator.serial.getPorts();
+        return ports.length===1&&ports[0]===f.port&&f.snapshot().opens===0;
+    }),true);
+    mark('serial-fixture-ready');
+    const getSerial=()=>page.getByRole('region',{name:'Local serial terminal',exact:true});
+    await page.getByRole('button',{name:'Serial',exact:true}).click();
+    await getSerial().getByLabel('Local serial port',{exact:true}).selectOption('0');
+    await getSerial().getByRole('button',{name:'Connect',exact:true}).click();
+    await expect(getSerial().getByText('Ready',{exact:true})).toBeVisible();
+    a.equal(await page.evaluate(()=>window.__hubOwnedSerialExportFixture.snapshot().opens),1);
+    mark('serial-connected');
+    const getFlow=()=>page.getByRole('region',{name:'Automation',exact:true});
+    const setup=(s)=>getFlow().getByRole('navigation',{name:'Automation setup steps'})
+        .getByRole('button',{name:new RegExp(s)}).click();
+    await page.getByRole('button',{name:'Automation',exact:true}).click();
+    await setup('Connection');
+    await getFlow().getByLabel('Automation transport',{exact:true}).selectOption('serial');
+    await getFlow().getByLabel('Serial completion prompt',{exact:true}).fill('qualification# ');
+    await getFlow().getByLabel('Serial automation line ending',{exact:true}).selectOption('LF');
+    await setup('Commands');
+    const remove=getFlow().getByRole('button',{name:'Remove',exact:true});
+    for (let i=0;i<19&&(await remove.count())>1;i++) await remove.last().click();
+    a.ok((await remove.count())<=1);
+    await getFlow().getByLabel('Enabled',{exact:true}).check();
+    await getFlow().getByLabel('Command 1 script',{exact:true}).fill(command);
+    await getFlow().getByLabel('Step 1 name (optional)',{exact:true}).fill(name);
+    await setup('Timing');
+    await getFlow().getByLabel('Command timeout',{exact:true}).fill('90');
+    await getFlow().getByLabel('Run mode',{exact:true}).selectOption('immediate');
+    await getFlow().getByLabel('Command 1 delay',{exact:true}).fill('0');
+    await getFlow().getByLabel('Repeat completed flow',{exact:true}).uncheck();
+    await setup('Review');
+    const readPage=async()=>page.evaluate(async()=>{
+        const reply=await window.diagnosticHub.captureStorage({op:'page',limit:50});
+        if(!reply.ok)throw Error('Owned capture catalog unavailable.');
+        return reply.value.records.map(r=>({id:r.id,state:r.state,command:r.header.command,bytes:r.committedBytes}));
+    });
+    a.deepEqual(await readPage(),[]);
+    const start=performance.now();
+    await getFlow().getByRole('button',{name:'Run once',exact:true}).click();
+    await page.waitForFunction(async ({command})=>{
+        const r=await window.diagnosticHub.captureStorage({op:'page',limit:50});
+        if(!r.ok)return false;
+        const rows=r.value.records.filter(x=>x.header.command===command&&x.state==='complete');
+        if(rows.length!==1)return false;
+        const o=await window.diagnosticHub.captureStorage({op:'result',id:rows[0].id});
+        return o.ok&&o.value?.completion==='prompt-observed'&&o.value.exitCode===null;
+    },{command},{timeout:100000,polling:350});
+    const rows=await readPage();a.equal(rows.length,1);
+    const [{id,state,bytes,command:seen}]=rows;
+    a.match(id,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    a.equal(state,'complete'); a.equal(seen,command); a.equal(bytes,34603025);
+    const captured=performance.now();
+    const s=await page.evaluate(()=>window.__hubOwnedSerialExportFixture.snapshot());
+    a.equal(s.produced,bytes);a.equal(s.writes,1);a.equal(s.remaining,0);
+    a.equal(s.pumping,false);a.equal(s.promptPending,false);
+    mark('serial-capture-sealed');
+    const results=getFlow().locator('[aria-label="Stored Serial captures"]');
+    await expect(results.getByText(name,{exact:true})).toBeVisible({timeout:10000});
+    const out=path.join(work,'capture-family.json');
+    a.ok(!fs.existsSync(out));
+    await results.getByLabel('Export format',{exact:true}).selectOption('json',{timeout:4000});
+    await results.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
+    await runFile('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],
+        {encoding:'utf8',maxBuffer:8192,timeout:7000,env});
+    await runFile('/usr/bin/python3',['-IB',path.join(__dirname,'save-dialog-family.py'),
+        String(identity.mainPid),out,'save'],{encoding:'utf8',maxBuffer:8192,timeout:12000,env:{
+        ...env,HUB_TEST_WORK:path.dirname(work),HUB_ROUNDTRIP_ROOT:path.dirname(work)}});
+    await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:30000});
+    const saved=performance.now();
+    a.ok(!fs.readdirSync(work).some(p=>p.startsWith('.diagnostic-hub-export-')));
+    const verification=await runFile(process.execPath,[path.join(__dirname,'verify-serial.cjs'),work,out,id],
+        {encoding:'utf8',maxBuffer:2048,timeout:15000,env});
+    const receipt=JSON.parse(verification.stdout);
+    a.equal(receipt.observed,bytes);a.equal(receipt.rawSha256,'5857c9540200d2f8795974d5a36395a1e3a5163e5029128baab19411133086d9');
+    mark('serial-export-witnessed');
+    await page.getByRole('button',{name:'Serial',exact:true}).click();
+    await getSerial().getByRole('button',{name:'Disconnect',exact:true}).click();
+    await page.waitForFunction(()=>{
+        const s=window.__hubOwnedSerialExportFixture.snapshot();
+        return s.opens===1&&s.closes===1&&!s.readerActive&&!s.writerActive&&!s.pumping&&!s.promptPending&&!s.heldOpen&&!s.heldWrite&&s.remaining===0;
+    },undefined,{timeout:15000});
+    mark('serial-fixture-closed');
+    return {...receipt,id,captureMs:Math.round(captured-start),saveMs:Math.round(saved-captured),
+        retainedAndVerifiedMs:Math.round(performance.now()-start),serialFixtureClosed:true,
+        physicalSerialQualified:false,fullMemoryQualification:false,releaseAcceptance:false};
+}
+module.exports={run};
