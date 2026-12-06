@@ -52,11 +52,11 @@ function fsType(mount) {
 async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
-    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
-    const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||option==='--ssh-persistent-capture';
+    const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||['--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details'].includes(option);
     const checkedAsar=(sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
     const mark=require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
@@ -181,7 +181,7 @@ async function main(args) {
             stage('admitted');
             timedSshEvidence=await require('./long-native-ssh.cjs').runLongNative({
                 app,page,expect,identity,openPeer:openOwnedRearmPeer,stage,
-                workload:option==='--ssh-persistent-capture'?'persistent-capture':option==='--ssh-link-timed'?'link-only':'capture',
+                workload:option?.startsWith('--ssh-persistent-')?option.slice(6):option==='--ssh-link-timed'?'link-only':'capture',
             });
             stage('pilot-complete');
         }

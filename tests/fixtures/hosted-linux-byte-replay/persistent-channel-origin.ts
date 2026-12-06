@@ -33,7 +33,12 @@ export function expectedUiChannels(events:readonly Row[],count:number,command:st
     if(opened.length!==1||!Number.isSafeInteger(opened[0].channel))return false;
     const shell=opened[0].channel!;
     if(events.some(e=>['shell-input','shell-enter','shell-command'].includes(e.type)))return false;
-    const closed=(id:number)=>events.filter(e=>e.type==='channel-close'&&e.channel===id).length;
+    const closure=new Map<number,number>();
+    for(const e of events){
+        if(e.type!=='channel-close'||e.channel===undefined)continue;
+        closure.set(e.channel,(closure.get(e.channel)??0)+1);
+    }
+    const closed=(id:number)=>closure.get(id)??0;
     if(closed(shell)!==(finished?1:0))return false;
     const captured=events.filter(e=>e.type==='exec-command'&&e.command===command);
     for(const e of captured){

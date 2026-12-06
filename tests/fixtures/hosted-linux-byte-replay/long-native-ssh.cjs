@@ -4,7 +4,7 @@ const {runTimedNative}=require('./timed-native-cycle.cjs');
 const {clearOwnedCaptures}=require('./repeat-ssh-capture.cjs');
 const {attemptRearm,connect,startFixedCommand}=require('./rearm-ui.cjs');
 const {setTimeout:sleep}=require('node:timers/promises');
-const {drive}=require('./persistent-capture.cjs');
+const {drive,driveTimed}=require('./persistent-capture.cjs');
 const {linkOnlyCycle}=require('./link-only-cycle.cjs');
 const {procSample}=require('./memory-pilot.cjs');
 const {observeHelpers}=require('./helper-probe.cjs');
@@ -80,11 +80,11 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
         return {label,...total};
     };
     try{
-        if(workload==='persistent-capture'){
+        if(['persistent-capture','persistent-timed-control','persistent-timed-details'].includes(workload)){
             stage('persistent-connect');
             await linkIo.connect();
             const marker=async(name,fn)=>{stage(name);return await fn();};
-            const result=await drive({
+            const io={
                 generation:linkIo.generation, identity:linkIo.identity,
                 async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;},
                 async run(){return marker('persistent-run',async()=>{
@@ -123,9 +123,13 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 deleteOne:id=>marker('persistent-delete-stored-ui',()=>require('./stored-ssh-ui.cjs').controls(page,expect,id,stage).remove()),
                 settle:()=>sleep(750), sample,
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
-            });
+            };
+            const result=workload==='persistent-capture'?await drive(io):
+                await driveTimed(io,{details:workload==='persistent-timed-details',runTiming:runTimedNative});
             a.equal(navigations,0);
-            return {...result,workload,mode:'normal'};
+            const rolePss=workload==='persistent-capture'?null:
+                compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
+            return {...result,rolePss,workload,mode:'normal'};
         }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{
             pressure();

@@ -53,7 +53,7 @@ export async function openOwnedRearmPeer(){
             return 'peer-owners-idle';
         },
         async verifyPersistent(count:number,finished:boolean,uiTerminal=false){
-            a.ok(Number.isInteger(count)&&count>=0&&count<=3);
+            a.ok(Number.isInteger(count)&&count>=0&&count<=182);
             await bounded(s=>{
                 a.equal(s.cache.droppedEvents,0);
                 const opened=s.events.filter(e=>e.type==='client-ready');

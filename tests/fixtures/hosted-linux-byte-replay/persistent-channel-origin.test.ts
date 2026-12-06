@@ -29,3 +29,16 @@ test('accepts only one prewarmed uninvolved shell, with exact capture retirement
     a.equal(expectedUiChannels(run,0,cmd,true),false);
     a.equal(expectedUiChannels([...run,{type:'channel-close',channel:2}],0,cmd,true),true);
 });
+
+test('matches all 182 unique closed capture channels without losing the one warm shell',()=>{
+    const shell={type:'shell-open',channel:1000};
+    const events=[shell,...Array.from({length:182},(_,i)=>[
+        {type:'exec-open',channel:i+1},
+        {type:'exec-command',channel:i+1,command:cmd},
+        {type:'channel-close',channel:i+1},
+    ]).flat()];
+    a.equal(expectedUiChannels(events,1,cmd,false),true);
+    a.equal(expectedUiChannels([...events,{type:'channel-close',channel:1000}],0,cmd,true),true);
+    a.equal(expectedUiChannels(events.slice(0,-1),1,cmd,false),false);
+    a.equal(expectedUiChannels([...events,{type:'channel-close',channel:182}],1,cmd,false),false);
+});
