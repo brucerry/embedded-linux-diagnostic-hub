@@ -259,6 +259,13 @@ export class SshSession {
 
     constructor(private readonly onDisconnected: () => void = () => {}) {}
 
+    assertCanReplaceConnection() {
+        if (this.streams.transportLossPending)
+            throw new ConnectionFailure(
+                'cleanup',
+                'The dropped SSH command is still saving its result. Connect again shortly.',
+            );
+    }
     async connect(
         options: ConnectOptions,
         verify: (key: string) => Promise<boolean>,
@@ -266,6 +273,7 @@ export class SshSession {
         signal?: AbortSignal,
     ): Promise<void> {
         if (signal?.aborted) throw new ConnectionFailure('cancelled', 'Connection cancelled.');
+        this.assertCanReplaceConnection();
         this.disconnect();
         const client = new OwnedSshClient();
         this.connections.add(client);
@@ -333,7 +341,7 @@ export class SshSession {
                 if (!ready)
                     finish(new Error('SSH connection closed before authentication completed.'));
                 if (this.client === client) {
-                    this.streams.clear();
+                    this.streams.transportLost(this.connectionToken);
                     this.consoleHost?.invalidate('transport-loss');
                     this.consoleOwner?.controller.abort();
                     this.cancelClock?.();

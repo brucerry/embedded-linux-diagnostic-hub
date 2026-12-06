@@ -116,7 +116,15 @@ export class SshStreamClient {
                 const observation = streamData(event, request.id, sequence++, this.source);
                 await sink.append(observation.bytes, observation.receivedAt, observation.stream);
                 await sink.flush();
-                if (!signal.aborted) await this.call('ack', sequence - 1);
+                if (signal.aborted) {
+                    cancel();
+                    const reply = (await cancelTask) as
+                        { ok?: unknown; drain?: unknown } | undefined;
+                    // An authenticated host which observed socket loss still owns this observation.
+                    // Acknowledge only after flushing the exact bytes; nothing is inferred on RPC failure.
+                    if (reply?.ok === true && reply.drain === true)
+                        await this.call('ack', sequence - 1);
+                } else await this.call('ack', sequence - 1);
             }
         } catch (error) {
             // A failed read/ACK can hide received bytes. Never seal this as complete raw data.

@@ -57,6 +57,10 @@ export class DeviceMonitor {
         return this.session.isConnected;
     }
 
+    assertCanReplaceConnection() {
+        this.session.assertCanReplaceConnection();
+    }
+
     async configure(
         options: ConnectOptions,
         verify: (key: string) => Promise<boolean>,
@@ -64,7 +68,6 @@ export class DeviceMonitor {
         signal?: AbortSignal,
     ): Promise<void> {
         if (this.running) throw new Error('Wait for the current collection to finish.');
-        this.clear();
         await this.session.connect(options, verify, key, signal);
     }
 

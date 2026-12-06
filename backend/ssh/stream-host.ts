@@ -23,6 +23,7 @@ type State = {
     reading: boolean;
     dead: boolean;
     stopped: boolean;
+    linkLossRetirement?: ReturnType<typeof setTimeout>;
     rejected?: { bytes: number; code: 'backlog' | 'io'; message: string };
     wake?: () => void;
     result?: StreamedCommandCapture;
@@ -61,11 +62,28 @@ export class SshStreamHost {
         ) => Promise<void>,
         private cancel: (id: string, connection: string) => void,
     ) {}
+    get transportLossPending() {
+        return Boolean(this.state?.linkLossRetirement);
+    }
+    /** A verified socket close is not navigation, explicit disconnect, or renderer abandonment. */
+    transportLost(connection: string) {
+        this.epoch = randomBytes(16).toString('hex');
+        this.finalizedOwner = undefined;
+        const owner = this.state;
+        if (!owner || owner.request.connection !== connection || owner.linkLossRetirement) return;
+        // Preserve its authenticated read/ack/finalize channel so already observed data and the
+        // producer's genuine terminal status can drain. A new start still requires retirement.
+        owner.linkLossRetirement = setTimeout(() => {
+            if (this.state === owner) this.clear();
+        }, 15_000);
+        owner.linkLossRetirement.unref();
+    }
     clear() {
         this.epoch = randomBytes(16).toString('hex');
         this.finalizedOwner = undefined;
         const s = this.state;
         if (!s) return;
+        clearTimeout(s.linkLossRetirement);
         this.retiring.add(s);
         s.dead = true;
         this.stop(s);
@@ -277,15 +295,19 @@ export class SshStreamHost {
             return { ok: true };
         }
         if (r.action === 'cancel') {
+            // A renderer may request cancellation because the connection disappeared. At this
+            // point it must not override the socket's loss result or discard already owned data.
+            if (s.linkLossRetirement) return { ok: true, drain: true };
             this.stop(s);
             return { ok: true };
         }
         if (r.action === 'finalize') {
-            if (!s.result) this.stop(s);
+            if (!s.result && !s.linkLossRetirement) this.stop(s);
             await s.resultReady.promise;
             s.finalized.resolve();
             await s.running;
             if (this.state === s) {
+                clearTimeout(s.linkLossRetirement);
                 this.finalizedOwner = {
                     id: s.request.id,
                     connection: s.request.connection,

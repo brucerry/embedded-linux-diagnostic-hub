@@ -10,6 +10,7 @@ import {
 } from '../shared/quit-cleanup';
 
 interface ConnectionPorts {
+    assertCanReplaceConnection?(): void;
     clear(): void;
     joinCleanup(): Promise<void>;
 }
@@ -58,10 +59,12 @@ export class DesktopConnectionAttempts {
                     ? 'A connection or its cleanup is already in progress.'
                     : CONNECTION_FAILURE_MESSAGES.cleanup,
             );
+        this.ports.assertCanReplaceConnection?.();
         const controller = new AbortController();
         // Reserve the new identity before invoking ports; cancellation cannot reach its predecessor.
         const preparation = Promise.resolve()
             .then(async () => {
+                this.ports.assertCanReplaceConnection?.();
                 const failures = await settleCleanup([
                     { stage: 'previous-disconnect', run: () => this.ports.clear() },
                 ]);
