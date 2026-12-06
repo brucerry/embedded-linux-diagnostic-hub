@@ -15,6 +15,7 @@ import {
 import type { CaptureReportFormat } from '../../shared/capture-report';
 import type {} from './memory-product-app';
 import type { ProductViewerDownload } from './memory-product-ui';
+import type { NativeSaveFaultMode, runNativeSaveFault } from './memory-product-native-save-fault';
 
 type Stream = CaptureFrame['stream'];
 export interface ResultsCapture {
@@ -70,6 +71,14 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    nativeWriteFault?: (
+        mode: NativeSaveFaultMode,
+        ui: {
+            invoke(): Promise<void>;
+            cancel(): Promise<void>;
+            expectResult(): Promise<void>;
+        },
+    ) => ReturnType<typeof runNativeSaveFault>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -873,6 +882,55 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         ),
     );
     covered.push('stored-results-all-export-membership');
+    const nativeWriteFaults = [];
+    if (input.nativeWriteFault) {
+        assert.ok(input.nativeDownload && !input.browserDownloads);
+        await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
+        await view.getByLabel('Export format', { exact: true }).selectOption('json');
+        const download = view.getByRole('button', { name: 'Download QA results', exact: true });
+        const invoke = () => download.click();
+        for (const mode of ['cancel', 'enospc'] as const) {
+            const receipt = await input.nativeWriteFault(mode, {
+                invoke,
+                async cancel() {
+                    await view.getByRole('button', { name: 'Cancel export', exact: true }).click();
+                    await expect(
+                        view.getByText('Waiting for export cleanup…', { exact: true }),
+                    ).toBeVisible();
+                    await expect(download).toBeDisabled();
+                },
+                async expectResult() {
+                    if (mode === 'cancel') {
+                        await expect(
+                            view.getByText('Export cancelled.', { exact: true }),
+                        ).toBeVisible();
+                    } else {
+                        await expect(
+                            view.getByText(
+                                'Export did not complete; stored captures are retained.',
+                                { exact: true },
+                            ),
+                        ).toBeVisible();
+                        await expect(view.getByRole('alert')).toContainText('ENOSPC');
+                        await expect(
+                            view.getByText('Export cancelled.', { exact: true }),
+                        ).toHaveCount(0);
+                    }
+                    await expect(download).toBeEnabled();
+                },
+            });
+            assert.equal(receipt.mode, mode);
+            assert.equal(receipt.writerJoined, true);
+            assert.equal(receipt.temporaryAbsent, true);
+            assertCatalog(await actualCatalog(page), all);
+            const bytes = await input.nativeDownload('json', invoke);
+            assert.ok(bytes.length > 0 && bytes.length <= input.maxDownloadBytes);
+            const retry = inspectProductResultsReport('json', bytes, input.selection);
+            await expect(view.getByText('Export saved.', { exact: true })).toBeVisible();
+            assertCatalog(await actualCatalog(page), all);
+            nativeWriteFaults.push({ ...receipt, retry });
+        }
+    }
     const faultResults = [];
     if (input.exportReadFault) {
         await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
@@ -1001,6 +1059,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         pages,
         exports,
         faultResults,
+        nativeWriteFaults,
         evolution,
         remainingIds: remaining.map((value) => value.id),
         reopenSnapshot,

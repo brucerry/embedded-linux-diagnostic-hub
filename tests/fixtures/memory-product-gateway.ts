@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { isolatedGateway } from './memory-resource-gateway-process';
 import { verifyProductHostObservation } from './memory-product-current-observer';
+import { verifyProductHostObservation as verifyResultsHost } from './memory-product-results-observer';
 import type { ProductTargetControl, ProductTargetSnapshot } from './memory-product-gateway-target';
 
 /** Real product gateway in its own process plus a private synthetic authenticated SSH target. */
@@ -9,21 +10,23 @@ export async function createProductGateway(context: {
     signal?: AbortSignal;
     workDeadlineMs?: number;
     origin: string;
+    observerProfile?: 'results-b6d8e21';
     gcMode: string;
     profile: string;
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     assert.ok(context.profile, 'A private qualification profile identity is required.');
+    const results = context.observerProfile === 'results-b6d8e21';
+    const hostEntry = results
+        ? './memory-product-results-gateway-host.ts'
+        : './memory-product-gateway-host.ts';
+    const verify = results ? verifyResultsHost : verifyProductHostObservation;
     const gateway = await isolatedGateway(context.origin, context.gcMode, context.emit, {
         signal: context.signal,
         workDeadlineMs: context.workDeadlineMs,
         hostFiles: {
-            'gateway-node': fileURLToPath(
-                new URL('./memory-product-gateway-host.ts', import.meta.url),
-            ),
-            'ssh-fixture-node': fileURLToPath(
-                new URL('./memory-product-gateway-host.ts', import.meta.url),
-            ),
+            'gateway-node': fileURLToPath(new URL(hostEntry, import.meta.url)),
+            'ssh-fixture-node': fileURLToPath(new URL(hostEntry, import.meta.url)),
         },
     });
     let closed = false;
@@ -77,11 +80,7 @@ export async function createProductGateway(context: {
             assert.ok(target.fixtureOwnership, 'Actual synthetic target snapshot is missing.');
             return {
                 product: host.productOwnership,
-                streams: verifyProductHostObservation(
-                    host.productStreamOwnership,
-                    host.productOwnership,
-                    'gateway',
-                ),
+                streams: verify(host.productStreamOwnership, host.productOwnership, 'gateway'),
                 target: target.fixtureOwnership as ProductTargetSnapshot,
                 services: { gateway: host.resources, target: target.resources },
                 caches: {
