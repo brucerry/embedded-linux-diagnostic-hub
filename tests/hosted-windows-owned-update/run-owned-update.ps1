@@ -3,7 +3,9 @@ $ErrorActionPreference='Stop'
 if(-not $IsWindows -or -not [Environment]::UserInteractive -or $env:GITHUB_ACTIONS -cne 'true' -or
    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_ARCH -cne 'X64' -or
    $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-   $env:GITHUB_REF -cne ('refs/heads/ci/v060-windows-update-'+$OutcomeMode+'-20261206') -or $env:GITHUB_RUN_ATTEMPT -cne '1'){
+   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-paired-guard-fixed-20261206' -or
+   $env:GITHUB_WORKFLOW_REF -cne ('brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-update-'+$OutcomeMode+'.yml@'+$env:GITHUB_REF) -or
+   $env:GITHUB_RUN_ATTEMPT -cne '1'){
     throw 'Require the isolated hosted Windows native-update push.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')

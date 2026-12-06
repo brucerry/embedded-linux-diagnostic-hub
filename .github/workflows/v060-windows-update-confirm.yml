@@ -2,12 +2,12 @@ name: Hub Windows native confirm verification
 'on':
   push:
     branches:
-    - ci/v060-windows-paired-patched-20261206
+    - ci/v060-windows-paired-guard-fixed-20261206
 permissions:
   contents: read
 jobs:
   paired:
-    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-paired-patched-20261206' && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-paired-guard-fixed-20261206' && github.run_attempt == 1 }}
     runs-on: windows-latest
     timeout-minutes: 48
     env:
@@ -21,7 +21,7 @@ jobs:
       shell: pwsh
       run: '$ErrorActionPreference = ''Stop''
 
-        if ($env:GITHUB_EVENT_NAME -ne ''push'' -or $env:GITHUB_RUN_ATTEMPT -ne ''1'' -or $env:GITHUB_REF -ne ''refs/heads/ci/v060-windows-paired-patched-20261206'' -or $env:GITHUB_REPOSITORY -ne ''brucerry/embedded-linux-diagnostic-hub'') { throw ''Unexpected Setup candidate context.'' }
+        if ($env:GITHUB_EVENT_NAME -ne ''push'' -or $env:GITHUB_RUN_ATTEMPT -ne ''1'' -or $env:GITHUB_REF -ne ''refs/heads/ci/v060-windows-paired-guard-fixed-20261206'' -or $env:GITHUB_REPOSITORY -ne ''brucerry/embedded-linux-diagnostic-hub'') { throw ''Unexpected Setup candidate context.'' }
 
         if ($env:RUNNER_ENVIRONMENT -ne ''github-hosted'' -or $env:RUNNER_OS -ne ''Windows'' -or $env:RUNNER_ARCH -ne ''X64'') { throw ''Require the standard hosted Windows x64 runner.'' }
 
