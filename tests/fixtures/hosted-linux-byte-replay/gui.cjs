@@ -54,6 +54,8 @@ async function main(args) {
     a.ok(args.length===4 || (args.length===5 && ['--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
+    const mark=require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
+    mark('driver');
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
     const exportFailure=option==='--export-failure', exportFamily=option==='--export-family';
     const mode=['--repeat-forced','--reopen-forced'].includes(option)?'forced':
@@ -92,13 +94,16 @@ async function main(args) {
     }
 
     if(mode==='forced') appArgs.push('--js-flags=--expose-gc');
+    mark('before-launch');
     const app = await _electron.launch({executablePath:image,args:appArgs,
         env,chromiumSandbox:true,timeout:30000});
+    mark('electron-launched');
     const child = app.process();
     const exit = child.exitCode===null && child.signalCode===null ? once(child,'exit') : Promise.resolve([child.exitCode,child.signalCode]);
     try {
         const page=await app.firstWindow();
         await expect(page.getByRole('heading',{name:'Device overview'})).toBeVisible({timeout:10000});
+        mark('app-window');
         const identity=await app.evaluate(({app,BrowserWindow})=>{
             const window=BrowserWindow.getAllWindows()[0];
             return {version:app.getVersion(),packaged:app.isPackaged,image:process.env.APPIMAGE,mount:process.env.APPDIR,
@@ -110,6 +115,7 @@ async function main(args) {
         a.equal(path.dirname(mount),work);
         const mountType=fsType(mount);
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')));
+        mark('package-admitted');
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
         let exportFailureEvidence=null, exportRecoveryMemory=null, helperMemory=null;
@@ -144,15 +150,18 @@ async function main(args) {
             const {openOwnedRearmPeer}=require(peerEntry);
             const {procSample}=require('./memory-pilot.cjs');
             const peer=await openOwnedRearmPeer(), samples=[];
+            mark('peer-open');
             try{
                 rearm=await require('./rearm-ui.cjs').attemptRearm({
                     app,page,expect,peer,procSample,identity,
                     checkpoint:async stage=>{
+                        mark(stage);
                         const rss=[identity.mainPid,identity.rendererPid].map(pid=>procSample(pid).rssBytes);
                         a.ok(rss.every(Number.isSafeInteger)); samples.push({stage,rss});
                     }
                 });
             }finally{await peer.close();}
+            mark('peer-closed');
             rearm={...rearm,samples,peerListenerClosed:true,reviewedLimitsApplied:false};
         }
         let repeated=null,reopenEvidence=null;
@@ -204,10 +213,13 @@ async function main(args) {
             repeated.profileInode=String(fs.statSync(profile).ino);
             checkCatalog(await catalog(),repeated);
         }
+        mark('before-app-close');
         await app.close();
         a.deepEqual(await exit,[0,null]);
+        mark('app-closed');
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         a.equal(fsType(mount),'');
+        mark('mount-released');
         a.equal(digest(image),expected);
         const exportRecoveryJoin=exportFailureEvidence
             ? require('./export-memory-join.cjs').join({

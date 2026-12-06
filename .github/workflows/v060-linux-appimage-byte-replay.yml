@@ -1,7 +1,7 @@
 name: Hub exact AppImage SSH reconnect slice bound to exact AppImage
 on:
     push:
-        branches: [ci/v060-linux-native-ssh-rearm-20261206]
+        branches: [ci/v060-linux-native-ssh-rearm-stage-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-native-ssh-rearm-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-native-ssh-rearm-stage-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -116,9 +116,16 @@ jobs:
                   ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
                   install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$work/peer/"
                   (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts)
+                  export HUB_REARM_STAGE_PATH="$work/stages.txt"
+                  driver_status=0
                   timeout --kill-after=5s 195s python3 -IB "$lane/observe-exit.py" 5 "$work/exit.json" -- \
                       xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
-                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-rearm > "$work/gui.json"
+                      "$HUB_CAPTURE_SOURCE" "$image" "$work/rearm" "$digest" --ssh-rearm > "$work/gui.json" || driver_status=$?
+                  if (( driver_status != 0 )); then
+                      stage=$(node -e 'console.log(require(process.argv[1]).last(process.argv[2]))' "$lane/rearm-stage.cjs" "$HUB_REARM_STAGE_PATH")
+                      printf '::error title=AppImage reconnect last observed stage::%s (observer exit %s)\n' "$stage" "$driver_status"
+                      exit "$driver_status"
+                  fi
                   node - "$work" "$digest" "$asar" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
                   const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
                   const [work,image,asar]=process.argv.slice(2);
