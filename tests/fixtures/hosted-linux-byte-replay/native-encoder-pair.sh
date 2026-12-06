@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+phase=preflight
+trap 'rc=$?; printf "::error title=Paired AppImage comparison failed::%s at line %s (exit %s)\n" "$phase" "$LINENO" "$rc"; exit "$rc"' ERR
+test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+test "$(node -v)" = v24.22.2
+control="$(realpath "$GITHUB_WORKSPACE/control")"
+lane="$control/tests/fixtures/hosted-linux-byte-replay"
+base=46bf69ffb21758af50e263d1fdedeac749bf99b0
+base_tree=e920d5a4ad972456db56546f5d007547242ff30d
+new="$(git -C "$control" rev-parse HEAD^)"
+new_tree="$(git -C "$control" rev-parse "$new^{tree}")"
+test "$(git -C "$control" rev-parse HEAD)" = "$GITHUB_SHA"
+test "$(git -C "$control" rev-parse "$new^")" = "$base"
+test "$(git -C "$control" rev-parse "$base^{tree}")" = "$base_tree"
+test -z "$(git -C "$control" status --porcelain)"
+git -C "$control" diff --check "$base" HEAD
+git -C "$control" diff --name-only "$new" HEAD | python3 -c 'import sys; p=sys.stdin.read().splitlines(); assert p and all(x.startswith("tests/fixtures/hosted-linux-byte-replay/") or x==".github/workflows/v060-linux-native-encoder-pair.yml" for x in p)'
+test "$(git -C "$control" diff --name-only "$base" "$new")" = "$(printf '%s\n' electron/capture-store.ts tests/native-capture-encode-journal.test.ts)"
+test "$(git -C "$control" show "$new:electron/capture-store.ts" | sha256sum | cut -d ' ' -f1)" = 468d54753521d37520e291dccbdaad560b4bf7787aef1e2de46ee518921f2a11
+test "$(git -C "$control" show "$new:tests/native-capture-encode-journal.test.ts" | sha256sum | cut -d ' ' -f1)" = cfb235dbdd9bd57e2e4fbd9ff122b2d40c21eb9923c8441f3a0612da7fd97199
+test -x /usr/bin/cc && test -x /usr/bin/7z
+test -c /dev/fuse && test -x /usr/bin/findmnt
+if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+    sudo apt-get -o Acquire::Retries=1 update
+    sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth x11-utils
+fi
+run="$(mktemp -d "$RUNNER_TEMP/hub-encoder-pair.XXXXXXXX")"
+for kind in old new; do
+    phase="build-$kind"
+    printf 'Paired AppImage phase: %s\n' "$phase"
+    sha="$base"; tree="$base_tree"
+    if [[ "$kind" == new ]]; then sha="$new"; tree="$new_tree"; fi
+    checkout="$run/$kind-checkout"
+    git clone -q --no-local --no-checkout "$control" "$checkout"
+    git -C "$checkout" checkout -q --detach "$sha"
+    test "$(git -C "$checkout" rev-parse HEAD)" = "$sha"
+    e="$run/$kind.env"; p="$run/$kind.path"
+    (cd "$checkout"; GITHUB_ENV="$e" GITHUB_PATH="$p" bash "$lane/stage.sh")
+    IFS= read -r entry < "$e"; IFS= read -r sdk < "$p"
+    [[ "$entry" == HUB_CAPTURE_SOURCE="$HOME"/.hub-hosted-input.*/source && "$sdk" == "$HOME"/.hub-hosted-input.*/sdk/bin ]]
+    source_dir="${entry#HUB_CAPTURE_SOURCE=}"
+    test "$(realpath "$source_dir")" = "$source_dir"
+    test "$(dirname "$source_dir")" = "$(dirname "$(dirname "$sdk")")"
+    test "$(git -C "$source_dir" rev-parse HEAD)" = "$sha"
+    (PATH="$sdk:$PATH" HUB_CAPTURE_SOURCE="$source_dir" HUB_LANE_TREE="$tree" HUB_LANE="$kind" bash "$lane/build-native-encoder-arm.sh")
+    for name in Diagnostic-Hub-linux-x64.AppImage linux-unpacked/resources/app.asar; do
+        file="$source_dir/release/$name"; test -f "$file" && test ! -L "$file"
+    done
+    img="$run/$kind.AppImage"
+    install -m 0500 "$source_dir/release/Diagnostic-Hub-linux-x64.AppImage" "$img"
+    image_sha="$(sha256sum "$img" | cut -d ' ' -f1)"
+    asar_sha="$(sha256sum "$source_dir/release/linux-unpacked/resources/app.asar" | cut -d ' ' -f1)"
+    printf '%s\n' "$source_dir" "$sha" "$tree" "$image_sha" "$asar_sha" > "$run/$kind.manifest"
+done
+test "$(sed -n '4p' "$run/old.manifest")" != "$(sed -n '4p' "$run/new.manifest")"
+test "$(sed -n '5p' "$run/old.manifest")" != "$(sed -n '5p' "$run/new.manifest")"
+for arm in old-first new-first new-second old-second; do
+    phase="verify-$arm"
+    printf 'Paired AppImage phase: %s\n' "$phase"
+    kind="${arm%-*}"
+    mapfile -t m < "$run/$kind.manifest"
+    [[ "${#m[@]}" == 5 && "${m[3]}" =~ ^[0-9a-f]{64}$ && "${m[4]}" =~ ^[0-9a-f]{64}$ ]]
+    image="$run/$kind.AppImage"; work="$run/$arm"
+    [[ "$(sha256sum "$image" | cut -d ' ' -f1)" == "${m[3]}" ]]
+    mkdir -m 700 "$work"
+    timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "${m[3]}" "${m[4]}"
+    export HUB_REARM_PATCHED_ASAR="${m[4]}"
+    timeout --kill-after=5s 180s python3 -IB "$lane/observe-exit.py" 5 "$run/$arm-exit.json" -- \
+        xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" "$lane/gui.cjs" \
+        "${m[0]}" "$image" "$work" "${m[3]}" --native-encoder-pair > "$run/$arm-gui.json"
+    test "$(sha256sum "$image" | cut -d ' ' -f1)" = "${m[3]}"
+done
+phase=compare
+node "$lane/compare-native-encoder.cjs" "$run"
