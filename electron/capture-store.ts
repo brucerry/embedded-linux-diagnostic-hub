@@ -8,7 +8,6 @@ import {
     CAPTURE_STORAGE,
     CaptureStorageError,
     appendFrames,
-    base64Bytes,
     boundedCapturePage,
     bytesBase64,
     captureHeader,
@@ -137,6 +136,21 @@ interface NativeMetadata {
     offset: number;
 }
 
+/** Decode a bounded canonical journal frame, using the native codec without sharing a Buffer slab. */
+export function decodeNativeJournalBytes(value: unknown): Uint8Array {
+    if (
+        typeof value !== 'string' ||
+        value.length > Math.ceil(CAPTURE_STORAGE.frameBytes / 3) * 4 ||
+        value.length % 4 !== 0
+    )
+        throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
+    const bytes = Buffer.from(value, 'base64');
+    if (bytes.length > CAPTURE_STORAGE.frameBytes || bytes.toString('base64') !== value)
+        throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
+    // Raw evidence crosses a renderer boundary; export only the verified bytes.
+    return Uint8Array.from(bytes);
+}
+
 /** Reads and verifies only the committed prefix; caller holds writer or reader ownership. */
 async function* committedFrames(
     handle: FileHandle,
@@ -175,7 +189,7 @@ async function* committedFrames(
                     'integrity',
                     'Native journal has unexpected committed frames.',
                 );
-            const frame = { ...raw, bytes: base64Bytes(raw.bytes) } as CaptureFrame;
+            const frame = { ...raw, bytes: decodeNativeJournalBytes(raw.bytes) } as CaptureFrame;
             verifier.append(frame);
             yield { type: 'frame', frame };
         }

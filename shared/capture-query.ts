@@ -91,6 +91,12 @@ export class PlainCaptureText {
     private state: 'text' | 'escape' | 'csi' | 'string' | 'string-escape' = 'text';
     private previousCR = false;
     append(text: string) {
+        // Printable ASCII does not change the control parser's text state.
+        // It still consumes any pending CR adjacency from the preceding chunk.
+        if (this.state === 'text' && text.length && !/[^\x20-\x7e]/.test(text)) {
+            this.previousCR = false;
+            return text;
+        }
         let result = '';
         for (const c of text) {
             const followsCR = this.previousCR;

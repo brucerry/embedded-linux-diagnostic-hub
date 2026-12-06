@@ -46,6 +46,17 @@ export class CaptureTextSearch {
     }
 
     append(text: string): boolean {
+        // Alphanumeric ASCII contains no case-ignorable characters or contextual
+        // mappings. Resolve pending sigma from the first one, and retain KMP state.
+        if (text.length && !/[^0-9A-Za-z]/.test(text)) {
+            if (this.final) {
+                if (!/[A-Za-z]/.test(text[0])) this.normal = this.final;
+                this.final = undefined;
+            }
+            this.advance(this.normal, text.toLowerCase());
+            this.previousCased = /[A-Za-z]/.test(text[text.length - 1]);
+            return this.normal.found;
+        }
         for (const c of text) {
             const ignorable = caseIgnorable.test(c);
             const cased = casedCharacter.test(c);

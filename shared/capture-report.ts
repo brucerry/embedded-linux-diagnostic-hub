@@ -214,13 +214,24 @@ export async function* streamCaptureReport(
             complete = 0,
             incomplete = 0,
             bytes = 0;
-        for await (const capture of catalog(store, pin.through, scope, progress)) {
+        const tally = (capture: StoredCapture) => {
             count++;
             bytes += capture.committedBytes;
             capture.state === 'complete' ? complete++ : incomplete++;
+        };
+        const requireMatches = () => {
+            if (!count)
+                throw new CaptureStorageError('invalid', 'No stored captures match this export.');
+        };
+        // A native file is published only after the generator succeeds. Count
+        // its filtered JSON membership as it is emitted instead of searching twice.
+        const tallyWhileWriting =
+            publication === 'atomic-file' && format === 'json' && Boolean(scope.filter?.query);
+        if (!tallyWhileWriting) {
+            for await (const capture of catalog(store, pin.through, scope, progress))
+                tally(capture);
+            requireMatches();
         }
-        if (!count)
-            throw new CaptureStorageError('invalid', 'No stored captures match this export.');
         if (format === 'json') {
             yield encoded(
                 '{"schemaVersion":3,"throughSequence":' +
@@ -232,8 +243,10 @@ export async function* streamCaptureReport(
             let index = 0;
             for await (const capture of catalog(store, pin.through, scope, progress)) {
                 if (index++) yield encoded(',');
+                if (tallyWhileWriting) tally(capture);
                 yield* streamCaptureJson(store, capture.id);
             }
+            if (tallyWhileWriting) requireMatches();
             yield encoded(
                 '],"summary":' +
                     JSON.stringify({
