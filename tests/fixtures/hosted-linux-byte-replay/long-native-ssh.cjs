@@ -23,7 +23,7 @@ function memoryPss(row){
     a.equal(procSample(row.pid,row.start).start,row.start);
     return {...row,pssBytes:raw===undefined?null:parsePss(raw)};
 }
-async function runLongNative({app,page,expect,identity,openPeer,stage,workload='capture',profile}){
+async function runLongNative({app,page,expect,identity,openPeer,stage,workload='capture',profile,work}){
     a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
     const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
     a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
@@ -72,7 +72,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     const heapMode=setupMode||idleMode?'sparse':/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
     const heapProbe=heapMode?require('./renderer-heap-calibration.cjs'):null;
     const heapProbes=[];
-    const viewer=workload==='persistent-viewer-live';
+    const viewer=['persistent-viewer-live','persistent-viewer-export'].includes(workload);
     const shortCleanup=viewer||Boolean(readback||previewMode||heapMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
     const series=[];
     const boundaries=new Map();
@@ -112,7 +112,8 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
         return {label,...total};
     };
     try{
-        if(viewer)return await require('./live-graph-viewer.cjs').run({page,expect,peer,stage,io:{
+        if(viewer)return await require('./live-graph-viewer.cjs').run({page,expect,peer,stage,app,rendererPid:identity.rendererPid,
+            exportRoot:workload==='persistent-viewer-export'?work:undefined,io:{
             ...linkIo,sample,async catalog(){const x=await linkIo.catalog();a.equal(x.ok,true);a.equal(x.next,null);return x.records;}
         }});
         if(shortCleanup||['persistent-capture','persistent-timed-control','persistent-timed-details'].includes(workload)){
