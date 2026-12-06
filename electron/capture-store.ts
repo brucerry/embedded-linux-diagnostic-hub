@@ -9,7 +9,6 @@ import {
     CaptureStorageError,
     appendFrames,
     boundedCapturePage,
-    bytesBase64,
     captureHeader,
     captureVerifier,
     failedCapture,
@@ -131,6 +130,16 @@ async function atomicJson(file: string, value: unknown, onCloseFailure: CloseFai
     // A failure leaves the previous committed metadata and the owned temporary file intact.
     await fs.rename(temporary, file);
 }
+
+function encodeNativeJournalBytes(bytes: Uint8Array) {
+    if (bytes.length > CAPTURE_STORAGE.frameBytes)
+        throw new CaptureStorageError(
+            'backlog',
+            'Raw byte encoder exceeded its bounded frame budget.',
+        );
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+}
+
 interface NativeMetadata {
     capture: StoredCapture;
     offset: number;
@@ -501,7 +510,7 @@ export class NativeCaptureStore implements CaptureRepository {
                 frames
                     .map(
                         (frame) =>
-                            JSON.stringify({ ...frame, bytes: bytesBase64(frame.bytes) }) + '\n',
+                            JSON.stringify({ ...frame, bytes: encodeNativeJournalBytes(frame.bytes) }) + '\n',
                     )
                     .join(''),
             );
