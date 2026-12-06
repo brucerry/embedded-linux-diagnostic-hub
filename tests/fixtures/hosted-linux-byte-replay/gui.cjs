@@ -53,14 +53,15 @@ async function main(args) {
     const option=args[4];
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
     const quitMode=/^--results-quit-(save|cancel)$/.exec(option)?.[1];
-    const resultsCancel=option==='--results-cancel'||Boolean(quitMode);
-    a.ok(args.length===4 || (args.length===5 && ['--results-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
+    const failureMode=/^--results-enospc-(plain|cancel)$/.exec(option)?.[1];
+    const resultsCancel=option==='--results-cancel'||Boolean(quitMode)||Boolean(failureMode);
+    a.ok(args.length===4 || (args.length===5 && ['--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
     const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||['--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export'].includes(option);
     const checkedAsar=(resultsCancel||sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
-    const mark=resultsCancel?require('./results-cancel-stage.cjs').marker(process.env.HUB_REARM_STAGE_PATH,quitMode):
+    const mark=resultsCancel?require('./results-cancel-stage.cjs').marker(process.env.HUB_REARM_STAGE_PATH,quitMode,failureMode):
         require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
@@ -152,7 +153,7 @@ async function main(args) {
                 allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
         const cancelEvidence=resultsCancel?await require('./results-export-cancel-pilot.cjs').runResultsCancel({
-            app,page,expect,identity,work,env,stage:mark,quitMode,exit,
+            app,page,expect,identity,work,env,stage:mark,quitMode,failureMode,exit,
         }):null;
         const family=exportFamily?await require('./export-family.cjs').run(app,page,expect,identity,work,env):null;
         let rearm=null;

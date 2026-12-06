@@ -3,9 +3,12 @@ const a=require('node:assert/strict'),fs=require('node:fs');
 const phases=['driver','before-launch','electron-launched','app-window','package-admitted',
     'results-save-confirmed','results-writer-held','results-ui-cancel','results-writer-release',
     'results-retry','before-app-close','app-closed','mount-released'];
-function marker(file,quitMode){
+function marker(file,quitMode,failureMode){
     a.ok(quitMode===undefined||quitMode==='save'||quitMode==='cancel');
-    const order=quitMode?[...phases.slice(0,7),...(quitMode==='cancel'?['results-ui-cancel']:[]),
+    a.ok(failureMode===undefined||failureMode==='plain'||failureMode==='cancel');
+    const order=failureMode?[...phases.slice(0,7),...(failureMode==='cancel'?['results-ui-cancel']:[]),
+        'results-writer-release','results-export-error','results-retry',...phases.slice(-3)]:
+        quitMode?[...phases.slice(0,7),...(quitMode==='cancel'?['results-ui-cancel']:[]),
         'results-quit-request','results-quit-waiting','results-writer-release','results-quit-exit',
         ...phases.slice(-3)]:phases;
     a.ok(typeof file==='string'&&file.endsWith('/stages.txt'));

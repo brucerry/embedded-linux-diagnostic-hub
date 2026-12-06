@@ -31,3 +31,20 @@ test('refuses other directory modes and symlinked roots',async t=>{
     a.throws(()=>attachHeldWriter(fs,dir+'/public'));
     a.throws(()=>attachHeldWriter(fs,dir+'/alias'));
 });
+test('a genuine one-byte ENOSPC surfaces through only the owned write', {timeout:5000},async t=>{
+    const dir=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'hub-enospc-owned-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const owner=attachHeldWriter(fs,dir,{injectEnospc:true});
+    const file=path.join(dir,'.diagnostic-hub-export-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.tmp');
+    try{
+        const h=await fs.promises.open(file,'wx');
+        try{
+            const p=h.write(Buffer.from('held synthetic write'));
+            a.equal(owner.state().entered,true);a.equal(owner.failure(),null);
+            owner.unblock();await a.rejects(p,{code:'ENOSPC'});
+            a.equal(owner.failure(),'ENOSPC');
+            a.equal(fs.statSync(file).size,0);
+        }finally{await h.close();}
+        a.equal(owner.state().joined,true);
+    }finally{owner.restore();}
+});

@@ -4,7 +4,7 @@ const {execFile}=require('node:child_process');
 const call=require('node:util').promisify(execFile);
 const {setTimeout:sleep}=require('node:timers/promises');
 const deadline=10000;
-async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,exit}){
+async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,failureMode,exit}){
     a.equal(new URL(page.url()).protocol,'app:');
     const dir=fs.realpathSync(work);
     a.equal(dir,work);
@@ -29,11 +29,11 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
     };
     const key='hub-owned-results-export-test';
     const helper=path.join(__dirname,'owned-results-export-gate.cjs');
-    await app.evaluate((_electron,{dir,key,helper})=>{
+    await app.evaluate((_electron,{dir,key,helper,injectEnospc})=>{
         const k=Symbol.for(key);if(globalThis[k])throw Error('Results gate already installed');
         const load=process.getBuiltinModule('module').createRequire(process.execPath);
-        globalThis[k]=load(helper).attachHeldWriter(load('original-fs'),dir);
-    },{dir,key,helper});
+        globalThis[k]=load(helper).attachHeldWriter(load('original-fs'),dir,{injectEnospc});
+    },{dir,key,helper,injectEnospc:Boolean(failureMode)});
     const state=()=>app.evaluate((_e,key)=>globalThis[Symbol.for(key)].state(),key);
     let gateRestored=false;
     const restore=async()=>{
@@ -48,7 +48,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
         a.equal((await state()).joined,false);
         a.equal(temps().length,1);
         a.equal(fs.existsSync(destination),false);
-        if(quitMode!=='save'){
+        if(quitMode!=='save'&&failureMode!=='plain'){
             stage('results-ui-cancel');
             await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
             await expect(results.getByText('Waiting for export cleanup…',{exact:true})).toBeVisible({timeout:4000});
@@ -87,7 +87,14 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
         }
         stage('results-writer-release');
         await app.evaluate((_e,key)=>globalThis[Symbol.for(key)].unblock(),key);
-        await expect(results.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:deadline});
+        if(failureMode){
+            stage('results-export-error');
+            await expect(results.getByText('Export did not complete; stored captures are retained.',{exact:true}))
+                .toBeVisible({timeout:deadline});
+            await expect(results.getByText(/ENOSPC/).first()).toBeVisible({timeout:4000});
+            await expect(results.getByText('Export cancelled.',{exact:true})).toHaveCount(0,{timeout:4000});
+            a.equal(await app.evaluate((_e,key)=>globalThis[Symbol.for(key)].failure(),key),'ENOSPC');
+        }else await expect(results.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:deadline});
         a.deepEqual(await state(),{entered:true,released:true,joined:true,calls:1});
         a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
@@ -102,6 +109,8 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
     a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);a.ok(fs.lstatSync(retry).isFile());
     const deletion=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),capture.id);
     a.equal(deletion.ok,true);
+    if(failureMode)return {failureMode,kernelError:'ENOSPC',failureNotCancelled:true,noPartialFile:true,
+        normalRetry:true,captureUnchangedUntilDelete:true,fullMemoryQualification:false};
     return {explicitUiCancel:true,waitingBeforeWriterClose:true,noPartialFile:true,normalRetry:true,
         captureUnchangedUntilDelete:true,fullMemoryQualification:false};
 }
