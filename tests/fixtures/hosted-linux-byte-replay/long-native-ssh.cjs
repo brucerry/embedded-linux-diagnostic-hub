@@ -62,9 +62,11 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
     const readback=/^persistent-readback-(ipc|external)$/.exec(workload)?.[1];
     const previewMode=/^persistent-preview-(match|exclude)$/.exec(workload)?.[1];
     const setupMode=/^persistent-setup-(rebuild|reuse|visit)$/.exec(workload)?.[1];
+    const idleMode=/^persistent-idle-(visit|review)$/.exec(workload)?.[1];
+    const idleHarness=idleMode?require('./idle-seed.cjs'):null;
     const setupWitness=setupMode?require('./reuse-setup.cjs'):null;
     const setupActions=[];
-    const heapMode=setupMode?'sparse':/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
+    const heapMode=setupMode||idleMode?'sparse':/^persistent-heap-(quiet|sparse)$/.exec(workload)?.[1];
     const heapProbe=heapMode?require('./renderer-heap-calibration.cjs'):null;
     const heapProbes=[];
     const shortCleanup=Boolean(readback||previewMode||heapMode)||['persistent-cleanup-ui','persistent-cleanup-storage'].includes(workload);
@@ -91,7 +93,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
             const rolePssBytes=Object.fromEntries(Object.entries(groups).map(([k,v])=>[k,v.pssBytes]));
             a.ok(Object.values(rolePssBytes).every(x=>Number.isSafeInteger(x)&&x>0));
             a.equal(Object.values(rolePssBytes).reduce((x,y)=>x+y),total.pssBytes);
-            if(heapProbe?.LABELS.includes(label)){
+            if((idleHarness?.LABELS??heapProbe?.LABELS??[]).includes(label)){
                 stage('renderer-calibration-'+heapMode);
                 const renderer=rows.find(row=>row.pid===identity.rendererPid);
                 a.ok(renderer&&Number.isSafeInteger(renderer.pssBytes)&&renderer.pssBytes>0);
@@ -127,6 +129,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                         const pinned=await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
                         stage('persistent-capture-ready');
                         if(setupWitness){setupWitness.assertCommand(pinned.record,command);setupActions.push(setupAction);}
+                        if(idleMode)require('./reuse-setup.cjs').assertCommand(pinned.record,command);
                         if(controls){
                             stage('persistent-preview-witness');
                             const receipt=await require('./paired-readback.cjs').verifyReadback(page,profile,command,pinned,'external');
@@ -173,15 +176,16 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                         marker('persistent-delete-stored-ui',()=>c.remove());
                 },
                 settle:()=>sleep(750), sample,
+                visit:()=>require('./reuse-setup.cjs').visitStages(page,expect,stage),
                 disconnect:()=>marker('persistent-disconnect',linkIo.disconnect)
             };
-            const result=shortCleanup?await drive(io,3,false):workload==='persistent-capture'?await drive(io):
+            const result=idleHarness?await idleHarness.driveIdleSeed(io,idleMode):shortCleanup?await drive(io,3,false):workload==='persistent-capture'?await drive(io):
                 await driveTimed(io,{details:workload==='persistent-timed-details',runTiming:runTimedNative});
             a.equal(navigations,0);
             const rolePss=(shortCleanup||workload==='persistent-capture')?null:
                 compareRoleCheckpoints(boundaries.get('measured-baseline'),boundaries.get('measured-final'));
             if(controls)a.deepEqual(shown,Array(3).fill(previewMode==='match'));
-            if(heapProbe)a.deepEqual(heapProbes.map(x=>x[0]),heapProbe.LABELS);
+            if(heapProbe)a.deepEqual(heapProbes.map(x=>x[0]),idleHarness?.LABELS??heapProbe.LABELS);
             return {...result,rolePss,workload,mode:'normal',...(controls?{shown}: {}),...(heapProbe?{heapProbes}: {}),...(setupWitness?{setupActions}: {})};
         }
         const result=await runTimedNative({checkpoint:sample,workload,cycle:async({phase,ordinal})=>{

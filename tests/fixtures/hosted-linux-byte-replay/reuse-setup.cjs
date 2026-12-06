@@ -14,7 +14,7 @@ async function runConfigured(page,expect,mark=()=>{}){
     await expect(run).toBeEnabled({timeout:10000});
     await run.click({timeout:10000});mark('new-run-clicked');
 }
-async function visitConfigured(page,expect,mark=()=>{}){
+async function visitStages(page,expect,mark=()=>{}){
     const flow=page.getByRole('region',{name:'Automation',exact:true});
     const navigation=flow.getByRole('navigation',{name:'Automation setup steps'});
     for(const name of ['Connection','Commands','Timing','Review']){
@@ -24,6 +24,9 @@ async function visitConfigured(page,expect,mark=()=>{}){
         await expect(section).toHaveAttribute('aria-current','step',{timeout:10000});
         mark('configured-nav-'+name.toLowerCase());
     }
+}
+async function visitConfigured(page,expect,mark=()=>{}){
+    await visitStages(page,expect,mark);
     await runConfigured(page,expect,mark);
 }
 function assertCommand(record,command){
@@ -32,4 +35,4 @@ function assertCommand(record,command){
     a.equal(record.header.requestBase64,Buffer.from(command).toString('base64'));
     a.deepEqual(record.header.execution,{mode:'independent-script',intent:'script',timeoutMs:60000});
 }
-module.exports={action,runConfigured,visitConfigured,assertCommand};
+module.exports={action,runConfigured,visitConfigured,visitStages,assertCommand};
