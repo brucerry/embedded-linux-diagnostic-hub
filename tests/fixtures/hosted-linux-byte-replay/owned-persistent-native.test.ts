@@ -8,7 +8,7 @@ import {SshSession} from './backend/ssh/session';
 import {NativeCaptureStore} from './electron/capture-store';
 import {SshStreamClient} from './src/features/automation/capture/ssh-stream-client';
 import {captureToRepository} from './shared/automation-capture';
-test('production stream and native store, persistent authenticated fixture', async()=>{
+test('production stream retires precisely while one manual terminal stays warm', async()=>{
     const dir=await fs.mkdtemp(path.join(os.tmpdir(),'hub-persistent-fixture-'));
     const peer=await openOwnedRearmPeer(), ssh=new SshSession();
     const store=await NativeCaptureStore.open(dir,{profileOwned:true});
@@ -17,7 +17,11 @@ test('production stream and native store, persistent authenticated fixture', asy
         const {host,port,fingerprint}=peer.descriptor;
         await ssh.connect({host,port,username:'engineer',password:'device-test-password',auth:'password'},key=>Promise.resolve(key===fingerprint));
         const token=ssh.automationConnection;
-        await peer.verifyPersistent(0,false);
+        await ssh.openTerminal({id:'warm-fixture-terminal-1',cols:80,rows:24},e=>{
+            if(e.type==='data')ssh.getTerminal(e.id).acknowledge(e.sequence);
+        });
+        await peer.verifyPersistent(0,false,true);
+        a.equal(peer.persistentPeerPhase(0,false),'peer-channel-shell');
         for(let i=1;i<=3;i++){
             const id='capture-fixture-run-'+i;
             const capture=await captureToRepository(store,
@@ -28,9 +32,10 @@ test('production stream and native store, persistent authenticated fixture', asy
             a.equal(capture.stored.committedBytes,96);
             a.equal(ssh.automationConnection,token);
             await stream.finalize();
-            await peer.verifyPersistent(i,false);
+            await peer.verifyPersistent(i,false,true);
+            a.equal(peer.persistentPeerPhase(i,false),'peer-channel-shell');
         }
         ssh.disconnect();await ssh.joinAutomationCleanup();
-        await peer.verifyPersistent(3,true);
+        await peer.verifyPersistent(3,true,true);
     }finally{ssh.disconnect();await ssh.joinAutomationCleanup();await store.close();await peer.close();await fs.rm(dir,{recursive:true,force:true});}
 });

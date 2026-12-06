@@ -26,3 +26,19 @@ export function channelOrigin(events:readonly Row[],count:number,command:string)
     }
     return kinds.size===1?'peer-channel-'+[...kinds][0]:'peer-channel-mixed';
 }
+
+/** The mounted UI prewarms exactly one regular terminal for a connected device. */
+export function expectedUiChannels(events:readonly Row[],count:number,command:string,finished:boolean){
+    const opened=events.filter(e=>e.type==='shell-open');
+    if(opened.length!==1||!Number.isSafeInteger(opened[0].channel))return false;
+    const shell=opened[0].channel!;
+    if(events.some(e=>['shell-input','shell-enter','shell-command'].includes(e.type)))return false;
+    const closed=(id:number)=>events.filter(e=>e.type==='channel-close'&&e.channel===id).length;
+    if(closed(shell)!==(finished?1:0))return false;
+    const captured=events.filter(e=>e.type==='exec-command'&&e.command===command);
+    for(const e of captured){
+        if(!Number.isSafeInteger(e.channel)||e.channel===shell||closed(e.channel!)!==1)return false;
+    }
+    if(finished)return count===0;
+    return count===1&&channelOrigin(events,count,command)==='peer-channel-shell';
+}

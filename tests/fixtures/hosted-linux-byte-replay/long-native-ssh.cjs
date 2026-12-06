@@ -115,7 +115,7 @@ async function runLongNative({app,page,expect,identity,openPeer,stage,workload='
                 });},
                 async verifyPeer(n,closed){
                     stage(closed?'persistent-after-disconnect':n?'persistent-after-capture':'persistent-before-capture');
-                    try{return await peer.verifyPersistent(n,closed);}
+                    try{return await peer.verifyPersistent(n,closed,true);}
                     catch(err){stage(peer.persistentPeerPhase(n,closed));throw err;}
                 },
                 clearUi:()=>marker('persistent-clear-ui',async()=>{

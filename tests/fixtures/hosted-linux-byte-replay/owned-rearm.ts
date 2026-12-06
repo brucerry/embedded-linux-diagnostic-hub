@@ -1,4 +1,4 @@
-import {channelOrigin} from './persistent-channel-origin';
+import {channelOrigin,expectedUiChannels} from './persistent-channel-origin';
 import a from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createProductTarget,type ProductTargetSnapshot} from './tests/fixtures/memory-product-gateway-target';
@@ -52,7 +52,7 @@ export async function openOwnedRearmPeer(){
                 [x.delays,'peer-delay-owners'],[x.outputGates,'peer-output-gates']] as const)if(value!==0)return label;
             return 'peer-owners-idle';
         },
-        async verifyPersistent(count:number,finished:boolean){
+        async verifyPersistent(count:number,finished:boolean,uiTerminal=false){
             a.ok(Number.isInteger(count)&&count>=0&&count<=3);
             await bounded(s=>{
                 a.equal(s.cache.droppedEvents,0);
@@ -65,8 +65,11 @@ export async function openOwnedRearmPeer(){
                 a.equal(commands.length,count);
                 a.equal(new Set(commands.map(e=>e.channel)).size,count);
                 a.ok(done.length<=count&&done.every((e,i)=>e.channel===commands[i].channel&&e.sequence>commands[i].sequence&&e.bytes===96));
-                if(finished) return closed.length===1&&done.length===count&&retired(s);
-                return done.length===count&&s.owners.clients===1&&Object.entries(s.owners).every(([k,n])=>k==='clients'||n===0);
+                if(finished) return closed.length===1&&done.length===count&&retired(s)&&
+                    (!uiTerminal||expectedUiChannels(s.events,s.owners.channels,newCommand,true));
+                const idle=Object.entries(s.owners).every(([k,n])=>k==='clients'||(k==='channels'&&uiTerminal)||n===0);
+                return done.length===count&&s.owners.clients===1&&idle&&
+                    (uiTerminal?expectedUiChannels(s.events,s.owners.channels,newCommand,false):s.owners.channels===0);
             });
             return true;
         },

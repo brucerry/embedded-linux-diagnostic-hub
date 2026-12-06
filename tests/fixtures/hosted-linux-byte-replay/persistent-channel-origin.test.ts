@@ -14,3 +14,18 @@ test('distinguishes held capture, header clock, background exec and shell from a
     a.equal(channelOrigin([exec(cmd)],1,cmd),'peer-channel-invalid');
     a.equal(channelOrigin([{...open,channel:0}],1,cmd),'peer-channel-invalid');
 });
+
+import {expectedUiChannels} from './persistent-channel-origin';
+test('accepts only one prewarmed uninvolved shell, with exact capture retirement and final shell closure',()=>{
+    const shell={type:'shell-open',channel:2};
+    const run=[shell,open,exec(cmd),close];
+    a.equal(expectedUiChannels([shell],1,cmd,false),true);
+    a.equal(expectedUiChannels(run,1,cmd,false),true);
+    a.equal(expectedUiChannels([shell,open,exec(cmd)],2,cmd,false),false);
+    a.equal(expectedUiChannels([shell,open,exec(cmd)],1,cmd,false),false);
+    a.equal(expectedUiChannels([...run,{type:'shell-input',channel:2}],1,cmd,false),false);
+    a.equal(expectedUiChannels([...run,{type:'shell-open',channel:3}],2,cmd,false),false);
+    a.equal(expectedUiChannels([...run,{type:'channel-close',channel:2},{type:'shell-open',channel:3}],1,cmd,false),false);
+    a.equal(expectedUiChannels(run,0,cmd,true),false);
+    a.equal(expectedUiChannels([...run,{type:'channel-close',channel:2}],0,cmd,true),true);
+});
