@@ -1,7 +1,7 @@
 name: Hub patched SSH loss AppImage diagnostic
 on:
     push:
-        branches: [ci/v060-linux-ssh-rearm-new-capture-20261206]
+        branches: [ci/v060-linux-ssh-rearm-await-20261206]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-ssh-rearm-new-capture-20261206' &&
+            github.ref == 'refs/heads/ci/v060-linux-ssh-rearm-await-20261206' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -114,9 +114,17 @@ jobs:
                   install -m 0500 "$original" "$image"
                   printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
                   timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$asar" | tee -a "$GITHUB_STEP_SUMMARY"
-                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs"
+                  node --test "$lane/preload-lifetime.test.cjs" "$lane/rearm-capture.test.cjs" "$lane/wait-capture-ready.test.cjs"
                   mkdir -m 700 "$work/rearm" "$work/peer"
                   git -C "$HUB_CAPTURE_SOURCE" archive "$HUB_PRODUCT_SHA" -- backend shared src package.json tests/fixtures/memory-product-gateway-target.ts tests/fixtures/device-clock.ts | tar -xf - -C "$work/peer"
+                  # Increase only the disposable SSH peer's bounded test ledger. Retain the no-drop guard.
+                  python3 -IB - "$work/peer/tests/fixtures/memory-product-gateway-target.ts" <<'PYTHON'
+                  import pathlib,sys
+                  p=pathlib.Path(sys.argv[1]);s=p.read_text()
+                  line='if (events.length === 256)'
+                  assert s.count(line)==1
+                  p.write_text(s.replace(line,'if (events.length === 4096)'))
+                  PYTHON
                   ln -s "$HUB_CAPTURE_SOURCE/node_modules" "$work/peer/node_modules"
                   install -m 0600 "$lane/owned-rearm.ts" "$lane/owned-rearm.test.ts" "$work/peer/"
                   (cd "$work/peer"; timeout 25s node --import tsx --test owned-rearm.test.ts)

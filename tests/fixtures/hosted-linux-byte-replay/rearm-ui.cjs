@@ -77,17 +77,7 @@ async function startFixedCommand(page,expect,command,mark=()=>{}){
     await expect(run).toBeEnabled({timeout:T});await run.click({timeout:T});mark(lane+'run-clicked');
 }
 async function awaitCapture(page,command){
-    await page.waitForFunction(async command=>{
-        const api=window.diagnosticHub.captureStorage;
-        const r=await api({op:'page',limit:10});
-        if(!r.ok)throw Error('Native catalog refused');
-        const rows=r.value.records.filter(x=>x.header.command===command);
-        if(rows.length>1)throw Error('Duplicate command capture');
-        if(rows.length===0||rows[0].state==='active')return false;
-        const outcome=await api({op:'result',id:rows[0].id});
-        if(!outcome.ok)throw Error('Native result refused');
-        return Boolean(outcome.value);
-    },command,{timeout:15000,polling:100});
+    await require('./wait-capture-ready.cjs').waitCaptureReady(page,command);
     return readProductionCapture(page,command);
 }
 async function attemptRearm({app,page,expect,peer,procSample,identity,checkpoint,mark=()=>{},diagnose=()=>{}}){
