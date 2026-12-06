@@ -1,3 +1,4 @@
+import type { NativeExportResult } from '../shared/native-export-result';
 import { randomUUID } from 'node:crypto';
 import { CaptureExportCancelled, NativeCaptureStore, saveCaptureExport } from './capture-store';
 import { captureRpcRequest, CaptureRpcServer, type CaptureRpcReply } from '../shared/capture-rpc';
@@ -12,7 +13,7 @@ import {
 /** Destination selection remains in trusted main; renderer requests contain no paths. */
 export class NativeCaptureHost {
     private server: CaptureRpcServer;
-    private exports = new Set<Promise<boolean>>();
+    private exports = new Set<Promise<NativeExportResult>>();
     private shutting?: Promise<void>;
     private closing = false;
     private epoch = 0;
@@ -24,7 +25,7 @@ export class NativeCaptureHost {
             format: CaptureReportFormat;
             scope: CaptureReportScope;
             controller: AbortController;
-            done?: Promise<boolean>;
+            done?: Promise<NativeExportResult>;
         }
     >();
     private constructor(
@@ -124,7 +125,7 @@ export class NativeCaptureHost {
                 const file = await this.destination(format);
                 if (!file || signal?.aborted) return false;
                 // Native Save dialog confirmation is the sole authority to replace a destination.
-                await saveCaptureExport(
+                return await saveCaptureExport(
                     file,
                     streamCaptureReport(this.store, format, scope, pin.through, () => {
                         if (signal?.aborted) throw new CaptureExportCancelled();
@@ -132,7 +133,6 @@ export class NativeCaptureHost {
                     true,
                     signal,
                 );
-                return true;
             } catch (error) {
                 if (error instanceof CaptureExportCancelled) return false;
                 throw error;

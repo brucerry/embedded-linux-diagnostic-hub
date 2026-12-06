@@ -1,3 +1,4 @@
+import { savedWithCleanupWarning } from '../../../../shared/native-export-result';
 import { CaptureStorageError } from '../../../../shared/capture-store';
 import {
     consoleArchiveReply,
@@ -10,7 +11,10 @@ import { streamObject } from '../../../../shared/ssh-stream-rpc';
 import { startBrowserCaptureExport, type BrowserExportDiagnostic } from './browser-export';
 
 export interface ConsoleExportJob {
-    completed: Promise<{ state: 'saved' | 'stream-sent' | 'cancelled'; bytes?: number }>;
+    completed: Promise<{
+        state: 'saved' | typeof savedWithCleanupWarning | 'stream-sent' | 'cancelled';
+        bytes?: number;
+    }>;
     cancel(): Promise<void>;
 }
 export async function startConsoleExport(
@@ -33,6 +37,7 @@ export async function startConsoleExport(
     const owner = crypto.randomUUID();
     const completed = call({ op: 'export', owner, format, scope }).then((input) => {
         const result = streamObject(input, ['saved']);
+        if (result.saved === savedWithCleanupWarning) return { state: savedWithCleanupWarning };
         if (typeof result.saved !== 'boolean')
             throw new CaptureStorageError('integrity', 'Console file commit was not acknowledged.');
         return { state: result.saved ? ('saved' as const) : ('cancelled' as const) };

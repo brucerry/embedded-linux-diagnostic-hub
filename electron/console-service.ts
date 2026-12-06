@@ -1,4 +1,5 @@
 import { settleCleanup, throwCleanupFailures } from '../shared/quit-cleanup';
+import type { NativeExportResult } from '../shared/native-export-result';
 import { randomUUID } from 'node:crypto';
 import { CaptureStorageError, storageError } from '../shared/capture-store';
 import { consoleArchiveRequest } from '../shared/console-archive-rpc';
@@ -30,7 +31,10 @@ export class NativeConsoleService {
     private prepared = false;
     private finishing?: Promise<void>;
     private requests = new Set<Promise<unknown>>();
-    private exports = new Map<string, { controller: AbortController; done: Promise<boolean> }>();
+    private exports = new Map<
+        string,
+        { controller: AbortController; done: Promise<NativeExportResult> }
+    >();
     constructor(
         private profile: string,
         private destination?: (format: CaptureReportFormat) => Promise<string | null>,
@@ -244,13 +248,12 @@ export class NativeConsoleService {
                 const file = await this.destination!(request.format);
                 check();
                 if (!file) return false;
-                await saveCaptureExport(
+                return await saveCaptureExport(
                     file,
                     streamConsoleReport(journal, request.format, request.scope, check),
                     true,
                     controller.signal,
                 );
-                return true;
             } finally {
                 await pin.release();
             }

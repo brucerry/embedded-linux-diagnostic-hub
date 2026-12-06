@@ -1,3 +1,7 @@
+import {
+    savedWithCleanupWarning,
+    savedWithCleanupWarningText,
+} from '../../../../shared/native-export-result';
 import { useEffect, useRef, useState } from 'react';
 import { CaptureStorageError } from '../../../../shared/capture-store';
 import {
@@ -242,11 +246,13 @@ export function useConsoleResults(
             if (exportDiagnosticOwner.current.owns(value, generation)) {
                 if (isCurrent(value)) setFailure(null);
                 setExportStatus(
-                    result.state === 'saved'
-                        ? 'Export saved.'
-                        : result.state === 'cancelled'
-                          ? 'Export cancelled.'
-                          : 'Complete export sent to the browser. Check Downloads for final save status.',
+                    result.state === savedWithCleanupWarning
+                        ? savedWithCleanupWarningText
+                        : result.state === 'saved'
+                          ? 'Export saved.'
+                          : result.state === 'cancelled'
+                            ? 'Export cancelled.'
+                            : 'Complete export sent to the browser. Check Downloads for final save status.',
                 );
             }
         } catch (error) {

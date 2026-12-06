@@ -11,9 +11,9 @@ export const callbackSourcePins: Readonly<Record<string, string>> = Object.freez
     'src/hooks/useDeviceClock.ts':
         '012a51e6ea44c36c771c0e4c7f4d78da21435c56a6902f98b2b9723ba9f67e30',
     'src/features/automation/capture/use-console-results.ts':
-        '2a1c8b658a50cbc65bb9498f61e8cfd82097018e8f7bed31a74d69432a58a851',
+        'a2ec05dc215d85d07ed8958a46c2d2e186c32fcf32e112d21af6d02a664d7d18',
     'src/features/automation/capture/StoredSerialResults.tsx':
-        '5ba05c8256e7916a99ff4d57cf0c1b3df4153bab32ec8ff6f2004acc8fd60ca0',
+        'bd5f11240ee19ab1f40e978d9e15303a0fc3e7a7777fcecd62d42861243476c3',
 });
 export function assertCallbackSource(file: string, source: string): void {
     assert.ok(Object.hasOwn(callbackSourcePins, file), 'Unsupported callback source binding.');

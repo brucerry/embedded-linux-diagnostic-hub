@@ -13,6 +13,7 @@ import {
 } from './capture-store';
 import { automationOutcome } from './automation-result';
 import type { CaptureReportFormat, CaptureReportScope } from './capture-report';
+import type { NativeExportResult } from './native-export-result';
 import { captureScope } from './capture-query';
 
 export type CaptureRpcRequest = { op: string; [key: string]: unknown };
@@ -192,7 +193,7 @@ export class CaptureRpcServer {
         private save: (
             format: CaptureReportFormat,
             scope: CaptureReportScope,
-        ) => Promise<boolean> = async () => {
+        ) => Promise<NativeExportResult> = async () => {
             throw new CaptureStorageError('unsupported', 'Native save is unavailable.');
         },
         private now = () => Date.now(),

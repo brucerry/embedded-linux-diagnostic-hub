@@ -1,3 +1,7 @@
+import {
+    savedWithCleanupWarning,
+    savedWithCleanupWarningText,
+} from '../../../../shared/native-export-result';
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { BrushCleaning } from 'lucide-react';
 import {
@@ -183,9 +187,15 @@ export default function StoredSerialResults(props: Props) {
                 };
                 setCanCancel(true);
                 const saved = await completed;
-                if (typeof saved !== 'boolean')
+                if (typeof saved !== 'boolean' && saved !== savedWithCleanupWarning)
                     throw new CaptureStorageError('integrity', 'Native export result missing.');
-                setNotice(saved ? 'Export saved.' : 'Export cancelled.');
+                setNotice(
+                    saved === savedWithCleanupWarning
+                        ? savedWithCleanupWarningText
+                        : saved
+                          ? 'Export saved.'
+                          : 'Export cancelled.',
+                );
             } else {
                 const download = await startBrowserCaptureExport(
                     format,

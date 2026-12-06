@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { FileHandle } from 'node:fs/promises';
+import { savedWithCleanupWarning } from '../shared/native-export-result';
 import { physicalFS } from './physical-fs';
 import { NativeCaptureCatalog } from './capture-catalog';
 import { automationOutcome, type AutomationOutcome } from '../shared/automation-result';
@@ -1048,12 +1049,25 @@ export async function saveCaptureExport(
                 );
             check();
             await fs.rename(temporary, destination);
+            committed = true;
         } else {
             check();
             await fs.link(temporary, destination);
-            await fs.unlink(temporary);
+            // The output is complete once link succeeds. Cleanup cannot roll that back.
+            committed = true;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                try {
+                    await fs.unlink(temporary);
+                    break;
+                } catch (error) {
+                    const code = (error as NodeJS.ErrnoException).code;
+                    if (code === 'ENOENT') break;
+                    if (code === 'EINTR' && attempt === 0) continue;
+                    return savedWithCleanupWarning;
+                }
+            }
         }
-        committed = true;
+        return true as const;
     } catch (error) {
         throw storageError(error);
     } finally {

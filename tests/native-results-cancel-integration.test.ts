@@ -177,3 +177,131 @@ test('old IDs and stale epochs cannot arm or cancel another save; finished files
         'identical raw bytes',
     );
 });
+
+import { physicalFS } from '../electron/physical-fs';
+const gateModule = require('./fixtures/owned-results-export-gate.cjs');
+for (const concurrentCancel of [false, true])
+    test(
+        'native Results preserves kernel ENOSPC' +
+            (concurrentCancel ? ' during Cancel' : '') +
+            ' then retries',
+        { timeout: 10000 },
+        async (t) => {
+            const { dir, file, host, prepare } = await fixture(t);
+            const owned = gateModule.attachHeldWriter(physicalFS, dir, { injectEnospc: true });
+            const attempt = await prepare();
+            const done = host.dispatch({ op: 'export-run', attempt });
+            try {
+                const until = Date.now() + 2000;
+                do {
+                    if (owned.state().entered) break;
+                    await new Promise((r) => setTimeout(r, 10));
+                } while (Date.now() < until);
+                assert.equal(owned.state().entered, true);
+                const cancel = concurrentCancel
+                    ? host.dispatch({ op: 'export-cancel', attempt })
+                    : undefined;
+                await new Promise<void>((r) => setImmediate(r));
+                owned.unblock();
+                const result = await done;
+                assert.equal(result.ok, false);
+                if (!result.ok) assert.equal(result.error.code, 'quota');
+                if (cancel) assert.deepEqual(await cancel, result);
+                assert.equal(owned.failure(), 'ENOSPC');
+                assert.equal(owned.state().joined, true);
+                assert.equal(await fs.readFile(file, 'utf8'), 'old bytes');
+                assert.equal(
+                    (await fs.readdir(dir)).some((n) => n.startsWith('.diagnostic-hub-export-')),
+                    false,
+                );
+            } finally {
+                owned.restore();
+                await done;
+            }
+            const retry = await prepare();
+            assert.deepEqual(await host.dispatch({ op: 'export-run', attempt: retry }), {
+                ok: true,
+                value: true,
+            });
+            assert.equal(
+                Buffer.from(
+                    JSON.parse(await fs.readFile(file, 'utf8')).captures[0].rawObservations[0]
+                        .base64,
+                    'base64',
+                ).toString(),
+                'identical raw bytes',
+            );
+        },
+    );
+
+for (const fault of ['EINTR', 'EACCES', 'EACCES-with-cancel'] as const)
+    test(
+        'native Results reports the committed output truthfully after ' + fault,
+        { timeout: 10000 },
+        async (t) => {
+            const { dir, file, host, prepare } = await fixture(t);
+            await fs.unlink(file);
+            const cleanupEntered = gate(),
+                cleanupRelease = gate();
+            const unlink = physicalFS.promises.unlink;
+            let attempts = 0,
+                name: string | undefined;
+            const mock = t.mock.method(
+                physicalFS.promises,
+                'unlink',
+                async (entry: Parameters<typeof unlink>[0]) => {
+                    if (
+                        typeof entry !== 'string' ||
+                        path.dirname(entry) !== dir ||
+                        !path.basename(entry).startsWith('.diagnostic-hub-export-')
+                    )
+                        return unlink(entry);
+                    name = entry;
+                    if (++attempts === 1) {
+                        cleanupEntered.open();
+                        await cleanupRelease.promise;
+                    }
+                    if (fault === 'EINTR' && attempts === 2) return unlink(entry);
+                    throw Object.assign(new Error('injected cleanup failure'), {
+                        code: fault === 'EINTR' ? 'EINTR' : 'EACCES',
+                    });
+                },
+            );
+            const attempt = await prepare();
+            const pending = host.dispatch({ op: 'export-run', attempt });
+            try {
+                await Promise.race([
+                    cleanupEntered.promise,
+                    pending.then(() => assert.fail('publish did not reach temporary cleanup')),
+                ]);
+                const bytes = await fs.readFile(file);
+                assert.equal(
+                    Buffer.from(
+                        JSON.parse(bytes.toString()).captures[0].rawObservations[0].base64,
+                        'base64',
+                    ).toString(),
+                    'identical raw bytes',
+                );
+                const cancelling =
+                    fault === 'EACCES-with-cancel'
+                        ? host.dispatch({ op: 'export-cancel', attempt })
+                        : undefined;
+                cleanupRelease.open();
+                const expected = {
+                    ok: true,
+                    value: fault === 'EINTR' ? true : 'saved-with-cleanup-warning',
+                };
+                assert.deepEqual(await pending, expected);
+                if (cancelling) assert.deepEqual(await cancelling, expected);
+                assert.deepEqual(await fs.readFile(file), bytes);
+                assert.equal(attempts, fault === 'EINTR' ? 2 : 1);
+                assert(name);
+                if (fault === 'EINTR') await assert.rejects(fs.lstat(name), { code: 'ENOENT' });
+                else assert.deepEqual(await fs.readFile(name), bytes);
+            } finally {
+                cleanupRelease.open();
+                await pending;
+                mock.mock.restore();
+            }
+        },
+    );
