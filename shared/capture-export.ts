@@ -5,18 +5,16 @@ import {
     newCapture,
     storedCapture,
     type CaptureRepository,
+    type CaptureRead,
     type StoredCapture,
 } from './capture-store';
 
-/** Complete raw evidence is streamed; bounded preview text is never used as an export source. */
-export async function* streamCaptureJson(
+/** Validate durable raw evidence while holding the repository reader. */
+export async function* verifiedCaptureRead(
     store: CaptureRepository,
     id: string,
-): AsyncGenerator<Uint8Array> {
-    const encoder = new TextEncoder();
-    let metadata: StoredCapture | undefined,
-        verified: StoredCapture | undefined,
-        count = 0;
+): AsyncGenerator<CaptureRead> {
+    let metadata: StoredCapture | undefined, verified: StoredCapture | undefined;
     for await (const event of store.read(id)) {
         if (event.type === 'metadata') {
             if (metadata) throw new CaptureStorageError('integrity', 'Duplicate capture metadata.');
@@ -27,13 +25,7 @@ export async function* streamCaptureJson(
                     'Finish or cancel capture before exporting it.',
                 );
             verified = newCapture(metadata.id, metadata.sequence, metadata.header);
-            yield encoder.encode(
-                '{"schemaVersion":3,"capture":' +
-                    JSON.stringify(metadata) +
-                    ',"outcome":' +
-                    JSON.stringify((await store.result?.(id)) ?? null) +
-                    ',"rawObservations":[',
-            );
+            yield { type: 'metadata', capture: metadata };
         } else {
             if (!metadata || !verified)
                 throw new CaptureStorageError(
@@ -41,11 +33,7 @@ export async function* streamCaptureJson(
                     'Capture data arrived before its metadata.',
                 );
             verified = appendFrames(verified, [event.frame]);
-            const { bytes, ...provenance } = event.frame;
-            yield encoder.encode(
-                (count++ ? ',' : '') +
-                    JSON.stringify({ ...provenance, base64: bytesBase64(bytes) }),
-            );
+            yield event;
         }
     }
     if (
@@ -62,11 +50,40 @@ export async function* streamCaptureJson(
             'integrity',
             'Stored raw evidence does not match its committed counters.',
         );
+}
+
+/** Complete raw evidence is streamed; bounded preview text is never used as an export source. */
+export async function* streamCaptureJson(
+    store: CaptureRepository,
+    id: string,
+): AsyncGenerator<Uint8Array> {
+    const encoder = new TextEncoder();
+    let metadata: StoredCapture | undefined,
+        count = 0;
+    for await (const event of verifiedCaptureRead(store, id)) {
+        if (event.type === 'metadata') {
+            metadata = event.capture;
+            yield encoder.encode(
+                '{"schemaVersion":3,"capture":' +
+                    JSON.stringify(metadata) +
+                    ',"outcome":' +
+                    JSON.stringify((await store.result?.(id)) ?? null) +
+                    ',"rawObservations":[',
+            );
+        } else {
+            const { bytes, ...provenance } = event.frame;
+            yield encoder.encode(
+                (count++ ? ',' : '') +
+                    JSON.stringify({ ...provenance, base64: bytesBase64(bytes) }),
+            );
+        }
+    }
+    if (!metadata) throw new CaptureStorageError('integrity', 'Missing verified capture metadata.');
     yield encoder.encode(
         '],"captureComplete":' +
             String(metadata.state === 'complete') +
             ',"verifiedCommittedBytes":' +
-            verified.committedBytes +
+            metadata.committedBytes +
             '}\n',
     );
 }

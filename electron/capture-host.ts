@@ -127,9 +127,16 @@ export class NativeCaptureHost {
                 // Native Save dialog confirmation is the sole authority to replace a destination.
                 return await saveCaptureExport(
                     file,
-                    streamCaptureReport(this.store, format, scope, pin.through, () => {
-                        if (signal?.aborted) throw new CaptureExportCancelled();
-                    }),
+                    streamCaptureReport(
+                        this.store,
+                        format,
+                        scope,
+                        pin.through,
+                        () => {
+                            if (signal?.aborted) throw new CaptureExportCancelled();
+                        },
+                        'atomic-file',
+                    ),
                     true,
                     signal,
                 );

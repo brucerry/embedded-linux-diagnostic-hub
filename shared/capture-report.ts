@@ -4,7 +4,7 @@ import {
     type CaptureRepository,
     type StoredCapture,
 } from './capture-store';
-import { streamCaptureJson } from './capture-export';
+import { streamCaptureJson, verifiedCaptureRead } from './capture-export';
 import { captureScope, matchesCapture, type CaptureScope } from './capture-query';
 
 export type CaptureReportFormat = 'json' | 'csv' | 'markdown' | 'text';
@@ -187,6 +187,7 @@ export async function* streamCaptureReport(
     scope: CaptureReportScope = {},
     pinnedThrough?: number,
     progress?: () => void | Promise<void>,
+    publication: 'stream' | 'atomic-file' = 'stream',
 ): AsyncGenerator<Uint8Array> {
     scope = captureScope(scope);
     if (
@@ -253,13 +254,19 @@ export async function* streamCaptureReport(
                 let rows = 0;
                 const outcome = await outcomeCell(store, capture.id),
                     label = scopeLabel(scope);
-                // Reuse the raw validator without retaining JSON; a missing block makes the whole export fail.
-                // This verification pass finishes before any CSV row for the capture is accepted.
-                for await (const ignored of streamCaptureJson(store, capture.id)) {
-                    void ignored;
+                // Streaming downloads retain the whole-capture precheck before rows can escape.
+                // Native Save only publishes after the entire iterator is consumed successfully.
+                if (publication === 'stream')
+                    for await (const ignored of verifiedCaptureRead(store, capture.id)) {
+                        void ignored;
+                        await progress?.();
+                    }
+                const events =
+                    publication === 'atomic-file'
+                        ? verifiedCaptureRead(store, capture.id)
+                        : store.read(capture.id);
+                for await (const event of events) {
                     await progress?.();
-                }
-                for await (const event of store.read(capture.id))
                     if (event.type === 'frame') {
                         const { bytesBase64 } = await import('./capture-store'),
                             f = event.frame;
@@ -295,6 +302,7 @@ export async function* streamCaptureReport(
                         );
                         rows++;
                     }
+                }
                 if (!rows)
                     yield encoded(
                         [
