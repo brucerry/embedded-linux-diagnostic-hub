@@ -33,3 +33,26 @@ class MarkerPoll(unittest.TestCase):
             self.f.write_bytes(b'changed')
             return self.q if k==QUARANTINE else self.meta
         with self.assertRaisesRegex(ValueError,'^metadata-file-changed$'):self.run_case(inspect)
+
+    def test_first_open_waits_for_late_nonempty_event(self):
+        no_event=self.q.rsplit(b";",1)[0]+b";"
+        read=lambda _,k: (self.q if self.state else no_event) if k==QUARANTINE else self.meta
+        _,_,x=poll_marker_classes(self.f,self.s,read,lambda:self.clock,self.delay,first_open=True)
+        self.assertEqual((x["initialQuarantineClass"],x["quarantineClass"],x["samples"],x["launchMetadataSettled"]),
+                         ("browser-marked-no-event","browser-marked",3,True))
+
+    def test_first_open_nonempty_event_must_stay_stable(self):
+        def read(_,k):
+            if k!=QUARANTINE:return self.meta
+            return self.q if self.state%2 else self.q[:-1]+b"1"
+        _,_,x=poll_marker_classes(self.f,self.s,read,lambda:self.clock,self.delay,first_open=True)
+        self.assertEqual(x["quarantineClass"],"browser-marked")
+        self.assertFalse(x["launchMetadataSettled"])
+
+    def test_first_open_no_event_not_settled_but_legacy_distinct(self):
+        no_event=self.q.rsplit(b";",1)[0]+b";"
+        read=lambda _,k:no_event if k==QUARANTINE else self.meta
+        _,_,x=poll_marker_classes(self.f,self.s,read,lambda:self.clock,self.delay,first_open=True)
+        self.assertFalse(x["launchMetadataSettled"])
+        self.assertGreater(x["samples"],1)
+        self.assertEqual(self.run_case(read)["quarantineClass"],"browser-marked-no-event")
