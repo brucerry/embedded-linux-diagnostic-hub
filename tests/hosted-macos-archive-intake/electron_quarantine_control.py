@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import stat
 import subprocess
 import sys
@@ -101,7 +102,7 @@ def open_control(folder,result,selection,gate):
     guard(root_proc(pid) is None and gate()=="assessments enabled","control-closure")
     set_phase("helper-diagnostic-finalization")
     build=subprocess.run(("/usr/bin/sw_vers","-buildVersion"),check=True,timeout=3,capture_output=True).stdout.decode("ascii").strip()
-    guard(__import__("re").fullmatch(r"[0-9]{2}[A-Z][0-9]{2,6}[a-z]?",build) is not None,"control-runner-build")
+    guard(re.fullmatch(r"[0-9]{2}[A-Z][0-9]{2,6}[a-z]?",build) is not None,"control-runner-build")
     receipt={"kind":"browser-quarantined-electron-control","archiveSHA256":selection["sha256"],
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
         "electron":"44.5.1","runnerBuild":build,"appKitFinished":appkit,
@@ -125,7 +126,8 @@ def main():
 
 if __name__=="__main__":
     try:main()
-    except (KeyError,ValueError,TypeError,subprocess.SubprocessError,OSError):
+    except (KeyError,ValueError,TypeError,subprocess.SubprocessError,OSError) as exc:
         import collect_venue
-        print("BROWSER_ELECTRON_CONTROL_UNVERIFIED phase="+collect_venue.phase,file=sys.stderr)
+        code=str(exc) if type(exc) is ValueError and re.fullmatch(r"[a-z-]{1,48}",str(exc)) else "unverified-native-step"
+        print("BROWSER_ELECTRON_CONTROL_UNVERIFIED reason="+code+" phase="+collect_venue.phase,file=sys.stderr)
         sys.exit(1)

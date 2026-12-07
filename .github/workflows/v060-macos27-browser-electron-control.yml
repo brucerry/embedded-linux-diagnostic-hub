@@ -1,7 +1,7 @@
 name: Hub macOS 27 browser-quarantined Electron control
 on:
   push:
-    branches: [ci/v060-macos27-browser-electron-control-20261207]
+    branches: [ci/v060-macos27-electron-admission-20261207]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos27-browser-electron-control-20261207' && github.run_attempt == 1
+      github.ref == 'refs/heads/ci/v060-macos27-electron-admission-20261207' && github.run_attempt == 1
     runs-on: xcode-27
     timeout-minutes: 15
     env:
@@ -41,7 +41,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
           test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
           test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
-          test "$GITHUB_REF" = refs/heads/ci/v060-macos27-browser-electron-control-20261207
+          test "$GITHUB_REF" = refs/heads/ci/v060-macos27-electron-admission-20261207
           [[ "$(/usr/bin/sw_vers -productVersion)" =~ ^27\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]
           test -d '/Applications/Google Chrome for Testing.app'
           test -x /usr/local/share/chromedriver-mac-arm64/chromedriver
@@ -56,6 +56,7 @@ jobs:
           /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors controller/tests/hosted-macos-first-open/witness.swift -o "$work/witness"
           [[ "$("$work/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
           (cd controller && python3 -B -m unittest discover -s tests/hosted-macos-archive-intake -q)
+          (cd controller/tests/hosted-macos-archive-intake && python3 -B -c 'import os; from collect_archive import control_admission; control_admission(os.environ)')
           (cd frozen && npm ci --ignore-scripts)
           node "$expected/build.cjs" "$GITHUB_WORKSPACE/frozen" "$work"
           test -f "$work/out/mac-arm64/Hub Witness Control.app/Contents/Info.plist"

@@ -460,11 +460,18 @@ def require_helper_observation(launch):
           "helper-diagnostic-unverified")
 
 
+CONTROL_REF="refs/heads/ci/v060-macos27-electron-admission-20261207"
+
+def control_admission(env):
+    want={"GITHUB_REF":CONTROL_REF,"GITHUB_RUN_ATTEMPT":"1","GITHUB_ACTIONS":"true",
+          "GITHUB_EVENT_NAME":"push","GITHUB_REPOSITORY":"brucerry/embedded-linux-diagnostic-hub",
+          "RUNNER_ENVIRONMENT":"github-hosted","RUNNER_OS":"macOS","RUNNER_ARCH":"ARM64"}
+    guard(all(env.get(k)==v for k,v in want.items()),"control-venue")
+
 def browser_fixture(archive,selection,*,expansion=None,post_download=None):
     guard((expansion is None)==(post_download is None),"invalid-control-shape")
     if expansion is not None:
-        guard(os.environ.get("GITHUB_REF")=="refs/heads/ci/v060-macos-quarantined-electron-20261205"
-              and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","control-venue")
+        control_admission(os.environ)
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
           os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","wrong-runner")
