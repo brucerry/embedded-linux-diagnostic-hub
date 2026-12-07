@@ -1,0 +1,109 @@
+name: Hub same-byte native macOS launch control
+on:
+  push:
+    branches: [ci/v060-macos-launch-route-control-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-first-open
+  cancel-in-progress: false
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-launch-route-control-20261207' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+      PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: frozen
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Package only the disposable native AppKit control
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C frozen rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C frozen rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C frozen status --porcelain)"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          umask 077
+          work="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/hub-appkit-control.XXXXXXXX")"
+          app="$work/Hub Witness Control.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          python3 - "$app" "$work" <<'BUNDLE'
+          import pathlib,plistlib,re,sys
+          root,work=map(pathlib.Path,sys.argv[1:])
+          assert re.fullmatch(r"/[A-Za-z0-9_./-]+",str(work))
+          with (root/"Contents/Info.plist").open("xb") as f:
+              plistlib.dump({"CFBundleIdentifier":"com.diagnostic-hub.ci.witness-control",
+                  "CFBundleExecutable":"Hub Witness Control","CFBundleName":"Hub Witness Control",
+                  "CFBundlePackageType":"APPL","CFBundleVersion":"1"},f)
+          (root/"Contents/Resources/appkit-control-marker").write_bytes(b"owned AppKit control")
+          BUNDLE
+          test "$(shasum -a 256 controller/tests/hosted-macos-first-open/argument-control.swift | cut -d' ' -f1)" = 20ede866be52d020bcbde2dbc87c3d4839c5d432bd0e3b582e7d63cb9f984f86
+          /usr/bin/xcrun swiftc -swift-version 5 controller/tests/hosted-macos-first-open/argument-control.swift -o "$app/Contents/MacOS/Hub Witness Control"
+          /usr/bin/codesign --sign - "$app"
+          archive="$work/Diagnostic-Hub-macos-arm64.zip"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+          python3 - "$app" "$archive" "$work/selection.json" <<'PYTHON'
+          import hashlib,json,pathlib,sys
+          app,archive,out=map(pathlib.Path,sys.argv[1:])
+          def sha(p):
+              with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          size=archive.stat().st_size
+          assert 0<size<=268435456
+          with out.open("x") as f:
+              json.dump({"sha256":sha(archive),"size":size,
+                  "exec":sha(app/"Contents/MacOS/Hub Witness Control"),
+                  "runtimeKind":"appkit","asar":sha(app/"Contents/Resources/appkit-control-marker"),"info":sha(app/"Contents/Info.plist")},f)
+          PYTHON
+          printf 'HUB_CONTROL=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Verify policy and observe browser-first and pristine control
+        working-directory: controller
+        shell: bash
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors tests/hosted-macos-first-open/witness.swift -o "$HUB_CONTROL/witness"
+          test "$("$HUB_CONTROL/witness" --compile-probe)" = '{"outcome":"compiled-not-launched"}'
+          export HUB_CONTROL_WITNESS="$HUB_CONTROL/witness"
+          export HUB_NODE="$(command -v node)"
+          python3 -B -m unittest discover -s tests/hosted-macos-archive-intake -q
+          node --test tests/hosted-macos-archive-intake/reader.test.cjs tests/hosted-macos-archive-intake/read-native-startup.test.cjs
+          cd tests/hosted-macos-archive-intake
+          (ulimit -f 1048576; python3 -B - "$HUB_CONTROL" <<'PY'
+          import json,os,stat,sys
+          from pathlib import Path
+          from argument_route_calibration import run_calibration
+          root=Path(sys.argv[1])
+          assert root.resolve(strict=True)==root and root.parent==Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          p=root/"selection.json"
+          fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+          with os.fdopen(fd,"rb") as f:
+              st=os.fstat(f.fileno()); assert stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.getuid()
+              raw=f.read(4097); assert 0<len(raw)<=4096 and len(raw)==st.st_size
+          run_calibration(root,json.loads(raw))
+          PY
+          )
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
