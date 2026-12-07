@@ -54,10 +54,10 @@ async function main(args) {
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
     const quitMode=/^--results-quit-(save|cancel)$/.exec(option)?.[1];
     const failureMode=/^--results-enospc-(plain|cancel)$/.exec(option)?.[1];
-    const resultsTimed=option==='--results-memory-normal-timed';
+    const resultsTimed=option==='--results-memory-normal-timed'?'normal':option==='--results-memory-mixed-timed'?'mixed':false;
     const resultsSeries=option==='--results-memory-repeat'||resultsTimed;
     const resultsCancel=option==='--results-cancel'||Boolean(quitMode)||Boolean(failureMode);
-    a.ok(args.length===4 || (args.length===5 && ['--results-memory-normal-timed','--results-memory-repeat','--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--results-memory-mixed-timed','--results-memory-normal-timed','--results-memory-repeat','--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
@@ -73,7 +73,7 @@ async function main(args) {
         fs.closeSync(fs.openSync(f,'wx',0o600));
         return phase=>{
             a.match(phase,/^[a-z0-9-]{3,44}$/);
-            a.ok(fs.lstatSync(f).size<2048);
+            a.ok(fs.lstatSync(f).size<4096);
             fs.appendFileSync(f,phase+'\n',{encoding:'utf8',flag:'a'});
         };
     };
