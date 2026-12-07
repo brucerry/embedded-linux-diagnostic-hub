@@ -5,9 +5,10 @@ const {setTimeout:sleep}=require('node:timers/promises');
 const plan=Object.freeze({slotMs:30000,warmupCycles:6,measuredCycles:20,completionSlackMs:5000});
 async function runSlot(cycle,ordinal,phase,target,clock,wait){
     await cycle(ordinal,phase,async()=>{
-        const remains=target-clock();
-        if(remains>0)await wait(Math.ceil(remains));
-        if(clock()<target)throw Object.assign(Error('Save sample preceded the slot boundary'),{code:'save-clock-early'});
+        for(let sleeps=0;clock()<target;sleeps++){
+            if(sleeps===16)throw Object.assign(Error('Save clock did not reach the slot boundary'),{code:'save-clock-stalled'});
+            await wait(Math.max(1,Math.ceil(target-clock())));
+        }
         if(clock()>target+plan.completionSlackMs)throw Object.assign(Error('Save slot exceeded permitted jitter'),{code:'save-clock-late'});
     });
     a.ok(clock()<=target+plan.completionSlackMs,'Save checkpoint exceeded permitted jitter');

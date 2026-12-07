@@ -95,10 +95,10 @@ async function runRepeatedResults(args){
             a.equal(r.cancelWaitedForClose,mode==='cancel');
         }
         if(boundary){
-            if(firstSlot)stage('boundary-wait');
+            stage(firstSlot?'boundary-wait':'case-'+(i+1)+'-boundary');
             try {await boundary();}
             catch(error){
-                if(firstSlot&&['save-clock-early','save-clock-late'].includes(error?.code))stage(error.code);
+                if(['save-clock-stalled','save-clock-late'].includes(error?.code))stage(error.code);
                 throw error;
             }
             if(firstSlot)stage('boundary-reached');
