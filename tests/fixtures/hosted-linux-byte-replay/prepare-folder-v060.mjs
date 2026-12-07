@@ -14,12 +14,12 @@ const identity = stat => Object.fromEntries(['dev', 'ino', 'uid', 'mode', 'nlink
 const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
 const source = '490ce48ee091815317b52352b819ab59b1190c2e';
 const tree = '9f5c5186e66b5fea5c385e13fc987b832568815d';
-const asarPin = 'f80088f89c6be759ca4465cfff1dfb0313d7c97b0a40b5ac62d69f37c2e32ad9';
+const asarPin = '51a19b6d3cac9e4cd32d666faa2f6d92ff2b443c7b3167c3120011e8db75fa63';
 const git = argv => execFileSync('/usr/bin/git', argv, { encoding: 'utf8' }).trim();
 // This workflow is explicitly diagnostic only. Verify the full exact overlay, not merely modified paths.
-const overlaySHA256 = 'dcfea13ed90a9eaec7ef191a073ec01d461e21fdd438da632a0301e111dcd5e0';
+const overlaySHA256 = 'c2a3adf0ee2d20a612f21b532e82de6e8035cee61de59edc38c918502bdf1626';
 const diagnosticFiles = [
-  ['electron/linux-native-backend.ts', '90ef1591765f56b5972b67b42db91f5919f53cc87c430b5baf299ce2e77808b0'],
+  ['electron/linux-native-backend.ts', 'f77cb2d7ba2482573fc7de45b625e907b21d75cae56b202ff3f86411a751e87d'],
   ['electron/linux-native-host.ts', '6fba2e0d5acfcc9d315ee52048accb21a3904aaeb56b5dcb97dbab3f91c64ebf'],
   ['electron/linux-permanent-setup.ts', '324d2c96fa4e77d9afc2fb897aaec49a5d9aa0d5f0b610a93679302c0e5bdd67'],
 ];

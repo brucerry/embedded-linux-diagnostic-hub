@@ -1,8 +1,8 @@
 diff --git a/electron/linux-native-backend.ts b/electron/linux-native-backend.ts
-index 7c2db70..6fdaa35 100644
+index 7c2db70..a3f1f10 100644
 --- a/electron/linux-native-backend.ts
 +++ b/electron/linux-native-backend.ts
-@@ -369,8 +369,13 @@ function createBackend(
+@@ -369,10 +369,15 @@ function createBackend(
                  : value.uid !== 0 && value.uid !== plan.host.uid) ||
              (value.mode & 0o7022) !== 0 ||
              (privateDirectory && (value.mode & 0o077) !== 0)
@@ -15,9 +15,68 @@ index 7c2db70..6fdaa35 100644
              fail('NATIVE_DIRECTORY_IDENTITY');
 +        }
      };
-     const regular = (value: Stats, cap: number, privateFile: boolean) => {
+-    const regular = (value: Stats, cap: number, privateFile: boolean) => {
++    const regular = (value: Stats, cap: number, privateFile: boolean, traceRole = 'other-file') => {
          if (
-@@ -1278,6 +1283,7 @@ function createBackend(
+             !value.isFile() ||
+             value.isSymbolicLink() ||
+@@ -389,8 +394,25 @@ function createBackend(
+             value.size > cap ||
+             (value.mode & 0o7022) !== 0 ||
+             (privateFile && (value.mode & 0o077) !== 0)
+-        )
++        ) {
++            // Observer only. The original guard above remains the sole reason for refusal.
++            // Logging failures cannot replace the original refusal.
++            try {
++                const field = !value.isFile() ? 'not-regular'
++                    : value.isSymbolicLink() ? 'symlink'
++                    : value.nlink !== 1 ? 'link-count'
++                    : value.uid !== plan.host.uid ? 'owner'
++                    : !Number.isSafeInteger(value.ino) || value.ino <= 0 ? 'inode'
++                    : !Number.isSafeInteger(value.dev) || value.dev < 0 ? 'device'
++                    : !Number.isFinite(value.mtimeMs) ? 'mtime'
++                    : !Number.isFinite(value.ctimeMs) ? 'ctime'
++                    : !Number.isSafeInteger(value.size) || value.size < 0 || value.size > cap ? 'size-bound'
++                    : (value.mode & 0o7022) !== 0 ? 'mode-special-or-writable'
++                    : privateFile && (value.mode & 0o077) !== 0 ? 'mode-not-private' : 'unclassified';
++                traceSetupFixture('file-identity', traceRole, Error(field));
++            } catch { /* do not change refusal or ownership */ }
+             fail('NATIVE_REGULAR_IDENTITY');
++        }
+     };
+     // Pinned ancestors prevent an alias/replacement from redirecting an operation into a foreign parent.
+     const pin = (directory: string) => {
+@@ -483,7 +505,8 @@ function createBackend(
+         const parent = pin(path.posix.dirname(file)),
+             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+             before = stat(anchored);
+-        regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile);
++        regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile,
++            proc ? 'proc-stat' : file === plan.host.sourceRoot + '/' + SETUP_PAYLOAD ? 'source-descriptor' : 'other-metadata');
+         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
+             active = fstat(fd);
+         if (!sameInode(before, active)) fail('NATIVE_READ_CHANGED');
+@@ -530,7 +553,7 @@ function createBackend(
+         const parent = pin(path.posix.dirname(file)),
+             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+             before = stat(anchored);
+-        regular(before, expectedBytes, false);
++        regular(before, expectedBytes, false, inside(plan.host.sourceRoot, file) ? 'envelope-hash' : 'other-hash');
+         if (before.size !== expectedBytes) fail('NATIVE_PAYLOAD_SIZE');
+         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
+             active = fstat(fd),
+@@ -591,7 +614,8 @@ function createBackend(
+                     plainDirectory(currentStat, file);
+                     visit(file);
+                 } else if (!files.has(relative)) fail('NATIVE_FOREIGN_CONTENT');
+-                else regular(currentStat, 2 * 1024 ** 3, false);
++                else regular(currentStat, 2 * 1024 ** 3, false,
++                    directory === plan.host.sourceRoot ? 'envelope-member' : 'installed-member');
+             }
+         };
+         visit(directory);
+@@ -1278,6 +1302,7 @@ function createBackend(
                  state.failed = true;
                  state.code = 'NATIVE_REFUSAL';
              }
@@ -25,7 +84,7 @@ index 7c2db70..6fdaa35 100644
              throw Error(state.code);
          }
      };
-@@ -2959,3 +2965,43 @@ function createBackend(
+@@ -2959,3 +2984,46 @@ function createBackend(
      };
      return backend;
  }
@@ -36,9 +95,12 @@ index 7c2db70..6fdaa35 100644
 +    backend: ['operation'],
 +    loader: ['pin', 'hash', 'identity', 'load', 'readback'],
 +    directory: ['proc-root', 'proc-process', 'fixture', 'other-parent'],
++    'file-identity': ['proc-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'],
 +});
 +const reasons = new Set([
 +    'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW',
++    'not-regular','symlink','link-count','owner','inode','device',
++    'mtime','ctime','size-bound','mode-special-or-writable','mode-not-private',
 +    'NATIVE_HOST_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_METADATA',
 +    'NATIVE_SOURCE_VERSION','NATIVE_LAYOUT','NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED',
 +    'NATIVE_REFUSAL','NATIVE_DEADLINE','NATIVE_FOREIGN_CONTENT','NATIVE_INVENTORY_BOUND',

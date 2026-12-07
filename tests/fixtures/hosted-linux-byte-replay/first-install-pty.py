@@ -267,9 +267,11 @@ def emit_fixed_trace(output, seen):
         'backend': {'operation'},
         'loader': {'pin', 'hash', 'identity', 'load', 'readback'},
         'directory': {'proc-root', 'proc-process', 'fixture', 'other-parent'},
+        'file-identity': {'proc-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'},
     }
     codes = {
         'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW','NATIVE_HOST_IDENTITY',
+        'not-regular','symlink','link-count','owner','inode','device','mtime','ctime','size-bound','mode-special-or-writable','mode-not-private',
         'NATIVE_PARENT_CHANGED','NATIVE_METADATA','NATIVE_SOURCE_VERSION','NATIVE_LAYOUT',
         'NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED','NATIVE_REFUSAL','NATIVE_DEADLINE',
         'NATIVE_FOREIGN_CONTENT','NATIVE_INVENTORY_BOUND','LINUX_PERMANENT_DEADLINE',
