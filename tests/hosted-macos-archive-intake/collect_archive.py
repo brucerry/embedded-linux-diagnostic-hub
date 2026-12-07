@@ -63,10 +63,11 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         # SHA verifies the file data before Archive Utility is allowed to open it.
         return (f.st_dev,f.st_ino,f.st_size,f.st_mtime_ns)
     bound=fingerprint()
-    end=now()+6
+    end=now()+(12 if require_event else 6)
     first=None
     previous=None
-    for count in range(1,9):
+    max_reads=16 if require_event else 8
+    for count in range(1,max_reads+1):
         guard(fingerprint()==bound and list(archive.parent.iterdir())==[archive],
               "metadata-file-changed")
         before=inspect(archive,QUARANTINE)
@@ -83,7 +84,7 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
             if good and previous==candidate:
                 return before,origin,{"initialQuarantineClass":first[0],"initialOriginClass":first[1],
                                       "quarantineClass":q,"originClass":o,"samples":count}
-            if now()>=end or count==8:
+            if now()>=end or count==max_reads:
                 raise ValueError("stock-marker-event-unsettled")
             previous=candidate if good else None
         elif (q in ("browser-marked","browser-marked-no-event") and o=="exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:

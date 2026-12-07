@@ -1,0 +1,86 @@
+name: Hub macOS 27 browser-quarantined Electron control
+on:
+  push:
+    branches: [ci/v060-macos27-browser-electron-control-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-first-open
+  cancel-in-progress: false
+jobs:
+  control:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos27-browser-electron-control-20261207' && github.run_attempt == 1
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+      PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: frozen
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Package only the disposable same-version Electron control
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
+          test "$GITHUB_REF" = refs/heads/ci/v060-macos27-browser-electron-control-20261207
+          [[ "$(/usr/bin/sw_vers -productVersion)" =~ ^27\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]
+          test -d '/Applications/Google Chrome for Testing.app'
+          test -x /usr/local/share/chromedriver-mac-arm64/chromedriver
+          test -d '/System/Library/CoreServices/Applications/Archive Utility.app'
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C frozen rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C frozen rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C frozen status --porcelain)"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          expected="$GITHUB_WORKSPACE/controller/tests/hosted-macos-electron-control"
+          work="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/hub-electron-control.XXXXXXXX")"
+          /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors controller/tests/hosted-macos-first-open/witness.swift -o "$work/witness"
+          [[ "$("$work/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
+          (cd controller && python3 -B -m unittest discover -s tests/hosted-macos-archive-intake -q)
+          (cd frozen && npm ci --ignore-scripts)
+          node "$expected/build.cjs" "$GITHUB_WORKSPACE/frozen" "$work"
+          test -f "$work/out/mac-arm64/Hub Witness Control.app/Contents/Info.plist"
+          app="$work/out/mac-arm64/Hub Witness Control.app"
+          archive="$work/Diagnostic-Hub-macos-arm64.zip"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+          python3 - "$app" "$archive" "$work/selection.json" <<'PYTHON'
+          import hashlib,json,pathlib,sys
+          app,archive,out=map(pathlib.Path,sys.argv[1:])
+          def sha(p):
+              with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          size=archive.stat().st_size
+          assert 0<size<=268435456
+          with out.open("x") as f:
+              json.dump({"sha256":sha(archive),"size":size,
+                  "exec":sha(app/"Contents/MacOS/Hub Witness Control"),
+                  "asar":sha(app/"Contents/Resources/app.asar"),"info":sha(app/"Contents/Info.plist")},f)
+          PYTHON
+          printf 'HUB_CONTROL=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Observe the downloaded control without changing quarantine or policy
+        working-directory: controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HUB_CONTROL_WITNESS="$HUB_CONTROL/witness"
+          (ulimit -f 1048576; python3 -B tests/hosted-macos-archive-intake/electron_quarantine_control.py "$HUB_CONTROL")
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'

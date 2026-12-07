@@ -91,6 +91,8 @@ def open_control(folder,result,selection,gate):
         window=w.get("outcome")
         guard(window in ("app-window-observed","app-window-unresolved","window-census-unavailable"),
               "control-window-result")
+        appkit=w.get("appKitFinished")
+        guard(type(appkit) is bool,"control-appkit-result")
         mount_class="read-only" if os.statvfs(actual).f_flag&os.ST_RDONLY else "writable-mount"
         relocated=actual!=bundle
     finally:
@@ -98,8 +100,13 @@ def open_control(folder,result,selection,gate):
         guard(quit=={"outcome":"normal-quit-observed"},"control-quit")
     guard(root_proc(pid) is None and gate()=="assessments enabled","control-closure")
     set_phase("helper-diagnostic-finalization")
+    build=subprocess.run(("/usr/bin/sw_vers","-buildVersion"),check=True,timeout=3,capture_output=True).stdout.decode("ascii").strip()
+    guard(__import__("re").fullmatch(r"[0-9]{2}[A-Z][0-9]{2,6}[a-z]?",build) is not None,"control-runner-build")
     receipt={"kind":"browser-quarantined-electron-control","archiveSHA256":selection["sha256"],
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
+        "electron":"44.5.1","runnerBuild":build,"appKitFinished":appkit,
+        "quarantineEventLinked":True,"runtimeBytesMatched":True,"nativeArch":"arm64",
+        "controlExecutableSHA256":selection["exec"],"controlAsarSHA256":selection["asar"],
         "windowObservation":window,"runtimePathDiffers":relocated,"runtimeMount":mount_class,
         "normalQuitObserved":True,"policyUnchanged":True,"hubLaunched":False,
         "externalDownloadProven":False,"firstOpenQualified":False}
