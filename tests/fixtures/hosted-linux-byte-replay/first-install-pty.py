@@ -19,7 +19,7 @@ import time
 VERSION = '0.6.0'
 PRODUCT_SOURCE = '490ce48ee091815317b52352b819ab59b1190c2e'
 STATE = {'fds': set(), 'submitted': False, 'pid': None, 'waited': False,
-         'eof': False, 'first_set': False, 'first': None, 'child': False}
+         'eof': False, 'consent': False, 'installerRetained': False, 'first_set': False, 'first': None, 'child': False}
 
 
 def require(value, reason):
@@ -204,6 +204,10 @@ def main(args):
             else:
                 require(len(output) + len(part) <= 131072, 'PTY_OUTPUT_CAP')
                 output.extend(part)
+                if (not STATE['installerRetained'] and
+                        b'\nLinux setup stopped with retained unresolved ownership. Preserve this process and its artifacts.'
+                        in b'\n' + output):
+                    STATE['installerRetained'] = True
                 at = 0
                 while at < len(part):
                     count = os.write(transcript, part[at:])
@@ -212,6 +216,7 @@ def main(args):
                 if not consent and expected_review(request, pending_review.append(part)):
                     require(os.write(master, b'apply no-menu\n') == 14, 'PTY_CONSENT_WRITE')
                     consent = True
+                    STATE['consent'] = True
     # Close only after actual direct child retirement and slave EOF, never to stop a live helper.
     os.close(master)
     STATE['fds'].remove(master)
@@ -249,6 +254,34 @@ def main(args):
     sys.stdout.flush()
 
 
+def safe_failure_phase(state, error):
+    known = frozenset({
+        'PTY_INPUT', 'PTY_INPUT_CHANGED', 'PTY_INPUT_CAP', 'PTY_ARGUMENT', 'PTY_HOST', 'PTY_REQUEST_HASH', 'PTY_REQUEST_KEYS',
+        'PTY_SCOPE', 'PTY_ROOT', 'PTY_FIXED_PATHS', 'PTY_PARENT',
+        'PTY_TARGET_NOT_FRESH', 'PTY_EXECUTABLE', 'PTY_DEADLINE_RETAINED',
+        'PTY_OUTPUT_CAP', 'PTY_TRANSCRIPT_WRITE', 'PTY_CONSENT_WRITE',
+        'PTY_HELPER_NONPASS', 'PTY_RESULT_WRITE',
+    })
+    args = error.args if isinstance(error, RuntimeError) else ()
+    code = args[0] if len(args) == 1 and isinstance(args[0], str) and args[0] in known else 'unclassified'
+    submitted, waited, eof = (state[key] is True for key in ('submitted', 'waited', 'eof'))
+    consent = state.get('consent') is True
+    if not submitted:
+        phase = 'pre-launch'
+    elif waited and eof:
+        phase = 'post-retirement'
+    elif consent:
+        phase = 'terminal-after-consent'
+    else:
+        phase = 'terminal-before-consent'
+    return {
+        'phase': phase, 'reason': code,
+        'consentSent': consent, 'childWaited': waited, 'ptyEOF': eof,
+        'installerRetained': state.get('installerRetained') is True,
+        'retainingOwnership': bool(state['fds']) or (submitted and not waited),
+    }
+
+
 if __name__ == '__main__':
     try:
         main(sys.argv[1:])
@@ -261,6 +294,8 @@ if __name__ == '__main__':
         unknown = bool(STATE['fds']) or (STATE['submitted'] and not STATE['waited'])
         try:
             sys.stderr.write('Fixed Linux PTY fixture nonpassing; preserve originals and owners.\n')
+            sys.stderr.write('Linux PTY observation: ' + json.dumps(
+                safe_failure_phase(STATE, STATE['first']), sort_keys=True) + '\n')
             sys.stderr.flush()
         except BaseException:
             pass
