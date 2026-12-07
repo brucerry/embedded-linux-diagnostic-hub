@@ -14,3 +14,21 @@ test('an overrun cannot be silently skipped or backfilled',async()=>{
  await a.rejects(runTimedSaves({clock:()=>now,wait:async ms=>{now+=ms;},
   cycle:async(i,phase,boundary)=>{now+=35001;await boundary();}}),/exceeded/);
 });
+
+const {runFirstWarmupSlot}=require('./normal-save-timing.cjs');
+test('diagnostic exercises only the original first 30-second boundary and refuses early, late and checkpoint overrun',async()=>{
+  const once=async(delta,post=0)=>{
+    let now=0,visits=0;
+    try{
+      return await runFirstWarmupSlot({clock:()=>now,wait:async ms=>{now+=ms+delta;},
+        cycle:async(i,phase,boundary)=>{
+          visits++;a.equal(i,1);a.equal(phase,'warmup');now=450.25;
+          await boundary();now+=post;
+        }});
+    }finally{a.equal(visits,1);}
+  };
+  a.deepEqual(await once(0),{elapsedMs:30000,slotMs:30000});
+  await a.rejects(once(-1),{code:'save-clock-early'});
+  await a.rejects(once(5001),{code:'save-clock-late'});
+  await a.rejects(once(0,5001),/checkpoint exceeded/);
+});

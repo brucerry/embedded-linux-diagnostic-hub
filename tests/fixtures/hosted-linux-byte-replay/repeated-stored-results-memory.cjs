@@ -6,7 +6,7 @@ const {readPss}=require('./results-memory-preflight.cjs');
 const {checkpointByRole,compareRoleCheckpoints}=require('./role-pss.cjs');
 const schedule=Object.freeze(['normal','cancel','enospc','normal','enospc','cancel','normal']);
 const roles=['main','renderer','helpers'];
-const {runTimedSaves,plan}=require('./normal-save-timing.cjs');
+const {runTimedSaves,runFirstWarmupSlot,plan}=require('./normal-save-timing.cjs');
 const pairedBlock=['normal','cancel','enospc','normal','enospc','cancel'];
 const mixedMeasured=Object.freeze([...pairedBlock,...pairedBlock,...pairedBlock,'normal','normal']);
 function timedMode(timing,ordinal,phase){
@@ -38,7 +38,8 @@ function summarize(rows){
 }
 
 async function runRepeatedResults(args){
-    const {app,page,expect,identity,work,stage,timed=false}=args;
+    const {app,page,expect,identity,work,stage,timed=false,firstSlot=false}=args;
+    a.ok(!firstSlot||!timed);
     a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
     const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
     a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
@@ -75,10 +76,14 @@ async function runRepeatedResults(args){
         if(mode==='normal'){
             for(const j of [1,2]){
                 const file=path.join(work,'capture-'+j+'.json');
+                if(firstSlot)stage('save-'+j+'-picker');
                 a.ok(!fs.existsSync(file));
                 await series.invoke(file);
+                if(firstSlot)stage('save-'+j+'-ui-result');
                 await expect(series.results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:10000});
+                if(firstSlot)stage('save-'+j+'-verify-bytes');
                 match((await series.verify(file)).digest);
+                if(firstSlot)stage('save-'+j+'-dispose');
                 fs.unlinkSync(file);
             }
         }else{
@@ -89,13 +94,25 @@ async function runRepeatedResults(args){
             a.equal(r.classification,mode==='enospc'?'ENOSPC':'cancelled');
             a.equal(r.cancelWaitedForClose,mode==='cancel');
         }
-        if(boundary)await boundary();
+        if(boundary){
+            if(firstSlot)stage('boundary-wait');
+            try {await boundary();}
+            catch(error){
+                if(firstSlot&&['save-clock-early','save-clock-late'].includes(error?.code))stage(error.code);
+                throw error;
+            }
+            if(firstSlot)stage('boundary-reached');
+        }
         stage('case-'+(i+1)+'-clean');
+        if(firstSlot)stage('quiescent-sample');
         await row(phase??mode);
+        if(firstSlot)stage('quiescent-verified');
         executionModes.push(mode);
     };
-    let timing;
-    if(timed)
+    let timing,diagnostic;
+    if(firstSlot)
+        diagnostic=await runFirstWarmupSlot({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,'normal',phase,boundary)});
+    else if(timed)
         timing=await runTimedSaves({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,timedMode(timed,ordinal,phase),phase,boundary)});
     else
         for(const [i,mode] of schedule.entries())await runCycle(i,mode);
@@ -122,7 +139,7 @@ async function runRepeatedResults(args){
     stage('series-retired');
     return {gc:'normal',oneLaunch:true,ownerStable:true,equalCatalog:true,verifiedData:true,
         twoSaveAttemptsPerCycle:true,finalCatalogEmpty:true,checkpoints:rows.length,
-        ...(timed?{timing,normalOnly:timed==='normal',measured}:{cycles:summarize(rows)}),
+        ...(firstSlot?{diagnostic}:timed?{timing,normalOnly:timed==='normal',measured}:{cycles:summarize(rows)}),
         reviewedLimitsApplied:false,fullMemoryQualification:false};
 }
 module.exports={runRepeatedResults,summarize,schedule,timedMode,byMode,mixedMeasured};
