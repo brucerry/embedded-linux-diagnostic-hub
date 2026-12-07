@@ -1,0 +1,43 @@
+name: Hub macOS 27 read-only prompt visibility preflight
+on:
+  push:
+    branches: [ci/v060-macos27-prompt-preflight-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-first-open
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos27-prompt-preflight-20261207' &&
+      github.run_attempt == 1 }}
+    name: macOS 27 existing visibility permission
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - name: Read existing authorization without requesting it
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 27.* ]]
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+          [[ "$(/usr/bin/stat -f %u /dev/console)" == "$(id -u)" && "$(id -u)" != 0 ]]
+          /bin/launchctl print "gui/$(id -u)" >/dev/null
+          d="$(mktemp -d "${RUNNER_TEMP:?}/hub-prompt-preflight.XXXXXXXX")"
+          trap 'rm -rf -- "$d"' EXIT
+          cat > "$d/probe.swift" <<'SWIFT'
+          import CoreGraphics
+          let permission = CGPreflightScreenCaptureAccess()
+          print(permission ? "existing-access-present" : "no-existing-access")
+          SWIFT
+          /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors "$d/probe.swift" -o "$d/probe"
+          status="$("$d/probe")"
+          case "$status" in
+            existing-access-present|no-existing-access) ;;
+            *) exit 1 ;;
+          esac
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+          printf '::notice title=Existing prompt observation prerequisite::%s\n' "$status"
