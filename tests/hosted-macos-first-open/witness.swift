@@ -67,14 +67,41 @@ struct PromptReceipt: Codable {
     var status: String
     var newSystemWindows: Int? = nil
     var exactAppTitleMatches: Int? = nil
+    var windowMs: Int? = nil
+    var namedKinds: [String]? = nil
 }
 
 // Window IDs and titles remain in this process. An admitted observation is not a denial verdict.
-func promptSnapshot() -> [UInt32: Bool]? {
+private func promptKind(_ text: String) -> String? {
+    guard text.utf8.count <= 200 else { return nil }
+    let heads = ["Diagnostic Hub", "Diagnostic Hub.app"]
+    let quoted = heads.flatMap { ["“" + $0 + "”", "\"" + $0 + "\""] }
+    let linked = heads.contains(text) || quoted.contains { head in
+        guard text.hasPrefix(head) else { return false }
+        guard let next = text.dropFirst(head.count).first else { return true }
+        return " .:?!".contains(next)
+    }
+    guard linked else { return nil }
+    let normalized = text.lowercased()
+    if normalized.contains("developer cannot be verified") ||
+       normalized.contains("unidentified developer") ||
+       (normalized.contains("cannot check") && normalized.contains("malicious software")) {
+        return "trust-warning"
+    }
+    if normalized.contains("will damage") || normalized.contains("contains malware") {
+        return "malware-warning"
+    }
+    if normalized.contains("downloaded from the internet") || normalized.contains("sure you want to open") {
+        return "download-confirmation"
+    }
+    return "app-named-other"
+}
+
+func promptSnapshot() -> [UInt32: Set<String>]? {
     guard CGPreflightScreenCaptureAccess(),
           let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID)
               as? [[String: Any]], rows.count <= 256 else { return nil }
-    var accepted: [UInt32: Bool] = [:]
+    var accepted: [UInt32: Set<String>] = [:]
     for row in rows {
         guard let owner = row[kCGWindowOwnerPID as String] as? NSNumber, owner.int32Value > 1,
               let app = NSRunningApplication(processIdentifier: owner.int32Value), !app.isTerminated,
@@ -84,19 +111,17 @@ func promptSnapshot() -> [UInt32: Bool]? {
         else { continue }
         guard accepted[window.uint32Value] == nil else { return nil }
         let title = row[kCGWindowName as String] as? String
-        accepted[window.uint32Value] = title.map {
-            $0.utf8.count <= 200 && ($0 == "Diagnostic Hub" || $0 == "“Diagnostic Hub”" ||
-                $0 == "Diagnostic Hub.app" || $0 == "“Diagnostic Hub.app”")
-        } ?? false
+        accepted[window.uint32Value] = Set(title.flatMap(promptKind).map { [$0] } ?? [])
     }
     return accepted
 }
 
-func promptDelta(_ before: [UInt32: Bool]?, _ after: [UInt32: Bool]?, sameGui: Bool) -> PromptReceipt {
-    guard sameGui, let before, let after else { return PromptReceipt(status: "unavailable") }
+func promptDelta(_ before: [UInt32: Set<String>]?, _ after: [UInt32: Set<String>]?, sameGui: Bool, windowMs: Int) -> PromptReceipt {
+    guard sameGui, (34900...35750).contains(windowMs), let before, let after else { return PromptReceipt(status: "unavailable") }
     let fresh = after.filter { before[$0.key] == nil }
     return PromptReceipt(status: "observed", newSystemWindows: fresh.count,
-                         exactAppTitleMatches: fresh.values.filter { $0 }.count)
+                         exactAppTitleMatches: fresh.values.filter { !$0.isEmpty }.count, windowMs: windowMs,
+                         namedKinds: Set(fresh.values.flatMap { $0 }).sorted())
 }
 
 func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil) -> Receipt {
@@ -114,7 +139,7 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
 
     let observePrompt = ProcessInfo.processInfo.environment["HUB_CAPTURE_PROMPT_METADATA"] == "1"
     let baseline = observePrompt ? promptSnapshot() : nil
-    var newPromptWindows: [UInt32: Bool]? = baseline == nil ? nil : [:]
+    var newPromptWindows: [UInt32: Set<String>]? = baseline == nil ? nil : [:]
     var nextPoll = 0.0
     func pollPrompt() {
         if newPromptWindows == nil { return }
@@ -123,16 +148,18 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
         nextPoll = now + 0.75
         guard let sample = promptSnapshot(), let baseline else { newPromptWindows = nil; return }
         for (key, matches) in sample where baseline[key] == nil {
-            let previouslyMatched = newPromptWindows?[key] ?? false
-            newPromptWindows?[key] = previouslyMatched || matches
+            let previouslyMatched = newPromptWindows?[key] ?? []
+            newPromptWindows?[key] = previouslyMatched.union(matches)
         }
         if (newPromptWindows?.count ?? 0) > 256 { newPromptWindows = nil }
     }
+    var requestUptime = 0.0
     func report(_ raw: Receipt) -> Receipt {
         pollPrompt()
         if !observePrompt { return raw }
         var row = raw
-        row.systemPromptObservation = promptDelta(baseline, newPromptWindows, sameGui: true)
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - requestUptime) * 1000)
+        row.systemPromptObservation = promptDelta(baseline, newPromptWindows, sameGui: true, windowMs: elapsed)
         return row
     }
     let box = CompletionBox()
@@ -160,6 +187,7 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
         else { return Receipt(outcome: "witness-root-unverified") }
         configuration.arguments = ["--hub-mac-startup-witness=" + root]
     }
+    requestUptime = ProcessInfo.processInfo.systemUptime
     NSWorkspace.shared.openApplication(at: requested, configuration: configuration) { app, error in
         if let error {
             let e = error as NSError
@@ -182,10 +210,10 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
                         executable: image.path, runtimeBundle: actual.path,
                         launchEpochMs: Int64(openedAt.timeIntervalSince1970 * 1000)))
     }
-    let deadline = ProcessInfo.processInfo.systemUptime + 35
+    let deadline = requestUptime + 35
     repeat {
         pollPrompt()
-        if let value = box.get() { return report(value) }
+        if !observePrompt, let value = box.get() { return report(value) }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     } while ProcessInfo.processInfo.systemUptime < deadline
     // A missing completion callback is not a Gatekeeper denial or a launch.

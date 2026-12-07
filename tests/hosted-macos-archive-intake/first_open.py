@@ -125,10 +125,16 @@ def bundle_identifier(bundle):
 def safe_prompt_result(row):
     if row=={"status":"unavailable"}:
         return row
-    if (type(row) is dict and set(row)=={"status","newSystemWindows","exactAppTitleMatches"}
+    if (type(row) is dict and set(row)=={"status","newSystemWindows","exactAppTitleMatches","windowMs","namedKinds"}
         and row["status"]=="observed" and type(row["newSystemWindows"]) is int
         and type(row["exactAppTitleMatches"]) is int
-        and 0<=row["exactAppTitleMatches"]<=row["newSystemWindows"]<=256):
+        and 0<=row["exactAppTitleMatches"]<=row["newSystemWindows"]<=256
+        and type(row["windowMs"]) is int and 34900<=row["windowMs"]<=35750
+        and type(row["namedKinds"]) is list and len(row["namedKinds"])<=4
+        and all(type(k) is str and k in ("download-confirmation","trust-warning","malware-warning","app-named-other")
+                for k in row["namedKinds"])
+        and len(set(row["namedKinds"]))==len(row["namedKinds"])
+        and bool(row["namedKinds"])==bool(row["exactAppTitleMatches"])):
         return row
     return {"status":"unavailable"}
 
