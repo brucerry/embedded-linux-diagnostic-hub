@@ -1,0 +1,139 @@
+name: Hub exact Linux folder first-install diagnostic
+on:
+    push:
+        branches: [ci/v060-linux-folder-first-install-20261207]
+concurrency:
+    group: diagnostic-hub-native-ssh-extended-memory
+    cancel-in-progress: false
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-linux-folder-first-install-20261207' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: 490ce48ee091815317b52352b819ab59b1190c2e
+            HUB_PRODUCT_TREE: 9f5c5186e66b5fea5c385e13fc987b832568815d
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: control
+                  persist-credentials: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: product
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Admit clean source and owner-controlled build inputs
+              working-directory: product
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test -x /usr/bin/cc && test -x /usr/bin/7z
+                  bash ../control/tests/fixtures/hosted-linux-byte-replay/stage.sh
+            - name: Package exact review source without publishing or launching
+              run: |
+                  set -euo pipefail
+                  cd "$HUB_CAPTURE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(node -v)" = v24.22.2
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-linux-replay.XXXXXXXX")"
+                  export npm_config_cache="$scratch/npm" electron_config_cache="$scratch/electron"
+                  export ELECTRON_BUILDER_CACHE="$scratch/builder" TMPDIR="$scratch/tmp"
+                  export ELECTRON_BUILDER_7ZIP_PATH=/usr/bin/7z
+                  mkdir "$TMPDIR"
+                  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node - <<'NODE'
+                  const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
+                  const pkg=require('./package.json');
+                  a.equal(pkg.scripts['package:linux'], 'umask 022 && npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never');
+                  a.equal(require('./node_modules/electron/package.json').version,'44.5.1');
+                  a.equal(require('./node_modules/electron/checksums.json')['electron-v44.5.1-linux-x64.zip'],'5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5');
+                  a.equal(c.createHash('sha256').update(f.readFileSync('node_modules/electron/install.js')).digest('hex'),'3b9e0c3c9070edbdb732dc05ed23c6f1c6b7a404bd623033a2f0b71052534e93');
+                  a.equal(require('./node_modules/electron-builder/package.json').version, '26.15.3');
+                  for(const key of Object.keys(process.env)) {
+                    a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/i.test(key.replaceAll('_','')));
+                  }
+                  NODE
+                  ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run typecheck
+                  node --import tsx --test tests/ssh-transport-loss-{handoff,loopback}.test.ts tests/device-session-collection-status.test.ts tests/gateway-disconnect-memory.test.ts tests/native-results-cancel-integration.test.ts tests/capture-host-shutdown-review.test.ts tests/capture-results-action-errors.test.ts
+                  umask 022
+                  npm run build
+                  npm run build:linux-native
+                  ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
+            - name: Seal candidate package identity without running or publishing it
+              run: |
+                  set -euo pipefail
+                  node --test control/tests/fixtures/hosted-linux-byte-replay/{owned-results-export-gate,results-memory-preflight,role-pss,repeated-stored-results-memory,normal-save-timing,paired-save-receipt,full-duration-save-timing,linux-save-lifetime,full-duration-save-receipt}.test.cjs
+                  node --check control/tests/fixtures/hosted-linux-byte-replay/results-export-cancel-pilot.cjs
+                  cd "$HUB_CAPTURE_SOURCE"
+                  python3 -IB - <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import hashlib,json,os,pathlib,stat
+                  names=['Diagnostic-Hub-linux-x64.AppImage','Diagnostic-Hub-linux-x64.tar.gz','linux-unpacked/resources/app.asar']
+                  out={}
+                  for name in names:
+                      p=pathlib.Path('release')/name
+                      s=p.lstat()
+                      assert stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_size>0
+                      h=hashlib.sha256()
+                      with p.open('rb') as f:
+                          for chunk in iter(lambda: f.read(1024*1024),b''): h.update(chunk)
+                      sha=h.hexdigest()
+                      assert p.lstat()==s or (p.lstat().st_ino,p.lstat().st_size,p.lstat().st_mtime_ns)==(s.st_ino,s.st_size,s.st_mtime_ns)
+                      out[name]={'sha256':sha,'bytes':s.st_size}
+                  assert out[names[2]]['sha256']=='bf09ad79d505dbcfb6e872e44e8d6378570085ac446c371858e37e9d676d3e86'
+                  print('::notice title=Results Cancel package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'releaseQualified':False},separators=(',',':')))
+                  PYTHON
+            - name: Prepare exact folder envelope, run its installer and verify installed bytes
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  cd "$HUB_CAPTURE_SOURCE"
+                  export FOLDER_ARCHIVE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.tar.gz | cut -d ' ' -f1)"
+                  test "${#FOLDER_ARCHIVE_SHA256}" -eq 64
+                  export HOME="$(mktemp -d "$RUNNER_TEMP/hub-install-home.XXXXXXXX")"
+                  export HUB_BUILD_ROOT="$HOME/case"
+                  mkdir -m 700 "$HUB_BUILD_ROOT" "$HUB_BUILD_ROOT/operations" "$HUB_BUILD_ROOT/operations/install" "$HUB_BUILD_ROOT/config" "$HUB_BUILD_ROOT/data" "$HOME/tmp"
+                  export TMPDIR="$HOME/tmp"
+                  export XDG_CONFIG_HOME="$HUB_BUILD_ROOT/config" XDG_DATA_HOME="$HUB_BUILD_ROOT/data"
+                  unset NODE_OPTIONS NODE_PATH APPIMAGE APPDIR APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE
+                  node --import tsx --input-type=module - < "$lane/prepare-folder-v060.mjs"
+                  INSTALL_PHASE=pre node --import tsx --input-type=module - < "$lane/readback-folder-install.mjs"
+                  (
+                    cd "$HUB_BUILD_ROOT/operations/install"
+                    python3 -IB - <<'PY'
+                  import json,os,pathlib
+                  root=os.environ['HUB_BUILD_ROOT']
+                  request=dict(schema=1,operation='install',version='0.6.0',
+                      fixtureRoot=root,envelope=root+'/envelope-b',target=root+'/installed',
+                      appData=root+'/config',dataHome=root+'/data',sourceCommit=os.environ['HUB_PRODUCT_SHA'],uid=os.getuid())
+                  with pathlib.Path('request.json').open('x') as f:
+                      json.dump(request,f)
+                  PY
+                    request="$PWD/request.json"
+                    python3 -IB "$lane/first-install-pty.py" --request "$request" --sha256 "$(sha256sum "$request" | cut -d ' ' -f1)"
+                  )
+                  INSTALL_PHASE=post node --import tsx --input-type=module - < "$lane/readback-folder-install.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
