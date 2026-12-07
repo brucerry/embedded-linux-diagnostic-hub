@@ -1,0 +1,44 @@
+name: Hub macOS 27 owned sampler calibration
+on:
+  push:
+    branches: [ci/v060-macos27-sampler-calibration-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-first-open
+  cancel-in-progress: false
+jobs:
+  calibrate:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos27-sampler-calibration-20261207' &&
+      github.run_attempt == 1 }}
+    name: macOS 27 ARM64 owned process sample
+    runs-on: xcode-27
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify runner and test sample parser
+        shell: bash
+        working-directory: tests/hosted-macos-sample-calibration
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 27.* ]]
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+          [[ -x /usr/bin/sample ]]
+          python3 -B -m unittest -v
+      - name: Observe only the owned calibration child
+        shell: bash
+        working-directory: tests/hosted-macos-sample-calibration
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d "${RUNNER_TEMP:?}/hub-sample-calibration.XXXXXXXX")"
+          trap 'rm -rf -- "$d"' EXIT
+          d="$(cd "$d" && pwd -P)"
+          /usr/bin/xcrun clang -O0 -g -Wall -Wextra -Werror control.c -o "$d/hub-sample-control"
+          python3 -B calibrate.py "$d/hub-sample-control"
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
