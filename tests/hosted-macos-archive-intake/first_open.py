@@ -207,12 +207,20 @@ def native_main_sample(witness, pid, epoch, image, expected, folder, gate, *, pr
     except (OSError,ValueError,subprocess.SubprocessError):
         return {"status":"native-sample-unavailable"}
 
-def observe_first_open(witness, folder, selection, result, read_attr, gate, *, original=None, inventory=None):
+def observe_first_open(witness, folder, selection, result, read_attr, gate, *, original=None, inventory=None, finder_bundle=None):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
              "gatekeeperQualified":False,"windowVerified":False}
     policy_hash=started=None
     try:
+        if finder_bundle is not None:
+            from finder_compare import admission, anchor
+            guard(original is None and inventory is not None and admission(os.environ) == "finder" and
+                  finder_bundle.name == APP and finder_bundle.parent.name.startswith("hub-first-open-finder-") and
+                  finder_bundle.parent.parent == Path.home().resolve(strict=True) / "Applications" and
+                  not os.path.lexists(folder / APP), "finder-open-path")
+            anchor(finder_bundle.parent, True)
+            anchor(finder_bundle)
         if original is None:
             check_session(selection,result,gate)
         else:
@@ -223,7 +231,7 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
         guard(witness.is_absolute() and witness.resolve(strict=True)==witness and os.access(witness,os.X_OK),
               "open-witness-path")
         source=folder/ZIP
-        bundle=folder/APP if original is None else original
+        bundle=(finder_bundle or folder/APP) if original is None else original
         payload=selection["payloadIdentity"]
         images=list((bundle/"Contents/MacOS").iterdir())
         guard(len(images)==1,"open-executable-selection")

@@ -474,6 +474,35 @@ def browser_fixture(archive,selection):
             witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
             if witness:
                 set_phase("stock-first-open")
+                if os.environ.get("HUB_FINDER_ARM"):
+                    from finder_compare import PAYLOAD, admission, anchor, move_owned_app
+                    from untouched_pair import gui_facts, inventory
+                    arm=admission(os.environ)
+                    guard(selection["payloadIdentity"]["inventorySHA256"]==PAYLOAD,"finder-product-inventory")
+                    gui=gui_facts()
+                    placed=None
+                    if arm=="finder":
+                        set_phase("finder-install")
+                        apps=Path.home().resolve(strict=True)/"Applications"
+                        if not os.path.lexists(apps):
+                            apps.mkdir(mode=0o700)
+                        anchor(apps)
+                        dest=Path(tempfile.mkdtemp(prefix="hub-first-open-finder-",dir=apps))
+                        placed=move_owned_app(Path(os.environ["HUB_FINDER_SENDER"]),downloads,dest,
+                                              selection,result,read_attr,gate,inventory,gui_facts)
+                        print('::notice title=Finder placement custody::payload-and-quarantine-preserved',flush=True)
+                    set_phase("stock-first-open")
+                    launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
+                                              inventory=inventory,finder_bundle=placed)
+                    guard(gui_facts()==gui and gate()=="assessments enabled","finder-gui-policy")
+                    print("::notice title=Hub Finder placement comparison arm::"+json.dumps({
+                        **launch,"arm":arm,"arch":"arm64","source":SOURCE,"tree":TREE,
+                        "runnerBuild":output("/usr/bin/sw_vers","-buildVersion").decode().strip(),
+                        "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
+                        "finderPlacementVerified":placed is not None,"releaseAcceptance":False
+                    },sort_keys=True),flush=True)
+                    require_successful_observation(launch)
+                    return result
                 mode=os.environ.get("HUB_COMPARE_UNTOUCHED")=="1"
                 if mode:
                     from untouched_pair import admission, gui_facts, inventory, run_pair
