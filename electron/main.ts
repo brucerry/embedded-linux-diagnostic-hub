@@ -61,6 +61,10 @@ import {
 
 import { createLaunchTimingRecorder, type LaunchTimingSnapshot } from '../shared/launch-timing';
 
+import { macEarlyLaunchWitness } from './mac-early-launch-witness';
+const macEarly = macEarlyLaunchWitness(process.platform, app.isPackaged, process.argv);
+macEarly?.('module-body');
+
 // This origin is AFTER all static imports, not process creation or launcher start.
 const launchTiming =
     process.env.HUB_LAUNCH_TIMING === '1' && !process.argv.includes('--diagnostic-hub-setup-worker')
@@ -90,6 +94,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
     let ownsProfile = true;
     let linuxSetupReadback: ReturnType<typeof createLinuxNativeSetupReadback> | null = null;
     try {
+        macEarly?.('selection-entry');
         launchTiming?.mark('main-startup-selection-start');
         startup = selectDesktopStartup({
             platform: process.platform,
@@ -101,12 +106,14 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             appData: app.getPath('appData'),
             profileOverride: app.commandLine.getSwitchValue('user-data-dir') || undefined,
         });
+        macEarly?.('selection-returned');
         launchTiming?.mark('main-startup-selection-returned');
         const profile = canonicalProfilePath(startup.profilePath || app.getPath('userData'));
         app.setPath('userData', profile);
         app.setPath('sessionData', profile);
         ownsProfile = app.requestSingleInstanceLock();
         launchTiming?.mark('main-profile-lock-returned');
+        if (ownsProfile) macEarly?.('profile-lock-owned');
         if (!ownsProfile) app.quit();
     } catch (error) {
         ownsProfile = false;
@@ -336,8 +343,10 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         return true;
     }
 
+    macEarly?.('ready-handler-registered');
     launchTiming?.mark('main-ready-handler-registration');
     app.whenReady().then(async () => {
+        macEarly?.('ready-callback');
         launchTiming?.mark('main-ready-callback');
         if (!ownsProfile || quit.phase !== 'idle') return;
         const updater = new ReleaseUpdater(
@@ -433,6 +442,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
                 return new Response('Not found', { status: 404 });
             return net.fetch(pathToFileURL(file).toString());
         });
+        macEarly?.('window-construction-entry');
         launchTiming?.mark('main-window-construction-start');
         const createWindow = () =>
             new BrowserWindow({
@@ -463,6 +473,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
                       )
                     : withNativeLinuxWindow((name) => app.setDesktopName(name), createWindow)
                 : createWindow();
+        macEarly?.('window-constructed');
         launchTiming?.mark('main-window-construction-returned');
 
         if (launchTiming) {
@@ -878,8 +889,10 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             if (typeof id !== 'string') throw Error('Invalid report export identity.');
             return reportExports.start(id, snapshot);
         });
+        macEarly?.('load-url-entry');
         launchTiming?.mark('main-load-url-start');
         await window.loadURL(appUrl);
+        macEarly?.('load-url-resolved');
         launchTiming?.mark('main-load-url-resolved');
     });
 
