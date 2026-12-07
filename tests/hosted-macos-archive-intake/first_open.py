@@ -125,7 +125,7 @@ def bundle_identifier(bundle):
 def safe_prompt_result(row):
     if row=={"status":"unavailable"}:
         return row
-    if (type(row) is dict and set(row)=={"status","newSystemWindows","exactAppTitleMatches","windowMs","namedKinds"}
+    if (type(row) is dict and set(row)=={"status","newSystemWindows","exactAppTitleMatches","windowMs","namedKinds","axBodyAttempts","axBodyNamedKinds"}
         and row["status"]=="observed" and type(row["newSystemWindows"]) is int
         and type(row["exactAppTitleMatches"]) is int
         and 0<=row["exactAppTitleMatches"]<=row["newSystemWindows"]<=256
@@ -134,7 +134,12 @@ def safe_prompt_result(row):
         and all(type(k) is str and k in ("download-confirmation","trust-warning","malware-warning","app-named-other")
                 for k in row["namedKinds"])
         and len(set(row["namedKinds"]))==len(row["namedKinds"])
-        and bool(row["namedKinds"])==bool(row["exactAppTitleMatches"])):
+        and bool(row["namedKinds"])==bool(row["exactAppTitleMatches"])
+        and type(row["axBodyAttempts"]) is int and 0<=row["axBodyAttempts"]<=2
+        and type(row["axBodyNamedKinds"]) is list and len(row["axBodyNamedKinds"])<=4
+        and all(type(k) is str and k in row["namedKinds"] for k in row["axBodyNamedKinds"])
+        and len(set(row["axBodyNamedKinds"]))==len(row["axBodyNamedKinds"])
+        and (row["axBodyAttempts"]>0 or not row["axBodyNamedKinds"])):
         return row
     return {"status":"unavailable"}
 

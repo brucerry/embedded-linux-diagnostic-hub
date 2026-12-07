@@ -1,7 +1,7 @@
 name: Hub macOS 27 read-only system prompt comparison
 on:
   push:
-    branches: [ci/v060-macos27-quarantine-settle-20261207]
+    branches: [ci/v060-macos27-ax-dialog-evidence-20261207]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos27-quarantine-settle-20261207' &&
+      github.ref == 'refs/heads/ci/v060-macos27-ax-dialog-evidence-20261207' &&
       github.run_attempt == 1 }}
     name: macOS 27 ARM64 packaged first-open
     runs-on: xcode-27
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos27-quarantine-settle-20261207 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos27-ax-dialog-evidence-20261207 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
@@ -77,6 +77,7 @@ jobs:
           d="$(mktemp -d "$RUNNER_TEMP/hub-first-open-native.XXXXXXXX")"
           /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors ../hosted-macos-first-open/witness.swift -o "$d/witness"
           [[ "$("$d/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
+          [[ "$("$d/witness" --prompt-classification-probe)" == '{"outcome":"prompt-probe-passed"}' ]]
           printf 'HUB_FIRST_OPEN_WITNESS=%s/witness\n' "$(cd "$d" && pwd -P)" >> "$GITHUB_ENV"
           test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
       - name: Build and package the exact native arm64 application without opening it
@@ -156,6 +157,7 @@ jobs:
           unset HUB_CAPTURE_OWNED_MAIN_SAMPLE
           unset HUB_MAC_LAUNCH_REQUESTER
           export HUB_CAPTURE_PROMPT_METADATA=1
+          export HUB_CAPTURE_PROMPT_AX_BODY=1
           [[ "$HUB_MAC_STARTUP_ARM" == frozen-control ]]
           cd .ci-mac-intake/tests/hosted-macos-archive-intake
           python3 -B collect_archive.py --directory "$HUB_LOCAL_ZIP_SELECTION"

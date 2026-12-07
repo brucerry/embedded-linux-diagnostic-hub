@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import CoreGraphics
+import ApplicationServices
 
 // Observe one ordinary NSWorkspace request. This helper never clicks a dialog,
 // changes an attribute, bypasses a refusal, or starts the executable directly.
@@ -69,11 +70,13 @@ struct PromptReceipt: Codable {
     var exactAppTitleMatches: Int? = nil
     var windowMs: Int? = nil
     var namedKinds: [String]? = nil
+    var axBodyAttempts: Int? = nil
+    var axBodyNamedKinds: [String]? = nil
 }
 
 // Window IDs and titles remain in this process. An admitted observation is not a denial verdict.
-private func promptKind(_ text: String) -> String? {
-    guard text.utf8.count <= 200 else { return nil }
+private func promptKind(_ text: String, body: Bool = false) -> String? {
+    guard text.utf8.count <= (body ? 320 : 200) else { return nil }
     let heads = ["Diagnostic Hub", "Diagnostic Hub.app"]
     let quoted = heads.flatMap { ["“" + $0 + "”", "\"" + $0 + "\""] }
     let linked = heads.contains(text) || quoted.contains { head in
@@ -81,11 +84,12 @@ private func promptKind(_ text: String) -> String? {
         guard let next = text.dropFirst(head.count).first else { return true }
         return " .:?!".contains(next)
     }
-    guard linked else { return nil }
+    guard linked || (body && quoted.contains { text.contains($0) }) else { return nil }
     let normalized = text.lowercased()
     if normalized.contains("developer cannot be verified") ||
        normalized.contains("unidentified developer") ||
-       (normalized.contains("cannot check") && normalized.contains("malicious software")) {
+       (normalized.contains("cannot check") && normalized.contains("malicious software")) ||
+       (normalized.contains("could not verify") && normalized.contains("free of malware")) {
         return "trust-warning"
     }
     if normalized.contains("will damage") || normalized.contains("contains malware") {
@@ -97,7 +101,57 @@ private func promptKind(_ text: String) -> String? {
     return "app-named-other"
 }
 
-func promptSnapshot() -> [UInt32: Set<String>]? {
+private func axAttribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &raw) == .success else { return nil }
+    return raw
+}
+
+private func axFrame(_ window: AXUIElement) -> CGRect? {
+    guard let p = axAttribute(window, kAXPositionAttribute),
+          let z = axAttribute(window, kAXSizeAttribute),
+          CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(z) == AXValueGetTypeID() else { return nil }
+    let position = unsafeBitCast(p, to: AXValue.self)
+    let size = unsafeBitCast(z, to: AXValue.self)
+    var origin = CGPoint.zero
+    var extent = CGSize.zero
+    guard AXValueGetValue(position, .cgPoint, &origin), AXValueGetValue(size, .cgSize, &extent) else { return nil }
+    return CGRect(origin: origin, size: extent)
+}
+
+private func boundedDialogKinds(owner: NSRunningApplication, cgFrame: CGRect) -> Set<String> {
+    guard AXIsProcessTrusted(), owner.processIdentifier > 1, let birth = owner.launchDate,
+          let bundle = owner.bundleURL?.path, allowedRoots.contains(bundle) else { return [] }
+    let app = AXUIElementCreateApplication(owner.processIdentifier)
+    guard AXUIElementSetMessagingTimeout(app, 0.1) == .success,
+          let windows = axAttribute(app, kAXWindowsAttribute) as? [AXUIElement],
+          (1...8).contains(windows.count) else { return [] }
+    let identified = windows.filter { window in
+        _ = AXUIElementSetMessagingTimeout(window, 0.1)
+        guard let frame = axFrame(window) else { return false }
+        return [frame.minX - cgFrame.minX, frame.minY - cgFrame.minY,
+                frame.width - cgFrame.width, frame.height - cgFrame.height].allSatisfy { abs($0) <= 2 }
+    }
+    guard identified.count == 1, let window = identified.first,
+          axAttribute(window, kAXRoleAttribute) as? String == "AXWindow",
+          let subrole = axAttribute(window, kAXSubroleAttribute) as? String,
+          ["AXDialog", "AXSystemDialog", "AXStandardWindow"].contains(subrole),
+          let children = axAttribute(window, kAXChildrenAttribute) as? [AXUIElement],
+          children.count <= 12 else { return [] }
+    var found = Set<String>()
+    for child in children {
+        _ = AXUIElementSetMessagingTimeout(child, 0.1)
+        guard axAttribute(child, kAXRoleAttribute) as? String == "AXStaticText",
+              let label = axAttribute(child, kAXValueAttribute) as? String,
+              let kind = promptKind(label, body: true) else { continue }
+        found.insert(kind)
+    }
+    guard let after = NSRunningApplication(processIdentifier: owner.processIdentifier),
+          !after.isTerminated, after.launchDate == birth, after.bundleURL?.path == bundle else { return [] }
+    return found
+}
+
+func promptSnapshot(known: Set<UInt32> = [], bodyAttempts: inout Int, bodyKinds: inout Set<String>) -> [UInt32: Set<String>]? {
     guard CGPreflightScreenCaptureAccess(),
           let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID)
               as? [[String: Any]], rows.count <= 256 else { return nil }
@@ -111,7 +165,17 @@ func promptSnapshot() -> [UInt32: Set<String>]? {
         else { continue }
         guard accepted[window.uint32Value] == nil else { return nil }
         let title = row[kCGWindowName as String] as? String
-        accepted[window.uint32Value] = Set(title.flatMap(promptKind).map { [$0] } ?? [])
+        var signals = Set(title.flatMap { promptKind($0) }.map { [$0] } ?? [])
+        if signals.isEmpty && !known.contains(window.uint32Value) && bodyAttempts > 0 &&
+            ProcessInfo.processInfo.environment["HUB_CAPTURE_PROMPT_AX_BODY"] == "1",
+            let raw = row[kCGWindowBounds as String] as? [String: Any],
+            let frame = CGRect(dictionaryRepresentation: raw as CFDictionary), frame.width > 0, frame.height > 0 {
+            bodyAttempts -= 1
+            let kinds = boundedDialogKinds(owner: app, cgFrame: frame)
+            bodyKinds.formUnion(kinds)
+            signals.formUnion(kinds)
+        }
+        accepted[window.uint32Value] = signals
     }
     return accepted
 }
@@ -138,28 +202,43 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
     else { return Receipt(outcome: "matching-app-already-running") }
 
     let observePrompt = ProcessInfo.processInfo.environment["HUB_CAPTURE_PROMPT_METADATA"] == "1"
-    let baseline = observePrompt ? promptSnapshot() : nil
+    var baselineReads = 0
+    var bodyKinds = Set<String>()
+    let baseline = observePrompt ? promptSnapshot(bodyAttempts: &baselineReads, bodyKinds: &bodyKinds) : nil
+    var remainingBodyAttempts = 2
     var newPromptWindows: [UInt32: Set<String>]? = baseline == nil ? nil : [:]
     var nextPoll = 0.0
+    var requestUptime = 0.0
     func pollPrompt() {
         if newPromptWindows == nil { return }
         let now = ProcessInfo.processInfo.systemUptime
         if now < nextPoll { return }
         nextPoll = now + 0.75
-        guard let sample = promptSnapshot(), let baseline else { newPromptWindows = nil; return }
+        guard let baseline else { newPromptWindows = nil; return }
+        var attemptsForPoll = remainingBodyAttempts
+        // Collect only during the first 30 seconds so a bounded AX query cannot consume the tail.
+        if nextPoll - requestUptime > 30 || requestUptime == 0 { attemptsForPoll = 0 }
+        let beforeAttempts = attemptsForPoll
+        guard let sample = promptSnapshot(known: Set(baseline.keys), bodyAttempts: &attemptsForPoll, bodyKinds: &bodyKinds)
+        else { newPromptWindows = nil; return }
+        remainingBodyAttempts -= beforeAttempts - attemptsForPoll
         for (key, matches) in sample where baseline[key] == nil {
             let previouslyMatched = newPromptWindows?[key] ?? []
             newPromptWindows?[key] = previouslyMatched.union(matches)
         }
         if (newPromptWindows?.count ?? 0) > 256 { newPromptWindows = nil }
     }
-    var requestUptime = 0.0
     func report(_ raw: Receipt) -> Receipt {
         pollPrompt()
         if !observePrompt { return raw }
         var row = raw
         let elapsed = Int((ProcessInfo.processInfo.systemUptime - requestUptime) * 1000)
-        row.systemPromptObservation = promptDelta(baseline, newPromptWindows, sameGui: true, windowMs: elapsed)
+        var observation = promptDelta(baseline, newPromptWindows, sameGui: true, windowMs: elapsed)
+        if observation.status == "observed" {
+            observation.axBodyAttempts = 2 - remainingBodyAttempts
+            observation.axBodyNamedKinds = bodyKinds.sorted()
+        }
+        row.systemPromptObservation = observation
         return row
     }
     let box = CompletionBox()
@@ -368,6 +447,17 @@ let hosted = ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "githu
              ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
 if args.count == 2 && args[1] == "--compile-probe" {
     receipt = Receipt(outcome: "compiled-not-launched")
+} else if args.count == 2 && args[1] == "--prompt-classification-probe" {
+    let tests: [(String, Bool, String?)] = [
+        ("Apple could not verify “Diagnostic Hub” is free of malware", true, "trust-warning"),
+        ("Apple could not verify “Diagnostic Hub” is free of malware", false, nil),
+        ("Apple could not verify “Diagnostic Hub Helper” is free of malware", true, nil),
+        ("“Diagnostic Hub” was downloaded from the Internet", false, "download-confirmation"),
+        ("“Diagnostic Hub” will damage your computer", true, "malware-warning"),
+        (String(repeating: "a", count: 321) + "“Diagnostic Hub”", true, nil)
+    ]
+    receipt = Receipt(outcome: tests.allSatisfy { promptKind($0.0, body: $0.1) == $0.2 }
+                     ? "prompt-probe-passed" : "prompt-probe-failed")
 } else if hosted && args.count == 3 && args[1] == "--control-open" {
     receipt = launchOnce(path: args[2], control: true)
 } else if hosted && args.count == 3 && args[1] == "--first-open" {
