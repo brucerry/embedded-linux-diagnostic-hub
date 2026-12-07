@@ -4,7 +4,7 @@ const {execFile}=require('node:child_process');
 const call=require('node:util').promisify(execFile);
 const {setTimeout:sleep}=require('node:timers/promises');
 const deadline=10000;
-async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,failureMode,exit}){
+async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,failureMode,exit,memory}){
     a.equal(new URL(page.url()).protocol,'app:');
     const dir=fs.realpathSync(work);
     a.equal(dir,work);
@@ -41,6 +41,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
         gateRestored=true;
     };
     try{
+        await memory?.checkpoint('before-save');
         stage('results-save-confirmed');
         await invoke(destination);
         stage('results-writer-held');
@@ -48,6 +49,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
         a.equal((await state()).joined,false);
         a.equal(temps().length,1);
         a.equal(fs.existsSync(destination),false);
+        await memory?.checkpoint('held-write');
         if(quitMode!=='save'&&failureMode!=='plain'){
             stage('results-ui-cancel');
             await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
@@ -98,6 +100,7 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
         a.deepEqual(await state(),{entered:true,released:true,joined:true,calls:1});
         a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);
         await expect(results.getByText('Owned storage fixture',{exact:true})).toBeVisible({timeout:4000});
+        await memory?.checkpoint('settled-no-partial');
     }finally{
         if(!gateRestored&&app.process().exitCode===null&&app.process().signalCode===null)await restore();
     }
@@ -107,8 +110,14 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
     await call(process.execPath,[path.join(__dirname,'verify-export.cjs'),retry,'verify',capture.id,String(capture.bytes)],
         {encoding:'utf8',maxBuffer:4096,timeout:15000});
     a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);a.ok(fs.lstatSync(retry).isFile());
+    await memory?.checkpoint('retry-verified');
     const deletion=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),capture.id);
     a.equal(deletion.ok,true);
+    if(memory){
+        const catalog=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
+        a.equal(catalog.ok,true);a.deepEqual(catalog.value.records,[]);a.equal(catalog.value.next,null);
+        await memory.checkpoint('capture-deleted');
+    }
     if(failureMode)return {failureMode,kernelError:'ENOSPC',failureNotCancelled:true,noPartialFile:true,
         normalRetry:true,captureUnchangedUntilDelete:true,fullMemoryQualification:false};
     return {explicitUiCancel:true,waitingBeforeWriterClose:true,noPartialFile:true,normalRetry:true,

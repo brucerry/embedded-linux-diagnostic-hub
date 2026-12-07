@@ -152,8 +152,18 @@ async function main(args) {
             helperMemory={scope:'electron-reported-app-processes',rows:helpers,
                 allDescendantsVerified:false,reviewedLimitsApplied:false,fullMemoryQualification:false};
         }
+        let resultsMemory;
+        if(process.env.HUB_RESULTS_MEMORY_PREFLIGHT==='1'){
+            a.ok(resultsCancel&&!quitMode&&(failureMode===undefined||failureMode==='plain'));
+            a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+            resultsMemory=require('./results-memory-preflight.cjs').startResultsMemory({
+                snapshot:()=>app.evaluate(({app})=>app.getAppMetrics()
+                    .map(({pid,type,creationTime})=>({pid,type,creationTime}))),
+                owners:{main:identity.mainPid,renderer:identity.rendererPid},
+            });
+        }
         const cancelEvidence=resultsCancel?await require('./results-export-cancel-pilot.cjs').runResultsCancel({
-            app,page,expect,identity,work,env,stage:mark,quitMode,failureMode,exit,
+            app,page,expect,identity,work,env,stage:mark,quitMode,failureMode,exit,memory:resultsMemory,
         }):null;
         const family=exportFamily?await require('./export-family.cjs').run(app,page,expect,identity,work,env):null;
         let rearm=null;
@@ -262,6 +272,8 @@ async function main(args) {
             repeated.profileInode=String(fs.statSync(profile).ino);
             checkCatalog(await catalog(),repeated);
         }
+        await resultsMemory?.checkpoint('pre-close');
+        const resultsMemoryEvidence=resultsMemory?.finish();
         mark('before-app-close');
         if(!quitMode)await app.close();
         a.deepEqual(await exit,[0,null]);
@@ -279,7 +291,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:checkedAsar,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,resultsCancel:cancelEvidence,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,resultsCancel:cancelEvidence,resultsMemoryEvidence,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
