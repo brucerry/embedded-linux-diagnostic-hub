@@ -466,12 +466,16 @@ def browser_fixture(archive,selection):
                 if mode:
                     from untouched_pair import admission, gui_facts, inventory, run_pair
                     original=Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)/"release/mac-arm64"/APP
+                    print("HUB_OPEN_BOUNDARY pair-admission",flush=True)
                     admission(os.environ,original)
+                    print("HUB_OPEN_BOUNDARY gui-observer",flush=True)
                     session=gui_facts()
                 else:
                     inventory=None
+                print("HUB_OPEN_BOUNDARY browser-open-observer",flush=True)
                 launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,inventory=inventory)
                 if mode:
+                    print("HUB_OPEN_BOUNDARY browser-observer-returned",flush=True)
                     guard(gui_facts()==session,"comparison-gui")
                     launch["session"]=session
                     # Stop our driver; the browser session and delivery server are already closed.
@@ -480,6 +484,7 @@ def browser_fixture(archive,selection):
                         proc.wait(timeout=4)
                     guard(proc.poll() is not None,"comparison-driver-alive")
                     def original_open():
+                        print("HUB_OPEN_BOUNDARY original-open-observer",flush=True)
                         guard(gui_facts()==session,"comparison-gui")
                         row=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
                                                original=original,inventory=inventory)
