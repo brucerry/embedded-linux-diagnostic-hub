@@ -165,6 +165,23 @@ def owned_startup_result(witness, root, nonce, pid, birth, image, sha256):
     except (OSError,ValueError,subprocess.SubprocessError):
         return safe_startup_result(None)
 
+def native_main_sample(witness, pid, epoch, image, expected, folder, gate, *, probe=run_observer,
+                       hash_file=file_hash, sampler=None):
+    if sampler is None:
+        from sample_stage import observe
+        sampler=observe
+    def owned(pid_check):
+        if pid_check != pid:
+            return None
+        row=probe(witness,"--verify-runtime",str(pid),str(epoch),str(image),timeout=4)
+        if row!={"outcome":"runtime-identity-matched"} or hash_file(image,134217728)!=expected:
+            return None
+        return "exact-native-launch"
+    try:
+        return sampler(pid,"exact-native-launch",folder,identity=owned,read_gate=gate)
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return {"status":"native-sample-unavailable"}
+
 def observe_first_open(witness, folder, selection, result, read_attr, gate, *, original=None, inventory=None):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
@@ -263,6 +280,9 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
             owned=scope(census(),pid,actual)
             guard(pid in owned and owned[pid][1]==str(image),"open-census-root")
             guard(root_proc(pid)==before,"open-process-identity")
+            if os.environ.get("HUB_CAPTURE_OWNED_MAIN_SAMPLE")=="1":
+                summary["mainThreadObservation"]=native_main_sample(
+                    witness,pid,epoch,image,payload["executableSHA256"],folder,gate)
             quit_result=run_observer(witness,"--quit-observed",str(pid),str(epoch),str(image),timeout=22)
             summary["normalQuitObserved"]=quit_result.get("outcome")=="normal-quit-observed"
             if summary["normalQuitObserved"]:
