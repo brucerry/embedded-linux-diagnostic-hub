@@ -54,14 +54,29 @@ async function main(args) {
     const reopening=['--reopen-normal','--reopen-forced'].includes(option);
     const quitMode=/^--results-quit-(save|cancel)$/.exec(option)?.[1];
     const failureMode=/^--results-enospc-(plain|cancel)$/.exec(option)?.[1];
+    const resultsSeries=option==='--results-memory-repeat';
     const resultsCancel=option==='--results-cancel'||Boolean(quitMode)||Boolean(failureMode);
-    a.ok(args.length===4 || (args.length===5 && ['--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--results-memory-repeat','--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
     const timedSsh=option==='--ssh-rearm-timed'||option==='--ssh-link-timed'||['--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export'].includes(option);
-    const checkedAsar=(resultsCancel||sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
-    const mark=resultsCancel?require('./results-cancel-stage.cjs').marker(process.env.HUB_REARM_STAGE_PATH,quitMode,failureMode):
+    const checkedAsar=(resultsSeries||resultsCancel||sshRearm||repeatedSsh||timedSsh)?(process.env.HUB_REARM_PATCHED_ASAR??ASAR):ASAR;
+    const repeatMarker=()=>{
+        const f=process.env.HUB_REARM_STAGE_PATH;
+        a.ok(f&&path.isAbsolute(f)&&path.basename(f)==='stages.txt');
+        const parent=path.dirname(f);
+        a.equal(fs.realpathSync(parent),parent);
+        const st=fs.lstatSync(parent);
+        a.ok(st.isDirectory()&&st.uid===process.getuid()&&(st.mode&0o077)===0);
+        fs.closeSync(fs.openSync(f,'wx',0o600));
+        return phase=>{
+            a.match(phase,/^[a-z0-9-]{3,44}$/);
+            a.ok(fs.lstatSync(f).size<2048);
+            fs.appendFileSync(f,phase+'\n',{encoding:'utf8',flag:'a'});
+        };
+    };
+    const mark=resultsSeries?repeatMarker():resultsCancel?require('./results-cancel-stage.cjs').marker(process.env.HUB_REARM_STAGE_PATH,quitMode,failureMode):
         require('./rearm-stage.cjs').marker(sshRearm?process.env.HUB_REARM_STAGE_PATH:null);
     mark('driver');
     const memoryPilot=option==='--memory-pilot', capturePilot=option==='--capture-export-pilot';
@@ -94,7 +109,7 @@ async function main(args) {
         a.equal(String(stat.ino),prior.profileInode);
     }
     const appArgs=[`--user-data-dir=${work}/profile`];
-    if(capturePilot||mode||exportFailure||exportFamily||resultsCancel){
+    if(capturePilot||mode||exportFailure||exportFamily||resultsCancel||resultsSeries){
         Object.assign(env,{XDG_SESSION_TYPE:'x11',GTK_USE_PORTAL:'0',
             DBUS_SESSION_BUS_ADDRESS:'unix:path='+path.join(env.XDG_RUNTIME_DIR,'absent-bus'),HUB_TEST_WORK:work});
         execFileSync('/usr/bin/python3',['-IB',path.join(__dirname,'display-guard.py'),'--check-only'],{env,timeout:5000});
@@ -165,6 +180,8 @@ async function main(args) {
         const cancelEvidence=resultsCancel?await require('./results-export-cancel-pilot.cjs').runResultsCancel({
             app,page,expect,identity,work,env,stage:mark,quitMode,failureMode,exit,memory:resultsMemory,
         }):null;
+        const resultsSeriesEvidence=resultsSeries?await require('./repeated-stored-results-memory.cjs')
+            .runRepeatedResults({app,page,expect,identity,work,env,stage:mark,exit}):null;
         const family=exportFamily?await require('./export-family.cjs').run(app,page,expect,identity,work,env):null;
         let rearm=null;
         if(sshRearm){
@@ -291,7 +308,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:checkedAsar,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,resultsCancel:cancelEvidence,resultsMemoryEvidence,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,resultsCancel:cancelEvidence,resultsMemoryEvidence,resultsSeriesEvidence,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 

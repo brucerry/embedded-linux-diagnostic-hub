@@ -1,0 +1,83 @@
+'use strict';
+const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {prepareResults,runResultsCancel}=require('./results-export-cancel-pilot.cjs');
+const {observeHelpers}=require('./helper-probe.cjs');
+const {readPss}=require('./results-memory-preflight.cjs');
+const {checkpointByRole,compareRoleCheckpoints}=require('./role-pss.cjs');
+const schedule=Object.freeze(['normal','cancel','enospc','normal','enospc','cancel','normal']);
+const roles=['main','renderer','helpers'];
+
+function summarize(rows){
+    a.deepEqual(rows.map(x=>x.mode),['baseline',...schedule]);
+    return rows.slice(1).map((row,i)=>{
+        const change=compareRoleCheckpoints(rows[i].sample,row.sample).roles;
+        const sums=roles.map(k=>change[k].pssDeltaBytes);
+        return {cycle:i+1,mode:row.mode,pssDeltaBytes:sums.some(x=>x===null)?null:sums.reduce((a,b)=>a+b,0),
+            roles:Object.fromEntries(roles.map(k=>[k,change[k].pssDeltaBytes]))};
+    });
+}
+
+async function runRepeatedResults(args){
+    const {app,page,expect,identity,work,stage}=args;
+    a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+    const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
+    a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
+    stage('series-seed');
+    const series=await prepareResults(args);
+    await series.results.getByLabel('Export format',{exact:true}).selectOption('json',{timeout:4000});
+    const catalog=()=>page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
+    const expected=await catalog();
+    a.equal(expected.ok,true);a.equal(expected.value.next,null);
+    a.deepEqual(expected.value.records.map(x=>x.id),[series.capture.id]);
+    const rows=[];
+    const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,creationTime})=>({pid,type,creationTime})));
+    const row=async mode=>{
+        a.deepEqual(await catalog(),expected);
+        a.deepEqual(fs.readdirSync(work).filter(x=>/^\.diagnostic-hub-export-|^(?:capture-[12]|cancelled)\.json$/.test(x)),[]);
+        await expect(series.results.getByRole('button',{name:'Download QA results',exact:true})).toBeEnabled({timeout:4000});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const info=await observeHelpers(snapshot,{main:identity.mainPid,renderer:identity.rendererPid});
+        const sample=checkpointByRole(info.sampled.map(readPss));
+        a.ok(sample.helpers.processes>0);
+        if(rows.length)compareRoleCheckpoints(rows[0].sample,sample);
+        rows.push({mode,sample});
+    };
+    await row('baseline');
+    let digest;
+    const match=next=>{
+        a.match(next,/^[a-f0-9]{64}$/);
+        digest??=next;
+        a.equal(next,digest);
+    };
+    for(const [i,mode] of schedule.entries()){
+        stage('case-'+(i+1)+'-'+mode);
+        if(mode==='normal'){
+            for(const j of [1,2]){
+                const file=path.join(work,'capture-'+j+'.json');
+                a.ok(!fs.existsSync(file));
+                await series.invoke(file);
+                await expect(series.results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:10000});
+                match((await series.verify(file)).digest);
+                fs.unlinkSync(file);
+            }
+        }else{
+            const r=await runResultsCancel({...args,stage:phase=>stage('case-'+(i+1)+'-'+phase),
+                series,failureMode:mode==='enospc'?'plain':undefined});
+            match(r.digest);
+            a.equal(r.finalizedWithoutPartial,true);
+            a.equal(r.classification,mode==='enospc'?'ENOSPC':'cancelled');
+            a.equal(r.cancelWaitedForClose,mode==='cancel');
+        }
+        stage('case-'+(i+1)+'-clean');
+        await row(mode);
+    }
+    const deleted=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),series.capture.id);
+    a.equal(deleted.ok,true);
+    const final=await catalog();
+    a.equal(final.ok,true);a.deepEqual(final.value.records,[]);a.equal(final.value.next,null);
+    stage('series-retired');
+    return {gc:'normal',oneLaunch:true,ownerStable:true,equalCatalog:true,verifiedData:true,
+        twoSaveAttemptsPerCycle:true,finalCatalogEmpty:true,checkpoints:rows.length,cycles:summarize(rows),
+        reviewedLimitsApplied:false,fullMemoryQualification:false};
+}
+module.exports={runRepeatedResults,summarize,schedule};

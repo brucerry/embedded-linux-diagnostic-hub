@@ -46,4 +46,4 @@ function startResultsMemory({snapshot,owners,observe=observeHelpers,sample=readP
         },
     };
 }
-module.exports={startResultsMemory,phases};
+module.exports={startResultsMemory,phases,readPss};

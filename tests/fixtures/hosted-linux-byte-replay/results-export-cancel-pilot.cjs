@@ -4,13 +4,7 @@ const {execFile}=require('node:child_process');
 const call=require('node:util').promisify(execFile);
 const {setTimeout:sleep}=require('node:timers/promises');
 const deadline=10000;
-async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,failureMode,exit,memory}){
-    a.equal(new URL(page.url()).protocol,'app:');
-    const dir=fs.realpathSync(work);
-    a.equal(dir,work);
-    const destination=path.join(dir,'cancelled.json'),retry=path.join(dir,'capture-1.json');
-    const temps=()=>fs.readdirSync(dir).filter(name=>name.startsWith('.diagnostic-hub-export-'));
-    a.ok(!fs.existsSync(destination)&&!fs.existsSync(retry));a.deepEqual(temps(),[]);
+async function prepareResults({page,expect,identity,work,env}){
     const capture=await require('./capture-export-pilot.cjs').createStorageCapture(page);
     await page.getByRole('button',{name:'Automation',exact:true}).click({timeout:4000});
     const flow=page.getByRole('region',{name:'Automation',exact:true});
@@ -27,6 +21,20 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
             {encoding:'utf8',maxBuffer:8192,timeout:12000,env:{
                 ...env,HUB_TEST_WORK:path.dirname(work),HUB_ROUNDTRIP_ROOT:path.dirname(work)}});
     };
+
+    const verify=async file=>JSON.parse((await call(process.execPath,
+        [path.join(__dirname,'verify-export.cjs'),file,'verify',capture.id,String(capture.bytes)],
+        {encoding:'utf8',maxBuffer:4096,timeout:15000})).stdout);
+    return {capture,results,invoke,verify};
+}
+async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMode,failureMode,exit,memory,series}){
+    a.equal(new URL(page.url()).protocol,'app:');
+    const dir=fs.realpathSync(work);
+    a.equal(dir,work);
+    const destination=path.join(dir,'cancelled.json'),retry=path.join(dir,'capture-1.json');
+    const temps=()=>fs.readdirSync(dir).filter(name=>name.startsWith('.diagnostic-hub-export-'));
+    a.ok(!fs.existsSync(destination)&&!fs.existsSync(retry));a.deepEqual(temps(),[]);
+    const {capture,results,invoke,verify}=series??await prepareResults({page,expect,identity,work,env});
     const key='hub-owned-results-export-test';
     const helper=path.join(__dirname,'owned-results-export-gate.cjs');
     await app.evaluate((_electron,{dir,key,helper,injectEnospc})=>{
@@ -107,9 +115,15 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
     stage('results-retry');
     await invoke(retry);
     await expect(results.getByText('Export saved.',{exact:true})).toBeVisible({timeout:deadline});
-    await call(process.execPath,[path.join(__dirname,'verify-export.cjs'),retry,'verify',capture.id,String(capture.bytes)],
-        {encoding:'utf8',maxBuffer:4096,timeout:15000});
+    const verified=await verify(retry);
     a.deepEqual(temps(),[]);a.equal(fs.existsSync(destination),false);a.ok(fs.lstatSync(retry).isFile());
+    if(series){
+        a.equal(quitMode,undefined);a.equal(memory,undefined);
+        fs.unlinkSync(retry);
+        a.deepEqual(temps(),[]);a.ok(!fs.existsSync(retry));
+        return {digest:verified.digest,finalizedWithoutPartial:true,
+            cancelWaitedForClose:!failureMode,classification:failureMode?'ENOSPC':'cancelled'};
+    }
     await memory?.checkpoint('retry-verified');
     const deletion=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),capture.id);
     a.equal(deletion.ok,true);
@@ -123,4 +137,4 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
     return {explicitUiCancel:true,waitingBeforeWriterClose:true,noPartialFile:true,normalRetry:true,
         captureUnchangedUntilDelete:true,fullMemoryQualification:false};
 }
-module.exports={runResultsCancel};
+module.exports={runResultsCancel,prepareResults};
