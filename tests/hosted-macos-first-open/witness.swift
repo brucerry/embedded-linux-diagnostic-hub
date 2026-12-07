@@ -114,24 +114,25 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
 
     let observePrompt = ProcessInfo.processInfo.environment["HUB_CAPTURE_PROMPT_METADATA"] == "1"
     let baseline = observePrompt ? promptSnapshot() : nil
-    var observed: [UInt32: Bool]? = baseline == nil ? nil : [:]
+    var newPromptWindows: [UInt32: Bool]? = baseline == nil ? nil : [:]
     var nextPoll = 0.0
     func pollPrompt() {
-        if observed == nil { return }
+        if newPromptWindows == nil { return }
         let now = ProcessInfo.processInfo.systemUptime
         if now < nextPoll { return }
         nextPoll = now + 0.75
-        guard let sample = promptSnapshot(), let baseline else { observed = nil; return }
+        guard let sample = promptSnapshot(), let baseline else { newPromptWindows = nil; return }
         for (key, matches) in sample where baseline[key] == nil {
-            observed?[key] = (observed?[key] ?? false) || matches
+            let previouslyMatched = newPromptWindows?[key] ?? false
+            newPromptWindows?[key] = previouslyMatched || matches
         }
-        if (observed?.count ?? 0) > 256 { observed = nil }
+        if (newPromptWindows?.count ?? 0) > 256 { newPromptWindows = nil }
     }
     func report(_ raw: Receipt) -> Receipt {
         pollPrompt()
         if !observePrompt { return raw }
         var row = raw
-        row.systemPromptObservation = promptDelta(baseline, observed, sameGui: true)
+        row.systemPromptObservation = promptDelta(baseline, newPromptWindows, sameGui: true)
         return row
     }
     let box = CompletionBox()

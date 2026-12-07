@@ -1,7 +1,7 @@
 name: Hub macOS 27 read-only system prompt comparison
 on:
   push:
-    branches: [ci/v060-macos27-prompt-window-20261207]
+    branches: [ci/v060-macos27-prompt-compile-fix-20261207]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos27-prompt-window-20261207' &&
+      github.ref == 'refs/heads/ci/v060-macos27-prompt-compile-fix-20261207' &&
       github.run_attempt == 1 }}
     name: macOS 27 ARM64 packaged first-open
     runs-on: xcode-27
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos27-prompt-window-20261207 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos27-prompt-compile-fix-20261207 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
