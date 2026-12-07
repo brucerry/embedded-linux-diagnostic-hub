@@ -1,0 +1,158 @@
+name: Hub macOS 27 same-byte policy observation
+on:
+  push:
+    branches: [ci/v060-macos27-policy-observation-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-first-open
+  cancel-in-progress: false
+jobs:
+  mac-browser-archive:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos27-policy-observation-20261207' &&
+      github.run_attempt == 1 }}
+    name: macOS 27 ARM64 packaged first-open
+    runs-on: xcode-27
+    timeout-minutes: 29
+    env:
+      HUB_MAC_STARTUP_ARM: frozen-control
+      HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+      HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '${{ env.HUB_PRODUCT_SHA }}'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify runner, source and fresh output locations
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos27-policy-observation-20261207 &&
+             "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(node -p process.arch)" == arm64 && "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" &&
+             "$(git rev-parse 'HEAD^{tree}')" == "$HUB_PRODUCT_TREE" && -z "$(git status --porcelain)" ]]
+          os_version="$(/usr/bin/sw_vers -productVersion)"
+          [[ "$os_version" =~ ^27\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]
+          printf 'Verified runner OS macOS %s\n' "$os_version"
+          test -d '/Applications/Google Chrome for Testing.app'
+          test -x /usr/local/share/chromedriver-mac-arm64/chromedriver
+          test -d '/System/Library/CoreServices/Applications/Archive Utility.app'
+          test ! -e node_modules && test ! -e release
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '${{ github.sha }}'
+          path: .ci-mac-intake
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Validate Mac package contracts and compile the native witness
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          [[ "$(git -C .ci-mac-intake rev-parse HEAD)" == "$GITHUB_SHA" &&
+             -z "$(git -C .ci-mac-intake status --porcelain)" ]]
+          cmp scripts/lib/macos-payload-identity.mjs .ci-mac-intake/tests/hosted-macos-archive-intake/macos-payload-identity.mjs
+          cd .ci-mac-intake/tests/hosted-macos-archive-intake
+          python3 -B -m unittest -q test_collect_archive test_intake test_expansion test_marker_poll test_marker_shape test_download_custody test_native_bridge test_expansion_state test_archive_reopen
+          node --test verify-expanded.test.mjs reader.test.cjs read-native-startup.test.cjs
+          export HUB_NODE="$(command -v node)"
+          python3 -B -m unittest -q test_first_open test_comparison test_policylog
+          d="$(mktemp -d "$RUNNER_TEMP/hub-first-open-native.XXXXXXXX")"
+          /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors ../hosted-macos-first-open/witness.swift -o "$d/witness"
+          [[ "$("$d/witness" --compile-probe)" == '{"outcome":"compiled-not-launched"}' ]]
+          printf 'HUB_FIRST_OPEN_WITNESS=%s/witness\n' "$(cd "$d" && pwd -P)" >> "$GITHUB_ENV"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+      - name: Build and package the exact native arm64 application without opening it
+        shell: bash
+        timeout-minutes: 16
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          npm run build
+          # Icon generation uses Playwright's locked Chromium, separate from
+          # preinstalled Chrome for Testing used in the headed intake step.
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/hub-build-icon-$GITHUB_RUN_ID"
+          test ! -e "$PLAYWRIGHT_BROWSERS_PATH" && test ! -L "$PLAYWRIGHT_BROWSERS_PATH"
+          mkdir -m 700 "$PLAYWRIGHT_BROWSERS_PATH"
+          node -e 'for(const n of ["playwright","playwright-core","@playwright/test"]){ const v=require(n+"/package.json").version; if(v!=="1.63.0"||require("./package-lock.json").packages["node_modules/"+n].version!==v) process.exit(1) }'
+          npx --no-install playwright install chromium
+          node scripts/generate-macos-icon.mjs
+          test -s release/macos-icon.png
+          npx --no-install electron-builder --mac dir --arm64 --publish never \
+            --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+          GITHUB_SHA="$HUB_PRODUCT_SHA" node scripts/package-macos.mjs 'release/mac-arm64/Diagnostic Hub.app' arm64
+      - name: Select only the source-bound same-job ZIP bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" &&
+             "$(git rev-parse 'HEAD^{tree}')" == "$HUB_PRODUCT_TREE" ]]
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createHash, randomBytes } from 'node:crypto';
+          import { validateMacManifest } from './scripts/lib/macos-release.mjs';
+          const arch='arm64', asset='Diagnostic-Hub-macos-arm64.zip', release='release/';
+          function read(name, size) {
+            const file=release+name, before=fs.lstatSync(file);
+            assert.ok(before.isFile() && before.nlink===1 && before.size>0 && before.size<=size);
+            const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+            try {
+              const id=s=>[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs];
+              assert.deepEqual(id(fs.fstatSync(fd)),id(before));
+              const bytes=fs.readFileSync(fd);
+              assert.equal(bytes.length,before.size);
+              assert.deepEqual(id(fs.fstatSync(fd)),id(before));
+              assert.deepEqual(id(fs.lstatSync(file)),id(before));
+              return bytes;
+            } finally { fs.closeSync(fd); }
+          }
+          const raw=read(asset,268435456),sha=createHash('sha256').update(raw).digest('hex');
+          const info=JSON.parse(read('macos-build-info-arm64.json',16384));
+          validateMacManifest(info,{arch,version:'0.6.0',commit:process.env.HUB_PRODUCT_SHA,sha256:sha});
+          assert.equal(info.signature,'ad-hoc');assert.equal(info.notarized,false);assert.ok(info.payloadIdentity);
+          assert.equal(read(asset+'.sha256',256).toString(),sha+'  '+asset+'\n');
+          const dir=path.join(fs.realpathSync(process.env.RUNNER_TEMP),'hub-archive-'+randomBytes(12).toString('hex'));
+          assert.ok(/^\/[A-Za-z0-9_./-]+$/.test(dir));
+          fs.mkdirSync(dir,{mode:0o700});
+          fs.writeFileSync(path.join(dir,asset),raw,{flag:'wx',mode:0o400});
+          fs.writeFileSync(path.join(dir,'selection.json'),JSON.stringify({source:process.env.HUB_PRODUCT_SHA,
+            tree:process.env.HUB_PRODUCT_TREE,run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,
+            architecture:arch,sha256:sha,size:raw.length,payloadIdentity:info.payloadIdentity}),{flag:'wx',mode:0o400});
+          fs.appendFileSync(process.env.GITHUB_ENV,'HUB_LOCAL_ZIP_SELECTION='+dir+'\n');
+          NODE
+      - name: Compare both first-opens with exact-code policy observations
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'
+          test -x "$HUB_FIRST_OPEN_WITNESS"
+          export HUB_NODE="$(command -v node)"
+          unset HUB_MAC_STARTUP_DIAGNOSTIC_ROOT
+          export HUB_COMPARE_UNTOUCHED=1
+          export HUB_CAPTURE_BOUND_POLICY=1
+          [[ "$HUB_MAC_STARTUP_ARM" == frozen-control ]]
+          cd .ci-mac-intake/tests/hosted-macos-archive-intake
+          python3 -B collect_archive.py --directory "$HUB_LOCAL_ZIP_SELECTION"
+          test "$(/usr/sbin/spctl --status)" = 'assessments enabled'

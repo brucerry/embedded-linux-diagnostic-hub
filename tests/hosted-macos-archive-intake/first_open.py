@@ -169,6 +169,7 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
              "gatekeeperQualified":False,"windowVerified":False}
+    policy_hash=started=None
     try:
         if original is None:
             check_session(selection,result,gate)
@@ -199,6 +200,11 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
             summary["inventorySHA256"]=inventory(bundle,payload)
             summary["quarantineClass"]="browser-event-matches" if original is None else "none-ever-download"
             attr_baseline=tuple(read_attr(bundle,k) for k in metadata)
+        if inventory is not None and os.environ.get("HUB_CAPTURE_BOUND_POLICY")=="1":
+            from policylog import signature_hash
+            from datetime import datetime
+            started=datetime.now()
+            policy_hash=signature_hash(bundle)
         summary["attempted"]=True
         diagnostic_path=os.environ.get("HUB_MAC_STARTUP_DIAGNOSTIC_ROOT")
         startup_root=nonce=None
@@ -275,6 +281,13 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
     except Exception as exc:
         code=str(exc)
         summary["failure"]=code if type(exc) is ValueError and re.fullmatch("[a-z-]{1,48}",code) else "open-observation-incomplete"
+    if started is not None:
+        from datetime import datetime
+        from policylog import sample
+        ended=datetime.now()
+        # Allow collection time, without widening the allowed event interval.
+        time.sleep(1)
+        summary["policyObservation"]=sample(started,ended,policy_hash) if policy_hash else {"status":"signature-hash-unavailable"}
     try:summary["gatekeeperPolicyUnchanged"]=gate()=="assessments enabled"
     except Exception:pass
     return summary
