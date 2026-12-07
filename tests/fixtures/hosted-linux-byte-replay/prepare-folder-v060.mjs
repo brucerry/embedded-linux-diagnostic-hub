@@ -24,8 +24,8 @@ const preparations = []; // Retain each actual disk owner/promise/result before 
 assert.equal(fs.realpathSync(process.env.HUB_BUILD_ROOT), process.env.HUB_BUILD_ROOT);
 assert.ok(process.env.HUB_BUILD_ROOT.startsWith(process.env.HOME + '/'));
 for (const [role, version] of [['b', '0.6.0']]) {
-  const directory = fs.realpathSync('release');
-  assert.equal(directory, process.cwd() + '/release');
+  const directory = process.env.HUB_BUILD_ROOT + '/build-b';
+  assert.equal(fs.realpathSync(directory), directory);
   const root = directory + '/linux-unpacked';
   const sourceRootStat = fs.lstatSync(root);
   const archive = directory + '/' + asset;

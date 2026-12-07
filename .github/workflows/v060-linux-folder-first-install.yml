@@ -1,7 +1,7 @@
 name: Hub exact Linux folder first-install diagnostic
 on:
     push:
-        branches: [ci/v060-linux-folder-first-install-20261207]
+        branches: [ci/v060-linux-folder-owned-first-install-20261207]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-folder-first-install-20261207' &&
+            github.ref == 'refs/heads/ci/v060-linux-folder-owned-first-install-20261207' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -109,19 +109,37 @@ jobs:
             - name: Prepare exact folder envelope, run its installer and verify installed bytes
               run: |
                   set -euo pipefail
+                  install_phase=workspace
+                  trap 'rc=$?; printf "::error title=Linux folder diagnostic phase::%s (exit %s)\n" "$install_phase" "$rc"; exit "$rc"' ERR
                   umask 077
                   lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
                   cd "$HUB_CAPTURE_SOURCE"
                   export FOLDER_ARCHIVE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.tar.gz | cut -d ' ' -f1)"
                   test "${#FOLDER_ARCHIVE_SHA256}" -eq 64
-                  export HOME="$(mktemp -d "$RUNNER_TEMP/hub-install-home.XXXXXXXX")"
+                  install_phase=private-home
+                  runner_home="$(realpath -e "$HOME")"
+                  test "$runner_home" = "$HOME"
+                  export HOME="$(mktemp -d "$runner_home/.hub-install-home.XXXXXXXX")"
                   export HUB_BUILD_ROOT="$HOME/case"
                   mkdir -m 700 "$HUB_BUILD_ROOT" "$HUB_BUILD_ROOT/operations" "$HUB_BUILD_ROOT/operations/install" "$HUB_BUILD_ROOT/config" "$HUB_BUILD_ROOT/data" "$HOME/tmp"
+                  python3 -IB - "$lane/first-install-pty.py" "$HUB_BUILD_ROOT" <<'PY'
+                  import os,runpy,sys
+                  actor=runpy.run_path(sys.argv[1])
+                  actor['parents'](sys.argv[2],os.getuid())
+                  PY
+                  test ! -e "$HUB_BUILD_ROOT/build-b" && test ! -L "$HUB_BUILD_ROOT/build-b"
+                  test -d release && test ! -L release
+                  install_phase=archive-relocation
+                  mv -T -- release "$HUB_BUILD_ROOT/build-b"
+                  test "$(sha256sum "$HUB_BUILD_ROOT/build-b/Diagnostic-Hub-linux-x64.tar.gz" | cut -d ' ' -f1)" = "$FOLDER_ARCHIVE_SHA256"
                   export TMPDIR="$HOME/tmp"
                   export XDG_CONFIG_HOME="$HUB_BUILD_ROOT/config" XDG_DATA_HOME="$HUB_BUILD_ROOT/data"
                   unset NODE_OPTIONS NODE_PATH APPIMAGE APPDIR APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE
+                  install_phase=prepare-envelope
                   node --import tsx --input-type=module - < "$lane/prepare-folder-v060.mjs"
+                  install_phase=pre-install-readback
                   INSTALL_PHASE=pre node --import tsx --input-type=module - < "$lane/readback-folder-install.mjs"
+                  install_phase=terminal-installer
                   (
                     cd "$HUB_BUILD_ROOT/operations/install"
                     python3 -IB - <<'PY'
@@ -136,4 +154,5 @@ jobs:
                     request="$PWD/request.json"
                     python3 -IB "$lane/first-install-pty.py" --request "$request" --sha256 "$(sha256sum "$request" | cut -d ' ' -f1)"
                   )
+                  install_phase=post-install-readback
                   INSTALL_PHASE=post node --import tsx --input-type=module - < "$lane/readback-folder-install.mjs" | tee -a "$GITHUB_STEP_SUMMARY"

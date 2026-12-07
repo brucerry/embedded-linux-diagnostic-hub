@@ -40,7 +40,7 @@ function inventory(directory){
   descend(directory,'');const cmp=(a,b)=>a.path<b.path?-1:a.path>b.path?1:0;
   return {files:files.sort(cmp),directories:directories.sort(cmp)};
 }
-const archive=path.resolve('release/Diagnostic-Hub-linux-x64.tar.gz'),archiveBytes=read(archive,400*2**20);
+const archive=path.join(root,'build-b','Diagnostic-Hub-linux-x64.tar.gz'),archiveBytes=read(archive,400*2**20);
 assert.equal(H(archiveBytes),process.env.FOLDER_ARCHIVE_SHA256);
 safeDir(envelope);
 const descriptor=read(path.join(envelope,'diagnostic-hub-setup-payload.json'),4*2**20);
