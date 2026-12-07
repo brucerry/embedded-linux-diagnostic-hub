@@ -48,6 +48,16 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
         a.equal((await state()).joined,false);
         a.equal(temps().length,1);
         a.equal(fs.existsSync(destination),false);
+        const frozenAdmission=process.env.HUB_PROVE_FROZEN_STORED_RESULTS==='1';
+        if(frozenAdmission){
+            a.equal(failureMode,'plain');
+            await expect(results.getByText('Preparing the complete stored export…',{exact:true})).toBeVisible({timeout:4000});
+            await expect(results.getByRole('button',{name:'Cancel export',exact:true})).toHaveCount(0,{timeout:4000});
+            await expect(results.getByRole('button',{name:'Download QA results',exact:true})).toBeDisabled();
+            a.deepEqual(await state(),{entered:true,released:false,joined:false,calls:1});
+            a.equal(temps().length,1);
+            a.equal(fs.existsSync(destination),false);
+        }
         if(quitMode!=='save'&&failureMode!=='plain'){
             stage('results-ui-cancel');
             await results.getByRole('button',{name:'Cancel export',exact:true}).click({timeout:4000});
@@ -110,7 +120,8 @@ async function runResultsCancel({app,page,expect,identity,work,env,stage,quitMod
     const deletion=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),capture.id);
     a.equal(deletion.ok,true);
     if(failureMode)return {failureMode,kernelError:'ENOSPC',failureNotCancelled:true,noPartialFile:true,
-        normalRetry:true,captureUnchangedUntilDelete:true,fullMemoryQualification:false};
+        normalRetry:true,captureUnchangedUntilDelete:true,fullMemoryQualification:false,
+        ...(process.env.HUB_PROVE_FROZEN_STORED_RESULTS==='1'?{heldWriterActive:true,nativeCancelAbsent:true}:{})};
     return {explicitUiCancel:true,waitingBeforeWriterClose:true,noPartialFile:true,normalRetry:true,
         captureUnchangedUntilDelete:true,fullMemoryQualification:false};
 }

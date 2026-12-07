@@ -1,0 +1,167 @@
+name: Hub frozen Linux Stored Results writer admission
+on:
+    push:
+        branches: [ci/v060-linux-frozen-stored-results-20261207]
+concurrency:
+    group: diagnostic-hub-native-ssh-extended-memory
+    cancel-in-progress: false
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-linux-frozen-stored-results-20261207' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+            HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: control
+                  persist-credentials: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: product
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Admit clean source and owner-controlled build inputs
+              working-directory: product
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test -x /usr/bin/cc && test -x /usr/bin/7z
+                  bash ../control/tests/fixtures/hosted-linux-byte-replay/stage.sh
+            - name: Package exact review source without publishing or launching
+              run: |
+                  set -euo pipefail
+                  cd "$HUB_CAPTURE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(node -v)" = v24.22.2
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-linux-replay.XXXXXXXX")"
+                  export npm_config_cache="$scratch/npm" electron_config_cache="$scratch/electron"
+                  export ELECTRON_BUILDER_CACHE="$scratch/builder" TMPDIR="$scratch/tmp"
+                  export ELECTRON_BUILDER_7ZIP_PATH=/usr/bin/7z
+                  mkdir "$TMPDIR"
+                  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node - <<'NODE'
+                  const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
+                  const pkg=require('./package.json');
+                  a.equal(pkg.scripts['package:linux'], 'umask 022 && npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never');
+                  a.equal(require('./node_modules/electron/package.json').version,'44.5.1');
+                  a.equal(require('./node_modules/electron/checksums.json')['electron-v44.5.1-linux-x64.zip'],'5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5');
+                  a.equal(c.createHash('sha256').update(f.readFileSync('node_modules/electron/install.js')).digest('hex'),'3b9e0c3c9070edbdb732dc05ed23c6f1c6b7a404bd623033a2f0b71052534e93');
+                  a.equal(require('./node_modules/electron-builder/package.json').version, '26.15.3');
+                  for(const key of Object.keys(process.env)) {
+                    a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/i.test(key.replaceAll('_','')));
+                  }
+                  NODE
+                  ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run typecheck
+                  node --import tsx --test tests/ssh-transport-loss-{handoff,loopback}.test.ts tests/device-session-collection-status.test.ts tests/gateway-disconnect-memory.test.ts tests/capture-host-shutdown-review.test.ts tests/capture-results-action-errors.test.ts
+                  umask 022
+                  npm run build
+                  npm run build:linux-native
+                  ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
+            - name: Seal candidate package identity without running or publishing it
+              run: |
+                  set -euo pipefail
+                  node --test control/tests/fixtures/hosted-linux-byte-replay/owned-results-export-gate.test.cjs
+                  node --check control/tests/fixtures/hosted-linux-byte-replay/results-export-cancel-pilot.cjs
+                  cd "$HUB_CAPTURE_SOURCE"
+                  python3 -IB - <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+                  import hashlib,json,os,pathlib,stat
+                  names=['Diagnostic-Hub-linux-x64.AppImage','Diagnostic-Hub-linux-x64.tar.gz','linux-unpacked/resources/app.asar']
+                  out={}
+                  for name in names:
+                      p=pathlib.Path('release')/name
+                      s=p.lstat()
+                      assert stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_size>0
+                      h=hashlib.sha256()
+                      with p.open('rb') as f:
+                          for chunk in iter(lambda: f.read(1024*1024),b''): h.update(chunk)
+                      sha=h.hexdigest()
+                      assert p.lstat()==s or (p.lstat().st_ino,p.lstat().st_size,p.lstat().st_mtime_ns)==(s.st_ino,s.st_size,s.st_mtime_ns)
+                      out[name]={'sha256':sha,'bytes':s.st_size}
+                  assert out[names[2]]['sha256']=='351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73'
+                  print('::notice title=Results Cancel package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'releaseQualified':False},separators=(',',':')))
+                  PYTHON
+            - name: Verify write failure is not Cancel and retry completes
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+                      sudo apt-get -o Acquire::Retries=1 update
+                      sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  test -c /dev/fuse
+                  test -x /usr/bin/findmnt
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  export HUB_REARM_PATCHED_ASAR="351499d70b0424d3851f8a274f5a7fc9941bbf290418fe69b102aadf6819fe73"
+                  test "$(sha256sum "$HUB_CAPTURE_SOURCE/release/linux-unpacked/resources/app.asar" | cut -d ' ' -f1)" = "$HUB_REARM_PATCHED_ASAR"
+                  original="$HUB_CAPTURE_SOURCE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  digest="$(sha256sum "$original" | cut -d ' ' -f1)"
+                  run="$(mktemp -d "$RUNNER_TEMP/hub-results-cancel.XXXXXXXX")"
+                  image="$run/Diagnostic-Hub-linux-x64.AppImage"
+                  install -m 0500 "$original" "$image"
+                  printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+                  timeout --kill-after=5s 35s python3 -IB "$lane/probe.py" "$image" "$digest" "$HUB_REARM_PATCHED_ASAR" | tee -a "$GITHUB_STEP_SUMMARY"
+                  test -c /dev/full
+                  export HUB_PROVE_FROZEN_STORED_RESULTS=1
+                  for mode in plain; do
+                      mkdir -m 700 "$run/$mode"
+                      export HUB_REARM_STAGE_PATH="$run/$mode-stages/stages.txt"
+                      mkdir -m 700 "$run/$mode-stages"
+                      driver_status=0
+                      timeout --kill-after=5s 240s python3 -IB "$lane/observe-exit.py" 5 "$run/$mode-exit.json" -- \
+                          xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" "$(command -v node)" --import "$HUB_CAPTURE_SOURCE/node_modules/tsx/dist/loader.mjs" "$lane/gui.cjs" \
+                          "$HUB_CAPTURE_SOURCE" "$image" "$run/$mode" "$digest" "--results-enospc-$mode" > "$run/$mode-gui.json" || driver_status=$?
+                      if (( driver_status != 0 )); then
+                          stage=pre-driver
+                          if [[ -f "$HUB_REARM_STAGE_PATH" && ! -L "$HUB_REARM_STAGE_PATH" && $(wc -c < "$HUB_REARM_STAGE_PATH") -le 1024 ]]; then
+                              last=$(tail -n 1 "$HUB_REARM_STAGE_PATH")
+                              if [[ "$last" =~ ^[a-z-]{2,40}$ ]]; then stage=$last; fi
+                          fi
+                          printf '::error title=Packaged Results write failure test failed::%s %s (observer exit %s)\n' "$mode" "$stage" "$driver_status"
+                          exit "$driver_status"
+                      fi
+                      test "$(sha256sum "$image" | cut -d ' ' -f1)" = "$digest"
+                  done
+                  node - "$run" "$digest" "$HUB_REARM_PATCHED_ASAR" <<'NODE' | tee -a "$GITHUB_STEP_SUMMARY"
+                  const a=require('node:assert/strict'),fs=require('node:fs');
+                  const [run,digest,asar]=process.argv.slice(2);
+                  const read=name=>JSON.parse(fs.readFileSync(run+'/'+name));
+                  const lanes=['plain'].map(mode=>{
+                      const gui=read(mode+'-gui.json'),outer=read(mode+'-exit.json'),r=gui.resultsCancel;
+                      a.equal(gui.artifactSHA256,digest);a.equal(gui.asarSHA256,asar);
+                      for(const k of ['normalExit','mountReleased','chromiumSandboxEnabled'])a.equal(gui[k],true);
+                      a.equal(outer.noOwnedChildren,true);a.equal(outer.driverExit,0);
+                      a.equal(r.failureMode,mode);a.equal(r.kernelError,'ENOSPC');
+                      for(const k of ['failureNotCancelled','noPartialFile','normalRetry','captureUnchangedUntilDelete','heldWriterActive','nativeCancelAbsent'])a.equal(r[k],true);
+                      a.equal(r.fullMemoryQualification,false);a.equal(gui.releaseAcceptance,false);
+                      return {...r,cleanExit:true};
+                  });
+                  console.log('::notice title=Frozen Stored Results admission and failed-write recovery::'+JSON.stringify({
+                      source:process.env.HUB_PRODUCT_SHA,image:digest,asar,lanes,releaseQualified:false
+                  }));
+                  NODE
