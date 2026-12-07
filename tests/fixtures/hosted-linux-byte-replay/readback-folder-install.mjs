@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {fixturePayloadMetadata,fixturePayloadInventory} from './scripts/lib/linux-owned-fixture-records.ts';
 const H=(x)=>createHash('sha256').update(x).digest('hex');
 const source='490ce48ee091815317b52352b819ab59b1190c2e';
-const asar='bf09ad79d505dbcfb6e872e44e8d6378570085ac446c371858e37e9d676d3e86';
+const asar='f80088f89c6be759ca4465cfff1dfb0313d7c97b0a40b5ac62d69f37c2e32ad9';
 const root=process.env.HUB_BUILD_ROOT, phase=process.env.INSTALL_PHASE;
 const target=path.join(root,'installed'),envelope=path.join(root,'envelope-b'),uid=process.getuid();
 assert.ok(uid>0&&uid===process.geteuid()&&fs.realpathSync(root)===root&&root.startsWith(process.env.HOME+'/'));

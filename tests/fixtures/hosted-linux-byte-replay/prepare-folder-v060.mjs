@@ -14,7 +14,7 @@ const identity = stat => Object.fromEntries(['dev', 'ino', 'uid', 'mode', 'nlink
 const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
 const source = '490ce48ee091815317b52352b819ab59b1190c2e';
 const tree = '9f5c5186e66b5fea5c385e13fc987b832568815d';
-const asarPin = 'bf09ad79d505dbcfb6e872e44e8d6378570085ac446c371858e37e9d676d3e86';
+const asarPin = 'f80088f89c6be759ca4465cfff1dfb0313d7c97b0a40b5ac62d69f37c2e32ad9';
 const git = argv => execFileSync('/usr/bin/git', argv, { encoding: 'utf8' }).trim();
 assert.equal(git(['rev-parse','HEAD']),source);
 assert.equal(git(['rev-parse','HEAD^{tree}']),tree);

@@ -1,7 +1,7 @@
-name: Hub exact Linux folder first-install diagnostic
+name: Hub Linux installer refusal trace (no install)
 on:
     push:
-        branches: [ci/v060-linux-first-install-terminal-observation-20261207]
+        branches: [ci/v060-linux-installer-refusal-trace-only-20261207]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-first-install-terminal-observation-20261207' &&
+            github.ref == 'refs/heads/ci/v060-linux-installer-refusal-trace-only-20261207' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -49,12 +49,19 @@ jobs:
                   test -z "$(git status --porcelain)"
                   test -x /usr/bin/cc && test -x /usr/bin/7z
                   bash ../control/tests/fixtures/hosted-linux-byte-replay/stage.sh
-            - name: Package exact review source without publishing or launching
+            - name: Build isolated diagnostic variant without publishing or launching
               run: |
                   set -euo pipefail
                   cd "$HUB_CAPTURE_SOURCE"
                   test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
                   test "$(node -v)" = v24.22.2
+                  test -z "$(git status --porcelain)"
+                  overlay="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay/setup-diagnostic-only.patch"
+                  echo "dcfea13ed90a9eaec7ef191a073ec01d461e21fdd438da632a0301e111dcd5e0  $overlay" | sha256sum -c
+                  git apply --check "$overlay"
+                  git apply "$overlay"
+                  git diff --check
+                  test "$(git diff --name-only)" = "$(printf '%s\n' electron/linux-native-backend.ts electron/linux-native-host.ts electron/linux-permanent-setup.ts)"
                   umask 077
                   scratch="$(mktemp -d "$RUNNER_TEMP/hub-linux-replay.XXXXXXXX")"
                   export npm_config_cache="$scratch/npm" electron_config_cache="$scratch/electron"
@@ -77,13 +84,13 @@ jobs:
                   ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
                   node scripts/verify-shipping-ssh2.cjs
                   npm run typecheck
-                  node --import tsx --test tests/ssh-transport-loss-{handoff,loopback}.test.ts tests/device-session-collection-status.test.ts tests/gateway-disconnect-memory.test.ts tests/native-results-cancel-integration.test.ts tests/capture-host-shutdown-review.test.ts tests/capture-results-action-errors.test.ts
+                  node --import tsx --test tests/linux-setup-prompts.test.ts tests/linux-permanent-setup.test.ts
                   umask 022
                   npm run build
                   npm run build:linux-native
-                  ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  ./node_modules/.bin/electron-builder --linux tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
                   node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
-            - name: Seal candidate package identity without running or publishing it
+            - name: Verify diagnostic package bytes, not release evidence
               run: |
                   set -euo pipefail
                   node --test control/tests/fixtures/hosted-linux-byte-replay/{owned-results-export-gate,results-memory-preflight,role-pss,repeated-stored-results-memory,normal-save-timing,paired-save-receipt,full-duration-save-timing,linux-save-lifetime,full-duration-save-receipt}.test.cjs
@@ -91,7 +98,7 @@ jobs:
                   cd "$HUB_CAPTURE_SOURCE"
                   python3 -IB - <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
                   import hashlib,json,os,pathlib,stat
-                  names=['Diagnostic-Hub-linux-x64.AppImage','Diagnostic-Hub-linux-x64.tar.gz','linux-unpacked/resources/app.asar']
+                  names=['linux-unpacked/resources/linux-setup-install.cjs','Diagnostic-Hub-linux-x64.tar.gz','linux-unpacked/resources/app.asar','linux-unpacked/diagnostic-hub']
                   out={}
                   for name in names:
                       p=pathlib.Path('release')/name
@@ -103,10 +110,12 @@ jobs:
                       sha=h.hexdigest()
                       assert p.lstat()==s or (p.lstat().st_ino,p.lstat().st_size,p.lstat().st_mtime_ns)==(s.st_ino,s.st_size,s.st_mtime_ns)
                       out[name]={'sha256':sha,'bytes':s.st_size}
-                  assert out[names[2]]['sha256']=='bf09ad79d505dbcfb6e872e44e8d6378570085ac446c371858e37e9d676d3e86'
-                  print('::notice title=Results Cancel package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'releaseQualified':False},separators=(',',':')))
+                  assert out[names[0]]['sha256']=='61236aa2bed51ae645b6258e270815d676e8af893c0e5fd0bdee447b6079396b'
+                  assert out[names[3]]['sha256']=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
+                  assert out[names[2]]['sha256']=='f80088f89c6be759ca4465cfff1dfb0313d7c97b0a40b5ac62d69f37c2e32ad9'
+                  print('::notice title=Diagnostic-only package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'diagnosticOnly':True,'releaseQualified':False},separators=(',',':')))
                   PYTHON
-            - name: Prepare exact folder envelope, run its installer and verify installed bytes
+            - name: Observe diagnostic installer; decline any exact review
               run: |
                   set -euo pipefail
                   install_phase=workspace
@@ -165,5 +174,6 @@ jobs:
                     request="$PWD/request.json"
                     python3 -IB "$lane/first-install-pty.py" --request "$request" --sha256 "$(sha256sum "$request" | cut -d ' ' -f1)"
                   )
-                  install_phase=post-install-readback
-                  INSTALL_PHASE=post node --import tsx --input-type=module - < "$lane/readback-folder-install.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
+                  install_phase=declined-target-absence
+                  test ! -e "$HUB_BUILD_ROOT/installed" && test ! -L "$HUB_BUILD_ROOT/installed"
+                  printf '%s\n' 'Diagnostic review declined; no installed target and no release qualification.' | tee -a "$GITHUB_STEP_SUMMARY"

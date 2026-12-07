@@ -1,4 +1,4 @@
-"""One fixed prepared Linux installer invocation on an owned controlling PTY.
+"""One fixed diagnostic-only Linux installer review. Never approve an install.
 
 Not a generic command runner. Unknown child/PTY/FD custody is retained without
 signals, retry, restoration or cleanup. Importing this file performs no IO.
@@ -19,7 +19,7 @@ import time
 VERSION = '0.6.0'
 PRODUCT_SOURCE = '490ce48ee091815317b52352b819ab59b1190c2e'
 STATE = {'fds': set(), 'submitted': False, 'pid': None, 'waited': False,
-         'eof': False, 'consent': False, 'installerRetained': False, 'first_set': False, 'first': None, 'child': False}
+         'eof': False, 'cancel_sent': False, 'installerRetained': False, 'first_set': False, 'first': None, 'child': False}
 
 
 def require(value, reason):
@@ -179,7 +179,8 @@ def main(args):
     until = time.monotonic() + 135
     output = bytearray()
     pending_review = PendingReviewText()
-    consent = False
+    cancel_sent = False
+    trace_seen = set()
     status = None
     while not (STATE['waited'] and STATE['eof']):
         require(time.monotonic() < until, 'PTY_DEADLINE_RETAINED')
@@ -204,6 +205,7 @@ def main(args):
             else:
                 require(len(output) + len(part) <= 131072, 'PTY_OUTPUT_CAP')
                 output.extend(part)
+                emit_fixed_trace(output, trace_seen)
                 if (not STATE['installerRetained'] and
                         b'\nLinux setup stopped with retained unresolved ownership. Preserve this process and its artifacts.'
                         in b'\n' + output):
@@ -213,23 +215,26 @@ def main(args):
                     count = os.write(transcript, part[at:])
                     require(count > 0, 'PTY_TRANSCRIPT_WRITE')
                     at += count
-                if not consent and expected_review(request, pending_review.append(part)):
-                    require(os.write(master, b'apply no-menu\n') == 14, 'PTY_CONSENT_WRITE')
-                    consent = True
-                    STATE['consent'] = True
+                if not cancel_sent and expected_review(request, pending_review.append(part)):
+                    require(os.write(master, b'\n') == 1, 'PTY_DECLINE_WRITE')
+                    cancel_sent = True
+                    STATE['cancel_sent'] = True
     # Close only after actual direct child retirement and slave EOF, never to stop a live helper.
     os.close(master)
     STATE['fds'].remove(master)
     os.fsync(transcript)
     os.close(transcript)
     STATE['fds'].remove(transcript)
-    if not consent:
+    if not cancel_sent:
         pending_review.finish()
     require(STATE['waited'] and STATE['eof'] and status is not None
-            and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0 and consent,
+            and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 1 and cancel_sent
+            and b'Linux setup cancelled before changes.' in output.splitlines()
+            and not os.path.lexists(request['target']),
             'PTY_HELPER_NONPASS')
-    result = {'operation': operation, 'helperExit': 0, 'waitpidObserved': True,
-              'ptyEOF': True, 'consentSent': consent, 'noSignals': True,
+    result = {'operation': operation, 'helperExit': 1, 'waitpidObserved': True,
+              'ptyEOF': True, 'consentSent': False, 'declineSent': True,
+              'targetAbsent': True, 'noSignals': True,
               'stdoutAndStderrCombinedByPTY': True, 'transcriptBytes': len(output),
               'transcriptSHA256': hashlib.sha256(output).hexdigest(),
               'executableDiskSHA256': hashlib.sha256(executable_bytes).hexdigest(),
@@ -254,29 +259,75 @@ def main(args):
     sys.stdout.flush()
 
 
+
+def emit_fixed_trace(output, seen):
+    """Wire stdout has no raw child text. Only emit complete, fixed-schema rows."""
+    choices = {
+        'installer': {'source', 'preparing', 'prompt', 'fresh-review', 'transaction', 'uninstall-current', 'launch'},
+        'backend': {'operation'},
+        'loader': {'pin', 'hash', 'identity', 'load', 'readback'},
+        'directory': {'proc-root', 'proc-process', 'fixture', 'other-parent'},
+    }
+    codes = {
+        'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW','NATIVE_HOST_IDENTITY',
+        'NATIVE_PARENT_CHANGED','NATIVE_METADATA','NATIVE_SOURCE_VERSION','NATIVE_LAYOUT',
+        'NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED','NATIVE_REFUSAL','NATIVE_DEADLINE',
+        'NATIVE_FOREIGN_CONTENT','NATIVE_INVENTORY_BOUND','LINUX_PERMANENT_DEADLINE',
+        'LINUX_PERMANENT_SOURCE_VERSION','LINUX_PERMANENT_PROMPT_UNSETTLED',
+        'ERR_DH_LINUX_NATIVE_HOST_RETAINED','ERR_DH_LINUX_HOST_DIRECTORY','ERR_DH_LINUX_HOST_PROCESS',
+        'ERR_DH_LINUX_HOST_ARTIFACT','ERR_DH_LINUX_HOST_DIGEST','ERR_DH_LINUX_HOST_PARENT_CHANGED',
+        'ERR_DH_LINUX_HOST_FILE','ERR_DH_LINUX_HOST_FILE_CHANGED','ERR_DLOPEN_FAILED','EACCES','EPERM',
+        'ENOENT','ELOOP','ENOTDIR','EINVAL','EXDEV','EIO','model plan admission','model runtime binding',
+        'unclassified',
+    }
+    try:
+        prefix = b'Linux setup fixture trace: '
+        for raw in output.split(b'\n')[:-1]:
+            if len(seen) >= 8:
+                return
+            if not raw.startswith(prefix) or len(raw) > 240:
+                continue
+            try:
+                item = json.loads(raw[len(prefix):].decode('ascii'))
+            except (UnicodeError, ValueError):
+                continue
+            if (type(item) is not dict or set(item) != {'layer','phase','reason'}
+                    or not all(type(v) is str for v in item.values())):
+                continue
+            layer, phase, reason = (item[k] for k in ('layer','phase','reason'))
+            key = (layer, phase, reason)
+            if phase not in choices.get(layer, set()) or reason not in codes or key in seen:
+                continue
+            seen.add(key)
+            sys.stderr.write('Linux owned diagnostic trace: ' + json.dumps(item, sort_keys=True) + '\n')
+            sys.stderr.flush()
+    except BaseException:
+        pass  # Diagnostic failure cannot change ownership or authorize an operation.
+
+
 def safe_failure_phase(state, error):
     known = frozenset({
         'PTY_INPUT', 'PTY_INPUT_CHANGED', 'PTY_INPUT_CAP', 'PTY_ARGUMENT', 'PTY_HOST', 'PTY_REQUEST_HASH', 'PTY_REQUEST_KEYS',
         'PTY_SCOPE', 'PTY_ROOT', 'PTY_FIXED_PATHS', 'PTY_PARENT',
         'PTY_TARGET_NOT_FRESH', 'PTY_EXECUTABLE', 'PTY_DEADLINE_RETAINED',
-        'PTY_OUTPUT_CAP', 'PTY_TRANSCRIPT_WRITE', 'PTY_CONSENT_WRITE',
+        'PTY_OUTPUT_CAP', 'PTY_TRANSCRIPT_WRITE', 'PTY_DECLINE_WRITE',
         'PTY_HELPER_NONPASS', 'PTY_RESULT_WRITE',
     })
     args = error.args if isinstance(error, RuntimeError) else ()
     code = args[0] if len(args) == 1 and isinstance(args[0], str) and args[0] in known else 'unclassified'
     submitted, waited, eof = (state[key] is True for key in ('submitted', 'waited', 'eof'))
-    consent = state.get('consent') is True
+    cancel_sent = state.get('cancel_sent') is True
     if not submitted:
         phase = 'pre-launch'
     elif waited and eof:
         phase = 'post-retirement'
-    elif consent:
-        phase = 'terminal-after-consent'
+    elif cancel_sent:
+        phase = 'terminal-after-decline'
     else:
-        phase = 'terminal-before-consent'
+        phase = 'terminal-before-decline'
     return {
         'phase': phase, 'reason': code,
-        'consentSent': consent, 'childWaited': waited, 'ptyEOF': eof,
+        'consentSent': False, 'declineSent': cancel_sent, 'childWaited': waited, 'ptyEOF': eof,
         'installerRetained': state.get('installerRetained') is True,
         'retainingOwnership': bool(state['fds']) or (submitted and not waited),
     }

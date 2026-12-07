@@ -1,0 +1,183 @@
+diff --git a/electron/linux-native-backend.ts b/electron/linux-native-backend.ts
+index 7c2db70..6fdaa35 100644
+--- a/electron/linux-native-backend.ts
++++ b/electron/linux-native-backend.ts
+@@ -369,8 +369,13 @@ function createBackend(
+                 : value.uid !== 0 && value.uid !== plan.host.uid) ||
+             (value.mode & 0o7022) !== 0 ||
+             (privateDirectory && (value.mode & 0o077) !== 0)
+-        )
++        ) {
++            traceSetupFixture('directory',
++                logical === '/proc' ? 'proc-root' : logical === '/proc/' + ops.pid
++                    ? 'proc-process' : inside(plan.host.home, logical) ? 'fixture' : 'other-parent',
++                Error('NATIVE_DIRECTORY_IDENTITY'));
+             fail('NATIVE_DIRECTORY_IDENTITY');
++        }
+     };
+     const regular = (value: Stats, cap: number, privateFile: boolean) => {
+         if (
+@@ -1278,6 +1283,7 @@ function createBackend(
+                 state.failed = true;
+                 state.code = 'NATIVE_REFUSAL';
+             }
++            traceSetupFixture('backend', 'operation', error);
+             throw Error(state.code);
+         }
+     };
+@@ -2959,3 +2965,43 @@ function createBackend(
+     };
+     return backend;
+ }
++
++// Diagnostic build only. Never print raw errors, display text, paths, or identities.
++const phases: Readonly<Record<string, readonly string[]>> = Object.freeze({
++    installer: ['source', 'preparing', 'prompt', 'fresh-review', 'transaction', 'uninstall-current', 'launch'],
++    backend: ['operation'],
++    loader: ['pin', 'hash', 'identity', 'load', 'readback'],
++    directory: ['proc-root', 'proc-process', 'fixture', 'other-parent'],
++});
++const reasons = new Set([
++    'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW',
++    'NATIVE_HOST_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_METADATA',
++    'NATIVE_SOURCE_VERSION','NATIVE_LAYOUT','NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED',
++    'NATIVE_REFUSAL','NATIVE_DEADLINE','NATIVE_FOREIGN_CONTENT','NATIVE_INVENTORY_BOUND',
++    'LINUX_PERMANENT_DEADLINE','LINUX_PERMANENT_SOURCE_VERSION','LINUX_PERMANENT_PROMPT_UNSETTLED',
++    'ERR_DH_LINUX_NATIVE_HOST_RETAINED','ERR_DH_LINUX_HOST_DIRECTORY','ERR_DH_LINUX_HOST_PROCESS',
++    'ERR_DH_LINUX_HOST_ARTIFACT','ERR_DH_LINUX_HOST_DIGEST','ERR_DH_LINUX_HOST_PARENT_CHANGED',
++    'ERR_DH_LINUX_HOST_FILE','ERR_DH_LINUX_HOST_FILE_CHANGED','ERR_DLOPEN_FAILED','EACCES','EPERM',
++    'ENOENT','ELOOP','ENOTDIR','EINVAL','EXDEV','EIO','model plan admission','model runtime binding',
++]);
++function traceSetupFixture(
++    layer: string, phase: string, error: unknown,
++    write: (s: string) => unknown = (s) => process.stderr.write(s),
++) {
++    try {
++        if (!Object.hasOwn(phases, layer) || !phases[layer].includes(phase)) return;
++        let reason = 'unclassified';
++        if (typeof error === 'object' && error !== null) {
++            for (const field of ['code','message']) {
++                const d = Object.getOwnPropertyDescriptor(error,field);
++                if (typeof d?.value === 'string' && reasons.has(d.value)) {
++                    reason = d.value;
++                    break;
++                }
++            }
++        }
++        write('Linux setup fixture trace: '+JSON.stringify({layer,phase,reason})+'\n');
++    } catch {
++        // A diagnostic can never alter the original error or its resource ownership.
++    }
++}
+diff --git a/electron/linux-native-host.ts b/electron/linux-native-host.ts
+index f36a044..6628022 100644
+--- a/electron/linux-native-host.ts
++++ b/electron/linux-native-host.ts
+@@ -371,6 +371,7 @@ export async function createLinuxNativeHost(
+             state.firstFailureSet = true;
+             state.firstFailure = primary;
+         }
++        traceSetupFixture('loader', state.stage, primary);
+         const error = Error('ERR_DH_LINUX_NATIVE_HOST_RETAINED');
+         failures.set(error, custody);
+         throw error;
+@@ -382,3 +383,43 @@ export function linuxNativeHostFailureCustody(error: unknown) {
+         ? (failures.get(error) ?? null)
+         : null;
+ }
++
++// Diagnostic build only. Never print raw errors, display text, paths, or identities.
++const phases: Readonly<Record<string, readonly string[]>> = Object.freeze({
++    installer: ['source', 'preparing', 'prompt', 'fresh-review', 'transaction', 'uninstall-current', 'launch'],
++    backend: ['operation'],
++    loader: ['pin', 'hash', 'identity', 'load', 'readback'],
++    directory: ['proc-root', 'proc-process', 'fixture', 'other-parent'],
++});
++const reasons = new Set([
++    'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW',
++    'NATIVE_HOST_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_METADATA',
++    'NATIVE_SOURCE_VERSION','NATIVE_LAYOUT','NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED',
++    'NATIVE_REFUSAL','NATIVE_DEADLINE','NATIVE_FOREIGN_CONTENT','NATIVE_INVENTORY_BOUND',
++    'LINUX_PERMANENT_DEADLINE','LINUX_PERMANENT_SOURCE_VERSION','LINUX_PERMANENT_PROMPT_UNSETTLED',
++    'ERR_DH_LINUX_NATIVE_HOST_RETAINED','ERR_DH_LINUX_HOST_DIRECTORY','ERR_DH_LINUX_HOST_PROCESS',
++    'ERR_DH_LINUX_HOST_ARTIFACT','ERR_DH_LINUX_HOST_DIGEST','ERR_DH_LINUX_HOST_PARENT_CHANGED',
++    'ERR_DH_LINUX_HOST_FILE','ERR_DH_LINUX_HOST_FILE_CHANGED','ERR_DLOPEN_FAILED','EACCES','EPERM',
++    'ENOENT','ELOOP','ENOTDIR','EINVAL','EXDEV','EIO','model plan admission','model runtime binding',
++]);
++function traceSetupFixture(
++    layer: string, phase: string, error: unknown,
++    write: (s: string) => unknown = (s) => process.stderr.write(s),
++) {
++    try {
++        if (!Object.hasOwn(phases, layer) || !phases[layer].includes(phase)) return;
++        let reason = 'unclassified';
++        if (typeof error === 'object' && error !== null) {
++            for (const field of ['code','message']) {
++                const d = Object.getOwnPropertyDescriptor(error,field);
++                if (typeof d?.value === 'string' && reasons.has(d.value)) {
++                    reason = d.value;
++                    break;
++                }
++            }
++        }
++        write('Linux setup fixture trace: '+JSON.stringify({layer,phase,reason})+'\n');
++    } catch {
++        // A diagnostic can never alter the original error or its resource ownership.
++    }
++}
+diff --git a/electron/linux-permanent-setup.ts b/electron/linux-permanent-setup.ts
+index 3e10e44..d92f600 100644
+--- a/electron/linux-permanent-setup.ts
++++ b/electron/linux-permanent-setup.ts
+@@ -505,6 +505,7 @@ export async function runLinuxPermanentSetup(
+         state.primarySet = true;
+         state.primary = error; // Preserve Error, undefined and any returned owner without a retry.
+         state.candidate ??= linuxNativeHostFailureCustody(error);
++        traceSetupFixture('installer', state.phase, error);
+         state.phase = 'retained-unknown';
+         return Object.freeze({ status: 'retained-unknown', owner });
+     }
+@@ -523,3 +524,43 @@ export function linuxPermanentSetupDiagnostics(owner: object) {
+         launch: state.launch?.summary(),
+     });
+ }
++
++// Diagnostic build only. Never print raw errors, display text, paths, or identities.
++const phases: Readonly<Record<string, readonly string[]>> = Object.freeze({
++    installer: ['source', 'preparing', 'prompt', 'fresh-review', 'transaction', 'uninstall-current', 'launch'],
++    backend: ['operation'],
++    loader: ['pin', 'hash', 'identity', 'load', 'readback'],
++    directory: ['proc-root', 'proc-process', 'fixture', 'other-parent'],
++});
++const reasons = new Set([
++    'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW',
++    'NATIVE_HOST_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_METADATA',
++    'NATIVE_SOURCE_VERSION','NATIVE_LAYOUT','NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED',
++    'NATIVE_REFUSAL','NATIVE_DEADLINE','NATIVE_FOREIGN_CONTENT','NATIVE_INVENTORY_BOUND',
++    'LINUX_PERMANENT_DEADLINE','LINUX_PERMANENT_SOURCE_VERSION','LINUX_PERMANENT_PROMPT_UNSETTLED',
++    'ERR_DH_LINUX_NATIVE_HOST_RETAINED','ERR_DH_LINUX_HOST_DIRECTORY','ERR_DH_LINUX_HOST_PROCESS',
++    'ERR_DH_LINUX_HOST_ARTIFACT','ERR_DH_LINUX_HOST_DIGEST','ERR_DH_LINUX_HOST_PARENT_CHANGED',
++    'ERR_DH_LINUX_HOST_FILE','ERR_DH_LINUX_HOST_FILE_CHANGED','ERR_DLOPEN_FAILED','EACCES','EPERM',
++    'ENOENT','ELOOP','ENOTDIR','EINVAL','EXDEV','EIO','model plan admission','model runtime binding',
++]);
++function traceSetupFixture(
++    layer: string, phase: string, error: unknown,
++    write: (s: string) => unknown = (s) => process.stderr.write(s),
++) {
++    try {
++        if (!Object.hasOwn(phases, layer) || !phases[layer].includes(phase)) return;
++        let reason = 'unclassified';
++        if (typeof error === 'object' && error !== null) {
++            for (const field of ['code','message']) {
++                const d = Object.getOwnPropertyDescriptor(error,field);
++                if (typeof d?.value === 'string' && reasons.has(d.value)) {
++                    reason = d.value;
++                    break;
++                }
++            }
++        }
++        write('Linux setup fixture trace: '+JSON.stringify({layer,phase,reason})+'\n');
++    } catch {
++        // A diagnostic can never alter the original error or its resource ownership.
++    }
++}
