@@ -12,6 +12,7 @@ from archive_expansion import APP, QUARANTINE, UTILITY, classify_propagation, ex
 from check_venue import SHA, SIZE
 from collect_venue import accession, browser_fixture, guard
 from public_payload import from_zip, verify_expansion
+from witness_projection import public_window_evidence
 
 def observe(witness,*args,timeout):
     q=subprocess.run((str(witness),*args),capture_output=True,check=True,timeout=timeout)
@@ -131,7 +132,7 @@ def open_public(file,q0,o0,gate):
         try:
             window=observe(witness,"--observe-window",str(pid),str(birth),str(image),timeout=11)
             guard(current()==birth_tuple,"public-native-identity")
-            receipt["windowObserved"]=window.get("outcome")=="app-window-observed"
+            receipt.update(public_window_evidence(window,current()==birth_tuple,bundle,actual,row))
         finally:
             quit=observe(witness,"--quit-observed",str(pid),str(birth),str(image),timeout=22)
             receipt["normalQuitObserved"]=quit=={"outcome":"normal-quit-observed"}

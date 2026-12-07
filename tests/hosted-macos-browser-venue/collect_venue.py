@@ -150,7 +150,7 @@ def after_close(proc, callback, downloaded, quarantine, origin, gate):
     retire_driver(proc)
     return callback(downloaded,quarantine,origin,gate)
 
-PUBLIC_FIRST_OPEN_REF = "refs/heads/ci/v052-macos-public-first-open-20261207"
+PUBLIC_FIRST_OPEN_REF = "refs/heads/ci/v052-macos-same-session-window-20261207"
 
 def require_public_first_open_job(env):
     guard(env.get("GITHUB_REPOSITORY") == "brucerry/embedded-linux-diagnostic-hub" and
