@@ -1,5 +1,5 @@
 """Same-run browser archive intake. No app launch, xattr writes or assessment."""
-import hashlib, os, plistlib, re, stat
+import hashlib, json, os, plistlib, re, stat
 from pathlib import Path
 from collect_venue import ELEMENT, guard, wait_for
 from same_job_delivery import identity
@@ -71,6 +71,69 @@ def verified_file(target, archive, inspect, server, folder, hash_file=hashlib.fi
             metadata_contention+=1
     raise ValueError("private-download-ctime-did-not-settle")
 
+def classify_entries(names, exact):
+    result={}
+    for name in names:
+        if name==exact: kind="target"
+        elif name==exact+".crdownload": kind="target-partial"
+        elif re.fullmatch(r"Unconfirmed [0-9]{1,10}\.crdownload",name): kind="unconfirmed-partial"
+        elif name.endswith(".crdownload"): kind="other-partial"
+        else: kind="other"
+        result[kind]=result.get(kind,0)+1
+    return result
+
+DOWNLOAD_STATES={"in-progress","cancelled","complete","paused","dangerous","interrupted","insecure","scanning","unavailable"}
+MATCH_STATES={"exact-url","no-exact-url","unavailable"}
+SCRIPT="""
+const expected = arguments[0], cb = arguments[arguments.length - 1];
+(async () => {
+  const manager = document.querySelector('downloads-manager');
+  const items = manager && manager.shadowRoot;
+  if (!items) return cb({match:'unavailable',state:'unavailable'});
+  const nodes = Array.from(items.querySelectorAll('downloads-item'));
+  if (nodes.length > 8) return cb({match:'unavailable',state:'unavailable'});
+  const matched = nodes.map(x=>x.data).filter(x=>x && x.url && x.url.url===expected);
+  if (matched.length!==1) return cb({match:'no-exact-url',state:'unavailable'});
+  let state = 'unavailable';
+  try {
+    const mod = await import('./downloads.mojom-webui.js');
+    const keys = [['kInProgress','in-progress'],['kCancelled','cancelled'],
+      ['kComplete','complete'],['kPaused','paused'],['kDangerous','dangerous'],
+      ['kInterrupted','interrupted'],['kInsecure','insecure'],['kAsyncScanning','scanning']];
+    if (mod.State) {
+      for (const [k,label] of keys)
+        if (typeof mod.State[k]==='number' && mod.State[k]===matched[0].state) state=label;
+    }
+  } catch (_) {}
+  cb({match:'exact-url',state});
+})().catch(()=>cb({match:'unavailable',state:'unavailable'}));
+"""
+
+def normalize_browser_state(value):
+    if type(value) is not dict or set(value)!={"match","state"} or \
+       type(value["match"]) is not str or type(value["state"]) is not str or \
+       value["match"] not in MATCH_STATES or value["state"] not in DOWNLOAD_STATES or \
+       (value["match"]!="exact-url" and value["state"]!="unavailable"):
+        return {"match":"unavailable","state":"unavailable"}
+    return value
+
+def observe_dmg_download(send, server, folder, target):
+    # Examination only. Never click Keep, resume, open, or modify browser settings.
+    record={"browser":{"match":"unavailable","state":"unavailable"},
+            "entries":classify_entries([p.name for p in folder.iterdir()][:16],target.name),
+            "httpStreamCompleted":server.completed.is_set(),"httpRequestUsed":server.used,
+            "mountRequested":False}
+    try:
+        send("POST","/timeouts",{"script":3500})
+        send("POST","/url",{"url":"chrome://downloads/"})
+        if send("GET","/url")=="chrome://downloads/":
+            record["browser"]=normalize_browser_state(send("POST","/execute/async",
+                {"script":SCRIPT,"args":["http://"+server.host+server.asset]}))
+    except (OSError,ValueError,TypeError,KeyError):
+        pass
+    print("::notice title=Disk-image browser intake status::"+json.dumps(record,sort_keys=True),flush=True)
+
+
 def intake(send, server, downloads, read_attr, time_limit=90):
     folder=Path(downloads)
     info=folder.lstat()
@@ -89,6 +152,8 @@ def intake(send, server, downloads, read_attr, time_limit=90):
     except ValueError as error:
         if str(error)!="private-download-not-complete":
             raise
+        if target.name.endswith(".dmg"):
+            observe_dmg_download(send,server,folder,target)
         if any(p.name not in (target.name,target.name+".crdownload") for p in folder.iterdir()):
             raise ValueError("unexpected-private-download-persisted") from None
         raise

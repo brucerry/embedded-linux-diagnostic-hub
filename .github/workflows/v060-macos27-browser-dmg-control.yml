@@ -1,7 +1,7 @@
 name: Hub macOS 27 unsigned disk-image control
 on:
   push:
-    branches: [ci/v060-macos27-browser-dmg-control-20261207]
+    branches: [ci/v060-macos27-dmg-intake-status-20261207]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos27-browser-dmg-control-20261207' && github.run_attempt == 1
+      github.ref == 'refs/heads/ci/v060-macos27-dmg-intake-status-20261207' && github.run_attempt == 1
     runs-on: xcode-27
     timeout-minutes: 15
     env:
@@ -41,7 +41,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:macOS:ARM64
           test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
           test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
-          test "$GITHUB_REF" = refs/heads/ci/v060-macos27-browser-dmg-control-20261207
+          test "$GITHUB_REF" = refs/heads/ci/v060-macos27-dmg-intake-status-20261207
           [[ "$(/usr/bin/sw_vers -productVersion)" =~ ^27\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]
           test -d '/Applications/Google Chrome for Testing.app'
           test -x /usr/local/share/chromedriver-mac-arm64/chromedriver
