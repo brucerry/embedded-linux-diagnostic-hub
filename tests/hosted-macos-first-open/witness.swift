@@ -22,6 +22,7 @@ struct Receipt: Codable {
     var appHidden: Bool? = nil
     var activationClass: String? = nil
     var requestAcknowledged: Bool? = nil
+    var systemPromptObservation: PromptReceipt? = nil
 }
 
 final class CompletionBox: @unchecked Sendable {
@@ -55,6 +56,49 @@ final class EventEvidence: @unchecked Sendable {
     }
 }
 
+
+// Observation only. Never invoke CGRequestScreenCaptureAccess or alter system policy.
+private let allowedRoots = [
+    "/System/Library/CoreServices/CoreServicesUIAgent.app",
+    "/System/Library/CoreServices/SecurityAgent.app",
+    "/System/Library/CoreServices/UserNotificationCenter.app"
+]
+struct PromptReceipt: Codable {
+    var status: String
+    var newSystemWindows: Int? = nil
+    var exactAppTitleMatches: Int? = nil
+}
+
+// Window IDs and titles remain in this process. An admitted observation is not a denial verdict.
+func promptSnapshot() -> [UInt32: Bool]? {
+    guard CGPreflightScreenCaptureAccess(),
+          let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID)
+              as? [[String: Any]], rows.count <= 256 else { return nil }
+    var accepted: [UInt32: Bool] = [:]
+    for row in rows {
+        guard let owner = row[kCGWindowOwnerPID as String] as? NSNumber, owner.int32Value > 1,
+              let app = NSRunningApplication(processIdentifier: owner.int32Value), !app.isTerminated,
+              let bundle = app.bundleURL?.path, allowedRoots.contains(bundle),
+              let exe = app.executableURL?.path, exe.hasPrefix(bundle + "/Contents/MacOS/"),
+              let window = row[kCGWindowNumber as String] as? NSNumber, window.uint32Value > 0
+        else { continue }
+        guard accepted[window.uint32Value] == nil else { return nil }
+        let title = row[kCGWindowName as String] as? String
+        accepted[window.uint32Value] = title.map {
+            $0.utf8.count <= 200 && ($0 == "Diagnostic Hub" || $0 == "“Diagnostic Hub”" ||
+                $0 == "Diagnostic Hub.app" || $0 == "“Diagnostic Hub.app”")
+        } ?? false
+    }
+    return accepted
+}
+
+func promptDelta(_ before: [UInt32: Bool]?, _ after: [UInt32: Bool]?, sameGui: Bool) -> PromptReceipt {
+    guard sameGui, let before, let after else { return PromptReceipt(status: "unavailable") }
+    let fresh = after.filter { before[$0.key] == nil }
+    return PromptReceipt(status: "observed", newSystemWindows: fresh.count,
+                         exactAppTitleMatches: fresh.values.filter { $0 }.count)
+}
+
 func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil) -> Receipt {
     let requested = URL(fileURLWithPath: path, isDirectory: true)
     guard path.hasPrefix("/"), requested.lastPathComponent == (control ? "Hub Witness Control.app" : "Diagnostic Hub.app"),
@@ -68,6 +112,28 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
     guard NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty
     else { return Receipt(outcome: "matching-app-already-running") }
 
+    let observePrompt = ProcessInfo.processInfo.environment["HUB_CAPTURE_PROMPT_METADATA"] == "1"
+    let baseline = observePrompt ? promptSnapshot() : nil
+    var observed: [UInt32: Bool]? = baseline == nil ? nil : [:]
+    var nextPoll = 0.0
+    func pollPrompt() {
+        if observed == nil { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now < nextPoll { return }
+        nextPoll = now + 0.75
+        guard let sample = promptSnapshot(), let baseline else { observed = nil; return }
+        for (key, matches) in sample where baseline[key] == nil {
+            observed?[key] = (observed?[key] ?? false) || matches
+        }
+        if (observed?.count ?? 0) > 256 { observed = nil }
+    }
+    func report(_ raw: Receipt) -> Receipt {
+        pollPrompt()
+        if !observePrompt { return raw }
+        var row = raw
+        row.systemPromptObservation = promptDelta(baseline, observed, sameGui: true)
+        return row
+    }
     let box = CompletionBox()
     let requestedAt = Date()
     let events = EventEvidence()
@@ -117,13 +183,14 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
     }
     let deadline = ProcessInfo.processInfo.systemUptime + 35
     repeat {
-        if let value = box.get() { return value }
+        pollPrompt()
+        if let value = box.get() { return report(value) }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     } while ProcessInfo.processInfo.systemUptime < deadline
     // A missing completion callback is not a Gatekeeper denial or a launch.
     // Independently classify current processes by exact bundle identifier as
     // bounded, count-only evidence; do not publish their names, IDs or paths.
-    if let completed = box.get() { return completed }
+    if let completed = box.get() { return report(completed) }
     let current = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
         .filter { !$0.isTerminated }
     let fresh = current.filter { app in
@@ -134,7 +201,7 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
                image.deletingLastPathComponent().path ==
                  bundle.appendingPathComponent("Contents/MacOS", isDirectory: true).path
     }
-    if let completed = box.get() { return completed }
+    if let completed = box.get() { return report(completed) }
     let observation = current.isEmpty ? "none-visible" :
         (current.count == 1 && fresh.count == 1 ? "one-fresh-candidate" : "ambiguous")
     let (didLaunch, didTerminate) = events.flags()
@@ -150,7 +217,7 @@ func launchOnce(path: String, control: Bool = false, witnessRoot: String? = nil)
         result.runtimeBundle = bundle.path
         result.runtimeBundleIdentifier = identifier
     }
-    return result
+    return report(result)
 }
 
 // Alternate ordinary requester; window and retirement are verified separately by the caller.

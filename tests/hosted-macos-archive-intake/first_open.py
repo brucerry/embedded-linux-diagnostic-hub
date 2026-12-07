@@ -122,6 +122,16 @@ def bundle_identifier(bundle):
     guard(type(name) is str and re.fullmatch(r"[A-Za-z0-9.-]{1,128}",name),"open-bundle-identifier")
     return name
 
+def safe_prompt_result(row):
+    if row=={"status":"unavailable"}:
+        return row
+    if (type(row) is dict and set(row)=={"status","newSystemWindows","exactAppTitleMatches"}
+        and row["status"]=="observed" and type(row["newSystemWindows"]) is int
+        and type(row["exactAppTitleMatches"]) is int
+        and 0<=row["exactAppTitleMatches"]<=row["newSystemWindows"]<=256):
+        return row
+    return {"status":"unavailable"}
+
 def candidate_runtime(row, expected_bundle_id, expected_executable, *, system_client=False):
     if system_client:
         eligible=(row.get("outcome") in ("open-unresolved","running-identity-observed") and
@@ -255,6 +265,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
                           "open-client-unavailable","open-client-failed-unclassified","open-client-timeout")),
               "open-witness-output")
         summary["outcome"]=outcome
+        if os.environ.get("HUB_CAPTURE_PROMPT_METADATA")=="1":
+            summary["systemPromptObservation"]=safe_prompt_result(row.get("systemPromptObservation"))
         if system_client and type(row.get("requestAcknowledged")) is bool:
             summary["openRequestAcknowledged"]=row["requestAcknowledged"]
         if outcome=="open-unresolved":
