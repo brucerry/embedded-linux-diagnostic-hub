@@ -1,7 +1,7 @@
-name: Hub macOS 27 owned first-open startup comparison
+name: Hub macOS 27 ordinary system open comparison
 on:
   push:
-    branches: [ci/v060-macos27-sample-ref-fix-20261207]
+    branches: [ci/v060-macos27-system-open-20261207]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos27-sample-ref-fix-20261207' &&
+      github.ref == 'refs/heads/ci/v060-macos27-system-open-20261207' &&
       github.run_attempt == 1 }}
     name: macOS 27 ARM64 packaged first-open
     runs-on: xcode-27
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos27-sample-ref-fix-20261207 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos27-system-open-20261207 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
@@ -72,7 +72,7 @@ jobs:
           python3 -B -m unittest -q test_collect_archive test_intake test_expansion test_marker_poll test_marker_shape test_download_custody test_native_bridge test_expansion_state test_archive_reopen
           node --test verify-expanded.test.mjs reader.test.cjs read-native-startup.test.cjs
           export HUB_NODE="$(command -v node)"
-          python3 -B -m unittest -q test_first_open test_comparison test_sample_stage test_native_main_sample test_compare_admission
+          python3 -B -m unittest -q test_first_open test_comparison test_sample_stage test_native_main_sample test_compare_admission test_system_open_requester
           python3 -B -c 'import os; from untouched_pair import BRANCH; assert os.environ["GITHUB_REF"] == BRANCH, "comparison-branch-mismatch"'
           d="$(mktemp -d "$RUNNER_TEMP/hub-first-open-native.XXXXXXXX")"
           /usr/bin/xcrun swiftc -swift-version 5 -warnings-as-errors ../hosted-macos-first-open/witness.swift -o "$d/witness"
@@ -142,7 +142,7 @@ jobs:
             architecture:arch,sha256:sha,size:raw.length,payloadIdentity:info.payloadIdentity}),{flag:'wx',mode:0o400});
           fs.appendFileSync(process.env.GITHUB_ENV,'HUB_LOCAL_ZIP_SELECTION='+dir+'\n');
           NODE
-      - name: Compare both first-opens with bounded main-thread evidence
+      - name: Compare both first-opens using the ordinary system open client
         shell: bash
         timeout-minutes: 8
         run: |
@@ -153,7 +153,8 @@ jobs:
           unset HUB_MAC_STARTUP_DIAGNOSTIC_ROOT
           export HUB_COMPARE_UNTOUCHED=1
           unset HUB_CAPTURE_BOUND_POLICY
-          export HUB_CAPTURE_OWNED_MAIN_SAMPLE=1
+          unset HUB_CAPTURE_OWNED_MAIN_SAMPLE
+          export HUB_MAC_LAUNCH_REQUESTER=system-client
           [[ "$HUB_MAC_STARTUP_ARM" == frozen-control ]]
           cd .ci-mac-intake/tests/hosted-macos-archive-intake
           python3 -B collect_archive.py --directory "$HUB_LOCAL_ZIP_SELECTION"

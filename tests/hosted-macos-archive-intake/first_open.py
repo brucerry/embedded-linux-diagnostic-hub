@@ -122,9 +122,13 @@ def bundle_identifier(bundle):
     guard(type(name) is str and re.fullmatch(r"[A-Za-z0-9.-]{1,128}",name),"open-bundle-identifier")
     return name
 
-def candidate_runtime(row, expected_bundle_id, expected_executable):
-    if not (row.get("outcome")=="open-unresolved" and row.get("callbackReturned") is False and
-            row.get("bundleProcessObservation")=="one-fresh-candidate"):
+def candidate_runtime(row, expected_bundle_id, expected_executable, *, system_client=False):
+    if system_client:
+        eligible=(row.get("outcome") in ("open-unresolved","running-identity-observed") and
+                  row.get("requestAcknowledged") is True and "callbackReturned" not in row)
+    else:
+        eligible=row.get("outcome")=="open-unresolved" and row.get("callbackReturned") is False
+    if not (eligible and row.get("bundleProcessObservation")=="one-fresh-candidate"):
         return None
     if not all(k in row for k in ("pid","launchEpochMs","runtimeBundle","executable","runtimeBundleIdentifier")):
         return None
@@ -224,6 +228,11 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
             policy_hash=signature_hash(bundle)
         summary["attempted"]=True
         diagnostic_path=os.environ.get("HUB_MAC_STARTUP_DIAGNOSTIC_ROOT")
+        requester=os.environ.get("HUB_MAC_LAUNCH_REQUESTER","workspace")
+        guard(requester in ("workspace","system-client"),"open-launch-requester")
+        system_client=requester=="system-client"
+        guard(not (system_client and diagnostic_path),"open-launch-requester")
+        if system_client: summary["launchRequester"]=requester
         startup_root=nonce=None
         if diagnostic_path:
             parent=Path(diagnostic_path)
@@ -237,12 +246,17 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
             summary["startupDiagnostic"]=safe_startup_result(None)
             row=run_observer(witness,"--diagnostic-first-open",str(bundle),str(startup_root),timeout=40)
         else:
-            row=run_observer(witness,"--first-open",str(bundle),timeout=40)
+            row=run_observer(witness,"--system-client-first-open" if system_client else "--first-open",
+                             str(bundle),timeout=40)
         outcome=row.get("outcome")
         guard(outcome in ("open-error","open-unresolved","bundle-path-unverified",
                           "matching-app-already-running","running-identity-unverified",
-                          "running-identity-observed"),"open-witness-output")
+                          "running-identity-observed") or (system_client and outcome in (
+                          "open-client-unavailable","open-client-failed-unclassified","open-client-timeout")),
+              "open-witness-output")
         summary["outcome"]=outcome
+        if system_client and type(row.get("requestAcknowledged")) is bool:
+            summary["openRequestAcknowledged"]=row["requestAcknowledged"]
         if outcome=="open-unresolved":
             category=row.get("bundleProcessObservation")
             if row.get("callbackReturned") is False and category in ("none-visible","one-fresh-candidate","ambiguous"):
@@ -253,7 +267,9 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
         if outcome=="open-error":
             if row.get("errorKind") in ("osstatus","cocoa") and type(row.get("errorCode")) is int:
                 summary.update(errorKind=row["errorKind"],errorCode=row["errorCode"])
-        candidate=candidate_runtime(row,expected_bundle_id,images[0].name)
+        candidate=candidate_runtime(row,expected_bundle_id,images[0].name,system_client=system_client)
+        if system_client and outcome=="running-identity-observed":
+            guard(candidate is not None,"open-system-client-identity")
         if outcome=="running-identity-observed" or candidate is not None:
             pid,epoch=row.get("pid"),row.get("launchEpochMs")
             guard(type(pid) is int and pid>0 and type(epoch) is int and epoch>0,"open-witness-identity")
