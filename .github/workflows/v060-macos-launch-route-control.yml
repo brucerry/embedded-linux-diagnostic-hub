@@ -1,7 +1,7 @@
 name: Hub same-byte native macOS launch control
 on:
   push:
-    branches: [ci/v060-macos-launch-route-control-20261207]
+    branches: [ci/v060-macos-launch-route-control-guard-20261207]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos-launch-route-control-20261207' && github.run_attempt == 1
+      github.ref == 'refs/heads/ci/v060-macos-launch-route-control-guard-20261207' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 18
     env:
