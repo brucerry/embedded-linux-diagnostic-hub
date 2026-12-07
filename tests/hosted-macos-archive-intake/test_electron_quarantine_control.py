@@ -18,7 +18,7 @@ class Control(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             bundle=Path(d).resolve()/APP; c=bundle/"Contents";image=c/"MacOS"/NAME
             image.parent.mkdir(parents=True); (c/"Resources").mkdir()
-            rows={"exec":(image,b"owned binary"),"asar":(c/"Resources/app.asar",b"owned JS"),
+            rows={"exec":(image,b"owned binary"),"asar":(c/"Resources/appkit-control-marker",b"owned JS"),
                 "info":(c/"Info.plist",plistlib.dumps({"CFBundleIdentifier":KEY,"CFBundleExecutable":NAME}))}
             selection={}
             for k,(p,raw) in rows.items():

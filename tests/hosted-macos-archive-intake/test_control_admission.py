@@ -4,11 +4,11 @@ from collect_archive import CONTROL_REF, control_admission
 
 class Admission(TestCase):
     def test_exact_workflow_ref_and_prebuild_probe(self):
-        wf=Path(__file__).resolve().parents[2]/".github/workflows/v060-macos27-browser-electron-control.yml"
+        wf=Path(__file__).resolve().parents[2]/".github/workflows/v060-macos27-browser-appkit-control.yml"
         s=wf.read_text()
         self.assertEqual(s.count(CONTROL_REF),2)
         self.assertIn("branches: ["+CONTROL_REF.removeprefix("refs/heads/")+"]",s)
-        self.assertLess(s.index("control_admission(os.environ)"),s.index("npm ci"))
+        self.assertLess(s.index("control_admission(os.environ)"),s.index("codesign --sign"))
 
     def test_wrong_runner_branch_or_retry_refused(self):
         env={"GITHUB_REF":CONTROL_REF,"GITHUB_RUN_ATTEMPT":"1","GITHUB_ACTIONS":"true",

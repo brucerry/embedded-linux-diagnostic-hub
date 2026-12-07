@@ -1,4 +1,4 @@
-"""Same Chrome and Archive Utility path for the inert same-version Electron control."""
+"""Same Chrome and Archive Utility path for the inert native AppKit control."""
 import json
 import os
 from pathlib import Path
@@ -24,7 +24,7 @@ def match_control(bundle, selection):
     guard(bundle.is_absolute() and bundle.name==APP and bundle.resolve(strict=True)==bundle,
           "control-bundle-path")
     guard(file_hash(image,134217728)==selection["exec"]
-        and file_hash(bundle/"Contents/Resources/app.asar",4194304)==selection["asar"],
+        and file_hash(bundle/"Contents/Resources/appkit-control-marker",4194304)==selection["asar"],
           "control-payload-mismatch")
     info=bundle/"Contents/Info.plist"
     guard(file_hash(info,65536)==selection["info"],"control-info-mismatch")
@@ -49,7 +49,7 @@ def expansion(folder,result,selection,server):
         subprocess.run(args,check=True,timeout=10,capture_output=True)
         bundle=folder/APP
         def propagated():
-            if not (bundle/"Contents/Resources/app.asar").is_file():return False
+            if not (bundle/"Contents/Resources/appkit-control-marker").is_file():return False
             return classify_propagation(before,read_attr(bundle,QUARANTINE))=="browser-event-matches"
         wait_for(propagated,45,"control-quarantine-not-propagated")
         def markers():
@@ -103,15 +103,15 @@ def open_control(folder,result,selection,gate):
     set_phase("helper-diagnostic-finalization")
     build=subprocess.run(("/usr/bin/sw_vers","-buildVersion"),check=True,timeout=3,capture_output=True).stdout.decode("ascii").strip()
     guard(re.fullmatch(r"[0-9]{2}[A-Z][0-9]{2,6}[a-z]?",build) is not None,"control-runner-build")
-    receipt={"kind":"browser-quarantined-electron-control","archiveSHA256":selection["sha256"],
+    receipt={"kind":"browser-quarantined-appkit-control","archiveSHA256":selection["sha256"],
         "sameAcquisitionAsHubDiagnostic":True,"callbackObserved":row["outcome"]=="running-identity-observed",
-        "electron":"44.5.1","runnerBuild":build,"appKitFinished":appkit,
+        "runtimeKind":"appkit","runnerBuild":build,"appKitFinished":appkit,
         "quarantineEventLinked":True,"runtimeBytesMatched":True,"nativeArch":"arm64",
-        "controlExecutableSHA256":selection["exec"],"controlAsarSHA256":selection["asar"],
+        "controlExecutableSHA256":selection["exec"],"controlMarkerSHA256":selection["asar"],
         "windowObservation":window,"runtimePathDiffers":relocated,"runtimeMount":mount_class,
         "normalQuitObserved":True,"policyUnchanged":True,"hubLaunched":False,
         "externalDownloadProven":False,"firstOpenQualified":False}
-    print("::notice title=Browser-quarantined Electron control::"+json.dumps(receipt,sort_keys=True),flush=True)
+    print("::notice title=Browser-quarantined AppKit control::"+json.dumps(receipt,sort_keys=True),flush=True)
     return receipt
 
 def main():
@@ -120,9 +120,10 @@ def main():
     p=root/"selection.json"; info=p.lstat()
     guard(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and 0<info.st_size<=4096,"control-selection")
     selection=json.loads(p.read_bytes())
+    guard(selection.get("runtimeKind")=="appkit","control-selected-runtime")
     with PinnedZip(root,root/ZIP,"arm64",selection["sha256"],selection["size"]) as archive:
         browser_fixture(archive,selection,expansion=expansion,post_download=open_control)
-    print('::notice title=Electron control teardown::{"completed":true,"hubLaunched":false}')
+    print('::notice title=AppKit control teardown::{"completed":true,"hubLaunched":false}')
 
 if __name__=="__main__":
     try:main()
