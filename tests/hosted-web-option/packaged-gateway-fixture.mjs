@@ -68,6 +68,6 @@ export async function packedGateway(directory,origin){
             assert.equal(r.status,200);return r.json();
         }
         await eventually(async()=>{try{return (await health()).version==='0.6.0';}catch{return false;}});
-        return {token,password,pinned,peerPort,request,health,stop,counts:()=>({auths,active:ready.size,clockReads})};
+        return {token,password,pinned,peerPort,port,request,health,stop,counts:()=>({auths,active:ready.size,clockReads})};
     }catch(e){await stop();throw e;}
 }
