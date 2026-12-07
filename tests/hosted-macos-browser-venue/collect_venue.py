@@ -136,10 +136,35 @@ def exactly_one_download_link(send):
           "unexpected-asset-link")
     return target
 
-def browser_fixture():
+def retire_driver(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=4)
+    guard(proc.poll() is not None,"driver-retirement-unverified")
+
+def after_close(proc, callback, downloaded, quarantine, origin, gate):
+    retire_driver(proc)
+    return callback(downloaded,quarantine,origin,gate)
+
+PUBLIC_FIRST_OPEN_REF = "refs/heads/ci/v052-macos-public-first-open-20261207"
+
+def require_public_first_open_job(env):
+    guard(env.get("GITHUB_REPOSITORY") == "brucerry/embedded-linux-diagnostic-hub" and
+          env.get("GITHUB_REF") == PUBLIC_FIRST_OPEN_REF and
+          env.get("GITHUB_EVENT_NAME") == "push" and env.get("GITHUB_RUN_ATTEMPT") == "1" and
+          env.get("RUNNER_OS") == "macOS" and env.get("RUNNER_ARCH") == "ARM64",
+          "wrong-public-first-open-job")
+
+def browser_fixture(post_download=None):
     guard(platform.system()=="Darwin" and platform.machine()=="arm64" and
           os.environ.get("GITHUB_ACTIONS")=="true" and
           os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","wrong-runner")
+    if post_download is not None:
+        require_public_first_open_job(os.environ)
     uid=os.getuid()
     guard(uid!=0 and output("/usr/bin/stat","-f","%Su","/dev/console").decode().strip()==pwd.getpwuid(uid).pw_name,
           "no-owned-gui-session")
@@ -218,7 +243,11 @@ def browser_fixture():
             set_phase("receipt")
             result=verify(evidence,q,o,measured_sha=digest,measured_size=size)
             set_phase("close")
-            wd(port,"DELETE",prefix); sid=None
+            closed=wd(port,"DELETE",prefix)
+            guard(closed is None or closed=={},"browser-close-unverified")
+            sid=None
+            if post_download is not None:
+                return result,after_close(proc,post_download,file,q,o,gate)
             return result
         finally:
             if sid and type(sid) is str and re.fullmatch("[0-9a-f]{32}",sid):
@@ -226,13 +255,7 @@ def browser_fixture():
                     wd(port,"DELETE","/session/"+sid)
                 except Exception:
                     pass
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=4)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=4)
+            retire_driver(proc)
 
 if __name__=="__main__":
     try:
