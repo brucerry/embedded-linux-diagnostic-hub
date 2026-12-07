@@ -6,6 +6,7 @@ const {readPss}=require('./results-memory-preflight.cjs');
 const {checkpointByRole,compareRoleCheckpoints}=require('./role-pss.cjs');
 const schedule=Object.freeze(['normal','cancel','enospc','normal','enospc','cancel','normal']);
 const roles=['main','renderer','helpers'];
+const {runTimedSaves}=require('./normal-save-timing.cjs');
 
 function summarize(rows){
     a.deepEqual(rows.map(x=>x.mode),['baseline',...schedule]);
@@ -18,7 +19,7 @@ function summarize(rows){
 }
 
 async function runRepeatedResults(args){
-    const {app,page,expect,identity,work,stage}=args;
+    const {app,page,expect,identity,work,stage,timed=false}=args;
     a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
     const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
     a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
@@ -49,7 +50,7 @@ async function runRepeatedResults(args){
         digest??=next;
         a.equal(next,digest);
     };
-    for(const [i,mode] of schedule.entries()){
+    const runCycle=async(i,mode,phase,boundary)=>{
         stage('case-'+(i+1)+'-'+mode);
         if(mode==='normal'){
             for(const j of [1,2]){
@@ -68,8 +69,26 @@ async function runRepeatedResults(args){
             a.equal(r.classification,mode==='enospc'?'ENOSPC':'cancelled');
             a.equal(r.cancelWaitedForClose,mode==='cancel');
         }
+        if(boundary)await boundary();
         stage('case-'+(i+1)+'-clean');
-        await row(mode);
+        await row(phase??mode);
+    };
+    let timing;
+    if(timed)
+        timing=await runTimedSaves({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,'normal',phase,boundary)});
+    else
+        for(const [i,mode] of schedule.entries())await runCycle(i,mode);
+    const totals=(from,to)=>{
+        const groups=compareRoleCheckpoints(rows[from].sample,rows[to].sample).roles;
+        const values=Object.fromEntries(roles.map(k=>[k,groups[k].pssDeltaBytes]));
+        return {roles:values,pssDeltaBytes:Object.values(values).some(x=>x===null)?null:Object.values(values).reduce((a,b)=>a+b,0)};
+    };
+    let measured;
+    if(timing){
+        const {warmupCycles:w,measuredCycles:m}=timing;
+        a.deepEqual(rows.map(x=>x.mode),['baseline',...Array(w).fill('warmup'),...Array(m).fill('measured')]);
+        measured={warmup:totals(0,w),measured:totals(w,w+m),finalFive:totals(w+m-5,w+m),
+            measuredPssByCycle:Array.from({length:m},(_,i)=>totals(w+i,w+i+1).pssDeltaBytes)};
     }
     const deleted=await page.evaluate(id=>window.diagnosticHub.captureStorage({op:'delete',id}),series.capture.id);
     a.equal(deleted.ok,true);
@@ -77,7 +96,8 @@ async function runRepeatedResults(args){
     a.equal(final.ok,true);a.deepEqual(final.value.records,[]);a.equal(final.value.next,null);
     stage('series-retired');
     return {gc:'normal',oneLaunch:true,ownerStable:true,equalCatalog:true,verifiedData:true,
-        twoSaveAttemptsPerCycle:true,finalCatalogEmpty:true,checkpoints:rows.length,cycles:summarize(rows),
+        twoSaveAttemptsPerCycle:true,finalCatalogEmpty:true,checkpoints:rows.length,
+        ...(timed?{timing,normalOnly:true,measured}:{cycles:summarize(rows)}),
         reviewedLimitsApplied:false,fullMemoryQualification:false};
 }
 module.exports={runRepeatedResults,summarize,schedule};
