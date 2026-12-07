@@ -1,0 +1,58 @@
+name: Hub macOS 27 Finder move permission preflight
+on:
+  push:
+    branches: [ci/v060-macos27-finder-preflight-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-first-open
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos27-finder-preflight-20261207' &&
+      github.run_attempt == 1 }}
+    name: macOS 27 existing Finder permission
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - name: Check Finder move authorization without sending an event
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 27.* ]]
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+          [[ "$(/usr/bin/stat -f %u /dev/console)" == "$(id -u)" && "$(id -u)" != 0 ]]
+          /bin/launchctl print "gui/$(id -u)" >/dev/null
+          d="$(mktemp -d "${RUNNER_TEMP:?}/hub-finder-preflight.XXXXXXXX")"
+          trap 'rm -rf -- "$d"' EXIT
+          cat > "$d/probe.c" <<'C'
+          #include <CoreServices/CoreServices.h>
+          #include <stdio.h>
+          #include <stdbool.h>
+          int main(void) {
+              const char target[] = "com.apple.finder";
+              AEDesc finder = {0};
+              if (AECreateDesc(typeApplicationBundleID, target, sizeof target - 1, &finder) != noErr) {
+                  puts("finder-target-unavailable");
+                  return 0;
+              }
+              const OSStatus value = AEDeterminePermissionToAutomateTarget(&finder, kAECoreSuite, kAEMove, false);
+              (void)AEDisposeDesc(&finder);
+              if (value == noErr) puts("existing-finder-move-permitted");
+              else if (value == -1743 || value == -1744) puts("finder-move-not-preauthorized");
+              else if (value == -600) puts("finder-not-running");
+              else puts("finder-permission-unclassified");
+              return 0;
+          }
+          C
+          /usr/bin/xcrun clang -Wall -Wextra -Werror "$d/probe.c" -framework CoreServices -o "$d/probe"
+          status="$("$d/probe")"
+          case "$status" in
+            existing-finder-move-permitted|finder-move-not-preauthorized|finder-not-running|finder-target-unavailable|finder-permission-unclassified) ;;
+            *) exit 1 ;;
+          esac
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+          printf '::notice title=Existing Finder permission::%s\n' "$status"
