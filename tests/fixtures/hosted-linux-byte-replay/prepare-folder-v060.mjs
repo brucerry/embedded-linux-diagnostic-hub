@@ -16,8 +16,27 @@ const source = '490ce48ee091815317b52352b819ab59b1190c2e';
 const tree = '9f5c5186e66b5fea5c385e13fc987b832568815d';
 const asarPin = 'f80088f89c6be759ca4465cfff1dfb0313d7c97b0a40b5ac62d69f37c2e32ad9';
 const git = argv => execFileSync('/usr/bin/git', argv, { encoding: 'utf8' }).trim();
-assert.equal(git(['rev-parse','HEAD']),source);
-assert.equal(git(['rev-parse','HEAD^{tree}']),tree);
+// This workflow is explicitly diagnostic only. Verify the full exact overlay, not merely modified paths.
+const overlaySHA256 = 'dcfea13ed90a9eaec7ef191a073ec01d461e21fdd438da632a0301e111dcd5e0';
+const diagnosticFiles = [
+  ['electron/linux-native-backend.ts', '90ef1591765f56b5972b67b42db91f5919f53cc87c430b5baf299ce2e77808b0'],
+  ['electron/linux-native-host.ts', '6fba2e0d5acfcc9d315ee52048accb21a3904aaeb56b5dcb97dbab3f91c64ebf'],
+  ['electron/linux-permanent-setup.ts', '324d2c96fa4e77d9afc2fb897aaec49a5d9aa0d5f0b610a93679302c0e5bdd67'],
+];
+const verifyDiagnosticSource = () => {
+  assert.equal(git(['rev-parse','HEAD']),source);
+  assert.equal(git(['rev-parse','HEAD^{tree}']),tree);
+  const fullStatus = execFileSync('/usr/bin/git', ['status','--porcelain=v1','--untracked-files=all'], { encoding: 'utf8' });
+  assert.equal(fullStatus, diagnosticFiles.map(([file]) => ' M '+file+'\n').join(''), 'diagnostic source status diverged');
+  for (const [file, expected] of diagnosticFiles) {
+    const before=fs.lstatSync(file);
+    assert.ok(before.isFile() && before.nlink===1 && !(before.mode & 0o111));
+    const observed=hash(fs.readFileSync(file));
+    assert.deepEqual(identity(fs.lstatSync(file)), identity(before));
+    assert.equal(observed, expected, 'diagnostic source bytes diverged');
+  }
+};
+verifyDiagnosticSource();
 assert.match(process.env.FOLDER_ARCHIVE_SHA256,/^[a-f0-9]{64}$/);
 assert.ok(process.getuid()>0 && process.getuid()===process.geteuid());
 const preparations = []; // Retain each actual disk owner/promise/result before later checks.
@@ -137,7 +156,7 @@ for (const [role, version] of [['b', '0.6.0']]) {
   for (const [name, raw] of [['census.json', Buffer.from(JSON.stringify(census) + '\n')], ['package.json', packageBytes], ['capability.json', capabilityBytes],
     ['descriptor.json', descriptor], ['preparation.json', Buffer.from(JSON.stringify(preparation) + '\n')],
     ['inputs.json', Buffer.from(JSON.stringify({ sourceCommit: source, role, version, rendererBuildLiteralVersion: '0.6.0',
-      fixtureOnly: true, releaseAcceptance: false, archive: { path: archive, ...expected, identity: identity(archiveStat) },
+      fixtureOnly: true, diagnosticOnly: true, overlaySHA256, releaseAcceptance: false, archive: { path: archive, ...expected, identity: identity(archiveStat) },
       sourceRoot: root, sourceInventory: actual, sourceIdentities: sourcePins, envelopeRoot: plan.outputRoot,
       descriptorSHA256: plan.descriptorSHA256, inventorySHA256: plan.inventorySHA256 }) + '\n')]])
   {
@@ -145,5 +164,4 @@ for (const [role, version] of [['b', '0.6.0']]) {
     assert.ok(fs.readFileSync(records + '/' + name).equals(raw));
   }
 }
-assert.equal(execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), source);
-assert.equal(execFileSync('/usr/bin/git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim(), '');
+verifyDiagnosticSource();

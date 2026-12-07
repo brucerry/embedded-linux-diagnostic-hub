@@ -1,7 +1,7 @@
 name: Hub Linux installer refusal trace (no install)
 on:
     push:
-        branches: [ci/v060-linux-installer-refusal-trace-only-20261207]
+        branches: [ci/v060-linux-installer-trace-overlay-gate-20261207]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-installer-refusal-trace-only-20261207' &&
+            github.ref == 'refs/heads/ci/v060-linux-installer-trace-overlay-gate-20261207' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
