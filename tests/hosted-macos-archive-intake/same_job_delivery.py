@@ -21,12 +21,19 @@ def data_identity(st):
             getattr(st,"st_flags",0))
 
 class PinnedZip:
+    extension = "zip"
+    mime = "application/zip"
+
+    def guard_format(self, file):
+        if file.read(4)!=b"PK\x03\x04":
+            raise ValueError("archive-pin-zip-format")
+
     def __init__(self, job_root, path, arch, sha, expected_bytes):
         if arch not in ("x64","arm64") or not re.fullmatch("[0-9a-f]{64}",sha):
             raise ValueError("archive-pin-unselected")
         if type(expected_bytes) is not int or not 0 < expected_bytes <= LIMIT:
             raise ValueError("archive-pin-size")
-        self.name=f"Diagnostic-Hub-macos-{arch}.zip"
+        self.name=f"Diagnostic-Hub-macos-{arch}.{self.extension}"
         root=Path(job_root)
         item=Path(path)
         if not root.is_absolute() or item != root/self.name or root.resolve(strict=True)!=root:
@@ -41,7 +48,7 @@ class PinnedZip:
             self.data=data_identity(seen)
             self.native_metadata_rechecked=False
             self.require_unchanged()
-            if f.read(4)!=b"PK\x03\x04": raise ValueError("archive-pin-zip-format")
+            self.guard_format(f)
             f.seek(0)
             if hashlib.file_digest(f,"sha256").hexdigest()!=self.sha: raise ValueError("archive-pin-digest")
             self.require_unchanged()
@@ -81,6 +88,19 @@ class PinnedZip:
 
     def __enter__(self): return self
     def __exit__(self,*_): self.file.close()
+
+class PinnedDmg(PinnedZip):
+    """Byte custody only; trailer is not a proof of validity or safety to mount."""
+    extension = "dmg"
+    mime = "application/x-apple-diskimage"
+
+    def guard_format(self, file):
+        if self.size<=512:
+            raise ValueError("archive-pin-dmg-size")
+        file.seek(-512, os.SEEK_END)
+        if file.read(4)!=b"koly":
+            raise ValueError("archive-pin-dmg-format")
+
 
 def decide(client, hosts, expected_host, method, path, index, asset, used, transfers):
     if client!="127.0.0.1" or hosts!=[expected_host] or transfers: return "refuse"
@@ -130,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         s.used=True
         a=s.archive
         a.require_unchanged()
-        self.respond(200,"application/zip",a.size)
+        self.respond(200,getattr(a,"mime","application/zip"),a.size)
         self.send_header("Content-Disposition",f'attachment; filename="{a.name}"')
         self.end_headers()
         h=hashlib.sha256()

@@ -4,7 +4,7 @@ from collect_archive import CONTROL_REF, control_admission
 
 class Admission(TestCase):
     def test_exact_workflow_ref_and_prebuild_probe(self):
-        wf=Path(__file__).resolve().parents[2]/".github/workflows/v060-macos27-browser-appkit-control.yml"
+        wf=Path(__file__).resolve().parents[2]/".github/workflows/v060-macos27-browser-dmg-control.yml"
         s=wf.read_text()
         self.assertEqual(s.count(CONTROL_REF),2)
         self.assertIn("branches: ["+CONTROL_REF.removeprefix("refs/heads/")+"]",s)

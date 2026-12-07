@@ -18,7 +18,7 @@ from check_venue import ASSETS, BROWSER, NAME, SHA, SIZE, SOURCE, MetadataRefuse
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 STAGES = frozenset(("runner","driver-ready","session","asset-list","asset-click",
-                    "download","bytes","quarantine","origins","archive-expansion","archive-pinned","archive-request","archive-bundle","archive-payload","archive-marker","archive-members","archive-member-custody","archive-settle","stock-first-open","helper-diagnostic-finalization","helper-driver-cleanup","helper-directory-cleanup","helper-archive-cleanup","receipt","close"))
+                    "download","bytes","quarantine","origins","archive-expansion","archive-pinned","archive-request","archive-bundle","archive-payload","archive-marker","archive-members","archive-member-custody","archive-settle","dmg-mount","dmg-detach","stock-first-open","helper-diagnostic-finalization","helper-driver-cleanup","helper-directory-cleanup","helper-archive-cleanup","receipt","close"))
 phase = "runner"
 
 def set_phase(value):

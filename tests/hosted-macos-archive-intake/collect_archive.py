@@ -460,7 +460,7 @@ def require_helper_observation(launch):
           "helper-diagnostic-unverified")
 
 
-CONTROL_REF="refs/heads/ci/v060-macos27-browser-appkit-control-20261207"
+CONTROL_REF="refs/heads/ci/v060-macos27-browser-dmg-control-20261207"
 
 def control_admission(env):
     want={"GITHUB_REF":CONTROL_REF,"GITHUB_RUN_ATTEMPT":"1","GITHUB_ACTIONS":"true",
