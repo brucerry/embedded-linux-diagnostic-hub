@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {fixturePayloadMetadata,fixturePayloadInventory} from './scripts/lib/linux-owned-fixture-records.ts';
 const H=(x)=>createHash('sha256').update(x).digest('hex');
 const source='490ce48ee091815317b52352b819ab59b1190c2e';
-const asar='51a19b6d3cac9e4cd32d666faa2f6d92ff2b443c7b3167c3120011e8db75fa63';
+const asar='a4d491b11d5e5d9d700c8b3a5b8f461b50fc80f007f7833c1744426c66c77899';
 const root=process.env.HUB_BUILD_ROOT, phase=process.env.INSTALL_PHASE;
 const target=path.join(root,'installed'),envelope=path.join(root,'envelope-b'),uid=process.getuid();
 assert.ok(uid>0&&uid===process.geteuid()&&fs.realpathSync(root)===root&&root.startsWith(process.env.HOME+'/'));
@@ -51,6 +51,7 @@ assert.equal(expected.sourceCommit,source);
 assert.equal(expected.version,'0.6.0');assert.equal(expected.layout,'linux-folder');
 assert.equal(expected.entryPoint,'app/diagnostic-hub');assert.equal(expected.platform,'linux');assert.equal(expected.arch,'x64');
 assert.equal(expected.files.find(f=>f.path==='app/resources/app.asar')?.sha256,asar);
+assert.equal(expected.files.find(f=>f.path==='app/resources/linux-setup-proc-owner-probe.node')?.sha256,'e6061255ac7e159e656c4dfc8636ecd1757bff01b3961bc007c41dbe9457043c');
 assert.deepEqual(observedEnvelope.files.filter(f=>f.path.startsWith('app/')).map(({path,bytes,sha256})=>({path,bytes,sha256})),
 expected.files.map(({path,bytes,sha256})=>({path,bytes,sha256})).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0));
 if(phase==='pre'){

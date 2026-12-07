@@ -267,7 +267,7 @@ def emit_fixed_trace(output, seen):
         'backend': {'operation'},
         'loader': {'pin', 'hash', 'identity', 'load', 'readback'},
         'directory': {'proc-root', 'proc-process', 'fixture', 'other-parent'},
-        'file-identity': {'proc-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'},
+        'file-identity': {'proc-owner','proc-self-stat','proc-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'},
     }
     codes = {
         'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW','NATIVE_HOST_IDENTITY',
@@ -298,7 +298,12 @@ def emit_fixed_trace(output, seen):
                 continue
             layer, phase, reason = (item[k] for k in ('layer','phase','reason'))
             key = (layer, phase, reason)
-            if phase not in choices.get(layer, set()) or reason not in codes or key in seen:
+            proc_owner_codes = {'probe-unavailable','caller-dumpable','caller-not-dumpable',
+                'root-dumpable','root-not-dumpable','other-dumpable','other-not-dumpable',
+                'root-dumpable-caller-dir','root-not-dumpable-caller-dir',
+                'other-dumpable-caller-dir','other-not-dumpable-caller-dir'}
+            allowed_codes = proc_owner_codes if (layer, phase) == ('file-identity','proc-owner') else codes
+            if phase not in choices.get(layer, set()) or reason not in allowed_codes or key in seen:
                 continue
             seen.add(key)
             sys.stderr.write('Linux owned diagnostic trace: ' + json.dumps(item, sort_keys=True) + '\n')

@@ -1,7 +1,7 @@
-name: Hub Linux installer file identity trace (no install)
+name: Hub Linux installer proc owner trace (no install)
 on:
     push:
-        branches: [ci/v060-linux-installer-file-role-trace-20261207]
+        branches: [ci/v060-linux-installer-proc-owner-20261207]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-installer-file-role-trace-20261207' &&
+            github.ref == 'refs/heads/ci/v060-linux-installer-proc-owner-20261207' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -57,7 +57,7 @@ jobs:
                   test "$(node -v)" = v24.22.2
                   test -z "$(git status --porcelain)"
                   overlay="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay/setup-diagnostic-only.patch"
-                  echo "c2a3adf0ee2d20a612f21b532e82de6e8035cee61de59edc38c918502bdf1626  $overlay" | sha256sum -c
+                  echo "0fd79772b9c85ca2bc5cc3b4a70a91b6fcbd7942b2a1e2e7cdf184c86560271a  $overlay" | sha256sum -c
                   git apply --check "$overlay"
                   git apply "$overlay"
                   git diff --check
@@ -88,7 +88,16 @@ jobs:
                   umask 022
                   npm run build
                   npm run build:linux-native
-                  ./node_modules/.bin/electron-builder --linux tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  ./node_modules/.bin/electron-builder --linux --dir --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+                  lane="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay"
+                  bytes="$lane/linux-setup-proc-owner-probe.node"
+                  source="$lane/linux-setup-proc-owner-probe.c"
+                  printf '%s  %s\n' 'e6061255ac7e159e656c4dfc8636ecd1757bff01b3961bc007c41dbe9457043c' "$bytes" '789e1c3b40f29ef70bfa2e89e00f891f4b029eb2811c49040f5617574915d642' "$source" | sha256sum -c
+                  test ! -e release/linux-unpacked/resources/linux-setup-proc-owner-probe.node
+                  install -m644 "$bytes" release/linux-unpacked/resources/linux-setup-proc-owner-probe.node
+                  test -z "$(find release/linux-unpacked -type l -print -quit)"
+                  test ! -e release/Diagnostic-Hub-linux-x64.tar.gz
+                  tar --format=ustar --sort=name --transform='s,^linux-unpacked,Diagnostic-Hub-linux-x64,' -czf release/Diagnostic-Hub-linux-x64.tar.gz -C release linux-unpacked
                   node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
             - name: Verify diagnostic package bytes, not release evidence
               run: |
@@ -98,7 +107,7 @@ jobs:
                   cd "$HUB_CAPTURE_SOURCE"
                   python3 -IB - <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
                   import hashlib,json,os,pathlib,stat
-                  names=['linux-unpacked/resources/linux-setup-install.cjs','Diagnostic-Hub-linux-x64.tar.gz','linux-unpacked/resources/app.asar','linux-unpacked/diagnostic-hub']
+                  names=['linux-unpacked/resources/linux-setup-install.cjs','Diagnostic-Hub-linux-x64.tar.gz','linux-unpacked/resources/app.asar','linux-unpacked/diagnostic-hub','linux-unpacked/resources/linux-setup-proc-owner-probe.node']
                   out={}
                   for name in names:
                       p=pathlib.Path('release')/name
@@ -110,9 +119,10 @@ jobs:
                       sha=h.hexdigest()
                       assert p.lstat()==s or (p.lstat().st_ino,p.lstat().st_size,p.lstat().st_mtime_ns)==(s.st_ino,s.st_size,s.st_mtime_ns)
                       out[name]={'sha256':sha,'bytes':s.st_size}
-                  assert out[names[0]]['sha256']=='9edefc5e205245333254098f599b4698f981d47b4aff71b2eb221bd17974f54c'
+                  assert out[names[0]]['sha256']=='755486194c6a0e6591e98e5bb4e44c5fbc23ea74c4b835b2ee9d53d2385ecf84'
                   assert out[names[3]]['sha256']=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
-                  assert out[names[2]]['sha256']=='51a19b6d3cac9e4cd32d666faa2f6d92ff2b443c7b3167c3120011e8db75fa63'
+                  assert out[names[2]]['sha256']=='a4d491b11d5e5d9d700c8b3a5b8f461b50fc80f007f7833c1744426c66c77899'
+                  assert out[names[4]]['sha256']=='e6061255ac7e159e656c4dfc8636ecd1757bff01b3961bc007c41dbe9457043c'
                   print('::notice title=Diagnostic-only package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'diagnosticOnly':True,'releaseQualified':False},separators=(',',':')))
                   PYTHON
             - name: Observe diagnostic installer; decline any exact review

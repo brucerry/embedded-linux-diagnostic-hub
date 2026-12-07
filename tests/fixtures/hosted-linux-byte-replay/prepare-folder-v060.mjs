@@ -14,12 +14,12 @@ const identity = stat => Object.fromEntries(['dev', 'ino', 'uid', 'mode', 'nlink
 const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
 const source = '490ce48ee091815317b52352b819ab59b1190c2e';
 const tree = '9f5c5186e66b5fea5c385e13fc987b832568815d';
-const asarPin = '51a19b6d3cac9e4cd32d666faa2f6d92ff2b443c7b3167c3120011e8db75fa63';
+const asarPin = 'a4d491b11d5e5d9d700c8b3a5b8f461b50fc80f007f7833c1744426c66c77899';
 const git = argv => execFileSync('/usr/bin/git', argv, { encoding: 'utf8' }).trim();
 // This workflow is explicitly diagnostic only. Verify the full exact overlay, not merely modified paths.
-const overlaySHA256 = 'c2a3adf0ee2d20a612f21b532e82de6e8035cee61de59edc38c918502bdf1626';
+const overlaySHA256 = '0fd79772b9c85ca2bc5cc3b4a70a91b6fcbd7942b2a1e2e7cdf184c86560271a';
 const diagnosticFiles = [
-  ['electron/linux-native-backend.ts', 'f77cb2d7ba2482573fc7de45b625e907b21d75cae56b202ff3f86411a751e87d'],
+  ['electron/linux-native-backend.ts', '2e5cb044306e5809086aecd094bf74147fb36f06615736f7a9459cfbfe21af87'],
   ['electron/linux-native-host.ts', '6fba2e0d5acfcc9d315ee52048accb21a3904aaeb56b5dcb97dbab3f91c64ebf'],
   ['electron/linux-permanent-setup.ts', '324d2c96fa4e77d9afc2fb897aaec49a5d9aa0d5f0b610a93679302c0e5bdd67'],
 ];
@@ -83,6 +83,7 @@ for (const [role, version] of [['b', '0.6.0']]) {
   const compare = (left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
   const declared = mapped.payloadEntries.filter(row => row.kind === 'file').map(({ path, bytes, sha256, mode }) => ({ path, bytes, sha256, mode }));
   assert.deepEqual(actual.sort(compare), declared.sort(compare));
+  assert.equal(hash(fs.readFileSync(root + '/resources/linux-setup-proc-owner-probe.node')), 'e6061255ac7e159e656c4dfc8636ecd1757bff01b3961bc007c41dbe9457043c');
   const asar = root + '/resources/app.asar';
   assert.equal(hash(fs.readFileSync(asar)), asarPin);
   const packageBytes = extractFile(asar, 'package.json');
