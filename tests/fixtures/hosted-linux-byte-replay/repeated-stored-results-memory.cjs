@@ -7,6 +7,7 @@ const {checkpointByRole,compareRoleCheckpoints}=require('./role-pss.cjs');
 const schedule=Object.freeze(['normal','cancel','enospc','normal','enospc','cancel','normal']);
 const roles=['main','renderer','helpers'];
 const {runTimedSaves,runFirstWarmupSlot,plan}=require('./normal-save-timing.cjs');
+const {runFullDurationSaves,runFullDurationProbe}=require('./full-duration-save-timing.cjs');
 const pairedBlock=['normal','cancel','enospc','normal','enospc','cancel'];
 const mixedMeasured=Object.freeze([...pairedBlock,...pairedBlock,...pairedBlock,'normal','normal']);
 function timedMode(timing,ordinal,phase){
@@ -38,9 +39,12 @@ function summarize(rows){
 }
 
 async function runRepeatedResults(args){
-    const {app,page,expect,identity,work,stage,timed=false,firstSlot=false}=args;
+    const {app,page,expect,identity,work,stage,timed=false,firstSlot=false,fullMode=null,fullProbe=false,forceGc=null}=args;
     a.ok(!firstSlot||!timed);
-    a.equal(await page.evaluate(()=>typeof globalThis.gc),'undefined');
+    a.ok(fullMode===null||(['normal','forced'].includes(fullMode)&&!firstSlot&&!timed));
+    a.equal(typeof forceGc,fullMode==='forced'?'function':'object');
+    a.equal(await page.evaluate(()=>typeof globalThis.gc),fullMode==='forced'?'function':'undefined');
+    if(fullMode) a.equal(await app.evaluate(()=>typeof globalThis.gc),fullMode==='forced'?'function':'undefined');
     const initial=await page.evaluate(()=>window.diagnosticHub.captureStorage({op:'page',limit:10}));
     a.equal(initial.ok,true);a.deepEqual(initial.value.records,[]);a.equal(initial.value.next,null);
     stage('series-seed');
@@ -53,6 +57,7 @@ async function runRepeatedResults(args){
     const rows=[],executionModes=[];
     const snapshot=()=>app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,creationTime})=>({pid,type,creationTime})));
     const row=async mode=>{
+        if(forceGc)await forceGc();
         a.deepEqual(await catalog(),expected);
         a.deepEqual(fs.readdirSync(work).filter(x=>/^\.diagnostic-hub-export-|^(?:capture-[12]|cancelled)\.json$/.test(x)),[]);
         await expect(series.results.getByRole('button',{name:'Download QA results',exact:true})).toBeEnabled({timeout:4000});
@@ -72,7 +77,7 @@ async function runRepeatedResults(args){
     };
     const runCycle=async(i,mode,phase,boundary)=>{
         a.equal(executionModes.length,i);
-        stage('case-'+(i+1)+'-'+mode);
+        stage(fullMode?'fd-'+(i+1)+'-s':'case-'+(i+1)+'-'+mode);
         if(mode==='normal'){
             for(const j of [1,2]){
                 const file=path.join(work,'capture-'+j+'.json');
@@ -95,7 +100,7 @@ async function runRepeatedResults(args){
             a.equal(r.cancelWaitedForClose,mode==='cancel');
         }
         if(boundary){
-            stage(firstSlot?'boundary-wait':'case-'+(i+1)+'-boundary');
+            stage(fullMode?'fd-'+(i+1)+'-b':firstSlot?'boundary-wait':'case-'+(i+1)+'-boundary');
             try {await boundary();}
             catch(error){
                 if(['save-clock-stalled','save-clock-late'].includes(error?.code))stage(error.code);
@@ -103,14 +108,19 @@ async function runRepeatedResults(args){
             }
             if(firstSlot)stage('boundary-reached');
         }
-        stage('case-'+(i+1)+'-clean');
+        stage(fullMode?'fd-'+(i+1)+'-q':'case-'+(i+1)+'-clean');
         if(firstSlot)stage('quiescent-sample');
         await row(phase??mode);
         if(firstSlot)stage('quiescent-verified');
         executionModes.push(mode);
     };
     let timing,diagnostic;
-    if(firstSlot)
+    if(fullProbe){
+        a.ok(fullMode);
+        diagnostic=await runFullDurationProbe({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,'normal',phase,boundary)});
+    }else if(fullMode)
+        timing=await runFullDurationSaves({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,'normal',phase,boundary)});
+    else if(firstSlot)
         diagnostic=await runFirstWarmupSlot({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,'normal',phase,boundary)});
     else if(timed)
         timing=await runTimedSaves({cycle:(ordinal,phase,boundary)=>runCycle(ordinal-1,timedMode(timed,ordinal,phase),phase,boundary)});
@@ -137,9 +147,10 @@ async function runRepeatedResults(args){
     const final=await catalog();
     a.equal(final.ok,true);a.deepEqual(final.value.records,[]);a.equal(final.value.next,null);
     stage('series-retired');
-    return {gc:'normal',oneLaunch:true,ownerStable:true,equalCatalog:true,verifiedData:true,
+    return {gc:fullMode??'normal',oneLaunch:true,ownerStable:true,equalCatalog:true,verifiedData:true,
         twoSaveAttemptsPerCycle:true,finalCatalogEmpty:true,checkpoints:rows.length,
-        ...(firstSlot?{diagnostic}:timed?{timing,normalOnly:timed==='normal',measured}:{cycles:summarize(rows)}),
+        ...(diagnostic?{diagnostic}:timing?{timing,normalOnly:timed!=='mixed',measured}:{cycles:summarize(rows)}),
+        ...(fullMode?{scope:'linux-stored-save-workload-only',rolesObserved:roles}:{}),
         reviewedLimitsApplied:false,fullMemoryQualification:false};
 }
 module.exports={runRepeatedResults,summarize,schedule,timedMode,byMode,mixedMeasured};

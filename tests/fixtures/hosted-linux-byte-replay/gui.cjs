@@ -56,9 +56,12 @@ async function main(args) {
     const failureMode=/^--results-enospc-(plain|cancel)$/.exec(option)?.[1];
     const resultsTimed=option==='--results-memory-normal-timed'?'normal':option==='--results-memory-mixed-timed'?'mixed':false;
     const firstSlot=option==='--results-memory-first-slot';
-    const resultsSeries=option==='--results-memory-repeat'||resultsTimed||firstSlot;
+    const fullMatch=/^--results-memory-full-(normal|forced)(-probe)?$/.exec(option);
+    const fullMode=fullMatch?.[1]??null;
+    const fullProbe=Boolean(fullMatch?.[2]);
+    const resultsSeries=option==='--results-memory-repeat'||resultsTimed||firstSlot||fullMode;
     const resultsCancel=option==='--results-cancel'||Boolean(quitMode)||Boolean(failureMode);
-    a.ok(args.length===4 || (args.length===5 && ['--results-memory-first-slot','--results-memory-mixed-timed','--results-memory-normal-timed','--results-memory-repeat','--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
+    a.ok(args.length===4 || (args.length===5 && ['--results-memory-full-normal','--results-memory-full-forced','--results-memory-full-normal-probe','--results-memory-full-forced-probe','--results-memory-first-slot','--results-memory-mixed-timed','--results-memory-normal-timed','--results-memory-repeat','--results-cancel','--results-enospc-plain','--results-enospc-cancel','--results-quit-save','--results-quit-cancel','--memory-pilot','--capture-export-pilot','--export-failure','--export-family','--ssh-rearm','--ssh-rearm-repeat','--ssh-rearm-timed','--ssh-link-timed','--ssh-persistent-capture','--ssh-persistent-timed-control','--ssh-persistent-timed-details','--ssh-persistent-cleanup-ui','--ssh-persistent-cleanup-storage','--ssh-persistent-readback-ipc','--ssh-persistent-readback-external','--ssh-persistent-preview-match','--ssh-persistent-preview-exclude','--ssh-persistent-heap-quiet','--ssh-persistent-heap-sparse','--ssh-persistent-setup-rebuild','--ssh-persistent-setup-reuse','--ssh-persistent-setup-visit','--ssh-persistent-idle-visit','--ssh-persistent-idle-review','--ssh-persistent-heading-scroll-on','--ssh-persistent-heading-scroll-off','--ssh-persistent-viewer-live','--ssh-persistent-viewer-export','--repeat-normal','--repeat-forced'].includes(option))
         || (args.length===6 && reopening));
     const sshRearm=option==='--ssh-rearm';
     const repeatedSsh=option==='--ssh-rearm-repeat';
@@ -98,6 +101,7 @@ async function main(args) {
     a.ok(env.DISPLAY && env.XAUTHORITY);
     if(!reopening) fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
     const profile=path.join(work,'profile');
+    if(fullMode)fs.mkdirSync(profile,{mode:0o700});
     if(/^--ssh-persistent-(?:readback|preview|heap|setup|idle|heading|viewer)-/.test(option??''))fs.mkdirSync(profile,{mode:0o700});
     const {admitReopen,checkCatalog}=require('./reopen-export.cjs');
     let prior=null;
@@ -119,7 +123,7 @@ async function main(args) {
         appArgs.push('--ozone-platform=x11','--xdg-portal-required-version=999');
     }
 
-    if(mode==='forced') appArgs.push('--js-flags=--expose-gc');
+    if(mode==='forced'||fullMode==='forced') appArgs.push('--js-flags=--expose-gc');
     mark('before-launch');
     const app = await _electron.launch({executablePath:image,args:appArgs,
         env,chromiumSandbox:true,timeout:30000});
@@ -141,6 +145,9 @@ async function main(args) {
         a.equal(path.dirname(mount),work);
         const mountType=fsType(mount);
         admit(identity,image,mount,work,mountType,digest(path.join(mount,'resources/app.asar')),checkedAsar);
+        const lifetime=fullMode?require('./linux-save-lifetime.cjs').observe({
+            image,imageHash:expected,asar:checkedAsar,mount,profile,main:identity.mainPid,
+            renderer:identity.rendererPid,digest}):null;
         mark('package-admitted');
         const pilot=memoryPilot ? await require('./memory-pilot.cjs').runMemoryPilot(app,page,expect,identity) : null;
         const capture= capturePilot ? await require('./capture-export-pilot.cjs').captureExportPilot(app,page,expect,identity,work,env) : null;
@@ -182,8 +189,18 @@ async function main(args) {
         const cancelEvidence=resultsCancel?await require('./results-export-cancel-pilot.cjs').runResultsCancel({
             app,page,expect,identity,work,env,stage:mark,quitMode,failureMode,exit,memory:resultsMemory,
         }):null;
-        const resultsSeriesEvidence=resultsSeries?await require('./repeated-stored-results-memory.cjs')
-            .runRepeatedResults({app,page,expect,identity,work,env,stage:mark,exit,timed:resultsTimed,firstSlot}):null;
+        let resultsSeriesEvidence=null;
+        if(resultsSeries){
+            const protocol=fullMode==='forced'?await page.context().newCDPSession(page):null;
+            try {
+                resultsSeriesEvidence=await require('./repeated-stored-results-memory.cjs')
+                    .runRepeatedResults({app,page,expect,identity,work,env,stage:mark,exit,
+                        timed:resultsTimed,firstSlot,fullMode,fullProbe,forceGc:protocol?async()=>{
+                            await app.evaluate(()=>globalThis.gc());
+                            await protocol.send('HeapProfiler.collectGarbage');
+                        }:null});
+            } finally {if(protocol)await protocol.detach();}
+        }
         const family=exportFamily?await require('./export-family.cjs').run(app,page,expect,identity,work,env):null;
         let rearm=null;
         if(sshRearm){
@@ -293,12 +310,14 @@ async function main(args) {
         }
         await resultsMemory?.checkpoint('pre-close');
         const resultsMemoryEvidence=resultsMemory?.finish();
+        lifetime?.beforeClose();
         mark('before-app-close');
         if(!quitMode)await app.close();
         a.deepEqual(await exit,[0,null]);
         mark('app-closed');
         for(let i=0;i<50&&fsType(mount);i++) await new Promise(r=>setTimeout(r,50));
         a.equal(fsType(mount),'');
+        const fullDurationLifetime=await lifetime?.afterClose(fsType)??null;
         mark('mount-released');
         a.equal(digest(image),expected);
         const exportRecoveryJoin=exportFailureEvidence
@@ -310,7 +329,7 @@ async function main(args) {
             : null;
         console.log(JSON.stringify({kind:'same-job-appimage-gui',artifactSHA256:expected,asarSHA256:checkedAsar,
             filesystem:mountType,normalExit:true,chromiumSandboxEnabled:true,mountReleased:true,
-            releaseAcceptance:false,fullMemoryQualification:false,resultsCancel:cancelEvidence,resultsMemoryEvidence,resultsSeriesEvidence,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
+            releaseAcceptance:false,fullMemoryQualification:false,fullDurationLifetime,resultsCancel:cancelEvidence,resultsMemoryEvidence,resultsSeriesEvidence,exportFamily:family,sshRearm:rearm,timedSshEvidence,repeatedSshEvidence,memoryPilot:pilot,captureExportPilot:capture,repeatedExportPilot:repeated,reopenEvidence,exportFailureEvidence,exportRecoveryMemory,helperMemory,exportRecoveryJoin}));
     } finally { if(child.exitCode===null && child.signalCode===null) await app.close(); }
 }
 
