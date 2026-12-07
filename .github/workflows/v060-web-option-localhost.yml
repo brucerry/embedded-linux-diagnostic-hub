@@ -1,0 +1,77 @@
+name: Hub v0.6.0 exact portable Web option
+on:
+  push:
+    branches: [ci/v060-web-option-localhost-20261207]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-web-option
+  cancel-in-progress: false
+jobs:
+  web:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-web-option-localhost-20261207' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      HUB_FROZEN_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+      HUB_FROZEN_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.HUB_FROZEN_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: .web-test
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Build and bind the exact Web ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_REF" = refs/heads/ci/v060-web-option-localhost-20261207
+          test "$GITHUB_RUN_ATTEMPT:$GITHUB_SHA" = "1:$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$HUB_FROZEN_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_FROZEN_TREE"
+          test "$(git -C .web-test rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check .web-test/tests/hosted-web-option/startup.mjs
+          npm ci --ignore-scripts
+          npm run package:web
+          archive=release/Diagnostic-Hub-Web-0.6.0.zip
+          test -f "$archive" && test ! -L "$archive"
+          web="$(mktemp -d "$RUNNER_TEMP/hub-web-example.XXXXXXXX")"
+          sha="$(sha256sum "$archive"|cut -d' ' -f1)"
+          python3 - "$archive" "$web" <<'PY'
+          import os,pathlib,re,stat,sys,zipfile
+          source,dest=sys.argv[1:]
+          with zipfile.ZipFile(source) as z:
+              files=z.infolist()
+              assert 0<len(files)<1024 and sum(x.file_size for x in files)<128*1024*1024
+              assert len(set(x.filename for x in files))==len(files)
+              for row in files:
+                  n=row.filename
+                  assert re.fullmatch(r'(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+/?',n)
+                  assert not ({'.','..'}&set(n.strip('/').split('/')))
+                  assert not stat.S_ISLNK(row.external_attr >> 16)
+              z.extractall(dest)
+          assert pathlib.Path(dest,'index.html').is_file()
+          PY
+          printf 'HUB_EXACT_WEB_ROOT=%s\nHUB_EXACT_WEB_SHA=%s\n' "$web" "$sha" >> "$GITHUB_ENV"
+      - name: Observe the extracted Web package on loopback only
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install playwright install --with-deps chromium --only-shell
+          cp -- .web-test/tests/hosted-web-option/startup.mjs "$GITHUB_WORKSPACE/owned-web-startup.mjs"
+          test "$(sha256sum release/Diagnostic-Hub-Web-0.6.0.zip|cut -d' ' -f1)" = "$HUB_EXACT_WEB_SHA"
+          node owned-web-startup.mjs "$HUB_EXACT_WEB_ROOT"
+          printf '::notice title=Exact Web package identity::source=%s sha256=%s releaseAcceptance=false\n' "$HUB_FROZEN_SHA" "$HUB_EXACT_WEB_SHA"
