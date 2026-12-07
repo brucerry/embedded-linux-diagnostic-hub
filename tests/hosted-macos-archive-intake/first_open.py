@@ -165,25 +165,40 @@ def owned_startup_result(witness, root, nonce, pid, birth, image, sha256):
     except (OSError,ValueError,subprocess.SubprocessError):
         return safe_startup_result(None)
 
-def observe_first_open(witness, folder, selection, result, read_attr, gate):
+def observe_first_open(witness, folder, selection, result, read_attr, gate, *, original=None, inventory=None):
     summary={"attempted":False,"outcome":"not-attempted","runtimeBytesMatched":False,
              "normalQuitObserved":False,"ownedProcessesGone":False,"gatekeeperPolicyUnchanged":False,
              "gatekeeperQualified":False,"windowVerified":False}
     try:
-        check_session(selection,result,gate)
+        if original is None:
+            check_session(selection,result,gate)
+        else:
+            from untouched_pair import admission
+            admission(os.environ,original)
+            guard(inventory is not None and gate()=="assessments enabled" and
+                  not os.environ.get("HUB_MAC_STARTUP_DIAGNOSTIC_ROOT"),"comparison-original-unverified")
         guard(witness.is_absolute() and witness.resolve(strict=True)==witness and os.access(witness,os.X_OK),
               "open-witness-path")
         source=folder/ZIP
-        bundle=folder/APP
+        bundle=folder/APP if original is None else original
         payload=selection["payloadIdentity"]
         images=list((bundle/"Contents/MacOS").iterdir())
         guard(len(images)==1,"open-executable-selection")
-        with PinnedZip(folder,source,"arm64",selection["sha256"],selection["size"]) as pin:
+        metadata=("com.apple.quarantine","com.apple.metadata:kMDItemWhereFroms")
+        if original is None:
+            with PinnedZip(folder,source,"arm64",selection["sha256"],selection["size"]) as pin:
+                verify_images(bundle,images[0],payload)
+                guard(classify_propagation(read_attr(source,QUARANTINE),read_attr(bundle,QUARANTINE))
+                      =="browser-event-matches","open-quarantine-changed")
+                pin.require_unchanged()
+        else:
+            guard(all(read_attr(bundle,k) is None for k in metadata),"comparison-original-marked")
             verify_images(bundle,images[0],payload)
-            expected_bundle_id=bundle_identifier(bundle)
-            guard(classify_propagation(read_attr(source,QUARANTINE),read_attr(bundle,QUARANTINE))
-                  =="browser-event-matches","open-quarantine-changed")
-            pin.require_unchanged()
+        expected_bundle_id=bundle_identifier(bundle)
+        if inventory is not None:
+            summary["inventorySHA256"]=inventory(bundle,payload)
+            summary["quarantineClass"]="browser-event-matches" if original is None else "none-ever-download"
+            attr_baseline=tuple(read_attr(bundle,k) for k in metadata)
         summary["attempted"]=True
         diagnostic_path=os.environ.get("HUB_MAC_STARTUP_DIAGNOSTIC_ROOT")
         startup_root=nonce=None
@@ -226,6 +241,11 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
             verify_images(actual,image,payload)
             guard(bundle_identifier(actual)==expected_bundle_id,"open-runtime-bundle-id")
             guard(root_proc(pid)==before,"open-process-identity")
+            if inventory is not None:
+                guard(inventory(actual,payload)==summary["inventorySHA256"],"comparison-runtime-inventory")
+                guard(root_proc(pid)==before,"open-process-identity")
+                if original is not None:
+                    guard(actual==bundle,"comparison-original-relocated")
             summary["runtimeBytesMatched"]=True
             summary["runtimePathDiffers"]=actual!=bundle
             if startup_root is not None:
@@ -248,6 +268,10 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate):
                         summary["ownedProcessesGone"]=True
                         break
                     time.sleep(.3)
+            if inventory is not None and summary["ownedProcessesGone"]:
+                guard(inventory(bundle,payload)==summary["inventorySHA256"] and
+                      tuple(read_attr(bundle,k) for k in metadata)==attr_baseline,"comparison-postflight")
+                summary["fullInventoryMatched"]=True
     except Exception as exc:
         code=str(exc)
         summary["failure"]=code if type(exc) is ValueError and re.fullmatch("[a-z-]{1,48}",code) else "open-observation-incomplete"

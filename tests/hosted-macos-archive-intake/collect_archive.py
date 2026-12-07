@@ -462,7 +462,35 @@ def browser_fixture(archive,selection):
             witness=os.environ.get("HUB_FIRST_OPEN_WITNESS")
             if witness:
                 set_phase("stock-first-open")
-                launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate)
+                mode=os.environ.get("HUB_COMPARE_UNTOUCHED")=="1"
+                if mode:
+                    from untouched_pair import admission, gui_facts, inventory, run_pair
+                    original=Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)/"release/mac-arm64"/APP
+                    admission(os.environ,original)
+                    session=gui_facts()
+                else:
+                    inventory=None
+                launch=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,inventory=inventory)
+                if mode:
+                    guard(gui_facts()==session,"comparison-gui")
+                    launch["session"]=session
+                    # Stop our driver; the browser session and delivery server are already closed.
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=4)
+                    guard(proc.poll() is not None,"comparison-driver-alive")
+                    def original_open():
+                        guard(gui_facts()==session,"comparison-gui")
+                        row=observe_first_open(Path(witness),downloads,selection,result,read_attr,gate,
+                                               original=original,inventory=inventory)
+                        guard(gui_facts()==session,"comparison-gui")
+                        row["session"]=session
+                        print("::notice title=Untouched same-job build observation::"+json.dumps(
+                            {k:v for k,v in row.items() if k!="session"},sort_keys=True),flush=True)
+                        return row
+                    comparison=run_pair(launch,original_open)
+                    print("::notice title=Same-byte macOS launch comparison::"+json.dumps(comparison,sort_keys=True),flush=True)
+                    del launch["session"]
                 print("::notice title=Hub hosted Mac stock first-open result::"+json.dumps({
                     **launch,"source":SOURCE,"tree":TREE,"arch":"arm64","comparisonArm":ARM,
                     "archiveSHA256":result["archiveSHA256"],"expandedPayloadSHA256":result["expandedPayloadSHA256"],
