@@ -1,0 +1,40 @@
+name: Hub Linux display preflight only
+on:
+  push:
+    branches: [ci/v060-linux-display-preflight-20261208]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  display_preflight:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-linux-display-preflight-20261208' &&
+      github.run_attempt == 1 && github.event.repository.private == false &&
+      github.event.deleted == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 4
+    steps:
+      - name: Check out admitted controller
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Admit the reviewed runner and display-only inputs
+        env:
+          REVIEWED_IMAGE: 20261129.378.1
+        run: |
+          set -euo pipefail
+          test "${GITHUB_WORKFLOW_SHA}" = "${GITHUB_SHA}"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          test "${REVIEWED_IMAGE}" != NOT_REVIEWED
+          test "${ImageOS}" = ubuntu22
+          test "${ImageVersion}" = "${REVIEWED_IMAGE}"
+          test "${RUNNER_ENVIRONMENT}" = github-hosted
+          test "${RUNNER_OS}:${RUNNER_ARCH}" = Linux:X64
+          python3 -IB scripts/ci/run-linux-display-only.py
