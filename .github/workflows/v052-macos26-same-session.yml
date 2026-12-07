@@ -1,0 +1,57 @@
+name: Hub macOS 26 published v0.5.2 same-session control
+on:
+  push:
+    branches: [ci/v052-macos26-window-control-20261207]
+permissions:
+  contents: read
+jobs:
+  archive-intake:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v052-macos26-window-control-20261207' &&
+      github.run_attempt == 1 }}
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Verify isolated runner, exact source, and evidence refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
+             "$GITHUB_REF" == refs/heads/ci/v052-macos26-window-control-20261207 &&
+             "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$RUNNER_ENVIRONMENT" == github-hosted &&
+             "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]]
+          cd tests/hosted-macos-browser-venue
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q test_venue test_collector test_public_payload test_public_launch_boundary test_projection test_venue26
+      - name: Calibrate native window visibility around published v0.5.2 first-open
+        shell: bash
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          test "$(/usr/sbin/spctl --status)" = "assessments enabled"
+          cd tests/hosted-macos-browser-venue
+          python3 -B venue26.py
+          owned="$(mktemp -d "$RUNNER_TEMP/hub-v052-witness.XXXXXXXX")"
+          owned="$(cd "$owned" && pwd -P)"
+          export HUB_PUBLIC_FIRST_OPEN_WITNESS="$owned/witness"
+          xcrun swiftc -swift-version 5 -warnings-as-errors witness.swift -o "$HUB_PUBLIC_FIRST_OPEN_WITNESS"
+          "$HUB_PUBLIC_FIRST_OPEN_WITNESS" --compile-probe | python3 -B -c 'import json,sys; assert json.load(sys.stdin)["outcome"] == "compiled-not-launched"'
+          export HUB_PUBLIC_FIRST_OPEN_CONTROL="$owned/Hub Witness Control.app"
+          mkdir -p "$HUB_PUBLIC_FIRST_OPEN_CONTROL/Contents/MacOS"
+          cp control.Info.plist "$HUB_PUBLIC_FIRST_OPEN_CONTROL/Contents/Info.plist"
+          /usr/bin/plutil -lint "$HUB_PUBLIC_FIRST_OPEN_CONTROL/Contents/Info.plist"
+          xcrun swiftc -swift-version 5 known-good.swift -o "$HUB_PUBLIC_FIRST_OPEN_CONTROL/Contents/MacOS/HubWitnessControl"
+          /usr/bin/codesign --force --sign - "$HUB_PUBLIC_FIRST_OPEN_CONTROL"
+          /usr/bin/codesign --verify --strict "$HUB_PUBLIC_FIRST_OPEN_CONTROL"
+          python3 -B window_bracket.py
+          test "$(/usr/sbin/spctl --status)" = "assessments enabled"
