@@ -61,6 +61,7 @@ def await_window(d,child,expected_classes,exe,marker):
     raise TimeoutError("no stable mapped installed window")
 
 def main():
+    print("INSTALLED_CONTROLLER_ENTERED",flush=True)
     uid=os.getuid()
     require(uid==os.geteuid()!=0 and Path("/proc").lstat().st_uid==0,"standard user required")
     links=[s.split(":")[0].strip() for s in Path("/proc/net/dev").read_text().splitlines()[2:]]
@@ -76,6 +77,7 @@ def main():
     require(len(raw)<=4*1024*1024,"descriptor cap")
     klass=admit(ROOT,raw,uid)
     require(verify_installed(ROOT/"app",raw,uid)==81,"installed payload mismatch")
+    print("INSTALLED_METADATA_AND_PAYLOAD_ADMITTED",flush=True)
     exe=ROOT/"app/diagnostic-hub"
     profile=HOME/"config"/"DiagnosticHub"/"profiles"/klass.removeprefix("diagnostic-hub-")
     if os.path.lexists(profile):
@@ -87,10 +89,12 @@ def main():
        "XDG_DATA_HOME":str(HOME/"data"),"XDG_RUNTIME_DIR":str(HOME/"runtime"),"TMPDIR":str(HOME/"tmp")}
     d=display.open_display(None)
     require(d and not display.children(d),"display not fresh")
+    print("INSTALLED_PRIVATE_DISPLAY_ADMITTED",flush=True)
     baseline=identities()
     with (HOME/"installed-launch.log").open("xb") as log:
         child=subprocess.Popen([str(ROOT/"app/AppRun")],env=x,cwd=ROOT,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
         try:
+            print("INSTALLED_APPRUN_CHILD_STARTED",flush=True)
             marker=process_start(child.pid)
             w,actual_class=await_window(d,child,{klass,klass+".desktop"},exe,marker)
             require(profile.is_dir() and not profile.is_symlink() and profile.resolve()==profile,"dedicated profile was not observed")

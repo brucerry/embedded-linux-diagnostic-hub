@@ -1,7 +1,7 @@
 name: Hub Linux exact-package runtime preflight
 on:
   push:
-    branches: [ci/v060-linux-installed-launch-20261209]
+    branches: [ci/v060-linux-installed-init-20261209]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-installed-launch-20261209' &&
+          github.ref == 'refs/heads/ci/v060-linux-installed-init-20261209' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -173,14 +173,14 @@ jobs:
             test -z "$left"
           }
           trap 'cleanup || { echo INSTALLED_CONTAINER_RETIREMENT_UNVERIFIED; exit 98; }' EXIT
-          timeout --foreground --kill-after=5s 75s docker run --rm --cidfile "$cidfile" --pull=never \
+          timeout --foreground --kill-after=5s 75s docker run --init --rm --cidfile "$cidfile" --pull=never \
             --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
             --pids-limit 64 --memory 1536m --shm-size 256m --user "$(id -u):$(id -g)" \
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --env HOME=/home/tester --env TMPDIR=/tmp \
             --mount "type=bind,src=$work/fresh-home,dst=/home/tester" \
             --mount "type=bind,src=$work/runtime-project/envelope,dst=/sealed-source,readonly" \
             --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
-            --entrypoint /bin/sh "$display_image" -ec 'umask 077; exec /usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1024x768x24 -nolisten tcp" /usr/bin/python3 -Bs /fixture/installed_launch.py' | tee -a "$GITHUB_STEP_SUMMARY"
+            --entrypoint /bin/sh "$display_image" -ec 'umask 077; exec /usr/bin/xvfb-run -e /dev/stderr --auto-servernum --server-args="-screen 0 1024x768x24 -nolisten tcp" /usr/bin/python3 -Bs /fixture/installed_launch.py' | tee -a "$GITHUB_STEP_SUMMARY"
           cleanup
           trap - EXIT
           printf '%s\n' INSTALLED_LAUNCH_TEST_CONTAINER_RETIRED >> "$GITHUB_STEP_SUMMARY"
