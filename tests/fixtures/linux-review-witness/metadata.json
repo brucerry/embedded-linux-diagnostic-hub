@@ -1,0 +1,679 @@
+{
+  "gzip_member_name": "1.tar",
+  "gzip_mtime": 1796692688,
+  "metadata": [
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 0,
+      "name": "Diagnostic-Hub-linux-x64",
+      "type": "5",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/AppRun",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/LICENSE.electron.txt",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/LICENSES.chromium.html",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/chrome-sandbox",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/chrome_100_percent.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/chrome_200_percent.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/chrome_crashpad_handler",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/diagnostic-hub",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/icudtl.dat",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/libffmpeg.so",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/libvk_swiftshader.so",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/libvulkan.so.1",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 0,
+      "name": "Diagnostic-Hub-linux-x64/locales",
+      "type": "5",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 0,
+      "name": "Diagnostic-Hub-linux-x64/resources",
+      "type": "5",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/resources.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/snapshot_blob.bin",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/v8_context_snapshot.bin",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/version",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/vk_swiftshader_icd.json",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/af.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/am.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ar.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/bg.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/bn.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ca.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/cs.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/da.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/de.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/el.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/en-GB.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/en-US.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/es-419.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/es.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/et.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/fa.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/fi.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/fil.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/fr.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/gu.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/he.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/hi.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/hr.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/hu.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/id.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/it.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ja.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/kn.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ko.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/lt.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/lv.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ml.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/mr.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ms.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/nb.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/nl.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/pl.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/pt-BR.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/pt-PT.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ro.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ru.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/sk.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/sl.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/sr.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/sv.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/sw.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ta.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/te.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/th.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/tr.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/uk.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/ur.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692683,
+      "name": "Diagnostic-Hub-linux-x64/locales/vi.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/zh-CN.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/locales/zh-TW.pak",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/app.asar",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692681,
+      "name": "Diagnostic-Hub-linux-x64/resources/default_app.asar",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/diagnostic_hub_rename_noreplace.node",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/linux-installed-AppRun",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/linux-setup-bootstrap.cjs",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/linux-setup-install.cjs",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 493,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/linux-setup-install.sh",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 420,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/linux-setup-review.cjs",
+      "type": "0",
+      "uid": 0
+    },
+    {
+      "gid": 0,
+      "mode": 384,
+      "mtime": 1796692688,
+      "name": "Diagnostic-Hub-linux-x64/resources/linux-setup-review.json",
+      "type": "0",
+      "uid": 0
+    }
+  ],
+  "raw_tar_sha256": "d9e7eac3ce61355d03e81c234dd2396ec450b9c7f61ca85ed7263c528c777276"
+}
