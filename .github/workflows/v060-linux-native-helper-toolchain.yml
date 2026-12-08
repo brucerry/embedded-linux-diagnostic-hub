@@ -1,0 +1,110 @@
+name: Hub Linux frozen native helper toolchain comparison (compile only)
+on:
+    push:
+        branches: [ci/v060-linux-native-helper-toolchain-20261208]
+concurrency:
+    group: diagnostic-hub-native-ssh-extended-memory
+    cancel-in-progress: false
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-linux-native-helper-toolchain-20261208' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 8
+        defaults:
+            run:
+                shell: bash
+        env:
+            HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+            HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: control
+                  persist-credentials: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: product
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - name: Admit clean source and owner-controlled build inputs
+              working-directory: product
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$ImageOS:$ImageVersion" = ubuntu22:20261129.378.1
+                  test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test -x /usr/bin/cc && test -x /usr/bin/7z
+                  bash ../control/tests/fixtures/hosted-linux-byte-replay/stage.sh
+            - name: Compile the unmodified helper twice without packaging or loading it
+              id: probe
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  helper="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay/probe-helper-toolchain.sh"
+                  echo "8608192a94db9e53a85e96f4d84d93a2d622bf15205b545be56c84c4e23cb4e2  $helper" | sha256sum -c
+                  d="$(mktemp -d "${HUB_CAPTURE_SOURCE%/source}/probe.XXXXXXXX")"
+                  mkdir "$d/a" "$d/b"
+                  node="$(realpath "$(command -v node)")"
+                  bash "$helper" "$HUB_CAPTURE_SOURCE" "$node" "$d/a" > "$d/a.json"
+                  bash "$helper" "$HUB_CAPTURE_SOURCE" "$node" "$d/b" > "$d/b.json"
+                  cmp "$d/a.json" "$d/b.json"
+                  cmp "$d/a/out/diagnostic_hub_rename_noreplace.node" "$d/b/out/diagnostic_hub_rename_noreplace.node"
+                  python3 -IB - "$d/a.json" >> "$GITHUB_OUTPUT" <<'PYTHON'
+                  import json, re, sys
+                  from pathlib import Path
+                  raw=Path(sys.argv[1]).read_bytes()
+                  assert len(raw)<=2048
+                  r=json.loads(raw)
+                  assert set(r)=={"abi","napi","cc","ld","producer","build_id","frozen_bytes"}
+                  assert r["abi"]==2 and r["napi"]==8 and type(r["frozen_bytes"]) is bool
+                  assert re.fullmatch(r"[0-9a-f]{40}",r["build_id"])
+                  assert isinstance(r["producer"],list) and len(r["producer"])>0
+                  cc=r["cc"]=="cc (Debian 14.2.0-19) 14.2.0"
+                  ld=r["ld"]=="GNU ld (GNU Binutils for Debian) 2.44"
+                  producer=r["producer"]==["GCC: (Debian 14.2.0-19) 14.2.0"]
+                  matched=r["frozen_bytes"]
+                  if matched:
+                      assert producer and r["build_id"]=="66464e7fbeacc780419f63561bc420ee28c6000f"
+                  for k,v in dict(cc=cc,ld=ld,producer=producer,exact=matched).items():
+                      print(k+"="+str(v).lower())
+                  PYTHON
+            - name: Compiler identification differs from frozen builder
+              if: steps.probe.outputs.cc == 'false'
+              run: 'true'
+            - name: Linker identification differs from frozen builder
+              if: steps.probe.outputs.ld == 'false'
+              run: 'true'
+            - name: ELF compiler stamp differs from frozen helper
+              if: steps.probe.outputs.producer == 'false'
+              run: 'true'
+            - name: Helper binary matches frozen bytes
+              if: steps.probe.outputs.exact == 'true'
+              run: 'true'
+            - name: Helper binary differs before packaging
+              if: steps.probe.outputs.exact == 'false'
+              run: 'true'
+            - name: Verified bounded helper-only comparison (not release qualification)
+              env:
+                  EXACT: ${{ steps.probe.outputs.exact }}
+                  CC_MATCH: ${{ steps.probe.outputs.cc }}
+                  LD_MATCH: ${{ steps.probe.outputs.ld }}
+                  PRODUCER_MATCH: ${{ steps.probe.outputs.producer }}
+              run: |
+                  for bit in "$EXACT" "$CC_MATCH" "$LD_MATCH" "$PRODUCER_MATCH"; do
+                      case "$bit" in true|false) ;; *) exit 1;; esac
+                  done
