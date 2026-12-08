@@ -1,7 +1,7 @@
 name: Hub Linux exact-package runtime preflight
 on:
   push:
-    branches: [ci/v060-linux-exact-runtime-deps-20261208]
+    branches: [ci/v060-linux-fresh-install-20261209]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-exact-runtime-deps-20261208' &&
+          github.ref == 'refs/heads/ci/v060-linux-fresh-install-20261209' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -89,3 +89,47 @@ jobs:
             --entrypoint /usr/bin/python3 \
             "$HUB_RUNTIME_IMAGE" \
             -IB /check-runtime.py /frozen-envelope | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify one fresh install in an isolated standard-user home
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          (
+            cd "$fixture"
+            sha256sum -c controller.sha256
+            python3 -Bs -m unittest test_controller -v
+          )
+          work="$HUB_REVIEW_WORK"
+          test -d "$work" && test ! -L "$work"
+          install -d -m 0700 "$work/fresh-home" "$work/fresh-home/envelope"
+          cidfile="$work/fresh-install.cid"
+          test ! -e "$cidfile"
+          cleanup() {
+            if test -f "$cidfile"; then
+              cid="$(cat "$cidfile")"
+              [[ "$cid" =~ ^[0-9a-f]{64}$ ]] || return 98
+              left="$(docker ps -aq --no-trunc --filter "id=$cid")" || return 98
+              if test "$left" = "$cid"; then
+                timeout 10s docker rm -f "$cid" >/dev/null || return 98
+              elif test -n "$left"; then
+                return 98
+              fi
+              left="$(docker ps -aq --no-trunc --filter "id=$cid")" || return 98
+              test -z "$left" || return 98
+            else
+              return 98
+            fi
+          }
+          trap 'cleanup || { echo FRESH_INSTALL_CONTAINER_RETIREMENT_UNVERIFIED; exit 98; }' EXIT
+          timeout --foreground --kill-after=5s 180s docker run --rm --cidfile "$cidfile" --pull=never \
+            --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 16 --memory 768m --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$work/fresh-home,dst=/home/tester" \
+            --mount "type=bind,src=$work/runtime-project/envelope,dst=/home/tester/envelope,readonly" \
+            --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+            --entrypoint /usr/bin/python3 "$HUB_RUNTIME_IMAGE" -Bs /fixture/controller.py | tee -a "$GITHUB_STEP_SUMMARY"
+          cleanup
+          trap - EXIT
+          printf '%s\n' FRESH_INSTALL_TEST_CONTAINER_RETIRED >> "$GITHUB_STEP_SUMMARY"
