@@ -63,30 +63,41 @@ args=[str(entry),'--install-directory',str(dest),'--version','0.6.0','--operatio
 env=dict(PATH='/usr/bin:/bin',HOME=str(home),LANG='C',LC_ALL='C',TERM='dumb',XDG_CONFIG_HOME=str(home/'config'),XDG_DATA_HOME=str(home/'data'),XDG_RUNTIME_DIR=str(home/'runtime'))
 pid,fd=pty.fork()
 if pid==0: os.execve(entry,args,env)
-output=b''; proof=False; end=time.monotonic()+145
+print('INSTALLER_CHILD_STARTED',flush=True)
+output=b''; proof=False; seen_hold=False; end=time.monotonic()+145
 while time.monotonic()<end:
     if not select.select([fd],[],[],0.5)[0]:continue
     try:data=os.read(fd,4096)
     except OSError as ex:
         if ex.errno!=errno.EIO:raise
         data=b''
-    if not data:break
+    if not data:
+        print('INSTALLER_PTY_EOF',flush=True)
+        break
     output+=data
     if len(output)>32768: fail('installer transcript bound')
-    if b'retained unresolved ownership' in output: print('INSTALLER_HELD_NO_SUCCESS',flush=True)
-    if b'Enter/cancel leaves everything unchanged:' in output and not proof:
+    if not seen_hold and b'retained unresolved ownership' in output:
+        print('INSTALLER_HOLD_AFTER_APPLY_WRITE' if proof else 'INSTALLER_HOLD_BEFORE_APPLY_WRITE',flush=True)
+        seen_hold=True
+    if not seen_hold and b'Enter/cancel leaves everything unchanged:' in output and not proof:
         canonical=output.replace(b'\r\n',b'\n')
         wants=(b'Diagnostic Hub Linux setup\nOperation: install\n',
                ('Application: '+str(dest)+'\n').encode(),b'Candidate version: 0.6.0\nInstalled version: none\n',
                b'Type "apply menu" or "apply no-menu" to apply this operation; Enter/cancel leaves everything unchanged:')
         if not all(k in canonical for k in wants) or dest.exists():fail('unexpected fresh review')
-        os.write(fd,b'apply no-menu\n'); proof=True
+        print('INSTALLER_REVIEW_VERIFIED',flush=True)
+        consent=b'apply no-menu\n'
+        if os.write(fd,consent)!=len(consent): fail('installer consent write incomplete')
+        proof=True
+        print('INSTALLER_APPLY_WRITTEN_TO_PTY',flush=True)
 else:
     # Preserve this ephemeral runner's state while its job deadline governs disposal. Never signal the installer or report success.
     print('INSTALLER_TIMEOUT_UNRESOLVED',flush=True)
     while True:time.sleep(60)
 os.close(fd); got,rc=os.waitpid(pid,0)
-if not (got==pid and os.waitstatus_to_exitcode(rc)==0 and proof and dest.is_dir() and not dest.is_symlink()):fail('fresh installation did not complete')
+clean_exit=got==pid and os.waitstatus_to_exitcode(rc)==0
+print('INSTALLER_CHILD_EXIT_ZERO' if clean_exit else 'INSTALLER_CHILD_EXIT_NONZERO',flush=True)
+if not (clean_exit and proof and not seen_hold and dest.is_dir() and not dest.is_symlink()):fail('fresh installation did not complete')
 need={r['path']:r for r in descriptor['files']}
 names={'.diagnostic-hub-release.json','.diagnostic-hub-installation.json','.diagnostic-hub-ownership.json'}
 directory_names={str(Path(n).parent) for n in need}
