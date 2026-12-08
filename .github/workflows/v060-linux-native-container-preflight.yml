@@ -1,0 +1,53 @@
+name: Hub Linux isolated native runner preflight
+on:
+  push:
+    branches: [ci/v060-linux-native-container-checkout-20261208]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-linux-native-container-checkout-20261208' &&
+      github.run_attempt == 1 }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check native x64 isolation without launching Hub
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+          test "$(git rev-parse HEAD^)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git rev-parse 'HEAD^^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          test -z "$(git status --porcelain)"
+          umask 077
+          lane="$GITHUB_WORKSPACE/tests/fixtures/linux-native-container"
+          scratch="$(mktemp -d "$RUNNER_TEMP/hub-container-preflight.XXXXXXXX")"
+          tag="hub-native-preflight:$GITHUB_RUN_ID"
+          cp "$lane/Dockerfile" "$scratch/Dockerfile"
+          cc -std=c11 -static -O2 -Wall -Wextra -Werror "$lane/probe.c" -o "$scratch/probe"
+          chmod 0555 "$scratch/probe"
+          test -z "$(readelf -l "$scratch/probe" | grep INTERP)"
+          docker build --network=none --pull=false --tag "$tag" "$scratch"
+          image_id="$(docker image inspect --format '{{.Id}}' "$tag")"
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          options=(--rm --pull=never --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 8 --memory 64m --tmpfs /home/tester:rw,noexec,nosuid,nodev,mode=0700,uid=1000,gid=1000,size=8m)
+          set +e
+          negative="$(timeout 15s docker run "${options[@]}" --user 1001:1001 "$image_id" 2>&1)"
+          rc=$?
+          set -e
+          test "$rc" = 30 && test "$negative" = "NATIVE_CONTAINER_PREFLIGHT_HOLD nonstandard-uid"
+          positive="$(timeout 15s docker run "${options[@]}" --user 1000:1000 "$image_id")"
+          test "$positive" = "NATIVE_CONTAINER_PREFLIGHT_OK UID1000 PROC_UID0 PID1 LO_ONLY NO_INSTALLER"
+          printf '%s\n' "$positive"
