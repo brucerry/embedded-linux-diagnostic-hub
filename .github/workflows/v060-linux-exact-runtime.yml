@@ -1,7 +1,7 @@
-name: Hub exact Linux install and guest custody
+name: Hub Linux genuine standard-user launch
 on:
   push:
-    branches: [ci/v060-linux-authentic-guest-handoff-20261209]
+    branches: [ci/v060-linux-genuine-installed-vm-20261209]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-authentic-guest-handoff-20261209' &&
+          github.ref == 'refs/heads/ci/v060-linux-genuine-installed-vm-20261209' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -152,3 +152,9 @@ jobs:
             --descriptor "$work/runtime-project/envelope/diagnostic-hub-setup-payload.json" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'Authentic custody rechecked; no application or VM launch in this job.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Boot an isolated VM and launch the genuinely installed Hub
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness/hosted-genuine-vm.sh"
