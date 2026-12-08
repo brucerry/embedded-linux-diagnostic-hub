@@ -1,7 +1,7 @@
 name: v0.6.0 native hosted startup preflight
 on:
   push:
-    branches: [ci/v060-native-hosted-launch-preflight-20261209]
+    branches: [ci/v060-native-hosted-launch-netlink-20261209]
 permissions:
   contents: read
 jobs:
@@ -39,7 +39,9 @@ jobs:
           for arm in down up; do
             sudo -n unshare --net -- /bin/bash -euc '
               arm="$1"; stage="$2"; user="$3"; group="$4"; fixture="$5"
-              test "$(ls /sys/class/net)" = lo
+              echo "$arm namespace entered"
+              /usr/bin/python3 -B "$fixture/hosted_startup.py" check-only-interface
+              echo "$arm isolated link inventory verified"
               if test "$arm" = up; then /usr/sbin/ip link set lo up; fi
               exec /usr/bin/setpriv --reuid="$user" --regid="$group" --clear-groups -- \
                 /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$stage/$arm" XDG_RUNTIME_DIR="$stage/$arm" \

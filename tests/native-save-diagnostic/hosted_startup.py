@@ -1,11 +1,15 @@
 
-import json, os, pathlib, re, subprocess, sys
+import json, os, pathlib, re, socket, subprocess, sys
+if sys.argv[1:]==['check-only-interface']:
+    assert {name for _,name in socket.if_nameindex()}=={'lo'}, 'unexpected network namespace interfaces'
+    raise SystemExit(0)
+
 target, arm, stage=sys.argv[1:]
 assert arm in ('down','up') and os.getuid()!=0 and os.geteuid()==os.getuid()
 s=pathlib.Path(stage); root=s/arm
 nod=s/'node-v24.22.2-linux-x64/bin/node'
 electron=s/'electron/electron'
-assert {n.name for n in pathlib.Path('/sys/class/net').iterdir()}=={'lo'}
+assert {name for _,name in socket.if_nameindex()}=={'lo'}, 'unexpected network namespace interfaces'
 node=subprocess.run([nod,'--inspect=127.0.0.1:0','-e',''],capture_output=True,encoding='utf-8',timeout=5)
 def describe(result):
  log=result.stdout+'\n'+result.stderr
