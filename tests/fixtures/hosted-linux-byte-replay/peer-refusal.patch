@@ -1,0 +1,132 @@
+diff --git a/electron/linux-native-backend.ts b/electron/linux-native-backend.ts
+index 7c2db70..feb9e02 100644
+--- a/electron/linux-native-backend.ts
++++ b/electron/linux-native-backend.ts
+@@ -270,6 +270,7 @@ function createBackend(
+         primary: undefined as unknown,
+         releaseKnown: false,
+         finalizeSubmitted: false,
++        peerCensusOwnerMismatch: false,
+         lateEvents: 0,
+     };
+     let attempted = false,
+@@ -479,10 +480,18 @@ function createBackend(
+         parent.finish();
+         return result.sort();
+     };
+-    const read = (file: string, cap: number, privateFile = true, proc = false) => {
++    const peerOwnerUnknown = Symbol('peer-stat-owner-unknown');
++    const read = (file: string, cap: number, privateFile = true, proc = false, peerCensus = false) => {
+         const parent = pin(path.posix.dirname(file)),
+             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+             before = stat(anchored);
++        if (peerCensus && before.isFile() && !before.isSymbolicLink() && before.uid !== plan.host.uid) {
++            // This peer has not been excluded. No status file or executable is opened here.
++            // Only report an unknown census after verified closure of the pinned ancestors.
++            parent.finish();
++            state.peerCensusOwnerMismatch = true;
++            throw peerOwnerUnknown;
++        }
+         regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile);
+         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
+             active = fstat(fd);
+@@ -733,6 +742,7 @@ function createBackend(
+         };
+     };
+     const activity = (retained: string[] = []) => {
++        state.peerCensusOwnerMismatch = false;
+         const locations = {
+             root: fixed.root,
+             stage: fixed.stage,
+@@ -757,10 +767,19 @@ function createBackend(
+             if (!owner) return unknown();
+             // Every replaceable app slot is private0700; other ordinary UIDs cannot execute within it.
+             if (owner.uid !== plan.host.uid) continue;
+-            const first = linuxProcIdentity(
+-                read(directory + '/stat', PROC_TEXT, false, true).toString('utf8'),
+-                Number(text),
+-            );
++            const sample = () => {
++                try {
++                    return linuxProcIdentity(
++                        read(directory + '/stat', PROC_TEXT, false, true, text !== String(ops.pid)).toString('utf8'),
++                        Number(text),
++                    );
++                } catch (error) {
++                    if (error === peerOwnerUnknown) return null;
++                    throw error;
++                }
++            };
++            const first = sample();
++            if (!first) return unknown();
+             if (first.state === 'Z') continue;
+             const executable = call('proc-exe', () => {
+                 try {
+@@ -776,10 +795,8 @@ function createBackend(
+                 }
+             });
+             if (executable === null || !normalPath(executable)) return unknown();
+-            const last = linuxProcIdentity(
+-                read(directory + '/stat', PROC_TEXT, false, true).toString('utf8'),
+-                Number(text),
+-            );
++            const last = sample();
++            if (!last) return unknown();
+             if (first.startTicks !== last.startTicks || !sameInode(owner, stat(directory)))
+                 return unknown();
+             for (const [slot, location] of Object.entries(locations))
+@@ -2945,6 +2962,7 @@ function createBackend(
+         },
+         diagnostics: () => ({
+             failed: state.failed,
++            peerCensusOwnerMismatch: state.peerCensusOwnerMismatch,
+             code: state.code,
+             pending: state.pending,
+             retainedFDs: state.fds.size,
+diff --git a/electron/linux-native-driver.ts b/electron/linux-native-driver.ts
+index fe6a2c3..b71bd3a 100644
+--- a/electron/linux-native-driver.ts
++++ b/electron/linux-native-driver.ts
+@@ -211,6 +211,26 @@ export function prepareLinuxNativeDriver(
+                 return refuse('ERR_DH_LINUX_FINALIZE_UNLINK_REQUIRED');
+             return view;
+         },
++        canRefusePeerCensusOwnerMismatch() {
++            const captured = requirePrepared();
++            const state = backend.diagnostics();
++            return (
++                ['install', 'update', 'repair'].includes(selected.action) &&
++                Object.values(captured.view.activity).every((value) => value === 'unknown') &&
++                state.peerCensusOwnerMismatch &&
++                !used &&
++                !transaction &&
++                !state.failed &&
++                !state.primarySet &&
++                !state.pending &&
++                state.retainedFDs === 0 &&
++                state.retainedDirs === 0 &&
++                state.retainedServers === 0 &&
++                state.retainedSockets === 0 &&
++                state.retainedTimers === 0 &&
++                state.allocations === 0
++            );
++        },
+         canRefuseKnownActiveRepair() {
+             const captured = requirePrepared();
+             const activity = captured.view.activity;
+diff --git a/electron/linux-permanent-setup.ts b/electron/linux-permanent-setup.ts
+index 3e10e44..52152d7 100644
+--- a/electron/linux-permanent-setup.ts
++++ b/electron/linux-permanent-setup.ts
+@@ -326,7 +326,10 @@ export async function runLinuxPermanentSetup(
+         const review = await state.preparation.inspect();
+         gate();
+         requireRecovery(review); // Reject app-launch/already-finalized fallthrough before consent.
+-        if (state.preparation.canRefuseKnownActiveRepair()) {
++        if (
++            state.preparation.canRefuseKnownActiveRepair() ||
++            (!fixtureMode && state.preparation.canRefusePeerCensusOwnerMismatch())
++        ) {
+             const native = state.native.diagnostics();
+             // The verified module file remains pinned until normal process exit.
+             // An extra FD or any unexpected load/failure state is not a clean refusal.
