@@ -1,0 +1,64 @@
+name: Hub Linux review-only diagnostic with bounded validation reason
+on:
+  push:
+    branches: [ci/v060-linux-review-validation-reason-20261208]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  prove:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.ref == 'refs/heads/ci/v060-linux-review-validation-reason-20261208' &&
+          github.event_name == 'push' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+          path: product
+          persist-credentials: false
+      - name: Build and reproduce the exact archive inside the pinned image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C product rev-parse HEAD)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git -C product rev-parse 'HEAD^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          test -z "$(git -C product status --porcelain)"
+          work="$(mktemp -d "$RUNNER_TEMP/hub-frozen-replay.XXXXXXXX")"
+          install -d -m 0700 "$work/product" "$work/out"
+          git -C product archive HEAD | tar -xf - -C "$work/product"
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          python3 -B "$fixture/preflight.py"
+          docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --mount "type=bind,src=$work/product,dst=/product" \
+            --mount "type=bind,src=$work/out,dst=/out" --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+            docker.io/library/node@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68 \
+            /bin/bash /fixture/replay.sh
+          test -z "$(git -C product status --porcelain)"
+          python3 "$fixture/accept_archive.py" "$work/out/Diagnostic-Hub-linux-x64.tar.gz"
+          docker run --rm --network none --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --mount "type=bind,src=$work/product,dst=/product" \
+            --mount "type=bind,src=$work/out,dst=/out" --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+            docker.io/library/node@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68 \
+            /bin/bash /fixture/build-observer.sh
+          python3 "$fixture/accept_archive.py" "$work/out/Diagnostic-Hub-linux-x64.tar.gz"
+          printf 'HUB_REVIEW_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Observe isolated installer review without applying
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          python3 -B "$fixture/review.py" "$HUB_REVIEW_WORK/out/Diagnostic-Hub-linux-x64.tar.gz" "$HUB_REVIEW_WORK/out/observer.cjs" | tee -a "$GITHUB_STEP_SUMMARY"
