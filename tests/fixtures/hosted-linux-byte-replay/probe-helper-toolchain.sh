@@ -13,7 +13,7 @@ work=$3
 umask 022
 "$node" "$source_dir/scripts/build-linux-native.mjs" --output-dir "$work/out" > "$work/build.json"
 f="$work/out/diagnostic_hub_rename_noreplace.node"
-python3 -IB - "$work/build.json" "$f" <<'PY'
+/usr/bin/python3 -IB - "$work/build.json" "$f" <<'PY'
 import hashlib, json, re, subprocess, sys
 from pathlib import Path
 receipt,p=map(Path,sys.argv[1:])
@@ -25,7 +25,11 @@ def get(*args):
 def label(text):
     assert len(text)<=300 and re.fullmatch(r"[A-Za-z0-9 +:.()_~/-]+",text)
     return text
-h=hashlib.file_digest(p.open("rb"),"sha256").hexdigest()
+digest=hashlib.sha256()
+with p.open("rb") as f:
+    for block in iter(lambda: f.read(65536), b""):
+        digest.update(block)
+h=digest.hexdigest()
 assert r["sha256"]==h and r["bytes"]==p.stat().st_size
 assert r["sourceSHA256"] and len(r["headerHashes"])==4 and r["napiVersion"]==8
 cc=get("/usr/bin/cc","--version").splitlines()[0]
