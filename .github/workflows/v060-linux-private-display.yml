@@ -1,0 +1,39 @@
+name: Hub Linux private display control
+on:
+  push:
+    branches: [ci/v060-linux-private-display-20261209]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  display:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.ref == 'refs/heads/ci/v060-linux-private-display-20261209' &&
+          github.event_name == 'push' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Show and retire a native fixture window on a private display
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+          test "$(git rev-parse HEAD^)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git rev-parse 'HEAD^^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          test "$(id -u)" != 0
+          command -v xvfb-run Xvfb xauth python3 >/dev/null
+          work="$(mktemp -d "$RUNNER_TEMP/hub-display.XXXXXXXX")"
+          trap 'rmdir "$work"' EXIT
+          env -i PATH=/usr/bin:/bin HOME="$work" TMPDIR="$work" LANG=C LC_ALL=C \
+            timeout --kill-after=5s 25s xvfb-run --auto-servernum --server-args='-screen 0 1024x768x24 -nolisten tcp' \
+            /usr/bin/python3 -IB "$GITHUB_WORKSPACE/tests/fixtures/linux-private-display-control.py" | tee -a "$GITHUB_STEP_SUMMARY"
