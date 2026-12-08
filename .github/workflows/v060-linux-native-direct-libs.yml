@@ -1,0 +1,36 @@
+name: Hub Linux container direct library inventory
+on:
+  push:
+    branches: [ci/v060-linux-native-direct-libs-20261208]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.ref == 'refs/heads/ci/v060-linux-native-direct-libs-20261208' &&
+          github.event_name == 'push' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Inventory exact direct library names without launching Hub
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$(git rev-parse HEAD^)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git rev-parse 'HEAD^^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          test -z "$(git status --porcelain)"
+          image=docker.io/library/node@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68
+          docker pull --platform linux/amd64 "$image"
+          docker run --rm --pull=never --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 16 --memory 256m --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tests/fixtures/linux-native-container-libs,dst=/probe,readonly" \
+            --entrypoint /usr/bin/python3 "$image" -IB /probe/check.py | tee -a "$GITHUB_STEP_SUMMARY"
