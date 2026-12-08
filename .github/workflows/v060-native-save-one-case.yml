@@ -1,0 +1,72 @@
+name: v0.6.0 native Save one-case diagnostic
+on:
+  push:
+    branches: [ci/v060-native-save-one-case-20261209]
+permissions:
+  contents: read
+jobs:
+  native-save:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: controller
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+          path: frozen
+          persist-credentials: false
+      - name: Verify frozen product and stage only approved test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C frozen diff --exit-code
+          test "$(git -C frozen rev-parse HEAD HEAD^{tree} | paste -sd,)" = 84eaa2f27949c3964950bea0f371b512aab75d91,e7fc38f30ae099fb966899d8881c383d4e77393b
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C controller rev-parse HEAD^)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          stage="$(mktemp -d "$RUNNER_TEMP/native-save.XXXXXXXX")"
+          printf '%s\n' "$stage" > "$RUNNER_TEMP/native-save-path"
+          mkdir "$stage/product"
+          git -C frozen archive HEAD | tar -x -C "$stage/product"
+          cd "$stage/product"
+          cp "$GITHUB_WORKSPACE"/controller/tests/native-save-diagnostic/{main.py,renderer.py,run_save.py} .
+          cp "$GITHUB_WORKSPACE"/controller/tests/memory-product-native-save-standalone.mts tests/
+          cp "$GITHUB_WORKSPACE"/controller/tests/fixtures/memory-product-frozen-save-host.ts tests/fixtures/
+          python3 -B main.py "$GITHUB_WORKSPACE/frozen" "$stage/product"
+          python3 -B renderer.py "$GITHUB_WORKSPACE/frozen" "$stage/product"
+      - name: Install runner display dependencies and stage exact Node and Electron
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(cat "$RUNNER_TEMP/native-save-path")"
+          cd "$stage"
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          curl --fail --silent --show-error --location --max-time 100 https://nodejs.org/dist/v24.22.2/node-v24.22.2-linux-x64.tar.xz -o node.tar.xz
+          echo '48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75  node.tar.xz' | sha256sum -c -
+          tar -xJf node.tar.xz
+          curl --fail --silent --show-error --location --max-time 140 https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip -o electron.zip
+          echo '5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5  electron.zip' | sha256sum -c -
+          unzip -q electron.zip -d electron
+          export PATH="$stage/node-v24.22.2-linux-x64/bin:$PATH"
+          test "$(node --version)" = v24.22.2
+          cd product
+          echo '8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d  package-lock.json' | sha256sum -c -
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run Save refusal and recovery with sandbox and independently verify retirement
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(cat "$RUNNER_TEMP/native-save-path")"
+          uid="$(id -u)" gid="$(id -g)"
+          test "$uid" -gt 0
+          install -d -m 700 "$stage/home" "$stage/xdg" "$stage/evidence"
+          cd "$stage/product"
+          sudo -n unshare --net -- /usr/bin/setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+            /usr/bin/env -i HOME="$stage/home" XDG_RUNTIME_DIR="$stage/xdg" LANG=C.UTF-8 \
+            PATH="$stage/node-v24.22.2-linux-x64/bin:/usr/bin:/bin" ELECTRON_OVERRIDE_DIST_PATH="$stage/electron" \
+            /usr/bin/timeout -k 8s 220s /usr/bin/xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' \
+            /usr/bin/python3 -B run_save.py "$stage/evidence" "$stage/node-v24.22.2-linux-x64/bin/node"
