@@ -1,0 +1,68 @@
+--- a/electron/linux-native-backend.ts
++++ b/electron/linux-native-backend.ts
+@@ -411,6 +411,9 @@
+                     : privateFile && (value.mode & 0o077) !== 0 ? 'mode-not-private' : 'unclassified';
+                 traceSetupFixture('file-identity', traceRole, Error(field));
+                 if (traceRole === 'proc-self-stat' && field === 'owner') traceProcOwnerFixture();
++                if (field === 'owner' && traceRole.startsWith('proc-census-'))
++                    traceSetupFixture('file-identity', traceRole,
++                        Error(value.uid === 0 ? 'observed-root-owner' : 'observed-other-owner'));
+             } catch { /* do not change refusal or ownership */ }
+             fail('NATIVE_REGULAR_IDENTITY');
+         }
+@@ -502,12 +505,12 @@
+         parent.finish();
+         return result.sort();
+     };
+-    const read = (file: string, cap: number, privateFile = true, proc = false, procOwnerRead = false) => {
++    const read = (file: string, cap: number, privateFile = true, proc = false, procOwnerRead = false, procOrigin: 'census' | 'launch-child' | 'unspecified' = 'unspecified') => {
+         const parent = pin(path.posix.dirname(file)),
+             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+             before = stat(anchored);
+         regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile,
+-            proc ? (procOwnerRead && file === '/proc/' + ops.pid + '/stat' ? 'proc-self-stat' : 'proc-stat') : file === plan.host.sourceRoot + '/' + SETUP_PAYLOAD ? 'source-descriptor' : 'other-metadata');
++            proc ? (procOwnerRead && file === '/proc/' + ops.pid + '/stat' ? 'proc-self-stat' : procOrigin === 'census' ? (file === '/proc/' + ops.pid + '/stat' ? 'proc-census-self-stat' : 'proc-census-peer-stat') : procOrigin === 'launch-child' ? 'proc-launch-child-stat' : 'proc-stat') : file === plan.host.sourceRoot + '/' + SETUP_PAYLOAD ? 'source-descriptor' : 'other-metadata');
+         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
+             active = fstat(fd);
+         if (!sameInode(before, active)) fail('NATIVE_READ_CHANGED');
+@@ -783,7 +786,7 @@
+             // Every replaceable app slot is private0700; other ordinary UIDs cannot execute within it.
+             if (owner.uid !== plan.host.uid) continue;
+             const first = linuxProcIdentity(
+-                read(directory + '/stat', PROC_TEXT, false, true).toString('utf8'),
++                read(directory + '/stat', PROC_TEXT, false, true, false, 'census').toString('utf8'),
+                 Number(text),
+             );
+             if (first.state === 'Z') continue;
+@@ -802,7 +805,7 @@
+             });
+             if (executable === null || !normalPath(executable)) return unknown();
+             const last = linuxProcIdentity(
+-                read(directory + '/stat', PROC_TEXT, false, true).toString('utf8'),
++                read(directory + '/stat', PROC_TEXT, false, true, false, 'census').toString('utf8'),
+                 Number(text),
+             );
+             if (first.startTicks !== last.startTicks || !sameInode(owner, stat(directory)))
+@@ -2940,7 +2943,7 @@
+                 )
+                     return fail('NATIVE_LAUNCH_CHILD');
+                 const sample = () => {
+-                    const text = read(directory + '/stat', PROC_TEXT, false, true).toString('utf8');
++                    const text = read(directory + '/stat', PROC_TEXT, false, true, false, 'launch-child').toString('utf8');
+                     const identity = linuxProcIdentity(text, pid);
+                     if (
+                         text
+@@ -2992,11 +2995,11 @@
+     backend: ['operation'],
+     loader: ['pin', 'hash', 'identity', 'load', 'readback'],
+     directory: ['proc-root', 'proc-process', 'fixture', 'other-parent'],
+-    'file-identity': [ 'proc-owner','proc-self-stat','proc-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'],
++    'file-identity': [ 'proc-owner','proc-self-stat','proc-stat','proc-census-self-stat','proc-census-peer-stat','proc-launch-child-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'],
+ });
+ const reasons = new Set([
+     'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW',
+-    'not-regular','symlink','link-count','owner','inode','device',
++    'not-regular','symlink','link-count','owner','inode','device','observed-root-owner','observed-other-owner',
+     'mtime','ctime','size-bound','mode-special-or-writable','mode-not-private','probe-unavailable','caller-dumpable','caller-not-dumpable','root-dumpable','root-not-dumpable','other-dumpable','other-not-dumpable','root-dumpable-caller-dir','root-not-dumpable-caller-dir','other-dumpable-caller-dir','other-not-dumpable-caller-dir',
+     'NATIVE_HOST_IDENTITY','NATIVE_PARENT_CHANGED','NATIVE_METADATA',
+     'NATIVE_SOURCE_VERSION','NATIVE_LAYOUT','NATIVE_REQUIRED_PATH','NATIVE_READ_CHANGED',

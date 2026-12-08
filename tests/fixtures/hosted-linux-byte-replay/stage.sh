@@ -4,7 +4,7 @@ umask 077
 source_dir=$(pwd -P)
 source_sha=$(git rev-parse HEAD)
 sdk=$(dirname "$(dirname "$(realpath "$(command -v node)")")")
-test "$(node -v)" = v24.22.2
+test "$(node -v)" = v24.22.3
 stage=$(mktemp -d "$HOME/.hub-hosted-input.XXXXXXXX")
 mkdir "$stage/sdk"
 cp -a -- "$sdk/bin" "$sdk/include" "$sdk/lib" "$stage/sdk/"
@@ -28,7 +28,7 @@ for (const name of ['node_api.h', 'node_api_types.h', 'js_native_api.h', 'js_nat
     assert.ok(s.isFile() && s.uid === process.getuid() && s.nlink === 1 && (s.mode & 0o7022) === 0);
 }
 NODE
-test "$("$stage/sdk/bin/node" -v)" = v24.22.2
+test "$("$stage/sdk/bin/node" -v)" = v24.22.3
 test "$(sha256sum "$sdk/bin/node" | cut -d' ' -f1)" = "$(sha256sum "$stage/sdk/bin/node" | cut -d' ' -f1)"
 printf '%s\n' "$stage/sdk/bin" >> "${GITHUB_PATH:?}"
 printf 'HUB_CAPTURE_SOURCE=%s\n' "$stage/source" >> "${GITHUB_ENV:?}"

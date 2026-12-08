@@ -267,7 +267,7 @@ def emit_fixed_trace(output, seen):
         'backend': {'operation'},
         'loader': {'pin', 'hash', 'identity', 'load', 'readback'},
         'directory': {'proc-root', 'proc-process', 'fixture', 'other-parent'},
-        'file-identity': {'proc-owner','proc-self-stat','proc-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'},
+        'file-identity': {'proc-owner','proc-self-stat','proc-stat','proc-census-self-stat','proc-census-peer-stat','proc-launch-child-stat','source-descriptor','envelope-member','envelope-hash','other-metadata','installed-member','other-hash','other-file'},
     }
     codes = {
         'NATIVE_DIRECTORY_IDENTITY','NATIVE_REGULAR_IDENTITY','NATIVE_WINDOW','NATIVE_HOST_IDENTITY',
@@ -302,7 +302,12 @@ def emit_fixed_trace(output, seen):
                 'root-dumpable','root-not-dumpable','other-dumpable','other-not-dumpable',
                 'root-dumpable-caller-dir','root-not-dumpable-caller-dir',
                 'other-dumpable-caller-dir','other-not-dumpable-caller-dir'}
-            allowed_codes = proc_owner_codes if (layer, phase) == ('file-identity','proc-owner') else codes
+            if (layer, phase) == ('file-identity', 'proc-owner'):
+                allowed_codes = proc_owner_codes
+            elif layer == 'file-identity' and phase in {'proc-census-self-stat', 'proc-census-peer-stat'}:
+                allowed_codes = codes | {'observed-root-owner', 'observed-other-owner'}
+            else:
+                allowed_codes = codes
             if phase not in choices.get(layer, set()) or reason not in allowed_codes or key in seen:
                 continue
             seen.add(key)

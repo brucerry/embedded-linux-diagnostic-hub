@@ -1,7 +1,7 @@
-name: Hub Linux installer proc owner trace (no install)
+name: Hub Linux installer census ownership trace (no install)
 on:
     push:
-        branches: [ci/v060-linux-installer-proc-owner-20261207]
+        branches: [ci/v060-linux-installer-census-owner-20261208]
 concurrency:
     group: diagnostic-hub-native-ssh-extended-memory
     cancel-in-progress: false
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-linux-installer-proc-owner-20261207' &&
+            github.ref == 'refs/heads/ci/v060-linux-installer-census-owner-20261208' &&
             github.run_attempt == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 30
@@ -35,13 +35,14 @@ jobs:
                   persist-credentials: false
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:
-                  node-version: '24.22.2'
+                  node-version: '24.22.3'
                   package-manager-cache: false
             - name: Admit clean source and owner-controlled build inputs
               working-directory: product
               run: |
                   set -euo pipefail
                   test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+                  test "$ImageOS:$ImageVersion" = ubuntu22:20261129.378.1
                   test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
                   test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
                   test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
@@ -54,12 +55,16 @@ jobs:
                   set -euo pipefail
                   cd "$HUB_CAPTURE_SOURCE"
                   test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
-                  test "$(node -v)" = v24.22.2
+                  test "$(node -v)" = v24.22.3
                   test -z "$(git status --porcelain)"
                   overlay="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay/setup-diagnostic-only.patch"
                   echo "0fd79772b9c85ca2bc5cc3b4a70a91b6fcbd7942b2a1e2e7cdf184c86560271a  $overlay" | sha256sum -c
                   git apply --check "$overlay"
                   git apply "$overlay"
+                  followup="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-linux-byte-replay/proc-census-owner-followup.patch"
+                  echo "f872b79628070bfe02b785f82fa385c7c12bca79a13ad06ab53b30fde24d115e  $followup" | sha256sum -c
+                  git apply --check "$followup"
+                  git apply "$followup"
                   git diff --check
                   test "$(git diff --name-only)" = "$(printf '%s\n' electron/linux-native-backend.ts electron/linux-native-host.ts electron/linux-permanent-setup.ts)"
                   umask 077
@@ -119,9 +124,9 @@ jobs:
                       sha=h.hexdigest()
                       assert p.lstat()==s or (p.lstat().st_ino,p.lstat().st_size,p.lstat().st_mtime_ns)==(s.st_ino,s.st_size,s.st_mtime_ns)
                       out[name]={'sha256':sha,'bytes':s.st_size}
-                  assert out[names[0]]['sha256']=='755486194c6a0e6591e98e5bb4e44c5fbc23ea74c4b835b2ee9d53d2385ecf84'
+                  assert out[names[0]]['sha256']=='4500120ac597cd6c28034273feeebb17b7f3ea3ec229f614371a74944007c351'
                   assert out[names[3]]['sha256']=='9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b'
-                  assert out[names[2]]['sha256']=='a4d491b11d5e5d9d700c8b3a5b8f461b50fc80f007f7833c1744426c66c77899'
+                  assert out[names[2]]['sha256']=='40d24705414d4538d9d3e7245218d01cbc93c17d1bd04b110476f9fcb0d1cbe0'
                   assert out[names[4]]['sha256']=='e6061255ac7e159e656c4dfc8636ecd1757bff01b3961bc007c41dbe9457043c'
                   print('::notice title=Diagnostic-only package identity::'+json.dumps({'source':os.environ['HUB_PRODUCT_SHA'],'tree':os.environ['HUB_PRODUCT_TREE'],'files':out,'launched':False,'diagnosticOnly':True,'releaseQualified':False},separators=(',',':')))
                   PYTHON
