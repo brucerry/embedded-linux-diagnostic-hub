@@ -1,0 +1,81 @@
+name: Hub Linux private display PID one comparison
+on:
+  push:
+    branches: [ci/v060-linux-xvfb-pid1-20261209]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  display:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.ref == 'refs/heads/ci/v060-linux-xvfb-pid1-20261209' &&
+          github.event_name == 'push' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Compare identical display wrapper with and without a tiny init
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+          test "$(git rev-parse HEAD^)" = 03dec34e350984f745fbf686f6ce16690e46c68a
+          test "$(git rev-parse 'HEAD~3^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          test "$(id -u)" != 0
+          d="$(mktemp -d "$RUNNER_TEMP/hub-pid1.XXXXXXXX")"
+          install -d -m 0700 "$d/home-a" "$d/home-b"
+          docker build --platform linux/amd64 --iidfile "$d/image.id" -f "$GITHUB_WORKSPACE/tests/fixtures/linux-display-comparison.Dockerfile" "$d"
+          image="$(cat "$d/image.id")"
+          [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+          fixture="$GITHUB_WORKSPACE/tests/fixtures"
+          run_one() {
+            local lane="$1" id code left
+            shift
+            local c="$d/$lane.cid"
+            test ! -e "$c"
+            set +e
+            timeout --foreground --kill-after=3s 12s docker run --rm --cidfile "$c" "$@" \
+              --pull=never --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --pids-limit 64 --memory 1536m --shm-size 256m --user "$(id -u):$(id -g)" \
+              --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --env HOME=/home/tester --env TMPDIR=/tmp \
+              --mount "type=bind,src=$d/home-$lane,dst=/home/tester" \
+              --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+              --entrypoint /bin/sh "$image" -ec 'umask 077; printf "DISPLAY_WRAPPER_BEGIN_PID=%s\n" "$$"; exec /usr/bin/xvfb-run -e /dev/stderr --auto-servernum --server-args="-screen 0 1024x768x24 -nolisten tcp" /bin/sh -ec "echo DISPLAY_CLIENT_ENTERED; exec /usr/bin/python3 -Bs /fixture/linux-private-display-control.py"' 2>&1 | tee "$d/$lane.out"
+            code="${PIPESTATUS[0]}"
+            set -e
+            id="$(cat "$c")"
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            left="$(docker ps -aq --no-trunc --filter "id=$id")"
+            if test "$left" = "$id"; then timeout 10s docker rm -f "$id" >/dev/null; else test -z "$left"; fi
+            left="$(docker ps -aq --no-trunc --filter "id=$id")"
+            test -z "$left"
+            printf '%s\n' "$code" > "$d/$lane.rc"
+            printf 'DISPLAY_ARM_%s_EXIT=%s RETIRED=1\n' "$lane" "$code" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          run_one a
+          run_one b --init
+          test "$(cat "$d/b.rc")" = 0
+          grep -Fq DISPLAY_CLIENT_ENTERED "$d/b.out"
+          grep -Fq PRIVATE_X11_CLOSE_OK "$d/b.out"
+          case "$(cat "$d/a.rc")" in
+            124|137)
+              grep -Fxq 'DISPLAY_WRAPPER_BEGIN_PID=1' "$d/a.out"
+              if grep -Fq DISPLAY_CLIENT_ENTERED "$d/a.out"; then exit 33; fi
+              echo DISPLAY_PID1_WAITS_BEFORE_CLIENT_INIT_CONTROL_PASSES | tee -a "$GITHUB_STEP_SUMMARY"
+              ;;
+            0)
+              grep -Fq PRIVATE_X11_CLOSE_OK "$d/a.out"
+              echo DISPLAY_BOTH_ARMS_PASS_NO_CAUSAL_CONTRAST | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 34
+              ;;
+            *) echo DISPLAY_BASELINE_OTHER_FAILURE; exit 34 ;;
+          esac

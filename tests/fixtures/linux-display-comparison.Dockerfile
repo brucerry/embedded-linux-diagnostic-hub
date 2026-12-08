@@ -1,0 +1,3 @@
+FROM docker.io/library/node@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68
+RUN set -eux; test "$(dpkg --print-architecture)" = amd64; . /etc/os-release; test "$VERSION_CODENAME" = trixie; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcups2t64 libdbus-1-3 libgbm1 libgtk-3-0t64 libnspr4 libnss3 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2; rm -rf /var/lib/apt/lists/*; dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort > /hub-runtime-packages.tsv
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xauth && rm -rf /var/lib/apt/lists/*
