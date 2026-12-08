@@ -1,0 +1,50 @@
+name: v0.6.0 native hosted startup preflight
+on:
+  push:
+    branches: [ci/v060-native-hosted-launch-preflight-20261209]
+permissions:
+  contents: read
+jobs:
+  isolated-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Stage exact diagnostic runtimes and private display support
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d "$RUNNER_TEMP/hosted-startup.XXXXXXXX")"
+          printf '%s\n' "$stage" > "$RUNNER_TEMP/hosted-startup-path"
+          cd "$stage"
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends xvfb xauth iproute2 libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          curl -fsSL --max-time 100 https://nodejs.org/dist/v24.22.2/node-v24.22.2-linux-x64.tar.xz -o node.tar.xz
+          echo '48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75  node.tar.xz' | sha256sum -c -
+          tar -xJf node.tar.xz
+          curl -fsSL --max-time 130 https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip -o electron.zip
+          echo '5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5  electron.zip' | sha256sum -c -
+          unzip -q electron.zip -d electron
+          mkdir -m 700 down up
+      - name: Compare debugger and fixture startup with loopback down and up
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(cat "$RUNNER_TEMP/hosted-startup-path")"
+          uid="$(id -u)" gid="$(id -g)"
+          test "$uid" -gt 0
+          status=0
+          for arm in down up; do
+            sudo -n unshare --net -- /bin/bash -euc '
+              arm="$1"; stage="$2"; user="$3"; group="$4"; fixture="$5"
+              test "$(ls /sys/class/net)" = lo
+              if test "$arm" = up; then /usr/sbin/ip link set lo up; fi
+              exec /usr/bin/setpriv --reuid="$user" --regid="$group" --clear-groups -- \
+                /usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$stage/$arm" XDG_RUNTIME_DIR="$stage/$arm" \
+                /usr/bin/timeout -k 5s 35s /usr/bin/xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp" \
+                /usr/bin/python3 -B "$fixture/hosted_startup.py" "$fixture/hosted_startup.cjs" "$arm" "$stage"
+            ' bash "$arm" "$stage" "$uid" "$gid" "$GITHUB_WORKSPACE/tests/native-save-diagnostic" || status=1
+          done
+          exit "$status"
