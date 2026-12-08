@@ -1,7 +1,7 @@
 name: Hub Linux exact-package runtime preflight
 on:
   push:
-    branches: [ci/v060-linux-fresh-install-20261209]
+    branches: [ci/v060-linux-installed-launch-20261209]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-fresh-install-20261209' &&
+          github.ref == 'refs/heads/ci/v060-linux-installed-launch-20261209' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -133,3 +133,54 @@ jobs:
           cleanup
           trap - EXIT
           printf '%s\n' FRESH_INSTALL_TEST_CONTAINER_RETIRED >> "$GITHUB_STEP_SUMMARY"
+      - name: Run installed Hub and verify native mapped window and ordinary close
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          work="$HUB_REVIEW_WORK"
+          (cd "$fixture"; sha256sum -c installed-launch.sha256)
+          test -d "$work/fresh-home/installed/app"
+          tag="hub-v060-install-runtime:${GITHUB_RUN_ID}"
+          [[ "$HUB_RUNTIME_IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker tag "$HUB_RUNTIME_IMAGE" "$tag"
+          test "$(docker image inspect "$tag" --format '{{.Id}}')" = "$HUB_RUNTIME_IMAGE"
+          layers="$(mktemp -d "$RUNNER_TEMP/hub-display-image.XXXXXXXX")"
+          trap 'rm -f "$layers/Dockerfile" "$layers/image.id"; rmdir "$layers"' EXIT
+          printf 'FROM %s\nRUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xauth && rm -rf /var/lib/apt/lists/*\n' "$tag" > "$layers/Dockerfile"
+          docker build --pull=false --platform linux/amd64 --iidfile "$layers/image.id" "$layers"
+          display_image="$(cat "$layers/image.id")"
+          [[ "$display_image" =~ ^sha256:[0-9a-f]{64}$ ]]
+          rm -f "$layers/Dockerfile" "$layers/image.id"
+          rmdir "$layers"
+          trap - EXIT
+          cidfile="$work/installed-launch.cid"
+          test ! -e "$cidfile"
+          cleanup() {
+            test -f "$cidfile" || return 98
+            local id left
+            id="$(cat "$cidfile")"
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]] || return 98
+            left="$(docker ps -aq --no-trunc --filter "id=$id")" || return 98
+            if test "$left" = "$id"; then
+              timeout 10s docker rm -f "$id" >/dev/null || return 98
+            elif test -n "$left"; then
+              return 98
+            fi
+            left="$(docker ps -aq --no-trunc --filter "id=$id")" || return 98
+            test -z "$left"
+          }
+          trap 'cleanup || { echo INSTALLED_CONTAINER_RETIREMENT_UNVERIFIED; exit 98; }' EXIT
+          timeout --foreground --kill-after=5s 75s docker run --rm --cidfile "$cidfile" --pull=never \
+            --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 64 --memory 1536m --shm-size 256m --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --env HOME=/home/tester --env TMPDIR=/tmp \
+            --mount "type=bind,src=$work/fresh-home,dst=/home/tester" \
+            --mount "type=bind,src=$work/runtime-project/envelope,dst=/sealed-source,readonly" \
+            --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+            --entrypoint /bin/sh "$display_image" -ec 'umask 077; exec /usr/bin/xvfb-run --auto-servernum --server-args="-screen 0 1024x768x24 -nolisten tcp" /usr/bin/python3 -Bs /fixture/installed_launch.py' | tee -a "$GITHUB_STEP_SUMMARY"
+          cleanup
+          trap - EXIT
+          printf '%s\n' INSTALLED_LAUNCH_TEST_CONTAINER_RETIRED >> "$GITHUB_STEP_SUMMARY"
