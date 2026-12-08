@@ -1,7 +1,7 @@
-name: Hub Linux exact-package runtime preflight
+name: Hub exact Linux install and guest custody
 on:
   push:
-    branches: [ci/v060-linux-fresh-install-20261209]
+    branches: [ci/v060-linux-authentic-guest-handoff-20261209]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-fresh-install-20261209' &&
+          github.ref == 'refs/heads/ci/v060-linux-authentic-guest-handoff-20261209' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -123,13 +123,32 @@ jobs:
             fi
           }
           trap 'cleanup || { echo FRESH_INSTALL_CONTAINER_RETIREMENT_UNVERIFIED; exit 98; }' EXIT
+          native_trace="$work/fresh-install.stdout"
+          test ! -e "$native_trace"
+          install -m 0600 /dev/null "$native_trace"
           timeout --foreground --kill-after=5s 180s docker run --rm --cidfile "$cidfile" --pull=never \
             --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
             --pids-limit 16 --memory 768m --user "$(id -u):$(id -g)" \
             --mount "type=bind,src=$work/fresh-home,dst=/home/tester" \
             --mount "type=bind,src=$work/runtime-project/envelope,dst=/home/tester/envelope,readonly" \
             --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
-            --entrypoint /usr/bin/python3 "$HUB_RUNTIME_IMAGE" -Bs /fixture/controller.py | tee -a "$GITHUB_STEP_SUMMARY"
+            --entrypoint /usr/bin/python3 "$HUB_RUNTIME_IMAGE" -Bs /fixture/controller.py | tee -a "$native_trace" "$GITHUB_STEP_SUMMARY"
           cleanup
           trap - EXIT
           printf '%s\n' FRESH_INSTALL_TEST_CONTAINER_RETIRED >> "$GITHUB_STEP_SUMMARY"
+      - name: Seal and read back authentic standard-user install for the guest
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          work="$HUB_REVIEW_WORK"
+          (cd "$fixture"; sha256sum -c guest-handoff.sha256; python3 -BEs -m unittest test_publish -v)
+          bash "$fixture/seal-after-install.sh" "$work" "$fixture" "$work/fresh-install.stdout" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -BEs "$fixture/admission.py" \
+            --archive "$work/guest-input/install.cpio" \
+            --receipt "$work/guest-input/install-handoff.json" \
+            --descriptor "$work/runtime-project/envelope/diagnostic-hub-setup-payload.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Authentic custody rechecked; no application or VM launch in this job.' >> "$GITHUB_STEP_SUMMARY"
