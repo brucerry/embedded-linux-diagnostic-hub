@@ -166,7 +166,7 @@ def owned_startup_result(witness, root, nonce, pid, birth, image, sha256):
         return safe_startup_result(None)
 
 def native_main_sample(witness, pid, epoch, image, expected, folder, gate, *, probe=run_observer,
-                       hash_file=file_hash, sampler=None):
+                       hash_file=file_hash, sampler=None, timed=False):
     if sampler is None:
         from sample_stage import observe
         sampler=observe
@@ -178,6 +178,11 @@ def native_main_sample(witness, pid, epoch, image, expected, folder, gate, *, pr
             return None
         return "exact-native-launch"
     try:
+        if timed:
+            from matched_sample import sample_at_launch_age
+            sample=sample_at_launch_age(sampler,pid,"exact-native-launch",folder,epoch,
+                                        identity=owned,read_gate=gate)
+            return {**sample,"matchedAgeRequested":True}
         return sampler(pid,"exact-native-launch",folder,identity=owned,read_gate=gate)
     except (OSError,ValueError,subprocess.SubprocessError):
         return {"status":"native-sample-unavailable"}
@@ -282,7 +287,8 @@ def observe_first_open(witness, folder, selection, result, read_attr, gate, *, o
             guard(root_proc(pid)==before,"open-process-identity")
             if os.environ.get("HUB_CAPTURE_OWNED_MAIN_SAMPLE")=="1":
                 summary["mainThreadObservation"]=native_main_sample(
-                    witness,pid,epoch,image,payload["executableSHA256"],folder,gate)
+                    witness,pid,epoch,image,payload["executableSHA256"],folder,gate,
+                    timed=os.environ.get("HUB_CAPTURE_MATCHED_MAIN_SAMPLE")=="1")
             quit_result=run_observer(witness,"--quit-observed",str(pid),str(epoch),str(image),timeout=22)
             summary["normalQuitObserved"]=quit_result.get("outcome")=="normal-quit-observed"
             if summary["normalQuitObserved"]:

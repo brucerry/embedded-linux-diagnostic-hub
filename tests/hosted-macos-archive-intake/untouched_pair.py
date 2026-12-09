@@ -4,7 +4,7 @@ from pathlib import Path
 from comparison import compare, should_open_untouched
 from collect_venue import guard
 
-BRANCH="refs/heads/ci/v060-macos27-sample-ref-fix-20261207"
+BRANCH="refs/heads/ci/v060-macos27-matched-sample-20261209"
 
 def admission(env, original):
     guard(env.get("GITHUB_REPOSITORY")=="brucerry/embedded-linux-diagnostic-hub" and

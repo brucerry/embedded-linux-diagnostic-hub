@@ -29,6 +29,10 @@ def compare(download, pristine):
         ("unresolved","unresolved"):"both-unresolved",
         ("visible","visible"):"both-visible",
     }[d,p]
+    samples=(download.get('mainThreadObservation'),pristine.get('mainThreadObservation'))
+    if any(type(value) is dict and value.get('matchedAgeRequested') is True for value in samples):
+        from matched_sample import compare_sample_age
+        receipt['mainThreadTiming']=compare_sample_age(*samples)
     return receipt
 
 def should_open_untouched(download):
