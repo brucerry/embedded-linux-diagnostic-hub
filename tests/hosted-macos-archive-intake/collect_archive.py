@@ -55,7 +55,7 @@ def read_attr(file,name):
     guard(len(p.stdout)<=65536,"xattr-bound")
     return bytes.fromhex(p.stdout.decode("ascii"))
 
-def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sleep):
+def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sleep, *, first_open=False):
     def fingerprint():
         f=archive.lstat()
         guard(stat.S_ISREG(f.st_mode) and f.st_nlink==1 and f.st_uid==os.getuid(),
@@ -64,9 +64,11 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         # SHA verifies the file data before Archive Utility is allowed to open it.
         return (f.st_dev,f.st_ino,f.st_size,f.st_mtime_ns)
     bound=fingerprint()
-    end=now()+6
+    end=now()+(12 if first_open else 6)
+    max_reads=16 if first_open else 8
     first=None
-    for count in range(1,9):
+    previous_ready=None
+    for count in range(1,max_reads+1):
         guard(fingerprint()==bound and list(archive.parent.iterdir())==[archive],
               "metadata-file-changed")
         before=inspect(archive,QUARANTINE)
@@ -75,9 +77,14 @@ def poll_marker_classes(archive,server,inspect,now=time.monotonic,pause=time.sle
         q=archive_marker(before,q)
         guard(fingerprint()==bound,"metadata-file-changed")
         if first is None: first=(q,o)
-        if (q in ("browser-marked","browser-marked-no-event") and o=="exact-loopback") or "unexpected" in (q,o) or now()>=end or count==8:
+        ready=(before,origin) if q=="browser-marked" and o=="exact-loopback" else None
+        settled=ready is not None and ready==previous_ready
+        legacy_ready=q in ("browser-marked","browser-marked-no-event") and o=="exact-loopback"
+        if (settled if first_open else legacy_ready) or "unexpected" in (q,o) or now()>=end or count==max_reads:
             return before,origin,{"initialQuarantineClass":first[0],"initialOriginClass":first[1],
-                                  "quarantineClass":q,"originClass":o,"samples":count}
+                                  "quarantineClass":q,"originClass":o,"samples":count,
+                                  "launchMetadataSettled":settled}
+        previous_ready=ready
         pause(min(.85,max(0,end-now())))
     raise AssertionError("metadata collection bound")
 
@@ -237,7 +244,8 @@ def expansion_state(bundle, baseline, folder, source, *, allow_finder_sidecar=Fa
 
 def observe_expansion(downloads, result, selection, server):
     source=downloads/ZIP
-    before,origin,detail=poll_marker_classes(source,server,read_attr)
+    first_open=bool(os.environ.get("HUB_FIRST_OPEN_WITNESS"))
+    before,origin,detail=poll_marker_classes(source,server,read_attr,first_open=first_open)
     print("::notice title=Hub local Mac ZIP metadata admission::"+json.dumps({
         **detail,"archiveSHA256":result["archiveSHA256"],"bytes":result["bytes"],
         "source":SOURCE,"tree":TREE,"arch":"arm64","expansionRequested":False,
@@ -246,6 +254,9 @@ def observe_expansion(downloads, result, selection, server):
     observed=detail["quarantineClass"]
     guard(observed in ("browser-marked","browser-marked-no-event"),"zip-quarantine-"+observed)
     guard(detail["originClass"]=="exact-loopback","zip-origin-"+detail["originClass"])
+    if first_open:
+        guard(observed=="browser-marked","archive-first-open-event-unavailable")
+        guard(detail["launchMetadataSettled"],"archive-first-open-markers-unsettled")
     result.update({"originClass":detail["originClass"],"quarantineClass":detail["quarantineClass"]})
     if observed=="browser-marked": classify_propagation(before,None)
     node=Path(os.environ["HUB_NODE"])
