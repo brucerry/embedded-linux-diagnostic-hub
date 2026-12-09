@@ -5,6 +5,9 @@ from matched_elapsed import EARLY_NS, LATE_NS, TARGET_NS, expected_sample_start,
 
 SETUP_LEAD_NS=1_500_000_000
 PAIR_DELTA_NS=500_000_000
+EVIDENCED_STATES={'main-thread-sample','thread-headings-unrecognized',
+                  'main-thread-label-ambiguous','main-thread-heading-unrecognized',
+                  'main-thread-label-not-observed','main-thread-frames-unrecognized'}
 
 def sample_at_launch_age(sampler, pid, label, folder, epoch, *, identity, read_gate,
                          monotonic_ns=time.monotonic_ns, wall_ns=time.time_ns,
@@ -37,8 +40,8 @@ def sample_at_launch_age(sampler, pid, label, folder, epoch, *, identity, read_g
             return run(*args,**kwargs)
         if monotonic_ns()>due+LATE_NS:
             return {"status":"matched-sample-window-missed"}
-        result=sampler(pid,label,folder,identity=identity,read_gate=read_gate,run=timed_run)
-        if result.get("status")!="main-thread-sample" or fields is None:
+        result=sampler(pid,label,folder,identity=identity,read_gate=read_gate,run=timed_run,diagnostic_shape=True)
+        if result.get("status") not in EVIDENCED_STATES or fields is None:
             return result
         after=read_clock(monotonic_ns,wall_ns)
         expected_sample_start(epoch,baseline,after)
@@ -49,7 +52,7 @@ def sample_at_launch_age(sampler, pid, label, folder, epoch, *, identity, read_g
         return {"status":"matched-sample-unverified"}
 
 def compare_sample_age(a,b):
-    if not all(type(x) is dict and x.get("status")=="main-thread-sample" for x in (a,b)):
+    if not all(type(x) is dict and x.get("status") in EVIDENCED_STATES for x in (a,b)):
         return {"status":"not-comparable","releaseAcceptance":False}
     ts=[x.get("timing") for x in (a,b)]
     if not all(type(t) is dict and t.get("status")=="matched-start-only" and
@@ -65,5 +68,10 @@ def compare_sample_age(a,b):
     delta=abs(x["launchElapsedNs"]-y["launchElapsedNs"])
     if x["targetElapsedNs"]!=y["targetElapsedNs"] or delta+x["uncertaintyNs"]+y["uncertaintyNs"]>PAIR_DELTA_NS:
         return {"status":"not-comparable","releaseAcceptance":False}
+    if not all(r["status"]=="main-thread-sample" for r in (a,b)):
+        return {"status":"not-comparable","collectionWindowMatched":True,
+                "sampleStates":[a["status"],b["status"]],
+                "elapsedNs":[x["launchElapsedNs"],y["launchElapsedNs"]],
+                "deltaNs":delta,"releaseAcceptance":False}
     return {"status":"matched-time-diagnostic","elapsedNs":[x["launchElapsedNs"],y["launchElapsedNs"]],
             "deltaNs":delta,"releaseAcceptance":False}

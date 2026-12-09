@@ -65,6 +65,26 @@ class Integration(unittest.TestCase):
                 self.assertEqual(compare_sample_age(a,b)["status"],"not-comparable")
             for b in (None,{"status":"main-thread-label-not-observed"}):
                 self.assertEqual(compare_sample_age(a,b)["status"],"not-comparable")
+    def test_unlabelled_sample_timed_without_inferring_a_main_thread(self):
+        def unlabelled(*args,**kwargs):
+            from types import SimpleNamespace
+            p=Path(args[0][-1])
+            p.write_text("Call graph:\n  100 Thread_12 private-name-never-emitted\n"
+                         "   + 100 NSApplicationMain (in AppKit)\nTotal number\n")
+            return SimpleNamespace(returncode=0)
+        with self.environment(), self.make_temp() as d:
+            f=Fixture()
+            f.run=unlabelled
+            u=f.sample(d)
+            v=Fixture().sample(d)
+        self.assertEqual(u["status"],"main-thread-label-not-observed")
+        self.assertEqual(u["timing"]["launchElapsedNs"],TARGET_NS)
+        self.assertEqual(u["sampleShape"],{"namedThreadHeadings":1,"recognizedMainHeadings":0,
+                         "recognizedFrameLines":1,"allThreadFrameClasses":["appkit"],"mainInferred":False})
+        report=compare_sample_age(u,v)
+        self.assertEqual(report["status"],"not-comparable")
+        self.assertTrue(report["collectionWindowMatched"])
+        self.assertNotIn("private-name-never-emitted",str(u))
     def make_temp(self):
         from tempfile import TemporaryDirectory
         return TemporaryDirectory()
