@@ -1,0 +1,133 @@
+name: Hub macOS 27 bundle fingerprint
+on:
+  push:
+    branches: [ci/v060-macos27-bundle-fingerprint-20261210]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-mac-bundle-fingerprint
+  cancel-in-progress: false
+jobs:
+  mac-bundle-fingerprint:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos27-bundle-fingerprint-20261210' &&
+      github.run_attempt == 1 }}
+    name: macOS 27 ARM64 build-only bundle fingerprint
+    runs-on: xcode-27
+    timeout-minutes: 29
+    env:
+      HUB_PRODUCT_SHA: 84eaa2f27949c3964950bea0f371b512aab75d91
+      HUB_PRODUCT_TREE: e7fc38f30ae099fb966899d8881c383d4e77393b
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '${{ env.HUB_PRODUCT_SHA }}'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify runner, source and fresh output locations
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos27-bundle-fingerprint-20261210 &&
+             "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
+          [[ "$(node -p process.arch)" == arm64 && "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" &&
+             "$(git rev-parse 'HEAD^{tree}')" == "$HUB_PRODUCT_TREE" && -z "$(git status --porcelain)" ]]
+          os_version="$(/usr/bin/sw_vers -productVersion)"
+          [[ "$os_version" =~ ^27\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]
+          printf 'Verified runner OS macOS %s\n' "$os_version"
+
+
+
+          test ! -e node_modules && test ! -e release
+          [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+      - name: Build and package the exact native arm64 application without opening it
+        shell: bash
+        timeout-minutes: 16
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          npm run build
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/hub-build-icon-$GITHUB_RUN_ID"
+          test ! -e "$PLAYWRIGHT_BROWSERS_PATH" && test ! -L "$PLAYWRIGHT_BROWSERS_PATH"
+          mkdir -m 700 "$PLAYWRIGHT_BROWSERS_PATH"
+          node -e 'for(const n of ["playwright","playwright-core","@playwright/test"]){ const v=require(n+"/package.json").version; if(v!=="1.63.0"||require("./package-lock.json").packages["node_modules/"+n].version!==v) process.exit(1) }'
+          npx --no-install playwright install chromium
+          node scripts/generate-macos-icon.mjs
+          test -s release/macos-icon.png
+          npx --no-install electron-builder --mac dir --arm64 --publish never \
+            --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+          GITHUB_SHA="$HUB_PRODUCT_SHA" node scripts/package-macos.mjs 'release/mac-arm64/Diagnostic Hub.app' arm64
+      - name: Verify the ZIP and emit grouped fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" &&
+             "$(git rev-parse 'HEAD^{tree}')" == "$HUB_PRODUCT_TREE" ]]
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { createHash } from 'node:crypto';
+          import { validateMacManifest } from './scripts/lib/macos-release.mjs';
+          const arch='arm64', asset='Diagnostic-Hub-macos-arm64.zip', release='release/';
+          function read(name, size) {
+            const file=release+name, before=fs.lstatSync(file);
+            assert.ok(before.isFile() && before.nlink===1 && before.size>0 && before.size<=size);
+            const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+            try {
+              const id=s=>[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs];
+              assert.deepEqual(id(fs.fstatSync(fd)),id(before));
+              const bytes=fs.readFileSync(fd);
+              assert.equal(bytes.length,before.size);
+              assert.deepEqual(id(fs.fstatSync(fd)),id(before));
+              assert.deepEqual(id(fs.lstatSync(file)),id(before));
+              return bytes;
+            } finally { fs.closeSync(fd); }
+          }
+          const raw=read(asset,268435456),sha=createHash('sha256').update(raw).digest('hex');
+          const info=JSON.parse(read('macos-build-info-arm64.json',16384));
+          validateMacManifest(info,{arch,version:'0.6.0',commit:process.env.HUB_PRODUCT_SHA,sha256:sha});
+          assert.equal(info.signature,'ad-hoc');assert.equal(info.notarized,false);assert.ok(info.payloadIdentity);
+          assert.equal(read(asset+'.sha256',256).toString(),sha+'  '+asset+'\n');
+          import {macPayloadIdentity,inventoryMacPayload} from './scripts/lib/macos-payload-identity.mjs';
+          const SHA=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+          function bucket(name) {
+              if (name.includes('/_CodeSignature/') || name.endsWith('/_CodeSignature')) return 'code-signature';
+              if (name==='Contents/Resources/app.asar' || name.startsWith('Contents/Resources/app.asar.unpacked/')) return 'app-code';
+              if (name.startsWith('Contents/Frameworks/')) return 'frameworks';
+              if (name.startsWith('Contents/MacOS/')) return 'executables';
+              if (name.endsWith('.plist')) return 'plist';
+              return 'remaining';
+          }
+          function bundleFingerprints(rows) {
+              const identity=macPayloadIdentity(rows);
+              const groups=Object.create(null);
+              for(const r of [...rows].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0)) {
+                  const g=groups[bucket(r.path)]??={paths:[],modes:[],bytes:[]};
+                  g.paths.push([r.path,r.kind]);
+                  g.modes.push([r.path,r.kind,r.mode??null]);
+                  g.bytes.push([r.path,r.kind,r.sha256??r.target??null,r.bytes??null]);
+              }
+              return {identity, groups:Object.fromEntries(Object.entries(groups).map(([k,g])=>
+                  [k,{members:g.paths.length,paths:SHA(g.paths),modes:SHA(g.modes),contents:SHA(g.bytes)}]))};
+          }
+          const bundle=path.resolve('release/mac-arm64/Diagnostic Hub.app');
+          const fingerprints=bundleFingerprints(await inventoryMacPayload(bundle));
+          assert.deepEqual(fingerprints.identity,info.payloadIdentity);
+          console.log(JSON.stringify({source:process.env.HUB_PRODUCT_SHA,tree:process.env.HUB_PRODUCT_TREE,
+            run:process.env.GITHUB_RUN_ID,architecture:arch,sha256:sha,size:raw.length,...fingerprints}));
+          NODE
