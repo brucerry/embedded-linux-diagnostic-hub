@@ -1,0 +1,160 @@
+name: Hub Linux guest image preparation without boot
+on:
+  push:
+    branches: [ci/v060-linux-cooperative-prepare-20261210]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostic-hub-native-ssh-extended-memory
+  cancel-in-progress: false
+jobs:
+  prove:
+    if: >-
+      ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.ref == 'refs/heads/ci/v060-linux-cooperative-prepare-20261210' &&
+          github.event_name == 'push' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+          path: product
+          persist-credentials: false
+      - name: Build and reproduce the exact archive inside the pinned image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_WORKFLOW_SHA:$GITHUB_RUN_ATTEMPT" = "$GITHUB_SHA:1"
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C product rev-parse HEAD)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git -C product rev-parse 'HEAD^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          test -z "$(git -C product status --porcelain)"
+          work="$(mktemp -d "$RUNNER_TEMP/hub-frozen-replay.XXXXXXXX")"
+          install -d -m 0700 "$work/product" "$work/out"
+          git -C product archive HEAD | tar -xf - -C "$work/product"
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          python3 -B "$fixture/preflight.py"
+          docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --mount "type=bind,src=$work/product,dst=/product" \
+            --mount "type=bind,src=$work/out,dst=/out" --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+            docker.io/library/node@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68 \
+            /bin/bash /fixture/replay.sh
+          test -z "$(git -C product status --porcelain)"
+          python3 "$fixture/accept_archive.py" "$work/out/Diagnostic-Hub-linux-x64.tar.gz"
+          printf 'HUB_REVIEW_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Build test-only runtime image with Debian libraries
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          build="$(mktemp -d "$RUNNER_TEMP/hub-runtime-deps.XXXXXXXX")"
+          trap 'rm -f "$build/Dockerfile" "$build/image.id"; rmdir "$build"' EXIT
+          cat > "$build/Dockerfile" <<'DOCKERFILE'
+          FROM docker.io/library/node@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68
+          RUN set -eux; test "$(dpkg --print-architecture)" = amd64; . /etc/os-release; test "$VERSION_CODENAME" = trixie; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcups2t64 libdbus-1-3 libgbm1 libgtk-3-0t64 libnspr4 libnss3 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2; rm -rf /var/lib/apt/lists/*; dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort > /hub-runtime-packages.tsv
+          DOCKERFILE
+          docker build --platform linux/amd64 --iidfile "$build/image.id" "$build"
+          iid="$(cat "$build/image.id")"
+          [[ "$iid" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'HUB_RUNTIME_IMAGE=%s\n' "$iid" >> "$GITHUB_ENV"
+          docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --entrypoint /bin/cat "$iid" /hub-runtime-packages.tsv > "$HUB_REVIEW_WORK/runtime-packages.tsv"
+          printf 'Runtime image: %s\n' "$iid" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$HUB_REVIEW_WORK/runtime-packages.tsv" | cut -d' ' -f1 >> "$GITHUB_STEP_SUMMARY"
+          { printf '\n```text\n'; cat "$HUB_REVIEW_WORK/runtime-packages.tsv"; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check exact ELF dependencies and isolated terminal without launching Hub
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          work="$HUB_REVIEW_WORK"
+          test -d "$work" && test ! -L "$work"
+          install -d -m 0700 "$work/runtime-project"
+          python3 -IB "$fixture/project-exact.py" "$work/out/Diagnostic-Hub-linux-x64.tar.gz" "$work/runtime-project"
+          docker run --rm --pull=never --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 16 --memory 256m \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$work/runtime-project/envelope,dst=/frozen-envelope,readonly" \
+            --mount "type=bind,src=$fixture/check-runtime.py,dst=/check-runtime.py,readonly" \
+            --entrypoint /usr/bin/python3 \
+            "$HUB_RUNTIME_IMAGE" \
+            -IB /check-runtime.py /frozen-envelope | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify one fresh install in an isolated standard-user home
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          (
+            cd "$fixture"
+            sha256sum -c controller.sha256
+            python3 -Bs -m unittest test_controller -v
+          )
+          work="$HUB_REVIEW_WORK"
+          test -d "$work" && test ! -L "$work"
+          install -d -m 0700 "$work/fresh-home" "$work/fresh-home/envelope"
+          cidfile="$work/fresh-install.cid"
+          test ! -e "$cidfile"
+          cleanup() {
+            if test -f "$cidfile"; then
+              cid="$(cat "$cidfile")"
+              [[ "$cid" =~ ^[0-9a-f]{64}$ ]] || return 98
+              left="$(docker ps -aq --no-trunc --filter "id=$cid")" || return 98
+              if test "$left" = "$cid"; then
+                timeout 10s docker rm -f "$cid" >/dev/null || return 98
+              elif test -n "$left"; then
+                return 98
+              fi
+              left="$(docker ps -aq --no-trunc --filter "id=$cid")" || return 98
+              test -z "$left" || return 98
+            else
+              return 98
+            fi
+          }
+          trap 'cleanup || { echo FRESH_INSTALL_CONTAINER_RETIREMENT_UNVERIFIED; exit 98; }' EXIT
+          native_trace="$work/fresh-install.stdout"
+          test ! -e "$native_trace"
+          install -m 0600 /dev/null "$native_trace"
+          timeout --foreground --kill-after=5s 180s docker run --rm --cidfile "$cidfile" --pull=never \
+            --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 16 --memory 768m --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$work/fresh-home,dst=/home/tester" \
+            --mount "type=bind,src=$work/runtime-project/envelope,dst=/home/tester/envelope,readonly" \
+            --mount "type=bind,src=$fixture,dst=/fixture,readonly" \
+            --entrypoint /usr/bin/python3 "$HUB_RUNTIME_IMAGE" -Bs /fixture/controller.py | tee -a "$native_trace" "$GITHUB_STEP_SUMMARY"
+          cleanup
+          trap - EXIT
+          printf '%s\n' FRESH_INSTALL_TEST_CONTAINER_RETIRED >> "$GITHUB_STEP_SUMMARY"
+      - name: Seal and read back authentic standard-user install for the guest
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture="$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness"
+          work="$HUB_REVIEW_WORK"
+          (cd "$fixture"; sha256sum -c guest-handoff.sha256; python3 -BEs -m unittest test_publish -v)
+          bash "$fixture/seal-after-install.sh" "$work" "$fixture" "$work/fresh-install.stdout" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -BEs "$fixture/admission.py" \
+            --archive "$work/guest-input/install.cpio" \
+            --receipt "$work/guest-input/install-handoff.json" \
+            --descriptor "$work/runtime-project/envelope/diagnostic-hub-setup-payload.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Authentic custody rechecked; no application or VM launch in this job.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Prepare the isolated Hub guest image without booting
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/control/tests/fixtures/linux-review-witness/outer-genuine-prepare-only.sh"
