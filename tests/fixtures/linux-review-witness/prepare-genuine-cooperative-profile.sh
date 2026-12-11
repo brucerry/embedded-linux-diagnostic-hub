@@ -14,7 +14,7 @@ sha256sum /hub-guest-packages.tsv
 python3 -BEs /fixture/derive-static.py /work/closure.json /source /product-elf.py
 python3 -BEs /fixture/collect.py --xvfb /usr/bin/Xvfb --busybox /usr/bin/busybox \
    --elf-closure /work/closure.json --output /work/runtime.json
-python3 -BEs /fixture/check_cooperative_runtime_cli.py /work/runtime.json
+timeout --kill-after=2s 35s /usr/bin/python3.13 -IBS /fixture/check_bound_runtime.py /work/runtime.json /work/closure.json
 python3 -BEs /fixture/prepare_cooperative_profile.py --fixture /fixture --source /source \
     --runtime /work/runtime.json --archive /handoff/install.cpio --receipt /handoff/install-handoff.json \
     --output /work/guest.cooperative-profile.initramfs.gz
