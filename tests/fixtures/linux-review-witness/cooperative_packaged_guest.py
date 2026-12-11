@@ -16,7 +16,7 @@ ROOT=HOME/'installed'
 ENVELOPE=HOME/'envelope'
 FIXTURE=Path('/fixture')
 DESC=FIXTURE/'diagnostic-hub-witness-payload.json'
-BUNDLE_SHA='ca1077a3e5529608384d9cfb2194dca5b849bd909fa5ac48fa1c06597c5719d8'
+BUNDLE_SHA='282af1abe00f18d354b755ab9241736595940dd8a140b1589a57c825a19378e4'
 def require(ok, stage):
     if not ok:
         raise ValueError(stage)

@@ -10,7 +10,11 @@ PROMPT=(b'Type "apply menu" or "apply no-menu" to apply this operation; '
         b'Enter/cancel leaves everything unchanged: ')
 CAP=65536
 
-PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'DRIVER_READY',b'REVIEW_INSPECTED',b'PROMPT_ENTERED',b'REVIEW_CONFIRMED',b'LAUNCH_ENTERED')
+PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'DRIVER_READY',b'REVIEW_INSPECTED',b'PROMPT_ENTERED',b'REVIEW_CONFIRMED',b'LAUNCH_ENTERED',
+        b'CHILD_SPAWNED',b'STARTUP_READBACK_VERIFIED',b'QUIT_GUARDS_PASSED',b'ARM_ENDPOINT_VERIFIED',
+        b'ARM_FRAME_QUEUED',b'ARM_ACKNOWLEDGED')
+AFTER_LAUNCH=frozenset(p.decode("ascii") for p in PHASES[PHASES.index(b"LAUNCH_ENTERED"):])
+FINAL_PHASE=PHASES[-1].decode("ascii")
 INSPECT_FAILURES = {b'INSPECT_PROC_OWNER', b'INSPECT_PROC_UNREADABLE', b'INSPECT_DIRECTORY',
                     b'INSPECT_HOST_IDENTITY', b'INSPECT_JOURNAL', b'INSPECT_DEADLINE', b'INSPECT_OTHER'}
 PHASE_PREFIX=b'HUB_COOPERATIVE_LAUNCHER_PHASE '
@@ -54,6 +58,8 @@ def _drive_terminal(master,review_deadline,deadline,raw,on_launch):
         if not chunk:
             if not launched:
                 raise ValueError('guest terminal ended before launch')
+            if summarize_phase(bytes(raw))!=FINAL_PHASE:
+                raise ValueError('guest terminal ended before arm acknowledgement')
             return bytes(raw)
         raw.extend(chunk)
         if len(raw)>CAP:
@@ -63,7 +69,7 @@ def _drive_terminal(master,review_deadline,deadline,raw,on_launch):
         phase=summarize_phase(bytes(raw))
         if phase=='AMBIGUOUS':
             raise ValueError('guest launch phases out of order')
-        if not launched and phase=='LAUNCH_ENTERED':
+        if not launched and phase in AFTER_LAUNCH:
             if not confirmed:
                 raise ValueError('guest launched before terminal confirmation')
             launched=True

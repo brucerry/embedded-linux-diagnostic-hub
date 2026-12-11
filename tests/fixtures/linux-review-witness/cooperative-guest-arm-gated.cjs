@@ -8300,6 +8300,7 @@ function sendQuitArm(sock, { pid, startTicks, challenge }, timeoutMs = 2e3) {
     sock.write("ARM " + challenge + " " + pid + " " + startTicks + "\n", (error) => {
       if (error) failure();
     });
+    witnessPhase("ARM_FRAME_QUEUED");
   });
 }
 
@@ -8314,7 +8315,8 @@ function createLinuxInstallerQuit2(...args) {
       const challenge = process.env.HUB_TEST_ARM_CHALLENGE;
       if (!challenge || !/^[a-f0-9]{32}$/.test(challenge) || !(0, import_node_fs.fstatSync)(SUPERVISOR_FD).isSocket())
         throw Error("private quit supervisor unavailable");
-      const socket = new import_node_net4.Socket({ fd: SUPERVISOR_FD, allowHalfOpen: true });
+      witnessPhase("ARM_ENDPOINT_VERIFIED");
+    const socket = new import_node_net4.Socket({ fd: SUPERVISOR_FD, allowHalfOpen: true });
       socket.on("error", () => {
       });
       try {
@@ -8323,6 +8325,7 @@ function createLinuxInstallerQuit2(...args) {
           startTicks: String(input.startTicks),
           challenge
         }))) throw Error("private quit supervisor did not arm");
+        witnessPhase("ARM_ACKNOWLEDGED");
       } finally {
         socket.destroy();
       }
@@ -8549,6 +8552,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
     gate();
     if (JSON.stringify(process2) !== JSON.stringify(ownedProcess) || exited || closed)
       throw Error("LINUX_QUIT_PROCESS_CHANGED");
+    witnessPhase("QUIT_GUARDS_PASSED");
     const ready2 = await quitControl.prepare(ownedProcess);
     gate();
     if (!ready2 || exited || closed) throw Error("LINUX_QUIT_READINESS");
@@ -8737,6 +8741,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
         pending = "spawn-event";
         if (!await readyPromise) return summary();
         gate();
+        if (cooperativeQuit) witnessPhase("CHILD_SPAWNED");
         const pid = child.pid;
         if (!Number.isSafeInteger(pid) || !pid || exited || closed)
           throw Error("LINUX_LAUNCH_PID");
@@ -8759,6 +8764,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
             throw Error("LINUX_LAUNCH_PROCESS_CHANGED");
           if (!readback.readiness()) throw Error("LINUX_LAUNCH_READBACK_STALE");
           startupConfirmed = true;
+          if (cooperativeQuit) witnessPhase("STARTUP_READBACK_VERIFIED");
           if (plan.action === "finalize") {
             const retained5 = Boolean(
               plan.review.history?.cleanup || plan.review.previous

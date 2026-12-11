@@ -24,7 +24,7 @@ phases(PHASES[5:7])
 out.write(DETAIL+b'\n'+PROMPT)
 out.flush()
 assert sys.stdin.buffer.readline()==b'apply no-menu\n'
-phases(PHASES[7:])
+phases(PHASES[7:-1])
 if mode=='no-arm': sys.exit(0)
 if mode=='late':
     time.sleep(5.2)
@@ -36,9 +36,10 @@ try:
     with socket.socket(fileno=6) as sock:
         sock.sendall(f'ARM {c} {child.pid} {start}\n'.encode())
         assert sock.recv(32)==b'ARMED\n'
+    if mode!='missing-ack-marker': phases(PHASES[-1:])
     child.communicate(b'x',timeout=2)
     print(f'HUB_GUEST_QUIT_V1 {c} {child.pid} {start} {time.monotonic_ns()} APP_PROTOCOL_ACCEPTED')
-    if mode=='duplicate': phases(PHASES[8:])
+    if mode=='duplicate': phases(PHASES[-1:])
 finally:
     if child.poll() is None:
         child.kill(); child.wait()
@@ -63,3 +64,26 @@ class Clock(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'^guest launch phases out of order$'): self.run_child('reordered')
     def test_duplicate(self):
         with self.assertRaisesRegex(ValueError,'^guest launch phases out of order$'): self.run_child('duplicate')
+
+    def test_missing_terminal_ack_marker(self):
+        with self.assertRaisesRegex(ValueError,'^guest terminal ended before arm acknowledgement$'):
+            self.run_child('missing-ack-marker')
+
+class Console(unittest.TestCase):
+    def test_partial_or_duplicate_terminal_phases_never_qualify(self):
+        from boot_console import MARKERS, milestone_state, verify
+
+        def report(stage, extra=()):
+            rows=list(MARKERS)
+            rows.insert(rows.index(b"HUB_COOPERATIVE_PROFILE_DISPATCH")+1,
+                        b"HUB_COOPERATIVE_LOADER NO_BUNDLED_LIBS")
+            rows.insert(rows.index(b"HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY"),
+                        b"HUB_COOPERATIVE_LAUNCHER_LAST "+stage)
+            return b"\n".join(rows+list(extra))+b"\n"
+
+        self.assertEqual(verify(0,report(b"ARM_ACKNOWLEDGED")),len(MARKERS))
+        for stage in (b"LAUNCH_ENTERED",b"ARM_FRAME_QUEUED",b"FAKE"):
+            self.assertFalse(milestone_state(report(stage))["valid"])
+        for row in (b"HUB_COOPERATIVE_LAUNCHER_LAST ARM_ACKNOWLEDGED",
+                    b"HUB_COOPERATIVE_DIAGNOSTIC_STOP_BODY"):
+            self.assertFalse(milestone_state(report(b"ARM_ACKNOWLEDGED",(row,)))["valid"])

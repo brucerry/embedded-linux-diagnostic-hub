@@ -1,5 +1,6 @@
 """Bounded diagnostic-console capture: no payload or raw log publication."""
 from boot_profile import BODY_ERRORS,BODY_SOURCES
+from drive_guest_quit_terminal import FINAL_PHASE, INSPECT_FAILURES, PHASES
 import os
 import selectors
 import signal
@@ -89,9 +90,7 @@ def milestone_state(raw):
     phase_prefix=b"HUB_COOPERATIVE_LAUNCHER_LAST "
     phases=[(i,line[len(phase_prefix):]) for i,line in enumerate(lines) if line.startswith(phase_prefix)]
     stage="NONE"
-    stage_kinds={b"NONE",b"JS_ENTRY",b"RUNTIME_READY",b"DESCRIPTOR_READY",b"NATIVE_READY",
-                 b"INSPECT_PROC_OWNER",b"INSPECT_PROC_UNREADABLE",b"INSPECT_DIRECTORY",b"INSPECT_HOST_IDENTITY",
-                 b"INSPECT_JOURNAL",b"INSPECT_DEADLINE",b"INSPECT_OTHER",b"DRIVER_READY",b"REVIEW_INSPECTED",b"PROMPT_ENTERED",b"REVIEW_CONFIRMED",b"LAUNCH_ENTERED"}
+    stage_kinds={b"NONE", *PHASES, *INSPECT_FAILURES}
     if phases:
         stage="AMBIGUOUS"
         if len(phases)==1 and len(rows)==1:
@@ -107,7 +106,7 @@ def milestone_state(raw):
             "stop":stops[0] if len(stops)==1 else ("AMBIGUOUS" if stops else "NONE"),
             "detail":detail,"prearm":prearm,"loader":loader,"launcher":stage,
             "valid":exact and REFUSED not in lines and not stops and not details and not witness and
-                    loader in {"BOTH_RESOLVE","BUNDLED_PATH_REQUIRED","NO_BUNDLED_LIBS"} and stage=="LAUNCH_ENTERED"}
+                    loader in {"BOTH_RESOLVE","BUNDLED_PATH_REQUIRED","NO_BUNDLED_LIBS"} and stage==FINAL_PHASE}
 
 def verify(exit_code, raw):
     if exit_code!=0:

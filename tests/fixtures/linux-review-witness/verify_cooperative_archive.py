@@ -112,7 +112,7 @@ if __name__=='__main__':
     cli.add_argument('--boot-route',type=Path,metavar='PINNED_DESCRIPTOR')
     args=cli.parse_args()
     raw=args.manifest.read_bytes()
-    if hashlib.sha256(raw).hexdigest()!='e5f65c1658f5a549d0d6b944b81686e33066f90d678a4094e4c3b27ebf8d8a30':
+    if hashlib.sha256(raw).hexdigest()!='c0102902287306d76fdcdf268ab475e157fd1cdf1e290ef061f03ebf9e8a22bb':
         raise ValueError('wrong archive fixture manifest')
     expected={n:h for h,n in map(str.split,raw.decode('ascii').splitlines())}
     print('COOPERATIVE_PROFILE_FILES_VERIFIED',verify_image(args.image,expected,args.handoff,boot_route=exact_cooperative_route(args.manifest.parent,args.boot_route,args.handoff) if args.boot_route is not None else None))

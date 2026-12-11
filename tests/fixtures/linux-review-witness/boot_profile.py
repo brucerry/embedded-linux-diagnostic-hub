@@ -53,6 +53,7 @@ BODY_ERRORS={
     "guest terminal deadline reached":"TERMINAL_DEADLINE",
     "guest review deadline reached":"REVIEW_DEADLINE",
     "guest terminal ended before launch":"REVIEW_TERMINAL_EOF",
+    "guest terminal ended before arm acknowledgement":"WITNESS_TERMINAL_EOF",
     "guest launch phases out of order":"REVIEW_PHASE_ORDER",
     "guest launched before terminal confirmation":"REVIEW_NOT_CONFIRMED",
 }
