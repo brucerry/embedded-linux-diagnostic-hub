@@ -7975,7 +7975,7 @@ function channel(port, frames, onFailure) {
   };
 }
 function createLinuxInstallerReadback(port, expected, clock = { now: Date.now, nonce: () => (0, import_node_crypto8.randomBytes)(32) }, onFailure = () => {
-}) {
+}, markReadback) {
   const binding = clone4(expected), now = clock.now.bind(clock), random = clock.nonce.bind(clock);
   let process2 = null, offerPid = null, challenge = null, sentAt = 0, ack = false, confirmed = false, replySeen = false;
   let record2 = null, resolve = () => {
@@ -8026,6 +8026,7 @@ function createLinuxInstallerReadback(port, expected, clock = { now: Date.now, n
           check();
         }
       );
+      markReadback?.("READBACK_CHALLENGE_QUEUED");
     } catch {
       wire.fail("CHALLENGE_UNCERTAIN");
     }
@@ -8046,6 +8047,7 @@ function createLinuxInstallerReadback(port, expected, clock = { now: Date.now, n
       if (!matches(candidate, binding, process2.pid) || candidate.observedAtMs < sentAt || !fresh(candidate.observedAtMs, now()))
         throw Error();
       record2 = candidate;
+      markReadback?.("READBACK_REPLY_VERIFIED");
       check();
     } catch {
       wire.fail("REPLY_INVALID");
@@ -8667,7 +8669,8 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
               uid: plan.host.uid
             },
             void 0,
-            () => fail("READBACK_RETAINED")
+            () => fail("READBACK_RETAINED"),
+            cooperativeQuit ? witnessPhase : void 0
           );
           if (cooperativeQuit) {
             const control = child.stdio?.[4];
@@ -8751,8 +8754,10 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
         gate();
         if (exited || closed) throw Error("LINUX_LAUNCH_EARLY_CLOSE");
         identityObserved = true;
+        if (cooperativeQuit) witnessPhase("CHILD_IDENTITY_VERIFIED");
         await guardView(true);
         gate();
+        if (cooperativeQuit) witnessPhase("POST_SPAWN_GUARD_VERIFIED");
         if (readback) {
           pending = "setup-readback";
           readback.admit(initialProcess);

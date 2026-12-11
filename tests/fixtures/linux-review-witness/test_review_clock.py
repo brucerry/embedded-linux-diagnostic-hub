@@ -28,6 +28,11 @@ phases(PHASES[7:8])
 if mode=='fresh-delayed': time.sleep(.65)
 phases(PHASES[8:9])
 if mode=='startup-stalled': time.sleep(1)
+if mode in ('guard-stalled','offer-stalled','reply-stalled'):
+    stop={'guard-stalled':b'CHILD_IDENTITY_VERIFIED','offer-stalled':b'POST_SPAWN_GUARD_VERIFIED',
+          'reply-stalled':b'READBACK_CHALLENGE_QUEUED'}[mode]
+    phases(PHASES[9:PHASES.index(stop)+1])
+    time.sleep(1)
 phases(PHASES[9:-1])
 if mode=='no-arm': sys.exit(0)
 if mode=='late':
@@ -78,6 +83,18 @@ class Clock(unittest.TestCase):
     def test_missing_terminal_ack_marker(self):
         with self.assertRaisesRegex(ValueError,'^guest terminal ended before arm acknowledgement$'):
             self.run_child('missing-ack-marker')
+
+    def test_preparation_offer_and_reply_stalls_remain_distinct(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        for mode, phase in [('guard-stalled','CHILD_IDENTITY_VERIFIED'),
+                            ('offer-stalled','POST_SPAWN_GUARD_VERIFIED'),
+                            ('reply-stalled','READBACK_CHALLENGE_QUEUED')]:
+            with self.subTest(mode=mode), patch.object(terminal,'STARTUP_WINDOW',.30):
+                output=StringIO()
+                with redirect_stdout(output), self.assertRaisesRegex(ValueError,'^guest startup witness deadline reached$'):
+                    self.run_child(mode,.6)
+                self.assertIn('HUB_COOPERATIVE_LAUNCHER_LAST '+phase+'\n',output.getvalue())
 
 class Console(unittest.TestCase):
     def test_partial_or_duplicate_terminal_phases_never_qualify(self):
