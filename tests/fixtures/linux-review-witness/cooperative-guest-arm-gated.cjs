@@ -8254,6 +8254,7 @@ function createQuitArmGate() {
         state = "failed";
         return false;
       });
+      return ready;
     },
     async commit(commit) {
       if (state === "new" || state === "used" || typeof commit !== "function") throw Error("arm gate not ready");

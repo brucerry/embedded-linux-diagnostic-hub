@@ -65,12 +65,20 @@ def milestone_state(raw):
         detail="AMBIGUOUS"
         if len(details)==1 and len(details[0])==3 and details[0][1] in units and details[0][2] in reasons:
             detail=b":".join(details[0][1:]).decode("ascii")
+    kinds={b'RUNNING',b'EXIT_ZERO',b'SIGNAL',b'EXIT_NONZERO'}
+    witness=[x.split(b" ") for x in lines if x.startswith(b"HUB_COOPERATIVE_PREARM_EXIT ")]
+    prearm="NONE"
+    if witness:
+        prearm="AMBIGUOUS"
+        if (detail in {"ARM_EXCHANGE:ARM_NO_BYTES","ARM_EXCHANGE:ARM_TRUNCATED"} and
+            len(witness)==1 and len(witness[0])==2 and witness[0][1] in kinds):
+            prearm=witness[0][1].decode("ascii")
     return {"last":MARKERS[i-1].decode("ascii") if i else "NONE",
             "expected":MARKERS[i].decode("ascii") if i<len(MARKERS) else "END",
             "observed":actual[i].decode("ascii") if i<len(actual) else "END",
             "refused":REFUSED in lines,
             "stop":stops[0] if len(stops)==1 else ("AMBIGUOUS" if stops else "NONE"),
-            "detail":detail,"valid":exact and REFUSED not in lines and not stops and not details}
+            "detail":detail,"prearm":prearm,"valid":exact and REFUSED not in lines and not stops and not details and not witness}
 
 def verify(exit_code, raw):
     if exit_code!=0:

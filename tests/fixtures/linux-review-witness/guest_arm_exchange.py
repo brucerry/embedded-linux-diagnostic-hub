@@ -20,7 +20,10 @@ def arm_exchange(sock,launcher_pid,challenge,deadline,*,require_uid):
         if not 0<remaining<=5 or not select.select([sock],[],[],remaining)[0]:
             raise ValueError('launch identity not observed')
         data=sock.recv(129-len(raw))
-        if not data or len(raw)+len(data)>128:raise ValueError('invalid arm request size')
+        if not data:
+            raise ValueError('arm request truncated' if raw else 'arm request missing')
+        if len(raw)+len(data)>128:
+            raise ValueError('arm request too long')
         raw+=data
     match=re.fullmatch(rb'ARM ([a-f0-9]{32}) ([1-9][0-9]{0,9}) ([1-9][0-9]{0,19})\n',raw)
     if not match or match[1].decode('ascii')!=challenge:raise ValueError('invalid arm request')
