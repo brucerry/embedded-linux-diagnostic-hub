@@ -1,7 +1,7 @@
-name: Hub short Linux SSH native diagnostic
+name: Hub Linux Electron startup comparison
 on:
   push:
-    branches: [ci/v060-short-ssh-native-20261212]
+    branches: [ci/v060-short-ssh-startup-diagnostic-20261212]
 permissions:
   contents: read
 concurrency:
@@ -61,10 +61,21 @@ jobs:
             echo "HUB_SHORT_BUILT_APP=$HUB_SHORT_BUILT_APP"
             echo "HUB_SHORT_RECEIPT_SHA=$HUB_SHORT_RECEIPT_SHA"
           } >>"$GITHUB_ENV"
-      - name: Run the short SSH loss and reconnect diagnostic
+      - name: Compare minimal Electron and Hub launch with sandbox on
         working-directory: source
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          timeout --kill-after=10s 210s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp'             node --import tsx "$HUB_SHORT_STAGE/private-linux-ui-launch.mjs" --run
+          logs=$(mktemp -d "$RUNNER_TEMP/hub-launch-outcomes.XXXXXXXX")
+          trap 'rm -rf -- "$logs"' EXIT
+          export DEBUG=pw:browser
+          rc_control=0
+          timeout --kill-after=5s 40s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp' \
+            node ../tests/private-short-ssh/minimal-electron-control.mjs >"$logs/control.log" 2>&1 || rc_control=$?
+          node ../tests/private-short-ssh/classify-launch-log.mjs control "$logs/control.log" "$rc_control"
+          rc_hub=0
+          timeout --kill-after=10s 210s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp' \
+            node --import tsx "$HUB_SHORT_STAGE/private-linux-ui-launch.mjs" --run >"$logs/hub.log" 2>&1 || rc_hub=$?
+          node ../tests/private-short-ssh/classify-launch-log.mjs hub "$logs/hub.log" "$rc_hub"
+          test "$rc_control" = 0 && test "$rc_hub" = 0
