@@ -23,16 +23,25 @@ def read_dispatch(dirfd):
             raise ValueError("unknown boot profile")
         return ENTRIES[key]
 
-if __name__ == "__main__":
+def dispatch(directory, runner, args):
+    stage="PROFILE"
+    try:
+        fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+        try:
+            entry=read_dispatch(fd)
+        finally:
+            os.close(fd)
+        if entry!=ENTRIES[COOPERATIVE]:
+            raise ValueError("cooperative archive has wrong profile")
+        stage="BODY"
+        print("HUB_COOPERATIVE_PROFILE_DISPATCH",flush=True)
+        args[:]=[entry]
+        runner(entry,run_name="__main__")
+    except (Exception,SystemExit):
+        print("HUB_COOPERATIVE_DIAGNOSTIC_STOP_"+stage,flush=True)
+        raise
+
+if __name__=="__main__":
     import runpy
     import sys
-    fd = os.open("/fixture", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    try:
-        entry = read_dispatch(fd)
-    finally:
-        os.close(fd)
-    if entry != ENTRIES[COOPERATIVE]:
-        raise ValueError("cooperative archive has wrong profile")
-    print("HUB_COOPERATIVE_PROFILE_DISPATCH", flush=True)
-    sys.argv[:] = [entry]
-    runpy.run_path(entry, run_name="__main__")
+    dispatch("/fixture",runpy.run_path,sys.argv)

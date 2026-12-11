@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from boot_console import capture,verify
+from boot_console import capture,milestone_state,verify
 from boot_shutdown import verify_qmp
 from private_qmp import observe
 
@@ -30,8 +30,17 @@ def run(argv, path, *, timeout=165):
         exit_code,serial=capture(argv,deadline_seconds=timeout,on_child=started)
         if not pending: raise ValueError('child observation missing')
         qmp=pending[0].result()
+    route=milestone_state(serial)
+    try:
+        verify_qmp(qmp,exit_code)
+        shutdown="GUEST_SHUTDOWN"
+    except ValueError:
+        shutdown="UNVERIFIED"
+    print("COOPERATIVE_BOOT_OBSERVED",route["last"],route["expected"],route["observed"],
+          "REFUSED" if route["refused"] else "NO_EXPLICIT_REFUSAL",route["stop"],shutdown,flush=True)
     count=verify(exit_code,serial)
-    verify_qmp(qmp,exit_code)
+    if shutdown!="GUEST_SHUTDOWN":
+        raise ValueError("guest shutdown evidence not verified")
     return count
 
 if __name__=='__main__':

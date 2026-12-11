@@ -11,6 +11,8 @@ MARKERS=tuple(x.encode("ascii") for x in (
     "HUB_COOPERATIVE_PROFILE_DISPATCH", "HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY",
     "HUB_GUEST_X11_AUTH_READY"))
 REFUSED=b"HUB_GUEST_X11_REFUSED"
+STOP_TAGS={b"HUB_COOPERATIVE_DIAGNOSTIC_STOP_PROFILE":"PROFILE",
+           b"HUB_COOPERATIVE_DIAGNOSTIC_STOP_BODY":"BODY"}
 
 def capture(argv, *, deadline_seconds=150, byte_cap=65536, on_child=None):
     raw=bytearray()
@@ -42,11 +44,28 @@ def capture(argv, *, deadline_seconds=150, byte_cap=65536, on_child=None):
                 except ProcessLookupError: pass
                 p.wait(timeout=2)
 
-def verify(exit_code, raw):
-    if exit_code!=0 or len(raw)>65536:
-        raise ValueError("guest diagnostic did not finish cleanly")
+def milestone_state(raw):
+    if len(raw)>65536:
+        raise ValueError("guest diagnostic console exceeds cap")
     lines=raw.splitlines()
     actual=[line for line in lines if line in MARKERS]
-    if REFUSED in lines or tuple(actual)!=MARKERS:
+    i=0
+    for a,b in zip(actual,MARKERS):
+        if a!=b: break
+        i+=1
+    exact=tuple(actual)==MARKERS
+    stops=[STOP_TAGS[x] for x in lines if x in STOP_TAGS]
+    return {"last":MARKERS[i-1].decode("ascii") if i else "NONE",
+            "expected":MARKERS[i].decode("ascii") if i<len(MARKERS) else "END",
+            "observed":actual[i].decode("ascii") if i<len(actual) else "END",
+            "refused":REFUSED in lines,
+            "stop":stops[0] if len(stops)==1 else ("AMBIGUOUS" if stops else "NONE"),
+            "valid":exact and REFUSED not in lines and not stops}
+
+def verify(exit_code, raw):
+    if exit_code!=0:
+        raise ValueError("guest diagnostic did not finish cleanly")
+    report=milestone_state(raw)
+    if not report["valid"]:
         raise ValueError("guest diagnostic milestones missing, duplicated or out of order")
-    return len(actual)
+    return len(MARKERS)
