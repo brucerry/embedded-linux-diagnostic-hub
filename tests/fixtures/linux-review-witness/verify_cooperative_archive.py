@@ -5,7 +5,7 @@ import os
 import re
 import stat
 from pathlib import Path, PurePosixPath
-from cooperative_guest_files import FILES
+from cooperative_guest_files import FILES, MANIFEST_SHA256
 import admission
 import bridge
 from cooperative_install_state import JOURNAL_DIR, JOURNAL_PATH, unpack_sidecar
@@ -112,7 +112,7 @@ if __name__=='__main__':
     cli.add_argument('--boot-route',type=Path,metavar='PINNED_DESCRIPTOR')
     args=cli.parse_args()
     raw=args.manifest.read_bytes()
-    if hashlib.sha256(raw).hexdigest()!='538e0533dcf0fa52522a7afe7e581234cf28f568c5005e5d37438a149d39056a':
+    if hashlib.sha256(raw).hexdigest()!=MANIFEST_SHA256:
         raise ValueError('wrong archive fixture manifest')
     expected={n:h for h,n in map(str.split,raw.decode('ascii').splitlines())}
     print('COOPERATIVE_PROFILE_FILES_VERIFIED',verify_image(args.image,expected,args.handoff,boot_route=exact_cooperative_route(args.manifest.parent,args.boot_route,args.handoff) if args.boot_route is not None else None))

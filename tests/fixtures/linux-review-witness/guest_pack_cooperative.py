@@ -13,7 +13,7 @@ import bridge
 import publish
 from cooperative_install_state import JOURNAL_DIR, JOURNAL_PATH, unpack_sidecar
 from guest_source_modes import bind_members,write_member
-from cooperative_guest_files import load_files
+from cooperative_guest_files import MANIFEST_SHA256, load_files
 from prepare_cooperative_profile import read_record
 
 FIXTURE=Path(__file__).resolve().parent
@@ -31,7 +31,7 @@ def read_cooperative_manifest(directory):
         raw=read_record(fd,'cooperative-guest-files.sha256',8192)
     finally:
         os.close(fd)
-    require(hashlib.sha256(raw).hexdigest()=='9c7585cbad9757756d6c11976b16914c3820f341b974928656a1780ea30ba2ae',
+    require(hashlib.sha256(raw).hexdigest()==MANIFEST_SHA256,
             'cooperative fixture manifest changed')
     expected={}
     for line in raw.decode('ascii').splitlines():
