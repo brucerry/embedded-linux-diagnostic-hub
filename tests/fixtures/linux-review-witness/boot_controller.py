@@ -41,6 +41,7 @@ def run(argv, path, *, timeout=165):
     count=verify(exit_code,serial)
     if shutdown!="GUEST_SHUTDOWN":
         raise ValueError("guest shutdown evidence not verified")
+    print("COOPERATIVE_INVENTORY_COST_MS",*route["inventoryMs"],"NON_QUALIFYING",flush=True)
     return count
 
 if __name__=='__main__':
@@ -50,4 +51,4 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='cooperative-qmp-',dir='/work') as private:
         path=Path(private)/'qmp.sock'
         count=run(argv_for(path),path)
-    print('COOPERATIVE_VM_DIAGNOSTIC_COMPLETE',count,'GUEST_SHUTDOWN',flush=True)
+    print('COOPERATIVE_VM_INVENTORY_ONLY_COMPLETE',count,'GUEST_SHUTDOWN',flush=True)

@@ -1,7 +1,7 @@
 name: Hub Linux isolated cooperative diagnostic boot
 on:
   push:
-    branches: [ci/v060-linux-guest-readback-stages-20261211]
+    branches: [ci/v060-linux-inventory-timing-20261211]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-guest-readback-stages-20261211' &&
+          github.ref == 'refs/heads/ci/v060-linux-inventory-timing-20261211' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -154,7 +154,7 @@ jobs:
           (cd "$fixture"; sha256sum --strict -c cooperative-profile.sha256; python3 -BEs -m unittest test_cooperative_install_state test_review_clock -q)
           python3 -BEs "$fixture/seal_cooperative_state.py" "$work" | tee -a "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'Authentic custody rechecked; no application or VM launch in this job.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify archive and run one isolated cooperative guest diagnostic
+      - name: Measure verified source and installed file inventories without app launch
         timeout-minutes: 15
         shell: bash
         run: |

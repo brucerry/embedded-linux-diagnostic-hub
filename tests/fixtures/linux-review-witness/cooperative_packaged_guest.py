@@ -1,22 +1,18 @@
-"""Dedicated no-NIC guest fixture entry, after stock private display setup."""
-import hashlib
-import json
+"""Dedicated no-NIC inventory calibration; never launches the application."""
 import os
 import re
-import secrets
 import stat
+import time
 import subprocess
 from pathlib import Path
 from admit_launch import admit
 from verify_installed import verify_installed
-from run_cooperative_terminal import run_cooperative_terminal
 
 HOME=Path('/home/tester')
 ROOT=HOME/'installed'
 ENVELOPE=HOME/'envelope'
 FIXTURE=Path('/fixture')
 DESC=FIXTURE/'diagnostic-hub-witness-payload.json'
-BUNDLE_SHA='c334bbb6b48b062c8c19a111251d2bd30388fd88898fa4c70b655924e7a134f9'
 def require(ok, stage):
     if not ok:
         raise ValueError(stage)
@@ -29,26 +25,16 @@ def fixed_read(path, cap, owner):
     require(len(data)==file.st_size,'unexpected guest input size')
     return data
 
-def compare_loader(app,has_bundled_files):
-    base={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'}
-    bundled=app/'usr/lib'
-    if has_bundled_files:
-        st=bundled.lstat()
-        require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode&0o022 and
-                bundled.resolve(strict=True)==bundled,'unverified bundled library directory')
-    def resolves(env):
-        outcome=subprocess.run(['/lib64/ld-linux-x86-64.so.2','--list',str(app/'diagnostic-hub')],
-                               env=env,capture_output=True,timeout=8)
-        return (outcome.returncode==0 and b'=>' in outcome.stdout and
-                b'not found' not in outcome.stdout+outcome.stderr)
-    plain=resolves(base)
-    if not has_bundled_files:
-        return ('NO_BUNDLED_LIBS', '') if plain else ('PACKAGED_UNRESOLVED', None)
-    aligned={**base,'LD_LIBRARY_PATH':str(bundled)}
-    packaged=resolves(aligned)
-    if not packaged:
-        return 'PACKAGED_UNRESOLVED',None
-    return ('BOTH_RESOLVE' if plain else 'BUNDLED_PATH_REQUIRED'),str(bundled)
+def inventory_timing(roots, raw, uid, *, verify=verify_installed, clock=time.monotonic_ns):
+    elapsed=[]
+    for root in roots:
+        started=clock()
+        require(verify(root,raw,uid)==81,'inventory calibration identity')
+        stopped=clock()
+        require(type(started) is int and type(stopped) is int and
+                0 <= stopped-started <= 60_000_000_000,'inventory calibration duration')
+        elapsed.append((stopped-started+999_999)//1_000_000)
+    return tuple(elapsed)
 
 def main():
     uid=os.getuid()
@@ -67,25 +53,9 @@ def main():
     fixed_read(auth,4096,uid)
     raw=fixed_read(DESC,4*1024*1024,0)
     admit(ROOT,raw,uid)
-    require(verify_installed(ROOT/'app',raw,uid)==81,'installed app differs')
-    require(verify_installed(ENVELOPE/'app',raw,uid)==81,'launcher source differs')
-    bundle=fixed_read(FIXTURE/'cooperative-guest-arm-gated.cjs',4*1024*1024,0)
-    require(hashlib.sha256(bundle).hexdigest()==BUNDLE_SHA,'private observer mismatch')
-    has_bundled_files=any(row['path'].startswith('app/usr/lib/') for row in json.loads(raw)['files'])
-    loader_status,bundled_path=compare_loader(ENVELOPE/'app',has_bundled_files)
-    print('HUB_COOPERATIVE_LOADER',loader_status,flush=True)
-    require(bundled_path is not None,'guest bundled loader dependencies unresolved')
-    os.environ.clear()
-    os.environ.update(HOME=str(HOME),PATH='/usr/bin:/bin',LANG='C.UTF-8',LC_ALL='C.UTF-8',
-                      DISPLAY=display,XAUTHORITY=str(auth),ELECTRON_RUN_AS_NODE='1',
-                      LIBGL_DRIVERS_PATH='/lib/x86_64-linux-gnu/dri',FONTCONFIG_FILE='/etc/fonts/fonts.conf',
-                      PYTHONDONTWRITEBYTECODE='1')
-    if bundled_path:
-        os.environ['LD_LIBRARY_PATH']=bundled_path
-    result=run_cooperative_terminal([str(ENVELOPE/'app/diagnostic-hub'),str(FIXTURE/'cooperative-packaged-guest.cjs')],secrets.token_hex(16),uid)
-    require(result=={'appProtocolAccepted':True,'peerEOFObserved':True,'pidfdRetirementObserved':True,
-                     'releaseQualified':False,'memoryQualified':False},'incomplete cooperative diagnostic')
-    print('HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY',flush=True)
+    installed,envelope=inventory_timing((ROOT/'app',ENVELOPE/'app'),raw,uid)
+    print('HUB_COOPERATIVE_INVENTORY_TIMING',installed,envelope,flush=True)
+    print('HUB_COOPERATIVE_INVENTORY_ONLY',flush=True)
 
 if __name__=='__main__':
     main()

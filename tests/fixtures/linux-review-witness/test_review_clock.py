@@ -98,7 +98,7 @@ class Clock(unittest.TestCase):
 
 class Console(unittest.TestCase):
     def test_partial_or_duplicate_terminal_phases_never_qualify(self):
-        from boot_console import MARKERS, milestone_state, verify
+        from boot_console import LAUNCH_MARKERS as MARKERS, milestone_state, verify
 
         def report(stage, extra=()):
             rows=list(MARKERS)
@@ -108,9 +108,42 @@ class Console(unittest.TestCase):
                         b"HUB_COOPERATIVE_LAUNCHER_LAST "+stage)
             return b"\n".join(rows+list(extra))+b"\n"
 
-        self.assertEqual(verify(0,report(b"ARM_ACKNOWLEDGED")),len(MARKERS))
+        self.assertEqual(verify(0,report(b"ARM_ACKNOWLEDGED"),calibration=False),len(MARKERS))
         for stage in (b"LAUNCH_ENTERED",b"ARM_FRAME_QUEUED",b"FAKE"):
-            self.assertFalse(milestone_state(report(stage))["valid"])
+            self.assertFalse(milestone_state(report(stage),calibration=False)["valid"])
         for row in (b"HUB_COOPERATIVE_LAUNCHER_LAST ARM_ACKNOWLEDGED",
                     b"HUB_COOPERATIVE_DIAGNOSTIC_STOP_BODY"):
-            self.assertFalse(milestone_state(report(b"ARM_ACKNOWLEDGED",(row,)))["valid"])
+            self.assertFalse(milestone_state(report(b"ARM_ACKNOWLEDGED",(row,)),calibration=False)["valid"])
+
+class TimingOnly(unittest.TestCase):
+    def test_calibration_preserves_both_exact_checks_and_bounds(self):
+        from cooperative_packaged_guest import inventory_timing
+        calls=[]
+        def verify(root, raw, uid):
+            calls.append((root, raw, uid))
+            return 81
+        clock=iter((1, 1_000_001, 2_000_001, 4_000_002)).__next__
+        self.assertEqual(inventory_timing(('installed','source'),b'descriptor',1000,verify=verify,clock=clock),(1,3))
+        self.assertEqual(calls,[('installed',b'descriptor',1000),('source',b'descriptor',1000)])
+        with self.assertRaisesRegex(ValueError,'inventory calibration identity'):
+            inventory_timing(('installed','source'),b'descriptor',1000,verify=lambda *_:80)
+        clock=iter((0,60_000_000_001)).__next__
+        with self.assertRaisesRegex(ValueError,'inventory calibration duration'):
+            inventory_timing(('installed','source'),b'descriptor',1000,verify=verify,clock=clock)
+
+    def test_timing_console_cannot_pass_as_app_startup(self):
+        from boot_console import CALIBRATION_MARKER, MARKERS, milestone_state, verify
+        def serial(line, extra=()):
+            rows=list(MARKERS)
+            i=rows.index(CALIBRATION_MARKER)
+            return b'\n'.join(rows[:i]+[line,*extra]+rows[i:])+b'\n'
+        good=b'HUB_COOPERATIVE_INVENTORY_TIMING 5100 4900'
+        self.assertEqual(verify(0,serial(good)),len(MARKERS))
+        self.assertEqual(milestone_state(serial(good))['inventoryMs'],(5100,4900))
+        self.assertFalse(milestone_state(serial(good),calibration=False)['valid'])
+        for line in (b'HUB_COOPERATIVE_INVENTORY_TIMING 60001 10',
+                     b'HUB_COOPERATIVE_INVENTORY_TIMING 00001 1',
+                     b'HUB_COOPERATIVE_INVENTORY_TIMING nope 1'):
+            self.assertFalse(milestone_state(serial(line))['valid'])
+        self.assertFalse(milestone_state(serial(good,(good,)))['valid'])
+        self.assertFalse(milestone_state(serial(good,(b'HUB_COOPERATIVE_LAUNCHER_LAST ARM_ACKNOWLEDGED',)))['valid'])

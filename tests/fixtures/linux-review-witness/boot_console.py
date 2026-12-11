@@ -7,11 +7,13 @@ import signal
 import subprocess
 import time
 
-MARKERS=tuple(x.encode("ascii") for x in (
+LAUNCH_MARKERS=tuple(x.encode("ascii") for x in (
     "HUB_GUEST_TEST_ROOT_0755_VERIFIED", "GUEST_RUNTIME_MANIFEST_REHASHED",
     "GUEST_X11_COOKIE_CHECKS_PASSED", "GUEST_AUTHENTIC_HOST_INSTALL_RECORDS",
     "HUB_COOPERATIVE_PROFILE_DISPATCH", "HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY",
     "HUB_GUEST_X11_AUTH_READY"))
+CALIBRATION_MARKER=b"HUB_COOPERATIVE_INVENTORY_ONLY"
+MARKERS=tuple(CALIBRATION_MARKER if x==b'HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY' else x for x in LAUNCH_MARKERS)
 REFUSED=b"HUB_GUEST_X11_REFUSED"
 STOP_TAGS={b"HUB_COOPERATIVE_DIAGNOSTIC_STOP_PROFILE":"PROFILE",
            b"HUB_COOPERATIVE_DIAGNOSTIC_STOP_BODY":"BODY"}
@@ -46,16 +48,17 @@ def capture(argv, *, deadline_seconds=150, byte_cap=65536, on_child=None):
                 except ProcessLookupError: pass
                 p.wait(timeout=2)
 
-def milestone_state(raw):
+def milestone_state(raw, *, calibration=True):
     if len(raw)>65536:
         raise ValueError("guest diagnostic console exceeds cap")
     lines=raw.splitlines()
-    actual=[line for line in lines if line in MARKERS]
+    markers=MARKERS if calibration else LAUNCH_MARKERS
+    actual=[line for line in lines if line in markers]
     i=0
-    for a,b in zip(actual,MARKERS):
+    for a,b in zip(actual,markers):
         if a!=b: break
         i+=1
-    exact=tuple(actual)==MARKERS
+    exact=tuple(actual)==markers
     stops=[STOP_TAGS[x] for x in lines if x in STOP_TAGS]
     units={x.encode("ascii") for x in (*BODY_SOURCES.values(),"UNKNOWN")}
     reasons={x.encode("ascii") for x in (*BODY_ERRORS.values(),"TIMEOUT","IMPORT","FILE_MISSING",
@@ -99,19 +102,32 @@ def milestone_state(raw):
             if (phase in stage_kinds and rows[0][0]<where and
                 (completion not in lines or where<lines.index(completion))):
                 stage=phase.decode("ascii")
-    return {"last":MARKERS[i-1].decode("ascii") if i else "NONE",
-            "expected":MARKERS[i].decode("ascii") if i<len(MARKERS) else "END",
+    timing_rows=[line.split(b" ") for line in lines if line.startswith(b"HUB_COOPERATIVE_INVENTORY_TIMING")]
+    timing=None
+    if len(timing_rows)==1 and len(timing_rows[0])==3:
+        vals=timing_rows[0][1:]
+        full=b" ".join(timing_rows[0])
+        if (timing_rows[0][0]==b"HUB_COOPERATIVE_INVENTORY_TIMING" and
+            all(v.isascii() and v.isdigit() and len(v)<=5 and bytes(str(int(v)),"ascii")==v and int(v)<=60000 for v in vals) and
+            lines.count(CALIBRATION_MARKER)==1 and lines.count(b"HUB_COOPERATIVE_PROFILE_DISPATCH")==1 and
+            lines.index(b"HUB_COOPERATIVE_PROFILE_DISPATCH")<lines.index(full)<lines.index(CALIBRATION_MARKER)):
+            timing=tuple(map(int,vals))
+    witness_valid=((timing is not None and not phases and not rows and b"HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY" not in lines)
+                   if calibration else (not timing_rows and loader in {"BOTH_RESOLVE","BUNDLED_PATH_REQUIRED","NO_BUNDLED_LIBS"} and stage==FINAL_PHASE))
+    return {"last":markers[i-1].decode("ascii") if i else "NONE",
+            "expected":markers[i].decode("ascii") if i<len(markers) else "END",
+            "inventoryMs":timing,
             "observed":actual[i].decode("ascii") if i<len(actual) else "END",
             "refused":REFUSED in lines,
             "stop":stops[0] if len(stops)==1 else ("AMBIGUOUS" if stops else "NONE"),
             "detail":detail,"prearm":prearm,"loader":loader,"launcher":stage,
             "valid":exact and REFUSED not in lines and not stops and not details and not witness and
-                    loader in {"BOTH_RESOLVE","BUNDLED_PATH_REQUIRED","NO_BUNDLED_LIBS"} and stage==FINAL_PHASE}
+                    witness_valid}
 
-def verify(exit_code, raw):
+def verify(exit_code, raw, *, calibration=True):
     if exit_code!=0:
         raise ValueError("guest diagnostic did not finish cleanly")
-    report=milestone_state(raw)
+    report=milestone_state(raw,calibration=calibration)
     if not report["valid"]:
         raise ValueError("guest diagnostic milestones missing, duplicated or out of order")
-    return len(MARKERS)
+    return len(MARKERS if calibration else LAUNCH_MARKERS)
