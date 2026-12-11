@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 import stat
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from cooperative_guest_files import FILES
 import admission
 import bridge
@@ -87,7 +87,7 @@ def exact_cooperative_route(fixture, descriptor, handoff):
     if stock.count(final)!=1 or not stock.endswith(final):
         raise ValueError('stock verifier command changed')
     verify=stock[:-len(final)]+b'/fixture/boot_profile.py\n'
-    return {'home/tester':(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
+    route={'home/tester':(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
             'home/tester/'+JOURNAL_DIR:(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
             JOURNAL_PATH:(stat.S_IFREG|0o600,os.getuid(),os.getgid(),journal),
             'fixture/boot-profile':(stat.S_IFREG|0o444,0,0,b'cooperative-quit-v1\n'),
@@ -96,6 +96,13 @@ def exact_cooperative_route(fixture, descriptor, handoff):
             'fixture/diagnostic-hub-witness-payload.json':(stat.S_IFREG|0o444,0,0,raw),
             'home/tester/envelope':(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
             'home/tester/envelope/diagnostic-hub-setup-payload.json':(stat.S_IFREG|0o600,os.getuid(),os.getgid(),raw)}
+    for entry in bridge.document(raw)['files']:
+        name=PurePosixPath('home/tester/envelope') / entry['path']
+        for parent in name.parents:
+            logical=parent.as_posix()
+            if logical.startswith('home/tester/envelope/'):
+                route[logical]=(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b'')
+    return route
 
 if __name__=='__main__':
     import argparse

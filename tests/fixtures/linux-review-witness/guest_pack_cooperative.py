@@ -116,6 +116,11 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=
         data("sealed-source/diagnostic-hub-setup-payload.json",descriptor_bytes)
     for row in source_members:
         guest,src,length,digest,mode,u,g=row
+        if cooperative:
+            for parent in reversed(PurePosixPath(guest).parents):
+                logical=parent.as_posix()
+                if logical.startswith("home/tester/envelope/") and logical not in packed:
+                    add(logical,stat.S_IFDIR|0o700,u=uid,g=gid)
         add(guest,mode,("verified-source-member",row),u,g)
     checks=[]; size=0
     for guest,row in sorted(rows.items()):
