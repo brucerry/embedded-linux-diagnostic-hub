@@ -19,7 +19,7 @@ python3 -BEs /fixture/prepare_cooperative_profile.py --fixture /fixture --source
     --runtime /work/runtime.json --archive /handoff/install.cpio --receipt /handoff/install-handoff.json \
     --output /work/guest.cooperative-profile.initramfs.gz
 test -s /work/guest.cooperative-profile.initramfs.gz
-python3 -Bs /fixture/verify_cooperative_archive.py /work/guest.cooperative-profile.initramfs.gz /fixture/cooperative-guest-files.sha256 /handoff/install.cpio --boot-route
+python3 -Bs /fixture/verify_cooperative_archive.py /work/guest.cooperative-profile.initramfs.gz /fixture/cooperative-guest-files.sha256 /handoff/install.cpio --boot-route /source/diagnostic-hub-setup-payload.json
 test ! -L /work/guest.cooperative-profile.initramfs.gz
 test ! -e /work/serial.log
 test ! -L /work/serial.log

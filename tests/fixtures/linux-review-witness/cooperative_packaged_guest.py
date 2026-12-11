@@ -13,7 +13,7 @@ from run_cooperative_terminal import run_cooperative_terminal
 HOME=Path('/home/tester')
 ROOT=HOME/'installed'
 FIXTURE=Path('/fixture')
-DESC=Path('/sealed-source/diagnostic-hub-setup-payload.json')
+DESC=FIXTURE/'diagnostic-hub-witness-payload.json'
 BUNDLE_SHA='3b8b1531939b7a646f5d7a3b26cb69c98e3e11f6fe63d666e02cb0e93f772555'
 def require(ok, stage):
     if not ok:

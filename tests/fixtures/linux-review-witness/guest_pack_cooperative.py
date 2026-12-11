@@ -30,7 +30,7 @@ def read_cooperative_manifest(directory):
         raw=read_record(fd,'cooperative-guest-files.sha256',8192)
     finally:
         os.close(fd)
-    require(hashlib.sha256(raw).hexdigest()=='a0cc0b43a8a967fe9d7bb378eed7759f0d44efc7798ce6372018ffc29d23199c',
+    require(hashlib.sha256(raw).hexdigest()=='127777110dc032d63ad9b3441cf4f0cf06c09528048cd6f9664f5a849999d43c',
             'cooperative fixture manifest changed')
     expected={}
     for line in raw.decode('ascii').splitlines():
@@ -96,7 +96,14 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=
     for name in EXTRA: data("fixture/"+name,(FIXTURE/name).read_bytes())
     data("fixture/launch.py",(FIXTURE/"guest_launch.py").read_bytes())
     data("etc/fonts/fonts.conf",(FIXTURE/"fonts.conf").read_bytes())
-    data("sealed-source/diagnostic-hub-setup-payload.json",publish.read_owned(descriptor,4*1024**2))
+    descriptor_bytes=publish.read_owned(descriptor,4*1024**2)
+    if hashlib.sha256(descriptor_bytes).hexdigest()!=bridge.PIN:
+        raise ValueError("guest descriptor changed before packaging")
+    if cooperative:
+        data("fixture/diagnostic-hub-witness-payload.json",descriptor_bytes,0o444)
+        add("sealed-source/diagnostic-hub-setup-payload.json",stat.S_IFREG|0o600,descriptor_bytes,uid,gid)
+    else:
+        data("sealed-source/diagnostic-hub-setup-payload.json",descriptor_bytes)
     for row in source_members:
         guest,src,length,digest,mode,u,g=row
         add(guest,mode,("verified-source-member",row),u,g)

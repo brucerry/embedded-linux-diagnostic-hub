@@ -1,10 +1,13 @@
 """Read back diagnostic guest cpio metadata and bytes without extracting or booting."""
 import gzip
 import hashlib
+import os
 import re
 import stat
 from pathlib import Path
 from cooperative_guest_files import FILES
+import bridge
+import publish
 
 CAP=1200*1024*1024
 LIMIT=65536
@@ -39,8 +42,8 @@ def verify_image(path, expected, handoff, *, boot_route=None):
             names.add(name)
             fixture=name.removeprefix('fixture/')
             if boot_route is not None and name in boot_route:
-                exact_mode, exact_bytes=boot_route[name]
-                if (mode,uid,gid,links,size)!=(exact_mode,0,0,1,len(exact_bytes)) or take(size)!=exact_bytes:
+                exact_mode, exact_uid, exact_gid, exact_bytes=boot_route[name]
+                if (mode,uid,gid,links,size)!=(exact_mode,exact_uid,exact_gid,1,len(exact_bytes)) or take(size)!=exact_bytes:
                     raise ValueError('wrong guest boot route')
                 routed.add(name)
             elif name.startswith('fixture/') and fixture in expected:
@@ -64,26 +67,31 @@ def verify_image(path, expected, handoff, *, boot_route=None):
         if source.read(1):raise ValueError('unexpected trailing archive record')
     return len(projected)
 
-def exact_cooperative_route(fixture):
+def exact_cooperative_route(fixture, descriptor):
+    raw=publish.read_owned(descriptor,4*1024*1024)
+    if hashlib.sha256(raw).hexdigest()!=bridge.PIN or os.getuid()<=0 or os.getgid()<=0:
+        raise ValueError('untrusted guest descriptor or identity')
     # Compare the actual final command with the reviewed checkout, not just the selector.
     stock=(fixture/'guest-verify.sh').read_bytes()
     final=b'/fixture/launch.py\n'
     if stock.count(final)!=1 or not stock.endswith(final):
         raise ValueError('stock verifier command changed')
     verify=stock[:-len(final)]+b'/fixture/boot_profile.py\n'
-    return {'fixture/boot-profile':(stat.S_IFREG|0o444,b'cooperative-quit-v1\n'),
-            'fixture/boot_profile.py':(stat.S_IFREG|0o644,(fixture/'boot_profile.py').read_bytes()),
-            'verify':(stat.S_IFREG|0o755,verify)}
+    return {'fixture/boot-profile':(stat.S_IFREG|0o444,0,0,b'cooperative-quit-v1\n'),
+            'fixture/boot_profile.py':(stat.S_IFREG|0o644,0,0,(fixture/'boot_profile.py').read_bytes()),
+            'verify':(stat.S_IFREG|0o755,0,0,verify),
+            'fixture/diagnostic-hub-witness-payload.json':(stat.S_IFREG|0o444,0,0,raw),
+            'sealed-source/diagnostic-hub-setup-payload.json':(stat.S_IFREG|0o600,os.getuid(),os.getgid(),raw)}
 
 if __name__=='__main__':
     import argparse
     cli=argparse.ArgumentParser()
     for name in ('image','manifest','handoff'):
         cli.add_argument(name,type=Path)
-    cli.add_argument('--boot-route',action='store_true')
+    cli.add_argument('--boot-route',type=Path,metavar='PINNED_DESCRIPTOR')
     args=cli.parse_args()
     raw=args.manifest.read_bytes()
-    if hashlib.sha256(raw).hexdigest()!='a0cc0b43a8a967fe9d7bb378eed7759f0d44efc7798ce6372018ffc29d23199c':
+    if hashlib.sha256(raw).hexdigest()!='127777110dc032d63ad9b3441cf4f0cf06c09528048cd6f9664f5a849999d43c':
         raise ValueError('wrong archive fixture manifest')
     expected={n:h for h,n in map(str.split,raw.decode('ascii').splitlines())}
-    print('COOPERATIVE_PROFILE_FILES_VERIFIED',verify_image(args.image,expected,args.handoff,boot_route=exact_cooperative_route(args.manifest.parent) if args.boot_route else None))
+    print('COOPERATIVE_PROFILE_FILES_VERIFIED',verify_image(args.image,expected,args.handoff,boot_route=exact_cooperative_route(args.manifest.parent,args.boot_route) if args.boot_route is not None else None))
