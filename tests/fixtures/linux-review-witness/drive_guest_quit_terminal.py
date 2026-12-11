@@ -16,7 +16,7 @@ INSPECT_FAILURES = {b'INSPECT_PROC_OWNER', b'INSPECT_PROC_UNREADABLE', b'INSPECT
 PHASE_PREFIX=b'HUB_COOPERATIVE_LAUNCHER_PHASE '
 
 def summarize_phase(raw):
-    # Observe complete lines only; these labels do not alter the arm verdict.
+    # Observe complete lines only; these labels never replace the independent arm proof.
     complete=raw.rpartition(b'\n')[0].splitlines()
     seen=[x[len(PHASE_PREFIX):] for x in complete if x.startswith(PHASE_PREFIX)]
     if not seen:
@@ -27,21 +27,24 @@ def summarize_phase(raw):
         return 'AMBIGUOUS'
     return seen[-1].decode('ascii')
 
-def drive_terminal(master, deadline, *, on_phase=None):
+def drive_terminal(master, review_deadline, deadline, *, on_phase=None, on_launch):
     raw=bytearray()
     try:
-        return _drive_terminal(master,deadline,raw)
+        return _drive_terminal(master,review_deadline,deadline,raw,on_launch)
     finally:
         if on_phase is not None:
             on_phase(summarize_phase(bytes(raw)))
 
-def _drive_terminal(master, deadline, raw):
-    if not os.isatty(master) or not 0 < deadline-time.monotonic() <= 70:
+def _drive_terminal(master,review_deadline,deadline,raw,on_launch):
+    now=time.monotonic()
+    if not os.isatty(master) or not now < review_deadline < deadline <= now+70:
         raise ValueError('invalid private terminal or deadline')
     confirmed=False
-    while time.monotonic()<deadline:
-        if not select.select([master],[],[],max(0,deadline-time.monotonic()))[0]:
-            break
+    launched=False
+    while True:
+        limit=deadline if launched else review_deadline
+        if not select.select([master],[],[],max(0,limit-time.monotonic()))[0] or time.monotonic()>=limit:
+            raise ValueError('guest terminal deadline reached' if launched else 'guest review deadline reached')
         try:
             chunk=os.read(master,min(4096,CAP+1-len(raw)))
         except OSError as exc:
@@ -49,19 +52,26 @@ def _drive_terminal(master, deadline, raw):
                 raise
             chunk=b''
         if not chunk:
-            if not confirmed:
-                raise ValueError('expected guest operation was not offered')
+            if not launched:
+                raise ValueError('guest terminal ended before launch')
             return bytes(raw)
         raw.extend(chunk)
         if len(raw)>CAP:
             raise ValueError('private terminal output exceeds bound')
         if raw.count(PROMPT)>1 or raw.count(DETAIL)>1:
             raise ValueError('duplicate review')
+        phase=summarize_phase(bytes(raw))
+        if phase=='AMBIGUOUS':
+            raise ValueError('guest launch phases out of order')
+        if not launched and phase=='LAUNCH_ENTERED':
+            if not confirmed:
+                raise ValueError('guest launched before terminal confirmation')
+            launched=True
+            on_launch(time.monotonic())
         if not confirmed and PROMPT in raw:
             panel=(DETAIL+b'\r\n'+PROMPT)
-            if not raw.endswith(panel):
+            if phase!='PROMPT_ENTERED' or not raw.endswith(panel):
                 raise ValueError('unexpected guest operation')
             if os.write(master,b'apply no-menu\n')!=14:
                 raise ValueError('short private terminal response')
             confirmed=True
-    raise ValueError('guest terminal deadline reached')

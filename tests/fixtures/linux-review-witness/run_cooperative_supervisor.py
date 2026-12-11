@@ -19,7 +19,9 @@ def prearm_exit(launcher):
         return 'SIGNAL'
     return 'EXIT_NONZERO'
 
-def observe_launch(argv, terminal, challenge, guest_uid, *, on_started=lambda: None):
+WITNESS_WINDOW=4.9
+
+def observe_launch(argv, terminal, challenge, guest_uid, *, on_started, await_review):
     if type(guest_uid) is not int or guest_uid <= 0 or (os.getuid(),os.geteuid()) != (guest_uid,guest_uid):
         raise ValueError('dedicated guest UID required')
     if not os.isatty(terminal):
@@ -32,13 +34,14 @@ def observe_launch(argv, terminal, challenge, guest_uid, *, on_started=lambda: N
         endpoint.close()
         try:
             on_started()
-            with arm_exchange(monitor,launcher.pid,challenge,time.monotonic()+4.9,require_uid=guest_uid) as (pid,start,fd):
+            launch_at=await_review()
+            with arm_exchange(monitor,launcher.pid,challenge,launch_at+WITNESS_WINDOW,require_uid=guest_uid) as (pid,start,fd):
                 if (pid,start) in baseline:
                     raise ValueError('process existed before test launch')
-                retired=retirement_time(fd,time.monotonic()+4.9)
-            if launcher.wait(timeout=4.9)!=0:
+                retired=retirement_time(fd,time.monotonic()+WITNESS_WINDOW)
+            if launcher.wait(timeout=WITNESS_WINDOW)!=0:
                 raise ValueError('guest launcher failed')
-            stable=wait_for_baseline(baseline,time.monotonic()+4.9)
+            stable=wait_for_baseline(baseline,time.monotonic()+WITNESS_WINDOW)
             if int(stable)<=int(retired):
                 raise ValueError('inconsistent process witness order')
             return {'pid':pid,'start':start,'retirementTick':retired,'cohortClearTick':stable,
