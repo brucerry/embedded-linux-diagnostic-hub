@@ -9408,8 +9408,7 @@ async function runCooperativeGuestEntry() {
     home,
     appData: home + "/config",
     sourceRoot: home + "/envelope",
-    version: version2,
-    requirePackagedReviewCapability: true
+    version: version2
   }, choices, home + "/data", {
     terminal,
     gui: { review: async () => ({ status: "unavailable" }), hasPending: () => false },
