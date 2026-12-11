@@ -11,6 +11,7 @@ from run_cooperative_supervisor import WITNESS_WINDOW, observe_launch
 REVIEW_WINDOW=16
 FRESH_REVIEW_WINDOW=16
 STARTUP_WINDOW=16
+STARTUP_DIAGNOSTIC_SLACK=8
 TERMINAL_TAIL=4*WITNESS_WINDOW+1
 
 def run_cooperative_terminal(argv, challenge, guest_uid):
@@ -33,6 +34,7 @@ def run_cooperative_terminal(argv, challenge, guest_uid):
                 def observe_terminal():
                     try:
                         return drive_terminal(master,started,windows,TERMINAL_TAIL,
+                                              startup_slack=STARTUP_DIAGNOSTIC_SLACK,
                                               on_phase=phases.append,on_cost=timings.append,
                                               on_offsets=offsets.append,on_arm=arm.put_nowait)
                     except Exception as error:

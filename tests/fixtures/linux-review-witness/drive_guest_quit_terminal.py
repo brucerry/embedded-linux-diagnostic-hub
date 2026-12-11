@@ -68,10 +68,16 @@ def startup_offsets(raw):
         values.append(val)
     return tuple(str(x) for x in values)+('NONE',)*(len(OFFSET_ORDER)-len(values))
 
-def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=None, on_offsets=None, on_arm):
+def startup_deadline(started, windows, launch_at, slack):
+    prepare,fresh,startup=windows
+    if not 0 <= slack <= 8:
+        raise ValueError('invalid startup diagnostic slack')
+    return min(launch_at+startup+slack,started+prepare+fresh+startup)
+
+def drive_terminal(master, started, windows, tail, *, startup_slack=0, on_phase=None, on_cost=None, on_offsets=None, on_arm):
     raw=bytearray()
     try:
-        return _drive_terminal(master,started,windows,tail,raw,on_arm)
+        return _drive_terminal(master,started,windows,tail,raw,on_arm,startup_slack)
     finally:
         if on_phase is not None:
             on_phase(summarize_phase(bytes(raw)))
@@ -80,7 +86,7 @@ def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=Non
         if on_offsets is not None:
             on_offsets(startup_offsets(bytes(raw)))
 
-def _drive_terminal(master,started,windows,tail,raw,on_arm):
+def _drive_terminal(master,started,windows,tail,raw,on_arm,startup_slack):
     prepare,fresh,startup=windows
     outer=started+prepare+fresh+startup+tail
     now=time.monotonic()
@@ -127,7 +133,7 @@ def _drive_terminal(master,started,windows,tail,raw,on_arm):
                 if step==1:
                     limit=min(at+fresh,started+prepare+fresh)
                 elif step==2:
-                    limit=min(at+startup,started+prepare+fresh+startup)
+                    limit=startup_deadline(started,windows,at,startup_slack)
                 else:
                     limit=min(at+tail,outer)
                     on_arm(at)

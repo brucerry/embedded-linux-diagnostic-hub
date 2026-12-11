@@ -28,6 +28,7 @@ phases(PHASES[7:8])
 if mode=='fresh-delayed': time.sleep(.65)
 phases(PHASES[8:9])
 if mode=='startup-stalled': time.sleep(1)
+if mode=='startup-borrow': time.sleep(.8)
 if mode in ('guard-stalled','offer-stalled','reply-stalled'):
     stop={'guard-stalled':b'CHILD_IDENTITY_VERIFIED','offer-stalled':b'POST_SPAWN_GUARD_VERIFIED',
           'reply-stalled':b'READBACK_CHALLENGE_QUEUED'}[mode]
@@ -77,9 +78,26 @@ class Clock(unittest.TestCase):
     def test_confirmation_gives_fresh_review_its_own_window(self):
         self.assertTrue(self.run_child('fresh-delayed',.4)['pidfdRetirementObserved'])
     def test_startup_progress_cannot_extend_startup_window(self):
-        with patch.object(terminal,'STARTUP_WINDOW',.35):
+        with patch.object(terminal,'STARTUP_WINDOW',.35), patch.object(terminal,'STARTUP_DIAGNOSTIC_SLACK',0):
             with self.assertRaisesRegex(ValueError,'^guest startup witness deadline reached$'):
                 self.run_child('startup-stalled',.45)
+    def test_startup_borrows_only_spare_time(self):
+        with patch.object(terminal,'STARTUP_WINDOW',.30), patch.object(terminal,'STARTUP_DIAGNOSTIC_SLACK',1.15):
+            result=self.run_child('startup-borrow')
+            self.assertTrue(result['pidfdRetirementObserved'])
+            self.assertFalse(result['releaseQualified'])
+        with patch.object(terminal,'STARTUP_WINDOW',.30), patch.object(terminal,'STARTUP_DIAGNOSTIC_SLACK',0):
+            with self.assertRaisesRegex(ValueError,'^guest startup witness deadline reached$'):
+                self.run_child('startup-borrow')
+
+    def test_startup_absolute_cap(self):
+        from drive_guest_quit_terminal import startup_deadline
+        for launch, limit in ((100,124),(110,134),(124,148),(131,148)):
+            with self.subTest(launch=launch):
+                self.assertEqual(startup_deadline(100,(16,16,16),launch,8),limit)
+        with self.assertRaises(ValueError):
+            startup_deadline(100,(16,16,16),110,9)
+
     def test_missing_terminal_ack_marker(self):
         with self.assertRaisesRegex(ValueError,'^guest terminal ended before arm acknowledgement$'):
             self.run_child('missing-ack-marker')
@@ -90,7 +108,7 @@ class Clock(unittest.TestCase):
         for mode, phase in [('guard-stalled','CHILD_IDENTITY_VERIFIED'),
                             ('offer-stalled','POST_SPAWN_GUARD_VERIFIED'),
                             ('reply-stalled','READBACK_CHALLENGE_QUEUED')]:
-            with self.subTest(mode=mode), patch.object(terminal,'STARTUP_WINDOW',.30):
+            with self.subTest(mode=mode), patch.object(terminal,'STARTUP_WINDOW',.30), patch.object(terminal,'STARTUP_DIAGNOSTIC_SLACK',0):
                 output=StringIO()
                 with redirect_stdout(output), self.assertRaisesRegex(ValueError,'^guest startup witness deadline reached$'):
                     self.run_child(mode,.6)
