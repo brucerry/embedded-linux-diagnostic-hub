@@ -1,7 +1,7 @@
 name: Hub Linux isolated cooperative diagnostic boot
 on:
   push:
-    branches: [ci/v060-linux-startup-intervals-20261212]
+    branches: [ci/v060-linux-startup-pin-20261212]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-startup-intervals-20261212' &&
+          github.ref == 'refs/heads/ci/v060-linux-startup-pin-20261212' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -152,6 +152,7 @@ jobs:
             --descriptor "$work/runtime-project/envelope/diagnostic-hub-setup-payload.json" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           (cd "$fixture"; sha256sum --strict -c cooperative-profile.sha256; python3 -BEs -m unittest test_cooperative_install_state test_review_clock -q)
+          (cd "$fixture"; python3 -BEs -c 'from guest_pack_cooperative import FIXTURE, read_cooperative_manifest, load_files; load_files(FIXTURE, read_cooperative_manifest(FIXTURE))')
           python3 -BEs "$fixture/seal_cooperative_state.py" "$work" | tee -a "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'Authentic custody rechecked; no application or VM launch in this job.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify archive and run one isolated cooperative guest diagnostic

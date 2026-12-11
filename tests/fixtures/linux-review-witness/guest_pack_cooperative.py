@@ -31,7 +31,7 @@ def read_cooperative_manifest(directory):
         raw=read_record(fd,'cooperative-guest-files.sha256',8192)
     finally:
         os.close(fd)
-    require(hashlib.sha256(raw).hexdigest()=='538e0533dcf0fa52522a7afe7e581234cf28f568c5005e5d37438a149d39056a',
+    require(hashlib.sha256(raw).hexdigest()=='9c7585cbad9757756d6c11976b16914c3820f341b974928656a1780ea30ba2ae',
             'cooperative fixture manifest changed')
     expected={}
     for line in raw.decode('ascii').splitlines():
