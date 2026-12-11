@@ -111,13 +111,13 @@ def milestone_state(raw):
     offset_rows=[line for line in lines if line.startswith(b"HUB_COOPERATIVE_STARTUP_OFFSETS")]
     if len(offset_rows)==1:
         word=rb"(NONE|AMBIGUOUS|0|[1-9][0-9]{0,5})"
-        match=re.fullmatch(rb"HUB_COOPERATIVE_STARTUP_OFFSETS "+b" ".join([word]*3),offset_rows[0])
+        match=re.fullmatch(rb"HUB_COOPERATIVE_STARTUP_OFFSETS "+b" ".join([word]*6),offset_rows[0])
         if match:
             values=match.groups()
             numbers=[int(x) for x in values if x.isdigit()]
-            if (values==(b"AMBIGUOUS",)*3 or
+            if (values==(b"AMBIGUOUS",)*6 or
                 (values[:len(numbers)]==tuple(str(x).encode("ascii") for x in numbers)
-                 and values[len(numbers):]==(b"NONE",)*(3-len(numbers))
+                 and values[len(numbers):]==(b"NONE",)*(6-len(numbers))
                  and numbers==sorted(numbers) and all(x<=120000 for x in numbers))):
                 offsets=tuple(x.decode("ascii") for x in values)
     return {"startupOffsets":offsets, "guardTimes":timing, "last":MARKERS[i-1].decode("ascii") if i else "NONE",

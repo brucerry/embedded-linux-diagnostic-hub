@@ -52,8 +52,8 @@ def guard_cost(raw):
     return (values.get(b'PRE','NONE'),values.get(b'POST','NONE'))
 
 OFFSET_PREFIX=b"HUB_PRIVATE_STARTUP_OFFSET"
-OFFSET_ROW=re.compile(rb"HUB_PRIVATE_STARTUP_OFFSET (SPAWN|IDENTITY|GUARD) (0|[1-9][0-9]{0,5})")
-OFFSET_ORDER=(b'SPAWN',b'IDENTITY',b'GUARD')
+OFFSET_ROW=re.compile(rb"HUB_PRIVATE_STARTUP_OFFSET (SPAWN|IDENTITY|POST_BEGIN|POST_LEASE|POST_OBSERVE|GUARD) (0|[1-9][0-9]{0,5})")
+OFFSET_ORDER=(b'SPAWN',b'IDENTITY',b'POST_BEGIN',b'POST_LEASE',b'POST_OBSERVE',b'GUARD')
 
 def startup_offsets(raw):
     rows=[x for x in raw.rpartition(b'\n')[0].splitlines() if x.startswith(OFFSET_PREFIX)]
@@ -61,12 +61,12 @@ def startup_offsets(raw):
     for i,line in enumerate(rows):
         row=OFFSET_ROW.fullmatch(line)
         if not row or i>=len(OFFSET_ORDER) or row[1]!=OFFSET_ORDER[i]:
-            return ('AMBIGUOUS',)*3
+            return ('AMBIGUOUS',)*len(OFFSET_ORDER)
         val=int(row[2])
         if val>120000 or (values and val<values[-1]):
-            return ('AMBIGUOUS',)*3
+            return ('AMBIGUOUS',)*len(OFFSET_ORDER)
         values.append(val)
-    return tuple(str(x) for x in values)+('NONE',)*(3-len(values))
+    return tuple(str(x) for x in values)+('NONE',)*(len(OFFSET_ORDER)-len(values))
 
 def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=None, on_offsets=None, on_arm):
     raw=bytearray()

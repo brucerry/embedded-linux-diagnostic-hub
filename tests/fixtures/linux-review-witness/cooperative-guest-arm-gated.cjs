@@ -8514,11 +8514,14 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
     sealInterrupted: sealInterruption !== null,
     ...plan.action === "finalize" ? { initialConfirmed, retainedConfirmed, sealRecovered: recoveredSeal } : {}
   });
-  const guardView = async (running) => {
+  const guardView = async (running, traceStartup = false) => {
+    if (traceStartup) privateStartupOffset("POST_BEGIN");
     gate();
     await backend.kernel.current(lease.handle);
     gate();
+    if (traceStartup) privateStartupOffset("POST_LEASE");
     const observed2 = await backend.effects.observe(backend.scope);
+    if (traceStartup) privateStartupOffset("POST_OBSERVE");
     gate();
     if (observed2.activity.root !== (running ? "active" : "inactive") || observed2.activity.stage !== "inactive" || observed2.activity.previous !== "inactive")
       throw Error("LINUX_LAUNCH_ACTIVITY");
@@ -8539,7 +8542,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
     const began = process.hrtime.bigint();
     let passed = false;
     try {
-      await guardView(running);
+      await guardView(running, running);
       gate();
       passed = true;
     } catch (error) {
@@ -9418,12 +9421,15 @@ function witnessPhase(label) {
     CHILD_IDENTITY_VERIFIED: "IDENTITY",
     POST_SPAWN_GUARD_VERIFIED: "GUARD"
   }[label];
-  if (checkpoint && privateStartupEpoch !== undefined) {
+  if (checkpoint) privateStartupOffset(checkpoint);
+  process.stderr.write("HUB_COOPERATIVE_LAUNCHER_PHASE " + label + "\n");
+}
+function privateStartupOffset(checkpoint) {
+  if (privateStartupEpoch !== undefined) {
     const ms = (process.hrtime.bigint() - privateStartupEpoch + 999999n) / 1000000n;
     if (ms >= 0n && ms <= 120000n)
       process.stderr.write("HUB_PRIVATE_STARTUP_OFFSET " + checkpoint + " " + ms.toString() + "\n");
   }
-  process.stderr.write("HUB_COOPERATIVE_LAUNCHER_PHASE " + label + "\n");
 }
 function cooperativeInspectionFailure(code, uid, stat = physicalFS.lstatSync) {
   if (code === "NATIVE_DIRECTORY_IDENTITY") {
