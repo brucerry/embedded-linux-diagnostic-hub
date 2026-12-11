@@ -1,0 +1,47 @@
+name: Hub frozen Web payload browser smoke
+on:
+  push:
+    branches: [ci/v060-web-payload-browser-20261212]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+        path: source
+        persist-credentials: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version: 24.24.0
+        package-manager-cache: false
+    - name: Rebuild and match exact retained bytes
+      working-directory: source
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+        test "$(git rev-parse 'HEAD^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+        npm ci --ignore-scripts --no-audit --no-fund
+        ./node_modules/.bin/vite build --mode web --base ./ --outDir "$RUNNER_TEMP/hub-web-payload"
+        node ../tests/private-web-payload/smoke.mjs "$PWD" "$RUNNER_TEMP/hub-web-payload"
+    - name: Test the visible packaged page on the selected engine
+      working-directory: source
+      env:
+        ENGINE: ${{ matrix.engine }}
+      run: |
+        set -euo pipefail
+        case "$ENGINE" in chromium|firefox|webkit) ;; *) exit 2 ;; esac
+        ./node_modules/.bin/playwright install --with-deps "$ENGINE"
+        node ../tests/private-web-payload/smoke.mjs "$PWD" "$RUNNER_TEMP/hub-web-payload" "$ENGINE"
