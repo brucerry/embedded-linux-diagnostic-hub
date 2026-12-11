@@ -8,10 +8,17 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from bridge import header
+from cooperative_packaged_guest import verify_observer
 from guest_pack_cooperative import FIXTURE, load_files, read_cooperative_manifest
 
 
 class ArchiveCustody(unittest.TestCase):
+    def test_exact_in_guest_observer_digest(self):
+        bundle = (FIXTURE / 'cooperative-guest-arm-gated.cjs').read_bytes()
+        verify_observer(bundle)
+        with self.assertRaisesRegex(ValueError, '^private observer mismatch$'):
+            verify_observer(bundle+b'\n')
+
     def test_current_archive_and_negative_controls(self):
         manifest = FIXTURE / 'cooperative-guest-files.sha256'
         expected = read_cooperative_manifest(FIXTURE)

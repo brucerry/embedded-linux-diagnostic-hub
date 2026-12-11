@@ -3,7 +3,7 @@ import hashlib
 import os
 import stat
 
-MANIFEST_SHA256='9c7585cbad9757756d6c11976b16914c3820f341b974928656a1780ea30ba2ae'
+MANIFEST_SHA256='ee621aad5698a332871069287fa00909895bc1574a0db63fe522a578fc17c6bc'
 
 FILES=('cooperative_packaged_guest.py','cooperative-packaged-guest.cjs','cooperative-guest-arm-gated.cjs',
        'run_cooperative_terminal.py','run_cooperative_supervisor.py','drive_guest_quit_terminal.py',

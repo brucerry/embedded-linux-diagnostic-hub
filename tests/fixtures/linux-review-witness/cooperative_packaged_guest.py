@@ -16,7 +16,7 @@ ROOT=HOME/'installed'
 ENVELOPE=HOME/'envelope'
 FIXTURE=Path('/fixture')
 DESC=FIXTURE/'diagnostic-hub-witness-payload.json'
-BUNDLE_SHA='ea1c06beeecb0f0d65a18f482303390fa9e5fb2c73d4e838f6ade52a33a3ec9c'
+BUNDLE_SHA='df8aeac0fced5ea594add5b501b27fea3d3a87fcfe00559aa1df450fbdb93179'
 def require(ok, stage):
     if not ok:
         raise ValueError(stage)
@@ -28,6 +28,9 @@ def fixed_read(path, cap, owner):
         data=stream.read(cap+1)
     require(len(data)==file.st_size,'unexpected guest input size')
     return data
+
+def verify_observer(bundle):
+    require(hashlib.sha256(bundle).hexdigest()==BUNDLE_SHA,'private observer mismatch')
 
 def compare_loader(app,has_bundled_files):
     base={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'}
@@ -70,7 +73,7 @@ def main():
     require(verify_installed(ROOT/'app',raw,uid)==81,'installed app differs')
     require(verify_installed(ENVELOPE/'app',raw,uid)==81,'launcher source differs')
     bundle=fixed_read(FIXTURE/'cooperative-guest-arm-gated.cjs',4*1024*1024,0)
-    require(hashlib.sha256(bundle).hexdigest()==BUNDLE_SHA,'private observer mismatch')
+    verify_observer(bundle)
     has_bundled_files=any(row['path'].startswith('app/usr/lib/') for row in json.loads(raw)['files'])
     loader_status,bundled_path=compare_loader(ENVELOPE/'app',has_bundled_files)
     print('HUB_COOPERATIVE_LOADER',loader_status,flush=True)
