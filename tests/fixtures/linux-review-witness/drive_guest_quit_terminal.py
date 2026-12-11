@@ -10,7 +10,9 @@ PROMPT=(b'Type "apply menu" or "apply no-menu" to apply this operation; '
         b'Enter/cancel leaves everything unchanged: ')
 CAP=65536
 
-PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'REVIEW_CONFIRMED',b'LAUNCH_ENTERED')
+PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'DRIVER_READY',b'REVIEW_INSPECTED',b'PROMPT_ENTERED',b'REVIEW_CONFIRMED',b'LAUNCH_ENTERED')
+INSPECT_FAILURES = {b'INSPECT_PROC_OWNER', b'INSPECT_PROC_UNREADABLE', b'INSPECT_DIRECTORY',
+                    b'INSPECT_HOST_IDENTITY', b'INSPECT_JOURNAL', b'INSPECT_DEADLINE', b'INSPECT_OTHER'}
 PHASE_PREFIX=b'HUB_COOPERATIVE_LAUNCHER_PHASE '
 
 def summarize_phase(raw):
@@ -19,6 +21,8 @@ def summarize_phase(raw):
     seen=[x[len(PHASE_PREFIX):] for x in complete if x.startswith(PHASE_PREFIX)]
     if not seen:
         return 'NONE'
+    if seen[-1] in INSPECT_FAILURES and tuple(seen[:-1])==PHASES[:PHASES.index(b'DRIVER_READY')+1]:
+        return seen[-1].decode('ascii')
     if tuple(seen)!=PHASES[:len(seen)]:
         return 'AMBIGUOUS'
     return seen[-1].decode('ascii')

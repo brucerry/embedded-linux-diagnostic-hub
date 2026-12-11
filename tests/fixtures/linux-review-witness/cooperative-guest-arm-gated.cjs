@@ -9074,7 +9074,16 @@ async function runLinuxPermanentSetup(host, choices, dataHome, prompts, desktop,
       state.native.operations,
       state.native.owner
     );
-    const review = await state.preparation.inspect();
+    if (fixtureMode === "normal-quit") witnessPhase("DRIVER_READY");
+    let review;
+    try {
+      review = await state.preparation.inspect();
+    } catch (error) {
+      if (fixtureMode === "normal-quit")
+        witnessPhase(cooperativeInspectionFailure(state.preparation.diagnostics().backend.code, host.uid));
+      throw error;
+    }
+    if (fixtureMode === "normal-quit") witnessPhase("REVIEW_INSPECTED");
     gate();
     requireRecovery(review);
     if (state.preparation.canRefuseKnownActiveRepair()) {
@@ -9108,6 +9117,7 @@ async function runLinuxPermanentSetup(host, choices, dataHome, prompts, desktop,
       requireRecovery();
       return reply2;
     } : (port) => port.review(request);
+    if (fixtureMode === "normal-quit") witnessPhase("PROMPT_ENTERED");
     let reply = await requestReview(choices.terminal ? prompts.terminal : prompts.gui);
     gate();
     if (reply.status === "unavailable" && !choices.terminal) {
@@ -9353,6 +9363,21 @@ function formatGuestQuitReceipt(challenge, observation) {
 // cooperative-guest-entry.ts
 function witnessPhase(label) {
   process.stderr.write("HUB_COOPERATIVE_LAUNCHER_PHASE " + label + "\n");
+}
+function cooperativeInspectionFailure(code, uid, stat = physicalFS.lstatSync) {
+  if (code === "NATIVE_DIRECTORY_IDENTITY") {
+    try {
+      const proc = stat("/proc");
+      if (proc.uid !== 0 && proc.uid !== uid) return "INSPECT_PROC_OWNER";
+    } catch {
+      return "INSPECT_PROC_UNREADABLE";
+    }
+    return "INSPECT_DIRECTORY";
+  }
+  if (code === "NATIVE_HOST_IDENTITY") return "INSPECT_HOST_IDENTITY";
+  if (code === "NATIVE_PREPARATION_JOURNAL") return "INSPECT_JOURNAL";
+  if (code === "NATIVE_DEADLINE") return "INSPECT_DEADLINE";
+  return "INSPECT_OTHER";
 }
 var home = "/home/tester";
 var root = home + "/installed";

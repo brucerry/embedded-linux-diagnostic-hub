@@ -90,7 +90,8 @@ def milestone_state(raw):
     phases=[(i,line[len(phase_prefix):]) for i,line in enumerate(lines) if line.startswith(phase_prefix)]
     stage="NONE"
     stage_kinds={b"NONE",b"JS_ENTRY",b"RUNTIME_READY",b"DESCRIPTOR_READY",b"NATIVE_READY",
-                 b"REVIEW_CONFIRMED",b"LAUNCH_ENTERED"}
+                 b"INSPECT_PROC_OWNER",b"INSPECT_PROC_UNREADABLE",b"INSPECT_DIRECTORY",b"INSPECT_HOST_IDENTITY",
+                 b"INSPECT_JOURNAL",b"INSPECT_DEADLINE",b"INSPECT_OTHER",b"DRIVER_READY",b"REVIEW_INSPECTED",b"PROMPT_ENTERED",b"REVIEW_CONFIRMED",b"LAUNCH_ENTERED"}
     if phases:
         stage="AMBIGUOUS"
         if len(phases)==1 and len(rows)==1:
