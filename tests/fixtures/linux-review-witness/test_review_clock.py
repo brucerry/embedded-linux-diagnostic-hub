@@ -24,7 +24,11 @@ phases(PHASES[5:7])
 out.write(DETAIL+b'\n'+PROMPT)
 out.flush()
 assert sys.stdin.buffer.readline()==b'apply no-menu\n'
-phases(PHASES[7:-1])
+phases(PHASES[7:8])
+if mode=='fresh-delayed': time.sleep(.65)
+phases(PHASES[8:9])
+if mode=='startup-stalled': time.sleep(1)
+phases(PHASES[9:-1])
 if mode=='no-arm': sys.exit(0)
 if mode=='late':
     time.sleep(5.2)
@@ -65,6 +69,12 @@ class Clock(unittest.TestCase):
     def test_duplicate(self):
         with self.assertRaisesRegex(ValueError,'^guest launch phases out of order$'): self.run_child('duplicate')
 
+    def test_confirmation_gives_fresh_review_its_own_window(self):
+        self.assertTrue(self.run_child('fresh-delayed',.4)['pidfdRetirementObserved'])
+    def test_startup_progress_cannot_extend_startup_window(self):
+        with patch.object(terminal,'STARTUP_WINDOW',.35):
+            with self.assertRaisesRegex(ValueError,'^guest startup witness deadline reached$'):
+                self.run_child('startup-stalled',.45)
     def test_missing_terminal_ack_marker(self):
         with self.assertRaisesRegex(ValueError,'^guest terminal ended before arm acknowledgement$'):
             self.run_child('missing-ack-marker')

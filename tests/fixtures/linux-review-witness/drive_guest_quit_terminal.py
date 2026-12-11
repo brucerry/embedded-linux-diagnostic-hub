@@ -13,7 +13,6 @@ CAP=65536
 PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'DRIVER_READY',b'REVIEW_INSPECTED',b'PROMPT_ENTERED',b'REVIEW_CONFIRMED',b'LAUNCH_ENTERED',
         b'CHILD_SPAWNED',b'STARTUP_READBACK_VERIFIED',b'QUIT_GUARDS_PASSED',b'ARM_ENDPOINT_VERIFIED',
         b'ARM_FRAME_QUEUED',b'ARM_ACKNOWLEDGED')
-AFTER_LAUNCH=frozenset(p.decode("ascii") for p in PHASES[PHASES.index(b"LAUNCH_ENTERED"):])
 FINAL_PHASE=PHASES[-1].decode("ascii")
 INSPECT_FAILURES = {b'INSPECT_PROC_OWNER', b'INSPECT_PROC_UNREADABLE', b'INSPECT_DIRECTORY',
                     b'INSPECT_HOST_IDENTITY', b'INSPECT_JOURNAL', b'INSPECT_DEADLINE', b'INSPECT_OTHER'}
@@ -31,24 +30,30 @@ def summarize_phase(raw):
         return 'AMBIGUOUS'
     return seen[-1].decode('ascii')
 
-def drive_terminal(master, review_deadline, deadline, *, on_phase=None, on_launch):
+def drive_terminal(master, started, windows, tail, *, on_phase=None, on_arm):
     raw=bytearray()
     try:
-        return _drive_terminal(master,review_deadline,deadline,raw,on_launch)
+        return _drive_terminal(master,started,windows,tail,raw,on_arm)
     finally:
         if on_phase is not None:
             on_phase(summarize_phase(bytes(raw)))
 
-def _drive_terminal(master,review_deadline,deadline,raw,on_launch):
+def _drive_terminal(master,started,windows,tail,raw,on_arm):
+    prepare,fresh,startup=windows
+    outer=started+prepare+fresh+startup+tail
     now=time.monotonic()
-    if not os.isatty(master) or not now < review_deadline < deadline <= now+70:
+    if not os.isatty(master) or not (0 <= now-started < prepare and 0 < outer-now <= 70):
         raise ValueError('invalid private terminal or deadline')
     confirmed=False
-    launched=False
+    step=0
+    limit=started+prepare
+    reasons=('guest review deadline reached','guest fresh review deadline reached',
+             'guest startup witness deadline reached','guest terminal deadline reached')
+    gates=('REVIEW_CONFIRMED','LAUNCH_ENTERED','ARM_FRAME_QUEUED')
+    phase_order=tuple(p.decode('ascii') for p in PHASES)
     while True:
-        limit=deadline if launched else review_deadline
         if not select.select([master],[],[],max(0,limit-time.monotonic()))[0] or time.monotonic()>=limit:
-            raise ValueError('guest terminal deadline reached' if launched else 'guest review deadline reached')
+            raise ValueError(reasons[step])
         try:
             chunk=os.read(master,min(4096,CAP+1-len(raw)))
         except OSError as exc:
@@ -56,7 +61,7 @@ def _drive_terminal(master,review_deadline,deadline,raw,on_launch):
                 raise
             chunk=b''
         if not chunk:
-            if not launched:
+            if step<2:
                 raise ValueError('guest terminal ended before launch')
             if summarize_phase(bytes(raw))!=FINAL_PHASE:
                 raise ValueError('guest terminal ended before arm acknowledgement')
@@ -69,11 +74,21 @@ def _drive_terminal(master,review_deadline,deadline,raw,on_launch):
         phase=summarize_phase(bytes(raw))
         if phase=='AMBIGUOUS':
             raise ValueError('guest launch phases out of order')
-        if not launched and phase in AFTER_LAUNCH:
-            if not confirmed:
-                raise ValueError('guest launched before terminal confirmation')
-            launched=True
-            on_launch(time.monotonic())
+        if phase in phase_order:
+            at=time.monotonic()
+            while step<3 and phase_order.index(phase)>=phase_order.index(gates[step]):
+                if not confirmed:
+                    raise ValueError('guest launched before terminal confirmation')
+                if at>=limit:
+                    raise ValueError(reasons[step])
+                step+=1
+                if step==1:
+                    limit=min(at+fresh,started+prepare+fresh)
+                elif step==2:
+                    limit=min(at+startup,started+prepare+fresh+startup)
+                else:
+                    limit=min(at+tail,outer)
+                    on_arm(at)
         if not confirmed and PROMPT in raw:
             panel=(DETAIL+b'\r\n'+PROMPT)
             if phase!='PROMPT_ENTERED' or not raw.endswith(panel):

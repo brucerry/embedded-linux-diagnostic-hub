@@ -21,7 +21,7 @@ def prearm_exit(launcher):
 
 WITNESS_WINDOW=4.9
 
-def observe_launch(argv, terminal, challenge, guest_uid, *, on_started, await_review):
+def observe_launch(argv, terminal, challenge, guest_uid, *, on_started, await_arm):
     if type(guest_uid) is not int or guest_uid <= 0 or (os.getuid(),os.geteuid()) != (guest_uid,guest_uid):
         raise ValueError('dedicated guest UID required')
     if not os.isatty(terminal):
@@ -34,8 +34,8 @@ def observe_launch(argv, terminal, challenge, guest_uid, *, on_started, await_re
         endpoint.close()
         try:
             on_started()
-            launch_at=await_review()
-            with arm_exchange(monitor,launcher.pid,challenge,launch_at+WITNESS_WINDOW,require_uid=guest_uid) as (pid,start,fd):
+            arm_at=await_arm()
+            with arm_exchange(monitor,launcher.pid,challenge,arm_at+WITNESS_WINDOW,require_uid=guest_uid) as (pid,start,fd):
                 if (pid,start) in baseline:
                     raise ValueError('process existed before test launch')
                 retired=retirement_time(fd,time.monotonic()+WITNESS_WINDOW)

@@ -9,41 +9,45 @@ from parse_guest_quit_receipt import join_receipt
 from run_cooperative_supervisor import WITNESS_WINDOW, observe_launch
 
 REVIEW_WINDOW=16
+FRESH_REVIEW_WINDOW=16
+STARTUP_WINDOW=16
 TERMINAL_TAIL=4*WITNESS_WINDOW+1
 
 def run_cooperative_terminal(argv, challenge, guest_uid):
     master,slave=pty.openpty()
     future=None
     phases=[]
-    review=Queue(maxsize=2)
-    review_deadline=None
+    arm=Queue(maxsize=2)
+    arm_deadline=None
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
             def start_terminal():
-                nonlocal future,slave,review_deadline
+                nonlocal future,slave,arm_deadline
                 os.close(slave)
                 slave=None
-                review_deadline=time.monotonic()+REVIEW_WINDOW
+                started=time.monotonic()
+                windows=(REVIEW_WINDOW,FRESH_REVIEW_WINDOW,STARTUP_WINDOW)
+                arm_deadline=started+sum(windows)
                 def observe_terminal():
                     try:
-                        return drive_terminal(master,review_deadline,review_deadline+TERMINAL_TAIL,
-                                              on_phase=phases.append,on_launch=review.put_nowait)
+                        return drive_terminal(master,started,windows,TERMINAL_TAIL,
+                                              on_phase=phases.append,on_arm=arm.put_nowait)
                     except Exception as error:
-                        review.put_nowait(error)
+                        arm.put_nowait(error)
                         raise
                 future=pool.submit(observe_terminal)
-            def await_review():
+            def await_arm():
                 try:
-                    result=review.get(timeout=max(0,review_deadline-time.monotonic()))
+                    result=arm.get(timeout=max(0,arm_deadline-time.monotonic()))
                 except Empty:
-                    raise ValueError('guest review deadline reached') from None
+                    raise ValueError('guest pre-arm absolute deadline reached') from None
                 if isinstance(result,Exception):
                     raise result
-                if result>=review_deadline:
-                    raise ValueError('guest review deadline reached')
+                if result>=arm_deadline:
+                    raise ValueError('guest pre-arm absolute deadline reached')
                 return result
             independent=observe_launch(argv,slave,challenge,guest_uid,on_started=start_terminal,
-                                       await_review=await_review)
+                                       await_arm=await_arm)
             raw=future.result(timeout=3)
             return join_receipt(raw,challenge,independent)
     finally:
