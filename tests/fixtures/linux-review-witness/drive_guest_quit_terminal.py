@@ -1,6 +1,7 @@
 """Private fixture terminal only; issue one allowlisted reply after exact review."""
 import errno
 import os
+import re
 import select
 import time
 
@@ -17,6 +18,8 @@ PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'DRIVE
 FINAL_PHASE=PHASES[-1].decode("ascii")
 INSPECT_FAILURES = {b'INSPECT_PROC_OWNER', b'INSPECT_PROC_UNREADABLE', b'INSPECT_DIRECTORY',
                     b'INSPECT_HOST_IDENTITY', b'INSPECT_JOURNAL', b'INSPECT_DEADLINE', b'INSPECT_OTHER'}
+GUARD_FAILURES={b'GUARD_REVIEW_CHANGED', b'GUARD_ACTIVITY_CHANGED', b'GUARD_INVENTORY_REFUSED',
+                b'GUARD_PRODUCT_DEADLINE', b'GUARD_OTHER_REFUSAL'}
 PHASE_PREFIX=b'HUB_COOPERATIVE_LAUNCHER_PHASE '
 
 def summarize_phase(raw):
@@ -27,17 +30,36 @@ def summarize_phase(raw):
         return 'NONE'
     if seen[-1] in INSPECT_FAILURES and tuple(seen[:-1])==PHASES[:PHASES.index(b'DRIVER_READY')+1]:
         return seen[-1].decode('ascii')
+    if seen[-1] in GUARD_FAILURES and tuple(seen[:-1])==PHASES[:PHASES.index(b'CHILD_IDENTITY_VERIFIED')+1]:
+        return seen[-1].decode('ascii')
     if tuple(seen)!=PHASES[:len(seen)]:
         return 'AMBIGUOUS'
     return seen[-1].decode('ascii')
 
-def drive_terminal(master, started, windows, tail, *, on_phase=None, on_arm):
+GUARD_TIMING_PREFIX=b"HUB_PRIVATE_GUARD_COST"
+GUARD_TIMING_ROW=re.compile(rb"HUB_PRIVATE_GUARD_COST (PRE|POST) (0|[1-9][0-9]{0,5}) (PASSED|REFUSED)")
+
+def guard_cost(raw):
+    rows=[x for x in raw.rpartition(b'\n')[0].splitlines() if x.startswith(GUARD_TIMING_PREFIX)]
+    values={}
+    for line in rows:
+        row=GUARD_TIMING_ROW.fullmatch(line)
+        if not row or row[1] in values or int(row[2])>120000:
+            return ('AMBIGUOUS','AMBIGUOUS')
+        values[row[1]]=row[2].decode('ascii')+':'+row[3].decode('ascii')
+    if b'POST' in values and (tuple(values)!=(b'PRE',b'POST') or not values[b'PRE'].endswith(':PASSED')):
+        return ('AMBIGUOUS','AMBIGUOUS')
+    return (values.get(b'PRE','NONE'),values.get(b'POST','NONE'))
+
+def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=None, on_arm):
     raw=bytearray()
     try:
         return _drive_terminal(master,started,windows,tail,raw,on_arm)
     finally:
         if on_phase is not None:
             on_phase(summarize_phase(bytes(raw)))
+        if on_cost is not None:
+            on_cost(guard_cost(bytes(raw)))
 
 def _drive_terminal(master,started,windows,tail,raw,on_arm):
     prepare,fresh,startup=windows

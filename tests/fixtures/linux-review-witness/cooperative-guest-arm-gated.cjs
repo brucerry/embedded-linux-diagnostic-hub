@@ -8407,6 +8407,22 @@ function environment(input, plan) {
 }
 var launchCustody = /* @__PURE__ */ new WeakMap();
 var retainedLaunches = /* @__PURE__ */ new Set();
+function postSpawnGuardFailure(error) {
+  const code = error instanceof Error ? error.message : "";
+  switch (code) {
+    case "LINUX_LAUNCH_CHANGED": return "GUARD_REVIEW_CHANGED";
+    case "LINUX_LAUNCH_ACTIVITY": return "GUARD_ACTIVITY_CHANGED";
+    case "NATIVE_PAYLOAD_SIZE":
+    case "NATIVE_PAYLOAD_CHANGED":
+    case "NATIVE_PAYLOAD_CHECKSUM":
+    case "NATIVE_FOREIGN_CONTENT":
+    case "NATIVE_INVENTORY_BOUND":
+    case "NATIVE_INVENTORY_CHANGED":
+      return "GUARD_INVENTORY_REFUSED";
+    case "LINUX_LAUNCH_DEADLINE": return "GUARD_PRODUCT_DEADLINE";
+    default: return "GUARD_OTHER_REFUSAL";
+  }
+}
 function createLinuxOwnedLaunch(input, window, desktop, operations, processHost, enableReadback = false, quitSelection, sealSelection) {
   if (typeof enableReadback !== "boolean") throw Error("LINUX_LAUNCH_READBACK_MODE");
   if (!operations || !processHost) throw Error("LINUX_LAUNCH_HOST_UNADMITTED");
@@ -8514,6 +8530,29 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
     if (linuxModelReviewSHA256(normalized) !== linuxModelReviewSHA256(expectedReview))
       throw Error("LINUX_LAUNCH_CHANGED");
   };
+  const startupGuard = async (running) => {
+    if (!cooperativeQuit) {
+      await guardView(running);
+      gate();
+      return;
+    }
+    const began = process.hrtime.bigint();
+    let passed = false;
+    try {
+      await guardView(running);
+      gate();
+      passed = true;
+    } catch (error) {
+      if (running) witnessPhase(postSpawnGuardFailure(error));
+      throw error;
+    } finally {
+      const ms = (process.hrtime.bigint() - began + 999999n) / 1000000n;
+      if (ms >= 0n && ms <= 120000n) {
+        process.stderr.write("HUB_PRIVATE_GUARD_COST " + (running ? "POST" : "PRE") +
+          " " + ms.toString() + " " + (passed ? "PASSED" : "REFUSED") + "\n");
+      }
+    }
+  };
   const releaseReservation = async () => {
     pending = "reservation-release";
     reservation = "unknown";
@@ -8601,7 +8640,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
         lease = { handle: lease.handle, identity: JSON.parse(JSON.stringify(actual)) };
         reservation = "held";
         pending = "prelaunch-review";
-        await guardView(false);
+        await startupGuard(false);
         if (plan.action === "finalize" && plan.review.history?.cleanup?.seal && plan.review.history.cleanup.seal.state !== "published") {
           pending = "retained-seal-recovery";
           const returned2 = await backend.recoverRetainedSeal(
@@ -8755,8 +8794,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
         if (exited || closed) throw Error("LINUX_LAUNCH_EARLY_CLOSE");
         identityObserved = true;
         if (cooperativeQuit) witnessPhase("CHILD_IDENTITY_VERIFIED");
-        await guardView(true);
-        gate();
+        await startupGuard(true);
         if (cooperativeQuit) witnessPhase("POST_SPAWN_GUARD_VERIFIED");
         if (readback) {
           pending = "setup-readback";

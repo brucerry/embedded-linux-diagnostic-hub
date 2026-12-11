@@ -1,7 +1,8 @@
 """Bounded diagnostic-console capture: no payload or raw log publication."""
 from boot_profile import BODY_ERRORS,BODY_SOURCES
-from drive_guest_quit_terminal import FINAL_PHASE, INSPECT_FAILURES, PHASES
+from drive_guest_quit_terminal import FINAL_PHASE, GUARD_FAILURES, INSPECT_FAILURES, PHASES
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -90,7 +91,7 @@ def milestone_state(raw):
     phase_prefix=b"HUB_COOPERATIVE_LAUNCHER_LAST "
     phases=[(i,line[len(phase_prefix):]) for i,line in enumerate(lines) if line.startswith(phase_prefix)]
     stage="NONE"
-    stage_kinds={b"NONE", *PHASES, *INSPECT_FAILURES}
+    stage_kinds={b"NONE", *PHASES, *INSPECT_FAILURES, *GUARD_FAILURES}
     if phases:
         stage="AMBIGUOUS"
         if len(phases)==1 and len(rows)==1:
@@ -99,7 +100,14 @@ def milestone_state(raw):
             if (phase in stage_kinds and rows[0][0]<where and
                 (completion not in lines or where<lines.index(completion))):
                 stage=phase.decode("ascii")
-    return {"last":MARKERS[i-1].decode("ascii") if i else "NONE",
+    budget_rows=[line for line in lines if line.startswith(b"HUB_COOPERATIVE_GUARD_TIMES")]
+    word=rb"(?:NONE|AMBIGUOUS|(?:0|[1-9][0-9]{0,5}):(?:PASSED|REFUSED))"
+    timing=None
+    if len(budget_rows)==1:
+        row=re.fullmatch(rb"HUB_COOPERATIVE_GUARD_TIMES ("+word+rb") ("+word+rb")",budget_rows[0])
+        if row and all(b":" not in v or int(v.split(b":",1)[0])<=120000 for v in row.groups()):
+            timing=tuple(v.decode("ascii") for v in row.groups())
+    return {"guardTimes":timing, "last":MARKERS[i-1].decode("ascii") if i else "NONE",
             "expected":MARKERS[i].decode("ascii") if i<len(MARKERS) else "END",
             "observed":actual[i].decode("ascii") if i<len(actual) else "END",
             "refused":REFUSED in lines,

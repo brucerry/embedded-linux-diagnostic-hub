@@ -17,6 +17,7 @@ def run_cooperative_terminal(argv, challenge, guest_uid):
     master,slave=pty.openpty()
     future=None
     phases=[]
+    timings=[]
     arm=Queue(maxsize=2)
     arm_deadline=None
     try:
@@ -31,7 +32,7 @@ def run_cooperative_terminal(argv, challenge, guest_uid):
                 def observe_terminal():
                     try:
                         return drive_terminal(master,started,windows,TERMINAL_TAIL,
-                                              on_phase=phases.append,on_arm=arm.put_nowait)
+                                              on_phase=phases.append,on_cost=timings.append,on_arm=arm.put_nowait)
                     except Exception as error:
                         arm.put_nowait(error)
                         raise
@@ -51,6 +52,8 @@ def run_cooperative_terminal(argv, challenge, guest_uid):
             raw=future.result(timeout=3)
             return join_receipt(raw,challenge,independent)
     finally:
+        if len(timings)==1:
+            print('HUB_COOPERATIVE_GUARD_TIMES',*timings[0],flush=True)
         print('HUB_COOPERATIVE_LAUNCHER_LAST',phases[0] if len(phases)==1 else 'NONE',flush=True)
         if slave is not None:
             os.close(slave)

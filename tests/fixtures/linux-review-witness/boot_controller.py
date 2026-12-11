@@ -38,6 +38,8 @@ def run(argv, path, *, timeout=165):
         shutdown="UNVERIFIED"
     print("COOPERATIVE_BOOT_OBSERVED",route["last"],route["expected"],route["observed"],
           "REFUSED" if route["refused"] else "NO_EXPLICIT_REFUSAL",route["stop"],route["detail"],route["prearm"],route["loader"],route["launcher"],shutdown,flush=True)
+    if route['guardTimes'] is not None:
+        print('COOPERATIVE_POST_REVIEW_GUARD_MS',*route['guardTimes'],'NON_QUALIFYING',flush=True)
     count=verify(exit_code,serial)
     if shutdown!="GUEST_SHUTDOWN":
         raise ValueError("guest shutdown evidence not verified")
