@@ -5694,7 +5694,7 @@ function createBackend(selected, window, ops, preparing, retainedHistory = false
       verifiedManifestSHA256: manifestHash(release)
     };
   };
-  const observe = (scope) => {
+  const observe = (scope, traceStartup = false) => {
     scopeCheck(scope);
     if (plan.action !== "uninstall-current") {
       if (maybeStat(work + "-uninstall") && !completedRemoval)
@@ -5702,6 +5702,7 @@ function createBackend(selected, window, ops, preparing, retainedHistory = false
       completedRemoval?.completed();
     }
     const source2 = sourceObservation();
+    if (traceStartup) privateStartupOffset("POST_SOURCE");
     const workStat = maybeStat(work);
     let journal = null;
     let journalOriginal = null;
@@ -5802,6 +5803,7 @@ function createBackend(selected, window, ops, preparing, retainedHistory = false
     const sampledActivity = activity(
       lineage.map((entry3) => work + "/previous-" + entry3.journal.transactionId)
     );
+    if (traceStartup) privateStartupOffset("POST_ACTIVITY");
     lineage = lineage.map((entry3, index) => ({
       ...entry3,
       activity: sampledActivity["retained-" + index]
@@ -5839,7 +5841,11 @@ function createBackend(selected, window, ops, preparing, retainedHistory = false
     const view = {
       parents: parents(),
       source: source2,
-      root: payload(fixed.root),
+      root: (() => {
+        const installed = payload(fixed.root);
+        if (traceStartup) privateStartupOffset("POST_INSTALLED");
+        return installed;
+      })(),
       stage: payload(fixed.stage),
       previous: payload(fixed.previous),
       journal,
@@ -6569,8 +6575,8 @@ function createBackend(selected, window, ops, preparing, retainedHistory = false
         return observe(copy3(scope));
       });
     },
-    observe(scope) {
-      return protect(() => observe(copy3(scope)));
+    observe(scope, traceStartup = false) {
+      return protect(() => observe(copy3(scope), traceStartup));
     },
     journal(scope, expected, next) {
       return protect(async () => {
@@ -8520,7 +8526,7 @@ function createLinuxOwnedLaunch(input, window, desktop, operations, processHost,
     await backend.kernel.current(lease.handle);
     gate();
     if (traceStartup) privateStartupOffset("POST_LEASE");
-    const observed2 = await backend.effects.observe(backend.scope);
+    const observed2 = await backend.effects.observe(backend.scope, traceStartup);
     if (traceStartup) privateStartupOffset("POST_OBSERVE");
     gate();
     if (observed2.activity.root !== (running ? "active" : "inactive") || observed2.activity.stage !== "inactive" || observed2.activity.previous !== "inactive")
