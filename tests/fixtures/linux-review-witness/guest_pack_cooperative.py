@@ -13,6 +13,7 @@ import bridge
 import publish
 from guest_source_modes import bind_members,write_member
 from cooperative_guest_files import load_files
+from prepare_cooperative_profile import read_record
 
 FIXTURE=Path(__file__).resolve().parent
 EXTRA=("admit_launch.py","verify_installed.py","wm_close.py","linux-private-display-control.py",
@@ -21,6 +22,22 @@ APPS=("sh","su","id","mount","stat","poweroff","sleep","hexdump","cat","rm","kil
 
 def require(ok,label):
     if not ok: raise ValueError(label)
+
+def read_cooperative_manifest(directory):
+    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
+    fd=os.open(directory,flags)
+    try:
+        raw=read_record(fd,'cooperative-guest-files.sha256',8192)
+    finally:
+        os.close(fd)
+    require(hashlib.sha256(raw).hexdigest()=='a0cc0b43a8a967fe9d7bb378eed7759f0d44efc7798ce6372018ffc29d23199c',
+            'cooperative fixture manifest changed')
+    expected={}
+    for line in raw.decode('ascii').splitlines():
+        row=re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9_.-]+)',line)
+        require(row is not None and row[2] not in expected,'cooperative fixture manifest syntax')
+        expected[row[2]]=row[1]
+    return expected
 
 def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=None,cooperative=False):
     os.umask(0o077)
@@ -36,14 +53,7 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=
     cooperative_members=()
     if cooperative:
         require(not synthetic and source_inputs is not None, "cooperative guest needs authentic installed source")
-        raw_manifest=publish.read_owned(FIXTURE/'cooperative-guest-files.sha256',8192)
-        require(hashlib.sha256(raw_manifest).hexdigest()=='a0cc0b43a8a967fe9d7bb378eed7759f0d44efc7798ce6372018ffc29d23199c',
-                'cooperative fixture manifest changed')
-        expected={}
-        for line in raw_manifest.decode('ascii').splitlines():
-            row=re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9_.-]+)',line)
-            require(row is not None and row[2] not in expected,'cooperative fixture manifest syntax')
-            expected[row[2]]=row[1]
+        expected=read_cooperative_manifest(FIXTURE)
         cooperative_members=load_files(FIXTURE,expected)
     raw=publish.read_owned(runtime,1048576)
     table=bridge.document(raw)
