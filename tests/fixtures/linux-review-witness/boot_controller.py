@@ -37,7 +37,7 @@ def run(argv, path, *, timeout=165):
     except ValueError:
         shutdown="UNVERIFIED"
     print("COOPERATIVE_BOOT_OBSERVED",route["last"],route["expected"],route["observed"],
-          "REFUSED" if route["refused"] else "NO_EXPLICIT_REFUSAL",route["stop"],route["detail"],route["prearm"],shutdown,flush=True)
+          "REFUSED" if route["refused"] else "NO_EXPLICIT_REFUSAL",route["stop"],route["detail"],route["prearm"],route["loader"],route["launcher"],shutdown,flush=True)
     count=verify(exit_code,serial)
     if shutdown!="GUEST_SHUTDOWN":
         raise ValueError("guest shutdown evidence not verified")

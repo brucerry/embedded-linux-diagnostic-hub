@@ -9023,8 +9023,10 @@ async function runLinuxPermanentSetup(host, choices, dataHome, prompts, desktop,
       JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
     );
     if (manifest2.version !== host.version) throw Error("LINUX_PERMANENT_SOURCE_VERSION");
+    if (fixtureMode === "normal-quit") witnessPhase("DESCRIPTOR_READY");
     state.candidate = createLinuxNativeHost(host.sourceRoot, manifest2);
     state.native = await state.candidate;
+    if (fixtureMode === "normal-quit") witnessPhase("NATIVE_READY");
     gate();
     state.phase = "preparing";
     if (choices.operation === "uninstall-current") {
@@ -9118,6 +9120,7 @@ async function runLinuxPermanentSetup(host, choices, dataHome, prompts, desktop,
     }
     if (reply.status !== "confirmed" || typeof reply.menu !== "boolean")
       throw Error("LINUX_PERMANENT_PROMPT_UNSETTLED");
+    if (fixtureMode === "normal-quit") witnessPhase("REVIEW_CONFIRMED");
     state.phase = "fresh-review";
     const fresh2 = await state.preparation.inspect();
     gate();
@@ -9159,6 +9162,7 @@ async function runLinuxPermanentSetup(host, choices, dataHome, prompts, desktop,
         quitSelection,
         sealSelection
       );
+      if (fixtureMode === "normal-quit") witnessPhase("LAUNCH_ENTERED");
       const result2 = await state.launch.run();
       if (fixtureMode === "seal-preparation" && result2.verdict === "SEAL_PREPARATION_PAUSED") {
         state.phase = "fixture-paused";
@@ -9347,6 +9351,9 @@ function formatGuestQuitReceipt(challenge, observation) {
 }
 
 // cooperative-guest-entry.ts
+function witnessPhase(label) {
+  process.stderr.write("HUB_COOPERATIVE_LAUNCHER_PHASE " + label + "\n");
+}
 var home = "/home/tester";
 var root = home + "/installed";
 var version2 = "0.6.0";
@@ -9356,6 +9363,7 @@ async function runCooperativeGuestEntry() {
   const auth = process.env.XAUTHORITY;
   if (process.platform !== "linux" || process.arch !== "x64" || !process.versions.electron || process.env.ELECTRON_RUN_AS_NODE !== "1" || uid2 === void 0 || uid2 <= 0 || uid2 !== euid2 || process.env.HOME !== home || !display || !/^:[0-9]+(?:\.0)?$/.test(display) || !auth?.startsWith(home + "/") || auth.split("/").includes("..") || !process.stdin.isTTY || !process.stdout.isTTY)
     throw Error("COOPERATIVE_GUEST_PRECONDITIONS");
+  witnessPhase("RUNTIME_READY");
   const choices = linuxPermanentArguments([
     "--install-directory",
     root,

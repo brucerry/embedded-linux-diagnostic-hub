@@ -1,5 +1,6 @@
 """Dedicated no-NIC guest fixture entry, after stock private display setup."""
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -14,7 +15,7 @@ HOME=Path('/home/tester')
 ROOT=HOME/'installed'
 FIXTURE=Path('/fixture')
 DESC=FIXTURE/'diagnostic-hub-witness-payload.json'
-BUNDLE_SHA='4119811da34ae9a7ed920c6ce8d51cfc5f4fba0eee580f1e1c5051e46a6a0e46'
+BUNDLE_SHA='f404b1a28679df7ed4abf9e1fe7bf887346bebdde610ecba260f510af72f56b0'
 def require(ok, stage):
     if not ok:
         raise ValueError(stage)
@@ -26,6 +27,27 @@ def fixed_read(path, cap, owner):
         data=stream.read(cap+1)
     require(len(data)==file.st_size,'unexpected guest input size')
     return data
+
+def compare_loader(app,has_bundled_files):
+    base={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'}
+    bundled=app/'usr/lib'
+    if has_bundled_files:
+        st=bundled.lstat()
+        require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and not st.st_mode&0o022 and
+                bundled.resolve(strict=True)==bundled,'unverified bundled library directory')
+    def resolves(env):
+        outcome=subprocess.run(['/lib64/ld-linux-x86-64.so.2','--list',str(app/'diagnostic-hub')],
+                               env=env,capture_output=True,timeout=8)
+        return (outcome.returncode==0 and b'=>' in outcome.stdout and
+                b'not found' not in outcome.stdout+outcome.stderr)
+    plain=resolves(base)
+    if not has_bundled_files:
+        return ('NO_BUNDLED_LIBS', '') if plain else ('PACKAGED_UNRESOLVED', None)
+    aligned={**base,'LD_LIBRARY_PATH':str(bundled)}
+    packaged=resolves(aligned)
+    if not packaged:
+        return 'PACKAGED_UNRESOLVED',None
+    return ('BOTH_RESOLVE' if plain else 'BUNDLED_PATH_REQUIRED'),str(bundled)
 
 def main():
     uid=os.getuid()
@@ -47,11 +69,17 @@ def main():
     require(verify_installed(ROOT/'app',raw,uid)==81,'installed app differs')
     bundle=fixed_read(FIXTURE/'cooperative-guest-arm-gated.cjs',4*1024*1024,0)
     require(hashlib.sha256(bundle).hexdigest()==BUNDLE_SHA,'private observer mismatch')
+    has_bundled_files=any(row['path'].startswith('app/usr/lib/') for row in json.loads(raw)['files'])
+    loader_status,bundled_path=compare_loader(ROOT/'app',has_bundled_files)
+    print('HUB_COOPERATIVE_LOADER',loader_status,flush=True)
+    require(bundled_path is not None,'guest bundled loader dependencies unresolved')
     os.environ.clear()
     os.environ.update(HOME=str(HOME),PATH='/usr/bin:/bin',LANG='C.UTF-8',LC_ALL='C.UTF-8',
                       DISPLAY=display,XAUTHORITY=str(auth),ELECTRON_RUN_AS_NODE='1',
                       LIBGL_DRIVERS_PATH='/lib/x86_64-linux-gnu/dri',FONTCONFIG_FILE='/etc/fonts/fonts.conf',
                       PYTHONDONTWRITEBYTECODE='1')
+    if bundled_path:
+        os.environ['LD_LIBRARY_PATH']=bundled_path
     result=run_cooperative_terminal([str(ROOT/'app/diagnostic-hub'),str(FIXTURE/'cooperative-packaged-guest.cjs')],secrets.token_hex(16),uid)
     require(result=={'appProtocolAccepted':True,'peerEOFObserved':True,'pidfdRetirementObserved':True,
                      'releaseQualified':False,'memoryQualified':False},'incomplete cooperative diagnostic')

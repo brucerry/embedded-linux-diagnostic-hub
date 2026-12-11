@@ -10,10 +10,30 @@ PROMPT=(b'Type "apply menu" or "apply no-menu" to apply this operation; '
         b'Enter/cancel leaves everything unchanged: ')
 CAP=65536
 
-def drive_terminal(master, deadline):
+PHASES=(b'JS_ENTRY',b'RUNTIME_READY',b'DESCRIPTOR_READY',b'NATIVE_READY',b'REVIEW_CONFIRMED',b'LAUNCH_ENTERED')
+PHASE_PREFIX=b'HUB_COOPERATIVE_LAUNCHER_PHASE '
+
+def summarize_phase(raw):
+    # Observe complete lines only; these labels do not alter the arm verdict.
+    complete=raw.rpartition(b'\n')[0].splitlines()
+    seen=[x[len(PHASE_PREFIX):] for x in complete if x.startswith(PHASE_PREFIX)]
+    if not seen:
+        return 'NONE'
+    if tuple(seen)!=PHASES[:len(seen)]:
+        return 'AMBIGUOUS'
+    return seen[-1].decode('ascii')
+
+def drive_terminal(master, deadline, *, on_phase=None):
+    raw=bytearray()
+    try:
+        return _drive_terminal(master,deadline,raw)
+    finally:
+        if on_phase is not None:
+            on_phase(summarize_phase(bytes(raw)))
+
+def _drive_terminal(master, deadline, raw):
     if not os.isatty(master) or not 0 < deadline-time.monotonic() <= 70:
         raise ValueError('invalid private terminal or deadline')
-    raw=bytearray()
     confirmed=False
     while time.monotonic()<deadline:
         if not select.select([master],[],[],max(0,deadline-time.monotonic()))[0]:

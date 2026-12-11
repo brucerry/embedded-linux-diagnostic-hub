@@ -73,12 +73,40 @@ def milestone_state(raw):
         if (detail in {"ARM_EXCHANGE:ARM_NO_BYTES","ARM_EXCHANGE:ARM_TRUNCATED"} and
             len(witness)==1 and len(witness[0])==2 and witness[0][1] in kinds):
             prearm=witness[0][1].decode("ascii")
+    prefix=b"HUB_COOPERATIVE_LOADER "
+    rows=[(i,line[len(prefix):]) for i,line in enumerate(lines) if line.startswith(prefix)]
+    loader="NONE"
+    if rows:
+        loader="AMBIGUOUS"
+        if len(rows)==1:
+            index,value=rows[0]
+            dispatch=b"HUB_COOPERATIVE_PROFILE_DISPATCH"
+            completion=b"HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY"
+            if (value in {b"BOTH_RESOLVE",b"BUNDLED_PATH_REQUIRED",b"NO_BUNDLED_LIBS",b"PACKAGED_UNRESOLVED"} and
+                lines.count(dispatch)==1 and lines.index(dispatch)<index and
+                (completion not in lines or index<lines.index(completion))):
+                loader=value.decode("ascii")
+    phase_prefix=b"HUB_COOPERATIVE_LAUNCHER_LAST "
+    phases=[(i,line[len(phase_prefix):]) for i,line in enumerate(lines) if line.startswith(phase_prefix)]
+    stage="NONE"
+    stage_kinds={b"NONE",b"JS_ENTRY",b"RUNTIME_READY",b"DESCRIPTOR_READY",b"NATIVE_READY",
+                 b"REVIEW_CONFIRMED",b"LAUNCH_ENTERED"}
+    if phases:
+        stage="AMBIGUOUS"
+        if len(phases)==1 and len(rows)==1:
+            where,phase=phases[0]
+            completion=b"HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY"
+            if (phase in stage_kinds and rows[0][0]<where and
+                (completion not in lines or where<lines.index(completion))):
+                stage=phase.decode("ascii")
     return {"last":MARKERS[i-1].decode("ascii") if i else "NONE",
             "expected":MARKERS[i].decode("ascii") if i<len(MARKERS) else "END",
             "observed":actual[i].decode("ascii") if i<len(actual) else "END",
             "refused":REFUSED in lines,
             "stop":stops[0] if len(stops)==1 else ("AMBIGUOUS" if stops else "NONE"),
-            "detail":detail,"prearm":prearm,"valid":exact and REFUSED not in lines and not stops and not details and not witness}
+            "detail":detail,"prearm":prearm,"loader":loader,"launcher":stage,
+            "valid":exact and REFUSED not in lines and not stops and not details and not witness and
+                    loader in {"BOTH_RESOLVE","BUNDLED_PATH_REQUIRED","NO_BUNDLED_LIBS"} and stage=="LAUNCH_ENTERED"}
 
 def verify(exit_code, raw):
     if exit_code!=0:
