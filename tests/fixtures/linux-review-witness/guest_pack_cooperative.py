@@ -83,7 +83,15 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=
     data("etc/hosts",b"127.0.0.1 localhost\n")
     data("fixture/ids",f"HUB_EXPECT_UID={uid}\nHUB_EXPECT_GID={gid}\nHUB_RECORDS_MODE={'synthetic' if synthetic else 'authentic'}\n".encode())
     data("init",(FIXTURE/"guest-init.sh").read_bytes(),0o755)
-    data("verify",(FIXTURE/"guest-verify.sh").read_bytes(),0o755)
+    verify=(FIXTURE/"guest-verify.sh").read_bytes()
+    if cooperative:
+        stock=b"/fixture/launch.py"
+        if verify.count(stock)!=1 or not verify.endswith(stock+b"\n"):
+            raise ValueError("stock launch control changed")
+        verify=verify[:-len(stock)-1]+b"/fixture/boot_profile.py\n"
+        data("fixture/boot-profile",b"cooperative-quit-v1\n",0o444)
+        data("fixture/boot_profile.py",(FIXTURE/"boot_profile.py").read_bytes())
+    data("verify",verify,0o755)
     for path,content in cooperative_members: data(path,content)
     for name in EXTRA: data("fixture/"+name,(FIXTURE/name).read_bytes())
     data("fixture/launch.py",(FIXTURE/"guest_launch.py").read_bytes())

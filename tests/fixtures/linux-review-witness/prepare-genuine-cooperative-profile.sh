@@ -19,8 +19,13 @@ python3 -BEs /fixture/prepare_cooperative_profile.py --fixture /fixture --source
     --runtime /work/runtime.json --archive /handoff/install.cpio --receipt /handoff/install-handoff.json \
     --output /work/guest.cooperative-profile.initramfs.gz
 test -s /work/guest.cooperative-profile.initramfs.gz
-python3 -Bs /fixture/verify_cooperative_archive.py /work/guest.cooperative-profile.initramfs.gz /fixture/cooperative-guest-files.sha256 /handoff/install.cpio
+python3 -Bs /fixture/verify_cooperative_archive.py /work/guest.cooperative-profile.initramfs.gz /fixture/cooperative-guest-files.sha256 /handoff/install.cpio --boot-route
 test ! -L /work/guest.cooperative-profile.initramfs.gz
 test ! -e /work/serial.log
 test ! -L /work/serial.log
-printf 'COOPERATIVE_PROFILE_PREPARED_NOT_BOOTED %s\n' "$(sha256sum /work/guest.cooperative-profile.initramfs.gz | cut -d' ' -f1)"
+printf 'COOPERATIVE_PROFILE_VERIFIED_BEFORE_BOOT %s\n' "$(sha256sum /work/guest.cooperative-profile.initramfs.gz | cut -d' ' -f1)"
+timeout --kill-after=2s 8s /usr/bin/python3.13 -BEs /fixture/qmp_transport_control.py
+# Boot only the just-verified test profile, in the same isolated container.
+before="$(sha256sum /work/guest.cooperative-profile.initramfs.gz)"
+/usr/bin/python3.13 -IBS -c 'import runpy,sys; sys.path.insert(0,"/fixture"); runpy.run_path("/fixture/boot_controller.py",run_name="__main__")'
+test "$(sha256sum /work/guest.cooperative-profile.initramfs.gz)" = "$before"
