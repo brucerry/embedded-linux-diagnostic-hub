@@ -11,6 +11,7 @@ import tempfile
 import admission
 import bridge
 import publish
+from cooperative_install_state import JOURNAL_DIR, JOURNAL_PATH, unpack_sidecar
 from guest_source_modes import bind_members,write_member
 from cooperative_guest_files import load_files
 from prepare_cooperative_profile import read_record
@@ -30,7 +31,7 @@ def read_cooperative_manifest(directory):
         raw=read_record(fd,'cooperative-guest-files.sha256',8192)
     finally:
         os.close(fd)
-    require(hashlib.sha256(raw).hexdigest()=='1f320e28ab64e199838b17a300e23d71b8f18d39ac2699ab16964cc34cf0d4e5',
+    require(hashlib.sha256(raw).hexdigest()=='e05944bca5da91276cabb37675c101c94defdaa6a4dbc3b6d503a81926a45975',
             'cooperative fixture manifest changed')
     expected={}
     for line in raw.decode('ascii').splitlines():
@@ -50,6 +51,11 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=
         source_fd,plan,envelope_files=source_inputs
         require(stat.S_ISDIR(os.fstat(source_fd).st_mode),"guest source root is not a directory")
         source_members=bind_members(plan,envelope_files,uid,gid)
+        if cooperative:
+            source_members=tuple(
+                ('home/tester/envelope/'+src,src,length,digest,mode,u,g)
+                for _,src,length,digest,mode,u,g in source_members
+            )
     cooperative_members=()
     if cooperative:
         require(not synthetic and source_inputs is not None, "cooperative guest needs authentic installed source")
@@ -100,8 +106,12 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False,*,source_inputs=
     if hashlib.sha256(descriptor_bytes).hexdigest()!=bridge.PIN:
         raise ValueError("guest descriptor changed before packaging")
     if cooperative:
+        state=unpack_sidecar(publish.read_owned(receipt.parent/"cooperative-journal.json",16384),trusted)
+        add("home/tester/"+JOURNAL_DIR,stat.S_IFDIR|0o700,u=uid,g=gid)
+        add(JOURNAL_PATH,stat.S_IFREG|0o600,state,uid,gid)
         data("fixture/diagnostic-hub-witness-payload.json",descriptor_bytes,0o444)
-        add("sealed-source/diagnostic-hub-setup-payload.json",stat.S_IFREG|0o600,descriptor_bytes,uid,gid)
+        add("home/tester/envelope",stat.S_IFDIR|0o700,u=uid,g=gid)
+        add("home/tester/envelope/diagnostic-hub-setup-payload.json",stat.S_IFREG|0o600,descriptor_bytes,uid,gid)
     else:
         data("sealed-source/diagnostic-hub-setup-payload.json",descriptor_bytes)
     for row in source_members:

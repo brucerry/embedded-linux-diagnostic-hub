@@ -6,7 +6,9 @@ import re
 import stat
 from pathlib import Path
 from cooperative_guest_files import FILES
+import admission
 import bridge
+from cooperative_install_state import JOURNAL_DIR, JOURNAL_PATH, unpack_sidecar
 import publish
 
 CAP=1200*1024*1024
@@ -38,6 +40,11 @@ def verify_image(path, expected, handoff, *, boot_route=None):
             if name=='TRAILER!!!':
                 if size!=0 or mode!=0:raise ValueError('invalid archive trailer')
                 break
+            if boot_route is not None:
+                if name != '.' and any(part in ('', '.', '..') for part in name.split('/')):
+                    raise ValueError('invalid first archive path')
+                if name == bridge.ROOT or name.startswith(bridge.ROOT + '/'):
+                    raise ValueError('first archive overlaps installed handoff')
             if name in names:raise ValueError('duplicate archive member')
             names.add(name)
             fixture=name.removeprefix('fixture/')
@@ -67,7 +74,10 @@ def verify_image(path, expected, handoff, *, boot_route=None):
         if source.read(1):raise ValueError('unexpected trailing archive record')
     return len(projected)
 
-def exact_cooperative_route(fixture, descriptor):
+def exact_cooperative_route(fixture, descriptor, handoff):
+    directory=handoff.parent
+    trusted=admission.admit(handoff,directory/'install-handoff.json',descriptor)
+    journal=unpack_sidecar(publish.read_owned(directory/'cooperative-journal.json',16384),trusted)
     raw=publish.read_owned(descriptor,4*1024*1024)
     if hashlib.sha256(raw).hexdigest()!=bridge.PIN or os.getuid()<=0 or os.getgid()<=0:
         raise ValueError('untrusted guest descriptor or identity')
@@ -77,11 +87,15 @@ def exact_cooperative_route(fixture, descriptor):
     if stock.count(final)!=1 or not stock.endswith(final):
         raise ValueError('stock verifier command changed')
     verify=stock[:-len(final)]+b'/fixture/boot_profile.py\n'
-    return {'fixture/boot-profile':(stat.S_IFREG|0o444,0,0,b'cooperative-quit-v1\n'),
+    return {'home/tester':(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
+            'home/tester/'+JOURNAL_DIR:(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
+            JOURNAL_PATH:(stat.S_IFREG|0o600,os.getuid(),os.getgid(),journal),
+            'fixture/boot-profile':(stat.S_IFREG|0o444,0,0,b'cooperative-quit-v1\n'),
             'fixture/boot_profile.py':(stat.S_IFREG|0o644,0,0,(fixture/'boot_profile.py').read_bytes()),
             'verify':(stat.S_IFREG|0o755,0,0,verify),
             'fixture/diagnostic-hub-witness-payload.json':(stat.S_IFREG|0o444,0,0,raw),
-            'sealed-source/diagnostic-hub-setup-payload.json':(stat.S_IFREG|0o600,os.getuid(),os.getgid(),raw)}
+            'home/tester/envelope':(stat.S_IFDIR|0o700,os.getuid(),os.getgid(),b''),
+            'home/tester/envelope/diagnostic-hub-setup-payload.json':(stat.S_IFREG|0o600,os.getuid(),os.getgid(),raw)}
 
 if __name__=='__main__':
     import argparse
@@ -91,7 +105,7 @@ if __name__=='__main__':
     cli.add_argument('--boot-route',type=Path,metavar='PINNED_DESCRIPTOR')
     args=cli.parse_args()
     raw=args.manifest.read_bytes()
-    if hashlib.sha256(raw).hexdigest()!='1f320e28ab64e199838b17a300e23d71b8f18d39ac2699ab16964cc34cf0d4e5':
+    if hashlib.sha256(raw).hexdigest()!='e05944bca5da91276cabb37675c101c94defdaa6a4dbc3b6d503a81926a45975':
         raise ValueError('wrong archive fixture manifest')
     expected={n:h for h,n in map(str.split,raw.decode('ascii').splitlines())}
-    print('COOPERATIVE_PROFILE_FILES_VERIFIED',verify_image(args.image,expected,args.handoff,boot_route=exact_cooperative_route(args.manifest.parent,args.boot_route) if args.boot_route is not None else None))
+    print('COOPERATIVE_PROFILE_FILES_VERIFIED',verify_image(args.image,expected,args.handoff,boot_route=exact_cooperative_route(args.manifest.parent,args.boot_route,args.handoff) if args.boot_route is not None else None))

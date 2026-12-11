@@ -13,9 +13,10 @@ from run_cooperative_terminal import run_cooperative_terminal
 
 HOME=Path('/home/tester')
 ROOT=HOME/'installed'
+ENVELOPE=HOME/'envelope'
 FIXTURE=Path('/fixture')
 DESC=FIXTURE/'diagnostic-hub-witness-payload.json'
-BUNDLE_SHA='f404b1a28679df7ed4abf9e1fe7bf887346bebdde610ecba260f510af72f56b0'
+BUNDLE_SHA='4ef922063c81b066acc2ef6d687f72748b0c1f60dff2b15ebdc869bb513d0f83'
 def require(ok, stage):
     if not ok:
         raise ValueError(stage)
@@ -67,10 +68,11 @@ def main():
     raw=fixed_read(DESC,4*1024*1024,0)
     admit(ROOT,raw,uid)
     require(verify_installed(ROOT/'app',raw,uid)==81,'installed app differs')
+    require(verify_installed(ENVELOPE/'app',raw,uid)==81,'launcher source differs')
     bundle=fixed_read(FIXTURE/'cooperative-guest-arm-gated.cjs',4*1024*1024,0)
     require(hashlib.sha256(bundle).hexdigest()==BUNDLE_SHA,'private observer mismatch')
     has_bundled_files=any(row['path'].startswith('app/usr/lib/') for row in json.loads(raw)['files'])
-    loader_status,bundled_path=compare_loader(ROOT/'app',has_bundled_files)
+    loader_status,bundled_path=compare_loader(ENVELOPE/'app',has_bundled_files)
     print('HUB_COOPERATIVE_LOADER',loader_status,flush=True)
     require(bundled_path is not None,'guest bundled loader dependencies unresolved')
     os.environ.clear()
@@ -80,7 +82,7 @@ def main():
                       PYTHONDONTWRITEBYTECODE='1')
     if bundled_path:
         os.environ['LD_LIBRARY_PATH']=bundled_path
-    result=run_cooperative_terminal([str(ROOT/'app/diagnostic-hub'),str(FIXTURE/'cooperative-packaged-guest.cjs')],secrets.token_hex(16),uid)
+    result=run_cooperative_terminal([str(ENVELOPE/'app/diagnostic-hub'),str(FIXTURE/'cooperative-packaged-guest.cjs')],secrets.token_hex(16),uid)
     require(result=={'appProtocolAccepted':True,'peerEOFObserved':True,'pidfdRetirementObserved':True,
                      'releaseQualified':False,'memoryQualified':False},'incomplete cooperative diagnostic')
     print('HUB_COOPERATIVE_GUEST_DIAGNOSTIC_ONLY',flush=True)

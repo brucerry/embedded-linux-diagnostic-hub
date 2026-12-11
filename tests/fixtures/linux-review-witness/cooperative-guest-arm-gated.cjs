@@ -9382,7 +9382,7 @@ async function runCooperativeGuestEntry() {
     euid: euid2,
     home,
     appData: home + "/config",
-    sourceRoot: "/sealed-source",
+    sourceRoot: home + "/envelope",
     version: version2,
     requirePackagedReviewCapability: true
   }, choices, home + "/data", {
