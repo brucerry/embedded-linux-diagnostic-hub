@@ -51,7 +51,24 @@ def guard_cost(raw):
         return ('AMBIGUOUS','AMBIGUOUS')
     return (values.get(b'PRE','NONE'),values.get(b'POST','NONE'))
 
-def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=None, on_arm):
+OFFSET_PREFIX=b"HUB_PRIVATE_STARTUP_OFFSET"
+OFFSET_ROW=re.compile(rb"HUB_PRIVATE_STARTUP_OFFSET (SPAWN|IDENTITY|GUARD) (0|[1-9][0-9]{0,5})")
+OFFSET_ORDER=(b'SPAWN',b'IDENTITY',b'GUARD')
+
+def startup_offsets(raw):
+    rows=[x for x in raw.rpartition(b'\n')[0].splitlines() if x.startswith(OFFSET_PREFIX)]
+    values=[]
+    for i,line in enumerate(rows):
+        row=OFFSET_ROW.fullmatch(line)
+        if not row or i>=len(OFFSET_ORDER) or row[1]!=OFFSET_ORDER[i]:
+            return ('AMBIGUOUS',)*3
+        val=int(row[2])
+        if val>120000 or (values and val<values[-1]):
+            return ('AMBIGUOUS',)*3
+        values.append(val)
+    return tuple(str(x) for x in values)+('NONE',)*(3-len(values))
+
+def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=None, on_offsets=None, on_arm):
     raw=bytearray()
     try:
         return _drive_terminal(master,started,windows,tail,raw,on_arm)
@@ -60,6 +77,8 @@ def drive_terminal(master, started, windows, tail, *, on_phase=None, on_cost=Non
             on_phase(summarize_phase(bytes(raw)))
         if on_cost is not None:
             on_cost(guard_cost(bytes(raw)))
+        if on_offsets is not None:
+            on_offsets(startup_offsets(bytes(raw)))
 
 def _drive_terminal(master,started,windows,tail,raw,on_arm):
     prepare,fresh,startup=windows

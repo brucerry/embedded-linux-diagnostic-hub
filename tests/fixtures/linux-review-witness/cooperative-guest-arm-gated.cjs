@@ -9410,7 +9410,19 @@ function formatGuestQuitReceipt(challenge, observation) {
 }
 
 // cooperative-guest-entry.ts
+var privateStartupEpoch;
 function witnessPhase(label) {
+  if (label === "LAUNCH_ENTERED") privateStartupEpoch = process.hrtime.bigint();
+  const checkpoint = {
+    CHILD_SPAWNED: "SPAWN",
+    CHILD_IDENTITY_VERIFIED: "IDENTITY",
+    POST_SPAWN_GUARD_VERIFIED: "GUARD"
+  }[label];
+  if (checkpoint && privateStartupEpoch !== undefined) {
+    const ms = (process.hrtime.bigint() - privateStartupEpoch + 999999n) / 1000000n;
+    if (ms >= 0n && ms <= 120000n)
+      process.stderr.write("HUB_PRIVATE_STARTUP_OFFSET " + checkpoint + " " + ms.toString() + "\n");
+  }
   process.stderr.write("HUB_COOPERATIVE_LAUNCHER_PHASE " + label + "\n");
 }
 function cooperativeInspectionFailure(code, uid, stat = physicalFS.lstatSync) {
