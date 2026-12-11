@@ -1,0 +1,70 @@
+name: Hub short Linux SSH native diagnostic
+on:
+  push:
+    branches: [ci/v060-short-ssh-native-20261212]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-short-ssh-native
+  cancel-in-progress: false
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install the pinned dependencies and Electron runtime
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git rev-parse 'HEAD^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+          command -v Xvfb
+          command -v xvfb-run
+          command -v xauth
+          npm ci --ignore-scripts --no-audit --no-fund
+          test "$(node -p 'require("./node_modules/electron/package.json").version')" = 44.5.1
+          node node_modules/electron/install.js
+          test -x node_modules/electron/dist/electron
+      - name: Build and preflight the isolated test
+        working-directory: source
+        shell: bash
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          export HUB_SHORT_SOURCE="$PWD" HUB_SHORT_WORK="$RUNNER_TEMP"
+          stage=$(node ../tests/private-short-ssh/make-portable-short-ssh.mjs)
+          [[ "$stage" == "$RUNNER_TEMP"/hub-short-ssh-portable.* ]]
+          node "$stage/private-ssh-renderer.mjs" | tail -1 >"$stage/renderer.json"
+          export HUB_SHORT_RENDERER=$(node -p 'require(process.argv[1]).out' "$stage/renderer.json")
+          export HUB_SHORT_RENDERER_SHA=$(node -p 'require(process.argv[1]).htmlSha256' "$stage/renderer.json")
+          node "$stage/assemble-private-ssh-app.mjs" >"$stage/app.json"
+          export HUB_SHORT_BUILT_APP=$(node -p 'require(process.argv[1]).root' "$stage/app.json")
+          export HUB_SHORT_RECEIPT_SHA=$(node -p 'require(process.argv[1]).receiptSha256' "$stage/app.json")
+          node --import tsx "$stage/private-linux-ui-launch.mjs" --preflight-only
+          {
+            echo "HUB_SHORT_STAGE=$stage"
+            echo "HUB_SHORT_BUILT_APP=$HUB_SHORT_BUILT_APP"
+            echo "HUB_SHORT_RECEIPT_SHA=$HUB_SHORT_RECEIPT_SHA"
+          } >>"$GITHUB_ENV"
+      - name: Run the short SSH loss and reconnect diagnostic
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          timeout --kill-after=10s 210s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp'             node --import tsx "$HUB_SHORT_STAGE/private-linux-ui-launch.mjs" --run
