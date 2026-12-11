@@ -1,7 +1,7 @@
-name: Hub Linux Electron startup comparison
+name: Hub Linux stock sandbox comparison
 on:
   push:
-    branches: [ci/v060-short-ssh-startup-diagnostic-20261212]
+    branches: [ci/v060-short-ssh-sandbox-22-20261212]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -74,6 +74,7 @@ jobs:
           timeout --kill-after=5s 40s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp' \
             node ../tests/private-short-ssh/minimal-electron-control.mjs >"$logs/control.log" 2>&1 || rc_control=$?
           node ../tests/private-short-ssh/classify-launch-log.mjs control "$logs/control.log" "$rc_control"
+          test "$rc_control" = 0
           rc_hub=0
           timeout --kill-after=10s 210s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp' \
             node --import tsx "$HUB_SHORT_STAGE/private-linux-ui-launch.mjs" --run >"$logs/hub.log" 2>&1 || rc_hub=$?
