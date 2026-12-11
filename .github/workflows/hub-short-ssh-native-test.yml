@@ -1,7 +1,7 @@
-name: Hub Linux stock sandbox comparison
+name: Hub Linux sandboxed SSH and shutdown evidence
 on:
   push:
-    branches: [ci/v060-short-ssh-sandbox-22-20261212]
+    branches: [ci/v060-short-ssh-quit-22-20261212]
 permissions:
   contents: read
 concurrency:
@@ -47,15 +47,15 @@ jobs:
           set -euo pipefail
           umask 077
           export HUB_SHORT_SOURCE="$PWD" HUB_SHORT_WORK="$RUNNER_TEMP"
-          stage=$(node ../tests/private-short-ssh/make-portable-short-ssh.mjs)
-          [[ "$stage" == "$RUNNER_TEMP"/hub-short-ssh-portable.* ]]
+          stage=$(node ../tests/private-short-ssh/make-portable-short-ssh-quit.mjs)
+          [[ "$stage" == "$RUNNER_TEMP"/hub-short-ssh-quit-portable.* ]]
           node "$stage/private-ssh-renderer.mjs" | tail -1 >"$stage/renderer.json"
           export HUB_SHORT_RENDERER=$(node -p 'require(process.argv[1]).out' "$stage/renderer.json")
           export HUB_SHORT_RENDERER_SHA=$(node -p 'require(process.argv[1]).htmlSha256' "$stage/renderer.json")
-          node "$stage/assemble-private-ssh-app.mjs" >"$stage/app.json"
+          node "$stage/assemble-private-ssh-quit-app.mjs" >"$stage/app.json"
           export HUB_SHORT_BUILT_APP=$(node -p 'require(process.argv[1]).root' "$stage/app.json")
           export HUB_SHORT_RECEIPT_SHA=$(node -p 'require(process.argv[1]).receiptSha256' "$stage/app.json")
-          node --import tsx "$stage/private-linux-ui-launch.mjs" --preflight-only
+          node --import tsx "$stage/private-linux-ui-launch-with-quit-pinned.mjs" --preflight-only
           {
             echo "HUB_SHORT_STAGE=$stage"
             echo "HUB_SHORT_BUILT_APP=$HUB_SHORT_BUILT_APP"
@@ -77,6 +77,6 @@ jobs:
           test "$rc_control" = 0
           rc_hub=0
           timeout --kill-after=10s 210s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp' \
-            node --import tsx "$HUB_SHORT_STAGE/private-linux-ui-launch.mjs" --run >"$logs/hub.log" 2>&1 || rc_hub=$?
+            node --import tsx "$HUB_SHORT_STAGE/private-linux-ui-launch-with-quit-pinned.mjs" --run >"$logs/hub.log" 2>&1 || rc_hub=$?
           node ../tests/private-short-ssh/classify-launch-log.mjs hub "$logs/hub.log" "$rc_hub"
           test "$rc_control" = 0 && test "$rc_hub" = 0
