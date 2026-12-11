@@ -1,4 +1,5 @@
 """Bounded diagnostic-console capture: no payload or raw log publication."""
+from boot_profile import BODY_ERRORS,BODY_SOURCES
 import os
 import selectors
 import signal
@@ -55,12 +56,21 @@ def milestone_state(raw):
         i+=1
     exact=tuple(actual)==MARKERS
     stops=[STOP_TAGS[x] for x in lines if x in STOP_TAGS]
+    units={x.encode("ascii") for x in (*BODY_SOURCES.values(),"UNKNOWN")}
+    reasons={x.encode("ascii") for x in (*BODY_ERRORS.values(),"TIMEOUT","IMPORT","FILE_MISSING",
+             "PERMISSION","EXIT","SYSTEM_IO","VALUE","OTHER")}
+    details=[x.split(b" ") for x in lines if x.startswith(b"HUB_COOPERATIVE_BODY_DETAIL ")]
+    detail="NONE"
+    if details:
+        detail="AMBIGUOUS"
+        if len(details)==1 and len(details[0])==3 and details[0][1] in units and details[0][2] in reasons:
+            detail=b":".join(details[0][1:]).decode("ascii")
     return {"last":MARKERS[i-1].decode("ascii") if i else "NONE",
             "expected":MARKERS[i].decode("ascii") if i<len(MARKERS) else "END",
             "observed":actual[i].decode("ascii") if i<len(actual) else "END",
             "refused":REFUSED in lines,
             "stop":stops[0] if len(stops)==1 else ("AMBIGUOUS" if stops else "NONE"),
-            "valid":exact and REFUSED not in lines and not stops}
+            "detail":detail,"valid":exact and REFUSED not in lines and not stops and not details}
 
 def verify(exit_code, raw):
     if exit_code!=0:

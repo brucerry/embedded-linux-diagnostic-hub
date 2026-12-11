@@ -23,6 +23,53 @@ def read_dispatch(dirfd):
             raise ValueError("unknown boot profile")
         return ENTRIES[key]
 
+# These fixed labels identify reviewed guest fixture code, not raw errors.
+BODY_SOURCES={
+    "cooperative_packaged_guest.py":"BODY_ENTRY",
+    "admit_launch.py":"INSTALL_ADMISSION",
+    "verify_installed.py":"INSTALLED_BYTES",
+    "run_cooperative_terminal.py":"TERMINAL_SUPERVISOR",
+    "start_guest_arm_launcher.py":"CHILD_LAUNCHER",
+    "run_cooperative_supervisor.py":"PROCESS_SUPERVISOR",
+    "guest_arm_exchange.py":"ARM_EXCHANGE",
+    "arm_guest_pidfd.py":"PROCESS_RETIREMENT",
+    "quit_guest_cohort.py":"PROCESS_COHORT",
+    "drive_guest_quit_terminal.py":"TERMINAL_DRIVER",
+    "parse_guest_quit_receipt.py":"RECEIPT_JOIN",
+}
+BODY_ERRORS={
+    "unreviewed guest input":"INPUT_IDENTITY",
+    "guest namespace guard":"NAMESPACE_GUARD",
+    "private observer mismatch":"OBSERVER_DIGEST",
+    "no process exit observed":"EXIT_NOT_OBSERVED",
+    "invalid arm request size":"ARM_REQUEST_SIZE",
+    "invalid arm request":"ARM_REQUEST",
+    "launch identity not observed":"LAUNCH_IDENTITY",
+    "guest launcher failed":"LAUNCHER_EXIT",
+    "terminal receipt identity differs":"RECEIPT_IDENTITY",
+    "terminal receipt timing differs":"RECEIPT_TIMING",
+    "guest terminal deadline reached":"TERMINAL_DEADLINE",
+}
+def body_failure(exc):
+    import subprocess
+    unit="UNKNOWN"
+    tb=exc.__traceback__
+    while tb is not None:
+        path=tb.tb_frame.f_code.co_filename
+        if path.startswith("/fixture/") and path[len("/fixture/"):] in BODY_SOURCES:
+            unit=BODY_SOURCES[path[len("/fixture/"):]]
+        tb=tb.tb_next
+    if isinstance(exc,(subprocess.TimeoutExpired,TimeoutError)): reason="TIMEOUT"
+    elif isinstance(exc,ImportError): reason="IMPORT"
+    elif isinstance(exc,FileNotFoundError): reason="FILE_MISSING"
+    elif isinstance(exc,PermissionError): reason="PERMISSION"
+    elif isinstance(exc,SystemExit): reason="EXIT"
+    elif isinstance(exc,OSError): reason="SYSTEM_IO"
+    elif type(exc) is ValueError and len(exc.args)==1 and type(exc.args[0]) is str:
+        reason=BODY_ERRORS.get(exc.args[0],"VALUE")
+    else: reason="OTHER"
+    return unit,reason
+
 def dispatch(directory, runner, args):
     stage="PROFILE"
     try:
@@ -37,7 +84,9 @@ def dispatch(directory, runner, args):
         print("HUB_COOPERATIVE_PROFILE_DISPATCH",flush=True)
         args[:]=[entry]
         runner(entry,run_name="__main__")
-    except (Exception,SystemExit):
+    except (Exception,SystemExit) as exc:
+        if stage=="BODY":
+            print("HUB_COOPERATIVE_BODY_DETAIL",*body_failure(exc),flush=True)
         print("HUB_COOPERATIVE_DIAGNOSTIC_STOP_"+stage,flush=True)
         raise
 
