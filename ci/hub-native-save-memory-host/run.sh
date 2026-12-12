@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 ]] || exit 64
+[[ ${RUNNER_TEMP:-} = /* && $(realpath -- "$RUNNER_TEMP") == "$RUNNER_TEMP" && $(id -u) -gt 0 ]]
+umask 077
+K=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")")
+repo=$(realpath -- "$1"); node=$(realpath -- "$(command -v node)")
+for bin in curl unzip xauth xvfb-run openssl; do command -v "$bin" >/dev/null; done
+git -C "$repo" rev-parse --verify 84eaa2f27949c3964950bea0f371b512aab75d91 >/dev/null
+[[ $(git -C "$repo" rev-parse '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}') == e7fc38f30ae099fb966899d8881c383d4e77393b ]]
+work=$(mktemp -d "$RUNNER_TEMP/.hub-aggregate.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+S="$work/source"; mkdir -m 700 "$S"
+git -C "$repo" archive 84eaa2f27949c3964950bea0f371b512aab75d91 | tar -xf - -C "$S"
+cp "$K"/../hub-native-save/overlay/* "$S/tests/fixtures/"
+cp "$K"/overlay/* "$S/tests/fixtures/"
+cd "$S"
+printf '%s\n' '8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d  package-lock.json' | sha256sum -c -
+npm ci --ignore-scripts --no-audit --no-fund
+[[ $(node_modules/.bin/esbuild --version) == 0.28.2 ]]
+root=$(mktemp -d "$work/.a.XXXXXXXX"); token=$(openssl rand -hex 16)
+[[ $token =~ ^[0-9a-f]{32}$ ]]
+full="$root/native-downloads/save-fault/$token/full"
+mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads" "$root/native-downloads/save-fault" "$root/native-downloads/save-fault/$token" "$full" "$root/native-downloads/save-fault/$token/retry"
+zip="$work/electron.zip"; dist="$work/electron"
+curl --proto '=https' --proto-redir '=https' --silent --show-error --fail --location --max-redirs 3 --connect-timeout 15 --max-time 150 --output "$zip" 'https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip'
+printf '%s\n' "5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5  $zip" | sha256sum -c -
+python3 - "$zip" <<'PY'
+import stat,sys,zipfile
+from pathlib import PurePosixPath
+with zipfile.ZipFile(sys.argv[1]) as z:
+    rows=z.infolist(); assert len(rows)==72 and len({x.filename for x in rows})==72
+    assert sum(x.file_size for x in rows)<512*1024*1024
+    for r in rows:
+        p=PurePosixPath(r.filename); assert not p.is_absolute() and '..' not in p.parts and '\\' not in r.filename
+        assert not stat.S_ISLNK(r.external_attr>>16)
+PY
+unzip -q "$zip" -d "$dist"
+printf '%s\n' "9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b  $dist/electron" | sha256sum -c -
+sudo --non-interactive unshare --mount --propagation private /usr/bin/bash -s -- "$root" "$token" "$full" "$(id -u)" "$(id -g)" "$(id -un)" "$node" "$S" "$dist" <<'MOUNT'
+set -euo pipefail
+root=$1 token=$2 full=$3 uid=$4 gid=$5 owner=$6 node=$7 source=$8 dist=$9
+[[ $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[0-9]+$ && $owner =~ ^[a-z][a-z0-9_-]{0,30}$ ]]
+[[ $token =~ ^[0-9a-f]{32}$ && $full == "$root/native-downloads/save-fault/$token/full" && $(realpath "$full") == "$full" && -z $(ls -A "$full") ]]
+if mountpoint -q -- "$full"; then exit 65; fi
+mount -t tmpfs -o "size=128k,mode=0700,uid=$uid,gid=$gid,nosuid,nodev,noexec" tmpfs "$full"
+trap 'rc=$?; umount -- "$full" || rc=1; exit "$rc"' EXIT
+[[ $(findmnt -n -r -o FSTYPE --mountpoint "$full") == tmpfs ]]
+cd "$source"
+runuser -u "$owner" -- env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \
+    ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+    timeout --kill-after=15 245 xvfb-run -a "$node" --import tsx tests/fixtures/run-native-aggregate-save-diagnostic.mts "$root" "$token"
+MOUNT
+if mountpoint -q -- "$full"; then exit 65; fi
+[[ -z $(ls -A "$full") ]]
+echo 'Guarded native memory-host diagnostic volume retired.'

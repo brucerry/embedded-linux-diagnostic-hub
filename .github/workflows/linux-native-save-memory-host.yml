@@ -1,0 +1,44 @@
+name: Linux native memory-host Save diagnostic
+on:
+  push:
+    branches: [ci/v060-linux-native-save-memory-host-20261212]
+permissions:
+  contents: read
+concurrency:
+  group: linux-native-save-memory-host
+  cancel-in-progress: false
+jobs:
+  native-memory-host-save:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-linux-native-save-memory-host-20261212' &&
+      github.run_attempt == 1 && github.event.deleted == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact source-only controller
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 12
+      - name: Use the pinned Node runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify the diagnostic scope and isolated display prerequisites
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          test "$(git rev-parse HEAD^)" = 95024f7c05f43667e0a9156b4b1facec5775692f
+          test -z "$(git diff --name-only HEAD^ HEAD | grep -vE '^(\.github/workflows/linux-native-save-memory-host.yml|ci/hub-native-save-memory-host/.+)$')"
+          (cd ci/hub-native-save; sha256sum --status -c SHA256SUMS)
+          (cd ci/hub-native-save-memory-host; sha256sum --status -c SHA256SUMS; bash -n run.sh)
+          if ! command -v xvfb-run || ! command -v xauth; then
+            sudo --non-interactive apt-get update -qq
+            sudo --non-interactive apt-get install -qy xvfb xauth
+          fi
+      - name: Run the guarded native memory-host Save diagnostic
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: bash ci/hub-native-save-memory-host/run.sh "$GITHUB_WORKSPACE"
