@@ -66,6 +66,7 @@ export async function createProductNative(options: {
             ),
         );
     const vite = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
+    const frozenRenderer = path.join(sourceRoot,'tests/fixtures/build-frozen-memory-renderer.mjs');
     // Runtime profile activation remains outside the build-only module and is never
     // invoked by the compile-only smoke. The existing runtime creator still requires it.
     const profile = await sshQualificationProfile();
@@ -85,7 +86,9 @@ export async function createProductNative(options: {
             await options.emit(
                 'native-renderer-build',
                 await run(
-                    [
+                    options.saveFaultMode === 'owned-cycles'
+                        ? [frozenRenderer, renderer, sourceRoot, options.coldStart ? '1' : '0']
+                        : [
                         vite,
                         'build',
                         '--mode',
