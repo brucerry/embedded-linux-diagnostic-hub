@@ -21,7 +21,12 @@ xauth -f "$auth" add "$display" MIT-MAGIC-COOKIE-1 "$cookie"
 unset cookie
 LIBGL_DRIVERS_PATH=/lib/x86_64-linux-gnu/dri Xvfb "$display" +extension GLX -auth "$auth" -nolisten tcp -screen 0 1024x768x24 -noreset >/home/tester/xvfb.log 2>&1 &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || :; wait "$pid" || :; rm -f "$auth"' EXIT
+wm=
+retire_guest_display(){
+  if test -n "$wm"; then kill "$wm" 2>/dev/null || :; wait "$wm" || :; fi
+  kill "$pid" 2>/dev/null || :; wait "$pid" || :; rm -f "$auth"
+}
+trap retire_guest_display EXIT
 ok=0
 for count in 1 2 3 4 5 6 7 8 9 10; do
   if DISPLAY="$display" XAUTHORITY="$auth" xset q >/dev/null 2>&1; then ok=1; break; fi
@@ -31,6 +36,25 @@ if test "$ok" -ne 1; then cat /home/tester/xvfb.log; exit 1; fi
 test "$(stat -c %u /proc/$pid/stat)" = "$HUB_EXPECT_UID"
 if DISPLAY="$display" XAUTHORITY=/home/tester/absent xset q >/dev/null 2>&1; then exit 1; fi
 echo GUEST_X11_COOKIE_CHECKS_PASSED
+export DISPLAY="$display" XAUTHORITY="$auth"
+XDG_DATA_DIRS=/usr/share openbox --config-file /fixture/openbox-rc.xml >/home/tester/openbox.log 2>&1 &
+wm=$!
+id=
+for n in 1 2 3 4 5 6 7 8 9 10; do
+  kill -0 "$wm"
+  id="$(xprop -root _NET_SUPPORTING_WM_CHECK | sed -n 's/^_NET_SUPPORTING_WM_CHECK(WINDOW): window id # \(0x[0-9a-f][0-9a-f]*\)$/\1/p')"
+  if test -n "$id"; then break; fi
+  sleep 0.2
+done
+test -n "$id"
+test "$(stat -c %u "/proc/$wm/stat")" = "$HUB_EXPECT_UID"
+case "$(xprop -id "$id" _NET_SUPPORTING_WM_CHECK)" in
+  "_NET_SUPPORTING_WM_CHECK(WINDOW): window id # $id") ;;
+  *) exit 1;;
+esac
+if XAUTHORITY=/home/tester/absent xprop -root _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1; then exit 1; fi
+echo GUEST_ISOLATED_WINDOW_MANAGER_READY
+PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3.13 -B /fixture/observer-preflight.py
 DISPLAY="$display" XAUTHORITY="$auth" LIBGL_DRIVERS_PATH=/lib/x86_64-linux-gnu/dri PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3.13 -B /fixture/glx_probe.py || { /bin/busybox tail -n 20 /home/tester/xvfb.log; exit 1; }
 /bin/busybox sha256sum -c /font.sha256 >/dev/null
 FONTCONFIG_FILE=/etc/fonts/fonts.conf /usr/bin/python3.13 -B /fixture/font_probe.py

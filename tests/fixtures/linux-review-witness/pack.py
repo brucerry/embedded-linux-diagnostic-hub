@@ -53,13 +53,15 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False):
     data("fixture/ids",f"HUB_EXPECT_UID={uid}\nHUB_EXPECT_GID={gid}\nHUB_RECORDS_MODE={'synthetic' if synthetic else 'authentic'}\n".encode())
     data("init",(FIXTURE/"guest-init.sh").read_bytes(),0o755)
     data("verify",(FIXTURE/"guest-verify.sh").read_bytes(),0o755)
+    for name in ("openbox-rc.xml","observer-preflight.py","modal-fixture.py","focus.py"):
+        data("fixture/"+name,(FIXTURE/name).read_bytes())
     for name in EXTRA: data("fixture/"+name,(FIXTURE/name).read_bytes())
     data("fixture/launch.py",(FIXTURE/"guest_launch.py").read_bytes())
     data("etc/fonts/fonts.conf",(FIXTURE/"fonts.conf").read_bytes())
     data("sealed-source/diagnostic-hub-setup-payload.json",publish.read_owned(descriptor,4*1024**2))
     checks=[]; size=0
     for guest,row in sorted(rows.items()):
-        require(guest in {"bin/bash","bin/busybox","etc/os-release"} or guest.startswith(("lib/","lib64/","usr/bin/","usr/lib/python3.13/","usr/share/X11/xkb/","usr/share/fonts/guest/")),"guest runtime path allowlist")
+        require(guest in {"bin/bash","bin/busybox","etc/os-release","usr/share/themes/Clearlooks/openbox-3/themerc"} or guest.startswith(("lib/","lib64/","usr/bin/","usr/lib/python3.13/","usr/share/X11/xkb/","usr/share/fonts/guest/")),"guest runtime path allowlist")
         require(type(row) is dict and set(row)=={"path","bytes","sha256","mode"} and row["mode"] in (0o755,0o644) and
                 type(row["bytes"]) is int and 0<=row["bytes"]<=160*1024**2 and
                 type(row["sha256"]) is str and re.fullmatch("[a-f0-9]{64}",row["sha256"]),"runtime manifest record")
