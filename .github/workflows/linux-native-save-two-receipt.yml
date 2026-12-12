@@ -1,0 +1,43 @@
+name: Linux native two-cycle Save receipt check
+on:
+  push:
+    branches: [ci/v060-linux-native-save-two-receipt-20261212]
+permissions:
+  contents: read
+concurrency:
+  group: linux-native-save-two-receipt
+  cancel-in-progress: false
+jobs:
+  exact-native-retry:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-linux-native-save-two-receipt-20261212' &&
+      github.run_attempt == 1 && github.event.deleted == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 13
+    steps:
+      - name: Check out the exact source-only test commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Use the project's pinned Node 24 runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Verify exact source scope and install isolated display prerequisites if needed
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          test "$(git rev-parse HEAD^)" = 263e26808eedd1eed16e997a559f130f02a79270
+          test -z "$(git diff --name-only HEAD^ HEAD | grep -vE '^(\.github/workflows/linux-native-save-two-receipt.yml|ci/hub-native-save/.+)$')"
+          (cd ci/hub-native-save; sha256sum --status -c SHA256SUMS; PYTHONDONTWRITEBYTECODE=1 python3 test-witness.py; PYTHONDONTWRITEBYTECODE=1 python3 test-renderer-witness.py; PYTHONDONTWRITEBYTECODE=1 python3 test-volume-rounds.py; node test-fault-receipt.mjs)
+          if ! command -v Xvfb || ! command -v xauth || ! command -v xprop || ! command -v xwininfo; then
+            sudo --non-interactive apt-get update -qq
+            sudo --non-interactive apt-get install -qy xvfb xauth x11-utils
+          fi
+      - name: Build the test and verify two real native Save recoveries
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: HUB_RUN_OWNED_SAVE_CYCLES=two bash ci/hub-native-save/run-hosted.sh "$GITHUB_WORKSPACE"

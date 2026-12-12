@@ -76,12 +76,14 @@ if (process.env.HUB_PRIVATE_ONE_SAVE_ID && process.env.HUB_PRIVATE_SAVE_FAULT===
    if(!recovered.invoked||recovered.file!==target(retry)||recovered.raw!==null||JSON.stringify(fs.readdirSync(retry))!==JSON.stringify([p.basename(target(retry))])||!baseline.equals(fs.readFileSync(target(retry))))throw Error('retry evidence failed');
    evidence.push({token:round,errno:failed.raw.errno,startTicks:failed.raw.startTicks,freeBlocksRestored});
   }
+  phase='complete-receipt';
+  if(evidence.length!==rounds.length)throw Error('incomplete cycle evidence');
   const rendererPid=w.webContents.getOSProcessId();
   let rendererStartTicks=null;
   if(Number.isSafeInteger(rendererPid)&&rendererPid>1){
    try{rendererStartTicks=fs.readFileSync('/proc/'+rendererPid+'/stat','utf8').split(') ').at(-1).trim().split(/\s+/)[19];}catch{}
   }
-  fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase:'recovered',captureObserved:true,rendererPid,rendererStartTicks,errno:failed.raw.errno,startTicks:evidence[0].startTicks,cycles:evidence,reportSHA:digest(baseline),reportBytes:baseline.length}),{mode:0o600,flag:'wx'});
+  fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase:'recovered',captureObserved:true,rendererPid,rendererStartTicks,errno:evidence[0].errno,startTicks:evidence[0].startTicks,cycles:evidence,reportSHA:digest(baseline),reportBytes:baseline.length}),{mode:0o600,flag:'wx'});
  }catch{
   fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase}),{mode:0o600,flag:'wx'});
  }
