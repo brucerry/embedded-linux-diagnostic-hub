@@ -59,7 +59,12 @@ if (process.env.HUB_PRIVATE_ONE_SAVE_ID && process.env.HUB_PRIVATE_SAVE_FAULT===
   phase='retry-join';await poll(()=>q.snapshot()?.capture?.owners?.export===0);
   const recovered=q.finishFailedSave();
   if(!recovered.invoked||recovered.file!==target(retry)||recovered.raw!==null||JSON.stringify(fs.readdirSync(retry))!==JSON.stringify([p.basename(target(retry))])||!baseline.equals(fs.readFileSync(target(retry))))throw Error('retry evidence failed');
-  fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase:'recovered',captureObserved:true,errno:failed.raw.errno,startTicks:failed.raw.startTicks,reportSHA:digest(baseline),reportBytes:baseline.length}),{mode:0o600,flag:'wx'});
+  const rendererPid=w.webContents.getOSProcessId();
+  let rendererStartTicks=null;
+  if(Number.isSafeInteger(rendererPid)&&rendererPid>1){
+   try{rendererStartTicks=fs.readFileSync('/proc/'+rendererPid+'/stat','utf8').split(') ').at(-1).trim().split(/\s+/)[19];}catch{}
+  }
+  fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase:'recovered',captureObserved:true,rendererPid,rendererStartTicks,errno:failed.raw.errno,startTicks:failed.raw.startTicks,reportSHA:digest(baseline),reportBytes:baseline.length}),{mode:0o600,flag:'wx'});
  }catch{
   fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase}),{mode:0o600,flag:'wx'});
  }

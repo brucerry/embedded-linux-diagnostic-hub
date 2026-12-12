@@ -41,19 +41,7 @@ if [[ $app_phase =~ ^[a-z-]{1,24}$ ]]; then printf 'native Save phase: %s\n' "$a
 stage=independent-save
 HUB_CHECK_CHALLENGE="$CH" python3 -I "$K/witness.py" "$D" "$P" "$ticks"
 stage=sandbox
-python3 - "$D" <<'PY'
-from pathlib import Path
-import os,sys
-root=Path(sys.argv[1])
-for d in Path('/proc').iterdir():
-    if not d.name.isdigit():continue
-    try:
-        if Path(os.readlink(d/'exe'))!=root/'runtime/diagnostic-hub':continue
-        c=(d/'cmdline').read_bytes();s=(d/'status').read_text()
-        if b'--type=renderer\0' in c and 'NoNewPrivs:\t1' in s and 'Seccomp:\t2' in s:break
-    except OSError:pass
-else:raise SystemExit('renderer sandbox evidence missing')
-PY
+python3 -I "$K/renderer-witness.py" "$D" "$P" "$ticks"
 stage=window
 W=
 while read -r cand; do
