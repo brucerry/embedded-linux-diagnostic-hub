@@ -1,3 +1,4 @@
+import { nativeSearchWitness } from './native-search-witness.mjs';
 /** Actual App UI only. This helper never creates a stored capture or supplies owner counts. */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -838,8 +839,42 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             return value;
         })
         .sort((a, b) => a.sequence - b.sequence);
-    await view.getByLabel('Search automation results', { exact: true }).fill(input.search.query);
-    await expect.poll(() => visibleIds(view)).toEqual(searchExpected.map((value) => value.id));
+    if(process.env.HUB_PRODUCT_ORDINARY_SIZING!=='1'){
+        await view.getByLabel('Search automation results', { exact: true }).fill(input.search.query);
+        await expect.poll(() => visibleIds(view)).toEqual(searchExpected.map((value) => value.id));
+    }else{
+        const search = view.getByLabel('Search automation results', { exact: true });
+        const previousIds=await visibleIds(view);
+        const expectedIds=searchExpected.map((value) => value.id);
+        let pendingWithPrevious=false,pendingChanged=false,settledBad=false,settledAlert=false,last=0;
+        await search.fill(input.search.query);
+        try{
+            await expect.poll(async()=>{
+                const [ids,busy,alert]=await Promise.all([
+                    visibleIds(view),
+                    view.locator('.automation-results').getAttribute('aria-busy',{timeout:750}),
+                    view.locator('p.automation-warning[role="alert"]:visible').count(),
+                ]);
+                last=Math.min(ids.length,21);
+                const unchanged=JSON.stringify(ids)===JSON.stringify(previousIds);
+                const matched=JSON.stringify(ids)===JSON.stringify(expectedIds);
+                if(busy==='true'){
+                    if(unchanged)pendingWithPrevious=true;else pendingChanged=true;
+                } else if(busy==='false'&&!matched&&(pendingWithPrevious||pendingChanged)){
+                    settledBad=true;settledAlert||=alert>0;
+                }
+                return busy==='false'&&matched;
+            }).toBe(true);
+        }catch(error){
+            if(process.env.HUB_PRODUCT_ORDINARY_SIZING==='1'){
+                const witness=nativeSearchWitness({expected:Math.min(expectedIds.length,21),
+                    atStart:Math.min(previousIds.length,21),last,pendingWithPrevious,pendingChanged,
+                    settledBad,settledAlert});
+                console.log('::notice title=Native Results search witness::'+JSON.stringify(witness));
+            }
+            throw error;
+        }
+    }
     await ready(view);
     await view.getByLabel('Export scope', { exact: true }).selectOption('filtered');
     exports.push(

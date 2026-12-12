@@ -62,7 +62,7 @@ printf '%s\n' "9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b 
 if [[ $mode == ordinary ]]; then
     [[ ! -e "$root/native-downloads/save-fault" && ! -L "$root/native-downloads/save-fault" ]]
     env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \
-        ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+        ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted HUB_PRODUCT_ORDINARY_SIZING=1 \
         timeout --kill-after=15 340 xvfb-run -a "$node" --import tsx tests/fixtures/run-native-ordinary-timing.mts "$root"
     exit
 fi
