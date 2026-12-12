@@ -73,4 +73,4 @@ case "$HUB_RECORDS_MODE" in
  authentic) echo GUEST_AUTHENTIC_HOST_INSTALL_RECORDS;;
  *) exit 1;;
 esac
-DISPLAY="$display" XAUTHORITY="$auth" PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3.13 -B /fixture/launch.py
+DISPLAY="$display" XAUTHORITY="$auth" XDG_RUNTIME_DIR=/home/tester/runtime PYTHONDONTWRITEBYTECODE=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/home/tester/runtime/no-system-bus /usr/bin/dbus-run-session --config-file=/fixture/a11y/session.conf -- /bin/busybox sh /fixture/stock-session.sh

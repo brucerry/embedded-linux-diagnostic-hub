@@ -12,6 +12,7 @@ LIBDIR=Path("/usr/lib/x86_64-linux-gnu")
 GUEST_LIB=Path("lib/x86_64-linux-gnu")
 SONAME=re.compile(r"[A-Za-z0-9_.+-]{1,120}")
 EXECUTABLES=("bash","python3.13","unshare","xauth","xset","xkbcomp","openbox","xprop","xwininfo")
+from guest_accessibility_paths import EXEC_PATHS, DATA_PATHS
 OBSERVER_DATA=("usr/share/themes/Clearlooks/openbox-3/themerc",)
 OPTIONAL_PROBE_FILES=("libX11-xcb.so.1","libGL.so.1","libGLX_mesa.so.0","dri/swrast_dri.so","libfontconfig.so.1")
 MARKER="HUB_GUEST_RUNTIME_FILES_CHECKED"
@@ -63,6 +64,14 @@ def make(xvfb,busybox,elf_closure):
     elf("usr/bin/Xvfb",xvfb,xvfb.parent.parent/"lib/x86_64-linux-gnu" if xvfb.is_relative_to("/workspace/shared") else None)
     for name in EXECUTABLES:
         elf("usr/bin/"+name,Path("/usr/bin")/name)
+    for name in sorted(EXEC_PATHS):
+        elf(name,Path("/"+name))
+    for name in sorted(x for x in DATA_PATHS if x.startswith("usr/")):
+        p=Path("/"+name)
+        need(not p.is_symlink() and p.resolve(strict=True)==p and 0<p.stat().st_size<=16384,
+             "accessibility configuration origin or length")
+        add(name,p)
+    elf(GUEST_LIB/"libatspi.so.0",LIBDIR/"libatspi.so.0")
     for name in OBSERVER_DATA:
         p=Path("/"+name)
         need(not p.is_symlink() and p.resolve(strict=True)==p and p.stat().st_size<=16384,"observer theme scope")

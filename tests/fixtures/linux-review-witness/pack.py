@@ -8,13 +8,14 @@ import re
 import stat
 import tempfile
 
+from guest_accessibility_paths import EXEC_PATHS, DATA_PATHS
 import admission
 import bridge
 import publish
 
 FIXTURE=Path(__file__).resolve().parent
 EXTRA=("admit_launch.py","verify_installed.py","wm_close.py","linux-private-display-control.py",
-       "glx_probe.py","font_probe.py")
+       "glx_probe.py","font_probe.py","private_bus.py","passive_atspi.py","admit_export.py","seed-machine-id.sh","probe_guest_a11y.py","stock-session.sh")
 APPS=("sh","su","id","mount","stat","poweroff","sleep","hexdump","cat","rm","kill","uname")
 
 def require(ok,label):
@@ -56,12 +57,15 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False):
     for name in ("openbox-rc.xml","observer-preflight.py","modal-fixture.py","focus.py"):
         data("fixture/"+name,(FIXTURE/name).read_bytes())
     for name in EXTRA: data("fixture/"+name,(FIXTURE/name).read_bytes())
+    data("fixture/a11y/session.conf",(FIXTURE/"guest-session.conf").read_bytes())
+    data("fixture/a11y/org.a11y.Bus.service",(FIXTURE/"org.a11y.Bus.service").read_bytes())
     data("fixture/launch.py",(FIXTURE/"guest_launch.py").read_bytes())
     data("etc/fonts/fonts.conf",(FIXTURE/"fonts.conf").read_bytes())
     data("sealed-source/diagnostic-hub-setup-payload.json",publish.read_owned(descriptor,4*1024**2))
     checks=[]; size=0
     for guest,row in sorted(rows.items()):
-        require(guest in {"bin/bash","bin/busybox","etc/os-release","usr/share/themes/Clearlooks/openbox-3/themerc"} or guest.startswith(("lib/","lib64/","usr/bin/","usr/lib/python3.13/","usr/share/X11/xkb/","usr/share/fonts/guest/")),"guest runtime path allowlist")
+        guest_a11y_system = guest in EXEC_PATHS or (guest in DATA_PATHS and guest.startswith("usr/"))
+        require(guest_a11y_system or guest in {"bin/bash","bin/busybox","etc/os-release","usr/share/themes/Clearlooks/openbox-3/themerc"} or guest.startswith(("lib/","lib64/","usr/bin/","usr/lib/python3.13/","usr/share/X11/xkb/","usr/share/fonts/guest/")),"guest runtime path allowlist")
         require(type(row) is dict and set(row)=={"path","bytes","sha256","mode"} and row["mode"] in (0o755,0o644) and
                 type(row["bytes"]) is int and 0<=row["bytes"]<=160*1024**2 and
                 type(row["sha256"]) is str and re.fullmatch("[a-f0-9]{64}",row["sha256"]),"runtime manifest record")
@@ -73,6 +77,8 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False):
     data("runtime.sha256",("\n".join(checks)+"\n").encode())
     data("font.sha256",(rows["usr/share/fonts/guest/DejaVuSans.ttf"]["sha256"]+"  /usr/share/fonts/guest/DejaVuSans.ttf\n").encode())
     need={"bin/busybox","bin/bash","lib64/ld-linux-x86-64.so.2","usr/bin/Xvfb","usr/bin/python3.13","lib/x86_64-linux-gnu/libX11-xcb.so.1"}
+    need |= EXEC_PATHS | frozenset(x for x in DATA_PATHS if x.startswith("usr/"))
+    need |= {"lib/x86_64-linux-gnu/libatspi.so.0"}
     require(need<=packed.keys(),"required runtime members")
     parent=out.parent.resolve(strict=True)
     require(out.is_absolute() and parent==out.parent and not os.path.lexists(out),"fresh owned output")

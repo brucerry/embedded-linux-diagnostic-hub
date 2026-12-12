@@ -12,6 +12,9 @@ mount -t tmpfs -o mode=1777,size=256m tmpfs /dev/shm
 mount -t devpts devpts /dev/pts
 for path in /sys/class/net/*; do test "$path" = /sys/class/net/lo; done
 test "$(stat -c %u /proc/1/stat)" = 0
+/bin/busybox sh /fixture/seed-machine-id.sh /etc/machine-id
+test "$(stat -c %u:%g:%a /etc/machine-id)" = 0:0:644
+echo GUEST_EPHEMERAL_MACHINE_ID_READY
 . /fixture/ids
 export HUB_EXPECT_UID HUB_EXPECT_GID HUB_RECORDS_MODE
 if su tester -s /bin/sh -c /verify; then

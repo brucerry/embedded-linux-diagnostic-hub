@@ -9,6 +9,7 @@ import time
 from admit_launch import admit
 from verify_installed import verify_installed
 from wm_close import request_close
+from private_bus import admit_bus
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("display_control",HERE/"linux-private-display-control.py")
@@ -89,6 +90,8 @@ def main():
     x={"HOME":str(HOME),"PATH":"/usr/bin:/bin","LANG":"C.UTF-8","LC_ALL":"C.UTF-8",
        "DISPLAY":os.environ["DISPLAY"],"XAUTHORITY":str(auth),"XDG_CONFIG_HOME":str(HOME/"config"),
        "XDG_DATA_HOME":str(HOME/"data"),"XDG_RUNTIME_DIR":str(HOME/"runtime"),"TMPDIR":str(HOME/"tmp")}
+    x["DBUS_SESSION_BUS_ADDRESS"]=admit_bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS"),HOME/"runtime",uid)
+    x["DBUS_SYSTEM_BUS_ADDRESS"]="unix:path=/home/tester/runtime/no-system-bus"
     x["LIBGL_DRIVERS_PATH"]="/lib/x86_64-linux-gnu/dri"
     x["FONTCONFIG_FILE"]="/etc/fonts/fonts.conf"
     d=display.open_display(None)
