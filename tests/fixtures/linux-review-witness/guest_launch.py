@@ -111,7 +111,7 @@ def main():
         # Stock metadata is already authenticated above. The minimal test only
         # reads the copied install ID; original Hub never launches from this copy.
         meta=identity(ROOT/name)
-        with (ROOT/name).open("rb") as src,(CONTROL/name).open("xb",opener=lambda p,f:os.open(p,f,0o600)) as dst:
+        with (ROOT/name).open("rb") as src,os.fdopen(os.open(CONTROL/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),"wb") as dst:
             dst.write(src.read(4194305))
         copy=identity(CONTROL/name)
         require((copy["bytes"], copy["sha256"])==(meta["bytes"],meta["sha256"]),"control metadata copy")
