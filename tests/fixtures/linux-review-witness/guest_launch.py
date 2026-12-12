@@ -92,6 +92,8 @@ def main():
        "XDG_DATA_HOME":str(HOME/"data"),"XDG_RUNTIME_DIR":str(HOME/"runtime"),"TMPDIR":str(HOME/"tmp")}
     x["DBUS_SESSION_BUS_ADDRESS"]=admit_bus(os.environ.get("DBUS_SESSION_BUS_ADDRESS"),HOME/"runtime",uid)
     x["DBUS_SYSTEM_BUS_ADDRESS"]="unix:path=/home/tester/runtime/no-system-bus"
+    x["GSETTINGS_SCHEMA_DIR"]="/usr/share/glib-2.0/schemas"
+    x["XDG_DATA_DIRS"]="/usr/share"
     x["LIBGL_DRIVERS_PATH"]="/lib/x86_64-linux-gnu/dri"
     x["FONTCONFIG_FILE"]="/etc/fonts/fonts.conf"
     d=display.open_display(None)

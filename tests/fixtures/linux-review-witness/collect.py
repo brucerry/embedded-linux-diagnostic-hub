@@ -68,7 +68,7 @@ def make(xvfb,busybox,elf_closure):
         elf(name,Path("/"+name))
     for name in sorted(x for x in DATA_PATHS if x.startswith("usr/")):
         p=Path("/"+name)
-        need(not p.is_symlink() and p.resolve(strict=True)==p and 0<p.stat().st_size<=16384,
+        need(not p.is_symlink() and p.resolve(strict=True)==p and 0<p.stat().st_size<=(1024*1024 if p.name=="gschemas.compiled" else 16384),
              "accessibility configuration origin or length")
         add(name,p)
     elf(GUEST_LIB/"libatspi.so.0",LIBDIR/"libatspi.so.0")

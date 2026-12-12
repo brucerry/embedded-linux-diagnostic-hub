@@ -1,7 +1,7 @@
-name: Hub exact Linux registry startup diagnosis
+name: Hub exact Linux registry schema and stock launch
 on:
   push:
-    branches: [ci/v060-linux-shipping-registry-stage-20261212]
+    branches: [ci/v060-linux-shipping-registry-schema-20261212]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-shipping-registry-stage-20261212' &&
+          github.ref == 'refs/heads/ci/v060-linux-shipping-registry-schema-20261212' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

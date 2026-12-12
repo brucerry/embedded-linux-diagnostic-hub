@@ -73,4 +73,6 @@ case "$HUB_RECORDS_MODE" in
  authentic) echo GUEST_AUTHENTIC_HOST_INSTALL_RECORDS;;
  *) exit 1;;
 esac
-DISPLAY="$display" XAUTHORITY="$auth" XDG_RUNTIME_DIR=/home/tester/runtime PYTHONDONTWRITEBYTECODE=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/home/tester/runtime/no-system-bus /usr/bin/dbus-run-session --config-file=/fixture/a11y/session.conf -- /bin/busybox sh /fixture/stock-session.sh
+DISPLAY="$display" XAUTHORITY="$auth" test -s "/usr/share/glib-2.0/schemas/gschemas.compiled"
+echo GUEST_SCHEMA_FILE_CHECK_PASSED
+GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas XDG_DATA_DIRS=/usr/share XDG_RUNTIME_DIR=/home/tester/runtime PYTHONDONTWRITEBYTECODE=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/home/tester/runtime/no-system-bus /usr/bin/dbus-run-session --config-file=/fixture/a11y/session.conf -- /bin/busybox sh /fixture/stock-session.sh
