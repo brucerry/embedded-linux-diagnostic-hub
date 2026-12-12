@@ -303,7 +303,7 @@ export async function createNativeAggregateDriver(context: {
                     await resetFilters(view);
                     const clear = view.getByRole('button', {name:'Clear selection',exact:true});
                     if (await clear.isEnabled()) await clear.click();
-                    await view.getByLabel('Search automation results', {exact:true}).fill(tail);
+                    // ID selection does not need a second, debounced content search.
                     await view.locator('.automation-results[aria-busy="false"] tr[data-capture-id="' + captureId + '"] input[type=checkbox]').check({timeout:3500});
                     await view.getByLabel('Export scope', {exact:true}).selectOption('selected');
                     await view.getByLabel('Export format', {exact:true}).selectOption('text');
