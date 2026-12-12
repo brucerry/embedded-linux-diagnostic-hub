@@ -6,7 +6,7 @@ umask 077
 K=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")")
 repo=$(realpath -- "$1"); node=$(realpath -- "$(command -v node)")
 mode=${2:-single}
-[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab || $mode == native-read-quota || $mode == composed-quota ) ]]
+[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab || $mode == native-read-quota || $mode == composed-quota || $mode == native-user-cancel ) ]]
 for bin in curl unzip xauth xvfb-run openssl; do command -v "$bin" >/dev/null; done
 git -C "$repo" rev-parse --verify 84eaa2f27949c3964950bea0f371b512aab75d91 >/dev/null
 [[ $(git -C "$repo" rev-parse '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}') == e7fc38f30ae099fb966899d8881c383d4e77393b ]]
@@ -28,10 +28,14 @@ node tests/fixtures/test-native-profile-disk.mjs
 if [[ $mode == composed-quota ]]; then
     node --import tsx tests/fixtures/test-composed-quota-plan.mts
 fi
+if [[ $mode == native-user-cancel ]]; then
+    bash "$K/variant/owned-export/prepare.sh" "$S"
+    node --import tsx tests/fixtures/compile-native-user-cancel-prototype.mts
+fi
 root=$(mktemp -d "$work/.a.XXXXXXXX")
 mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads"
 tokens=()
-if [[ $mode != ordinary && $mode != filtered-ab && $mode != native-read-quota && $mode != composed-quota ]]; then
+if [[ $mode != ordinary && $mode != filtered-ab && $mode != native-read-quota && $mode != composed-quota && $mode != native-user-cancel ]]; then
 mkdir -m 700 "$root/native-downloads/save-fault"
 first=$(openssl rand -hex 16)
 second=''
@@ -62,13 +66,19 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 unzip -q "$zip" -d "$dist"
 printf '%s\n' "9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b  $dist/electron" | sha256sum -c -
-if [[ $mode == native-read-quota ]]; then
+if [[ $mode == native-read-quota || $mode == native-user-cancel ]]; then
+    test_entry=run-native-filtered-read-failure.mts
+    export_probe=0
+    if [[ $mode == native-user-cancel ]]; then
+        test_entry=run-native-user-cancel-prototype.mts
+        export_probe=1
+    fi
     quota=$(mktemp -d "$work/.filterab.XXXXXXXX")
     mkdir -m 700 "$quota/profile" "$quota/home" "$quota/home/run" "$quota/native-downloads"
     HUB_FILTERED_QUOTA_SEED=1 timeout --kill-after=5 30 "$node" --import tsx tests/fixtures/seed-filtered-json-ab.mts "$quota/profile"
     env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$quota/home" XDG_RUNTIME_DIR="$quota/home/run" \
-      ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-      timeout --kill-after=15 260 xvfb-run -a "$node" --import tsx tests/fixtures/run-native-filtered-read-failure.mts "$quota"
+      ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted HUB_TEST_OWNED_EXPORT="$export_probe" \
+      timeout --kill-after=15 260 xvfb-run -a "$node" --import tsx "tests/fixtures/$test_entry" "$quota"
     exit
 fi
 if [[ $mode == filtered-ab ]]; then
