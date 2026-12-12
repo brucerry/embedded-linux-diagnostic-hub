@@ -44,9 +44,46 @@ def verify(raw,code):
         samples.append(m[1])
     return "stock "+samples[0]+"; minimal "+samples[1]
 
+def failure_witness(raw, code):
+    lines=raw[:65536].decode("utf-8","replace").splitlines()
+    observed=[x for x in lines if x in EXPECTED or x.startswith(MARKER)]
+    stage_pattern=re.compile(r"GUEST_PAIRED_STAGE (prepare-control|copy-metadata|empty-before-stock|stock|empty-after-stock|rotate-state|minimal|empty-after-minimal)")
+    stages=[m[1] for line in lines if (m:=stage_pattern.fullmatch(line))]
+    last=stages[-1] if stages else "unrecorded"
+    trace_n=len(observed)
+    n=sum(x=="INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED" for x in observed)
+    ns=sum(x=="GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED" for x in observed)
+    start=sum(x=="INSTALLED_APPRUN_CHILD_STARTED" for x in observed)
+    mapped=sum(x=="INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED" for x in observed)
+    # No untrusted string, log line, app argument or path reaches this notice.
+    known=(("EARLY_EXIT","INSTALLED_EARLY_EXIT "),
+        ("SCOPE_REFUSED","private guest scope required"),
+        ("EMPTY_STOCK","registry not empty before stock"),
+        ("EMPTY_BETWEEN","registry not empty after stock"),
+        ("EMPTY_MINIMAL","registry not empty after control"),
+        ("STOCK_FILES","stock inventory does not match"),
+        ("CONTROL_FILES","unexpected lane difference"),
+        ("PROFILE","expected fresh per-lane app profile"),
+        ("CHILD_NAMESPACE","renderer PID namespace and seccomp not independently observed"),
+        ("PROCESS_CLOSE","ordinary window close did not exit cleanly"),
+        ("WINDOW_RETIREMENT","owned processes or window retained"),
+        ("NO_WINDOW","no stable mapped installed window"),
+        ("REGISTRY_WITNESS","no valid passive registry observation"))
+    reasons=[tag for tag,frag in known if any(frag in x for x in lines)]
+    if not reasons:
+        reasons=["UNCLASSIFIED"]
+    return (f"code={code} cues={trace_n} starts={start} mapped={mapped} sandboxed={ns} "
+            f"retired={n} last={last} reasons={','.join(reasons)}")
+
 if __name__=="__main__":
     p=Path(sys.argv[1])
     if not p.is_file() or p.is_symlink(): raise ValueError("paired guest receipt not regular")
     with p.open("rb") as f:r=f.read(65537)
-    print("::notice title=Stock and minimal Linux registry::"+verify(r,int(sys.argv[2])),flush=True)
+    code=int(sys.argv[2])
+    try:
+        verdict=verify(r,code)
+    except ValueError:
+        print("::error title=Paired registry progress::"+failure_witness(r,code),flush=True)
+        raise
+    print("::notice title=Stock and minimal Linux registry::"+verdict,flush=True)
     print("GENUINE_INSTALLED_LINUX_LAUNCH_AND_GUEST_RETIREMENT_VERIFIED",flush=True)

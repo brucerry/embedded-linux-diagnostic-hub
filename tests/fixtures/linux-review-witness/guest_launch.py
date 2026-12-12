@@ -104,7 +104,9 @@ def main():
     x["FONTCONFIG_FILE"]="/etc/fonts/fonts.conf"
     projection=json.loads((HERE/"installed-projection.json").read_text())
     CONTROL.mkdir(mode=0o700)
+    print("GUEST_PAIRED_STAGE prepare-control",flush=True)
     prepared=prepare(ROOT/"app",CONTROL/"app",projection,Path(MINIMAL),EXPECTED_MINIMAL)
+    print("GUEST_PAIRED_STAGE copy-metadata",flush=True)
     for name in META:
         # Stock metadata is already authenticated above. The minimal test only
         # reads the copied install ID; original Hub never launches from this copy.
@@ -113,11 +115,17 @@ def main():
             dst.write(src.read(4194305))
         copy=identity(CONTROL/name)
         require((copy["bytes"], copy["sha256"])==(meta["bytes"],meta["sha256"]),"control metadata copy")
+    print("GUEST_PAIRED_STAGE empty-before-stock",flush=True)
     require(registry_empty(x),"registry not empty before stock")
+    print("GUEST_PAIRED_STAGE stock",flush=True)
     stock=execute_lane(ROOT,klass,x,uid,profile,"stock")
+    print("GUEST_PAIRED_STAGE empty-after-stock",flush=True)
     require(registry_empty(x),"registry not empty after stock")
+    print("GUEST_PAIRED_STAGE rotate-state",flush=True)
     rotate_guest(retired=True,display_empty=True,registry_empty=True)
+    print("GUEST_PAIRED_STAGE minimal",flush=True)
     minimal=execute_lane(CONTROL,klass,x,uid,profile,"minimal")
+    print("GUEST_PAIRED_STAGE empty-after-minimal",flush=True)
     require(registry_empty(x),"registry not empty after control")
     print("GUEST_PAIRED_REGISTRY",json.dumps({"stock":stock,"minimal":minimal,"files":prepared["members"],"runtime":prepared["runtime_exe"]},sort_keys=True),flush=True)
 
