@@ -10,6 +10,7 @@ from admit_launch import admit
 from verify_installed import verify_installed
 from wm_close import request_close
 from private_bus import admit_bus
+from registry_arrival import sample_arrival,KEYS
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("display_control",HERE/"linux-private-display-control.py")
@@ -174,18 +175,21 @@ def main():
             print("GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED",flush=True)
 
             mapped_observation=False
-            try:
+            def read_registration():
                 receipt=subprocess.run(
                     ["/usr/bin/python3.13","-B","/fixture/read_registry_ownership.py",str(child.pid),str(marker)],
-                    env={**x,"HUB_EXPECT_UID":str(uid)},timeout=8,check=False,capture_output=True,
+                    env={**x,"HUB_EXPECT_UID":str(uid)},timeout=2,check=False,capture_output=True,
                 )
-                mapped_observation=bool(receipt.returncode==0 and not receipt.stderr and
-                    re.fullmatch(rb"GUEST_REGISTRY_OWNERSHIP [0-8] [0-8] [0-8] [0-8] [0-2] [0-2] [0-2]\n",receipt.stdout))
-                if mapped_observation and sum(map(int,receipt.stdout.split()[1:5]))<=8:
-                    print(receipt.stdout.decode("ascii").strip(),flush=True)
-                else:
-                    mapped_observation=False
-            except subprocess.SubprocessError:
+                if (receipt.returncode!=0 or receipt.stderr or
+                        not re.fullmatch(rb"GUEST_REGISTRY_OWNERSHIP [0-8] [0-8] [0-8] [0-8] [0-2] [0-2] [0-2]\n",receipt.stdout)):
+                    raise ValueError("one passive registry observation not available")
+                return dict(zip(KEYS,map(int,receipt.stdout.split()[1:5])))
+            try:
+                outcome=sample_arrival(read_registration)
+                main=[str(fields[0]) for _,fields in outcome["samples"]]
+                print("GUEST_REGISTRY_ARRIVAL "+" ".join(main),flush=True)
+                mapped_observation=True
+            except (subprocess.SubprocessError,ValueError):
                 pass
             request_close(display.X,d,w,child.pid,actual_class,display.read_identity)
             require(child.wait(timeout=15)==0,"ordinary window close did not exit cleanly")

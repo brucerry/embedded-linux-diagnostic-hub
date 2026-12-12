@@ -30,9 +30,9 @@ CUES = (
 
 def verify(raw, code):
     lines=raw.decode("utf-8","replace").splitlines()
-    rx=re.compile(r"GUEST_REGISTRY_OWNERSHIP ([0-8] [0-8] [0-8] [0-8]) [0-2] [0-2] [0-2]")
-    observed=[s for s in lines if s.startswith("GUEST_REGISTRY_OWNERSHIP ")]
-    valid=len(observed)==1 and (found:=rx.fullmatch(observed[0])) and sum(map(int,found[1].split()))<=8
+    rx=re.compile(r"GUEST_REGISTRY_ARRIVAL [0-8] [0-8] [0-8] [0-8] [0-8]")
+    observed=[s for s in lines if s.startswith("GUEST_REGISTRY_ARRIVAL ")]
+    valid=len(observed)==1 and rx.fullmatch(observed[0])
     if not valid:
         raise ValueError("invalid bounded registry observation")
     markers=["GUEST_REGISTRY_OWNERSHIP_RECEIPT" if s==observed[0] else s for s in lines if s in CUES or s==observed[0]]
@@ -49,7 +49,7 @@ def main():
     if len(raw)>65536: raise ValueError("bounded guest receipt exceeded")
     try:
         for line in verify(raw,int(sys.argv[2])): print(line,flush=True)
-        print(next(s for s in raw.decode("utf-8").splitlines() if s.startswith("GUEST_REGISTRY_OWNERSHIP ")),flush=True)
+        print("::notice title=Stock accessibility registration::"+next(s for s in raw.decode("utf-8").splitlines() if s.startswith("GUEST_REGISTRY_ARRIVAL ")),flush=True)
     except ValueError:
         for line in raw.decode("utf-8","replace").splitlines()[-35:]:
             if line.startswith(("GUEST_","HUB_GUEST_","INSTALLED_","Traceback")) or "Error:" in line or "Power down" in line:

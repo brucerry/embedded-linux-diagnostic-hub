@@ -1,7 +1,7 @@
-name: Hub exact Linux stock accessibility ownership
+name: Hub exact Linux stock accessibility arrival
 on:
   push:
-    branches: [ci/v060-linux-shipping-registry-owner-20261212]
+    branches: [ci/v060-linux-shipping-registry-arrival-20261212]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +11,7 @@ jobs:
   prove:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-          github.ref == 'refs/heads/ci/v060-linux-shipping-registry-owner-20261212' &&
+          github.ref == 'refs/heads/ci/v060-linux-shipping-registry-arrival-20261212' &&
           github.event_name == 'push' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -152,7 +152,7 @@ jobs:
             --descriptor "$work/runtime-project/envelope/diagnostic-hub-setup-payload.json" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'Authentic custody rechecked; no application or VM launch in this job.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Observe stock Hub accessibility ownership and ordinary close
+      - name: Observe when stock Hub registers for accessibility
         timeout-minutes: 15
         shell: bash
         run: |
