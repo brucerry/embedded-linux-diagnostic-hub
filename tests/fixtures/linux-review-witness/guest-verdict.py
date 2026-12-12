@@ -5,7 +5,8 @@ PREFIX=('HUB_GUEST_TEST_ROOT_0755_VERIFIED', 'GUEST_EPHEMERAL_MACHINE_ID_READY',
 LANE=('INSTALLED_PRIVATE_DISPLAY_ADMITTED', 'INSTALLED_APPRUN_CHILD_STARTED', 'INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED', 'GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED', 'INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED')
 TAIL=('HUB_GUEST_X11_AUTH_READY',)
 MARKER="GUEST_PAIRED_REGISTRY "
-EXPECTED=(*PREFIX,*LANE,*LANE,MARKER.strip(),*TAIL)
+MEM="GUEST_EXACT_TWO_PROCESS_MEMORY"
+EXPECTED=(*PREFIX,*LANE[:-1],MEM+" stock",LANE[-1],*LANE[:-1],MEM+" minimal",LANE[-1],MARKER.strip(),*TAIL)
 RUNTIME="9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b"
 SAMPLE=re.compile(r"GUEST_REGISTRY_OWNERSHIP ([0-8] [0-8] [0-8] [0-8] [0-2] [0-2] [0-2])")
 
@@ -27,8 +28,13 @@ def verify(raw,code):
     status=[l for l in lines if l.startswith(status_prefix) or l==status_prefix.strip()]
     if len(status)!=1 or not re.fullmatch(r"GUEST_PRIVATE_A11Y_STATUS (true|false|unavailable) (true|false|unavailable)",status[0]):
         raise ValueError("missing or invalid private status")
-    cues=tuple(MARKER.strip() if l.startswith(MARKER) else status_prefix.strip() if l==status[0] else l
-               for l in lines if l in EXPECTED or l.startswith(MARKER) or l==status[0])
+    mem_lines=[l for l in lines if l.startswith(MEM)]
+    matches=[re.fullmatch(MEM+r" (stock|minimal) (observed|unavailable)",l) for l in mem_lines]
+    if len(matches)!=2 or not all(matches) or [m[1] for m in matches]!=["stock","minimal"]:
+        raise ValueError("missing or invalid exact memory probe receipt")
+    memory={l:MEM+" "+m[1] for l,m in zip(mem_lines,matches)}
+    cues=tuple(MARKER.strip() if l.startswith(MARKER) else status_prefix.strip() if l==status[0] else memory.get(l,l)
+               for l in lines if l in EXPECTED or l.startswith(MARKER) or l==status[0] or l in memory)
     if cues!=EXPECTED: raise ValueError("missing or conflicting lane witnesses")
     s=next(l[len(MARKER):] for l in lines if l.startswith(MARKER))
     if len(s)>1024: raise ValueError("paired receipt too large")
@@ -47,7 +53,7 @@ def verify(raw,code):
         m=SAMPLE.fullmatch(v["line"]) if type(v["line"]) is str else None
         if not m or sum(map(int,m[1].split()[:4]))>8: raise ValueError("paired bounded observation")
         samples.append(m[1])
-    return "stock "+samples[0]+"; minimal "+samples[1]+"; status "+status[0][len(status_prefix):]
+    return "stock "+samples[0]+"; minimal "+samples[1]+"; status "+status[0][len(status_prefix):]+"; memory stock "+matches[0][2]+" minimal "+matches[1][2]
 
 def failure_witness(raw, code):
     lines=raw[:65536].decode("utf-8","replace").splitlines()

@@ -13,6 +13,7 @@ from wm_close import request_close
 from private_bus import admit_bus
 from prepare_control import prepare, identity
 from rotate_lane_state import rotate_guest
+from tree_sample import collect
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("display_control",HERE/"linux-private-display-control.py")
@@ -152,6 +153,7 @@ def execute_lane(root,klass,x,uid,profile,role):
             print("INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED",flush=True)
             deadline=time.monotonic()+32
             sandboxed=False
+            renderer_proof=None
             summarized=set()
             while not sandboxed and time.monotonic()<deadline:
                 for pid,start in identities()-baseline:
@@ -188,6 +190,7 @@ def execute_lane(root,klass,x,uid,profile,role):
                             and status.get("NoNewPrivs","").strip()=="1"
                             and int(status.get("CapEff","-1"),16)==0
                             and len(status.get("NSpid","").split())>1):
+                            renderer_proof=(pid,start)
                             sandboxed=True
                             break
                 if not sandboxed: time.sleep(.20)
@@ -220,6 +223,16 @@ def execute_lane(root,klass,x,uid,profile,role):
             sample_after=time.monotonic()+4.0
             time.sleep(max(0,sample_after-time.monotonic()))
             require(time.monotonic()>=sample_after,"delayed sample taken too early")
+            require(renderer_proof is not None,"renderer sample proof missing")
+            try:
+                rp,rs=renderer_proof
+                proof=collect(("main",child.pid,marker,exe),[("renderer",rp,rs,exe)])
+                require(proof["roles"]==["main","renderer"] and proof["releaseAccepted"] is False,
+                        "unexpected sample scope")
+                print("GUEST_EXACT_TWO_PROCESS_MEMORY "+role+" observed",flush=True)
+            except (OSError,ValueError,IndexError):
+                # Sandbox and current guest policy may restrict smaps. No policy change.
+                print("GUEST_EXACT_TWO_PROCESS_MEMORY "+role+" unavailable",flush=True)
             mapped_observation=False
             try:
                 receipt=subprocess.run(
