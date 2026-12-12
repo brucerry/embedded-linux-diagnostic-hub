@@ -3,6 +3,8 @@ import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
+import { privateProfileRegularBytes } from './native-profile-disk.mjs';
 import type { CDPSession } from '@playwright/test';
 import { createProductNative } from './memory-product-native-host';
 import { createProductGateway } from './memory-product-gateway';
@@ -457,7 +459,17 @@ export async function createNativeAggregateDriver(context: {
                         else diskBytes += (await fs.stat(file)).size;
                     }
                 }
-                await disk(context.profile);
+                if (context.saveDiagnostic) {
+                    const pid = host!.application.process().pid;
+                    assert.ok(pid && pid > 1);
+                    const witness = await privateProfileRegularBytes(context.profile,{
+                        pid, hostname:os.hostname(), tempRoot:path.resolve(os.tmpdir()),
+                    });
+                    diskBytes=witness.bytes;
+                    await context.emit('aggregate-native-regular-profile-bytes',{
+                        bytes:diskBytes, ipcLinkKinds:witness.ipcLinks, followedLinks:0,
+                    });
+                } else await disk(context.profile);
                 latestCycle = {
                     input,
                     coverage: [...coverage],
@@ -484,7 +496,9 @@ export async function createNativeAggregateDriver(context: {
                         knownObservedCaptureSubtotal: accounting.knownObservedSubtotal,
                         createdCaptureRecords: accounting.createdRecords,
                         diskPrecision:
-                            'Actual private-profile logical file sizes, includes intentional cache and metadata.',
+                            context.saveDiagnostic
+                                ? 'Private-profile regular file sizes; browser IPC links separately identified and not followed.'
+                                : 'Actual private-profile logical file sizes, includes intentional cache and metadata.',
                     },
                 };
             } catch (error) {
