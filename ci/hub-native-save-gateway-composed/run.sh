@@ -20,6 +20,7 @@ printf '%s\n' '8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d 
 npm ci --ignore-scripts --no-audit --no-fund
 [[ $(node_modules/.bin/esbuild --version) == 0.28.2 ]]
 node --import tsx tests/fixtures/run-frozen-gateway-owned-host-probe.mts
+node --import tsx tests/fixtures/test-composed-serial-search-tail.mts
 root=$(mktemp -d "$work/.a.XXXXXXXX"); token=$(openssl rand -hex 16)
 [[ $token =~ ^[0-9a-f]{32}$ ]]
 full="$root/native-downloads/save-fault/$token/full"

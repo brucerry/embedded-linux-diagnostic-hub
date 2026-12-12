@@ -266,6 +266,7 @@ export async function createNativeAggregateDriver(context: {
                     payloadBytes: input.payloadBytes,
                     viewer: Boolean(context.viewer),
                     faults: true,
+                    isolateSuccessfulSearchTail: true,
                     nativeDownload: host!.download,
                 });
                 await host!.joinDedicatedWorkers();
