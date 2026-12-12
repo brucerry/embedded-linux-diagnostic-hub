@@ -6,7 +6,7 @@ umask 077
 K=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")")
 repo=$(realpath -- "$1"); node=$(realpath -- "$(command -v node)")
 mode=${2:-single}
-[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab || $mode == native-read-quota ) ]]
+[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab || $mode == native-read-quota || $mode == composed-quota ) ]]
 for bin in curl unzip xauth xvfb-run openssl; do command -v "$bin" >/dev/null; done
 git -C "$repo" rev-parse --verify 84eaa2f27949c3964950bea0f371b512aab75d91 >/dev/null
 [[ $(git -C "$repo" rev-parse '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}') == e7fc38f30ae099fb966899d8881c383d4e77393b ]]
@@ -28,7 +28,7 @@ node tests/fixtures/test-native-profile-disk.mjs
 root=$(mktemp -d "$work/.a.XXXXXXXX")
 mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads"
 tokens=()
-if [[ $mode != ordinary && $mode != filtered-ab && $mode != native-read-quota ]]; then
+if [[ $mode != ordinary && $mode != filtered-ab && $mode != native-read-quota && $mode != composed-quota ]]; then
 mkdir -m 700 "$root/native-downloads/save-fault"
 first=$(openssl rand -hex 16)
 second=''
@@ -72,11 +72,13 @@ if [[ $mode == filtered-ab ]]; then
     bash "$K/variant/run-ab.sh" "$work" "$S" "$node" "$dist"
     exit
 fi
-if [[ $mode == ordinary ]]; then
+if [[ $mode == ordinary || $mode == composed-quota ]]; then
+    entry=run-native-ordinary-timing.mts
+    [[ $mode != composed-quota ]] || entry=run-native-composed-quota.mts
     [[ ! -e "$root/native-downloads/save-fault" && ! -L "$root/native-downloads/save-fault" ]]
     env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \
         ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted HUB_PRODUCT_ORDINARY_SIZING=1 \
-        timeout --kill-after=15 340 xvfb-run -a "$node" --import tsx tests/fixtures/run-native-ordinary-timing.mts "$root"
+        timeout --kill-after=15 340 xvfb-run -a "$node" --import tsx "tests/fixtures/$entry" "$root"
     exit
 fi
 sudo --non-interactive unshare --mount --propagation private /usr/bin/bash -s -- "$root" "$mode" "$first" "$second" "$(id -u)" "$(id -g)" "$(id -un)" "$node" "$S" "$dist" <<'MOUNT'

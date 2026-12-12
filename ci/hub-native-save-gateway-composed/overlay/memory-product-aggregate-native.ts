@@ -19,6 +19,7 @@ import {
     type ProductSerialLifecycleCase,
 } from './memory-product-serial-lifecycle';
 import { exerciseProductResults, resetFilters, resultsView, type ResultsCapture } from './memory-product-results-ui';
+import { nativeReadQuotaCycle } from './native-read-quota-cycle';
 import { runNativeAggregateSaveCycle } from './aggregate-save-cycle.mjs';
 import {
     aggregateSupported,
@@ -52,6 +53,7 @@ export async function createNativeAggregateDriver(context: {
     component?: boolean;
     saveDiagnostic?: { token: string; ordinal: number };
     ordinarySizing?: true;
+    nativeQuotaEvidenceCycle?: true;
     saveDiagnosticPair?: readonly [{token:string;ordinal:1},{token:string;ordinal:2}];
     signal?: AbortSignal;
     workDeadlineMs?: number;
@@ -67,6 +69,10 @@ export async function createNativeAggregateDriver(context: {
         assert.equal(saveProbeEnabled,false);
         assert.equal(context.gcMode,'normal');
         assert.equal(Boolean(context.viewer),false);
+    }
+    if(context.nativeQuotaEvidenceCycle){
+        assert.equal(context.ordinarySizing,true);
+        assert.equal(saveProbeEnabled,false);
     }
     if (saveProbeEnabled || context.ordinarySizing) {
         assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Combined Save diagnostic requires GitHub Actions.');
@@ -377,6 +383,10 @@ export async function createNativeAggregateDriver(context: {
                 });
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
+                if(context.nativeQuotaEvidenceCycle && input.phase==='measured' && input.ordinal===0){
+                    const quotaReceipt=await nativeReadQuotaCycle(host!,primary[1]);
+                    await context.emit('aggregate-native-read-quota-cycle-evidence-only',quotaReceipt);
+                }
                 if (cross) coverage.add('search-page-offscreen-selection');
                 if (input.ordinal % 8 === 0) {
                     const held = await exerciseAggregateHeldViewer(page, {

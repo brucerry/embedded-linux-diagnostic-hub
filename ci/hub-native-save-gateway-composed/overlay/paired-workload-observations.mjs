@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 const needed=['qualification-harness','electron-main','electron-renderer'];
 export function validateDiagnosticSnapshots(items,scope='paired'){
-    assert.ok(['paired','ordinary'].includes(scope));
-    assert.equal(items.length,scope==='paired'?3:7);
+    assert.ok(['paired','ordinary','composed-quota'].includes(scope));
+    assert.equal(items.length,{paired:3,ordinary:7,'composed-quota':2}[scope]);
     const identity=new Map();
     let last=-1, owner;
     const snapshots=[];
