@@ -17,6 +17,11 @@ class WitnessTest(unittest.TestCase):
      rec=dict(pid=10,startTicks='1',rendererPid=12,rendererStartTicks='4')
      observe=lambda: r.classify(p,rec,10,'1',x)
      self.assertEqual(observe(),'renderer-sandbox-verified')
+     (rr/'cmdline').write_bytes(os.fsencode(x/'runtime/diagnostic-hub')+b' --type=renderer --lang=en-US\0\0')
+     self.assertEqual(observe(),'renderer-sandbox-verified-chromium-title')
+     for title in ['another --type=renderer','diagnostic-hub --type=renderer-unknown','diagnostic-hub --other=--type=renderer','diagnostic-hub --type=renderer --type=utility']:
+      (rr/'cmdline').write_bytes(title.encode()+b'\0');self.assertEqual(observe(),'renderer-argument-missing')
+     (rr/'cmdline').write_bytes(b'\0--type=renderer\0')
      with patch.object(r.os,'readlink',side_effect=PermissionError(13,'denied')):
       self.assertEqual(observe(),'renderer-executable-access-denied-flags-match')
      status(rr,0,2);self.assertEqual(observe(),'required-sandbox-flags-not-observed')
