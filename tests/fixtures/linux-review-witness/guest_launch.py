@@ -173,6 +173,20 @@ def main():
             require(sandboxed,"renderer PID namespace and seccomp not independently observed")
             print("GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED",flush=True)
 
+            mapped_observation=False
+            try:
+                receipt=subprocess.run(
+                    ["/usr/bin/python3.13","-B","/fixture/read_registry_ownership.py",str(child.pid),str(marker)],
+                    env={**x,"HUB_EXPECT_UID":str(uid)},timeout=8,check=False,capture_output=True,
+                )
+                mapped_observation=bool(receipt.returncode==0 and not receipt.stderr and
+                    re.fullmatch(rb"GUEST_REGISTRY_OWNERSHIP [0-8] [0-8] [0-8] [0-8] [0-2] [0-2] [0-2]\n",receipt.stdout))
+                if mapped_observation and sum(map(int,receipt.stdout.split()[1:5]))<=8:
+                    print(receipt.stdout.decode("ascii").strip(),flush=True)
+                else:
+                    mapped_observation=False
+            except subprocess.SubprocessError:
+                pass
             request_close(display.X,d,w,child.pid,actual_class,display.read_identity)
             require(child.wait(timeout=15)==0,"ordinary window close did not exit cleanly")
             until=time.monotonic()+6
@@ -180,6 +194,7 @@ def main():
                 time.sleep(.05)
             require(not identities()-baseline and w not in display.children(d),"owned processes or window retained")
             print("INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED",flush=True)
+            require(mapped_observation,"no valid passive registry observation")
         except Exception:
             log.flush()
             with (HOME/"installed-launch.log").open("rb") as f:

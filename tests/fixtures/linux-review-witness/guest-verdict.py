@@ -23,13 +23,19 @@ CUES = (
     "INSTALLED_APPRUN_CHILD_STARTED",
     "INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED",
     "GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED",
+    "GUEST_REGISTRY_OWNERSHIP_RECEIPT",
     "INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED",
     "HUB_GUEST_X11_AUTH_READY",
 )
 
 def verify(raw, code):
     lines=raw.decode("utf-8","replace").splitlines()
-    markers=[s for s in lines if s in CUES]
+    rx=re.compile(r"GUEST_REGISTRY_OWNERSHIP ([0-8] [0-8] [0-8] [0-8]) [0-2] [0-2] [0-2]")
+    observed=[s for s in lines if s.startswith("GUEST_REGISTRY_OWNERSHIP ")]
+    valid=len(observed)==1 and (found:=rx.fullmatch(observed[0])) and sum(map(int,found[1].split()))<=8
+    if not valid:
+        raise ValueError("invalid bounded registry observation")
+    markers=["GUEST_REGISTRY_OWNERSHIP_RECEIPT" if s==observed[0] else s for s in lines if s in CUES or s==observed[0]]
     contradiction=any("REFUSED" in line or "SYNTHETIC_RECORDS" in line or "EARLY_EXIT" in line for line in lines)
     clean_powerdown=bool(lines and re.fullmatch(r"\[\s*\d+\.\d+\] reboot: Power down",lines[-1]))
     if code != 0 or contradiction or markers!=list(CUES) or not clean_powerdown:
@@ -43,6 +49,7 @@ def main():
     if len(raw)>65536: raise ValueError("bounded guest receipt exceeded")
     try:
         for line in verify(raw,int(sys.argv[2])): print(line,flush=True)
+        print(next(s for s in raw.decode("utf-8").splitlines() if s.startswith("GUEST_REGISTRY_OWNERSHIP ")),flush=True)
     except ValueError:
         for line in raw.decode("utf-8","replace").splitlines()[-35:]:
             if line.startswith(("GUEST_","HUB_GUEST_","INSTALLED_","Traceback")) or "Error:" in line or "Power down" in line:

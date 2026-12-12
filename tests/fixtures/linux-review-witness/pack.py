@@ -15,7 +15,7 @@ import publish
 
 FIXTURE=Path(__file__).resolve().parent
 EXTRA=("admit_launch.py","verify_installed.py","wm_close.py","linux-private-display-control.py",
-       "glx_probe.py","font_probe.py","private_bus.py","passive_atspi.py","admit_export.py","seed-machine-id.sh","probe_guest_a11y.py","stock-session.sh","registry_diagnostics.py")
+       "glx_probe.py","font_probe.py","private_bus.py","passive_atspi.py","admit_export.py","seed-machine-id.sh","probe_guest_a11y.py","stock-session.sh","registry_diagnostics.py","registry_ownership.py","read_registry_ownership.py")
 APPS=("sh","su","id","mount","stat","poweroff","sleep","hexdump","cat","rm","kill","uname")
 
 def require(ok,label):
