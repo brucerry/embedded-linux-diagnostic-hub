@@ -383,9 +383,9 @@ export async function createNativeAggregateDriver(context: {
                 });
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
-                if(context.nativeQuotaEvidenceCycle && input.phase==='measured' && input.ordinal===0){
+                if(context.nativeQuotaEvidenceCycle && input.phase==='measured' && [0,1].includes(input.ordinal)){
                     const quotaReceipt=await nativeReadQuotaCycle(host!,primary[1]);
-                    await context.emit('aggregate-native-read-quota-cycle-evidence-only',quotaReceipt);
+                    await context.emit('aggregate-native-read-quota-cycle-evidence-only',{...quotaReceipt,ordinal:input.ordinal,captureId:primary[1].id});
                 }
                 if (cross) coverage.add('search-page-offscreen-selection');
                 if (input.ordinal % 8 === 0) {

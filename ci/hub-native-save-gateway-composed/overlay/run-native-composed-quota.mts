@@ -34,20 +34,30 @@ try {
         const rows=await active.sampleProcesses({quiescent:true,forceGc:false});
         return {ordinal,ms:performance.now(),rows};
     };
-    const before=await read(0);
-    const result=await active.cycle({phase:'measured',ordinal:0,catalogMode:'constant',payloadBytes:262144});
-    assert.ok(result.coverage.includes('export-json'));
-    const owners=await active.snapshotOwners('composed-quota-after');
-    for(const k of ['writer','reader','pin','export','cleanup'])assert.equal(owners[k],0,k);
-    for(const count of Object.values(owners))assert.equal(count,0);
-    const observation=validateDiagnosticSnapshots([before,await read(1)],'composed-quota');
+    const observations=[await read(0)];
+    const captureIds=new Set<string>();
+    for(const ordinal of [0,1]){
+        const result=await active.cycle({phase:'measured',ordinal,catalogMode:'constant',payloadBytes:262144});
+        assert.ok(result.coverage.includes('export-json'));
+        assert.ok(result.coverage.includes('clear-reopen'));
+        assert.ok(result.coverage.includes('reload'));
+        const owners=await active.snapshotOwners('composed-quota-after-'+ordinal);
+        for(const k of ['writer','reader','pin','export','cleanup'])assert.equal(owners[k],0,k);
+        for(const count of Object.values(owners))assert.equal(count,0);
+        observations.push(await read(ordinal+1));
+        assert.equal(receipts.length,ordinal+1);
+        const receipt=receipts[ordinal] as {ordinal:number;captureId:string;failureJoined:boolean;exactCapture:boolean;retryBytes:number;qualification:boolean};
+        assert.equal(receipt.ordinal,ordinal);
+        assert.match(receipt.captureId,/^[0-9a-f-]{36}$/);
+        assert.ok(!captureIds.has(receipt.captureId));
+        captureIds.add(receipt.captureId);
+        assert.equal(receipt.failureJoined,true);
+        assert.equal(receipt.exactCapture,true);
+        assert.ok(Number.isSafeInteger(receipt.retryBytes)&&receipt.retryBytes>64&&receipt.retryBytes<65536);
+        assert.equal(receipt.qualification,false);
+    }
+    const observation=validateDiagnosticSnapshots(observations,'paired');
     assert.equal(observation.releaseAccepted,false);
-    assert.equal(receipts.length,1);
-    const receipt=receipts[0] as {failureJoined:boolean;exactCapture:boolean;retryBytes:number;qualification:boolean};
-    assert.equal(receipt.failureJoined,true);
-    assert.equal(receipt.exactCapture,true);
-    assert.ok(Number.isSafeInteger(receipt.retryBytes)&&receipt.retryBytes>64&&receipt.retryBytes<65536);
-    assert.equal(receipt.qualification,false);
     passed=true;
 }catch (error){errors.push(error);}
 finally{
@@ -59,4 +69,4 @@ finally{
 }
 if(errors.length)throw new AggregateError(errors,'Composed native quota diagnostic did not complete.');
 assert.equal(passed,true);
-console.log('::notice title=Composed Linux quota recovery::One 256 KiB workload cycle: native read fault joined without output, exact in-cycle capture saved on retry, required process samples and zero owners verified, clean exit. Not soak qualification.');
+console.log('::notice title=Composed Linux quota recovery::Two 256 KiB workload cycles in one profile: each native read fault joined without output, each distinct in-cycle capture saved exactly on retry, required process samples and zero owners verified after each reload, clean exit. Not soak qualification.');
