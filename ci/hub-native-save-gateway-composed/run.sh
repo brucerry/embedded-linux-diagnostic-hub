@@ -74,11 +74,15 @@ if [[ $mode == filtered-ab ]]; then
 fi
 if [[ $mode == ordinary || $mode == composed-quota ]]; then
     entry=run-native-ordinary-timing.mts
-    [[ $mode != composed-quota ]] || entry=run-native-composed-quota.mts
+    display_wrapper=()
+    if [[ $mode == composed-quota ]]; then
+        entry=run-native-composed-quota.mts
+        display_wrapper=(bash "$K/variant/with-test-window-manager.sh")
+    fi
     [[ ! -e "$root/native-downloads/save-fault" && ! -L "$root/native-downloads/save-fault" ]]
     env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \
         ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted HUB_PRODUCT_ORDINARY_SIZING=1 \
-        timeout --kill-after=15 340 xvfb-run -a "$node" --import tsx "tests/fixtures/$entry" "$root"
+        timeout --kill-after=15 340 xvfb-run -a "${display_wrapper[@]}" "$node" --import tsx "tests/fixtures/$entry" "$root"
     exit
 fi
 sudo --non-interactive unshare --mount --propagation private /usr/bin/bash -s -- "$root" "$mode" "$first" "$second" "$(id -u)" "$(id -g)" "$(id -un)" "$node" "$S" "$dist" <<'MOUNT'
