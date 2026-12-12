@@ -6,7 +6,7 @@ umask 077
 K=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")")
 repo=$(realpath -- "$1"); node=$(realpath -- "$(command -v node)")
 mode=${2:-single}
-[[ $# -le 2 && ( $mode == single || $mode == paired ) ]]
+[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary ) ]]
 for bin in curl unzip xauth xvfb-run openssl; do command -v "$bin" >/dev/null; done
 git -C "$repo" rev-parse --verify 84eaa2f27949c3964950bea0f371b512aab75d91 >/dev/null
 [[ $(git -C "$repo" rev-parse '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}') == e7fc38f30ae099fb966899d8881c383d4e77393b ]]
@@ -26,6 +26,10 @@ node --import tsx tests/fixtures/test-composed-serial-search-tail.mts
 node --import tsx tests/fixtures/test-native-empty-export-refusal.mts
 node tests/fixtures/test-native-profile-disk.mjs
 root=$(mktemp -d "$work/.a.XXXXXXXX")
+mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads"
+tokens=()
+if [[ $mode != ordinary ]]; then
+mkdir -m 700 "$root/native-downloads/save-fault"
 first=$(openssl rand -hex 16)
 second=''
 [[ $first =~ ^[0-9a-f]{32}$ ]]
@@ -33,13 +37,13 @@ if [[ $mode == paired ]]; then
     second=$(openssl rand -hex 16)
     [[ $second =~ ^[0-9a-f]{32}$ && $second != "$first" ]]
 fi
-mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads" "$root/native-downloads/save-fault"
 tokens=("$first")
 if [[ $mode == paired ]]; then tokens+=("$second"); fi
 for token in "${tokens[@]}"; do
     folder="$root/native-downloads/save-fault/$token"
     mkdir -m 700 "$folder" "$folder/full" "$folder/retry"
 done
+fi
 zip="$work/electron.zip"; dist="$work/electron"
 curl --proto '=https' --proto-redir '=https' --silent --show-error --fail --location --max-redirs 3 --connect-timeout 15 --max-time 150 --output "$zip" 'https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip'
 printf '%s\n' "5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5  $zip" | sha256sum -c -
@@ -55,6 +59,13 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 unzip -q "$zip" -d "$dist"
 printf '%s\n' "9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b  $dist/electron" | sha256sum -c -
+if [[ $mode == ordinary ]]; then
+    [[ ! -e "$root/native-downloads/save-fault" && ! -L "$root/native-downloads/save-fault" ]]
+    env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \
+        ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+        timeout --kill-after=15 340 xvfb-run -a "$node" --import tsx tests/fixtures/run-native-ordinary-timing.mts "$root"
+    exit
+fi
 sudo --non-interactive unshare --mount --propagation private /usr/bin/bash -s -- "$root" "$mode" "$first" "$second" "$(id -u)" "$(id -g)" "$(id -un)" "$node" "$S" "$dist" <<'MOUNT'
 set -euo pipefail
 root=$1 mode=$2 first=$3 second=$4 uid=$5 gid=$6 owner=$7 node=$8 source=$9 dist=${10}

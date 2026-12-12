@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 const needed=['qualification-harness','electron-main','electron-renderer'];
-export function validateDiagnosticSnapshots(items){
-    assert.equal(items.length,3);
+export function validateDiagnosticSnapshots(items,scope='paired'){
+    assert.ok(['paired','ordinary'].includes(scope));
+    assert.equal(items.length,scope==='paired'?3:7);
     const identity=new Map();
     let last=-1, owner;
     const snapshots=[];
@@ -30,5 +31,5 @@ export function validateDiagnosticSnapshots(items){
         else assert.equal(observed.get('electron-main'),owner,'main instance changed mid-cycle');
         snapshots.push(Object.freeze({ordinal:i,roleCount:observed.size}));
     }
-    return Object.freeze({scope:'three-checkpoints-test-build-only',snapshots,releaseAccepted:false});
+    return Object.freeze({scope:scope+'-checkpoints-test-build-only',snapshots,releaseAccepted:false});
 }
