@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID as cryptoRandomId } from 'node:crypto';
 import { build } from 'esbuild';
 import { patchNativeSaveErrno } from './patch-native-save-errno.mjs';
+import { nativeReportTimeoutWitness } from './native-report-timeout-witness.mjs';
 import { _electron, expect } from '@playwright/test';
 import { ProcessSampler } from './memory-resource-processes';
 import { sshQualificationProfile } from './memory-resource-ssh-profile';
@@ -391,9 +392,26 @@ export async function createProductNative(options: {
                     const status = await application.evaluate(() =>
                         (globalThis as any).__memoryNativeQualification.reportStatus(),
                     );
-                    if (status?.invoked && (await snapshot()).capture?.owners.export === 0) break;
-                    if (Date.now() >= bound)
+                    const owners = status?.invoked || Date.now() >= bound
+                        ? (await snapshot()).capture?.owners.export : undefined;
+                    if (status?.invoked && owners === 0) break;
+                    if (Date.now() >= bound) {
+                        let output='unsafe-or-unreadable';
+                        try {
+                            const st=await fs.lstat(file);
+                            if(st.isFile()&&!st.isSymbolicLink())
+                                output=st.size===0?'regular-empty':'regular-nonempty';
+                        } catch (error) {
+                            if((error as NodeJS.ErrnoException).code==='ENOENT')output='missing';
+                        }
+                        const witness=nativeReportTimeoutWitness({
+                            format:extension,invoked:typeof status?.invoked==='boolean'?status.invoked:null,
+                            owners:typeof owners==='number'&&Number.isSafeInteger(owners)&&owners>=0&&owners<=1024?owners:null,output,
+                        });
+                        if(options.frozenDiagnosticRenderer)
+                            console.log('::notice title=Native report export witness::'+JSON.stringify(witness));
                         throw Error('Actual native report export did not join.');
+                    }
                     await new Promise((resolve) => setTimeout(resolve, 20));
                 }
                 const receipt = await application.evaluate(() =>
