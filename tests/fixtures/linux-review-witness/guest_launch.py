@@ -173,6 +173,19 @@ def main():
             require(sandboxed,"renderer PID namespace and seccomp not independently observed")
             print("GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED",flush=True)
 
+            nav_failure=False
+            nav_env={**x,"HUB_EXPECT_UID":str(uid)}
+            try:
+                receipt=subprocess.run(
+                    ["/usr/bin/python3.13","-B","/fixture/observe_export_navigation.py",
+                     str(child.pid),str(marker)],env=nav_env,timeout=10,check=True,capture_output=True,
+                )
+                require(not receipt.stderr and re.fullmatch(rb"GUEST_EXPORT_NAVIGATION_VISIBLE [1-9][0-9]?\n",receipt.stdout),
+                        "unexpected navigation receipt")
+                print("GUEST_EXPORT_NAVIGATION_VISIBLE",flush=True)
+            except (RuntimeError,subprocess.SubprocessError):
+                nav_failure=True
+                print("GUEST_EXPORT_NAVIGATION_NOT_VERIFIED",flush=True)
             request_close(display.X,d,w,child.pid,actual_class,display.read_identity)
             require(child.wait(timeout=15)==0,"ordinary window close did not exit cleanly")
             until=time.monotonic()+6
@@ -180,6 +193,7 @@ def main():
                 time.sleep(.05)
             require(not identities()-baseline and w not in display.children(d),"owned processes or window retained")
             print("INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED",flush=True)
+            require(not nav_failure,"export navigation not verified")
         except Exception:
             log.flush()
             with (HOME/"installed-launch.log").open("rb") as f:
