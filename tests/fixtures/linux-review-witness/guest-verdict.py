@@ -1,7 +1,7 @@
 from pathlib import Path
 import json,re,sys
 
-PREFIX=('HUB_GUEST_TEST_ROOT_0755_VERIFIED', 'GUEST_EPHEMERAL_MACHINE_ID_READY', 'GUEST_RUNTIME_MANIFEST_REHASHED', 'GUEST_X11_XCB_RUNTIME_PROVIDER_VERIFIED', 'GUEST_X11_COOKIE_CHECKS_PASSED', 'GUEST_ISOLATED_WINDOW_MANAGER_READY', 'GUEST_OWNED_MODAL_FOCUS_PREFLIGHT_PASSED', 'GUEST_MODAL_OBSERVER_RETIRED_DISPLAY_EMPTY', 'GUEST_PRIVATE_SOFTWARE_GLX_CONTEXT_VERIFIED 1 4', 'GUEST_FONTCONFIG_SYSTEM_FONT_VERIFIED', 'GUEST_AUTHENTIC_HOST_INSTALL_RECORDS', 'GUEST_SCHEMA_FILE_CHECK_PASSED', 'GUEST_PRIVATE_A11Y_BOOT_READY', 'INSTALLED_CONTROLLER_ENTERED', 'INSTALLED_METADATA_AND_PAYLOAD_ADMITTED')
+PREFIX=('HUB_GUEST_TEST_ROOT_0755_VERIFIED', 'GUEST_EPHEMERAL_MACHINE_ID_READY', 'GUEST_RUNTIME_MANIFEST_REHASHED', 'GUEST_X11_XCB_RUNTIME_PROVIDER_VERIFIED', 'GUEST_X11_COOKIE_CHECKS_PASSED', 'GUEST_ISOLATED_WINDOW_MANAGER_READY', 'GUEST_OWNED_MODAL_FOCUS_PREFLIGHT_PASSED', 'GUEST_MODAL_OBSERVER_RETIRED_DISPLAY_EMPTY', 'GUEST_PRIVATE_SOFTWARE_GLX_CONTEXT_VERIFIED 1 4', 'GUEST_FONTCONFIG_SYSTEM_FONT_VERIFIED', 'GUEST_AUTHENTIC_HOST_INSTALL_RECORDS', 'GUEST_SCHEMA_FILE_CHECK_PASSED', 'GUEST_PRIVATE_A11Y_BOOT_READY', 'GUEST_PRIVATE_A11Y_STATUS', 'INSTALLED_CONTROLLER_ENTERED', 'INSTALLED_METADATA_AND_PAYLOAD_ADMITTED')
 LANE=('INSTALLED_PRIVATE_DISPLAY_ADMITTED', 'INSTALLED_APPRUN_CHILD_STARTED', 'INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED', 'GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED', 'INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED')
 TAIL=('HUB_GUEST_X11_AUTH_READY',)
 MARKER="GUEST_PAIRED_REGISTRY "
@@ -23,7 +23,12 @@ def verify(raw,code):
         raise ValueError("contradictory evidence")
     if not lines or not re.fullmatch(r"\[\s*\d+\.\d+\] reboot: Power down",lines[-1]):
         raise ValueError("paired VM retirement absent")
-    cues=tuple(MARKER.strip() if l.startswith(MARKER) else l for l in lines if l in EXPECTED or l.startswith(MARKER))
+    status_prefix="GUEST_PRIVATE_A11Y_STATUS "
+    status=[l for l in lines if l.startswith(status_prefix) or l==status_prefix.strip()]
+    if len(status)!=1 or not re.fullmatch(r"GUEST_PRIVATE_A11Y_STATUS (true|false|unavailable) (true|false|unavailable)",status[0]):
+        raise ValueError("missing or invalid private status")
+    cues=tuple(MARKER.strip() if l.startswith(MARKER) else status_prefix.strip() if l==status[0] else l
+               for l in lines if l in EXPECTED or l.startswith(MARKER) or l==status[0])
     if cues!=EXPECTED: raise ValueError("missing or conflicting lane witnesses")
     s=next(l[len(MARKER):] for l in lines if l.startswith(MARKER))
     if len(s)>1024: raise ValueError("paired receipt too large")
@@ -42,7 +47,7 @@ def verify(raw,code):
         m=SAMPLE.fullmatch(v["line"]) if type(v["line"]) is str else None
         if not m or sum(map(int,m[1].split()[:4]))>8: raise ValueError("paired bounded observation")
         samples.append(m[1])
-    return "stock "+samples[0]+"; minimal "+samples[1]
+    return "stock "+samples[0]+"; minimal "+samples[1]+"; status "+status[0][len(status_prefix):]
 
 def failure_witness(raw, code):
     lines=raw[:65536].decode("utf-8","replace").splitlines()
