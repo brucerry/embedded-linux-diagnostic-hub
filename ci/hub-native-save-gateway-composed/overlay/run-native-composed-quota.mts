@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createNativeAggregateDriver} from './memory-product-aggregate-native';
+import {composedQuotaPlan} from './composed-quota-planned-inputs.mjs';
 import {validateDiagnosticSnapshots} from './paired-workload-observations.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
@@ -36,8 +37,9 @@ try {
     };
     const observations=[await read(0)];
     const captureIds=new Set<string>();
-    for(const ordinal of [0,1]){
-        const result=await active.cycle({phase:'measured',ordinal,catalogMode:'constant',payloadBytes:262144});
+    for(const input of composedQuotaPlan){
+        const {ordinal}=input;
+        const result=await active.cycle(input);
         assert.ok(result.coverage.includes('export-json'));
         assert.ok(result.coverage.includes('clear-reopen'));
         assert.ok(result.coverage.includes('reload'));

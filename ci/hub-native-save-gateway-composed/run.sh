@@ -25,6 +25,9 @@ node --import tsx tests/fixtures/run-frozen-gateway-owned-host-probe.mts
 node --import tsx tests/fixtures/test-composed-serial-search-tail.mts
 node --import tsx tests/fixtures/test-native-empty-export-refusal.mts
 node tests/fixtures/test-native-profile-disk.mjs
+if [[ $mode == composed-quota ]]; then
+    node --import tsx tests/fixtures/test-composed-quota-plan.mts
+fi
 root=$(mktemp -d "$work/.a.XXXXXXXX")
 mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads"
 tokens=()
