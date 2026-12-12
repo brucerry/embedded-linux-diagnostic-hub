@@ -22,11 +22,11 @@ try{
         runId:'filter-ab-local-only',stepId:'fixture',name:'Synthetic export capture',
         command:'fixture command',startedAt:stamp});
     const h=createHash('sha256'),chunk=Buffer.alloc(65536,120);
-    for(let i=0;i<528;i++){await w.append(chunk,stamp,'serial');h.update(chunk);}
+    for(let i=0;i<(process.env.HUB_FILTERED_QUOTA_SEED==='1'?4:528);i++){await w.append(chunk,stamp,'serial');h.update(chunk);}
     const marker=Buffer.from(tail);
     await w.append(marker,stamp,'serial');h.update(marker);
     const capture=await w.finish('prompt-observed');
-    assert.equal(capture.committedBytes,33*1024**2+marker.byteLength);
+    assert.equal(capture.committedBytes,(process.env.HUB_FILTERED_QUOTA_SEED==='1'?262144:33*1024**2)+marker.byteLength);
     assert.equal(capture.state,'complete');
     const stored=createHash('sha256');
     for await(const ev of store.read(capture.id))if(ev.type==='frame')stored.update(ev.frame.bytes);

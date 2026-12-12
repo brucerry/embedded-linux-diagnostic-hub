@@ -1,7 +1,7 @@
-name: Linux packaged filtered JSON calibration
+name: Linux native selected JSON quota control
 on:
   push:
-    branches: [ci/v060-linux-filtered-json-paired-calibration-20261213]
+    branches: [ci/v060-linux-native-selected-json-read-quota-20261213]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-linux-filtered-json-paired-calibration-20261213' &&
+      github.ref == 'refs/heads/ci/v060-linux-native-selected-json-read-quota-20261213' &&
       github.run_attempt == 1 && github.event.deleted == false
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -31,7 +31,7 @@ jobs:
       - name: Verify the diagnostic scope and isolated display prerequisites
         shell: bash --noprofile --norc -euo pipefail {0}
         run: |
-          test "$(git rev-parse HEAD^)" = 37ddf72f2ab25016ab7d4f346cb441fa1ed21501
+          test "$(git rev-parse HEAD^)" = 48ec47d1c63814b93c68346b8c3ab1d1fd742181
           test -z "$(git diff --name-only HEAD^ HEAD | grep -vE '^(\.github/workflows/linux-gateway-native-save-composed.yml|ci/hub-native-save-gateway-composed/.+)$')"
           test "$(git rev-parse --verify '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
           (cd ci/hub-native-save; sha256sum --status -c SHA256SUMS)
@@ -41,6 +41,6 @@ jobs:
             sudo --non-interactive apt-get update -qq
             sudo --non-interactive apt-get install -qy xvfb xauth
           fi
-      - name: Compare frozen and one-pass native report export
+      - name: Verify a native read failure and exact retry
         shell: bash --noprofile --norc -euo pipefail {0}
-        run: bash ci/hub-native-save-gateway-composed/run.sh "$GITHUB_WORKSPACE" filtered-ab
+        run: bash ci/hub-native-save-gateway-composed/run.sh "$GITHUB_WORKSPACE" native-read-quota
