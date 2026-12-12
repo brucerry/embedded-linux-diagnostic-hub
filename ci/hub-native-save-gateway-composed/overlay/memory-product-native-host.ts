@@ -27,6 +27,7 @@ export async function createProductNative(options: {
     gcMode: string;
     coldStart?: boolean;
     saveFaultMode?: 'owned-cycles';
+    frozenDiagnosticRenderer?: true;
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     const admit = productStartup(options);
@@ -87,7 +88,7 @@ export async function createProductNative(options: {
             await options.emit(
                 'native-renderer-build',
                 await run(
-                    options.saveFaultMode === 'owned-cycles'
+                    options.saveFaultMode === 'owned-cycles' || options.frozenDiagnosticRenderer
                         ? [frozenRenderer, renderer, sourceRoot, options.coldStart ? '1' : '0']
                         : [
                         vite,

@@ -23,7 +23,7 @@ const errors:unknown[]=[];
 let receipt:ReturnType<typeof summarizeTiming>|undefined;
 try {
     driver=await createNativeAggregateDriver({
-        lane:'desktop', profile:path.join(root,'profile'), gcMode:'normal',
+        lane:'desktop', profile:path.join(root,'profile'), gcMode:'normal', ordinarySizing:true,
         signal:controller.signal, workDeadlineMs:Number(process.hrtime.bigint()/1000000n)+300000,
         async emit(){},
     });

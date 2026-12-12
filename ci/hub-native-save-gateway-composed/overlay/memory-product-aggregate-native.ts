@@ -51,6 +51,7 @@ export async function createNativeAggregateDriver(context: {
     viewer?: boolean;
     component?: boolean;
     saveDiagnostic?: { token: string; ordinal: number };
+    ordinarySizing?: true;
     saveDiagnosticPair?: readonly [{token:string;ordinal:1},{token:string;ordinal:2}];
     signal?: AbortSignal;
     workDeadlineMs?: number;
@@ -62,11 +63,18 @@ export async function createNativeAggregateDriver(context: {
     assert.ok(!context.saveDiagnosticPair || !context.saveDiagnostic);
     const rounds = context.saveDiagnosticPair ?? (context.saveDiagnostic ? [context.saveDiagnostic] : []);
     const saveProbeEnabled = rounds.length > 0;
-    if (saveProbeEnabled) {
+    if(context.ordinarySizing){
+        assert.equal(saveProbeEnabled,false);
+        assert.equal(context.gcMode,'normal');
+        assert.equal(Boolean(context.viewer),false);
+    }
+    if (saveProbeEnabled || context.ordinarySizing) {
         assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Combined Save diagnostic requires GitHub Actions.');
         assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted', 'Combined Save diagnostic requires a hosted runner.');
         assert.equal(process.platform, 'linux');
         assert.ok((process.getuid?.() ?? 0) > 0);
+    }
+    if (saveProbeEnabled) {
         assert.ok(rounds.length===1 || (rounds.length===2 && rounds[0].ordinal===1 && rounds[1].ordinal===2));
         assert.equal(new Set(rounds.map(round=>round.token)).size,rounds.length);
         for(const round of rounds){
@@ -188,6 +196,7 @@ export async function createNativeAggregateDriver(context: {
             gcMode: context.gcMode,
             coldStart: true,
             ...(saveProbeEnabled ? { saveFaultMode: 'owned-cycles' as const } : {}),
+            ...(context.ordinarySizing ? { frozenDiagnosticRenderer: true as const } : {}),
             emit: context.emit,
         });
         admit();
@@ -197,7 +206,7 @@ export async function createNativeAggregateDriver(context: {
             profile: path.join(path.dirname(context.profile), 'target-profile'),
             origin: 'http://127.0.0.1:9',
             gcMode: context.gcMode,
-            ...(saveProbeEnabled ? { observerSource: frozenGatewaySourceDiagnostic } : {}),
+            ...(saveProbeEnabled || context.ordinarySizing ? { observerSource: frozenGatewaySourceDiagnostic } : {}),
             emit: context.emit,
         });
         admit();
