@@ -81,21 +81,23 @@ const mainProbe = String.raw`
     prepareReport(file:string){const host=(globalThis as any).__memoryProductCapture;if(!host||__memoryNativeReport)throw Error('Native report boundary unavailable/busy.');const directory=process.env.HUB_PRODUCT_NATIVE_DOWNLOADS;if(!directory||path.dirname(file)!==directory)throw Error('Native test destination escaped its private directory.');const original=host.destination;__memoryNativeReport={file,original,invoked:false,format:null};host.destination=async(format:any)=>{if(__memoryNativeReport.invoked)throw Error('Duplicate native Save destination.');__memoryNativeReport.invoked=true;__memoryNativeReport.format=format;return file;};},
     reportStatus(){return __memoryNativeReport?{file:__memoryNativeReport.file,invoked:__memoryNativeReport.invoked,format:__memoryNativeReport.format}:null;},
     finishReport(){const host=(globalThis as any).__memoryProductCapture;if(!host||!__memoryNativeReport||__memoryNativeReport.controller||host.exports.size)throw Error('Native report not joined.');const {original,...receipt}=__memoryNativeReport;host.destination=original;__memoryNativeReport=null;return receipt;},
-    async prepareFailedSave(challenge:string,phase:'fail'|'retry'){
+    async prepareFailedSave(challenge:string,phase:'fail'|'retry',round?:string,baselineBytes?:number){
         const host=(globalThis as any).__memoryProductCapture;
         const directory=process.env.HUB_PRODUCT_NATIVE_DOWNLOADS;
         const uid=process.getuid?.();
         if(!host||!directory||!uid||__memoryNativeReport)throw Error('Exclusive native test Save unavailable.');
-        const controller=__memoryCreateSaveFaultHook(host,path.join(directory,'save-fault'),uid);
+        const parts=__memorySelectSaveRound(phase,challenge,round,process.env.HUB_PRODUCT_NATIVE_SAVE_MODE==='owned-cycles'?'cycles':'single');
+        const faultRoot=path.join(directory,...parts);
+        const controller=__memoryCreateSaveFaultHook(host,faultRoot,uid);
         const holder={controller,witness:null as any};
         __memoryNativeReport=holder;
         try {
             if(phase==='fail'){
                 const row=__memoryReadProcessStat('/proc/self/stat','utf8');
                 const startTicks=row.slice(row.lastIndexOf(') ')+2).split(' ')[19];
-                holder.witness=__memoryBeginSaveWitness(path.join(directory,'save-fault'),{challenge,pid:process.pid,startTicks});
+                holder.witness=__memoryBeginSaveWitness(faultRoot,{challenge,pid:process.pid,startTicks});
             }
-            await controller.prepare(challenge,phase);
+            await controller.prepare(challenge,phase,baselineBytes);
         } catch(error){holder.witness?.dispose();__memoryNativeReport=null;throw error;}
     },
     finishFailedSave(){
@@ -168,6 +170,7 @@ export function transformNativeOwnedSource(
             "import {readFileSync as __memoryReadProcessStat} from 'node:fs';\n" +
             "import {beginRawSaveWitness as __memoryBeginSaveWitness} from '../tests/fixtures/native-memory-raw-save-witness.mjs';\n" +
             "import {createSaveDestinationHook as __memoryCreateSaveFaultHook} from '../tests/fixtures/native-memory-destination-hook.mjs';\n" +
+            "import {selectedRoundScope as __memorySelectSaveRound} from '../tests/fixtures/save-round-scope.mjs';\n" +
             "import {writeFileSync as __memoryWriteSnapshot} from 'node:fs';\n" +
             "import {workerReadFault as __memoryNativeReadFault} from '../tests/fixtures/memory-product-worker-faults';\n" +
             "import {observeProductHost as __memoryObserveHost} from '../tests/fixtures/" +

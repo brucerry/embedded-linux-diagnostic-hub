@@ -11,7 +11,7 @@ if (process.env.HUB_PRIVATE_ONE_SAVE_ID && process.env.HUB_PRIVATE_SAVE_FAULT===
     app.getPath('userData')!==p.join(parent,'profile')||![parent,bridge,downloads].every(safe))return;
  const out=p.join(downloads,'baseline.txt'), receipt=p.join(bridge,'save.json');
  const pause=()=>new Promise(resolve=>setTimeout(resolve,35));
- const until=Date.now()+24000;
+ const until=Date.now()+(process.env.HUB_PRODUCT_NATIVE_SAVE_MODE==='owned-cycles'?50000:24000);
  const poll=async f=>{while(Date.now()<until){const v=await f();if(v)return v;await pause()}throw Error('timeout')};
  let phase='window';
  try {
@@ -40,31 +40,48 @@ if (process.env.HUB_PRIVATE_ONE_SAVE_ID && process.env.HUB_PRIVATE_SAVE_FAULT===
   const digest=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
   const challenge=(process.env.HUB_QUIT_BRIDGE_CHALLENGE??'').slice(0,32);
   if(!/^[0-9a-f]{32}$/.test(challenge))throw Error('challenge missing');
-  const fault=p.join(downloads,'save-fault'), full=p.join(fault,'full'), retry=p.join(fault,'retry');
-  phase='fault-capacity';
-  if(![fault,full,retry].every(safe)||fs.readdirSync(full).length||fs.readdirSync(retry).length)throw Error('volume not private and empty');
-  const st=fs.statfsSync(full,{bigint:true}), baseline=fs.readFileSync(out);
-  if(st.type!==0x01021994n||st.bavail*st.bsize>=BigInt(baseline.length)||baseline.length<262144||baseline.length>1048576)throw Error('limited volume did not contrast');
-  const target=d=>p.join(d,'export-'+challenge+'.txt');
+  const fault=p.join(downloads,'save-fault');
+  const cycleMode=process.env.HUB_PRODUCT_NATIVE_SAVE_MODE==='owned-cycles';
+  const rounds=cycleMode?[process.env.HUB_SAVE_ROUND_ONE,process.env.HUB_SAVE_ROUND_TWO]:[challenge];
+  if(rounds.some(x=>!(/^[0-9a-f]{32}$/.test(x??'')))||new Set(rounds).size!==rounds.length)throw Error('invalid unique cycle scope');
+  const baseline=fs.readFileSync(out); if(baseline.length<262144||baseline.length>1048576)throw Error('unexpected baseline size');
   const status=text=>poll(()=>evaluate(t=>[...document.querySelectorAll('[aria-label="Stored Serial captures"] [role="status"]')].some(n=>n.getClientRects().length&&n.textContent.trim()===t),text));
-  phase='fault-arm';await q.prepareFailedSave(challenge,'fail');
-  phase='fault-click';await click();
-  phase='fault-notice';await status('Export did not complete; stored captures are retained.');
-  phase='fault-join';await poll(()=>q.snapshot()?.capture?.owners?.export===0);
-  const failed=q.finishFailedSave();
-  if(!failed.invoked||failed.file!==target(full)||failed.raw?.errno!=='ENOSPC'||failed.raw.pid!==process.pid||failed.raw.challenge!==challenge||fs.readdirSync(full).length)throw Error('fault evidence failed');
-  phase='retry-arm';await q.prepareFailedSave(challenge,'retry');
-  phase='retry-click';await click();
-  phase='retry-notice';await status('Export saved.');
-  phase='retry-join';await poll(()=>q.snapshot()?.capture?.owners?.export===0);
-  const recovered=q.finishFailedSave();
-  if(!recovered.invoked||recovered.file!==target(retry)||recovered.raw!==null||JSON.stringify(fs.readdirSync(retry))!==JSON.stringify([p.basename(target(retry))])||!baseline.equals(fs.readFileSync(target(retry))))throw Error('retry evidence failed');
+  const evidence=[];
+  for(const round of rounds){
+   const root=cycleMode?p.join(fault,round):fault,full=p.join(root,'full'),retry=p.join(root,'retry');
+   phase='fault-capacity';
+   if(![fault,root,full,retry].every(safe)||fs.readdirSync(full).length||fs.readdirSync(retry).length)throw Error('volume not private and empty');
+   const st=fs.statfsSync(full,{bigint:true}), device=fs.statSync(full,{bigint:true}).dev;
+   const initialFree=st.bavail*st.bsize;
+   if(st.type!==0x01021994n||initialFree>=BigInt(baseline.length))throw Error('limited volume did not contrast');
+   const target=d=>p.join(d,'export-'+round+'.txt');
+   const scope=cycleMode?round:undefined;
+   phase='fault-arm';await q.prepareFailedSave(round,'fail',scope,baseline.length);
+   phase='fault-click';await click();
+   phase='fault-notice';await status('Export did not complete; stored captures are retained.');
+   phase='fault-join';await poll(()=>q.snapshot()?.capture?.owners?.export===0);
+   const failed=q.finishFailedSave();
+   if(!failed.invoked||failed.file!==target(full)||failed.raw?.errno!=='ENOSPC'||failed.raw.pid!==process.pid||failed.raw.challenge!==round||fs.readdirSync(full).length)throw Error('fault evidence failed');
+   let freeBlocksRestored=null;
+   try{
+    const end=fs.statfsSync(full,{bigint:true});
+    if(end.type===st.type&&fs.statSync(full,{bigint:true}).dev===device)
+        freeBlocksRestored=end.bavail*end.bsize===initialFree;
+   }catch{}
+   phase='retry-arm';await q.prepareFailedSave(round,'retry',scope,baseline.length);
+   phase='retry-click';await click();
+   phase='retry-notice';await status('Export saved.');
+   phase='retry-join';await poll(()=>q.snapshot()?.capture?.owners?.export===0);
+   const recovered=q.finishFailedSave();
+   if(!recovered.invoked||recovered.file!==target(retry)||recovered.raw!==null||JSON.stringify(fs.readdirSync(retry))!==JSON.stringify([p.basename(target(retry))])||!baseline.equals(fs.readFileSync(target(retry))))throw Error('retry evidence failed');
+   evidence.push({token:round,errno:failed.raw.errno,startTicks:failed.raw.startTicks,freeBlocksRestored});
+  }
   const rendererPid=w.webContents.getOSProcessId();
   let rendererStartTicks=null;
   if(Number.isSafeInteger(rendererPid)&&rendererPid>1){
    try{rendererStartTicks=fs.readFileSync('/proc/'+rendererPid+'/stat','utf8').split(') ').at(-1).trim().split(/\s+/)[19];}catch{}
   }
-  fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase:'recovered',captureObserved:true,rendererPid,rendererStartTicks,errno:failed.raw.errno,startTicks:failed.raw.startTicks,reportSHA:digest(baseline),reportBytes:baseline.length}),{mode:0o600,flag:'wx'});
+  fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase:'recovered',captureObserved:true,rendererPid,rendererStartTicks,errno:failed.raw.errno,startTicks:evidence[0].startTicks,cycles:evidence,reportSHA:digest(baseline),reportBytes:baseline.length}),{mode:0o600,flag:'wx'});
  }catch{
   fs.writeFileSync(receipt,JSON.stringify({id,pid:process.pid,archive,phase}),{mode:0o600,flag:'wx'});
  }

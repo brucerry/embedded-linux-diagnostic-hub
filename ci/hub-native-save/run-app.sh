@@ -18,7 +18,18 @@ cleanup() {
     if ((rc)); then printf 'test stopped at %s\n' "$stage" >&2; fi
 }
 trap cleanup EXIT
-python3 -I "$K/volume.py" "$D/native-downloads/save-fault"
+round1=${HUB_SAVE_ROUND_ONE:-}; round2=${HUB_SAVE_ROUND_TWO:-}
+save_mode=single
+if [[ -z $round1 && -z $round2 ]]; then
+    python3 -I "$K/volume.py" "$D/native-downloads/save-fault"
+else
+    [[ $round1 =~ ^[0-9a-f]{32}$ && $round2 =~ ^[0-9a-f]{32}$ && $round1 != "$round2" ]]
+    save_mode=owned-cycles
+    H1="$D/native-downloads/save-fault/$round1/full"; H2="$D/native-downloads/save-fault/$round2/full"
+    [[ $(stat -c '%d' "$H1") != "$(stat -c '%d' "$H2")" ]]
+    python3 -I "$K/volume.py" "$D/native-downloads/save-fault/$round1" "$round1"
+    python3 -I "$K/volume.py" "$D/native-downloads/save-fault/$round2" "$round2"
+fi
 stage=seed
 mkdir -m 700 profile q h;mkdir -m 700 h/run
 "$NODE" "$B/helpers/seed-canary.cjs" "$D/profile" >seed.json
@@ -31,15 +42,15 @@ for _ in {1..80};do [[ -s disp ]] && break; sleep .05;done
 [[ $(cat disp) =~ ^[0-9]+$ ]]
 export DISPLAY=":$(cat disp)" XAUTHORITY="$D/xc"; touch xc; xauth -f xc add "$DISPLAY" . "$cookie" >/dev/null
 stage=app
-env -i PATH=/usr/bin:/bin HOME="$D/h" USER="$(id -un)" LANG=C.UTF-8 DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" XDG_RUNTIME_DIR="$D/h/run" HUB_QUIT_BRIDGE_ROOT="$D/q" HUB_QUIT_BRIDGE_CHALLENGE="$CH" HUB_PRODUCT_NATIVE_EXIT="$D/exit.json" HUB_PRODUCT_NATIVE_DOWNLOADS="$D/native-downloads" HUB_PRIVATE_ONE_SAVE_ID="$ID" HUB_PRIVATE_SAVE_FAULT=1 "$D/runtime/diagnostic-hub" --user-data-dir="$D/profile" >applog 2>&1 & P=$!
+env -i PATH=/usr/bin:/bin HOME="$D/h" USER="$(id -un)" LANG=C.UTF-8 DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" XDG_RUNTIME_DIR="$D/h/run" HUB_QUIT_BRIDGE_ROOT="$D/q" HUB_QUIT_BRIDGE_CHALLENGE="$CH" HUB_PRODUCT_NATIVE_EXIT="$D/exit.json" HUB_PRODUCT_NATIVE_DOWNLOADS="$D/native-downloads" HUB_PRIVATE_ONE_SAVE_ID="$ID" HUB_PRIVATE_SAVE_FAULT=1 HUB_PRODUCT_NATIVE_SAVE_MODE="$save_mode" HUB_SAVE_ROUND_ONE="$round1" HUB_SAVE_ROUND_TWO="$round2" "$D/runtime/diagnostic-hub" --user-data-dir="$D/profile" >applog 2>&1 & P=$!
 ticks=$(python3 -c 'import sys;print(open("/proc/"+sys.argv[1]+"/stat").read().rsplit(") ",1)[1].split()[19])' "$P")
 stage=save-receipt
-for _ in {1..155};do [[ -s q/save.json ]] && break;kill -0 "$P" 2>/dev/null||break;sleep .2;done
+for _ in {1..285};do [[ -s q/save.json ]] && break;kill -0 "$P" 2>/dev/null||break;sleep .2;done
 [[ -s q/save.json ]]; app_phase=$(python3 -c 'import json;print(json.load(open("q/save.json")).get("phase",""))')
 if [[ $app_phase =~ ^[a-z-]{1,24}$ ]]; then printf 'native Save phase: %s\n' "$app_phase";fi
 [[ $app_phase == recovered ]]
 stage=independent-save
-HUB_CHECK_CHALLENGE="$CH" python3 -I "$K/witness.py" "$D" "$P" "$ticks"
+HUB_CHECK_CHALLENGE="$CH" HUB_SAVE_ROUND_ONE="$round1" HUB_SAVE_ROUND_TWO="$round2" python3 -I "$K/witness.py" "$D" "$P" "$ticks"
 stage=sandbox
 python3 -I "$K/renderer-witness.py" "$D" "$P" "$ticks"
 stage=window

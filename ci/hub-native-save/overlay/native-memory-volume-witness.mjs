@@ -25,10 +25,10 @@ export async function observePrivateVolume(root,leaf,uid) {
         finally {await base.close();}
     }
 }
-export async function observeSaveTargets(root,challenge,uid) {
+export async function observeSaveTargets(root,challenge,uid,baselineBytes) {
     const targets=saveTargets(root,challenge);
     const full=await observePrivateVolume(root,'full',uid);
     const retry=await observePrivateVolume(root,'retry',uid);
-    bindSaveVolumes(full,retry,uid);
+    bindSaveVolumes(full,retry,uid,baselineBytes);
     return targets;
 }

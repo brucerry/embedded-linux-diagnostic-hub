@@ -18,6 +18,20 @@ class Control(unittest.TestCase):
    (d/'native-downloads/baseline.txt').write_bytes(report);rout.write_bytes(report)
    check=lambda:verify(d,pid,ticks,challenge,live=False)
    self.assertEqual(check(),262144)
+   rounds=('a'*32,'b'*32)
+   receipt['cycles']=[dict(token=token,errno='ENOSPC',startTicks=ticks,freeBlocksRestored=True) for token in rounds]
+   (d/'q/save.json').write_text(json.dumps(receipt))
+   for token in rounds:
+    base=d/'native-downloads/save-fault'/token
+    (base/'full').mkdir(parents=True); (base/'retry').mkdir()
+    (base/'retry'/('export-'+token+'.txt')).write_bytes(report)
+   self.assertEqual(verify(d,pid,ticks,challenge,live=False,rounds=rounds),262144)
+   with self.assertRaisesRegex(ValueError,'invalid rounds'): verify(d,pid,ticks,challenge,live=False,rounds=(rounds[0],rounds[0]))
+   with self.assertRaisesRegex(ValueError,'unbound cycle'): verify(d,pid,ticks,challenge,live=False,rounds=tuple(reversed(rounds)))
+   second=d/'native-downloads/save-fault'/rounds[1]/'retry'/('export-'+rounds[1]+'.txt')
+   second.write_bytes(report[:-1]+b'x')
+   with self.assertRaisesRegex(ValueError,'retry bytes'): verify(d,pid,ticks,challenge,live=False,rounds=rounds)
+   receipt.pop('cycles'); (d/'q/save.json').write_text(json.dumps(receipt))
    hidden=f/'.diagnostic-hub-export-123.tmp';hidden.touch()
    with self.assertRaisesRegex(ValueError,'partial'):check()
    hidden.unlink();rout.write_bytes(report[:-1]+b'x')

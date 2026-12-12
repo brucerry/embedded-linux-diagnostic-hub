@@ -17,7 +17,7 @@ def read(path,size):
 def sha(data):return hashlib.sha256(data).hexdigest()
 def start_ticks(pid):
     return Path(f'/proc/{pid}/stat').read_text().rsplit(') ',1)[1].split()[19]
-def verify(root,pid,ticks,challenge,*,live=True):
+def verify(root,pid,ticks,challenge,*,live=True,rounds=()):
     need(root==root.resolve(strict=True) and root.stat().st_uid==os.getuid() and stat.S_IMODE(root.stat().st_mode)==0o700 and os.getuid()>0,'invalid owner root')
     need(type(pid) is int and pid>=2 and re.fullmatch(r'[1-9][0-9]{0,19}',ticks) and re.fullmatch(r'[0-9a-f]{64}',challenge),'host binding incomplete')
     archive=root/'runtime/resources/app.asar'
@@ -33,10 +33,30 @@ def verify(root,pid,ticks,challenge,*,live=True):
     r=json.loads(read(root/'q/save.json',4096))
     need(r.get('phase')=='recovered','native test did not recover')
     need(r.get('id')==_id and r.get('pid')==pid and r.get('archive')==str(archive) and r.get('startTicks')==ticks and r.get('errno')=='ENOSPC' and r.get('captureObserved') is True,'unbound app error receipt')
-    dirs=root/'native-downloads'; fail=dirs/'save-fault/full'; retry=dirs/'save-fault/retry'; leaf='export-'+challenge[:32]+'.txt'
-    need(not list(fail.iterdir()) and [x.name for x in retry.iterdir()]==[leaf],'partial or unexpected output')
-    baseline=read(dirs/'baseline.txt',1048576)
-    need(baseline==read(retry/leaf,1048576) and r.get('reportBytes')==len(baseline) and r.get('reportSHA')==sha(baseline),'retry bytes differ')
+    dirs=root/'native-downloads'; baseline=read(dirs/'baseline.txt',1048576)
+    need(r.get('reportBytes')==len(baseline) and r.get('reportSHA')==sha(baseline),'retry bytes differ')
+    need(not rounds or (len(rounds)==2 and len(set(rounds))==2 and all(re.fullmatch(r'[0-9a-f]{32}',x) for x in rounds)),'invalid rounds')
+    expected=rounds or (challenge[:32],)
+    evidence=r.get('cycles')
+    if rounds or evidence is not None:
+        need(type(evidence) is list and len(evidence)==len(expected),'wrong cycle receipt count')
+        for row,token in zip(evidence,expected):
+            need(type(row) is dict and set(row)=={'token','errno','startTicks','freeBlocksRestored'}
+                 and row['token']==token and row['errno']=='ENOSPC' and row['startTicks']==ticks
+                 and (type(row['freeBlocksRestored']) is bool or row['freeBlocksRestored'] is None),'unbound cycle receipt')
+    for token in expected:
+        base=dirs/'save-fault'
+        if rounds: base=base/token
+        fail=base/'full'; retry=base/'retry'; leaf='export-'+token+'.txt'
+        need(fail.resolve(strict=True)==fail and retry.resolve(strict=True)==retry,'linked cycle directory')
+        need(not list(fail.iterdir()) and [x.name for x in retry.iterdir()]==[leaf],'partial or unexpected output')
+        need(baseline==read(retry/leaf,1048576),'retry bytes differ')
+    if rounds and live:
+        devices=[(dirs/'save-fault'/r/'full').stat().st_dev for r in rounds]
+        need(len(set(devices))==2,'cycle mount reused')
+    if rounds and evidence is not None and live:
+        print('cycles verified: 2; free blocks restored:',','.join(
+            'unknown' if r['freeBlocksRestored'] is None else str(r['freeBlocksRestored']).lower() for r in evidence))
     marker=b'\nCommand:\nfixture\nReceived output (UTF-8 projection):\n'
     need(baseline.count(marker)==1,'unexpected report schema')
     b=baseline.split(marker,1)[1]
@@ -53,6 +73,8 @@ def verify(root,pid,ticks,challenge,*,live=True):
 if __name__=='__main__':
     if len(sys.argv)!=4:raise SystemExit(64)
     try:
-        print('verified exact failure/retry bytes:',verify(Path(sys.argv[1]),int(sys.argv[2]),sys.argv[3],os.environ['HUB_CHECK_CHALLENGE']))
+        rounds=tuple(os.environ.get(name,'') for name in ('HUB_SAVE_ROUND_ONE','HUB_SAVE_ROUND_TWO'))
+        if not any(rounds): rounds=()
+        print('verified exact failure/retry bytes:',verify(Path(sys.argv[1]),int(sys.argv[2]),sys.argv[3],os.environ['HUB_CHECK_CHALLENGE'],rounds=rounds))
     except (OSError,ValueError,KeyError,TypeError,IndexError) as e:
         print('fault-retry independent witness refused',type(e).__name__,file=sys.stderr);raise SystemExit(2)

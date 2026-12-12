@@ -4,11 +4,20 @@ MAX_FAULT=131072
 RETRY_FLOOR=1048576
 def require(ok,msg):
     if not ok: raise RuntimeError(msg)
-def check_directory(path):
-    path=pathlib.Path(path); p=path.resolve(strict=True)
-    require(p==path and re.fullmatch(r'\.a\.[A-Za-z0-9]{8}',path.parent.parent.name) and path.parent.name=='native-downloads' and path.name=='save-fault','wrong worktree')
+def owned_shape(path, round_token=None):
+    path=pathlib.Path(path)
+    require(path.is_absolute(), 'wrong worktree')
+    base=path if round_token is None else path.parent
+    if round_token is not None:
+        require(re.fullmatch(r'[0-9a-f]{32}',round_token) and path.name==round_token,'wrong round token')
+    require(re.fullmatch(r'\.a\.[A-Za-z0-9]{8}',base.parent.parent.name) and base.parent.name=='native-downloads' and base.name=='save-fault','wrong worktree')
+    return path,tuple(dict.fromkeys([base.parent.parent,base.parent,base,path]))
+
+def check_directory(path,round_token=None):
+    path,parents=owned_shape(path,round_token)
+    require(path.resolve(strict=True)==path,'linked worktree')
     require(os.getuid()>0 and os.getuid()==os.geteuid(),'requires non-root app owner')
-    for x in [path.parent.parent,path.parent,path]:
+    for x in parents:
         s=x.lstat();require(stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid() and stat.S_IMODE(s.st_mode)==0o700,'incorrect isolation')
     require(sorted(x.name for x in path.iterdir())==['full','retry'],'incorrect children')
     fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|O)
@@ -49,8 +58,8 @@ def full_write(fd):
         else:raise RuntimeError('space limit not enforced')
     finally:
         os.close(f);os.unlink('.owned-full-canary',dir_fd=fd)
-def verify(root):
-    f,r=check_directory(root)
+def verify(root,round_token=None):
+    f,r=check_directory(root,round_token)
     try:
         a,b=capacity(f),capacity(r);require(os.fstat(f).st_dev!=os.fstat(r).st_dev and 0<a<=MAX_FAULT and b>=RETRY_FLOOR,'unverified capacity contrast; no file writes attempted')
         require(os.fstat(f).st_dev!=os.stat(root).st_dev,'fault volume must be separate')
@@ -60,5 +69,5 @@ def verify(root):
     finally:
         os.close(r);os.close(f)
 if __name__=='__main__':
-    if len(sys.argv)!=2:raise SystemExit(2)
-    print(json.dumps(verify(sys.argv[1])))
+    if len(sys.argv) not in (2,3):raise SystemExit(2)
+    print(json.dumps(verify(*sys.argv[1:])))

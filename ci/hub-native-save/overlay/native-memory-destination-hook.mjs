@@ -3,12 +3,12 @@ export function createSaveDestinationHook(host,root,uid,probe=observeSaveTargets
     if(!host||typeof host.destination!=='function'||typeof probe!=='function')
         throw Error('trusted native Save hook unavailable');
     let flight=null;
-    async function prepare(challenge,phase) {
+    async function prepare(challenge,phase,baselineBytes) {
         if(flight||!['fail','retry'].includes(phase))throw Error('native test destination busy or invalid');
         const pending={original:host.destination,invoked:false,installed:false,file:null};
         flight=pending;
         try {
-            const targets=await probe(root,challenge,uid);
+            const targets=await probe(root,challenge,uid,baselineBytes);
             if(host.destination!==pending.original)throw Error('native destination owner changed');
             pending.file=targets[phase];
             pending.override=async(format)=>{
