@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import {createNativeAggregateDriver} from './memory-product-aggregate-native';
+import {combinedSaveInput} from './combined-gateway-save-input';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
@@ -18,6 +19,7 @@ const marker=path.join(ownedRoot,'native-downloads','save-fault',token,'full');
 assert.equal(await fs.realpath(marker),marker);
 const capacity=await fs.statfs(marker,{bigint:true});
 assert.ok(capacity.type===0x01021994n&&capacity.bavail*capacity.bsize<262144n);
+const cycleInput = combinedSaveInput(1);
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(Error('Combined diagnostic deadline exceeded')), 210000);
 const witnesses = new Set<string>();
@@ -26,7 +28,7 @@ let driver: Awaited<ReturnType<typeof createNativeAggregateDriver>> | undefined;
 try {
     driver = await createNativeAggregateDriver({
         lane:'desktop', profile:path.join(ownedRoot,'profile'), gcMode:'normal',
-        saveDiagnostic:{token,ordinal:1}, signal:controller.signal,
+        saveDiagnostic:{token,ordinal:cycleInput.ordinal}, signal:controller.signal,
         workDeadlineMs:Number(process.hrtime.bigint()/1000000n)+200000,
         async emit(stage,evidence) {
             if (stage === 'aggregate-native-save-diagnostic') {
@@ -37,7 +39,7 @@ try {
                 witnesses.add(stage);
         },
     });
-    const result = await driver.cycle({phase:'warmup',ordinal:1,payloadBytes:262144,catalogMode:'constant'});
+    const result = await driver.cycle(cycleInput);
     assert.ok(result.coverage.length>0);
     for (const stage of ['aggregate-native-input-identity','aggregate-native-save-diagnostic','aggregate-native-cycle'])
         assert.ok(witnesses.has(stage), 'Missing exact stage: '+stage);

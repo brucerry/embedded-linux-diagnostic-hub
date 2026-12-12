@@ -1,7 +1,7 @@
 name: Linux composed Gateway and native Save diagnostic
 on:
   push:
-    branches: [ci/v060-linux-gateway-native-save-composed-20261212]
+    branches: [ci/v060-linux-gateway-native-save-cycle-input-20261212]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-linux-gateway-native-save-composed-20261212' &&
+      github.ref == 'refs/heads/ci/v060-linux-gateway-native-save-cycle-input-20261212' &&
       github.run_attempt == 1 && github.event.deleted == false
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -31,7 +31,7 @@ jobs:
       - name: Verify the diagnostic scope and isolated display prerequisites
         shell: bash --noprofile --norc -euo pipefail {0}
         run: |
-          test "$(git rev-parse HEAD^)" = 39a21b1e88fa0781c205e9e2075373f292cef56c
+          test "$(git rev-parse HEAD^)" = 8bbd26cba0008dfab4a41598e64d6c5f557d3b0f
           test -z "$(git diff --name-only HEAD^ HEAD | grep -vE '^(\.github/workflows/linux-gateway-native-save-composed.yml|ci/hub-native-save-gateway-composed/.+)$')"
           (cd ci/hub-native-save; sha256sum --status -c SHA256SUMS)
           (cd ci/hub-native-save-memory-host; sha256sum --status -c SHA256SUMS; bash -n run.sh)
