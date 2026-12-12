@@ -488,7 +488,7 @@ export async function createNativeAggregateDriver(context: {
                         else diskBytes += (await fs.stat(file)).size;
                     }
                 }
-                if (saveProbeEnabled) {
+                if (saveProbeEnabled || context.nativeQuotaEvidenceCycle) {
                     const pid = host!.application.process().pid;
                     assert.ok(pid && pid > 1);
                     const witness = await privateProfileRegularBytes(context.profile,{
