@@ -6,7 +6,7 @@ umask 077
 K=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")")
 repo=$(realpath -- "$1"); node=$(realpath -- "$(command -v node)")
 mode=${2:-single}
-[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary ) ]]
+[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab ) ]]
 for bin in curl unzip xauth xvfb-run openssl; do command -v "$bin" >/dev/null; done
 git -C "$repo" rev-parse --verify 84eaa2f27949c3964950bea0f371b512aab75d91 >/dev/null
 [[ $(git -C "$repo" rev-parse '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}') == e7fc38f30ae099fb966899d8881c383d4e77393b ]]
@@ -28,7 +28,7 @@ node tests/fixtures/test-native-profile-disk.mjs
 root=$(mktemp -d "$work/.a.XXXXXXXX")
 mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads"
 tokens=()
-if [[ $mode != ordinary ]]; then
+if [[ $mode != ordinary && $mode != filtered-ab ]]; then
 mkdir -m 700 "$root/native-downloads/save-fault"
 first=$(openssl rand -hex 16)
 second=''
@@ -59,6 +59,10 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 PY
 unzip -q "$zip" -d "$dist"
 printf '%s\n' "9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b  $dist/electron" | sha256sum -c -
+if [[ $mode == filtered-ab ]]; then
+    bash "$K/variant/run-ab.sh" "$work" "$S" "$node" "$dist"
+    exit
+fi
 if [[ $mode == ordinary ]]; then
     [[ ! -e "$root/native-downloads/save-fault" && ! -L "$root/native-downloads/save-fault" ]]
     env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \

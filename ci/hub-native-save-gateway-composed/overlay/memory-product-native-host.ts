@@ -371,7 +371,16 @@ export async function createProductNative(options: {
                 assert.deepEqual((await fs.readdir(downloads)).sort(),before,
                     'Native empty-scope export left an unexpected destination or temporary file.');
             },
-            async reportDownload(extension: string, action: () => Promise<void>) {
+            async reportDownload(extension: string, action: () => Promise<void>, isolatedTimingCalibration?: true) {
+                if(isolatedTimingCalibration){
+                    assert.equal(options.frozenDiagnosticRenderer,true);
+                    assert.equal(options.saveFaultMode,undefined);
+                    assert.equal(options.gcMode,'normal');
+                    assert.equal(extension,'json');
+                    assert.equal(process.env.GITHUB_ACTIONS,'true');
+                    assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
+                    assert.equal(process.env.HUB_FILTERED_JSON_AB,'1');
+                }
                 if (!['json', 'csv', 'md', 'txt'].includes(extension))
                     throw Error('Unknown native report format.');
                 const file = path.join(downloads, 'report-' + cryptoRandomId() + '.' + extension);
@@ -387,7 +396,7 @@ export async function createProductNative(options: {
                     file,
                 );
                 await action();
-                const bound = Date.now() + 10000;
+                const bound = Date.now() + (isolatedTimingCalibration ? 30000 : 10000);
                 while (true) {
                     const status = await application.evaluate(() =>
                         (globalThis as any).__memoryNativeQualification.reportStatus(),
