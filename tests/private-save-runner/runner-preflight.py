@@ -12,7 +12,10 @@ def checked(file,digest,maxbytes):
   a=os.fstat(f.fileno())
   if not stat.S_ISREG(a.st_mode) or a.st_nlink!=1 or not 0<a.st_size<=maxbytes:
    raise ValueError('not a bounded regular input')
-  h=hashlib.file_digest(f,'sha256').hexdigest()
+  digest_state=hashlib.sha256()
+  for chunk in iter(lambda: f.read(1024*1024), b''):
+   digest_state.update(chunk)
+  h=digest_state.hexdigest()
   b=os.fstat(f.fileno()); c=p.lstat()
   if any(getattr(a,k)!=getattr(x,k) for x in (b,c) for k in ('st_dev','st_ino','st_size','st_mtime_ns','st_ctime_ns','st_nlink')):
    raise ValueError('input changed during verification')
