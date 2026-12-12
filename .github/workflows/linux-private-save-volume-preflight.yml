@@ -1,0 +1,31 @@
+name: Linux Save volume preflight
+on:
+  push:
+    branches: [ci/v060-linux-save-volume-preflight-20261212]
+permissions:
+  contents: read
+concurrency:
+  group: linux-save-volume-preflight
+  cancel-in-progress: false
+jobs:
+  volume-preflight:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-linux-save-volume-preflight-20261212' &&
+      github.run_attempt == 1 && github.event.deleted == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact test branch commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify source and run a volume-only probe with no app
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          test "$(git rev-parse HEAD^)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/linux-private-save-volume-preflight.yml ci/hub-save-volume/on-runner.sh ci/hub-save-volume/volume.py)"
+          bash ci/hub-save-volume/on-runner.sh
