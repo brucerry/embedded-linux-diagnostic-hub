@@ -347,6 +347,7 @@ export async function createNativeAggregateDriver(context: {
                     clear: 'none',
                     reopen: 'none',
                     nativeDownload: host!.reportDownload,
+                    nativeRefusal: host!.reportRefusal,
                 });
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
