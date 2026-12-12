@@ -1,0 +1,38 @@
+name: Hub private Linux runtime fetch preflight
+on:
+  push:
+    branches: [ci/v060-linux-runtime-fetch-20261212]
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+        path: source
+        persist-credentials: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version: 24.24.0
+        package-manager-cache: false
+    - name: Verify official pinned Linux runtime archive without executing it
+      working-directory: source
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+        test "$(git rev-parse 'HEAD^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+        npm ci --ignore-scripts --no-audit --no-fund
+        work="$(mktemp -d "$RUNNER_TEMP/hub-linux-runtime.XXXXXXXX")"
+        trap 'rm -rf -- "$work"' EXIT
+        zip="$work/electron-v44.5.1-linux-x64.zip"
+        curl --proto '=https' --proto-redir '=https' --max-redirs 4 --connect-timeout 10 --max-time 100 --max-filesize 314572800 -fsSL           https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-linux-x64.zip -o "$zip"
+        python3 ../tests/private-save-runner/runtime-only.py "$PWD" "$zip"
