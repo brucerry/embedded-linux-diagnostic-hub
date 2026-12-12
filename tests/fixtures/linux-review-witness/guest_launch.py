@@ -173,6 +173,11 @@ def main():
             require(sandboxed,"renderer PID namespace and seccomp not independently observed")
             print("GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED",flush=True)
 
+            # Reuse the proven one-shot reader at a later monotonic point.
+            # No changes to the installed process or accessibility settings.
+            sample_after=time.monotonic()+4.0
+            time.sleep(max(0,sample_after-time.monotonic()))
+            require(time.monotonic()>=sample_after,"delayed sample taken too early")
             mapped_observation=False
             try:
                 receipt=subprocess.run(

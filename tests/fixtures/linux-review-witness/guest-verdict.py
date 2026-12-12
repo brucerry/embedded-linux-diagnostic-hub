@@ -49,7 +49,7 @@ def main():
     if len(raw)>65536: raise ValueError("bounded guest receipt exceeded")
     try:
         for line in verify(raw,int(sys.argv[2])): print(line,flush=True)
-        print(next(s for s in raw.decode("utf-8").splitlines() if s.startswith("GUEST_REGISTRY_OWNERSHIP ")),flush=True)
+        print("::notice title=Stock accessibility after four seconds::"+next(s for s in raw.decode("utf-8").splitlines() if s.startswith("GUEST_REGISTRY_OWNERSHIP ")),flush=True)
     except ValueError:
         for line in raw.decode("utf-8","replace").splitlines()[-35:]:
             if line.startswith(("GUEST_","HUB_GUEST_","INSTALLED_","Traceback")) or "Error:" in line or "Power down" in line:
