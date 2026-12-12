@@ -13,7 +13,7 @@ python3 -BEs /fixture/pack.py --runtime /work/runtime.json --archive /handoff/in
    --receipt /handoff/install-handoff.json --descriptor /source/diagnostic-hub-setup-payload.json \
    --output /work/guest.initramfs.gz
 qrc=0
-timeout --kill-after=5s 165s /usr/bin/qemu-system-x86_64 \
+timeout --kill-after=5s 240s /usr/bin/qemu-system-x86_64 \
     -machine pc,accel=tcg -cpu max -smp 2 -m 2560 \
     -nic none -nodefaults -display none -serial file:/work/serial.log -monitor none -no-reboot \
     -L /usr/share/qemu -bios /usr/share/seabios/bios-256k.bin \

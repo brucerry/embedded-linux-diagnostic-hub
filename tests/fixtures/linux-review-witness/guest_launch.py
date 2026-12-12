@@ -1,5 +1,6 @@
 """One installed Hub start and ordinary close in a disposable Linux CI container."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,8 @@ from admit_launch import admit
 from verify_installed import verify_installed
 from wm_close import request_close
 from private_bus import admit_bus
+from prepare_control import prepare, identity
+from rotate_lane_state import rotate_guest
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("display_control",HERE/"linux-private-display-control.py")
@@ -17,6 +20,10 @@ display=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(display)
 HOME=Path("/home/tester")
 ROOT=HOME/"installed"
+CONTROL=HOME/"minimal"
+MINIMAL="/fixture/matched-minimal.asar"
+EXPECTED_MINIMAL="3316aac891a9f474c4a3a08d8cc197609441cec30f0cfcfa17a4e04b325a68c8"
+META=(".diagnostic-hub-installation.json",".diagnostic-hub-release.json",".diagnostic-hub-ownership.json")
 
 def require(x,label):
     if not x:
@@ -81,7 +88,6 @@ def main():
     klass=admit(ROOT,raw,uid)
     require(verify_installed(ROOT/"app",raw,uid)==81,"installed payload mismatch")
     print("INSTALLED_METADATA_AND_PAYLOAD_ADMITTED",flush=True)
-    exe=ROOT/"app/diagnostic-hub"
     profile=HOME/"config"/"DiagnosticHub"/"profiles"/klass.removeprefix("diagnostic-hub-")
     if os.path.lexists(profile):
         st=profile.lstat()
@@ -96,12 +102,40 @@ def main():
     x["XDG_DATA_DIRS"]="/usr/share"
     x["LIBGL_DRIVERS_PATH"]="/lib/x86_64-linux-gnu/dri"
     x["FONTCONFIG_FILE"]="/etc/fonts/fonts.conf"
+    projection=json.loads((HERE/"installed-projection.json").read_text())
+    CONTROL.mkdir(mode=0o700)
+    prepared=prepare(ROOT/"app",CONTROL/"app",projection,Path(MINIMAL),EXPECTED_MINIMAL)
+    for name in META:
+        # Stock metadata is already authenticated above. The minimal test only
+        # reads the copied install ID; original Hub never launches from this copy.
+        meta=identity(ROOT/name)
+        with (ROOT/name).open("rb") as src,(CONTROL/name).open("xb",opener=lambda p,f:os.open(p,f,0o600)) as dst:
+            dst.write(src.read(4194305))
+        copy=identity(CONTROL/name)
+        require((copy["bytes"], copy["sha256"])==(meta["bytes"],meta["sha256"]),"control metadata copy")
+    require(registry_empty(x),"registry not empty before stock")
+    stock=execute_lane(ROOT,klass,x,uid,profile,"stock")
+    require(registry_empty(x),"registry not empty after stock")
+    rotate_guest(retired=True,display_empty=True,registry_empty=True)
+    minimal=execute_lane(CONTROL,klass,x,uid,profile,"minimal")
+    require(registry_empty(x),"registry not empty after control")
+    print("GUEST_PAIRED_REGISTRY",json.dumps({"stock":stock,"minimal":minimal,"files":prepared["members"],"runtime":prepared["runtime_exe"]},sort_keys=True),flush=True)
+
+def registry_empty(env):
+    p=subprocess.run(["/usr/bin/python3.13","-B","/fixture/read_registry_empty.py"],
+        env={**env,"HUB_EXPECT_UID":str(os.getuid())},timeout=8,check=False,capture_output=True)
+    return p.returncode==0 and p.stderr==b"" and p.stdout==b"GUEST_PRIVATE_REGISTRY_EMPTY\n"
+
+def execute_lane(root,klass,x,uid,profile,role):
+    require(role in ("stock","minimal") and root==(ROOT if role=="stock" else CONTROL),"lane root")
+    exe=root/"app/diagnostic-hub"
+    require(not os.path.lexists(profile),"expected fresh per-lane app profile")
     d=display.open_display(None)
     require(d and not display.children(d),"display not fresh")
     print("INSTALLED_PRIVATE_DISPLAY_ADMITTED",flush=True)
     baseline=identities()
-    with (HOME/"installed-launch.log").open("xb") as log:
-        child=subprocess.Popen([str(ROOT/"app/AppRun")],env=x,cwd=ROOT,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
+    with (HOME/(role+"-launch.log")).open("xb") as log:
+        child=subprocess.Popen([str(root/"app/AppRun")],env=x,cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
         try:
             print("INSTALLED_APPRUN_CHILD_STARTED",flush=True)
             marker=process_start(child.pid)
@@ -166,7 +200,7 @@ def main():
                                   any(b"renderer" in arg for arg in st),flush=True)
                     except (FileNotFoundError, ProcessLookupError, PermissionError, IndexError):
                         continue
-                with (HOME/"installed-launch.log").open("rb") as f:
+                with (HOME/(role+"-launch.log")).open("rb") as f:
                     for row in f.read(65536).lower().splitlines():
                         if any(key in row for key in (b"zygote",b"launch",b"renderer",b"sandbox",b"failed",b"error")):
                             print("GUEST_STARTUP_DIAGNOSTIC",repr(row[:320]),flush=True)
@@ -187,7 +221,7 @@ def main():
                 mapped_observation=bool(receipt.returncode==0 and not receipt.stderr and
                     re.fullmatch(rb"GUEST_REGISTRY_OWNERSHIP [0-8] [0-8] [0-8] [0-8] [0-2] [0-2] [0-2]\n",receipt.stdout))
                 if mapped_observation and sum(map(int,receipt.stdout.split()[1:5]))<=8:
-                    print(receipt.stdout.decode("ascii").strip(),flush=True)
+                    sample=receipt.stdout.decode("ascii").strip()
                 else:
                     mapped_observation=False
             except subprocess.SubprocessError:
@@ -200,9 +234,10 @@ def main():
             require(not identities()-baseline and w not in display.children(d),"owned processes or window retained")
             print("INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED",flush=True)
             require(mapped_observation,"no valid passive registry observation")
+            return {"pid":child.pid,"start":marker,"line":sample}
         except Exception:
             log.flush()
-            with (HOME/"installed-launch.log").open("rb") as f:
+            with (HOME/(role+"-launch.log")).open("rb") as f:
                 text=f.read(65536).lower()
             guards=((b"no usable sandbox", "SANDBOX_UNAVAILABLE"),(b"suid sandbox", "SANDBOX_HELPER_REFUSED"),
                     (b"failed to move to new namespace","NAMESPACE_REFUSED"),

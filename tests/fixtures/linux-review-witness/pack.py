@@ -1,5 +1,6 @@
 """Build a no-network initramfs from an admitted runtime and authentic installer output."""
 import argparse
+import base64
 import gzip
 import hashlib
 import os
@@ -60,6 +61,13 @@ def pack(runtime,archive,receipt,descriptor,out,synthetic=False):
     data("fixture/a11y/session.conf",(FIXTURE/"guest-session.conf").read_bytes())
     data("fixture/a11y/org.a11y.Bus.service",(FIXTURE/"org.a11y.Bus.service").read_bytes())
     data("fixture/launch.py",(FIXTURE/"guest_launch.py").read_bytes())
+    for module in ("prepare_control.py","rotate_lane_state.py","read_registry_empty.py","installed-projection.json"):
+        data("fixture/"+module,(FIXTURE/module).read_bytes())
+    encoded=(FIXTURE/"matched-minimal.asar.b64").read_bytes()
+    require(0<len(encoded)<=16384,"control payload encoding size")
+    minimal=base64.b64decode(b"".join(encoded.splitlines()),validate=True)
+    require(hashlib.sha256(minimal).hexdigest()=="3316aac891a9f474c4a3a08d8cc197609441cec30f0cfcfa17a4e04b325a68c8","control payload digest")
+    data("fixture/matched-minimal.asar",minimal)
     data("etc/fonts/fonts.conf",(FIXTURE/"fonts.conf").read_bytes())
     data("sealed-source/diagnostic-hub-setup-payload.json",publish.read_owned(descriptor,4*1024**2))
     checks=[]; size=0

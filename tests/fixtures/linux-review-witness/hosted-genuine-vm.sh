@@ -48,7 +48,7 @@ cleanup() {
   test -z "$left"
 }
 trap 'cleanup || { echo GUEST_VM_CONTAINER_RETIREMENT_UNVERIFIED; exit 98; }' EXIT
-timeout --foreground --kill-after=5s 275s docker run --init --rm --cidfile "$cidfile" --pull=never \
+timeout --foreground --kill-after=5s 350s docker run --init --rm --cidfile "$cidfile" --pull=never \
   --network none --platform linux/amd64 --read-only --cap-drop ALL --security-opt no-new-privileges \
   --pids-limit 80 --memory 4096m --user "$(id -u):$(id -g)" \
   --env "HUB_EXPECTED_KERNEL_SHA=$guest_sha" --env HOME=/work --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \

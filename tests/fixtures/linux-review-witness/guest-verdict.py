@@ -1,61 +1,52 @@
-"""Only ordered authentic Linux guest evidence can pass the hosted check."""
 from pathlib import Path
-import re
-import sys
+import json,re,sys
 
-CUES = (
-    "HUB_GUEST_TEST_ROOT_0755_VERIFIED",
-    "GUEST_EPHEMERAL_MACHINE_ID_READY",
-    "GUEST_RUNTIME_MANIFEST_REHASHED",
-    "GUEST_X11_XCB_RUNTIME_PROVIDER_VERIFIED",
-    "GUEST_X11_COOKIE_CHECKS_PASSED",
-    "GUEST_ISOLATED_WINDOW_MANAGER_READY",
-    "GUEST_OWNED_MODAL_FOCUS_PREFLIGHT_PASSED",
-    "GUEST_MODAL_OBSERVER_RETIRED_DISPLAY_EMPTY",
-    "GUEST_PRIVATE_SOFTWARE_GLX_CONTEXT_VERIFIED 1 4",
-    "GUEST_FONTCONFIG_SYSTEM_FONT_VERIFIED",
-    "GUEST_AUTHENTIC_HOST_INSTALL_RECORDS",
-    "GUEST_SCHEMA_FILE_CHECK_PASSED",
-    "GUEST_PRIVATE_A11Y_BOOT_READY",
-    "INSTALLED_CONTROLLER_ENTERED",
-    "INSTALLED_METADATA_AND_PAYLOAD_ADMITTED",
-    "INSTALLED_PRIVATE_DISPLAY_ADMITTED",
-    "INSTALLED_APPRUN_CHILD_STARTED",
-    "INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED",
-    "GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED",
-    "GUEST_REGISTRY_OWNERSHIP_RECEIPT",
-    "INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED",
-    "HUB_GUEST_X11_AUTH_READY",
-)
+PREFIX=('HUB_GUEST_TEST_ROOT_0755_VERIFIED', 'GUEST_EPHEMERAL_MACHINE_ID_READY', 'GUEST_RUNTIME_MANIFEST_REHASHED', 'GUEST_X11_XCB_RUNTIME_PROVIDER_VERIFIED', 'GUEST_X11_COOKIE_CHECKS_PASSED', 'GUEST_ISOLATED_WINDOW_MANAGER_READY', 'GUEST_OWNED_MODAL_FOCUS_PREFLIGHT_PASSED', 'GUEST_MODAL_OBSERVER_RETIRED_DISPLAY_EMPTY', 'GUEST_PRIVATE_SOFTWARE_GLX_CONTEXT_VERIFIED 1 4', 'GUEST_FONTCONFIG_SYSTEM_FONT_VERIFIED', 'GUEST_AUTHENTIC_HOST_INSTALL_RECORDS', 'GUEST_SCHEMA_FILE_CHECK_PASSED', 'GUEST_PRIVATE_A11Y_BOOT_READY', 'INSTALLED_CONTROLLER_ENTERED', 'INSTALLED_METADATA_AND_PAYLOAD_ADMITTED')
+LANE=('INSTALLED_PRIVATE_DISPLAY_ADMITTED', 'INSTALLED_APPRUN_CHILD_STARTED', 'INSTALLED_HUB_MAPPED_PID_AND_EXECUTABLE_VERIFIED', 'GUEST_RENDERER_PID_NAMESPACE_AND_SECCOMP_VERIFIED', 'INSTALLED_HUB_ORDINARY_CLOSE_AND_PROCESS_RETIREMENT_VERIFIED')
+TAIL=('HUB_GUEST_X11_AUTH_READY',)
+MARKER="GUEST_PAIRED_REGISTRY "
+EXPECTED=(*PREFIX,*LANE,*LANE,MARKER.strip(),*TAIL)
+RUNTIME="9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b"
+SAMPLE=re.compile(r"GUEST_REGISTRY_OWNERSHIP ([0-8] [0-8] [0-8] [0-8] [0-2] [0-2] [0-2])")
 
-def verify(raw, code):
+def unique(items):
+    o={}
+    for k,v in items:
+        if k in o: raise ValueError("duplicate paired evidence")
+        o[k]=v
+    return o
+
+def verify(raw,code):
+    if code != 0 or not 0<len(raw)<=65536: raise ValueError("paired VM exit or size")
     lines=raw.decode("utf-8","replace").splitlines()
-    rx=re.compile(r"GUEST_REGISTRY_OWNERSHIP ([0-8] [0-8] [0-8] [0-8]) [0-2] [0-2] [0-2]")
-    observed=[s for s in lines if s.startswith("GUEST_REGISTRY_OWNERSHIP ")]
-    valid=len(observed)==1 and (found:=rx.fullmatch(observed[0])) and sum(map(int,found[1].split()))<=8
-    if not valid:
-        raise ValueError("invalid bounded registry observation")
-    markers=["GUEST_REGISTRY_OWNERSHIP_RECEIPT" if s==observed[0] else s for s in lines if s in CUES or s==observed[0]]
-    contradiction=any("REFUSED" in line or "SYNTHETIC_RECORDS" in line or "EARLY_EXIT" in line for line in lines)
-    clean_powerdown=bool(lines and re.fullmatch(r"\[\s*\d+\.\d+\] reboot: Power down",lines[-1]))
-    if code != 0 or contradiction or markers!=list(CUES) or not clean_powerdown:
-        raise ValueError("authentic guest evidence incomplete")
-    return markers
-
-def main():
-    p=Path(sys.argv[1])
-    if not p.is_file() or p.is_symlink(): raise ValueError("guest receipt not regular")
-    with p.open("rb") as f: raw=f.read(65537)
-    if len(raw)>65536: raise ValueError("bounded guest receipt exceeded")
-    try:
-        for line in verify(raw,int(sys.argv[2])): print(line,flush=True)
-        print("::notice title=Stock accessibility after four seconds::"+next(s for s in raw.decode("utf-8").splitlines() if s.startswith("GUEST_REGISTRY_OWNERSHIP ")),flush=True)
-    except ValueError:
-        for line in raw.decode("utf-8","replace").splitlines()[-35:]:
-            if line.startswith(("GUEST_","HUB_GUEST_","INSTALLED_","Traceback")) or "Error:" in line or "Power down" in line:
-                print(repr(line[:320]),flush=True)
-        raise
-    print("GENUINE_INSTALLED_LINUX_LAUNCH_AND_GUEST_RETIREMENT_VERIFIED",flush=True)
+    if any("REFUSED" in l or "SYNTHETIC_RECORDS" in l or "EARLY_EXIT" in l for l in lines):
+        raise ValueError("contradictory evidence")
+    if not lines or not re.fullmatch(r"\[\s*\d+\.\d+\] reboot: Power down",lines[-1]):
+        raise ValueError("paired VM retirement absent")
+    cues=tuple(MARKER.strip() if l.startswith(MARKER) else l for l in lines if l in EXPECTED or l.startswith(MARKER))
+    if cues!=EXPECTED: raise ValueError("missing or conflicting lane witnesses")
+    s=next(l[len(MARKER):] for l in lines if l.startswith(MARKER))
+    if len(s)>1024: raise ValueError("paired receipt too large")
+    j=json.loads(s,object_pairs_hook=unique)
+    if type(j) is not dict or j.keys()!={"stock","minimal","files","runtime"} or j["files"]!=81 or j["runtime"]!=RUNTIME:
+        raise ValueError("paired installed runtime mismatch")
+    pids=set()
+    samples=[]
+    for k in ("stock","minimal"):
+        v=j[k]
+        if type(v) is not dict or v.keys()!={"pid","start","line"}:
+            raise ValueError("paired lane identity")
+        if type(v["pid"]) is not int or not 1<v["pid"]<4194305 or type(v["start"]) is not int or not 0<v["start"]<2**64 or v["pid"] in pids:
+            raise ValueError("paired process identity")
+        pids.add(v["pid"])
+        m=SAMPLE.fullmatch(v["line"]) if type(v["line"]) is str else None
+        if not m or sum(map(int,m[1].split()[:4]))>8: raise ValueError("paired bounded observation")
+        samples.append(m[1])
+    return "stock "+samples[0]+"; minimal "+samples[1]
 
 if __name__=="__main__":
-    main()
+    p=Path(sys.argv[1])
+    if not p.is_file() or p.is_symlink(): raise ValueError("paired guest receipt not regular")
+    with p.open("rb") as f:r=f.read(65537)
+    print("::notice title=Stock and minimal Linux registry::"+verify(r,int(sys.argv[2])),flush=True)
+    print("GENUINE_INSTALLED_LINUX_LAUNCH_AND_GUEST_RETIREMENT_VERIFIED",flush=True)
