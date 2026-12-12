@@ -33,18 +33,23 @@ def scope():
     links=[v.split(":")[0].strip() for v in Path("/proc/net/dev").read_text().splitlines()[2:]]
     require(links==["lo"],"guest not isolated")
 
-def _observe(pid,start,press_automation=False):
+def _observe(pid,start,press_automation=False,stage=lambda _:None):
+    stage("scope")
     scope()
     require(pid>1 and start>0,"invalid process identity")
     expected=(os.getuid(),str(start))
     require(ident(pid)==expected,"stock process changed")
+    stage("registry_init")
     require(init() in (0,1),"AT-SPI unavailable")
+    stage("application_list")
     apps=[a for a in children(desktop(0),8) if call(pidof,a)==pid]
+    stage("application_match")
     require(len(apps)==1,"expected one stock application")
     out=[]
     nav=[]
     stack=[(apps[0],0)]
     visited=set()
+    stage("tree")
     while stack:
         a,depth=stack.pop()
         require(a not in visited and len(visited)<720 and depth<=24,"accessibility tree exceeds scope")
@@ -72,19 +77,22 @@ def _observe(pid,start,press_automation=False):
             out.append((label,kind,show,actually_enabled,selected,actions))
             require(len(out)<=48,"duplicate markers overflow")
         stack.extend((v,depth+1) for v in children(a,80))
+    stage("identity_recheck")
     require(ident(pid)==expected,"stock process replaced")
     if press_automation:
+        stage("navigation_control")
         require(len(nav)==1 and nav[0][0] and nav[0][1]==("press","showContextMenu"),
                 "expected one ordinary Automation navigation button")
         require(not any(x[0] in ("Stored SSH results","Download QA results") and x[2] for x in out),
                 "already in export view")
+        stage("navigation_action")
         do=bind(lib,"atspi_action_do_action",T,P,T,E)
         require(call(do,nav[0][0],0),"Automation navigation did not acknowledge")
         require(ident(pid)==expected,"stock process replaced after navigation")
     return out
 
-def observe(pid,start):
-    return _observe(pid,start)
+def observe(pid,start,stage=lambda _:None):
+    return _observe(pid,start,stage=stage)
 
-def enter_automation(pid,start):
-    _observe(pid,start,press_automation=True)
+def enter_automation(pid,start,stage=lambda _:None):
+    _observe(pid,start,press_automation=True,stage=stage)

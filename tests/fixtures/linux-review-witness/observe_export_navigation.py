@@ -20,4 +20,17 @@ if __name__=="__main__":
     import sys
     if len(sys.argv)!=3 or any(not a.isdecimal() for a in sys.argv[1:]):
         raise SystemExit(2)
-    print("GUEST_EXPORT_NAVIGATION_VISIBLE",probe(*map(int,sys.argv[1:])),flush=True)
+    stage=["boot"]
+    def progress(value):
+        stage[0]=value
+    try:
+        total=probe(*map(int,sys.argv[1:]),
+                    opener=lambda p,s:enter_automation(p,s,progress),
+                    scan=lambda p,s:observe(p,s,progress))
+    except TimeoutError:
+        print("GUEST_EXPORT_NAV_STAGE_FAILURE view_timeout",flush=True)
+        raise SystemExit(1)
+    except Exception:
+        print("GUEST_EXPORT_NAV_STAGE_FAILURE "+stage[0],flush=True)
+        raise SystemExit(1)
+    print("GUEST_EXPORT_NAVIGATION_VISIBLE",total,flush=True)

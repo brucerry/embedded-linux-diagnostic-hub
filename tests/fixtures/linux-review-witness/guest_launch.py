@@ -178,11 +178,18 @@ def main():
             try:
                 receipt=subprocess.run(
                     ["/usr/bin/python3.13","-B","/fixture/observe_export_navigation.py",
-                     str(child.pid),str(marker)],env=nav_env,timeout=10,check=True,capture_output=True,
+                     str(child.pid),str(marker)],env=nav_env,timeout=10,check=False,capture_output=True,
                 )
-                require(not receipt.stderr and re.fullmatch(rb"GUEST_EXPORT_NAVIGATION_VISIBLE [1-9][0-9]?\n",receipt.stdout),
+                fail=re.fullmatch(rb"GUEST_EXPORT_NAV_STAGE_FAILURE (boot|scope|registry_init|application_list|application_match|tree|identity_recheck|navigation_control|navigation_action|view_timeout)\n",receipt.stdout)
+                if receipt.returncode and fail and not receipt.stderr:
+                    print(fail[0].decode("ascii").strip(),flush=True)
+                require(receipt.returncode==0 and not receipt.stderr and re.fullmatch(rb"GUEST_EXPORT_NAVIGATION_VISIBLE [1-9][0-9]?\n",receipt.stdout),
                         "unexpected navigation receipt")
                 print("GUEST_EXPORT_NAVIGATION_VISIBLE",flush=True)
+            except subprocess.TimeoutExpired:
+                nav_failure=True
+                print("GUEST_EXPORT_NAV_STAGE_FAILURE controller_timeout",flush=True)
+                print("GUEST_EXPORT_NAVIGATION_NOT_VERIFIED",flush=True)
             except (RuntimeError,subprocess.SubprocessError):
                 nav_failure=True
                 print("GUEST_EXPORT_NAVIGATION_NOT_VERIFIED",flush=True)
