@@ -55,6 +55,16 @@ esac
 if XAUTHORITY=/home/tester/absent xprop -root _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1; then exit 1; fi
 echo GUEST_ISOLATED_WINDOW_MANAGER_READY
 PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3.13 -B /fixture/observer-preflight.py
+# The launch controller deliberately demands zero pre-existing root windows.
+# Retire only the window manager created above; preserve the original launch gate.
+kill "$wm"
+rc=0
+wait "$wm" || rc=$?
+test "$rc" -eq 0 || test "$rc" -eq 143
+test ! -e "/proc/$wm"
+wm=
+xwininfo -root -children | grep -q '^[[:space:]]*0 children'
+echo GUEST_MODAL_OBSERVER_RETIRED_DISPLAY_EMPTY
 DISPLAY="$display" XAUTHORITY="$auth" LIBGL_DRIVERS_PATH=/lib/x86_64-linux-gnu/dri PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3.13 -B /fixture/glx_probe.py || { /bin/busybox tail -n 20 /home/tester/xvfb.log; exit 1; }
 /bin/busybox sha256sum -c /font.sha256 >/dev/null
 FONTCONFIG_FILE=/etc/fonts/fonts.conf /usr/bin/python3.13 -B /fixture/font_probe.py
