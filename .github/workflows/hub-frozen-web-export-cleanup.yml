@@ -1,0 +1,41 @@
+name: Hub private-harness Web export and cleanup
+on:
+  push:
+    branches: [ci/v060-web-export-cleanup-20261212]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: 84eaa2f27949c3964950bea0f371b512aab75d91
+        path: source
+        persist-credentials: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version: 24.24.0
+        package-manager-cache: false
+    - name: Rebuild and verify exact diagnostic files
+      working-directory: source
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+        test "$(git rev-parse 'HEAD^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
+        npm ci --ignore-scripts --no-audit --no-fund
+        mkdir "$RUNNER_TEMP/web-export-fixture"
+        node ../tests/private-web-export/build.mjs "$RUNNER_TEMP/web-export-fixture" "$PWD"
+        node ../tests/private-web-export/smoke.mjs verify "$RUNNER_TEMP/web-export-fixture/dist" "$PWD"
+    - name: Export one synthetic result and verify worker cleanup
+      working-directory: source
+      run: |
+        set -euo pipefail
+        ./node_modules/.bin/playwright install --with-deps chromium
+        timeout 90s node ../tests/private-web-export/smoke.mjs run "$RUNNER_TEMP/web-export-fixture/dist" "$PWD"
