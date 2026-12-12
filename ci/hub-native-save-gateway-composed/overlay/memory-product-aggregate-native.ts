@@ -51,6 +51,7 @@ export async function createNativeAggregateDriver(context: {
     viewer?: boolean;
     component?: boolean;
     saveDiagnostic?: { token: string; ordinal: number };
+    saveDiagnosticPair?: readonly [{token:string;ordinal:1},{token:string;ordinal:2}];
     signal?: AbortSignal;
     workDeadlineMs?: number;
     emit(stage: string, data: unknown): Promise<void>;
@@ -58,15 +59,22 @@ export async function createNativeAggregateDriver(context: {
     const admit = productStartup(context);
     admit();
     assert.equal(context.lane, 'desktop');
-    if (context.saveDiagnostic) {
+    assert.ok(!context.saveDiagnosticPair || !context.saveDiagnostic);
+    const rounds = context.saveDiagnosticPair ?? (context.saveDiagnostic ? [context.saveDiagnostic] : []);
+    const saveProbeEnabled = rounds.length > 0;
+    if (saveProbeEnabled) {
         assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Combined Save diagnostic requires GitHub Actions.');
         assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted', 'Combined Save diagnostic requires a hosted runner.');
         assert.equal(process.platform, 'linux');
         assert.ok((process.getuid?.() ?? 0) > 0);
-        assert.match(context.saveDiagnostic.token, /^[0-9a-f]{32}$/);
-        assert.equal(Number.isSafeInteger(context.saveDiagnostic.ordinal) && context.saveDiagnostic.ordinal > 0, true);
+        assert.ok(rounds.length===1 || (rounds.length===2 && rounds[0].ordinal===1 && rounds[1].ordinal===2));
+        assert.equal(new Set(rounds.map(round=>round.token)).size,rounds.length);
+        for(const round of rounds){
+            assert.match(round.token, /^[0-9a-f]{32}$/);
+            assert.ok(Number.isSafeInteger(round.ordinal) && round.ordinal > 0);
+        }
     }
-    let saveProbeDone = false;
+    const savedRounds=new Set<number>();
     assert.equal(Boolean(context.component), false);
     assert.ok(['normal', 'forced'].includes(context.gcMode) && path.isAbsolute(context.profile));
     const sourceSHA256 = await sourceFingerprint(path.resolve(import.meta.dirname, '../..'));
@@ -179,7 +187,7 @@ export async function createNativeAggregateDriver(context: {
             profile: context.profile,
             gcMode: context.gcMode,
             coldStart: true,
-            ...(context.saveDiagnostic ? { saveFaultMode: 'owned-cycles' as const } : {}),
+            ...(saveProbeEnabled ? { saveFaultMode: 'owned-cycles' as const } : {}),
             emit: context.emit,
         });
         admit();
@@ -189,7 +197,7 @@ export async function createNativeAggregateDriver(context: {
             profile: path.join(path.dirname(context.profile), 'target-profile'),
             origin: 'http://127.0.0.1:9',
             gcMode: context.gcMode,
-            ...(context.saveDiagnostic ? { observerSource: frozenGatewaySourceDiagnostic } : {}),
+            ...(saveProbeEnabled ? { observerSource: frozenGatewaySourceDiagnostic } : {}),
             emit: context.emit,
         });
         admit();
@@ -294,11 +302,12 @@ export async function createNativeAggregateDriver(context: {
                         ),
                     }));
                 assert.equal(primary.length, 2);
-                if (context.saveDiagnostic && input.ordinal === context.saveDiagnostic.ordinal) {
-                    assert.equal(saveProbeDone, false, 'Save diagnostic may run once');
-                    saveProbeDone = true;
+                const saveRound=rounds.find(round=>round.ordinal===input.ordinal);
+                if (saveRound) {
+                    assert.ok(!savedRounds.has(input.ordinal), 'Save diagnostic round cannot repeat');
+                    savedRounds.add(input.ordinal);
                     assert.equal(input.payloadBytes, 262144);
-                    const { token } = context.saveDiagnostic;
+                    const { token } = saveRound;
                     const captureId = primary[0].id;
                     assert.match(captureId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
                     const view = await resultsView(page, 'serial');
@@ -314,9 +323,10 @@ export async function createNativeAggregateDriver(context: {
                     const stat = await fs.readFile('/proc/' + pid + '/stat','utf8');
                     const ticks = stat.slice(stat.lastIndexOf(') ') + 2).split(' ')[19];
                     const faultRoot = path.join(path.dirname(context.profile), 'native-downloads', 'save-fault', token);
-                    await context.emit('aggregate-native-save-diagnostic', await runNativeAggregateSaveCycle({
+                    const saveWitness=await runNativeAggregateSaveCycle({
                         host: host!, captureId, challenge: token, faultRoot, pid, ticks,
-                    }));
+                    });
+                    await context.emit('aggregate-native-save-diagnostic',{...saveWitness,pid,ordinal:input.ordinal});
                     if (await clear.isEnabled()) await clear.click();
                     await resetFilters(view);
                     // Diagnostic evidence must not advertise release qualification.
@@ -459,7 +469,7 @@ export async function createNativeAggregateDriver(context: {
                         else diskBytes += (await fs.stat(file)).size;
                     }
                 }
-                if (context.saveDiagnostic) {
+                if (saveProbeEnabled) {
                     const pid = host!.application.process().pid;
                     assert.ok(pid && pid > 1);
                     const witness = await privateProfileRegularBytes(context.profile,{
@@ -496,7 +506,7 @@ export async function createNativeAggregateDriver(context: {
                         knownObservedCaptureSubtotal: accounting.knownObservedSubtotal,
                         createdCaptureRecords: accounting.createdRecords,
                         diskPrecision:
-                            context.saveDiagnostic
+                            saveProbeEnabled
                                 ? 'Private-profile regular file sizes; browser IPC links separately identified and not followed.'
                                 : 'Actual private-profile logical file sizes, includes intentional cache and metadata.',
                     },
