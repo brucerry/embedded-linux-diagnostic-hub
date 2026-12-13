@@ -1,0 +1,1135 @@
+{
+  "appAsarSha": "cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b",
+  "blockBytes": 131072,
+  "bytes": 123332189,
+  "contentMapSha": "5ba885c7e6b8328ab1f2079358d34cd00296d94400c70ac6e6d9fe4970b801ff",
+  "entries": 104,
+  "filesystemBytes": 122257040,
+  "filesystemCreated": 1797182038,
+  "imageSha": "2926f6d22358ea1a669d30f03eafb9c44dc396e9e74e63fa7da72001d72cdb50",
+  "inventory": [
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": ".DirIcon",
+      "target": "usr/share/icons/hicolor/256x256/apps/diagnostic-hub.png"
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "AppRun",
+      "sha": "4559c391eaa2a9dee7aeae4eede24effad21a0493897232d41f465f1dae6d5fc",
+      "size": 3869
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "LICENSE.electron.txt",
+      "sha": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+      "size": 1096
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "LICENSES.chromium.html",
+      "sha": "a62dabd1c6ef1327365b2a3fdffb806222684a746dcb8f4afd1c1f690eba5535",
+      "size": 20111209
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "chrome-sandbox",
+      "sha": "a4f6dfd7325ddd55f94ddc0c487d22726d40ef099ded6475d5dffe236e277896",
+      "size": 15232
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "chrome_100_percent.pak",
+      "sha": "891176da5eee33b54352fdb1407a8e09a2bd48c7eb2077311e75787de33a095e",
+      "size": 719546
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "chrome_200_percent.pak",
+      "sha": "b3ce9953a50959e9c1a018d6512742f48cee0dbf53644ea952909418bd7c2b3e",
+      "size": 1268994
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "chrome_crashpad_handler",
+      "sha": "684bded309fcbb7632024f90b60b82207345cbbd198c3973621fcf4b88a029ca",
+      "size": 1918544
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "diagnostic-hub",
+      "sha": "9155dd17c16f0edeaadb74db4fd91e2730511cca83e8b130d59bab57aa4d4e4b",
+      "size": 228629832
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "diagnostic-hub.desktop",
+      "sha": "c3195cfc91520ff442bdc83abbb1c432b33452398426a21b14d865394b76765b",
+      "size": 252
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "diagnostic-hub.png",
+      "target": "usr/share/icons/hicolor/256x256/apps/diagnostic-hub.png"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "icudtl.dat",
+      "sha": "9f48c7f9c7c94d516a14870707e910ab94d75ae640ff6842c4af53276cd26ebe",
+      "size": 10876560
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "libffmpeg.so",
+      "sha": "1e08e8020b37e25cd38ec5a4a57e4b519c98aadc6ab73f6b63ba2476bac770a9",
+      "size": 2801736
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "libvk_swiftshader.so",
+      "sha": "4a8c99a2d0aae4a263b92612bacfd487cecb4aa221e48e40fea8a062cbe23260",
+      "size": 4657848
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "libvulkan.so.1",
+      "sha": "95e6425e78f7369f41d5fb55cdd063af9e2d0954f0fc70a6166f7d07626e2b68",
+      "size": 2483184
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "locales"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/af.pak",
+      "sha": "9abd48c6c1f34e14dcad66131a9cc8624b4e850ebf692b05a66fb18d5c537588",
+      "size": 115408
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/am.pak",
+      "sha": "28545e9a72220ddca39f7d7b36eacb3b661a3cc40d212b7e56be21d90f5ee71b",
+      "size": 186176
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ar.pak",
+      "sha": "4bca90c44595767a6d03cf1ae9a3a896e19f476c435d1f9cd535ffd74e908419",
+      "size": 185624
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/bg.pak",
+      "sha": "96741df7a895b1d4894db0fd5e5db4f761849eb0e5ebadf6f3f27daf16723ebe",
+      "size": 211672
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/bn.pak",
+      "sha": "eaa31ac7166ef4c5c61bf6e4a9b0a0b4cb1825e1b57e5a45f76faa65dc0d113f",
+      "size": 269422
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ca.pak",
+      "sha": "3f86be184e95323c14604836b8eaf8935fc24f9cd2308cb207be26c318d8f287",
+      "size": 129791
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/cs.pak",
+      "sha": "cffb35f66f25ef7dac62b05213dfa787ecddf2533518c02276d8fbe828f541e8",
+      "size": 130919
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/da.pak",
+      "sha": "14cfcdfecb80d8575d273d8ec03317ae51c3e2c976c862ab774f9af9c7c4557b",
+      "size": 119482
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/de.pak",
+      "sha": "7d4874ca52ac298dbc4c01d91c1c6a549008dbefc2d0c8f52154d872dce4979f",
+      "size": 127411
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/el.pak",
+      "sha": "114158bd5f674169564173a12612922259a8acc50076c228c2214659924ee018",
+      "size": 229543
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/en-GB.pak",
+      "sha": "550775b16b4716e610232e6b06e35a95c4c6ce2dedbd2a26747f8dc8f08d8aeb",
+      "size": 106865
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/en-US.pak",
+      "sha": "e37db76f0a15a4b2a3cbd365bd4f06b0d8dc91fb9a83c03b7cd38503c23c044b",
+      "size": 106969
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/es-419.pak",
+      "sha": "aaacff94a6407a7d487a455889a544f6107107cccb82393a27e9bf593d1b943d",
+      "size": 128677
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/es.pak",
+      "sha": "b3256546e28dffff82c3d00abae9ad2141cf7bb940e5e39620f6ae30b488dcea",
+      "size": 129380
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/et.pak",
+      "sha": "41f78768a3ef702356653ab005522a20407e0dbbe7b0ea323683072520f11191",
+      "size": 116201
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/fa.pak",
+      "sha": "7bc6e2d1c924b5f32d69e28033b369a67c5d9ce661af81a7ad5a66006a572170",
+      "size": 180542
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/fi.pak",
+      "sha": "fb7379246632c90a58a8f7155e390ca583f9d73b6c6ae26baf9bf4878be184df",
+      "size": 119440
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/fil.pak",
+      "sha": "7c6c76af71a7d60733a01014c19d9544409d5facd6001fb9058fc8ae8062cf54",
+      "size": 131706
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/fr.pak",
+      "sha": "95b11fc7368d9f4367534e89456cceda009468abe2423821a11fe1dd1a7b4604",
+      "size": 136129
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/gu.pak",
+      "sha": "309dcf4484d9479eeb68dcc7d745f17dfa0ffc4e6b112751de704ce62e8aecbe",
+      "size": 262702
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/he.pak",
+      "sha": "5764ba9a2261b2ded07f3c3afa8f003594b29f58c73b322f1d89479907a97ca2",
+      "size": 158974
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/hi.pak",
+      "sha": "b4d36beed004905461637b0c60eacc6d8eca49ba47ba262ed04d68c88b826bf4",
+      "size": 278957
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/hr.pak",
+      "sha": "6937159b11ac75bee2c8046a5150596acee10a7c10c75a2469a752175f9e9e99",
+      "size": 125949
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/hu.pak",
+      "sha": "d6add186bc8bd342ef5d35cba5261c8c847ecb529697b7c003016435997c9fdc",
+      "size": 137413
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/id.pak",
+      "sha": "06c550187e7dd49cf0210ac9bcf4401c10e96ed777ccc8fd07e914a9337de9b7",
+      "size": 114654
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/it.pak",
+      "sha": "b02a5de9de434266991a9e37a6bcced44b65ae3c164e4920a736eb350f745ecb",
+      "size": 127474
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ja.pak",
+      "sha": "4b51a3023136f05ae2c0b8e041e262eed3f6d5fa87c782892cba36e10d904b3c",
+      "size": 147791
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/kn.pak",
+      "sha": "875859c2b88312ff3644c6cadd65dd8b5057e336a0a2bea512fbffa7c85695a7",
+      "size": 295238
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ko.pak",
+      "sha": "8c98d075840cb4800016c6df141183b3ec69cfe20df38ea759f2274259a86666",
+      "size": 126096
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/lt.pak",
+      "sha": "b7e01915d9f1131743aaa7b1c262c7ef685c10d8621f2437e46ebefe980a6efc",
+      "size": 134875
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/lv.pak",
+      "sha": "22fc0a3e04e7772c7df2f4c74e928ceb4046edc8c1688dbc4f04676f00944952",
+      "size": 135866
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ml.pak",
+      "sha": "fffb1b403dd4a62f0116fb39a961a73dd0766049bdc23118c90f4360971e225b",
+      "size": 312341
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/mr.pak",
+      "sha": "0f5879b812517af23c9655347b08852c8e8f5c399b288466a8ec717d397e94d6",
+      "size": 261151
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ms.pak",
+      "sha": "ce1f9c8cfe5b2705b281d3480e0df992ab36f3518956100564eb9edae5d03dbb",
+      "size": 117618
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/nb.pak",
+      "sha": "36c2e3f5d4e920e8e0411878df2cbd4a92bd9e553e9e427b3aae355bfb9fc955",
+      "size": 115867
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/nl.pak",
+      "sha": "5cceeeff48b3aad830116126f8f15b3bfddf682bbdf986b3a266e0e72ff463d1",
+      "size": 121445
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/pl.pak",
+      "sha": "35e0d1578baa9c9441c83383aade35d69c03bc2307783c639c01b156015a11a8",
+      "size": 131479
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/pt-BR.pak",
+      "sha": "907226d904de6a571a80289ef6a8072bad867b1f63ec37fcd735c30763af970d",
+      "size": 126281
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/pt-PT.pak",
+      "sha": "540b4f6c0d58d8f0315a8e4fbee49e41b6fbfe2b9c2065b8f28b069619c132ba",
+      "size": 127702
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ro.pak",
+      "sha": "b7c3b4af988ec26f8f3a3fa789cdbe46712a14497e47cba6266c9f0e808e57f7",
+      "size": 132409
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ru.pak",
+      "sha": "b011f8c753fa33f9aa91732590ca13a791824a7fd94a8f35c41330fe346de11a",
+      "size": 207665
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/sk.pak",
+      "sha": "8c743c91af3dd53fd5c36e88061a62dddb2b91687ec779e7958774f436486dac",
+      "size": 133943
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/sl.pak",
+      "sha": "ccb3f13a24076f3a29148486b296255a65318314ad25cd276152146732cb024d",
+      "size": 126084
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/sr.pak",
+      "sha": "92bac4af059cea0f2f72293fde0cc665b8554c00653b26611cfcc6e98b4971e8",
+      "size": 196325
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/sv.pak",
+      "sha": "54cf311648f8688effc4cfd70a580b85b837e67dd9e5f194d9f761202a27ebba",
+      "size": 116299
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/sw.pak",
+      "sha": "3475068a7e3b8205444f914d7d29421fb45b87c008594984f3e7b04cff22b2d3",
+      "size": 124791
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ta.pak",
+      "sha": "e4053fb503c08d94b7364b10a74abc04506d15f67ad74b9ea66185999ea177df",
+      "size": 314512
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/te.pak",
+      "sha": "4955104544daf89da718e7f584ad66fe35dd4ca219c245697de2929acb317ec8",
+      "size": 289043
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/th.pak",
+      "sha": "2272de996ac5c553cf01f406e6f708cb98ad419708355fb4969cb91ec8031e56",
+      "size": 249576
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/tr.pak",
+      "sha": "f690918f136d8c5bad9853c358670e60475999d0faafb36d36001c4fa7ec4f8b",
+      "size": 125317
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/uk.pak",
+      "sha": "26ddf342bb13d674df20162ff1a955edc56e6ffc64bc846953e7b2be8827fe80",
+      "size": 209472
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/ur.pak",
+      "sha": "203e225739beb9879eebb08d08d9aa17b80f02320049f03d453156ff53170da8",
+      "size": 185651
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/vi.pak",
+      "sha": "4dcf8fe139c4355a8999137098532662e5af79d7b464c6e2faab686605d7ad8d",
+      "size": 149276
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/zh-CN.pak",
+      "sha": "4f2cf868b28d2ef31cc8d877bd1295bcd99997505bd96828905900250160f3c5",
+      "size": 103981
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "locales/zh-TW.pak",
+      "sha": "320cbc6cf7f15cc652e2e4a6c4e964d9fe5dcbf2d65ebf379beb47d738317d4d",
+      "size": 103156
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "resources"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources/app.asar",
+      "sha": "cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b",
+      "size": 45642383
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources/diagnostic_hub_rename_noreplace.node",
+      "sha": "232545884ee8b94ddfcf2694546f324a44a995b969b2fcdaf50207aa85503fef",
+      "size": 21064
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "resources/linux-installed-AppRun",
+      "sha": "a6af1c5643ed017386ff7bf14d564249034049e257119ed54438f5035a785710",
+      "size": 970
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources/linux-setup-bootstrap.cjs",
+      "sha": "8c27a2d62e6ee680dea132e663f7dbdb96a94107e1e7e9920b95fe4501c6cb30",
+      "size": 323739
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources/linux-setup-install.cjs",
+      "sha": "9d077ee6ac5013ecda24a3aa9127f55b7aa21f7409170f5309a45211f6c4f9d1",
+      "size": 409822
+    },
+    {
+      "kind": "file",
+      "mode": 493,
+      "path": "resources/linux-setup-install.sh",
+      "sha": "fa0a24c65187a2029b1dcb1e1083936b132af7cce19f6ad45cb18380fc0f9211",
+      "size": 1063
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources/linux-setup-review.cjs",
+      "sha": "40fb3c730f27364304c4b3f9615dfda157346ca2a7dd083a898898be3b8f00a5",
+      "size": 111737
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources/linux-setup-review.json",
+      "sha": "409ed8742432180ef905717ad4b45e1b22ee89b876dd5c1e21b598dbcbe2e81d",
+      "size": 329
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "resources.pak",
+      "sha": "36c69ef429b0674fa0154ee2406ee16789881ebdd2aad365acb47d805fa6dee1",
+      "size": 12634346
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "snapshot_blob.bin",
+      "sha": "9a4c7bf075969c51813f48726bac3df3299651393502764c4c052c03a07b73a4",
+      "size": 368768
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr"
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr/lib"
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "usr/lib/libXss.so.1",
+      "target": "libXss.so.1.0.0"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "usr/lib/libXss.so.1.0.0",
+      "sha": "270fe6e4d430118793d01cac5c6081d0ea9e244cfcf510475bc779bef21b754a",
+      "size": 14488
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "usr/lib/libXtst.so.6",
+      "target": "libXtst.so.6.1.0"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "usr/lib/libXtst.so.6.1.0",
+      "sha": "a3343e51790f219fbb3cb48bc1ba267b4727d9e9277e43cdfc081deb14d910b2",
+      "size": 22944
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "usr/lib/libappindicator3.so.1",
+      "target": "libappindicator3.so.1.0.0"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "usr/lib/libappindicator3.so.1.0.0",
+      "sha": "e986459b76c7592b6ee5a27a3ed1bae6aded0c677e9d6efc52d34499006e7fde",
+      "size": 52216
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "usr/lib/libgconf-2.so.4",
+      "target": "libgconf-2.so.4.1.5"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "usr/lib/libgconf-2.so.4.1.5",
+      "sha": "ad8ca9b6042cb2790ea143451e1f166fb4806aef2dd96fba00b20e37a32abf35",
+      "size": 192360
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "usr/lib/libindicator3.so.7",
+      "target": "libindicator3.so.7.0.0"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "usr/lib/libindicator3.so.7.0.0",
+      "sha": "9ef1b4287cbf444af16f3e3da4fa97b6305a0329f457fb25b1ae6a6fd271baea",
+      "size": 73280
+    },
+    {
+      "kind": "link",
+      "mode": 511,
+      "path": "usr/lib/libnotify.so.4",
+      "target": "libnotify.so.4.0.0"
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "usr/lib/libnotify.so.4.0.0",
+      "sha": "980f4f40c18f122a5e560fb41147ccc1bcd13992a2bbf26b11c4ecb8081c0fd3",
+      "size": 34728
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr/share"
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr/share/icons"
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr/share/icons/hicolor"
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr/share/icons/hicolor/256x256"
+    },
+    {
+      "kind": "dir",
+      "mode": 493,
+      "path": "usr/share/icons/hicolor/256x256/apps"
+    },
+    {
+      "kind": "file",
+      "mode": 436,
+      "path": "usr/share/icons/hicolor/256x256/apps/diagnostic-hub.png",
+      "sha": "d022375d1b59ea9af3a23b9b8f54d03b23281a592e99a28b520d28337d1cd85a",
+      "size": 24583
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "v8_context_snapshot.bin",
+      "sha": "40d6b736c00fb84da3e2cd6403ed3c9240fecf07d9be68675642f791dd0e9a16",
+      "size": 742200
+    },
+    {
+      "kind": "file",
+      "mode": 420,
+      "path": "vk_swiftshader_icd.json",
+      "sha": "c9eef28b6b984fec220ef0abfecc40b502d46946706e47bfe97707027cb818bd",
+      "size": 107
+    }
+  ],
+  "offset": 944632,
+  "runtimeSha": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+  "timestamps": [
+    [
+      ".DirIcon",
+      1797182032
+    ],
+    [
+      "AppRun",
+      1797182032
+    ],
+    [
+      "LICENSE.electron.txt",
+      1797182032
+    ],
+    [
+      "LICENSES.chromium.html",
+      1797182032
+    ],
+    [
+      "chrome-sandbox",
+      1797182032
+    ],
+    [
+      "chrome_100_percent.pak",
+      1797182032
+    ],
+    [
+      "chrome_200_percent.pak",
+      1797182032
+    ],
+    [
+      "chrome_crashpad_handler",
+      1797182032
+    ],
+    [
+      "diagnostic-hub",
+      1797182032
+    ],
+    [
+      "diagnostic-hub.desktop",
+      1797182032
+    ],
+    [
+      "diagnostic-hub.png",
+      1797182032
+    ],
+    [
+      "icudtl.dat",
+      1797182032
+    ],
+    [
+      "libffmpeg.so",
+      1797182032
+    ],
+    [
+      "libvk_swiftshader.so",
+      1797182032
+    ],
+    [
+      "libvulkan.so.1",
+      1797182032
+    ],
+    [
+      "locales",
+      1797182035
+    ],
+    [
+      "locales/af.pak",
+      1797182035
+    ],
+    [
+      "locales/am.pak",
+      1797182035
+    ],
+    [
+      "locales/ar.pak",
+      1797182035
+    ],
+    [
+      "locales/bg.pak",
+      1797182035
+    ],
+    [
+      "locales/bn.pak",
+      1797182035
+    ],
+    [
+      "locales/ca.pak",
+      1797182035
+    ],
+    [
+      "locales/cs.pak",
+      1797182035
+    ],
+    [
+      "locales/da.pak",
+      1797182035
+    ],
+    [
+      "locales/de.pak",
+      1797182035
+    ],
+    [
+      "locales/el.pak",
+      1797182035
+    ],
+    [
+      "locales/en-GB.pak",
+      1797182035
+    ],
+    [
+      "locales/en-US.pak",
+      1797182035
+    ],
+    [
+      "locales/es-419.pak",
+      1797182035
+    ],
+    [
+      "locales/es.pak",
+      1797182035
+    ],
+    [
+      "locales/et.pak",
+      1797182035
+    ],
+    [
+      "locales/fa.pak",
+      1797182035
+    ],
+    [
+      "locales/fi.pak",
+      1797182035
+    ],
+    [
+      "locales/fil.pak",
+      1797182035
+    ],
+    [
+      "locales/fr.pak",
+      1797182035
+    ],
+    [
+      "locales/gu.pak",
+      1797182035
+    ],
+    [
+      "locales/he.pak",
+      1797182035
+    ],
+    [
+      "locales/hi.pak",
+      1797182035
+    ],
+    [
+      "locales/hr.pak",
+      1797182035
+    ],
+    [
+      "locales/hu.pak",
+      1797182035
+    ],
+    [
+      "locales/id.pak",
+      1797182035
+    ],
+    [
+      "locales/it.pak",
+      1797182035
+    ],
+    [
+      "locales/ja.pak",
+      1797182035
+    ],
+    [
+      "locales/kn.pak",
+      1797182035
+    ],
+    [
+      "locales/ko.pak",
+      1797182035
+    ],
+    [
+      "locales/lt.pak",
+      1797182035
+    ],
+    [
+      "locales/lv.pak",
+      1797182035
+    ],
+    [
+      "locales/ml.pak",
+      1797182035
+    ],
+    [
+      "locales/mr.pak",
+      1797182035
+    ],
+    [
+      "locales/ms.pak",
+      1797182035
+    ],
+    [
+      "locales/nb.pak",
+      1797182035
+    ],
+    [
+      "locales/nl.pak",
+      1797182035
+    ],
+    [
+      "locales/pl.pak",
+      1797182035
+    ],
+    [
+      "locales/pt-BR.pak",
+      1797182035
+    ],
+    [
+      "locales/pt-PT.pak",
+      1797182035
+    ],
+    [
+      "locales/ro.pak",
+      1797182035
+    ],
+    [
+      "locales/ru.pak",
+      1797182035
+    ],
+    [
+      "locales/sk.pak",
+      1797182035
+    ],
+    [
+      "locales/sl.pak",
+      1797182035
+    ],
+    [
+      "locales/sr.pak",
+      1797182035
+    ],
+    [
+      "locales/sv.pak",
+      1797182035
+    ],
+    [
+      "locales/sw.pak",
+      1797182035
+    ],
+    [
+      "locales/ta.pak",
+      1797182035
+    ],
+    [
+      "locales/te.pak",
+      1797182035
+    ],
+    [
+      "locales/th.pak",
+      1797182035
+    ],
+    [
+      "locales/tr.pak",
+      1797182035
+    ],
+    [
+      "locales/uk.pak",
+      1797182035
+    ],
+    [
+      "locales/ur.pak",
+      1797182035
+    ],
+    [
+      "locales/vi.pak",
+      1797182035
+    ],
+    [
+      "locales/zh-CN.pak",
+      1797182035
+    ],
+    [
+      "locales/zh-TW.pak",
+      1797182035
+    ],
+    [
+      "resources",
+      1797182035
+    ],
+    [
+      "resources/app.asar",
+      1797182035
+    ],
+    [
+      "resources/diagnostic_hub_rename_noreplace.node",
+      1797182035
+    ],
+    [
+      "resources/linux-installed-AppRun",
+      1797182035
+    ],
+    [
+      "resources/linux-setup-bootstrap.cjs",
+      1797182035
+    ],
+    [
+      "resources/linux-setup-install.cjs",
+      1797182035
+    ],
+    [
+      "resources/linux-setup-install.sh",
+      1797182035
+    ],
+    [
+      "resources/linux-setup-review.cjs",
+      1797182035
+    ],
+    [
+      "resources/linux-setup-review.json",
+      1797182035
+    ],
+    [
+      "resources.pak",
+      1797182033
+    ],
+    [
+      "snapshot_blob.bin",
+      1797182033
+    ],
+    [
+      "usr",
+      1797182032
+    ],
+    [
+      "usr/lib",
+      1797182032
+    ],
+    [
+      "usr/lib/libXss.so.1",
+      1797182032
+    ],
+    [
+      "usr/lib/libXss.so.1.0.0",
+      1797182032
+    ],
+    [
+      "usr/lib/libXtst.so.6",
+      1797182032
+    ],
+    [
+      "usr/lib/libXtst.so.6.1.0",
+      1797182032
+    ],
+    [
+      "usr/lib/libappindicator3.so.1",
+      1797182032
+    ],
+    [
+      "usr/lib/libappindicator3.so.1.0.0",
+      1797182032
+    ],
+    [
+      "usr/lib/libgconf-2.so.4",
+      1797182032
+    ],
+    [
+      "usr/lib/libgconf-2.so.4.1.5",
+      1797182032
+    ],
+    [
+      "usr/lib/libindicator3.so.7",
+      1797182032
+    ],
+    [
+      "usr/lib/libindicator3.so.7.0.0",
+      1797182032
+    ],
+    [
+      "usr/lib/libnotify.so.4",
+      1797182032
+    ],
+    [
+      "usr/lib/libnotify.so.4.0.0",
+      1797182032
+    ],
+    [
+      "usr/share",
+      1797182032
+    ],
+    [
+      "usr/share/icons",
+      1797182032
+    ],
+    [
+      "usr/share/icons/hicolor",
+      1797182032
+    ],
+    [
+      "usr/share/icons/hicolor/256x256",
+      1797182032
+    ],
+    [
+      "usr/share/icons/hicolor/256x256/apps",
+      1797182032
+    ],
+    [
+      "usr/share/icons/hicolor/256x256/apps/diagnostic-hub.png",
+      1797182032
+    ],
+    [
+      "v8_context_snapshot.bin",
+      1797182033
+    ],
+    [
+      "vk_swiftshader_icd.json",
+      1797182033
+    ]
+  ],
+  "timestampsSha": "49f903bd7c3353990edbbac13f43fb6b3fb6ea78f35af2f384c87dfddd85c9f4"
+}

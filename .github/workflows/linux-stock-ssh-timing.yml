@@ -1,12 +1,12 @@
-name: Hub stock capture timing diagnostic
+name: Hub AppImage envelope comparison
 on:
   push:
     branches:
-      - ci/v060-linux-stock-private-node-20261214
+      - ci/v060-linux-appimage-envelope-20261214
 permissions:
   contents: read
 concurrency:
-  group: hub-v060-stock-ssh-timing
+  group: hub-v060-appimage-envelope
   cancel-in-progress: false
 jobs:
   timing:
@@ -40,7 +40,7 @@ jobs:
           node "$H/preflight.mjs"
           timeout 18 node "$H/fixture-api-check.mjs" "$PWD"
         timeout-minutes: 6
-      - name: Build stock package and require exact archive identity
+      - name: Build stock package and compare envelope without launching
         shell: bash
         working-directory: candidate
         run: |
@@ -58,21 +58,8 @@ jobs:
           A=release/Diagnostic-Hub-linux-x64.AppImage
           I=release/linux-unpacked/resources/app.asar
           sha256sum "$A" "$I"
-          printf '%s  %s\n' 2926f6d22358ea1a669d30f03eafb9c44dc396e9e74e63fa7da72001d72cdb50 "$A" cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b "$I" | sha256sum --check --strict
-        timeout-minutes: 10
-      - name: Run one stock SSH capture with private X11
-        shell: bash
-        working-directory: candidate
-        run: |
-          set -euo pipefail
-          for tool in xvfb-run Xvfb xauth dbus-run-session; do command -v "$tool"; done
-          H="$GITHUB_WORKSPACE/controller/scripts/ci/stock-ssh-timing"
-          export TMPDIR="$RUNNER_TEMP"
-          P=$(mktemp -d "$RUNNER_TEMP/stock-hub-profile.XXXXXXXX")
-          trap 'rm -rf -- "$P"' EXIT
-          mkdir -m 700 "$P"/{profile,run,config,cache,data,tmp}
-          export XDG_RUNTIME_DIR="$P/run" XDG_CONFIG_HOME="$P/config" XDG_CACHE_HOME="$P/cache" XDG_DATA_HOME="$P/data" TMPDIR="$P/tmp"
-          unset NODE_OPTIONS ELECTRON_RUN_AS_NODE HUB_MEMORY_SSH_PROFILE WAYLAND_DISPLAY
-          export XDG_SESSION_TYPE=x11
-          xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session -- timeout --kill-after=5s 150s node "$H/stock-capture.mjs" "$P" "$PWD" "$PWD/release/Diagnostic-Hub-linux-x64.AppImage"
-        timeout-minutes: 4
+          command -v unsquashfs >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends squashfs-tools; }
+          test "$(sha256sum "$H/local-baseline.json" | cut -d' ' -f1)" = 3f58a6bb6288449f191d6df1c25ceaa1cf12b7b998ab602f4aefa2f17b76515d
+          python3 "$H/appimage-inventory.py" "$PWD/$A" "$RUNNER_TEMP" --baseline "$H/local-baseline.json"
+          printf '%s\n' 'Envelope comparison only: application not launched; no qualification.'
+        timeout-minutes: 12
