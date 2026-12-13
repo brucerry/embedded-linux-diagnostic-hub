@@ -46,6 +46,17 @@ export class CaptureTextSearch {
     }
 
     append(text: string): boolean {
+        // ASCII has no contextual lowercase mapping. An unresolved sigma must
+        // still flow through the general path so the proper state can win.
+        if (!this.final && !/[^\x00-\x7f]/.test(text)) {
+            this.advance(this.normal, text.toLowerCase());
+            for (let i = text.length - 1; i >= 0; --i) {
+                if (caseIgnorable.test(text[i])) continue;
+                this.previousCased = casedCharacter.test(text[i]);
+                break;
+            }
+            return this.normal.found;
+        }
         for (const c of text) {
             const ignorable = caseIgnorable.test(c);
             const cased = casedCharacter.test(c);

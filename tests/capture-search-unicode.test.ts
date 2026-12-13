@@ -341,3 +341,19 @@ test('cancellation and read errors preserve original failures and close owned it
         (error) => error === failure,
     );
 });
+
+test('ASCII search chunks preserve a pending final sigma and match across an ASCII boundary', async () => {
+    const { CaptureTextSearch } = await import('../shared/capture-search');
+    for (const [chunks, query, expected] of [
+        [['AB', 'Σ', '.', 'Q'], 'abσ.q', true],
+        [['AB', 'Σ', '.', ' '], 'abς.', true],
+        [['AB', 'Σ', '.', ' '], 'abσ.', false],
+        [['x', 'AB', 'C123', '4q'], 'abc1234', true],
+        [['A', '.', 'Σ', ' '], '.ς', true],
+        [['word', ' ', 'Σ', ' '], ' ς', false],
+    ] as const) {
+        const search = new CaptureTextSearch(query);
+        for (const chunk of chunks) search.append(chunk);
+        assert.equal(search.finish(), expected, JSON.stringify({ chunks, query }));
+    }
+});

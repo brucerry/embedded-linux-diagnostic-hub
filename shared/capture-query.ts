@@ -91,6 +91,8 @@ export class PlainCaptureText {
     private state: 'text' | 'escape' | 'csi' | 'string' | 'string-escape' = 'text';
     private previousCR = false;
     append(text: string) {
+        if (this.state === 'text' && !this.previousCR && !/[^\t\n\x20-\x7e]/.test(text))
+            return text;
         let result = '';
         for (const c of text) {
             const followsCR = this.previousCR;
