@@ -1,0 +1,25 @@
+name: Hub hosted durable write timing
+on:
+  push:
+    branches:
+      - ci/v060-hosted-durable-write-timing-20261213
+permissions:
+  contents: read
+jobs:
+  file-timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify clocked scratch writes and both syncs per pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 84eaa2f27949c3964950bea0f371b512aab75d91
+          findmnt -T "$RUNNER_TEMP" -no FSTYPE
+          timeout 120 python3 -B ci/hub-durable-write-timing.py | tee -a "$GITHUB_STEP_SUMMARY"
