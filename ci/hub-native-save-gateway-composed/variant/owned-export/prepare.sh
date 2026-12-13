@@ -24,7 +24,7 @@ p=s/'tests/fixtures/memory-product-source-profile.ts'
 body=p.read_text()
 needle="    'electron/main.ts': 'b0dce4557c71fcbb11725f03b139730d92db31a8e94ed2b2f9b4f8422da5ccd4',"
 assert body.count(needle)==1
-patch='\n'.join(f"    '{name}': '{sums[name]}'," for name in ('electron/main.ts','electron/capture-host.ts','electron/capture-store.ts'))
+patch='\n'.join(f"    '{name}': '{sums[name]}'," for name in ('electron/main.ts','electron/capture-host.ts','electron/capture-store.ts','shared/capture-query.ts','shared/capture-search.ts'))
 p.write_text(body.replace(needle,patch))
 PY
 printf 'Verified frozen base and separately pinned owned-export prototype overlay.\n'
