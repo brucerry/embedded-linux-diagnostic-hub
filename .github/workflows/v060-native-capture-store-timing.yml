@@ -1,0 +1,50 @@
+name: Hub native capture storage timing
+on:
+  push:
+    branches:
+      - ci/native-capture-store-timing-20261213
+permissions:
+  contents: read
+jobs:
+  native-store-timing:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+      - name: Confirm prototype and install locked runner dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = da61d247fdd5d54dbf1979c5f17a518f291e3daa
+          test "$(git rev-parse HEAD^^)" = 9fdca5250bd7eef099f9622c90f510e7c494d406
+          test "$(git rev-parse 'HEAD~2^{tree}')" = 10578943b02138b3003281179ffbe7cdf4202303
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Measure exact 33 MiB direct native capture and verify readback
+        shell: bash
+        run: |
+          set -euo pipefail
+          measurement="$(timeout 150 node --import tsx tests/fixtures/native-capture-store-timing.ts)"
+          node - "$measurement" <<'NODE'
+          const assert = require('node:assert/strict');
+          const m = JSON.parse(process.argv[2]);
+          assert.equal(m.kind, 'native-store-only-timing');
+          assert.equal(m.bytes, 34603008);
+          assert.equal(m.frames, 2112);
+          assert.equal(m.releaseQualification, false);
+          let text = 'native-store 33 MiB: ';
+          for (const key of ['batches','appendWallMs','storeAppendSumMs','storeAppendP95Ms','sealMs','readMs']) {
+              assert.ok(Number.isFinite(m[key]) && m[key] > 0);
+              text += key + '=' + m[key] + ' ';
+          }
+          process.stdout.write('::notice title=Native storage timing::' + text.trim() + '\n');
+          NODE
+          printf '%s\n' "$measurement" >> "$GITHUB_STEP_SUMMARY"
