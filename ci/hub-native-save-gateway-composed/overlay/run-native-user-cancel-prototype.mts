@@ -25,7 +25,7 @@ const errors:unknown[]=[];
 let passed=false;
 try{
     host=await createProductNative({profile:path.join(root,'profile'),gcMode:'normal',
-        frozenDiagnosticRenderer:true,workDeadlineMs:Number(process.hrtime.bigint()/1000000n)+240000,async emit(){}});
+        frozenDiagnosticRenderer:true,requireOwnedExportJoin:true,workDeadlineMs:Number(process.hrtime.bigint()/1000000n)+240000,async emit(){}});
     const active=host,view=await resultsView(active.page,'serial');
     const privateOwnedCounts=()=>active.application.evaluate(()=>{
         const native=(globalThis as any).__memoryProductCapture;

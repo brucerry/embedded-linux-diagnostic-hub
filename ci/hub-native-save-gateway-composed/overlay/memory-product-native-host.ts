@@ -1,3 +1,4 @@
+import {reportJoinState} from './report-join.mjs';
 import assert from 'node:assert/strict';
 import { prepareNativeBuild } from './memory-product-native-preparation';
 import { nativeObserverBuildPlugin } from './memory-product-native-build-plugin';
@@ -29,6 +30,7 @@ export async function createProductNative(options: {
     coldStart?: boolean;
     saveFaultMode?: 'owned-cycles';
     frozenDiagnosticRenderer?: true;
+    requireOwnedExportJoin?: true;
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     const admit = productStartup(options);
@@ -322,6 +324,17 @@ export async function createProductNative(options: {
             captureExpected ||= Boolean(result.capture);
             return result;
         };
+        const sampleReportJoin = () => application.evaluate(async (_electron, requireOwned) => {
+            const global = globalThis as any;
+            const probe = global.__memoryNativeQualification;
+            if (!probe) throw Error('Native export qualification probe unavailable.');
+            const status = probe.reportStatus();
+            const sample = await probe.snapshot();
+            const owned = global.__memoryProductCapture;
+            return {invoked: status?.invoked, legacyPending: sample.capture?.owners.export,
+                ownedPending: owned?.ownedPending, ownedCancelPending: owned?.ownedCancelPending,
+                requireOwned};
+        }, options.requireOwnedExportJoin === true);
         await options.emit('actual-native-product', {
             version: metadata.version,
             process: application.process().pid,
@@ -355,10 +368,7 @@ export async function createProductNative(options: {
                 await action();
                 const bound = Date.now() + 4000;
                 while (true) {
-                    const status = await application.evaluate(() =>
-                        (globalThis as any).__memoryNativeQualification.reportStatus(),
-                    );
-                    if (status?.invoked && (await snapshot()).capture?.owners.export === 0) break;
+                    if (reportJoinState(await sampleReportJoin()) === 'joined') break;
                     if (Date.now() >= bound)
                         throw Error('Native refusal operation did not join.');
                     await new Promise((resolve) => setTimeout(resolve,20));
@@ -398,12 +408,9 @@ export async function createProductNative(options: {
                 await action();
                 const bound = Date.now() + (isolatedTimingCalibration ? 30000 : 10000);
                 while (true) {
-                    const status = await application.evaluate(() =>
-                        (globalThis as any).__memoryNativeQualification.reportStatus(),
-                    );
-                    const owners = status?.invoked || Date.now() >= bound
-                        ? (await snapshot()).capture?.owners.export : undefined;
-                    if (status?.invoked && owners === 0) break;
+                    const status = await sampleReportJoin();
+                    const owners = status.legacyPending;
+                    if (reportJoinState(status) === 'joined') break;
                     if (Date.now() >= bound) {
                         let output='unsafe-or-unreadable';
                         try {
