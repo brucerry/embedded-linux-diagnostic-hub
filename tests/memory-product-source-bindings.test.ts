@@ -222,13 +222,13 @@ test('retained e5 exact-source data confirms unique insertion boundaries without
     }
 });
 
-test('immutable e5 source subset refuses the live newer Page through its default reader', async () => {
+test('immutable e5 source subset refuses the live newer SSH source through its default reader', async () => {
     const file = path.resolve(retainedPageSource.path);
     const live = await fs.readFile(file);
     assert.notEqual(createHash('sha256').update(live).digest('hex'), retainedPageSource.sha256);
     await assert.rejects(
         verifyCurrentSourceSubset(process.cwd()),
-        /Current source-subset preimage changed: electron\/main\.ts/,
+        /Current source-subset preimage changed: backend\/ssh\/monitor\.ts/,
     );
 });
 
