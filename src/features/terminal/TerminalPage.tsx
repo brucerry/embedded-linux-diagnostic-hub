@@ -455,13 +455,9 @@ export default function TerminalPage(props: Props) {
                           ? 'Preparing shell…'
                           : props.connected
                             ? 'Unavailable'
-                            : 'Connect a device'}
+                            : 'Disconnected'}
                 </span>
             </div>
-            <p className="terminal-description">
-                Commands use your SSH user's permissions. Ctrl+C copies a selection or interrupts;
-                Ctrl+V pastes. Ctrl+Shift+Escape returns to controls.
-            </p>
             <div className="terminal-actions">
                 <button
                     ref={clearButton}

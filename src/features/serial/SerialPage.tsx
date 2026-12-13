@@ -589,11 +589,6 @@ export default function SerialPage(props: Props) {
                         </select>
                     </label>
                 </div>
-                <p className="terminal-description">
-                    Ctrl+C copies a selection or sends interrupt input. Ctrl+V pastes.
-                    Ctrl+Shift+Escape returns to controls. Reception continues across workspace
-                    tabs.
-                </p>
                 <div className="terminal-frame" ref={frame}>
                     <SerialBeach active={props.visible && !props.blocked && documentVisible} />
                     <div className="terminal-copy-control">

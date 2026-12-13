@@ -259,22 +259,7 @@ function App() {
                 <main ref={workspaceMain}>
                     <div className="page-heading">
                         <div>
-                            <div className="eyebrow">
-                                <span className="spectrum-dot" />
-                                EMBEDDED LINUX, UNDERSTOOD
-                            </div>
                             <h1>{title}</h1>
-                            <p>
-                                {view === 'overview'
-                                    ? 'Every interface. Every insight. One connected workspace.'
-                                    : view === 'automation'
-                                      ? 'Build and review connected SSH or Serial command flows.'
-                                      : view === 'serial'
-                                        ? 'Local UART access through ports on this computer.'
-                                        : view === 'terminal'
-                                          ? 'Run commands on your connected device through SSH.'
-                                          : 'Inspect system capabilities and the evidence behind every result.'}
-                            </p>
                         </div>
                         {view !== 'serial' && view !== 'automation' && (
                             <div className="heading-actions">
@@ -384,15 +369,15 @@ function App() {
                                                 ? 'SSH SESSION'
                                                 : 'SAVED SNAPSHOT'}
                                     </span>
-                                    <span>
-                                        {!snapshot
-                                            ? connected
+                                    {(snapshot || connected) && (
+                                        <span>
+                                            {!snapshot
                                                 ? 'SSH connected · current record cleared.'
-                                                : 'Connect your target device to collect diagnostics, or import a saved report.'
-                                            : imported
-                                              ? `Historical ${snapshot.mode === 'demo' ? 'sample' : 'SSH'} evidence opened locally. No device connection or upload.`
-                                              : `Retained snapshot: ${snapshot.username}@${snapshot.endpoint} · ${connected ? `${bridge ? 'Direct' : 'Gateway'} SSH connected to ${activeDevice ? `${activeDevice.username}@${activeDevice.endpoint}` : 'the current target'}. ${live ? `Live updates every ${interval}s after collection.` : 'Live updates paused.'}` : 'SSH disconnected. Showing the last accepted snapshot.'}`}
-                                    </span>
+                                                : imported
+                                                  ? `Historical ${snapshot.mode === 'demo' ? 'sample' : 'SSH'} evidence opened locally. No device connection or upload.`
+                                                  : `Retained snapshot: ${snapshot.username}@${snapshot.endpoint} · ${connected ? `${bridge ? 'Direct' : 'Gateway'} SSH connected to ${activeDevice ? `${activeDevice.username}@${activeDevice.endpoint}` : 'the current target'}. ${live ? `Live updates every ${interval}s after collection.` : 'Live updates paused.'}` : 'SSH disconnected. Showing the last accepted snapshot.'}`}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
@@ -439,7 +424,7 @@ function App() {
                                     {resetting
                                         ? 'Resetting session data · live updates paused'
                                         : !connected
-                                          ? 'Connect a target to start updates.'
+                                          ? null
                                           : busy || connecting
                                             ? 'Collecting · next update waits for completion'
                                             : live
@@ -596,25 +581,6 @@ function App() {
                             onInspectProbe={inspectProbe}
                         />
                     )}
-                    <footer className="workspace-footer">
-                        <span>
-                            {connected ? <Plug size={16} /> : <Unplug size={16} />}
-                            {view === 'automation'
-                                ? 'Automation · connected command flows'
-                                : view === 'serial'
-                                  ? 'Local Serial · ports on this computer'
-                                  : !snapshot
-                                    ? connected
-                                        ? 'SSH connected · no current snapshot'
-                                        : 'No device connected · no data collected'
-                                    : imported
-                                      ? 'Report opened locally · no device connection'
-                                      : connected
-                                        ? `Secure ${bridge ? 'direct' : 'gateway'} SSH connection`
-                                        : 'Disconnected · historical evidence'}
-                        </span>
-                        <span>Ubuntu · Debian · OpenWrt · BusyBox</span>
-                    </footer>
                 </main>
             </div>
             {notice && (
