@@ -128,6 +128,7 @@ export async function exerciseProductSerial(
         faults?: boolean;
         isolateSuccessfulSearchTail?: boolean;
         timing?: (phase:string,ms:number)=>void;
+        calibratedPacing?: true;
         nativeDownload?: ProductViewerDownload;
     },
 ) {
@@ -139,15 +140,16 @@ export async function exerciseProductSerial(
     let capturedBytes = 0,
         exportedBytes = 0;
     await page.evaluate(
-        (bytes) =>
+        ({bytes,calibratedWait}) =>
             window.memoryProduct.serial.configure({
                 bytes,
                 delayMs: 1,
+                calibratedWait,
                 stall: false,
                 holdWrite: false,
                 holdOpen: false,
             }),
-        context.payloadBytes,
+        {bytes:context.payloadBytes,calibratedWait:context.calibratedPacing===true},
     );
     await connectProductSerial(page);
     const command = 'product-qualification-' + context.ordinal;
@@ -155,6 +157,14 @@ export async function exerciseProductSerial(
     await setProductCommand(page, command);
     await runProductOnce(page);
     mark('capture');
+    const pacing=context.calibratedPacing?await page.evaluate(()=>{
+        const {pacedChunks,pacedTotalMs,pacedMinMs}=window.memoryProduct.serial.snapshot();
+        return {pacedChunks,pacedTotalMs,pacedMinMs};
+    }):undefined;
+    if(pacing){
+        assert.equal(pacing.pacedChunks,Math.ceil(context.payloadBytes/16384)+1);
+        assert.ok(pacing.pacedMinMs!==null&&pacing.pacedMinMs>=1&&pacing.pacedTotalMs>=pacing.pacedChunks);
+    }
     let rows = await page.evaluate(() => window.memoryProduct.catalog());
     const first = rows.find((r) => r.command === command);
     assert.ok(first);
@@ -168,7 +178,7 @@ export async function exerciseProductSerial(
     coverage.push('run-success');
     mark('readback');
     if (context.payloadBytes > 32 * 1024 ** 2) coverage.push('large-slow-capture');
-    await page.evaluate(() => window.memoryProduct.serial.configure({ bytes: 64, delayMs: 0 }));
+    await page.evaluate(() => window.memoryProduct.serial.configure({ bytes: 64, delayMs: 0, calibratedWait:false }));
     await runProductOnce(page);
     rows = await page.evaluate(() => window.memoryProduct.catalog());
     assert.equal(rows.filter((r) => r.command === command).length, 2);
@@ -269,6 +279,7 @@ export async function exerciseProductSerial(
     return {
         coverage,
         capturedBytes,
+        pacing,
         exportedBytes,
         catalog: await page.evaluate(() => window.memoryProduct.catalog()),
         ownership,

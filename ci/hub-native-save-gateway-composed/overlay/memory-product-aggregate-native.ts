@@ -307,6 +307,7 @@ export async function createNativeAggregateDriver(context: {
                     viewer: Boolean(context.viewer),
                     faults: true,
                     isolateSuccessfulSearchTail: true,
+                    calibratedPacing:context.phaseTiming?true:undefined,
                     timing:context.phaseTiming?(phase,ms)=>{
                         assert.ok(!(phase in serialPhases));serialPhases[phase]=ms;
                     }:undefined,
@@ -549,7 +550,7 @@ export async function createNativeAggregateDriver(context: {
                 if(context.phaseTiming){
                     mark('cleanup');
                     await context.emit('aggregate-native-phase-timing',{
-                        ...timingReceipt(input.ordinal,phases,reports),serialMs:serialTimingReceipt(serialPhases,phases.serial),
+                        ...timingReceipt(input.ordinal,phases,reports),serialMs:serialTimingReceipt(serialPhases,phases.serial),serialPacing:serial.pacing,
                     });
                 }
                 return {
