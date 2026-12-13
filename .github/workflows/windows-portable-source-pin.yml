@@ -1,0 +1,88 @@
+name: Inspect one pinned Windows portable build
+
+on:
+    push:
+        branches: [ci/v060-native-cancel-windows-20261214]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: v060-native-cancel-windows-portable
+    cancel-in-progress: false
+
+jobs:
+    build-readback:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.ref == 'refs/heads/ci/v060-native-cancel-windows-20261214' &&
+            github.event_name == 'push' && github.event.deleted == false &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 30
+        env:
+            HUB_SOURCE: 449bdb0fb653c893cfbadf55336cce576017d3fb
+            HUB_TREE: 3e212ae0f8f1285df332171693757a75968fd54e
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 449bdb0fb653c893cfbadf55336cce576017d3fb
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Admit exact product source before any build
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Wrong runner' }
+                  if ((git rev-parse HEAD) -cne $env:HUB_SOURCE -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_TREE -or (git status --porcelain)) { throw 'Product identity mismatch' }
+                  if ((node -v) -ne 'v24.22.2') { throw 'Node version mismatch' }
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run build:web
+            - run: npm run verify:package
+            - name: Report unchanged source and portable PE bytes without execution
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  if ((git rev-parse HEAD) -cne $env:HUB_SOURCE -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_TREE -or (git status --porcelain --untracked-files=no)) { throw 'Product identity mismatch after build' }
+                  $program = @'
+                  import assert from 'node:assert/strict';
+                  import { createHash } from 'node:crypto';
+                  import { closeSync, createReadStream, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+                  const portable='release/Diagnostic-Hub.exe';
+                  const inner='release/win-unpacked/Diagnostic Hub.exe';
+                  let wrapperMachine;
+                  for (const path of [portable,inner]) {
+                    const st=lstatSync(path);
+                    assert.ok(st.isFile() && !st.isSymbolicLink() && st.nlink===1 && st.size>4096 && st.size<512*1024*1024);
+                    const fd=openSync(path,'r'), h=Buffer.alloc(64), pe=Buffer.alloc(6);
+                    try {
+                      assert.equal(fstatSync(fd).ino,st.ino);
+                      assert.equal(readSync(fd,h,0,h.length,0),h.length);
+                      assert.equal(h.readUInt16LE(0),0x5a4d);
+                      const at=h.readUInt32LE(60);
+                      assert.ok(at>=64&&at<=st.size-pe.length);
+                      assert.equal(readSync(fd,pe,0,pe.length,at),pe.length);
+                      assert.equal(pe.readUInt32LE(0),0x4550);
+                      const machine=pe.readUInt16LE(4);
+                      if (path===inner) assert.equal(machine,0x8664);
+                      else { assert.ok([0x14c,0x8664].includes(machine)); wrapperMachine=machine.toString(16); }
+                    } finally { closeSync(fd); }
+                  }
+                  async function digest(path) {
+                    const a=lstatSync(path), h=createHash('sha256');
+                    assert.ok(a.isFile() && a.nlink===1 && a.size>0 && a.size<512*1024*1024);
+                    for await(const b of createReadStream(path)) h.update(b);
+                    const z=lstatSync(path);
+                    for(const k of ['dev','ino','size','mtimeMs','ctimeMs']) assert.equal(a[k],z[k]);
+                    return {bytes:a.size,sha:h.digest('hex')};
+                  }
+                  const a=await digest(portable), asar=await digest('release/win-unpacked/resources/app.asar');
+                  console.log('::notice title=Windows portable build only::source='+process.env.HUB_SOURCE+' sha256='+a.sha+' bytes='+a.bytes+' asar='+asar.sha+' wrapperMachine='+wrapperMachine+' innerMachine=8664 portableExecuted=false releaseAcceptance=false');
+                  '@
+                  $program | node --input-type=module -
+                  if ($LASTEXITCODE -ne 0) { throw 'Portable readback failed' }

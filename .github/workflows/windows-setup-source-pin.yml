@@ -1,0 +1,71 @@
+name: Inspect one pinned Windows Setup build
+
+on:
+    push:
+        branches: [ci/v060-native-cancel-windows-20261214]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: v060-native-cancel-windows-setup
+    cancel-in-progress: false
+
+jobs:
+    build-readback:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.ref == 'refs/heads/ci/v060-native-cancel-windows-20261214' &&
+            github.event_name == 'push' && github.event.deleted == false &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 30
+        env:
+            HUB_SOURCE: 449bdb0fb653c893cfbadf55336cce576017d3fb
+            HUB_TREE: 3e212ae0f8f1285df332171693757a75968fd54e
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 449bdb0fb653c893cfbadf55336cce576017d3fb
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Admit exact product source before any build
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Wrong runner' }
+                  if ((git rev-parse HEAD) -cne $env:HUB_SOURCE -or (git rev-parse 'HEAD^{tree}') -cne $env:HUB_TREE -or (git status --porcelain)) { throw 'Product identity mismatch' }
+                  if ((node -v) -ne 'v24.22.2') { throw 'Node version mismatch' }
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win-setup
+            - name: Verify source, Setup bytes and manifest without execution
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $asset = 'Diagnostic-Hub-Windows-x64-Setup.exe'
+                  $exe = Get-Item -LiteralPath "release/$asset"
+                  $descriptor = Get-Item -LiteralPath "release/$asset.info.json"
+                  $sum = Get-Item -LiteralPath "release/$asset.sha256"
+                  $payload = Get-Item -LiteralPath 'release/win-unpacked/diagnostic-hub-setup-payload.json'
+                  if ($descriptor.Length -gt 65536 -or $sum.Length -gt 1024 -or $exe.Length -le 0 -or $exe.Length -gt 512MB) { throw 'Output limits' }
+                  $env:SETUP_SHA = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                  $env:SETUP_BYTES = $exe.Length.ToString()
+                  $env:SETUP_PAYLOAD_SHA = (Get-FileHash -LiteralPath $payload.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                  $program = @'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync } from 'node:fs';
+                  import { validateWindowsSetupInfo, WINDOWS_SETUP_ASSET } from './scripts/lib/windows-setup-release.mjs';
+                  const version = JSON.parse(readFileSync('package.json')).version;
+                  const { HUB_SOURCE: commit, SETUP_SHA: sha256, SETUP_BYTES: bytes, SETUP_PAYLOAD_SHA: payload } = process.env;
+                  const base = 'release/' + WINDOWS_SETUP_ASSET;
+                  const info = validateWindowsSetupInfo(JSON.parse(readFileSync(base + '.info.json')), { version, commit, asset: WINDOWS_SETUP_ASSET, bytes: Number(bytes), sha256 });
+                  assert.equal(info.payloadManifestSHA256, payload);
+                  assert.equal(readFileSync(base + '.sha256', 'utf8'), sha256 + '  ' + WINDOWS_SETUP_ASSET + '\n');
+                  console.log('::notice title=Windows Setup build only::source=' + commit + ' sha256=' + sha256 + ' bytes=' + bytes + ' installerExecuted=false releaseAcceptance=false');
+                  '@
+                  $program | node --input-type=module -
+                  if ($LASTEXITCODE -ne 0) { throw 'Setup readback failed' }
