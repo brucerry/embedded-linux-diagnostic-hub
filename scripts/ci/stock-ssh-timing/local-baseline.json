@@ -711,6 +711,9 @@
       "size": 107
     }
   ],
+  "nativeCompiler": [
+    "GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.4) 11.4.0"
+  ],
   "offset": 944632,
   "runtimeSha": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
   "timestamps": [

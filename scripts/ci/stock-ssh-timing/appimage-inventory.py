@@ -1,4 +1,4 @@
-import argparse, hashlib, json, os, pathlib, stat, struct, subprocess, tempfile
+import argparse, hashlib, json, os, pathlib, re, stat, struct, subprocess, tempfile
 ASAR='cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b'
 def digest_file(p):
     h=hashlib.sha256()
@@ -28,7 +28,7 @@ def inspect(a,scratch):
     assert hashlib.sha256(inner).hexdigest()==ASAR
     with tempfile.TemporaryDirectory(dir=scratch,prefix='static-squashfs.') as d:
         root=pathlib.Path(d,'tree')
-        subprocess.run(common+['-processors','2','-no-progress','-no-xattrs','-d',root,a],check=True,timeout=40,stdout=subprocess.DEVNULL)
+        subprocess.run(common+['-processors','2','-no-progress','-no-xattrs','-d',root,a],check=True,timeout=40,stdout=subprocess.DEVNULL,umask=0)
         rows=[];times=[]
         for p in sorted(root.rglob('*')):
             rel=p.relative_to(root).as_posix()
@@ -41,11 +41,15 @@ def inspect(a,scratch):
             elif stat.S_ISREG(s.st_mode):row.update(kind='file',size=s.st_size,sha=digest_file(p))
             else:raise ValueError('unexpected entry type')
             rows.append(row);times.append([rel,int(s.st_mtime)])
+        native=root/'resources/diagnostic_hub_rename_noreplace.node'
+        comment=subprocess.check_output(['readelf','-p','.comment',native],timeout=10,text=True)
+        matches=sorted(set(re.findall(r'GCC: \([^\n()]{1,140}\) [0-9.]{1,20}',comment)))
+        assert 0<len(matches)<=4
         assert 90<=len(rows)<=250
         return {'imageSha':digest_file(a),'bytes':n,'runtimeSha':hashlib.sha256(prefix[:off]).hexdigest(),
                 'offset':off,'filesystemCreated':m,'blockBytes':block,'filesystemBytes':used,
                 'entries':len(rows),'contentMapSha':digest_object(rows),'timestampsSha':digest_object(times),
-                'appAsarSha':ASAR,'inventory':rows,'timestamps':times}
+                'appAsarSha':ASAR,'nativeCompiler':matches,'inventory':rows,'timestamps':times}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('image',type=pathlib.Path)
@@ -63,3 +67,6 @@ if __name__=='__main__':
         print('appimage-content-differences '+json.dumps({'count':len(diff),'first12':diff[:12],
           'timestampChanged':old['timestampsSha']!=r['timestampsSha'],
           'runtimeChanged':old['runtimeSha']!=r['runtimeSha']}))
+
+        selected=['resources/app-update.yml','resources/diagnostic_hub_rename_noreplace.node','usr/share/icons/hicolor/256x256/apps/diagnostic-hub.png']
+        print('appimage-selected-entries '+json.dumps({k:{'local':one.get(k),'hosted':two.get(k)} for k in selected},sort_keys=True))

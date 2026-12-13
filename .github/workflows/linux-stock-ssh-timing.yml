@@ -1,8 +1,8 @@
-name: Hub AppImage envelope comparison
+name: Hub AppImage envelope on Ubuntu 22.04
 on:
   push:
     branches:
-      - ci/v060-linux-appimage-envelope-20261214
+      - ci/v060-linux-appimage-envelope-2204-20261214
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   timing:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v6
@@ -59,7 +59,7 @@ jobs:
           I=release/linux-unpacked/resources/app.asar
           sha256sum "$A" "$I"
           command -v unsquashfs >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends squashfs-tools; }
-          test "$(sha256sum "$H/local-baseline.json" | cut -d' ' -f1)" = 3f58a6bb6288449f191d6df1c25ceaa1cf12b7b998ab602f4aefa2f17b76515d
+          test "$(sha256sum "$H/local-baseline.json" | cut -d' ' -f1)" = c40289d04d620765687e51464843cc3735176a1bad903b74d3143295ca13e942
           python3 "$H/appimage-inventory.py" "$PWD/$A" "$RUNNER_TEMP" --baseline "$H/local-baseline.json"
           printf '%s\n' 'Envelope comparison only: application not launched; no qualification.'
         timeout-minutes: 12
