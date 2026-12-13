@@ -1,3 +1,5 @@
+import { createNativeExportRouter } from './native-export-router';
+import { isCaptureExportCleanupFailure } from './capture-store';
 import { DesktopConnectionAttempts } from './connection-attempts';
 import {
     createQuitController,
@@ -214,8 +216,18 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
                 joinSsh: () => ssh.joinCleanup(),
                 finishConsole: () => consoleService.finishShutdown(),
                 shutdownCapture: async () => {
-                    const host = await snapshot.capture;
-                    await host?.shutdown();
+                    const outcomes = await Promise.allSettled([
+                        Promise.resolve().then(() => nativeExportRouter?.drain()),
+                        Promise.resolve(snapshot.capture).then((host) => host?.shutdown()),
+                    ]);
+                    const failures = outcomes.flatMap((row) =>
+                        row.status === 'rejected' ? [row.reason] : [],
+                    );
+                    if (failures.length)
+                        throw new AggregateError(
+                            [...new Set(failures)],
+                            'Native capture export retirement unconfirmed.',
+                        );
                 },
                 shutdownReports: () => reportExports.shutdown(),
                 shutdownLinuxSetupReadback: async () => {
@@ -260,9 +272,17 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             throw error;
         }));
     };
+    let nativeExportRouter: ReturnType<typeof createNativeExportRouter> | undefined;
     const resetCaptureRenderer = () => {
         if (quit.phase !== 'idle') return;
         captureRendererEpoch++;
+        try {
+            void nativeExportRouter
+                ?.rotate()
+                .catch(() => console.error('Native Results export cleanup not confirmed.'));
+        } catch {
+            console.error('Native Results export cleanup not confirmed.');
+        }
         void consoleService
             .reset()
             .catch((error) => console.error('Console reader cleanup:', String(error)));
@@ -482,6 +502,29 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             },
             () => update.active || updateOwnership.active,
         );
+        nativeExportRouter = createNativeExportRouter({
+            window: () => window,
+            appUrl,
+            open: captureHost,
+            unresolved: isCaptureExportCleanupFailure,
+            running: () => quit.phase === 'idle',
+        });
+        ipcMain.handle('hub:native-results-export', async (event, request) => {
+            try {
+                if (!nativeExportRouter) throw Error('Native Results export unavailable.');
+                return { ok: true, value: await nativeExportRouter.dispatch(event, request) };
+            } catch (error) {
+                return {
+                    ok: false,
+                    error: {
+                        code: isCaptureExportCleanupFailure(error) ? 'cleanup' : 'rejected',
+                        message: isCaptureExportCleanupFailure(error)
+                            ? 'Export cleanup not confirmed; the operation remains blocked.'
+                            : 'Native Results export did not complete.',
+                    },
+                };
+            }
+        });
         ipcMain.handle(
             'hub:capture',
             trustedFrameReadyHandler(

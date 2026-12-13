@@ -38,7 +38,7 @@ async function until(check: () => boolean) {
     }
     assert.fail('Bounded memory callback did not settle.');
 }
-function fixture(transport: 'serial' | 'ssh' = 'serial') {
+function fixture(transport: 'serial' | 'ssh' = 'serial', nativeResultCleanupBlocked = false) {
     const state: MemoryCaptureState = {
         failure: '',
         catalogFailure: '',
@@ -109,6 +109,7 @@ function fixture(transport: 'serial' | 'ssh' = 'serial') {
         props: { visible: true, running: false, onBusy: (v) => calls.busy.push(v) },
         transport,
         filter: { transport },
+        nativeResultCleanupBlocked,
     };
     const bind = () => bindCaptureCallbacks(ctx);
     const ownedGate = () => {
@@ -267,5 +268,16 @@ test('aborted catalog reply and hidden Serial action cannot replace current or S
     } finally {
         await f.finish();
         await other.finish();
+    }
+});
+
+test('unacknowledged native export cleanup refuses selected and whole-catalog clear', async () => {
+    for (const transport of ['serial', 'ssh'] as const) {
+        const f = fixture(transport, true);
+        await f.bind().clear(false);
+        await f.bind().clear(true);
+        assert.deepEqual(f.calls.deletes, []);
+        assert.deepEqual(f.calls.busy, []);
+        assert.deepEqual([...f.state.selected], ['capture-a', 'capture-b']);
     }
 });

@@ -23,6 +23,9 @@ interface Props {
     onBusy(value: boolean): void;
 }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+// A renderer document may mount both SSH and Serial results or remount either one.
+let nativeExportSequence = 0;
+let nativeResultCleanupBlocked = false;
 export default function StoredSerialResults(props: Props) {
     const transport = props.transport ?? 'serial',
         label = transport === 'ssh' ? 'SSH' : 'Serial';
@@ -45,7 +48,8 @@ export default function StoredSerialResults(props: Props) {
         [format, setFormat] = useState<CaptureReportFormat>('json'),
         [revision, setRevision] = useState(0),
         [confirmClear, setConfirmClear] = useState(false);
-    const job = useRef<Awaited<ReturnType<typeof startBrowserCaptureExport>> | null>(null);
+    const job = useRef<{ native?: true; cancel(): Promise<void> } | null>(null);
+    const [cancelPending, setCancelPending] = useState(false);
     const filter = useMemo<CaptureFilter>(
         () => ({
             transport,
@@ -119,7 +123,7 @@ export default function StoredSerialResults(props: Props) {
             return value;
         });
     const exportClicked = async () => {
-        if (!store || props.running || busy) return;
+        if (!store || props.running || busy || job.current || nativeResultCleanupBlocked) return;
         // Display search is debounced; an explicit export snapshots the current input.
         const exportFilter: CaptureFilter = {
             transport,
@@ -141,7 +145,37 @@ export default function StoredSerialResults(props: Props) {
         setFailure('');
         setNotice('Preparing the complete stored export…');
         try {
-            if (window.diagnosticHub) {
+            const native = window.diagnosticHub?.nativeResultsExport;
+            if (native) {
+                if (nativeExportSequence >= 0x7fffffff)
+                    throw new Error('Export request limit reached. Reopen Hub to continue.');
+                const id = ++nativeExportSequence;
+                let requested = false;
+                job.current = {
+                    native: true,
+                    async cancel() {
+                        if (requested) return;
+                        requested = true;
+                        try {
+                            const reply = await native({ op: 'cancel', id });
+                            if (!reply.ok && reply.error.code === 'cleanup')
+                                nativeResultCleanupBlocked = true;
+                        } catch (error) {
+                            // The same native ID can be retried if IPC itself rejects.
+                            requested = false;
+                            throw error;
+                        }
+                        // The start reply is authoritative for the operation's final verdict.
+                    },
+                };
+                setNotice('Exporting complete stored captures…');
+                const reply = await native({ op: 'start', id, format, scope: chosen });
+                if (!reply.ok) {
+                    if (reply.error.code === 'cleanup') nativeResultCleanupBlocked = true;
+                    throw new Error(reply.error.message);
+                }
+                setNotice(reply.value === 'saved' ? 'Export saved.' : 'Export cancelled.');
+            } else if (window.diagnosticHub) {
                 const bridge = window.diagnosticHub.captureStorage;
                 if (!bridge)
                     throw new CaptureStorageError(
@@ -179,14 +213,19 @@ export default function StoredSerialResults(props: Props) {
             }
         } catch (error) {
             setFailure(message(error));
-            setNotice('Export did not complete; stored captures are retained.');
+            setNotice(
+                nativeResultCleanupBlocked
+                    ? 'Export cleanup is not acknowledged; results operations remain blocked.'
+                    : 'Export did not complete; stored captures are retained.',
+            );
         } finally {
             job.current = null;
+            setCancelPending(false);
             action(false);
         }
     };
     const clear = async (all: boolean) => {
-        if (!store || props.running || busy) return;
+        if (!store || props.running || busy || nativeResultCleanupBlocked) return;
         action(true);
         setFailure('');
         let deleted = 0;
@@ -235,7 +274,7 @@ export default function StoredSerialResults(props: Props) {
             action(false);
         }
     };
-    const disabled = busy || props.running || loading || !store;
+    const disabled = busy || props.running || loading || !store || nativeResultCleanupBlocked;
     // Keep operation ownership in the mounted component while another transport is shown.
     if (!props.visible) return null;
     return (
@@ -540,9 +579,17 @@ export default function StoredSerialResults(props: Props) {
                 {busy && job.current && (
                     <button
                         className="button danger"
-                        onClick={() =>
-                            void job.current?.cancel().catch((error) => setFailure(message(error)))
-                        }
+                        disabled={cancelPending}
+                        onClick={() => {
+                            const active = job.current;
+                            if (!active) return;
+                            if (active.native) setCancelPending(true);
+                            void active.cancel().catch((error) => {
+                                if (job.current !== active) return;
+                                if (active.native) setCancelPending(false);
+                                setFailure(message(error));
+                            });
+                        }}
                     >
                         Cancel export
                     </button>

@@ -6,7 +6,12 @@ import path from 'node:path';
 import { retainedPageReader } from './memory-product-e5-page';
 import { decodeHistoricalProductSources } from './memory-product-96a-sources';
 
-const supplemental = new Set(['gateway/server.ts', 'src/services/GatewayClient.ts']);
+const supplemental = new Set([
+    'gateway/server.ts',
+    'src/services/GatewayClient.ts',
+    'electron/capture-host.ts',
+    'electron/capture-store.ts',
+]);
 const retainedMain = 'electron/main.ts';
 const retainedMainSHA = 'db6c3bbc4d16df23f2abb35b90684d73123217d0e9fc91a053170b41a0e208a5';
 // Inert copies from d883ccc7; each matches the existing e5 source pin.

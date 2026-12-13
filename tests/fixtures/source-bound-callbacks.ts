@@ -13,7 +13,7 @@ export const callbackSourcePins: Readonly<Record<string, string>> = Object.freez
     'src/features/automation/capture/use-console-results.ts':
         '2a1c8b658a50cbc65bb9498f61e8cfd82097018e8f7bed31a74d69432a58a851',
     'src/features/automation/capture/StoredSerialResults.tsx':
-        '44d9c42ee7c00905e44e65234c44c554d79b8f0e11222d1e78b1589a7e5cfc5e',
+        '2fd0abd4aa059205e1614281de3aee710ae5e2417d4c06edf7d9a4d5ac7d50b3',
 });
 export function assertCallbackSource(file: string, source: string): void {
     assert.ok(Object.hasOwn(callbackSourcePins, file), 'Unsupported callback source binding.');

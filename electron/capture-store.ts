@@ -975,6 +975,20 @@ export class NativeCaptureStore implements CaptureRepository {
     }
 }
 
+// Writer-origin cancellation is tied to an exact operation signal, not the error wording.
+const exportAbortBySignal = new WeakMap<object, AbortSignal>();
+const exportCleanupErrors = new WeakSet<object>();
+export function captureExportCleanupFailure(failures: readonly unknown[], cause?: unknown) {
+    const error = new AggregateError(failures, 'Native export cleanup not confirmed.', { cause });
+    exportCleanupErrors.add(error);
+    return error;
+}
+export function isCaptureExportCleanupFailure(e: unknown) {
+    return typeof e === 'object' && e !== null && exportCleanupErrors.has(e);
+}
+export function isOwnedCaptureExportAbort(error: unknown, signal: AbortSignal) {
+    return error instanceof CaptureStorageError && exportAbortBySignal.get(error) === signal;
+}
 /** Destination comes only from a trusted native Save dialog. Failure never replaces an existing file. */
 export async function saveCaptureExport(
     destination: string,
@@ -983,8 +997,11 @@ export async function saveCaptureExport(
     signal?: AbortSignal,
 ) {
     const check = () => {
-        if (signal?.aborted)
-            throw new CaptureStorageError('io', 'Export cancelled before file commit.');
+        if (signal?.aborted) {
+            const error = new CaptureStorageError('io', 'Export cancelled before file commit.');
+            exportAbortBySignal.set(error, signal);
+            throw error;
+        }
     };
     check();
     destination = path.resolve(destination);
@@ -1005,6 +1022,7 @@ export async function saveCaptureExport(
             'Export destination already exists or is not a regular unlinked file.',
         );
     const temporary = path.join(parent, '.diagnostic-hub-export-' + crypto.randomUUID() + '.tmp');
+    let originalFailure: Error | undefined;
     let handle: FileHandle | undefined,
         committed = false,
         created = false;
@@ -1051,9 +1069,23 @@ export async function saveCaptureExport(
         }
         committed = true;
     } catch (error) {
-        throw storageError(error);
+        originalFailure = storageError(error);
+        throw originalFailure;
     } finally {
-        await handle?.close();
-        if (created && !committed) await fs.unlink(temporary).catch(() => {});
+        const cleanupFailures: unknown[] = [];
+        try {
+            await handle?.close();
+        } catch (error) {
+            cleanupFailures.push(error);
+        }
+        if (created && !committed)
+            try {
+                await fs.unlink(temporary);
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') cleanupFailures.push(error);
+            }
+        if (cleanupFailures.length) {
+            throw captureExportCleanupFailure(cleanupFailures, originalFailure);
+        }
     }
 }
