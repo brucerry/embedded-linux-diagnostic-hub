@@ -1,4 +1,4 @@
-import {reportFormats,reportNames,timingReceipt} from './native-cycle-phase-timing.mjs';
+import {reportFormats,reportNames,timingReceipt,serialTimingReceipt} from './native-cycle-phase-timing.mjs';
 import {nativeReadCancelCycle} from './native-read-cancel-cycle';
 import { productStartup } from './memory-product-startup';
 import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown';
@@ -284,7 +284,7 @@ export async function createNativeAggregateDriver(context: {
             assert.ok(!closed && !busy && !failed);
             busy = true;
             try {
-                const phases:Record<string,number>={},reports:Record<string,number>={};
+                const phases:Record<string,number>={},reports:Record<string,number>={},serialPhases:Record<string,number>={};
                 let time=context.phaseTiming?performance.now():0;
                 const mark=(name:string)=>{
                     if(context.phaseTiming){const now=performance.now();phases[name]=now-time;time=now;}
@@ -307,6 +307,9 @@ export async function createNativeAggregateDriver(context: {
                     viewer: Boolean(context.viewer),
                     faults: true,
                     isolateSuccessfulSearchTail: true,
+                    timing:context.phaseTiming?(phase,ms)=>{
+                        assert.ok(!(phase in serialPhases));serialPhases[phase]=ms;
+                    }:undefined,
                     nativeDownload: host!.download,
                 });
                 await host!.joinDedicatedWorkers();
@@ -545,7 +548,9 @@ export async function createNativeAggregateDriver(context: {
                 await context.emit('aggregate-native-cycle', latestCycle);
                 if(context.phaseTiming){
                     mark('cleanup');
-                    await context.emit('aggregate-native-phase-timing',timingReceipt(input.ordinal,phases,reports));
+                    await context.emit('aggregate-native-phase-timing',{
+                        ...timingReceipt(input.ordinal,phases,reports),serialMs:serialTimingReceipt(serialPhases,phases.serial),
+                    });
                 }
                 return {
                     coverage: [...coverage],

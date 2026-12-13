@@ -127,10 +127,15 @@ export async function exerciseProductSerial(
         viewer: boolean;
         faults?: boolean;
         isolateSuccessfulSearchTail?: boolean;
+        timing?: (phase:string,ms:number)=>void;
         nativeDownload?: ProductViewerDownload;
     },
 ) {
     const coverage: string[] = [];
+    let time=context.timing?performance.now():0;
+    const mark=(phase:string)=>{
+        if(context.timing){const now=performance.now();context.timing(phase,now-time);time=now;}
+    };
     let capturedBytes = 0,
         exportedBytes = 0;
     await page.evaluate(
@@ -146,8 +151,10 @@ export async function exerciseProductSerial(
     );
     await connectProductSerial(page);
     const command = 'product-qualification-' + context.ordinal;
+    mark('connect');
     await setProductCommand(page, command);
     await runProductOnce(page);
+    mark('capture');
     let rows = await page.evaluate(() => window.memoryProduct.catalog());
     const first = rows.find((r) => r.command === command);
     assert.ok(first);
@@ -159,17 +166,20 @@ export async function exerciseProductSerial(
     assert.equal(read.outcome?.completion, 'prompt-observed');
     capturedBytes += read.bytes;
     coverage.push('run-success');
+    mark('readback');
     if (context.payloadBytes > 32 * 1024 ** 2) coverage.push('large-slow-capture');
     await page.evaluate(() => window.memoryProduct.serial.configure({ bytes: 64, delayMs: 0 }));
     await runProductOnce(page);
     rows = await page.evaluate(() => window.memoryProduct.catalog());
     assert.equal(rows.filter((r) => r.command === command).length, 2);
     coverage.push('same-generation-rearm');
+    mark('rearm');
     if (context.viewer) {
         const viewer = await exerciseProductViewer(page, context.nativeDownload);
         coverage.push(...viewer.coverage);
         exportedBytes += viewer.exportedBytes;
     }
+    mark('viewer');
     if (context.faults) {
         // Fault cases still exercise the same transport, but their payload should
         // not contain the text marker the two successful captures are tested for.
@@ -210,6 +220,7 @@ export async function exerciseProductSerial(
             await page.evaluate(() => window.memoryProduct.faults.clear());
             coverage.push('cancel-' + label);
         }
+        mark('cancelCases');
         for (const [method, label] of [
             ['begin', 'quota-before-begin'],
             ['append', 'quota-append'],
@@ -247,12 +258,14 @@ export async function exerciseProductSerial(
             coverage.push(label);
         }
     }
+    mark('quotaCases');
     await disconnectProductSerial(page);
     coverage.push('connect-disconnect');
     await expect(flowOf(page).locator('.automation-results')).toHaveAttribute('aria-busy', 'false');
     const ownership = await page.evaluate(() => window.memoryProduct.ownership());
     for (const [kind, count] of Object.entries(ownership.owners))
         assert.equal(count, 0, `Product ${kind} remains: ${JSON.stringify(ownership)}`);
+    mark('disconnect');
     return {
         coverage,
         capturedBytes,
