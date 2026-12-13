@@ -5,7 +5,8 @@ import {
     runQuitCleanup,
     settleConnectionAttempt,
 } from '../shared/quit-cleanup';
-import { trustedFrameHandler, trustedFrameReadyHandler } from './trusted-ipc';
+import { trustedFrameHandler } from './trusted-ipc';
+import { exportReadyHandler } from './capture-export-ipc';
 import { NativeCaptureHost } from './capture-host';
 import { NativeConsoleService } from './console-service';
 import { NativeReportExports } from './report-export';
@@ -240,6 +241,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         } catch {}
     };
     let captureRendererEpoch = 0;
+    let ownedExportFrame = {};
     const captureHost = () => {
         assertNotQuitting();
         return (captureHostPromise ??= NativeCaptureHost.open(
@@ -263,11 +265,15 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
     const resetCaptureRenderer = () => {
         if (quit.phase !== 'idle') return;
         captureRendererEpoch++;
+        const oldOwner = ownedExportFrame;
+        ownedExportFrame = {};
         void consoleService
             .reset()
             .catch((error) => console.error('Console reader cleanup:', String(error)));
         void captureHostPromise
-            ?.then((host) => host.reset())
+            ?.then(async (host) => {
+                await Promise.all([host.reset(), host.retireOwner(oldOwner)]);
+            })
             .catch((error) => console.error('Capture cleanup:', String(error)));
     };
 
@@ -484,15 +490,11 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         );
         ipcMain.handle(
             'hub:capture',
-            trustedFrameReadyHandler(
+            exportReadyHandler(
                 () => window,
                 appUrl,
-                () => captureRendererEpoch,
+                () => ({ epoch: captureRendererEpoch, owner: ownedExportFrame }),
                 captureHost,
-                (host, request) => {
-                    assertNotQuitting();
-                    return host.dispatch(request);
-                },
             ),
         );
         registerHandler('hub:automation-activity-acquire', () => activity!.acquire());

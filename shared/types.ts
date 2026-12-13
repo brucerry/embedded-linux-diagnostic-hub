@@ -56,6 +56,7 @@ export interface DesktopBridge
         Partial<import('./serial').SerialDesktopBridge>,
         Partial<import('./automation').AutomationTransport> {
     captureStorage?: import('./capture-rpc').CaptureRpcTransport;
+    captureOwnedExport?: import('./capture-rpc').CaptureRpcTransport;
     consoleStorage?: import('./console-archive-rpc').ConsoleArchiveRpc;
     acquireAutomationActivity?(): Promise<string>;
     releaseAutomationActivity?(id: string): Promise<void>;

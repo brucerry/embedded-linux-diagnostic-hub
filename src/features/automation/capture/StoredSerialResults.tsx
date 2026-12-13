@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/capture-query';
 import { CaptureStorageError, type CaptureRepository } from '../../../../shared/capture-store';
 import type { CaptureReportFormat } from '../../../../shared/capture-report';
+import { beginOwnedNativeExport } from '../../../../shared/capture-export-client';
 import { openCaptureRepository } from './repository';
 import { startBrowserCaptureExport } from './browser-export';
 
@@ -45,7 +46,7 @@ export default function StoredSerialResults(props: Props) {
         [format, setFormat] = useState<CaptureReportFormat>('json'),
         [revision, setRevision] = useState(0),
         [confirmClear, setConfirmClear] = useState(false);
-    const job = useRef<Awaited<ReturnType<typeof startBrowserCaptureExport>> | null>(null);
+    const job = useRef<{ cancel(): Promise<unknown> } | null>(null);
     const filter = useMemo<CaptureFilter>(
         () => ({
             transport,
@@ -141,7 +142,22 @@ export default function StoredSerialResults(props: Props) {
         setFailure('');
         setNotice('Preparing the complete stored export…');
         try {
-            if (window.diagnosticHub) {
+            if (window.diagnosticHub?.captureOwnedExport) {
+                const nativeJob = beginOwnedNativeExport(
+                    window.diagnosticHub.captureOwnedExport,
+                    format,
+                    chosen,
+                );
+                job.current = nativeJob;
+                const terminal = await nativeJob.completed;
+                setNotice(
+                    terminal === 'saved'
+                        ? 'Export saved.'
+                        : terminal === 'dismissed'
+                          ? 'Save dialog dismissed.'
+                          : 'Export cancelled.',
+                );
+            } else if (window.diagnosticHub) {
                 const bridge = window.diagnosticHub.captureStorage;
                 if (!bridge)
                     throw new CaptureStorageError(
