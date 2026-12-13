@@ -6,7 +6,7 @@ umask 077
 K=$(realpath -- "$(dirname -- "${BASH_SOURCE[0]}")")
 repo=$(realpath -- "$1"); node=$(realpath -- "$(command -v node)")
 mode=${2:-single}
-[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab || $mode == native-read-quota || $mode == composed-quota || $mode == native-user-cancel ) ]]
+[[ $# -le 2 && ( $mode == single || $mode == paired || $mode == ordinary || $mode == filtered-ab || $mode == native-read-quota || $mode == composed-quota || $mode == native-user-cancel || $mode == composed-owned ) ]]
 for bin in curl unzip xauth xvfb-run openssl; do command -v "$bin" >/dev/null; done
 git -C "$repo" rev-parse --verify 84eaa2f27949c3964950bea0f371b512aab75d91 >/dev/null
 [[ $(git -C "$repo" rev-parse '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}') == e7fc38f30ae099fb966899d8881c383d4e77393b ]]
@@ -25,17 +25,17 @@ node --import tsx tests/fixtures/run-frozen-gateway-owned-host-probe.mts
 node --import tsx tests/fixtures/test-composed-serial-search-tail.mts
 node --import tsx tests/fixtures/test-native-empty-export-refusal.mts
 node tests/fixtures/test-native-profile-disk.mjs
-if [[ $mode == composed-quota ]]; then
+if [[ $mode == composed-quota || $mode == composed-owned ]]; then
     node --import tsx tests/fixtures/test-composed-quota-plan.mts
 fi
-if [[ $mode == native-user-cancel ]]; then
+if [[ $mode == native-user-cancel || $mode == composed-owned ]]; then
     bash "$K/variant/owned-export/prepare.sh" "$S"
     node --import tsx tests/fixtures/compile-native-user-cancel-prototype.mts
 fi
 root=$(mktemp -d "$work/.a.XXXXXXXX")
 mkdir -m 700 "$root/profile" "$root/home" "$root/home/run" "$root/native-downloads"
 tokens=()
-if [[ $mode != ordinary && $mode != filtered-ab && $mode != native-read-quota && $mode != composed-quota && $mode != native-user-cancel ]]; then
+if [[ $mode != ordinary && $mode != filtered-ab && $mode != native-read-quota && $mode != composed-quota && $mode != native-user-cancel && $mode != composed-owned ]]; then
 mkdir -m 700 "$root/native-downloads/save-fault"
 first=$(openssl rand -hex 16)
 second=''
@@ -85,16 +85,21 @@ if [[ $mode == filtered-ab ]]; then
     bash "$K/variant/run-ab.sh" "$work" "$S" "$node" "$dist"
     exit
 fi
-if [[ $mode == ordinary || $mode == composed-quota ]]; then
+if [[ $mode == ordinary || $mode == composed-quota || $mode == composed-owned ]]; then
     entry=run-native-ordinary-timing.mts
     display_wrapper=()
-    if [[ $mode == composed-quota ]]; then
+    owned_probe=0
+    if [[ $mode == composed-quota || $mode == composed-owned ]]; then
         entry=run-native-composed-quota.mts
         display_wrapper=(bash "$K/variant/with-test-window-manager.sh")
     fi
+    if [[ $mode == composed-owned ]]; then
+        entry=run-native-composed-owned.mts
+        owned_probe=1
+    fi
     [[ ! -e "$root/native-downloads/save-fault" && ! -L "$root/native-downloads/save-fault" ]]
     env -i PATH="/usr/bin:/bin:$(dirname "$node")" LANG=C.UTF-8 HOME="$root/home" XDG_RUNTIME_DIR="$root/home/run" \
-        ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted HUB_PRODUCT_ORDINARY_SIZING=1 \
+        ELECTRON_OVERRIDE_DIST_PATH="$dist" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted HUB_PRODUCT_ORDINARY_SIZING=1 HUB_TEST_OWNED_EXPORT="$owned_probe" \
         timeout --kill-after=15 340 xvfb-run -a "${display_wrapper[@]}" "$node" --import tsx "tests/fixtures/$entry" "$root"
     exit
 fi

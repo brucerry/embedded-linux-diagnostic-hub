@@ -1,3 +1,4 @@
+import {nativeReadCancelCycle} from './native-read-cancel-cycle';
 import { productStartup } from './memory-product-startup';
 import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown';
 import assert from 'node:assert/strict';
@@ -54,6 +55,7 @@ export async function createNativeAggregateDriver(context: {
     saveDiagnostic?: { token: string; ordinal: number };
     ordinarySizing?: true;
     nativeQuotaEvidenceCycle?: true;
+    ownedRecoveryPilot?: true;
     saveDiagnosticPair?: readonly [{token:string;ordinal:1},{token:string;ordinal:2}];
     signal?: AbortSignal;
     workDeadlineMs?: number;
@@ -69,6 +71,10 @@ export async function createNativeAggregateDriver(context: {
         assert.equal(saveProbeEnabled,false);
         assert.equal(context.gcMode,'normal');
         assert.equal(Boolean(context.viewer),false);
+    }
+    if(context.ownedRecoveryPilot){
+        assert.equal(context.nativeQuotaEvidenceCycle,true);
+        assert.equal(process.env.HUB_TEST_OWNED_EXPORT,'1');
     }
     if(context.nativeQuotaEvidenceCycle){
         assert.equal(context.ordinarySizing,true);
@@ -203,6 +209,7 @@ export async function createNativeAggregateDriver(context: {
             coldStart: true,
             ...(saveProbeEnabled ? { saveFaultMode: 'owned-cycles' as const } : {}),
             ...(context.ordinarySizing ? { frozenDiagnosticRenderer: true as const } : {}),
+            ...(context.ownedRecoveryPilot ? { requireOwnedExportJoin:true as const } : {}),
             emit: context.emit,
         });
         admit();
@@ -384,6 +391,10 @@ export async function createNativeAggregateDriver(context: {
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
                 if(context.nativeQuotaEvidenceCycle && input.phase==='measured' && [0,1].includes(input.ordinal)){
+                    if(context.ownedRecoveryPilot) {
+                        const cancelReceipt=await nativeReadCancelCycle(host!,primary[1]);
+                        await context.emit('aggregate-native-cancel-cycle-evidence-only',{...cancelReceipt,ordinal:input.ordinal,captureId:primary[1].id});
+                    }
                     const quotaReceipt=await nativeReadQuotaCycle(host!,primary[1]);
                     await context.emit('aggregate-native-read-quota-cycle-evidence-only',{...quotaReceipt,ordinal:input.ordinal,captureId:primary[1].id});
                 }

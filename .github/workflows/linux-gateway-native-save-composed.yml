@@ -1,7 +1,7 @@
 name: Linux native user Cancel prototype
 on:
   push:
-    branches: [ci/v060-linux-native-paired-owned-recovery-20261213]
+    branches: [ci/v060-linux-native-composed-owned-pilot-20261213]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-linux-native-paired-owned-recovery-20261213' &&
+      github.ref == 'refs/heads/ci/v060-linux-native-composed-owned-pilot-20261213' &&
       github.run_attempt == 1 && github.event.deleted == false
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -31,7 +31,7 @@ jobs:
       - name: Verify the diagnostic scope and isolated display prerequisites
         shell: bash --noprofile --norc -euo pipefail {0}
         run: |
-          test "$(git rev-parse HEAD^)" = a9fc144166a4c4163f7f8019ca8be0e4605bd78e
+          test "$(git rev-parse HEAD^)" = fbfdcdd8e15ed50e5935b6cefee20745545109bf
           test -z "$(git diff --name-only HEAD^ HEAD | grep -vE '^(\.github/workflows/linux-gateway-native-save-composed.yml|ci/hub-native-save-gateway-composed/.+)$')"
           test "$(git rev-parse --verify '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
           (cd ci/hub-native-save; sha256sum --status -c SHA256SUMS)
@@ -41,6 +41,6 @@ jobs:
             sudo --non-interactive apt-get update -qq
             sudo --non-interactive apt-get install -qy --no-install-recommends xvfb xauth openbox x11-utils
           fi
-      - name: Verify two native Cancel and read-quota retry pairs
+      - name: Verify native recovery with two full aggregate pilot cycles
         shell: bash --noprofile --norc -euo pipefail {0}
-        run: bash ci/hub-native-save-gateway-composed/run.sh "$GITHUB_WORKSPACE" native-user-cancel
+        run: bash ci/hub-native-save-gateway-composed/run.sh "$GITHUB_WORKSPACE" composed-owned
