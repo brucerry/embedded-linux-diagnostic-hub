@@ -1,0 +1,34 @@
+name: Hub retained SSH source fixture contracts
+on:
+  push:
+    branches:
+      - test/retained-ssh-source-preimages-20261213
+
+permissions:
+  contents: read
+
+jobs:
+  saved-input-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.0'
+      - name: Verify isolated controller and install locked test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 7a2fd52494f46ca544f9e32308c122d10370b731
+          test "$(node -v)" = v24.22.0
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify retained source receipts and soak-policy refusal fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --import tsx --test tests/memory-product-source-bindings.test.ts tests/product-soak-contract.test.ts
