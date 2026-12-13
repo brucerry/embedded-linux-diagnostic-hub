@@ -1,7 +1,7 @@
 name: Hub macOS 27 sealed first-open candidate
 on:
   push:
-    branches: [ci/v060-macos27-sealed-candidate-20261213]
+    branches: [ci/v060-macos27-sealed-one-shot-20261213]
 permissions:
   contents: read
 concurrency:
@@ -12,9 +12,8 @@ jobs:
     if: >-
       ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event.repository.private == false && github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-macos27-sealed-candidate-20261213' &&
-      github.run_attempt == 1 &&
-      vars.HUB_MAC_FIRST_OPEN_CUSTODY_DEC13_SOURCE == '84eaa2f27949c3964950bea0f371b512aab75d91' }}
+      github.ref == 'refs/heads/ci/v060-macos27-sealed-one-shot-20261213' &&
+      github.run_attempt == 1 }}
     name: macOS 27 ARM64 sealed build-only candidate
     runs-on: xcode-27
     timeout-minutes: 29
@@ -38,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == brucerry/embedded-linux-diagnostic-hub &&
-             "$GITHUB_REF" == refs/heads/ci/v060-macos27-sealed-candidate-20261213 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-macos27-sealed-one-shot-20261213 &&
              "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
              "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]]
@@ -52,6 +51,30 @@ jobs:
 
           test ! -e node_modules && test ! -e release
           [[ "$(/usr/sbin/spctl --status)" == 'assessments enabled' ]]
+      - name: Bind the exact one-shot public receiver before building
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '${{ github.sha }}'
+          path: sealed-controller
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Reject an incomplete or mismatched custody controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gpg >/dev/null
+          [[ "$(git -C sealed-controller rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          seal_dir=sealed-controller/ci/macos27-sealed-custody
+          public="$seal_dir/receiver-public.gpg"
+          test -f "$public" && test ! -L "$public"
+          test -f "$seal_dir/receiver-fingerprint" && test ! -L "$seal_dir/receiver-fingerprint"
+          expected="$(cat "$seal_dir/receiver-fingerprint")"
+          [[ "$expected" =~ ^[A-F0-9]{40}$ ]]
+          scratch="$(mktemp -d "$RUNNER_TEMP/hub-mac-public-key.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          chmod 700 "$scratch"
+          actual="$(gpg --homedir "$scratch" --batch --with-colons --show-keys "$public" 2>/dev/null | awk -F: '$1=="pub" {primary=1; count++; next} primary && $1=="fpr" {print $10; primary=0} END {if(count!=1)exit 9}')"
+          [[ "$actual" == "$expected" ]]
       - name: Build and package the exact native arm64 application without opening it
         shell: bash
         timeout-minutes: 16
@@ -134,29 +157,20 @@ jobs:
             run:process.env.GITHUB_RUN_ID,architecture:arch,sha256:sha,size:raw.length,...fingerprints}));
           NODE
 
-      - name: Check out exact custody controller
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: '${{ github.sha }}'
-          path: sealed-controller
-          fetch-depth: 1
-          persist-credentials: false
       - name: Seal the verified candidate; keep plaintext off artifact storage
         shell: bash
-        env:
-          HUB_CUSTODY_KEY_B64: ${{ secrets.HUB_MAC_FIRST_OPEN_CUSTODY_DEC13_PUBLIC_KEY_B64 }}
-          HUB_CUSTODY_RECIPIENT: ${{ vars.HUB_MAC_FIRST_OPEN_CUSTODY_DEC13_RECIPIENT_FINGERPRINT }}
         run: |
           set -euo pipefail
           umask 077
-          [[ -n "$HUB_CUSTODY_KEY_B64" && "$HUB_CUSTODY_RECIPIENT" =~ ^[A-F0-9]{40}$ ]] && command -v gpg >/dev/null
+          command -v gpg >/dev/null
           [[ "$(git -C sealed-controller rev-parse HEAD)" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$HUB_PRODUCT_SHA" ]]
-          work="$(mktemp -d "$RUNNER_TEMP/hub-mac-key-XXXXXXXX")"
-          trap 'rm -rf -- "$work"' EXIT
+          seal_dir=sealed-controller/ci/macos27-sealed-custody
+          test -f "$seal_dir/receiver-public.gpg" && test ! -L "$seal_dir/receiver-public.gpg"
+          test -f "$seal_dir/receiver-fingerprint" && test ! -L "$seal_dir/receiver-fingerprint"
+          recipient="$(cat "$seal_dir/receiver-fingerprint")"
+          [[ "$recipient" =~ ^[A-F0-9]{40}$ ]]
           mkdir -m 700 "$RUNNER_TEMP/hub-mac-sealed-output"
-          python3 -B -c 'import os,sys,base64; x=os.environ["HUB_CUSTODY_KEY_B64"]; assert 0<len(x)<=90000; open(sys.argv[1],"xb").write(base64.b64decode(x,validate=True))' "$work/public.gpg"
-          unset HUB_CUSTODY_KEY_B64
-          python3 -B sealed-controller/ci/macos27-sealed-custody/seal-mac-candidate.py "$GITHUB_WORKSPACE/release" "$RUNNER_TEMP/hub-mac-sealed-output" "$work/public.gpg" "$HUB_CUSTODY_RECIPIENT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA"
+          python3 -B "$seal_dir/seal-mac-candidate.py" "$GITHUB_WORKSPACE/release" "$RUNNER_TEMP/hub-mac-sealed-output" "$seal_dir/receiver-public.gpg" "$recipient" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA"
           rm -f -- release/Diagnostic-Hub-macos-arm64.zip release/Diagnostic-Hub-macos-arm64.zip.sha256
       - name: Retain only the encrypted ZIP and bounded custody receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
