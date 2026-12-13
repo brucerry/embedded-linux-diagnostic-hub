@@ -71,8 +71,13 @@ try{
     });
     await expect(rows).toHaveCount(1);
     assert.equal(await rows.first().getAttribute('data-capture-id'),id);
-    const result=await active.reportDownload('json',()=>button.click());
-    await expect(view.getByText('Export saved.',{exact:true})).toBeVisible();
+    const result=await active.reportDownload('json',async()=>{
+        await button.click();
+        // Legacy reportDownload observes only host.exports. For the new route wait for
+        // the actual renderer commit reply and its owned counters before it checks disk.
+        await expect(view.getByText('Export saved.',{exact:true})).toBeVisible();
+        await expect.poll(privateOwnedCounts).toEqual([0,0]);
+    });
     const marker=Buffer.from('filtered-json-ab-owned-search-tail');
     const bytes=262144+marker.length;
     const sha256=createHash('sha256').update(Buffer.alloc(262144,120)).update(marker).digest('hex');
