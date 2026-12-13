@@ -75,6 +75,7 @@ export function createGateway(config: GatewayConfig) {
             terminal: GatewayTerminal;
             touched: number;
             busy: boolean;
+            drainingStreamConnection?: string;
             consoleConnection?: string;
             consoleOwnerId?: string;
         }
@@ -139,9 +140,11 @@ export function createGateway(config: GatewayConfig) {
         }
         for (const [id, session] of sessions) {
             if (
-                !session.busy &&
-                !session.ssh.consoleBusy &&
-                Date.now() - session.touched > idleMs
+                session.drainingStreamConnection
+                    ? !session.ssh.gatewayDrainConnection && !session.ssh.consoleBusy
+                    : !session.busy &&
+                      !session.ssh.consoleBusy &&
+                      Date.now() - session.touched > idleMs
             ) {
                 void retireSession(session.ssh).catch(() => {});
                 sessions.delete(id);
@@ -403,6 +406,12 @@ export function createGateway(config: GatewayConfig) {
             pending++;
             const id = randomBytes(24).toString('base64url');
             const ssh = new SshSession(() => {
+                const session = sessions.get(id);
+                const drain = ssh.gatewayDrainConnection;
+                if (session && drain) {
+                    session.drainingStreamConnection = drain;
+                    return;
+                }
                 if (!ssh.consoleBusy) {
                     sessions.delete(id);
                     void retireSession(ssh).catch(() => {});
@@ -508,6 +517,21 @@ export function createGateway(config: GatewayConfig) {
                     404,
                     'Session expired or the device disconnected. Reconnect to collect.',
                 );
+            if (
+                active.drainingStreamConnection &&
+                !(
+                    (req.method === 'POST' &&
+                        (/^\/automation\/stream\/(?:read|ack|cancel|finalize)$/.test(
+                            match[2] ?? '',
+                        ) ||
+                            (active.consoleConnection &&
+                                /^\/automation\/console\/(?:status|read|ack|finish|release|heartbeat)$/.test(
+                                    match[2] ?? '',
+                                )))) ||
+                    (req.method === 'DELETE' && !match[2])
+                )
+            )
+                throw new ApiError(409, 'SSH disconnected; only the existing capture can finish.');
             active.touched = Date.now();
             if (req.method === 'POST' && match[2]?.startsWith('/automation/console/')) {
                 let request;
@@ -518,6 +542,16 @@ export function createGateway(config: GatewayConfig) {
                 }
                 if (match[2] !== '/automation/console/' + request.action)
                     throw new ApiError(400, 'Console action mismatch.');
+                if (
+                    active.drainingStreamConnection &&
+                    (request.action === 'open' ||
+                        request.action === 'step' ||
+                        request.action === 'capabilities')
+                )
+                    throw new ApiError(
+                        409,
+                        'SSH disconnected; only existing operations can finish.',
+                    );
                 if (request.action !== 'capabilities') {
                     if (request.connection !== match[1])
                         throw new ApiError(409, 'Console connection changed.');
@@ -571,7 +605,8 @@ export function createGateway(config: GatewayConfig) {
                             active.consoleConnection = undefined;
                             active.consoleOwnerId = undefined;
                         }
-                        if (!active.ssh.isConnected) sessions.delete(match[1]);
+                        if (!active.ssh.isConnected && !active.drainingStreamConnection)
+                            sessions.delete(match[1]);
                     }
                     if (!res.destroyed) send(res, 200, result);
                 } finally {
@@ -589,6 +624,15 @@ export function createGateway(config: GatewayConfig) {
                 }
                 if (match[2] !== '/automation/stream/' + request.action)
                     throw new ApiError(400, 'SSH stream action mismatch.');
+                // The socket can close while the request body is being read.
+                if (
+                    active.drainingStreamConnection &&
+                    (request.action === 'start' || request.action === 'capabilities')
+                )
+                    throw new ApiError(
+                        409,
+                        'SSH disconnected; only the existing capture can finish.',
+                    );
                 if (request.action !== 'capabilities') {
                     const connection =
                         request.action === 'start'
@@ -605,7 +649,12 @@ export function createGateway(config: GatewayConfig) {
                                 connection: active.ssh.automationConnection,
                             },
                         };
-                    } else request = { ...request, connection: active.ssh.automationConnection };
+                    } else
+                        request = {
+                            ...request,
+                            connection:
+                                active.drainingStreamConnection ?? active.ssh.automationConnection,
+                        };
                 }
                 const lost = () => {
                     if (!res.writableEnded) {

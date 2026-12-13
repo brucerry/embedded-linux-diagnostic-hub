@@ -182,6 +182,9 @@ export class SshSession {
         };
     }
 
+    get gatewayDrainConnection() {
+        return this.streams.gatewayDrainConnection;
+    }
     get consoleBusy() {
         return Boolean(this.consoleOwner);
     }

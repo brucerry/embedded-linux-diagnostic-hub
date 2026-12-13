@@ -9,7 +9,7 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../gateway/server.ts', import.meta.url), 'utf8');
 assert.equal(
     createHash('sha256').update(source).digest('hex'),
-    '059ef8c6f5a29457a1473ab0a304f256188c43b9c2180b33eb12fd28a7f6be21',
+    'f3115e20ba709d164c50ef01c2c2fca784d6b4577d568bcc0d8165b3d214e6c5',
 );
 const tree = ts.createSourceFile(
     'actual-gateway-server.ts',

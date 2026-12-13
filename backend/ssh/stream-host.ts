@@ -65,6 +65,12 @@ export class SshStreamHost {
     get transportLossPending() {
         return Boolean(this.state?.linkLossRetirement);
     }
+    get gatewayDrainConnection() {
+        const owner = this.state;
+        return owner?.source === 'gateway' && owner.linkLossRetirement
+            ? owner.request.connection
+            : undefined;
+    }
     /** A verified socket close is not navigation, explicit disconnect, or renderer abandonment. */
     transportLost(connection: string) {
         this.epoch = randomBytes(16).toString('hex');
