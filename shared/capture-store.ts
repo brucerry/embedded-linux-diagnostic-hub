@@ -569,8 +569,22 @@ export function base64Bytes(value: string) {
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
     )
         throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
-    const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
-    if (bytesBase64(bytes) !== value)
-        throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
+    const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+    const length = (value.length / 4) * 3 - padding;
+    if (length > CAPTURE_STORAGE.frameBytes)
+        throw new CaptureStorageError(
+            'backlog',
+            'Raw byte encoder exceeded its bounded frame budget.',
+        );
+    // The grammar already validates padding placement. Check the unused bits
+    // directly instead of re-encoding every bounded frame.
+    if (padding) {
+        const sextet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+            .indexOf(value[value.length - padding - 1]);
+        if (sextet < 0 || (sextet & (padding === 2 ? 15 : 3)) !== 0)
+            throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
+    }
+    const raw = atob(value), bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
     return bytes;
 }
