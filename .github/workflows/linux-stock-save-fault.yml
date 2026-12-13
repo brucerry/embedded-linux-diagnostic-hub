@@ -1,0 +1,28 @@
+name: Verify stock Linux Save recovery with a private full volume
+on:
+    push:
+        branches: [ci/v060-stock-linux-save-fault-20261213]
+permissions:
+    contents: read
+concurrency:
+    group: v060-stock-linux-save-fault
+    cancel-in-progress: false
+jobs:
+    stock:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-stock-linux-save-fault-20261213' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 18
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - name: Prepare the committed private Linux Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify stock capture export through two isolated failures and retries
+              run: bash ci/stock-save/run-hosted.sh "$GITHUB_WORKSPACE"
