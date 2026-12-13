@@ -1,0 +1,70 @@
+name: Hub stock capture timing diagnostic
+on:
+  push:
+    branches:
+      - ci/v060-linux-stock-ssh-timing-20261214
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-stock-ssh-timing
+  cancel-in-progress: false
+jobs:
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@v6
+        with:
+          ref: 449bdb0fb653c893cfbadf55336cce576017d3fb
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+      - name: Bind source and verify local fixture before packaging
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 449bdb0fb653c893cfbadf55336cce576017d3fb
+          test "$(git rev-parse HEAD^{tree})" = 3e212ae0f8f1285df332171693757a75968fd54e
+          test -z "$(git status --porcelain)"
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          test -z "$(git status --porcelain)"
+          H="$GITHUB_WORKSPACE/controller/scripts/ci/stock-ssh-timing"
+          node "$H/preflight.mjs"
+          timeout 18 node "$H/fixture-api-check.mjs" "$PWD"
+        timeout-minutes: 6
+      - name: Build stock package and require exact archive identity
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          npm run package:linux
+          test -z "$(git status --porcelain)"
+          A=release/Diagnostic-Hub-linux-x64.AppImage
+          I=release/linux-unpacked/resources/app.asar
+          sha256sum "$A" "$I"
+          printf '%s  %s\n' 2926f6d22358ea1a669d30f03eafb9c44dc396e9e74e63fa7da72001d72cdb50 "$A" cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b "$I" | sha256sum --check --strict
+        timeout-minutes: 10
+      - name: Run one stock SSH capture with private X11
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          for tool in xvfb-run Xvfb xauth dbus-run-session; do command -v "$tool"; done
+          H="$GITHUB_WORKSPACE/controller/scripts/ci/stock-ssh-timing"
+          export TMPDIR="$RUNNER_TEMP"
+          P=$(mktemp -d "$RUNNER_TEMP/stock-hub-profile.XXXXXXXX")
+          trap 'rm -rf -- "$P"' EXIT
+          mkdir -m 700 "$P"/{profile,run,config,cache,data,tmp}
+          export XDG_RUNTIME_DIR="$P/run" XDG_CONFIG_HOME="$P/config" XDG_CACHE_HOME="$P/cache" XDG_DATA_HOME="$P/data" TMPDIR="$P/tmp"
+          unset NODE_OPTIONS ELECTRON_RUN_AS_NODE HUB_MEMORY_SSH_PROFILE WAYLAND_DISPLAY
+          export XDG_SESSION_TYPE=x11
+          xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' dbus-run-session -- timeout --kill-after=5s 150s node "$H/stock-capture.mjs" "$P" "$PWD" "$PWD/release/Diagnostic-Hub-linux-x64.AppImage"
+        timeout-minutes: 4
