@@ -11,9 +11,15 @@ interface Context {
     interval: number;
 }
 const span =
-    "{!snapshot\n                                            ? connected\n                                                ? 'SSH connected \u00b7 current record cleared.'\n                                                : 'Connect your target device to collect diagnostics, or import a saved report.'\n                                            : imported\n                                              ? `Historical ${snapshot.mode === 'demo' ? 'sample' : 'SSH'} evidence opened locally. No device connection or upload.`\n                                              : `Retained snapshot: ${snapshot.username}@${snapshot.endpoint} \u00b7 ${connected ? `${bridge ? 'Direct' : 'Gateway'} SSH connected to ${activeDevice ? `${activeDevice.username}@${activeDevice.endpoint}` : 'the current target'}. ${live ? `Live updates every ${interval}s after collection.` : 'Live updates paused.'}` : 'SSH disconnected. Showing the last accepted snapshot.'}`}";
+    "{!snapshot\n                                                ? 'SSH connected · current record cleared.'\n                                                : imported\n                                                  ? `Historical ${snapshot.mode === 'demo' ? 'sample' : 'SSH'} evidence opened locally. No device connection or upload.`\n                                                  : `Retained snapshot: ${snapshot.username}@${snapshot.endpoint} · ${connected ? `${bridge ? 'Direct' : 'Gateway'} SSH connected to ${activeDevice ? `${activeDevice.username}@${activeDevice.endpoint}` : 'the current target'}. ${live ? `Live updates every ${interval}s after collection.` : 'Live updates paused.'}` : 'SSH disconnected. Showing the last accepted snapshot.'}";
 const source = readFileSync('src/app/App.tsx', 'utf8');
 assert.ok(source.includes(span));
+assert.ok(source.includes('{(snapshot || connected) && ('));
+assert.ok(
+    !source.includes(
+        'Connect your target device to collect diagnostics, or import a saved report.',
+    ),
+);
 assert.ok(
     readFileSync('src/pages/OverviewPage.tsx', 'utf8').includes(
         "<span>Snapshot: {snapshot?.endpoint ?? '—'}</span>",
@@ -23,7 +29,7 @@ function label({ snapshot, connected, imported, bridge, activeDevice, live, inte
     return !snapshot
         ? connected
             ? 'SSH connected · current record cleared.'
-            : 'Connect your target device to collect diagnostics, or import a saved report.'
+            : null
         : imported
           ? `Historical ${snapshot.mode === 'demo' ? 'sample' : 'SSH'} evidence opened locally. No device connection or upload.`
           : `Retained snapshot: ${snapshot.username}@${snapshot.endpoint} · ${connected ? `${bridge ? 'Direct' : 'Gateway'} SSH connected to ${activeDevice ? `${activeDevice.username}@${activeDevice.endpoint}` : 'the current target'}. ${live ? `Live updates every ${interval}s after collection.` : 'Live updates paused.'}` : 'SSH disconnected. Showing the last accepted snapshot.'}`;
@@ -70,9 +76,6 @@ test('actual banner expression separates retained evidence and current target ac
         'Historical SSH evidence opened locally. No device connection or upload.',
     );
     assert.equal(label({ ...base, snapshot: null }), 'SSH connected · current record cleared.');
-    assert.equal(
-        label({ ...base, snapshot: null, connected: false }),
-        'Connect your target device to collect diagnostics, or import a saved report.',
-    );
+    assert.equal(label({ ...base, snapshot: null, connected: false }), null);
     assert.equal(JSON.stringify(base), before);
 });

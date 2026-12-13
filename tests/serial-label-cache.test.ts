@@ -8,7 +8,23 @@ import { assertCallbackSource } from './fixtures/source-bound-callbacks';
 
 // Only these two literal source files are read; the Page/React module is never imported.
 const source = readFileSync('src/features/serial/SerialPage.tsx', 'utf8');
-assertCallbackSource('src/features/serial/SerialPage.tsx', source);
+// The v0.6.0 copy cleanup removed only this paragraph. Restore it for the historical
+// byte-for-byte callback binding rather than teaching the shared pin to accept new bytes.
+const frame = '                <div className="terminal-frame" ref={frame}>';
+const removedNote = [
+    '                <p className="terminal-description">',
+    '                    Ctrl+C copies a selection or sends interrupt input. Ctrl+V pastes.',
+    '                    Ctrl+Shift+Escape returns to controls. Reception continues across workspace',
+    '                    tabs.',
+    '                </p>',
+    '',
+].join('\n');
+assert.equal(source.split(frame).length, 2);
+assert.ok(!source.includes(removedNote));
+assertCallbackSource(
+    'src/features/serial/SerialPage.tsx',
+    source.replace(frame, removedNote + frame),
+);
 const fixture = readFileSync('tests/fixtures/serial-label-callbacks.ts', 'utf8');
 const start = source.indexOf('    const label = (port:');
 assert.ok(start > 0);
