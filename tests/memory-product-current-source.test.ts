@@ -8,6 +8,8 @@ import * as historical from './fixtures/memory-product-host-ownership';
 import * as historicalNative from './fixtures/memory-product-native-main-transform';
 import * as historicalState from './fixtures/memory-product-native-main-state';
 import { observerSourceIdentity } from './fixtures/memory-product-source-profile';
+import { retainedTestSourceReader } from './fixtures/memory-product-retained-read';
+const readRetained = retainedTestSourceReader(process.cwd(), 'e9');
 const binding = (realm: current.HostRealm = 'native') => ({
     protocol: 2,
     production: current.currentObserverSource.commit,
@@ -64,7 +66,7 @@ async function readE9SourceData(file: string) {
             gitBlob: '0ebda34b40ce0d637ef5d2b4f02c827af9c8d3ac',
         },
     ].find((item) => file === path.join(process.cwd(), item.source));
-    if (!retained) return fs.readFile(file, 'utf8');
+    if (!retained) return (await readRetained(file)).toString('utf8');
     const bytes = await fs.readFile(new URL('./fixtures/' + retained.data, import.meta.url));
     assert.equal(bytes.length, retained.bytes);
     assert.equal(
@@ -121,9 +123,9 @@ test('retained e9bb9bc profile pins exact source data and rejects newer worktree
     await assert.rejects(current.verifyNativeMainSources(process.cwd()), /preimage changed/);
     await assert.rejects(
         current.verifyNativeMainSources(process.cwd(), (file) =>
-            file === path.join(process.cwd(), 'electron/main.ts')
-                ? readE9SourceData(file)
-                : fs.readFile(file, 'utf8'),
+            file === path.join(process.cwd(), 'shared/quit-cleanup.ts')
+                ? fs.readFile(file, 'utf8')
+                : readE9SourceData(file),
         ),
         /preimage changed: shared\/quit-cleanup\.ts/,
     );
@@ -166,8 +168,15 @@ test('historical and current host schemas cannot admit each other, omitted tree 
     assert.throws(() => current.validateHostBinding(binding(), 'unsupported' as any));
 });
 
-test('current host source admission rejects the stale SSH dependency before observing model state', async () => {
-    assert.deepEqual(await current.verifyProductHostSources(process.cwd(), 'native'), binding());
+test('retained e9 host admits exact preimages and rejects successor or mutated dependencies', async () => {
+    assert.deepEqual(
+        await current.verifyProductHostSources(process.cwd(), 'native', readE9SourceData),
+        binding(),
+    );
+    await assert.rejects(
+        current.verifyProductHostSources(process.cwd(), 'native'),
+        /preimage changed: backend\/ssh\//,
+    );
     await assert.rejects(
         historicalNative.verifyNativeMainSources(process.cwd()),
         /preimage changed/,
@@ -177,7 +186,7 @@ test('current host source admission rejects the stale SSH dependency before obse
             process.cwd(),
             'native',
             async (name) => {
-                const source = await fs.readFile(name, 'utf8');
+                const source = await readE9SourceData(name);
                 return name.endsWith('/' + file) ? source + '\n' : source;
             },
         );

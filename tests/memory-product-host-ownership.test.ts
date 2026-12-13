@@ -78,11 +78,11 @@ test('historical producer preimages pass and changed, missing, wrong-root or uns
     assert.deepEqual(await verifyProductHostSources(root, 'native'), binding('native'));
     await assert.rejects(
         verifyProductHostSources(process.cwd(), 'gateway'),
-        /preimage changed: backend\/ssh\/session/,
+        /preimage changed: backend\/ssh\/(?:session|stream-host)\.ts/,
     );
     await assert.rejects(
         verifyProductHostSources(process.cwd(), 'native'),
-        /preimage changed: backend\/ssh\/session/,
+        /preimage changed: backend\/ssh\/(?:session|stream-host)\.ts/,
     );
     for (const name of Object.keys(hostPins('gateway'))) {
         await assert.rejects(
