@@ -2,7 +2,7 @@ name: Build pinned unsigned macOS packages without delivery
 
 on:
     push:
-        branches: [ci/v060-macos-integrated-build-20261213]
+        branches: [ci/v060-macos-integrated-icon-20261213]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-macos-integrated-build-20261213' &&
+            github.ref == 'refs/heads/ci/v060-macos-integrated-icon-20261213' &&
             github.run_attempt == 1 }}
         strategy:
             fail-fast: false
@@ -55,11 +55,15 @@ jobs:
                   test "$(node -p process.arch)" = "$HUB_ARCH"
                   version="$(sw_vers -productVersion)"
                   if [ "$HUB_ARCH" = arm64 ]; then test "${version%%.*}" = 27; fi
-            - name: Build the exact portable application
+            - name: Prepare locked dependencies and Chromium for icon rendering
               run: |
                   set -euo pipefail
                   npm ci --ignore-scripts
                   node scripts/verify-shipping-ssh2.cjs
+                  npx --no-install playwright install chromium
+            - name: Build the exact portable application
+              run: |
+                  set -euo pipefail
                   npm run build
                   node scripts/generate-macos-icon.mjs
                   npx --no-install electron-builder --mac dir "--$HUB_ARCH" --publish never \
