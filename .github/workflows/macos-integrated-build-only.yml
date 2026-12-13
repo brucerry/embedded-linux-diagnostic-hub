@@ -1,0 +1,86 @@
+name: Build pinned unsigned macOS packages without delivery
+
+on:
+    push:
+        branches: [ci/v060-macos-integrated-build-20261213]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: v060-macos-integrated-build
+    cancel-in-progress: false
+
+jobs:
+    build:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-macos-integrated-build-20261213' &&
+            github.run_attempt == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app_dir: mac
+                    - runner: xcode-27
+                      arch: arm64
+                      app_dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        env:
+            HUB_PRODUCT: 3c8cb44003206ac19e6fba68f16b738a251d6931
+            HUB_TREE: b11acac9a96223a56fa38d72e83a13f356772895
+            HUB_ARCH: ${{ matrix.arch }}
+            HUB_APP_DIR: ${{ matrix.app_dir }}
+            CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 3c8cb44003206ac19e6fba68f16b738a251d6931
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Admit the native runner and immutable source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$(node -p process.platform)" = darwin
+                  test "$(node -p process.arch)" = "$HUB_ARCH"
+                  version="$(sw_vers -productVersion)"
+                  if [ "$HUB_ARCH" = arm64 ]; then test "${version%%.*}" = 27; fi
+            - name: Build the exact portable application
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run build
+                  node scripts/generate-macos-icon.mjs
+                  npx --no-install electron-builder --mac dir "--$HUB_ARCH" --publish never \
+                      --config.mac.identity=- --config.mac.hardenedRuntime=false \
+                      --config.mac.icon=release/macos-icon.png
+            - name: Verify the ZIP and manifest without opening the app
+              run: |
+                  set -euo pipefail
+                  GITHUB_SHA="$HUB_PRODUCT" node scripts/package-macos.mjs \
+                      "release/$HUB_APP_DIR/Diagnostic Hub.app" "$HUB_ARCH"
+                  node --input-type=module <<'NODE'
+                  import assert from 'node:assert/strict';
+                  import fs from 'node:fs';
+                  import { createHash } from 'node:crypto';
+                  import { macAsset, macManifest, validateMacManifest } from './scripts/lib/macos-release.mjs';
+                  const { HUB_PRODUCT: commit, HUB_ARCH: arch } = process.env;
+                  const asset = macAsset(arch);
+                  const bytes = fs.readFileSync('release/' + asset);
+                  const sha256 = createHash('sha256').update(bytes).digest('hex');
+                  const info = JSON.parse(fs.readFileSync('release/' + macManifest(arch), 'utf8'));
+                  validateMacManifest(info, { arch, version: '0.6.0', commit, sha256 });
+                  assert.equal(fs.readFileSync('release/' + asset + '.sha256', 'utf8'), sha256 + '  ' + asset + '\n');
+                  console.log('::notice title=Mac ZIP build only::source=' + commit + ' arch=' + arch + ' sha256=' + sha256 + ' bytes=' + bytes.length + ' firstOpenVerified=false releaseAcceptance=false');
+                  NODE
