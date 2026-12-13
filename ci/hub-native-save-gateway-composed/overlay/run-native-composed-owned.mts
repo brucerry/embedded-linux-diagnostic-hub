@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createNativeAggregateDriver} from './memory-product-aggregate-native';
-import {composedQuotaPlan} from './composed-quota-planned-inputs.mjs';
+import {ordinaryTimingPlan} from './ordinary-workload-timing.mjs';
 import {validateDiagnosticSnapshots} from './paired-workload-observations.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
@@ -39,16 +39,25 @@ try {
     };
     const observations=[await read(0)];
     const captureIds=new Set<string>();
-    for(const input of composedQuotaPlan){
+    const elapsed=[];
+    const plan=ordinaryTimingPlan.slice(0,2);
+    for(const input of plan){
         const {ordinal}=input;
+        const started=performance.now();
         const result=await active.cycle(input);
+        const workDone=performance.now();
         assert.ok(result.coverage.includes('export-json'));
         assert.ok(result.coverage.includes('clear-reopen'));
         assert.ok(result.coverage.includes('reload'));
         const owners=await active.snapshotOwners('composed-quota-after-'+ordinal);
         for(const k of ['writer','reader','pin','export','cleanup'])assert.equal(owners[k],0,k);
         for(const count of Object.values(owners))assert.equal(count,0);
-        observations.push(await read(ordinal+1));
+        const afterOwners=performance.now();
+        const sample=await read(ordinal+1);
+        observations.push(sample);
+        assert.ok(started<workDone&&workDone<=afterOwners&&afterOwners<=sample.ms);
+        elapsed.push({ordinal,catalogMode:input.catalogMode,payloadBytes:input.payloadBytes,
+            workMs:Math.round(workDone-started),cycleThroughSampleMs:Math.round(sample.ms-started)});
         assert.equal(receipts.length,ordinal+1);
         const receipt=receipts[ordinal] as {ordinal:number;captureId:string;failureJoined:boolean;exactCapture:boolean;retryBytes:number;qualification:boolean};
         assert.equal(receipt.ordinal,ordinal);
@@ -70,6 +79,7 @@ try {
     }
     const observation=validateDiagnosticSnapshots(observations,'paired');
     assert.equal(observation.releaseAccepted,false);
+    console.log('::notice title=Aggregate workload cycle timings::'+JSON.stringify({elapsed,qualification:false}));
     passed=true;
 }catch (error){errors.push(error);}
 finally{
@@ -81,4 +91,4 @@ finally{
 }
 if(errors.length)throw new AggregateError(errors,'Composed native quota diagnostic did not complete.');
 assert.equal(passed,true);
-console.log('::notice title=Composed Linux Cancel and quota recovery::Two 256 KiB workload cycles in one profile: held-read Cancel and quota failure independently joined without output, same capture retried exactly, required process samples and zero owners after each reload, clean exit. Not soak qualification.');
+console.log('::notice title=Composed Linux Cancel and quota recovery::Two 33 MiB workload cycles in one profile: held-read Cancel and quota failure independently joined without output, same capture retried exactly, required process samples and zero owners after each reload, clean exit. Not soak qualification.');
