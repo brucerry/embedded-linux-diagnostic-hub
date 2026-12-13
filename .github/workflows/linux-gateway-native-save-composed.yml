@@ -1,7 +1,7 @@
 name: Linux native user Cancel prototype
 on:
   push:
-    branches: [ci/v060-linux-owned-decoding-sized-20261213]
+    branches: [ci/v060-linux-owned-phase-profile-20261213]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/v060-linux-owned-decoding-sized-20261213' &&
+      github.ref == 'refs/heads/ci/v060-linux-owned-phase-profile-20261213' &&
       github.run_attempt == 1 && github.event.deleted == false
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -31,7 +31,7 @@ jobs:
       - name: Verify the diagnostic scope and isolated display prerequisites
         shell: bash --noprofile --norc -euo pipefail {0}
         run: |
-          test "$(git rev-parse HEAD^)" = 78a5647cd50fa5a497944beea462e8dac7cbe141
+          test "$(git rev-parse HEAD^)" = 17a25f4b8438792ec723dcb8bb005d886e2da398
           test -z "$(git diff --name-only HEAD^ HEAD | grep -vE '^(\.github/workflows/linux-gateway-native-save-composed.yml|ci/hub-native-save-gateway-composed/.+)$')"
           test "$(git rev-parse --verify '84eaa2f27949c3964950bea0f371b512aab75d91^{tree}')" = e7fc38f30ae099fb966899d8881c383d4e77393b
           (cd ci/hub-native-save; sha256sum --status -c SHA256SUMS)

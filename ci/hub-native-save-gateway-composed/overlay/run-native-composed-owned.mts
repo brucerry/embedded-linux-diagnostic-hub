@@ -22,14 +22,16 @@ let driver:Awaited<ReturnType<typeof createNativeAggregateDriver>>|undefined;
 const errors:unknown[]=[];
 const receipts:unknown[]=[];
 const cancelReceipts:unknown[]=[];
+const phaseReceipts:{ordinal:number;qualification:boolean}[]=[];
 let passed=false;
 try {
     driver=await createNativeAggregateDriver({
-        lane:'desktop', profile:path.join(root,'profile'), gcMode:'normal', ordinarySizing:true, nativeQuotaEvidenceCycle:true, ownedRecoveryPilot:true,
+        lane:'desktop', profile:path.join(root,'profile'), gcMode:'normal', ordinarySizing:true, nativeQuotaEvidenceCycle:true, ownedRecoveryPilot:true, phaseTiming:true,
         signal:controller.signal, workDeadlineMs:Number(process.hrtime.bigint()/1000000n)+300000,
         async emit(name, value){
             if(name==='aggregate-native-read-quota-cycle-evidence-only')receipts.push(value);
             if(name==='aggregate-native-cancel-cycle-evidence-only')cancelReceipts.push(value);
+            if(name==='aggregate-native-phase-timing')phaseReceipts.push(value as {ordinal:number;qualification:boolean});
         },
     });
     const active=driver;
@@ -58,6 +60,10 @@ try {
         assert.ok(started<workDone&&workDone<=afterOwners&&afterOwners<=sample.ms);
         elapsed.push({ordinal,catalogMode:input.catalogMode,payloadBytes:input.payloadBytes,
             workMs:Math.round(workDone-started),cycleThroughSampleMs:Math.round(sample.ms-started)});
+        assert.equal(phaseReceipts.length,ordinal+1);
+        assert.equal(phaseReceipts[ordinal].ordinal,ordinal);
+        assert.equal(phaseReceipts[ordinal].qualification,false);
+        console.log('::notice title=Native full cycle phase timing::'+JSON.stringify(phaseReceipts[ordinal]));
         assert.equal(receipts.length,ordinal+1);
         const receipt=receipts[ordinal] as {ordinal:number;captureId:string;failureJoined:boolean;exactCapture:boolean;retryBytes:number;qualification:boolean};
         assert.equal(receipt.ordinal,ordinal);

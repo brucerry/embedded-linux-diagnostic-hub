@@ -1,3 +1,4 @@
+import {reportFormats,reportNames,timingReceipt} from './native-cycle-phase-timing.mjs';
 import {nativeReadCancelCycle} from './native-read-cancel-cycle';
 import { productStartup } from './memory-product-startup';
 import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown';
@@ -56,6 +57,7 @@ export async function createNativeAggregateDriver(context: {
     ordinarySizing?: true;
     nativeQuotaEvidenceCycle?: true;
     ownedRecoveryPilot?: true;
+    phaseTiming?: true;
     saveDiagnosticPair?: readonly [{token:string;ordinal:1},{token:string;ordinal:2}];
     signal?: AbortSignal;
     workDeadlineMs?: number;
@@ -72,6 +74,7 @@ export async function createNativeAggregateDriver(context: {
         assert.equal(context.gcMode,'normal');
         assert.equal(Boolean(context.viewer),false);
     }
+    if(context.phaseTiming)assert.equal(context.ownedRecoveryPilot,true);
     if(context.ownedRecoveryPilot){
         assert.equal(context.nativeQuotaEvidenceCycle,true);
         assert.equal(process.env.HUB_TEST_OWNED_EXPORT,'1');
@@ -281,6 +284,11 @@ export async function createNativeAggregateDriver(context: {
             assert.ok(!closed && !busy && !failed);
             busy = true;
             try {
+                const phases:Record<string,number>={},reports:Record<string,number>={};
+                let time=context.phaseTiming?performance.now():0;
+                const mark=(name:string)=>{
+                    if(context.phaseTiming){const now=performance.now();phases[name]=now-time;time=now;}
+                };
                 const page = host!.page,
                     coverage = new Set<string>(),
                     count = scheduledCatalog(input.ordinal, input.catalogMode);
@@ -324,6 +332,7 @@ export async function createNativeAggregateDriver(context: {
                         ),
                     }));
                 assert.equal(primary.length, 2);
+                mark('serial');
                 const saveRound=rounds.find(round=>round.ordinal===input.ordinal);
                 if (saveRound) {
                     assert.ok(!savedRounds.has(input.ordinal), 'Save diagnostic round cannot repeat');
@@ -364,6 +373,7 @@ export async function createNativeAggregateDriver(context: {
                             .filter((row) => row.transport === 'serial')
                             .map((row) => row.id),
                     };
+                mark('crossPageSetup');
                 assertDistinctAggregateScopes(scopes);
                 const results = await exerciseProductResults(page, {
                     transport: 'serial',
@@ -380,7 +390,14 @@ export async function createNativeAggregateDriver(context: {
                     requireCrossPage: cross,
                     clear: 'none',
                     reopen: 'none',
-                    nativeDownload: host!.reportDownload,
+                    nativeDownload: context.phaseTiming?async (format,action)=>{
+                        const i=Object.keys(reports).length;
+                        assert.equal(format,reportFormats[i]);
+                        const start=performance.now();
+                        const data=await host!.reportDownload(format,action);
+                        reports[reportNames[i]]=performance.now()-start;
+                        return data;
+                    }:host!.reportDownload,
                     nativeRefusal: host!.reportRefusal,
                 });
                 assertDistinctAggregateScopes(scopes, {
@@ -390,6 +407,7 @@ export async function createNativeAggregateDriver(context: {
                 });
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
+                mark('results');
                 if(context.nativeQuotaEvidenceCycle && input.phase==='measured' && [0,1].includes(input.ordinal)){
                     if(context.ownedRecoveryPilot) {
                         const cancelReceipt=await nativeReadCancelCycle(host!,primary[1]);
@@ -398,6 +416,7 @@ export async function createNativeAggregateDriver(context: {
                     const quotaReceipt=await nativeReadQuotaCycle(host!,primary[1]);
                     await context.emit('aggregate-native-read-quota-cycle-evidence-only',{...quotaReceipt,ordinal:input.ordinal,captureId:primary[1].id});
                 }
+                mark('recovery');
                 if (cross) coverage.add('search-page-offscreen-selection');
                 if (input.ordinal % 8 === 0) {
                     const held = await exerciseAggregateHeldViewer(page, {
@@ -409,6 +428,7 @@ export async function createNativeAggregateDriver(context: {
                     });
                     for (const id of held.coverage) coverage.add(id);
                 }
+                mark('viewer');
                 const names = Object.keys(serialLifecycleCoverage) as ProductSerialLifecycleCase[],
                     name = names[input.ordinal % names.length];
                 const lifecycle = await exerciseProductSerialLifecycle(page, {
@@ -418,6 +438,7 @@ export async function createNativeAggregateDriver(context: {
                 });
                 assert.equal(lifecycle.receipts.length, 1);
                 for (const id of serialLifecycleCoverage[name]) coverage.add(id);
+                mark('serialLifecycle');
                 const ssh = await exerciseProductNativeSsh(page, gateway!, {
                     ordinal: ordinal++,
                     payloadBytes: 65536,
@@ -441,6 +462,7 @@ export async function createNativeAggregateDriver(context: {
                 coverage.add('transport-switch');
                 if (input.ordinal % 4 === 2) coverage.add('server-loss');
                 if (input.ordinal % 4 === 3) coverage.add('client-loss');
+                mark('ssh');
                 const all = await page.evaluate(() => window.memoryProduct.catalog()),
                     accounting = aggregateCaptureAccounting(before, all);
                 anchor ??= all.find(
@@ -521,6 +543,10 @@ export async function createNativeAggregateDriver(context: {
                     diskBytes,
                 };
                 await context.emit('aggregate-native-cycle', latestCycle);
+                if(context.phaseTiming){
+                    mark('cleanup');
+                    await context.emit('aggregate-native-phase-timing',timingReceipt(input.ordinal,phases,reports));
+                }
                 return {
                     coverage: [...coverage],
                     capturedBytes: accounting.committedBytes,

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {phaseNames,reportNames,timingReceipt} from './native-cycle-phase-timing.mjs';
+const phases=Object.fromEntries(phaseNames.map(k=>[k,120]));
+const reports=Object.fromEntries(reportNames.map(k=>[k,11]));
+assert.equal(timingReceipt(0,phases,reports).resultsOtherMs,54);
+assert.equal(timingReceipt(1,phases,reports).totalTrackedMs,960);
+assert.equal(timingReceipt(0,phases,reports).qualification,false);
+assert.throws(()=>timingReceipt(0,phases,{}));
+assert.throws(()=>timingReceipt(0,phases,{...reports,allJson:70}));
+assert.throws(()=>timingReceipt(1,{...phases,cleanup:-1},reports));
+assert.throws(()=>timingReceipt(2,phases,reports));
