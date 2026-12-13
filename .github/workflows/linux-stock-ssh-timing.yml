@@ -2,7 +2,7 @@ name: Hub stock capture timing diagnostic
 on:
   push:
     branches:
-      - ci/v060-linux-stock-native-preflight-20261214
+      - ci/v060-linux-stock-private-node-20261214
 permissions:
   contents: read
 concurrency:
@@ -48,6 +48,10 @@ jobs:
           umask 022
           npm run build
           H="$GITHUB_WORKSPACE/controller/scripts/ci/stock-ssh-timing"
+          stage="$(bash "$H/stage-private-node.sh" "$HOME")"
+          trap 'rm -rf -- "$stage"' EXIT
+          printf 'private Node staged with the same executable and headers\n'
+          export PATH="$stage/bin:$PATH"
           node "$H/native-preflight.mjs" "$PWD"
           node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never
           test -z "$(git status --porcelain)"

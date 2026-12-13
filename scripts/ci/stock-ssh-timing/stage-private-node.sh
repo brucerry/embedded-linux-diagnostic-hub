@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+base="$(realpath -e -- "$1")"
+test -d "$base"
+src="$(node -p 'require("node:fs").realpathSync(process.execPath)')"
+version="$(node --version)"
+source_headers="$(dirname -- "$src")/../include/node"
+test -x "$src"
+test -d "$source_headers"
+test -z "$(find "$source_headers" \( ! -type d -a ! -type f \) -print -quit)"
+dest="$(mktemp -d "$base/stock-node.XXXXXXXX")"
+mkdir -m 700 "$dest/bin" "$dest/include"
+install -m 700 "$src" "$dest/bin/node"
+cp -R --no-dereference -- "$source_headers" "$dest/include/node"
+chmod -R u=rwX,go= "$dest/include"
+cmp -- "$src" "$dest/bin/node"
+diff --brief --recursive -- "$source_headers" "$dest/include/node"
+test "$("$dest/bin/node" --version)" = "$version"
+printf '%s\n' "$dest"
