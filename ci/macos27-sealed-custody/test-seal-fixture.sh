@@ -20,6 +20,16 @@ p="$base/seal-mac-candidate.py"
 python3 -B "$p" "$w/release" "$w/out" "$w/public.gpg" "$key" 123 1 c562e946d6dc29a671a8f64d5634320ce8884889
 gpg --homedir "$w/key" --batch --quiet --decrypt "$w/out/hub-mac-arm64-candidate.zip.gpg" > "$w/unsealed"
 cmp "$w/unsealed" "$w/release/Diagnostic-Hub-macos-arm64.zip"
+mkdir -m700 "$w/verified" "$w/refused"
+reader="$base/verify-received-candidate.py"
+controller=c562e946d6dc29a671a8f64d5634320ce8884889
+python3 -B "$reader" "$w/out" "$w/verified" "$w/key" 123 "$controller" "$key"
+cmp "$w/verified/Diagnostic-Hub-macos-arm64.zip" "$w/unsealed"
+! python3 -B "$reader" "$w/out" "$w/refused" "$w/key" 124 "$controller" "$key"
+cp -a "$w/out" "$w/tampered"
+printf 'x' >> "$w/tampered/hub-mac-arm64-candidate.zip.gpg"
+! python3 -B "$reader" "$w/tampered" "$w/refused" "$w/key" 123 "$controller" "$key"
+test -z "$(ls -A "$w/refused")"
 python3 - "$w/out/mac-custody-receipt.json" <<'PY'
 import json,sys
 r=json.load(open(sys.argv[1]));assert r["releaseAcceptance"] is False and r["firstOpenVerified"] is False
