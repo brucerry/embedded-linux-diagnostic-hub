@@ -420,9 +420,27 @@ export async function createProductNative(options: {
                         } catch (error) {
                             if((error as NodeJS.ErrnoException).code==='ENOENT')output='missing';
                         }
+                        // Out-of-budget observations are diagnostic only; never change the verdict.
+                        const ui=await Promise.race([
+                            page.evaluate(()=>{
+                                const visible=[...document.querySelectorAll('.automation-results')].find(
+                                    (v)=>v.getClientRects().length>0);
+                                if(!visible)return 'unobserved';
+                                const lines=[...visible.querySelectorAll('p')].map(p=>p.textContent?.trim()??'');
+                                if(lines.some(x=>x==='Export saved.'))return 'saved';
+                                if(lines.some(x=>x.startsWith('Export did not complete;')))return 'failed';
+                                if(lines.some(x=>x==='Export cancelled.'))return 'cancelled';
+                                if(lines.some(x=>x==='Save dialog dismissed.'))return 'dismissed';
+                                if(lines.some(x=>x==='Preparing the complete stored export…'))return 'preparing';
+                                return 'other';
+                            }).catch(()=> 'unobserved'),
+                            new Promise<string>(resolve=>setTimeout(()=>resolve('unobserved'),500)),
+                        ]);
+                        const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=1024?n:null;
                         const witness=nativeReportTimeoutWitness({
                             format:extension,invoked:typeof status?.invoked==='boolean'?status.invoked:null,
-                            owners:typeof owners==='number'&&Number.isSafeInteger(owners)&&owners>=0&&owners<=1024?owners:null,output,
+                            owners:count(owners),ownedPending:count(status.ownedPending),
+                            ownedCancelPending:count(status.ownedCancelPending),output,ui,
                         });
                         if(options.frozenDiagnosticRenderer)
                             console.log('::notice title=Native report export witness::'+JSON.stringify(witness));

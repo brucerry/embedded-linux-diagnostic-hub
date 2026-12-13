@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {nativeReportTimeoutWitness} from './native-report-timeout-witness.mjs';
+const fixture={format:'json',invoked:true,owners:0,output:'missing'};
+assert.equal(nativeReportTimeoutWitness(fixture).disposition,'owned-export-unobserved');
+assert.equal(nativeReportTimeoutWitness({...fixture,ownedPending:1,ownedCancelPending:0,ui:'preparing'}).disposition,'export-owner-still-live');
+assert.equal(nativeReportTimeoutWitness({...fixture,ownedPending:0,ownedCancelPending:1,ui:'preparing'}).disposition,'export-owner-still-live');
+assert.equal(nativeReportTimeoutWitness({...fixture,ownedPending:0,ownedCancelPending:0,ui:'failed'}).disposition,'renderer-reported-failure');
+assert.equal(nativeReportTimeoutWitness({...fixture,ownedPending:0,ownedCancelPending:0,ui:'cancelled'}).disposition,'renderer-reported-non-save');
+assert.equal(nativeReportTimeoutWitness({...fixture,ownedPending:0,ownedCancelPending:0,ui:'saved',output:'regular-nonempty'}).disposition,'unexpected-joined-state');
+assert.throws(()=>nativeReportTimeoutWitness({...fixture,ownedPending:-1}));
+assert.throws(()=>nativeReportTimeoutWitness({...fixture,ui:'arbitrary browser content'}));
+console.log('Eight bounded timeout witness checks passed.');

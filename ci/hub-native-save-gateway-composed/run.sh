@@ -30,7 +30,8 @@ if [[ $mode == composed-quota || $mode == composed-owned ]]; then
 fi
 if [[ $mode == native-user-cancel || $mode == composed-owned ]]; then
     bash "$K/variant/owned-export/prepare.sh" "$S"
-    node --import tsx --test tests/capture-plain-text.test.ts tests/capture-search-unicode.test.ts
+    node --import tsx --test tests/capture-plain-text.test.ts tests/capture-search-unicode.test.ts tests/fixtures/test-native-frame-canonical.mts
+    node tests/fixtures/test-native-report-timeout-witness.mjs
     node --import tsx tests/fixtures/compile-native-user-cancel-prototype.mts
 fi
 root=$(mktemp -d "$work/.a.XXXXXXXX")
