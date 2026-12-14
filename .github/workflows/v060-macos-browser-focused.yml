@@ -1,7 +1,7 @@
-name: Verify Intel Mac browser fixture timing
+name: Verify full Mac browser suite with scoped test fixtures
 on:
     push:
-        branches: [ci/v060-macos-intel-browser-fixtures-20261214]
+        branches: [ci/v060-macos-full-browser-fixtures-20261214]
 permissions:
     contents: read
 jobs:
@@ -9,15 +9,17 @@ jobs:
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-macos-intel-browser-fixtures-20261214' && github.run_attempt == 1
+            'refs/heads/ci/v060-macos-full-browser-fixtures-20261214' && github.run_attempt == 1
         strategy:
             fail-fast: false
             matrix:
                 include:
                     - runner: macos-15-intel
                       arch: x64
+                    - runner: macos-15
+                      arch: arm64
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 20
+        timeout-minutes: 45
         env:
             SOURCE: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
             SOURCE_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
@@ -66,15 +68,12 @@ jobs:
                   mv -- .ci-focused-overlay "$TMPDIR/controller"
                   test "$(git status --porcelain | wc -l | tr -d ' ')" = 2
             - run: npm ci --ignore-scripts
+            - run: npm run build:web
+            - run: npm run build:gateway
             - run: npx playwright install chromium
-            - name: Verify both scoped fixture changes twice on Intel
+            - name: Run the full browser suite with one worker
               shell: bash
-              run: |
-                  set -eu
-                  npx playwright test tests/ui/console-storage.spec.ts tests/ui/automation-flow.spec.ts \
-                      --grep 'v2 streams full context|open, drag, export and close preserve' \
-                      --workers=1 --repeat-each=2 --retries=0 --trace=off
-                  printf '%s\n' 'Focused diagnostics only; full browser qualification remains separate.'
+              run: npm run test:e2e -- --workers=1
             - name: Restore controller path for checkout cleanup
               if: always()
               shell: bash
