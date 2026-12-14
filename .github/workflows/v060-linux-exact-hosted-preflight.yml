@@ -1,7 +1,7 @@
 name: Verify back-to-back exact Linux capture and retirement
 on:
     push:
-        branches: [ci/v060-linux-packaged-save-cancel-decoded-20261215]
+        branches: [ci/v060-linux-packaged-save-recovery-20261215]
 permissions:
     contents: read
 jobs:
@@ -99,7 +99,7 @@ jobs:
                   1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
                   printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
-            - name: Verify packaged Save cancellation and retry on one exact 33 MiB capture
+            - name: Verify packaged Save cancellation and rejected destination recovery
               shell: bash
               run: |
                   set -euo pipefail
