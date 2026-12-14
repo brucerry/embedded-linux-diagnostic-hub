@@ -1,3 +1,4 @@
+import { appendFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {readdir,readFile,stat} from 'node:fs/promises';
@@ -78,13 +79,16 @@ try {
    await expect(run).toBeEnabled({timeout:8000});
    const start=performance.now();
    await run.click();
+   const clicked=performance.now();
    report('run-requested',{ordinal});
    await expect.poll(()=>fixture.completed(),{timeout:65000}).toBe(ordinal);
+   const peerComplete=performance.now();
    let hit;
    await expect.poll(async()=>{
      const rows=await catalog(); assert.ok(rows.length<=1);
      hit=rows[0]; return !!hit?.result;
    },{timeout:20000}).toBe(true);
+   const catalogReady=performance.now();
    const capture=hit.meta.capture??hit.meta;
    assert.equal(capture.committedBytes,BYTES);
    assert.equal(capture.state,'complete');
@@ -93,7 +97,9 @@ try {
    const file=path.join(captures,hit.id,'raw.jsonl');
    const raw=await verifyCapturePayload(file,capture.committedBytes,true);
    assert.ok((await stat(file)).size<=64*1024**2);
+   const payloadVerified=performance.now();
    await expect(flow.locator('.automation-state')).toContainText('Flow finished',{timeout:15000});
+   const flowSettled=performance.now();
    const retained=flow.locator('.automation-results-heading').filter({hasText:'Stored SSH results'});
    await expect(retained).toHaveCount(1);
    await retained.getByRole('button',{name:'Clear retained results',exact:true}).click();
@@ -103,7 +109,18 @@ try {
    assert.equal(rawMissing,true);
    const durationMs=Math.round(performance.now()-start);
    times.push(durationMs);
-   report('capture-and-retire',{ordinal,durationMs,bytes:capture.committedBytes,raw});
+   const retired=performance.now();
+   const delta=(a,b)=>Math.round(b-a);
+   assert.ok(start<=clicked && clicked<=peerComplete && peerComplete<=catalogReady &&
+     catalogReady<=payloadVerified && payloadVerified<=flowSettled && flowSettled<=retired);
+   const phaseMs={click:delta(start,clicked),peer:delta(clicked,peerComplete),
+     catalog:delta(peerComplete,catalogReady),verifyBytes:delta(catalogReady,payloadVerified),
+     settle:delta(payloadVerified,flowSettled),retire:delta(flowSettled,retired)};
+   report('capture-and-retire',{ordinal,durationMs,bytes:capture.committedBytes,raw,phaseMs});
+   if(process.env.GITHUB_STEP_SUMMARY)
+     await appendFile(process.env.GITHUB_STEP_SUMMARY,
+       `Cycle ${ordinal}: ${JSON.stringify(phaseMs)} ms
+`);
  }
  assert.equal(fixture.completed(),3);
  report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
