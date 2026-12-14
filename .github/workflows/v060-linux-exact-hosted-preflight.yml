@@ -1,7 +1,7 @@
-name: Verify hosted reproducible Linux packaging without uploads
+name: Locate hosted Linux package byte differences without uploads
 on:
     push:
-        branches: [ci/v060-linux-reproducible-pair-20261214]
+        branches: [ci/v060-linux-reproducible-diff-20261214]
 permissions:
     contents: read
 jobs:
@@ -87,6 +87,13 @@ jobs:
                   bash controller/.github/diagnostics/linux-normalize-prospective.sh "$EXACT_SCRATCH/source" "$p" "$tool"
                   cd "$EXACT_SCRATCH/source"
                   node scripts/verify-linux-package.mjs "$p"
+            - name: Compare package members, mode and content hashes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  python3 -B controller/.github/diagnostics/compare-linux-inventory.py \
+                      controller/.github/diagnostics/linux-local-ustar-inventory.json \
+                      "$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.tar.gz"
             - name: Compare the prospective pair against the independently rebuilt local bytes
               shell: bash
               run: |
