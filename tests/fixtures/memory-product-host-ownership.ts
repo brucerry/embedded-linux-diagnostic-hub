@@ -1,6 +1,7 @@
 import {
     observerSourceIdentity,
     currentNativePinChanges,
+    exactPins,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 /** Private qualification only. Reads existing local snapshots; never acknowledges or cleans work. */
@@ -52,6 +53,10 @@ export function hostPins(realm: HostRealm, profile: ObserverSourceProfile = 'his
     observerSourceIdentity(profile);
     if (realm !== 'gateway' && realm !== 'native')
         throw Error('Unsupported host observation realm.');
+    if (profile === 'release-1eacd58') {
+        if (realm !== 'native') throw Error('Candidate gateway observer not reviewed');
+        return Object.fromEntries(['backend/ssh/stream-host.ts','backend/ssh/session.ts'].map(name=>[name,exactPins[name as keyof typeof exactPins]]));
+    }
     return Object.fromEntries(
         Object.entries(
             profile === 'current-e9bb9bc'
