@@ -1,7 +1,7 @@
 name: Verify native FUSE launch on the independently reproduced hosted Linux package
 on:
     push:
-        branches: [ci/v060-linux-normalized-fuse-20261214]
+        branches: [ci/v060-linux-window-admission-20261215]
 permissions:
     contents: read
 jobs:
