@@ -98,9 +98,13 @@ try {
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_BOUND flags=[01]{9}; callbacks=([01]{3}|overflow)$') { Write-Output $line }
     }
-    if ($owned.ExitCode -ne 0 -or $err.Result.Length -ne 0) { throw 'Standard account trial failed.' }
-    $stage = 'child-receipt'
     $rows = @($out.Result -split '\r?\n' | Where-Object { $_.StartsWith('HUB_STANDARD_SETUP_RESULT ',[StringComparison]::Ordinal) })
+    $childExit = $owned.ExitCode
+    $stderrChars = $err.Result.Length
+    Write-Output ('HUB_STANDARD_SETUP_CHILD exit={0}; stderrChars={1}; receiptCount={2}' -f $childExit, $stderrChars, $rows.Count)
+    if ($childExit -ne 0) { $stage = 'child-nonzero-exit'; throw 'Standard account trial failed.' }
+    if ($stderrChars -ne 0) { $stage = 'child-stderr-nonempty'; throw 'Standard account trial failed.' }
+    $stage = 'child-receipt'
     if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }
     $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
     & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
