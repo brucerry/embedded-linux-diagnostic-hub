@@ -1,7 +1,7 @@
-name: Verify back-to-back exact Linux capture and retirement
+name: Measure 100 exact native capture-and-retire cycles without release promotion
 on:
     push:
-        branches: [ci/v060-linux-fuse-cycle-proof-20261214]
+        branches: [ci/v060-linux-fuse-constant-sampling-20261214]
 permissions:
     contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
             github.event.repository.private == false && github.event_name == 'push' &&
             github.run_attempt == 1
         runs-on: ubuntu-22.04
-        timeout-minutes: 22
+        timeout-minutes: 60
         env:
             SOURCE: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
             SOURCE_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
@@ -99,7 +99,7 @@ jobs:
                   1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
                   printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
-            - name: Time three exact 33 MiB capture-and-retire cycles in one profile
+            - name: Measure constant-retention workload at normal GC for 100 or more cycles
               shell: bash
               run: |
                   set -euo pipefail
@@ -111,6 +111,6 @@ jobs:
                   app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"
                   unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE NODE_OPTIONS WAYLAND_DISPLAY
                   export XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
-                  timeout --kill-after=5s 350s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
+                  timeout --kill-after=5s 2400s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
                       dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app"
-                  printf '%s\n' 'Three native timing observations, not a full resource soak or release qualification.'
+                  printf '%s\n' 'Constant-retention normal-GC timing only, not a full resource soak or release qualification.'

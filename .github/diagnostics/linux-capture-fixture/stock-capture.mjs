@@ -73,12 +73,12 @@ try {
  assert.notEqual(path.dirname(executable),root);
  assert.equal((await catalog()).length,0);
  const times=[];
- for (let ordinal=1;ordinal<=3;ordinal++) {
+ const constantCycle=async(ordinal,phase)=>{
    await step('Review');
    await expect(run).toBeEnabled({timeout:8000});
    const start=performance.now();
    await run.click();
-   report('run-requested',{ordinal});
+   report('run-requested',{ordinal,phase});
    await expect.poll(()=>fixture.completed(),{timeout:65000}).toBe(ordinal);
    let hit;
    await expect.poll(async()=>{
@@ -102,11 +102,29 @@ try {
    const rawMissing=await stat(file).then(()=>false,e=>{if(e.code==='ENOENT')return true;throw e;});
    assert.equal(rawMissing,true);
    const durationMs=Math.round(performance.now()-start);
-   times.push(durationMs);
-   report('capture-and-retire',{ordinal,durationMs,bytes:capture.committedBytes,raw});
+   report('capture-and-retire',{ordinal,phase,durationMs,bytes:capture.committedBytes,raw});
+   return durationMs;
+ };
+ const warmStarted=performance.now();
+ let warmCount=0, measuredCount=0;
+ while(performance.now()-warmStarted<300000) await constantCycle(++warmCount,'warmup');
+ const measuredStarted=performance.now();
+ while(measuredCount<100 || performance.now()-measuredStarted<1800000) {
+   assert.ok(performance.now()-measuredStarted<1980000,'Exceeded 33-minute measurement window');
+   times.push(await constantCycle(warmCount+measuredCount+1,'measured'));
+   measuredCount++;
  }
- assert.equal(fixture.completed(),3);
- report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
+ const elapsed=performance.now()-measuredStarted;
+ assert.ok(elapsed>=1800000 && elapsed<=1980000,'Measure for 30–33 minutes');
+ assert.equal(fixture.completed(),warmCount+measuredCount);
+ assert.equal((await catalog()).length,0);
+ const sorted=[...times].sort((a,b)=>a-b);
+ report('bounded-cycle-summary',{
+   warmupMs:Math.round(measuredStarted-warmStarted),measuredMs:Math.round(elapsed),measuredCount,
+   p50:sorted[Math.ceil(sorted.length*.5)-1],p95:sorted[Math.ceil(sorted.length*.95)-1],
+   max:sorted.at(-1),initialProfileEntries:initial.length,catalogMode:'constant',gcMode:'normal',
+   fullQualification:false,covered:'exact-fuse-ssh-capture-and-retire-only',
+ });
 } catch(error){primary=error;process.exitCode=1;throw error;}
 finally {
  try{if(app){const proc=app.process();await app.close();assert.equal(proc.exitCode,0);report('app-exited',{code:proc.exitCode});}}
