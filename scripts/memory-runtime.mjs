@@ -204,6 +204,7 @@ async function main() {
         negative: 'memory-resource-negative.ts',
         soak: 'memory-resource-soak.ts',
         'gateway-smoke': 'memory-resource-gateway-smoke.ts',
+        'release-native-exit': '../memory-product-release-native-exit.mts',
         self: 'memory-resource-adoption.test.ts',
         identity: 'memory-resource-invocation.ts',
         policy: 'memory-resource-invocation.ts',
