@@ -2,6 +2,10 @@ import os,runpy,subprocess,sys,time
 from pathlib import Path
 root,app=map(Path,sys.argv[1:])
 w=runpy.run_path(str(root/'window-close.py'))
+assert os.environ.get('DISPLAY') == ':181', 'The private display must be exactly :181'
+auth = Path(os.environ['XAUTHORITY'])
+assert auth.resolve() == auth and auth.stat().st_uid == os.getuid()
+assert (auth.stat().st_mode & 0o077) == 0, 'Private display authority permissions'
 env={k:os.environ[k] for k in ('HOME','DISPLAY','XAUTHORITY','PATH','LANG')}
 env.update(XDG_CONFIG_HOME=str(root/'config'),XDG_DATA_HOME=str(root/'data'),XDG_CACHE_HOME=str(root/'cache'),TMPDIR='/tmp',FUSERMOUNT_PROG='/usr/bin/fusermount3')
 def mounts():
