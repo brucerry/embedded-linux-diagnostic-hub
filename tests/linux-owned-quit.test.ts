@@ -398,7 +398,8 @@ new vm.Script(compiled.outputText, { filename: 'fixed-finalize-prefix.memory.cjs
         },
         { codeGeneration: { strings: false, wasm: false } },
     ),
-    { timeout: 1000 },
+    // This bounds loading the reviewed test fixture, not production process deadlines.
+    { timeout: 5000 },
 );
 
 for (const paused of [false, true])

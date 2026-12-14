@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -758,11 +760,22 @@ test('browser capture and authenticated streaming download exceed 32 MiB with bo
 test('representative rich Markdown renders as a summary table and separate safe command/output sections', async ({
     page,
 }, testInfo) => {
-    const root = process.env.HUB_CAPTURE_EVIDENCE;
-    if (!root)
-        throw Error(
-            'Set HUB_CAPTURE_EVIDENCE to the generated representative Markdown/AST directory.',
-        );
+    const root = testInfo.outputPath('representative-evidence');
+    await promisify(execFile)(
+        process.execPath,
+        [
+            '--import',
+            'tsx',
+            '--test',
+            '--test-name-pattern=rich Markdown keeps command/output outside tables',
+            path.resolve('tests/capture-storage.test.ts'),
+        ],
+        {
+            timeout: 12_000,
+            maxBuffer: 1024 * 1024,
+            env: { ...process.env, HUB_CAPTURE_EVIDENCE: root },
+        },
+    );
     const ast = JSON.parse(
         await fs.readFile(path.join(root, 'representative-automation.ast.json'), 'utf8'),
     );
