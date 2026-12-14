@@ -1,7 +1,7 @@
-name: Diagnose Mac browser timing in isolation
+name: Verify Intel Mac browser fixture timing
 on:
     push:
-        branches: [ci/v060-macos-browser-focused-20261214]
+        branches: [ci/v060-macos-intel-browser-fixtures-20261214]
 permissions:
     contents: read
 jobs:
@@ -9,15 +9,13 @@ jobs:
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-macos-browser-focused-20261214' && github.run_attempt == 1
+            'refs/heads/ci/v060-macos-intel-browser-fixtures-20261214' && github.run_attempt == 1
         strategy:
             fail-fast: false
             matrix:
                 include:
                     - runner: macos-15-intel
                       arch: x64
-                    - runner: macos-15
-                      arch: arm64
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 20
         env:
@@ -49,9 +47,27 @@ jobs:
                   temp="$(mktemp -d "$base/hub-native-temp.XXXXXXXX")"
                   test "$(cd -- "$temp" && pwd -P)" = "$temp"
                   printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: .ci-focused-overlay
+                  persist-credentials: false
+            - name: Apply only the checked test fixture overlay
+              shell: bash
+              run: |
+                  set -eu
+                  test "$(git -C .ci-focused-overlay rev-parse HEAD)" = "$GITHUB_SHA"
+                  patch=.ci-focused-overlay/.github/diagnostics/v060-intel-browser-fixtures.patch
+                  printf '%s  %s\n' '8e58aa8b79098657d23e5d779f1d21d7b3483f160f7f7d5fa6e4343a76bad513' "$patch" | shasum -a 256 -c -
+                  git apply --check "$patch"
+                  git apply "$patch"
+                  expected="$(printf '%s\n' tests/ui/automation-flow.spec.ts tests/ui/console-storage.spec.ts)"
+                  test "$(git diff --name-only)" = "$expected"
+                  mv -- .ci-focused-overlay "$TMPDIR/controller"
+                  test "$(git status --porcelain | wc -l | tr -d ' ')" = 2
             - run: npm ci --ignore-scripts
             - run: npx playwright install chromium
-            - name: Measure both unchanged cases twice without full-batch load
+            - name: Verify both scoped fixture changes twice on Intel
               shell: bash
               run: |
                   set -eu
@@ -59,3 +75,11 @@ jobs:
                       --grep 'v2 streams full context|open, drag, export and close preserve' \
                       --workers=1 --repeat-each=2 --retries=0 --trace=off
                   printf '%s\n' 'Focused diagnostics only; full browser qualification remains separate.'
+            - name: Restore controller path for checkout cleanup
+              if: always()
+              shell: bash
+              run: |
+                  if test -n "${TMPDIR:-}" && test -d "$TMPDIR/controller/.git"; then
+                      test ! -e .ci-focused-overlay
+                      mv -- "$TMPDIR/controller" .ci-focused-overlay
+                  fi

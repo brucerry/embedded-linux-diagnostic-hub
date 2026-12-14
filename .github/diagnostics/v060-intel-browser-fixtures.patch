@@ -1,0 +1,46 @@
+diff --git a/tests/ui/automation-flow.spec.ts b/tests/ui/automation-flow.spec.ts
+index ed77cf5..c7d57d0 100644
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -8,14 +8,14 @@ const setup = (flow: Locator, name: string) =>
+         .getByRole('navigation', { name: 'Automation setup steps' })
+         .getByRole('button', { name: new RegExp(name) })
+         .click();
+-async function prepare(page: Page, count = 3) {
++async function prepare(page: Page, count = 3, delayMs = 180) {
+     await installDesktop(page);
+     await installSshStream(page, {
+         connection: 'flow-viewer-synthetic-001',
+         stdout: 'synthetic ACK',
+         stderr: '',
+         exitCode: 0,
+-        delayMs: 180,
++        delayMs,
+         tracking: 'flowTest',
+         allowCancel: true,
+     });
+@@ -628,7 +628,9 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
+     page,
+ }, info) => {
+     test.slow();
+-    const flow = await prepare(page, 20),
++    // The mock SSH delay is not part of this behavior contract. Keep the repeat and
++    // exact ordering checks while removing time spent waiting on synthetic I/O.
++    const flow = await prepare(page, 20, 60),
+         expected = Array.from({ length: 20 }, (_, i) => `printf 'command ${i + 1}'`);
+     await setup(flow, 'Timing');
+     await flow.getByLabel('Repeat completed flow', { exact: true }).check();
+diff --git a/tests/ui/console-storage.spec.ts b/tests/ui/console-storage.spec.ts
+index 43ccafc..6d641fb 100644
+--- a/tests/ui/console-storage.spec.ts
++++ b/tests/ui/console-storage.spec.ts
+@@ -14,6 +14,9 @@ test('v2 streams full context bytes and preserves exact counts after close/reope
+     page,
+     browserName,
+ }) => {
++    // This round-trip asserts recording integrity, not wall-clock throughput.
++    // Keep enough time on hosted Intel to finish reading all 33 MiB after the writer closes.
++    test.setTimeout(60_000);
+     page.on('console', (message) => {
+         if (message.text().startsWith('console-storage-phase ')) console.log(message.text());
+     });
