@@ -2,7 +2,11 @@ import type { Page } from '@playwright/test';
 
 declare global {
     interface Window {
-        sshStreamTest: { commands: string[]; finalized: number; legacyCalls: number };
+        sshStreamTest: {
+            commands: string[];
+            finalized: number;
+            legacyCalls: number;
+        };
     }
 }
 /** Small synthetic transport; the real renderer client/store still validate and persist its frames. */
@@ -15,6 +19,7 @@ export async function installSshStream(
         exitCode: number;
         delayMs?: number;
         tracking?: 'flowTest' | 'armingTest';
+        traceBaseline?: boolean;
         allowCancel?: boolean;
     },
 ) {
@@ -24,6 +29,14 @@ export async function installSshStream(
             capability = 'b'.repeat(64);
         const state = { commands: [] as string[], finalized: 0, legacyCalls: 0 };
         window.sshStreamTest = state;
+        const trace: Array<[number, string, number]> = [];
+        if (output.traceBaseline)
+            (window as Window & { syntheticBaselineTrace?: typeof trace }).syntheticBaselineTrace =
+                trace;
+        const mark = (ordinal: number, phase: string) => {
+            if (output.traceBaseline && ordinal >= 1 && ordinal <= 20 && trace.length < 160)
+                trace.push([ordinal, phase, Math.round(performance.now())]);
+        };
         let active:
             | {
                   id: string;
@@ -66,6 +79,7 @@ export async function installSshStream(
                 )
                     throw Error('Synthetic SSH start owner mismatch.');
                 state.commands.push(request.request.command);
+                mark(state.commands.length, 'start');
                 const tracked = output.tracking ? (window as any)[output.tracking] : undefined;
                 if (output.tracking === 'armingTest') tracked.executions++;
                 if (output.tracking === 'flowTest') {
@@ -96,6 +110,7 @@ export async function installSshStream(
                 if (active.waiting !== request.sequence)
                     throw Error('Synthetic SSH credit mismatch.');
                 active.waiting = null;
+                mark(state.commands.length, 'ack');
                 return { ok: true };
             }
             if (request.action === 'finalize') {
@@ -103,6 +118,7 @@ export async function installSshStream(
                     throw Error('Synthetic SSH finalized before drain.');
                 active = undefined;
                 state.finalized++;
+                mark(state.commands.length, 'finalize');
                 return { ok: true };
             }
             if (request.action === 'cancel') {
@@ -116,6 +132,7 @@ export async function installSshStream(
             }
             if (!active.delayed) {
                 active.delayed = true;
+                mark(state.commands.length, 'read-start');
                 if (output.delayMs)
                     await new Promise((resolve) => setTimeout(resolve, output.delayMs));
             }
@@ -125,6 +142,7 @@ export async function installSshStream(
                 ? []
                 : (['stdout', 'stderr'] as const).filter((key) => output[key]);
             const stream = streams[active.next];
+            mark(state.commands.length, stream ? 'data-read-ready' : 'completion-read-ready');
             if (stream) {
                 const bytes = new TextEncoder().encode(output[stream]);
                 if (bytes.length > 1024) throw Error('Synthetic SSH fixture bound exceeded.');

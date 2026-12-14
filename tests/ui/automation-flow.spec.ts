@@ -8,7 +8,7 @@ const setup = (flow: Locator, name: string) =>
         .getByRole('navigation', { name: 'Automation setup steps' })
         .getByRole('button', { name: new RegExp(name) })
         .click();
-async function prepare(page: Page, count = 3, delayMs = 180) {
+async function prepare(page: Page, count = 3, delayMs = 180, traceBaseline = false) {
     await installDesktop(page);
     await installSshStream(page, {
         connection: 'flow-viewer-synthetic-001',
@@ -16,6 +16,7 @@ async function prepare(page: Page, count = 3, delayMs = 180) {
         stderr: '',
         exitCode: 0,
         delayMs,
+        traceBaseline,
         tracking: 'flowTest',
         allowCancel: true,
     });
@@ -122,7 +123,10 @@ test('lazy viewer supports ordered arrows, drag, keyboard, full details, focus a
     const trigger = flow.getByRole('button', { name: 'Show flow', exact: true });
     const listeners = await page.evaluate(() => (window as any).flowTest.listeners);
     await trigger.click();
-    const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+    const dialog = page.getByRole('dialog', {
+        name: 'Automation flow',
+        exact: true,
+    });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('[data-flow-edge]')).toHaveCount(5);
     await expect(dialog.locator('[data-flow-node]')).toHaveCount(6);
@@ -188,7 +192,8 @@ test('bounded maximum commands export with explicit downscale while timers and e
     page,
 }, info) => {
     test.slow();
-    const flow = await prepare(page, 20);
+    const traceBaseline = process.env.HUB_FLOW_BASELINE_TRACE === '1';
+    const flow = await prepare(page, 20, 180, traceBaseline);
     const commands = Array.from(
         { length: 20 },
         (_, i) => `command ${i + 1} ` + 'abcdefghijklmnop'.repeat(165),
@@ -225,7 +230,10 @@ test('bounded maximum commands export with explicit downscale while timers and e
         errors: [] as string[],
     };
     const clock = () =>
-        page.evaluate(() => ({ timeOrigin: performance.timeOrigin, now: performance.now() }));
+        page.evaluate(() => ({
+            timeOrigin: performance.timeOrigin,
+            now: performance.now(),
+        }));
     const phase = async (value: string) => {
         if (diagnosticEnabled)
             await page.evaluate((value) => {
@@ -268,7 +276,12 @@ test('bounded maximum commands export with explicit downscale while timers and e
                           phase: label,
                           monitors: [],
                           observers: [],
-                          longtask: { supported: false, seen: 0, overflow: false, rows: [] },
+                          longtask: {
+                              supported: false,
+                              seen: 0,
+                              overflow: false,
+                              rows: [],
+                          },
                           loaf: { supported: false, seen: 0, overflow: false, rows: [] },
                           observerErrors: 0,
                           observerCleanupErrors: 0,
@@ -402,9 +415,25 @@ test('bounded maximum commands export with explicit downscale while timers and e
     try {
         await monitor('baseline');
         await flow.getByRole('button', { name: 'Run once', exact: true }).click();
-        await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
-            timeout: 15000,
-        });
+        try {
+            await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
+                timeout: 15000,
+            });
+        } finally {
+            if (traceBaseline)
+                console.info(
+                    'synthetic-flow-baseline',
+                    JSON.stringify(
+                        await page
+                            .evaluate(
+                                () =>
+                                    (window as Window & { syntheticBaselineTrace?: unknown })
+                                        .syntheticBaselineTrace ?? null,
+                            )
+                            .catch(() => null),
+                    ),
+                );
+        }
         const baseline = await page.evaluate(() => {
             clearInterval((window as any).flowHeartbeatTimer);
             const state = (window as any).flowHeartbeat;
@@ -430,7 +459,10 @@ test('bounded maximum commands export with explicit downscale while timers and e
         await flow.getByRole('button', { name: 'Clear retained results', exact: true }).click();
         await flow.getByRole('button', { name: 'Start flow', exact: true }).click();
         await flow.getByRole('button', { name: 'Show flow', exact: true }).click();
-        const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+        const dialog = page.getByRole('dialog', {
+            name: 'Automation flow',
+            exact: true,
+        });
         await monitor('viewer');
         await phase('initial-png');
         await dialog.getByRole('button', { name: 'Export PNG', exact: true }).click();
@@ -450,7 +482,9 @@ test('bounded maximum commands export with explicit downscale while timers and e
         await page.keyboard.press('Escape');
         await phase('waiting-completions');
         await expect
-            .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
+            .poll(() => page.evaluate(() => (window as any).flowTest.completed), {
+                timeout: 15000,
+            })
             .toBeGreaterThanOrEqual(40);
         await phase('cancel-run');
         await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
@@ -594,7 +628,10 @@ test('20-command full-scene exports are inert, paginated and release worker/URL 
         .getByLabel('Command 20 script')
         .fill('<img src="https://no-fetch.invalid/">& 日本語 😀\nlast command');
     await flow.getByRole('button', { name: 'Show flow', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+    const dialog = page.getByRole('dialog', {
+        name: 'Automation flow',
+        exact: true,
+    });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('[data-flow-edge]')).toHaveCount(19);
     for (let i = 0; i < 3; i++) await dialog.getByRole('button', { name: 'Zoom in' }).click();
@@ -641,7 +678,10 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
         .poll(() => page.evaluate(() => (window as any).flowTest.commands.length))
         .toBeGreaterThanOrEqual(1);
     await flow.getByRole('button', { name: 'Show flow', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+    const dialog = page.getByRole('dialog', {
+        name: 'Automation flow',
+        exact: true,
+    });
     await expect(dialog.locator('.flow-kind')).toHaveText('Active snapshot');
     await dialog.locator('[data-ordinal="2"]').focus();
     await page.keyboard.press('ArrowDown');
@@ -651,7 +691,9 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
     await exportFile(page, dialog, 'PDF');
     await page.keyboard.press('Escape');
     await expect
-        .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
+        .poll(() => page.evaluate(() => (window as any).flowTest.completed), {
+            timeout: 15000,
+        })
         .toBeGreaterThanOrEqual(40);
     await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
     await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);
@@ -666,7 +708,9 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
     const cutoff = counters.commands.length;
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => (window as any).flowTest.commands.length)).toBe(cutoff);
-    await page.screenshot({ path: `evidence/${info.project.name}-continuity.png` });
+    await page.screenshot({
+        path: `evidence/${info.project.name}-continuity.png`,
+    });
 });
 
 test('scheduled and delayed execution matches the same baseline with the viewer; active snapshot survives draft edits', async ({
@@ -687,7 +731,10 @@ test('scheduled and delayed execution matches the same baseline with the viewer;
         await flow.getByRole('button', { name: 'Run once at scheduled time', exact: true }).click();
         if (show) {
             await flow.getByRole('button', { name: 'Show flow', exact: true }).click();
-            const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+            const dialog = page.getByRole('dialog', {
+                name: 'Automation flow',
+                exact: true,
+            });
             await expect(dialog.locator('.flow-summary')).toContainText('waiting');
             await exportFile(page, dialog, 'PDF');
             await page.keyboard.press('Escape');
@@ -716,7 +763,10 @@ test('disconnect, pointer cancellation and closing during export release only vi
     await setup(flow, 'Review');
     await flow.getByRole('button', { name: 'Start flow', exact: true }).click();
     await flow.getByRole('button', { name: 'Show flow', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+    const dialog = page.getByRole('dialog', {
+        name: 'Automation flow',
+        exact: true,
+    });
     const canvas = dialog.getByRole('group', { name: 'Flow canvas' });
     await canvas.dispatchEvent('pointercancel', { pointerId: 1 });
     await dialog.getByRole('button', { name: 'Export PDF', exact: true }).click();
