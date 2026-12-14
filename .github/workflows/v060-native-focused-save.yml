@@ -1,0 +1,74 @@
+name: Exact-source instrumented Linux Save probe
+on:
+    push:
+        branches: [ci/v060-native-focused-save-20261215]
+permissions:
+    contents: read
+jobs:
+    focused-save:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false &&
+            github.event_name == 'push' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: controller
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+                  persist-credentials: false
+                  path: source
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Verify exact candidate and prepare an instrumented copy
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(uname -m)" = x86_64
+                  test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git -C source rev-parse HEAD)" = 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+                  test "$(git -C source rev-parse 'HEAD^{tree}')" = 847f0d0596fc13b28db5c5543928fcce15cf4a62
+                  test -z "$(git -C source status --porcelain)"
+                  command -v Xvfb xvfb-run xauth dbus-run-session
+                  umask 077
+                  b="$(mktemp -d "$HOME/.hub-focused-build.XXXXXXXX")"
+                  h="$(realpath controller/.github/diagnostics/linux-capture-fixture)"
+                  mkdir -p "$b"/{source,instrumented}
+                  git -C source archive HEAD | tar -xf - -C "$b/source"
+                  cd "$b/source"
+                  npm ci --ignore-scripts
+                  node node_modules/electron/install.js
+                  test -x node_modules/electron/dist/electron
+                  mkdir -p tests/fixtures/native-save
+                  cp "$h"/native-save/*.mjs tests/fixtures/native-save/
+                  cp "$h"/focused-native-build.mjs tests/fixtures/native-save/
+                  node node_modules/vite/bin/vite.js build --mode desktop --outDir "$b/instrumented/dist"
+                  node tests/fixtures/native-save/focused-native-build.mjs "$b/source" "$b/instrumented"
+                  ln -s "$b/source/node_modules" "$b/instrumented/node_modules"
+                  node --check "$b/instrumented/dist-electron/main.cjs"
+                  node --check "$b/instrumented/dist-electron/preload.cjs"
+                  printf 'FOCUSED_BUILD=%s
+' "$b" >> "$GITHUB_ENV"
+            - name: Verify one native Save and export-resource recovery sequence
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  h="$(realpath controller/.github/diagnostics/linux-capture-fixture)"
+                  e="$FOCUSED_BUILD/source/node_modules/electron/dist/electron"
+                  p="$(mktemp -d "$HOME/.hub-focused-run.XXXXXXXX")"
+                  mkdir -m 700 "$p"/{profile,runtime,config,cache,data}
+                  export XDG_RUNTIME_DIR="$p/runtime" XDG_CONFIG_HOME="$p/config" XDG_CACHE_HOME="$p/cache" XDG_DATA_HOME="$p/data"
+                  unset WAYLAND_DISPLAY ELECTRON_RUN_AS_NODE NODE_OPTIONS APPIMAGE_EXTRACT_AND_RUN
+                  node "$h/make-focused-runner.mjs"
+                  timeout --kill-after=10s 350s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp'                       dbus-run-session -- env HOME="$p" LANG=C.UTF-8 node "$h/focused-run.generated.mjs"                       "$p" "$FOCUSED_BUILD/source" "$e" "$FOCUSED_BUILD/instrumented"
+                  printf '%s
+' 'Diagnostic-only instrumented execution, not AppImage or full soak qualification.'
