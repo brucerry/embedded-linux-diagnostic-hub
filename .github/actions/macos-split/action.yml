@@ -124,7 +124,16 @@ runs:
           working-directory: ${{ inputs.source-dir }}
           env:
               HUB_MAC_SOURCE_SHA: ${{ inputs.source-sha || github.sha }}
-          run: GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node tests/macos-installer-smoke.mjs
+          run: |
+              set -eu
+              patch="$GITHUB_ACTION_PATH/installer-receipt.patch"
+              printf '%s  %s\n' 'd8ed0228b4d4d01abf1b1725658b6bada7a8f193662b4ec46076d17c956170aa' "$patch" | shasum -a 256 -c -
+              test -z "$(git status --porcelain --untracked-files=no)"
+              git apply --check "$patch"
+              git apply "$patch"
+              test "$(git diff --name-only)" = tests/macos-installer-smoke.mjs
+              trap 'git apply -R "$patch"' EXIT
+              GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node tests/macos-installer-smoke.mjs
         - name: Verify installed SSH, trust, clock, reset and unsupported updates
           if: ${{ inputs.lane == 'native' }}
           shell: bash

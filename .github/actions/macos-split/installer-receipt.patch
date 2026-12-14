@@ -1,0 +1,13 @@
+diff --git a/tests/macos-installer-smoke.mjs b/tests/macos-installer-smoke.mjs
+index 64e2e5b..20018f2 100644
+--- a/tests/macos-installer-smoke.mjs
++++ b/tests/macos-installer-smoke.mjs
+@@ -82,6 +82,8 @@ export async function runMacInstallerSmoke() {
+         runtime,
+         artifacts,
+         command: [process.execPath, ...process.execArgv, fileURLToPath(import.meta.url)],
++        // Keep full provenance once in digest-bound stages, not repeated across nine cases.
++        compactCommandEvidence: true,
+         startedAt: new Date().toISOString(),
+     });
+     let root;

@@ -1,7 +1,7 @@
-name: Diagnose Mac installers independently of pending browser gate
+name: Verify Mac installers with compact evidence
 on:
     push:
-        branches: [ci/v060-macos-sibling-lanes-20261214]
+        branches: [ci/v060-macos-compact-receipt-20261214]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-macos-sibling-lanes-20261214' && github.run_attempt == 1
+            'refs/heads/ci/v060-macos-compact-receipt-20261214' && github.run_attempt == 1
         strategy:
             fail-fast: false
             matrix:
