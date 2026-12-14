@@ -235,10 +235,11 @@ test('bounded maximum commands export with explicit downscale while timers and e
             now: performance.now(),
         }));
     const phase = async (value: string) => {
-        if (diagnosticEnabled)
+        if (diagnosticEnabled || traceBaseline)
             await page.evaluate((value) => {
-                const state = (window as any).flowHeartbeatDiagnostic;
-                if (state) state.phase = value;
+                const host = window as any;
+                if (host.flowHeartbeatDiagnostic) host.flowHeartbeatDiagnostic.phase = value;
+                if (host.flowHeartbeat) host.flowHeartbeat.operation = value;
             }, value);
     };
     const stopProfile = async () => {
@@ -300,6 +301,8 @@ test('bounded maximum commands export with explicit downscale while timers and e
                     last: performance.now(),
                     gap: 0,
                     phase: 'No viewer',
+                    operation: label,
+                    operationAtMaximum: label,
                     codecMax: 0,
                     ...(enabled
                         ? {
@@ -319,6 +322,7 @@ test('bounded maximum commands export with explicit downscale while timers and e
                     const after = enabled ? sample() : undefined;
                     if (now - state.last > state.gap) {
                         state.gap = now - state.last;
+                        state.operationAtMaximum = state.operation;
                         state.phase =
                             document.querySelector('.flow-export-notice')?.textContent ??
                             'No viewer';
@@ -499,6 +503,7 @@ test('bounded maximum commands export with explicit downscale while timers and e
             return {
                 gap: state.gap,
                 phase: state.phase,
+                operation: state.operationAtMaximum,
                 commands: (window as any).flowTest.commands,
             };
         });
@@ -512,6 +517,16 @@ test('bounded maximum commands export with explicit downscale while timers and e
             }),
             contentType: 'application/json',
         });
+        if (traceBaseline)
+            console.info(
+                'viewer-heartbeat-receipt',
+                JSON.stringify({
+                    baselineGapMs: baseline,
+                    viewerGapMs: result.gap,
+                    operation: result.operation,
+                    commandCount: result.commands.length,
+                }),
+            );
         expect(baseline).toBeLessThan(500);
         expect(result.gap).toBeLessThan(500);
         expect(result.commands).toEqual(
