@@ -763,7 +763,9 @@ async function main() {
         await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
         await page.getByRole('button', { name: 'Overview', exact: true }).click();
         await page.getByRole('button', { name: 'Export report', exact: true }).click();
-        await expect(page.getByRole('status')).toContainText('Diagnostic report saved');
+        await expect(page.getByRole('status')).toHaveText(
+            /^Report saved · diagnostic-ssh-[0-9T.Z-]+\.json$/,
+        );
         const report = JSON.parse(await readFile(reportFile, 'utf8'));
         expect(report.mode).toBe('ssh');
         expect(report.endpoint).toBe(`127.0.0.1:${port}`);

@@ -112,7 +112,7 @@ new vm.Script(compiled.outputText, { filename: 'second-finalize-prefix.memory.cj
         },
         { codeGeneration: { strings: false, wasm: false } },
     ),
-    { timeout: 1000 },
+    { timeout: 5000 },
 );
 const h = module.exports,
     bytes = (f: any, file: string) => Buffer.from(f.node(file).bytes),

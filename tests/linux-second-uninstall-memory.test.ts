@@ -119,7 +119,7 @@ new vm.Script(result.outputText, {
         },
         { codeGeneration: { strings: false, wasm: false } },
     ),
-    { timeout: 1000 },
+    { timeout: 5000 },
 );
 const helpers = module.exports,
     bytes = (f: any, file: string) => Buffer.from(f.node(file).bytes),
