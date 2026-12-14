@@ -1,7 +1,7 @@
-name: Verify native FUSE launch on the independently reproduced hosted Linux package
+name: Measure exact hosted Linux FUSE capture without downloads
 on:
     push:
-        branches: [ci/v060-linux-fuse-owned-display-20261214]
+        branches: [ci/v060-linux-fuse-33m-timing-20261214]
 permissions:
     contents: read
 jobs:
@@ -99,17 +99,18 @@ jobs:
                   1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
                   printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
-            - name: Verify owned window, normal exit and automatic FUSE unmount
+            - name: Time and verify one exact 33 MiB SSH capture through native FUSE
               shell: bash
               run: |
                   set -euo pipefail
+                  h="$(realpath controller/.github/diagnostics/linux-capture-fixture)"
                   home="$(mktemp -d "$HOME/.hf.XXXXXXXX")"
-                  test -d "$home"
-                  mkdir -m 700 "$home"/{cache,data,config}
-                  cp controller/.github/diagnostics/linux-window-close.py "$home/window-close.py"
-                  cp controller/.github/diagnostics/linux-fuse-launch-probe.py "$home/probe.py"
+                  mkdir -m 700 "$home"/{profile,run,cache,data,config}
+                  node "$h/preflight.mjs"
+                  timeout --kill-after=2s 20s node "$h/fixture-api-check.mjs" "$EXACT_SCRATCH/source"
                   app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"
                   unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE NODE_OPTIONS WAYLAND_DISPLAY
-                  timeout --kill-after=5s 45s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
-                      env HOME="$home" LANG=C.UTF-8 python3 -IB "$home/probe.py" "$home" "$app"
-                  printf '%s\n' 'Native hosted launch diagnostic only; no release or memory qualification.'
+                  export XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
+                  timeout --kill-after=5s 150s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
+                      dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app"
+                  printf '%s\n' 'One native timing observation, not a full resource soak or release qualification.'
