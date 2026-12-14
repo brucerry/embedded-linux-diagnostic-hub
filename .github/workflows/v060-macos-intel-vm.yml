@@ -1,0 +1,118 @@
+name: Diagnose Intel Mac test VM setup
+on:
+    push:
+        branches: [ci/v060-macos-intel-vm-budget-20261214]
+permissions:
+    contents: read
+jobs:
+    setup-measurement:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-macos-intel-vm-budget-20261214' && github.run_attempt == 1
+        runs-on: macos-15-intel
+        timeout-minutes: 10
+        env:
+            HUB_PRODUCT_SHA: 442473b4f67bfccf5f8729997d9d6a70d55b2fe8
+            HUB_PRODUCT_TREE: e7ac66baf56d4f219e9ac948fa201d69b3bd147f
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+            - name: Pin source, hardware and private temporary path
+              shell: bash
+              run: |
+                  set -eu
+                  test "$RUNNER_OS" = macOS
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(node -p process.arch)" = x64
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git status --porcelain)"
+                  umask 077
+                  base="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+                  temp="$(mktemp -d "$base/hub-vm-test.XXXXXXXX")"
+                  test "$(cd -- "$temp" && pwd -P)" = "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+                  npm ci --ignore-scripts
+            - name: Measure bounded test-only setup
+              shell: bash
+              run: |
+                  python3 -B - <<'PY'
+                  import json, os, re, signal, subprocess, tempfile
+                  from pathlib import Path
+
+                  paths = [Path("tests") / (name + ".test.ts") for name in (
+                      "linux-confirmed-uninstall-memory",
+                      "linux-owned-quit",
+                      "linux-second-uninstall-custody-memory",
+                  )]
+                  original = {p: p.read_bytes() for p in paths}
+                  before = b"{ timeout: 1000 },"
+                  after = b"{ timeout: 5000 },"
+                  assert all(data.count(before) == 1 for data in original.values())
+                  results = []
+                  with tempfile.TemporaryDirectory(prefix="measure-", dir=os.environ["TMPDIR"]) as tmp:
+                      probe = Path(tmp, "probe.cjs")
+                      probe.write_text("""
+                  const vm = require('node:vm');
+                  const run = vm.Script.prototype.runInContext;
+                  vm.Script.prototype.runInContext = function(ctx, options) {
+                      if (![1000, 5000].includes(options?.timeout)) return run.call(this, ctx, options);
+                      const t = process.hrtime.bigint();
+                      let done = false;
+                      try {const out = run.call(this, ctx, options); done = true; return out;}
+                      finally {console.error('HUB_VM_TIMING ' + JSON.stringify({
+                          ms: Number(process.hrtime.bigint() - t) / 1e6,
+                          budgetMs: options.timeout, done
+                      }));}
+                  };
+                  """)
+                      for p in paths:
+                          for budget in (1000, 5000):
+                              if budget == 5000:
+                                  p.write_bytes(original[p].replace(before, after))
+                              try:
+                                  with tempfile.TemporaryFile() as log:
+                                      child = subprocess.Popen(
+                                          ["node", "--require", str(probe), "--import", "tsx",
+                                           "--test", "--test-reporter=spec", str(p)],
+                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                                      )
+                                      try:
+                                          status = child.wait(timeout=75)
+                                      except subprocess.TimeoutExpired:
+                                          try:
+                                              os.killpg(child.pid, signal.SIGKILL)
+                                          except ProcessLookupError:
+                                              pass
+                                          status = child.wait(timeout=5)
+                                      log.seek(0)
+                                      out = log.read(1024 * 1024).decode("utf-8", "replace")
+                                  timing = [json.loads(m) for m in re.findall(r"HUB_VM_TIMING (\{[^}\n]+\})", out)]
+                                  row = {
+                                      "file": p.name, "budgetMs": budget,
+                                      "code": status,
+                                      "assertionsPassed": sum(map(int, re.findall(r"ℹ pass (\d+)", out))),
+                                      "maxVmMs": round(max((x["ms"] for x in timing), default=0), 2),
+                                      "vmTimeout": "Script execution timed out" in out,
+                                  }
+                                  results.append(row)
+                                  print(json.dumps(row), flush=True)
+                              finally:
+                                  if budget == 5000:
+                                      p.write_bytes(original[p])
+                  assert all(original[p] == p.read_bytes() for p in paths)
+                  assert not subprocess.check_output(["git", "status", "--porcelain"]).strip()
+                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+                      output.write("Intel fixture timing only; no package or release acceptance.\n\n")
+                      for row in results:
+                          output.write("- " + json.dumps(row) + "\n")
+                  if any(row["code"] != 0 or row["assertionsPassed"] < 1
+                         for row in results if row["budgetMs"] == 5000):
+                      raise SystemExit("Extended bounded test setup did not complete all original tests")
+                  PY
