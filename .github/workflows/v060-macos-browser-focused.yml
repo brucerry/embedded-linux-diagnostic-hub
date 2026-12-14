@@ -1,0 +1,61 @@
+name: Diagnose Mac browser timing in isolation
+on:
+    push:
+        branches: [ci/v060-macos-browser-focused-20261214]
+permissions:
+    contents: read
+jobs:
+    focused:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-macos-browser-focused-20261214' && github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                    - runner: macos-15
+                      arch: arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 20
+        env:
+            SOURCE: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+            SOURCE_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.SOURCE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.23.0'
+                  package-manager-cache: false
+            - name: Verify runner and source, and create physical scratch
+              env:
+                  EXPECT_ARCH: ${{ matrix.arch }}
+              shell: bash
+              run: |
+                  set -eu
+                  test "$RUNNER_OS" = macOS
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(node -p process.arch)" = "$EXPECT_ARCH"
+                  test "$(git rev-parse HEAD)" = "$SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+                  test -z "$(git status --porcelain)"
+                  umask 077
+                  base="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+                  temp="$(mktemp -d "$base/hub-native-temp.XXXXXXXX")"
+                  test "$(cd -- "$temp" && pwd -P)" = "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+            - run: npm ci --ignore-scripts
+            - run: npx playwright install chromium
+            - name: Measure both unchanged cases twice without full-batch load
+              shell: bash
+              run: |
+                  set -eu
+                  npx playwright test tests/ui/console-storage.spec.ts tests/ui/automation-flow.spec.ts \
+                      --grep 'v2 streams full context|open, drag, export and close preserve' \
+                      --workers=1 --repeat-each=2 --retries=0 --trace=off
+                  printf '%s\n' 'Focused diagnostics only; full browser qualification remains separate.'
