@@ -1,7 +1,7 @@
 name: Verify back-to-back exact Linux capture and retirement
 on:
     push:
-        branches: [ci/v060-linux-packaged-save-cancel-20261215]
+        branches: [ci/v060-linux-packaged-save-cancel-decoded-20261215]
 permissions:
     contents: read
 jobs:
@@ -106,6 +106,7 @@ jobs:
                   h="$(realpath controller/.github/diagnostics/linux-capture-fixture)"
                   home="$(mktemp -d "$HOME/.hf.XXXXXXXX")"
                   mkdir -m 700 "$home"/{profile,run,cache,data,config}
+                  node --test "$h/report-witness.test.mjs"
                   node "$h/preflight.mjs"
                   timeout --kill-after=2s 20s node "$h/fixture-api-check.mjs" "$EXACT_SCRATCH/source"
                   app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"

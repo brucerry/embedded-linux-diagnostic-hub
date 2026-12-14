@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
+import {verifyNativeJsonReport} from './report-witness.mjs';
 import {chmod,mkdtemp,writeFile,readdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {readOwnedOutput} from './snapshot.mjs';
 
 // Control only native destination selection; run against a stock, hash-pinned launch.
-export async function exercisePackagedSaveCancel({app,view,root,expect,captureToken}) {
-  assert(/^[A-Za-z0-9_-]{12,100}$/.test(captureToken));
+export async function exercisePackagedSaveCancel({app,view,root,expect,captureEvidence}) {
   const out=await mkdtemp(join(root,'cancel-out-')), name='report.json', filePath=join(out,name);
   await chmod(out,0o700);
   const original=Buffer.from('sentinel: existing file must survive cancellation');
@@ -48,10 +48,9 @@ export async function exercisePackagedSaveCancel({app,view,root,expect,captureTo
     await expect(view.getByText('Export saved.',{exact:true})).toBeVisible({timeout:100000});
     await expect(download).toBeEnabled();
     const bytes=await readOwnedOutput(out,name,128*1024**2);
-    const parsed=JSON.parse(bytes.toString('utf8'));
-    assert(parsed && typeof parsed==='object' && bytes.includes(Buffer.from(captureToken)));
+    const verified=verifyNativeJsonReport(bytes,captureEvidence);
     assert.deepEqual(await readdir(out),[name]);
-    return {diagnosticOnly:true,memoryQualified:false,stage:'awaiting-native-destination',bytes:bytes.length};
+    return {diagnosticOnly:true,memoryQualified:false,stage:'awaiting-native-destination',bytes:bytes.length,...verified};
   }finally{
     if(installed)await app.evaluate(()=>globalThis.__hubTestSaveDestination.restore()).catch(()=>{});
     await rm(out,{recursive:true,force:true});

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {readdir,readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {openFixture} from './ssh-fixture.mjs';
-import {COMMAND,BYTES,NEEDLE} from './payload.mjs';
+import {COMMAND,BYTES} from './payload.mjs';
 import {exercisePackagedSaveCancel} from './packaged-save-draft.mjs';
 import {verifyCapturePayload} from './payload-witness.mjs';
 const [root, deps, executable]=process.argv.slice(2);
@@ -105,7 +105,7 @@ try {
    await expect(retained).toHaveCount(1);
    const capturesView=flow.locator('[aria-label="Stored SSH captures"]').filter({has:page.getByRole('heading',{name:'Stored SSH results',exact:true})});
    await expect(capturesView).toHaveCount(1);
-   report('packaged-save-cancel',await exercisePackagedSaveCancel({app,view:capturesView,root,expect,captureToken:NEEDLE}));
+   report('packaged-save-cancel',await exercisePackagedSaveCancel({app,view:capturesView,root,expect,captureEvidence:{id:hit.id,...raw}}));
 
    await retained.getByRole('button',{name:'Clear retained results',exact:true}).click();
    await flow.getByRole('button',{name:'Delete all stored SSH captures',exact:true}).click();
