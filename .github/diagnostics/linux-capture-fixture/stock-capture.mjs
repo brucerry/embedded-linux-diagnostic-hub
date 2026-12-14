@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {readdir,readFile} from 'node:fs/promises';
+import {readdir,readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {openFixture} from './ssh-fixture.mjs';
 import {COMMAND,BYTES} from './payload.mjs';
@@ -57,11 +57,6 @@ try {
  await flow.getByLabel('Capture device time',{exact:true}).uncheck();
  await step('Review');
  const run=flow.getByRole('button',{name:'Run once',exact:true});
- await expect(run).toBeEnabled({timeout:8000});
- const start=performance.now();await run.click();
- report('run-requested');
- await expect.poll(()=>fixture.completed(),{timeout:65000}).toBe(1);
- report('server-stream-complete',{wallMs:Math.round(performance.now()-start)});
  const captures=path.join(root,'profile','captures-v1');
  const catalog=async()=>{
    const ids=await readdir(captures).catch(error=>{if(error.code==='ENOENT') return [];throw error});
@@ -73,15 +68,45 @@ try {
    }
    return rows;
  };
- let hit;
- await expect.poll(async()=>{const rows=await catalog(); assert.ok(rows.length<=1);hit=rows[0];return !!hit?.result;},{timeout:20000}).toBe(true);
- const capture=hit.meta.capture??hit.meta;
- assert.equal(capture.committedBytes,BYTES);
- assert.equal(capture.state,'complete');
- assert.equal(hit.result.completion,'exit');
- assert.equal(hit.result.exitCode,0);
- const raw=await verifyCapturePayload(path.join(captures,hit.id,'raw.jsonl'),capture.committedBytes,true);
- report('capture-persisted',{wallMs:Math.round(performance.now()-start),bytes:capture.committedBytes,raw,metaKeys:Object.keys(hit.meta),resultKeys:Object.keys(hit.result)});
+ const initial = await readdir(path.join(root, 'profile'));
+ assert.equal(root,process.env.HOME);
+ assert.notEqual(path.dirname(executable),root);
+ assert.equal((await catalog()).length,0);
+ const times=[];
+ for (let ordinal=1;ordinal<=3;ordinal++) {
+   await step('Review');
+   await expect(run).toBeEnabled({timeout:8000});
+   const start=performance.now();
+   await run.click();
+   report('run-requested',{ordinal});
+   await expect.poll(()=>fixture.completed(),{timeout:65000}).toBe(ordinal);
+   let hit;
+   await expect.poll(async()=>{
+     const rows=await catalog(); assert.ok(rows.length<=1);
+     hit=rows[0]; return !!hit?.result;
+   },{timeout:20000}).toBe(true);
+   const capture=hit.meta.capture??hit.meta;
+   assert.equal(capture.committedBytes,BYTES);
+   assert.equal(capture.state,'complete');
+   assert.equal(hit.result.completion,'exit');
+   assert.equal(hit.result.exitCode,0);
+   const file=path.join(captures,hit.id,'raw.jsonl');
+   const raw=await verifyCapturePayload(file,capture.committedBytes,true);
+   assert.ok((await stat(file)).size<=64*1024**2);
+   await expect(flow.locator('.automation-state')).toContainText('Flow finished',{timeout:15000});
+   const retained=flow.locator('.automation-results-heading').filter({hasText:'Stored SSH results'});
+   await expect(retained).toHaveCount(1);
+   await retained.getByRole('button',{name:'Clear retained results',exact:true}).click();
+   await flow.getByRole('button',{name:'Delete all stored SSH captures',exact:true}).click();
+   await expect.poll(async()=> (await catalog()).length,{timeout:15000}).toBe(0);
+   const rawMissing=await stat(file).then(()=>false,e=>{if(e.code==='ENOENT')return true;throw e;});
+   assert.equal(rawMissing,true);
+   const durationMs=Math.round(performance.now()-start);
+   times.push(durationMs);
+   report('capture-and-retire',{ordinal,durationMs,bytes:capture.committedBytes,raw});
+ }
+ assert.equal(fixture.completed(),3);
+ report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
 } catch(error){primary=error;process.exitCode=1;throw error;}
 finally {
  try{if(app){const proc=app.process();await app.close();assert.equal(proc.exitCode,0);report('app-exited',{code:proc.exitCode});}}
