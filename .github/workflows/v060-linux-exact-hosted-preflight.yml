@@ -1,0 +1,84 @@
+name: Verify hosted Linux build custody without binary uploads
+on:
+    push:
+        branches: [ci/v060-linux-exact-hosted-preflight-20261214]
+permissions:
+    contents: read
+jobs:
+    exact-local-rebuild:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 22
+        env:
+            SOURCE: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+            SOURCE_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: controller
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.SOURCE }}
+                  persist-credentials: false
+                  path: source
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Bind exact inputs and check available native-runner capabilities
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$(uname -m)" = x86_64
+                  test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git -C source rev-parse HEAD)" = "$SOURCE"
+                  test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+                  test -z "$(git -C source status --porcelain)"
+                  grep -q '^VERSION_ID="22.04"$' /etc/os-release
+                  test "$(node -p process.versions.node)" = 24.21.0
+                  dpkg-query -W gcc-11 binutils libc6-dev
+                  command -v xvfb-run Xvfb xauth dbus-run-session
+                  if test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse; then
+                      echo 'FUSE device accessible; mounting separately required.'
+                  else
+                      echo 'FUSE unavailable to the runner; exact byte check remains independent.'
+                  fi
+                  umask 077
+                  d="$(mktemp -d "$HOME/.hub-exact.XXXXXXXX")"
+                  n="$(dirname "$(dirname "$(node -p process.execPath)")")"
+                  mkdir -m 700 "$d/node" "$d/source"
+                  cp -a "$n"/. "$d/node/"
+                  chmod -R go-w "$d/node"
+                  git -C source archive --format=tar "$SOURCE" | tar -xf - -C "$d/source"
+                  test ! -e "$d/source/.git"
+                  printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d "$d/source/package-lock.json" | sha256sum -c -
+                  printf '%s  %s\n' 8808ef8899a1691411928ef5dd7dae0537aedc93d3a34e223b2d89692e79c788 "$d/node/include/node/js_native_api.h" | sha256sum -c -
+                  printf 'EXACT_SCRATCH=%s\n' "$d" >> "$GITHUB_ENV"
+                  printf '%s\n' "$d/node/bin" >> "$GITHUB_PATH"
+            - name: Build in the same runner workspace, without remote build metadata or uploads
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(node -p process.execPath)" = "$EXACT_SCRATCH/node/bin/node"
+                  source_epoch="$(git -C source show -s --format=%ct "$SOURCE")"
+                  cd "$EXACT_SCRATCH/source"
+                  export SOURCE_DATE_EPOCH="$source_epoch"
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  env -u GITHUB_ACTIONS -u GITHUB_REPOSITORY -u GITHUB_REF -u GITHUB_SHA                       npm run package:linux
+                  npm run verify:linux
+            - name: Require exact outer and inner package bytes before any later runtime test
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  p=controller/.github/diagnostics/linux-exact-byte-check.sh
+                  printf '%s  %s\n' b832374b42acefb76f103d5de8196acb9ceffeef3074cfca4e3d4c08f24ef6dc "$p" | sha256sum -c -
+                  bash "$p" "$EXACT_SCRATCH/source/release"
+                  printf '%s\n' 'Exact build bytes only. No runtime test, soak, release or binary upload.'
