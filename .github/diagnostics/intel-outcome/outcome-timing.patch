@@ -1,0 +1,77 @@
+diff --git a/src/features/automation/AutomationPage.tsx b/src/features/automation/AutomationPage.tsx
+index 6c0f2cc..e4b7a1d 100644
+--- a/src/features/automation/AutomationPage.tsx
++++ b/src/features/automation/AutomationPage.tsx
+@@ -232,10 +232,24 @@ export default function AutomationPage(props: Props) {
+                     throw Error(reason);
+                 }
+                 try {
++                    const trace = (
++                        window as Window & {
++                            __privateSyntheticOutcomeTrace?: Array<[number, string, number]>;
++                        }
++                    ).__privateSyntheticOutcomeTrace;
++                    const mark = (phase: string) => {
++                        if (trace && r.ordinal >= 1 && r.ordinal <= 20 && trace.length < 100)
++                            trace.push([r.ordinal, phase, Math.round(performance.now())]);
++                    };
++                    mark('repository-open-start');
+                     const repository = await openCaptureRepository();
++                    mark('repository-open-end');
+                     if (!repository.record)
+                         throw Error('Stored command outcome support is unavailable.');
+-                    await repository.record(r.stored.id, outcomeOf(r));
++                    const outcome = outcomeOf(r);
++                    mark('outcome-write-start');
++                    await repository.record(r.stored.id, outcome);
++                    mark('outcome-write-end');
+                 } catch (error) {
+                     setError(
+                         'Raw capture retained; execution metadata could not be saved: ' +
+diff --git a/tests/ui/automation-flow.spec.ts b/tests/ui/automation-flow.spec.ts
+index 14ae15f..028f07f 100644
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -193,6 +193,10 @@ test('bounded maximum commands export with explicit downscale while timers and e
+ }, info) => {
+     test.slow();
+     const traceBaseline = process.env.HUB_FLOW_BASELINE_TRACE === '1';
++    if (traceBaseline)
++        await page.addInitScript(() => {
++            (window as any).__privateSyntheticOutcomeTrace = [];
++        });
+     const flow = await prepare(page, 20, 180, traceBaseline);
+     const commands = Array.from(
+         { length: 20 },
+@@ -437,6 +441,31 @@ test('bounded maximum commands export with explicit downscale while timers and e
+                             .catch(() => null),
+                     ),
+                 );
++            if (traceBaseline)
++                console.info(
++                    'synthetic-outcome-save',
++                    JSON.stringify(
++                        await page
++                            .evaluate(() => (window as any).__privateSyntheticOutcomeTrace)
++                            .catch(() => null),
++                    ),
++                );
++        }
++        if (traceBaseline) {
++            const rows = await page.evaluate(() => (window as any).__privateSyntheticOutcomeTrace);
++            expect(rows).toHaveLength(80);
++            for (let i = 0; i < 20; i++) {
++                const chunk = rows.slice(i * 4, i * 4 + 4) as Array<[number, string, number]>;
++                expect(chunk.map(([id, phase]) => [id, phase])).toEqual(
++                    [
++                        'repository-open-start',
++                        'repository-open-end',
++                        'outcome-write-start',
++                        'outcome-write-end',
++                    ].map((phase) => [i + 1, phase]),
++                );
++                expect(chunk.every((r, j) => j === 0 || r[2] >= chunk[j - 1][2])).toBe(true);
++            }
+         }
+         const baseline = await page.evaluate(() => {
+             clearInterval((window as any).flowHeartbeatTimer);
