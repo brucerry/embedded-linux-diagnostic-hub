@@ -82,6 +82,8 @@ export async function runMacInstallerSmoke() {
         runtime,
         artifacts,
         command: [process.execPath, ...process.execArgv, fileURLToPath(import.meta.url)],
+        // Keep full provenance once in digest-bound stages, not repeated across nine cases.
+        compactCommandEvidence: true,
         startedAt: new Date().toISOString(),
     });
     let root;

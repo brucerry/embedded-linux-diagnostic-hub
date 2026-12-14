@@ -179,6 +179,29 @@ test('compact command evidence retains all 33 parts in digest-bound stages witho
     assert.ok(receipt.cases.every((item) => item.qualificationStatus === 'unverified'));
 });
 
+test('hosted path lengths retain the full helper command within the same byte bound', () => {
+    const runner = '/synthetic/work/' + 'embedded-linux-diagnostic-hub/'.repeat(4);
+    const command = [
+        runner + 'toolcache/node/24.23.0/x64/bin/node',
+        runner + 'app-source/tests/macos-installer-smoke.mjs',
+    ];
+    assert.throws(() => completed({ command }).serialize(), /UTF-8 bound/);
+    const { stageBytes, receiptBytes } = completed({
+        command,
+        compactCommandEvidence: true,
+    }).serialize();
+    const stages = JSON.parse(stageBytes);
+    const receipt = JSON.parse(receiptBytes);
+    assert.deepEqual(stages.command, command);
+    assert.ok(receiptBytes.length <= INSTALLER_RECEIPT_LIMIT);
+    assert.deepEqual(receipt.commandReference, { path: 'stages.json', pointer: '/command' });
+    assert.equal(receipt.status, 'blocked');
+    for (const entry of receipt.cases) {
+        assert.equal(entry.qualificationStatus, 'unverified');
+        assert.equal(entry.evidence[0].sha256, digest(stageBytes));
+    }
+});
+
 test('compact command evidence rejects 34 parts and oversized individual parts', () => {
     const command = compactCommand();
     assert.throws(() =>
