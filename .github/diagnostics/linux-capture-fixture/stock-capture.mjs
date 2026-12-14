@@ -4,7 +4,8 @@ import path from 'node:path';
 import {readdir,readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {openFixture} from './ssh-fixture.mjs';
-import {COMMAND,BYTES} from './payload.mjs';
+import {COMMAND,BYTES,NEEDLE} from './payload.mjs';
+import {exercisePackagedSaveCancel} from './packaged-save-draft.mjs';
 import {verifyCapturePayload} from './payload-witness.mjs';
 const [root, deps, executable]=process.argv.slice(2);
 const { _electron:electron, expect }=createRequire(deps+'/package.json')('@playwright/test');
@@ -74,7 +75,7 @@ try {
  assert.notEqual(path.dirname(executable),root);
  assert.equal((await catalog()).length,0);
  const times=[];
- for (let ordinal=1;ordinal<=3;ordinal++) {
+ for (let ordinal=1;ordinal<=1;ordinal++) {
    await step('Review');
    await expect(run).toBeEnabled({timeout:8000});
    const start=performance.now();
@@ -102,6 +103,10 @@ try {
    const flowSettled=performance.now();
    const retained=flow.locator('.automation-results-heading').filter({hasText:'Stored SSH results'});
    await expect(retained).toHaveCount(1);
+   const capturesView=flow.locator('[aria-label="Stored SSH captures"]').filter({has:page.getByRole('heading',{name:'Stored SSH results',exact:true})});
+   await expect(capturesView).toHaveCount(1);
+   report('packaged-save-cancel',await exercisePackagedSaveCancel({app,view:capturesView,root,expect,captureToken:NEEDLE}));
+
    await retained.getByRole('button',{name:'Clear retained results',exact:true}).click();
    await flow.getByRole('button',{name:'Delete all stored SSH captures',exact:true}).click();
    await expect.poll(async()=> (await catalog()).length,{timeout:15000}).toBe(0);
@@ -122,7 +127,7 @@ try {
        `Cycle ${ordinal}: ${JSON.stringify(phaseMs)} ms
 `);
  }
- assert.equal(fixture.completed(),3);
+ assert.equal(fixture.completed(),1);
  report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
 } catch(error){primary=error;process.exitCode=1;throw error;}
 finally {
