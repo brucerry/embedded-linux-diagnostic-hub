@@ -1,0 +1,60 @@
+name: Hub durable storage runner calibration
+on:
+  push:
+    branches: [ci/v060-linux-durable-storage-20261214]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-linux-durable-storage
+  cancel-in-progress: false
+jobs:
+  storage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@v6
+        with:
+          ref: 449bdb0fb653c893cfbadf55336cce576017d3fb
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+      - name: Verify exact source and locked dependencies
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 449bdb0fb653c893cfbadf55336cce576017d3fb
+          test "$(git rev-parse 'HEAD^{tree}')" = 3e212ae0f8f1285df332171693757a75968fd54e
+          test -z "$(git status --porcelain)"
+          npm ci --ignore-scripts
+          test -z "$(git status --porcelain)"
+      - name: Write, close, reopen and verify 33 MiB of synthetic capture
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          umask 077
+          P=$(mktemp -d "$RUNNER_TEMP/hub-storage.XXXXXXXX")
+          trap 'rm -rf -- "$P"' EXIT
+          FSTYPE="$(findmnt -n -o FSTYPE -T "$P")"
+          case "$FSTYPE" in ext4|xfs) ;; *) echo 'No admitted durable runner filesystem'; exit 1;; esac
+          unset NODE_OPTIONS ELECTRON_RUN_AS_NODE
+          RECEIPT="$P/result.json"
+          timeout --kill-after=3s 55s node --import "$PWD/node_modules/tsx/dist/loader.mjs"             "$GITHUB_WORKSPACE/controller/scripts/ci/v060-durable-storage.mts"             "$PWD" "$P/profile" hosted > "$RECEIPT"
+          FSTYPE="$FSTYPE" node --input-type=module - "$RECEIPT" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const s=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.equal(s.bytes,34603008); assert.equal(s.frames,2112);
+          assert(s.totalMs>0 && s.totalMs<55000);
+          assert.equal(s.actualTransport,false); assert.equal(s.packagedApp,false);
+          assert.equal(s.memoryQualification,false);
+          const receipt={...s,filesystem:process.env.FSTYPE};
+          console.log('::notice title=Hub storage calibration::'+JSON.stringify(receipt));
+          JS
