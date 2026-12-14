@@ -1,7 +1,7 @@
-name: Verify Intel Mac browser fixture timing
+name: Measure Intel Mac flow heartbeat without changing limits
 on:
     push:
-        branches: [ci/v060-macos-intel-browser-fixtures-20261214]
+        branches: [ci/v060-macos-intel-heartbeat-20261214]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-macos-intel-browser-fixtures-20261214' && github.run_attempt == 1
+            'refs/heads/ci/v060-macos-intel-heartbeat-20261214' && github.run_attempt == 1
         strategy:
             fail-fast: false
             matrix:
@@ -58,21 +58,21 @@ jobs:
                   set -eu
                   test "$(git -C .ci-focused-overlay rev-parse HEAD)" = "$GITHUB_SHA"
                   patch=.ci-focused-overlay/.github/diagnostics/v060-intel-browser-fixtures.patch
-                  printf '%s  %s\n' '8e58aa8b79098657d23e5d779f1d21d7b3483f160f7f7d5fa6e4343a76bad513' "$patch" | shasum -a 256 -c -
+                  printf '%s  %s\n' 'f9d81561bdbb22c48fb5e391dce8907d0f231ba350210c62d8e91f4a75a0d0e1' "$patch" | shasum -a 256 -c -
                   git apply --check "$patch"
                   git apply "$patch"
-                  expected="$(printf '%s\n' tests/ui/automation-flow.spec.ts tests/ui/console-storage.spec.ts)"
+                  expected="$(printf '%s\n' tests/ui/automation-flow.spec.ts)"
                   test "$(git diff --name-only)" = "$expected"
                   mv -- .ci-focused-overlay "$TMPDIR/controller"
-                  test "$(git status --porcelain | wc -l | tr -d ' ')" = 2
+                  test "$(git status --porcelain | wc -l | tr -d ' ')" = 1
             - run: npm ci --ignore-scripts
             - run: npx playwright install chromium
-            - name: Verify both scoped fixture changes twice on Intel
+            - name: Measure the original heartbeat case twice on Intel
               shell: bash
               run: |
                   set -eu
-                  npx playwright test tests/ui/console-storage.spec.ts tests/ui/automation-flow.spec.ts \
-                      --grep 'v2 streams full context|open, drag, export and close preserve' \
+                  npx playwright test tests/ui/automation-flow.spec.ts \
+                      --grep 'bounded maximum commands export with explicit downscale' \
                       --workers=1 --repeat-each=2 --retries=0 --trace=off
                   printf '%s\n' 'Focused diagnostics only; full browser qualification remains separate.'
             - name: Restore controller path for checkout cleanup
