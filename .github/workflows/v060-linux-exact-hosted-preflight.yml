@@ -1,7 +1,7 @@
-name: Verify hosted Linux build custody without binary uploads
+name: Verify hosted reproducible Linux packaging without uploads
 on:
     push:
-        branches: [ci/v060-linux-exact-hosted-preflight-20261214]
+        branches: [ci/v060-linux-reproducible-pair-20261214]
 permissions:
     contents: read
 jobs:
@@ -74,11 +74,27 @@ jobs:
                   node scripts/verify-shipping-ssh2.cjs
                   env -u GITHUB_ACTIONS -u GITHUB_REPOSITORY -u GITHUB_REF -u GITHUB_SHA                       npm run package:linux
                   npm run verify:linux
-            - name: Require exact outer and inner package bytes before any later runtime test
+            - name: Normalize prospective copies and require the unchanged package verifier
               shell: bash
               run: |
                   set -euo pipefail
-                  p=controller/.github/diagnostics/linux-exact-byte-check.sh
-                  printf '%s  %s\n' b832374b42acefb76f103d5de8196acb9ceffeef3074cfca4e3d4c08f24ef6dc "$p" | sha256sum -c -
-                  bash "$p" "$EXACT_SCRATCH/source/release"
-                  printf '%s\n' 'Exact build bytes only. No runtime test, soak, release or binary upload.'
+                  tool="$HOME/.cache/electron-builder/appimage@1.0.3/appimage-tools-runtime-20251108-1nlug/mksquashfs"
+                  test -x "$tool"
+                  command -v unsquashfs
+                  printf '%s  %s\n' b4a6ca0d0cde9a665ed6e9adac266dc00c3449b3885a4718a0bcb530ed6d0be8 "$tool" | sha256sum -c -
+                  p="$EXACT_SCRATCH/prospective"
+                  mkdir -m 700 "$p"
+                  bash controller/.github/diagnostics/linux-normalize-prospective.sh "$EXACT_SCRATCH/source" "$p" "$tool"
+                  cd "$EXACT_SCRATCH/source"
+                  node scripts/verify-linux-package.mjs "$p"
+            - name: Compare the prospective pair against the independently rebuilt local bytes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd "$EXACT_SCRATCH/prospective"
+                  sha256sum Diagnostic-Hub-linux-x64.AppImage Diagnostic-Hub-linux-x64.tar.gz
+                  sha256sum --check --strict <<'HASHES'
+                  8aae765d6541fc7eaec84473d250bc89518a4f625db1348e0d9935f973a9ed68  Diagnostic-Hub-linux-x64.AppImage
+                  122de6046514f70a64313cf7563cb91f81d7183130d5624026bb689251bd7b83  Diagnostic-Hub-linux-x64.tar.gz
+                  HASHES
+                  printf '%s\n' 'Reproducible package bytes only. No soak, runtime qualification or binary upload.'
