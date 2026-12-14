@@ -1,0 +1,46 @@
+name: Diagnose current Mac installer lifecycle
+on:
+    push:
+        branches: [ci/v060-macos-current-native-20261214]
+permissions:
+    contents: read
+jobs:
+    native:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-macos-current-native-20261214' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 45
+        env:
+            HUB_PRODUCT_SHA: 449bdb0fb653c893cfbadf55336cce576017d3fb
+            HUB_PRODUCT_TREE: 3e212ae0f8f1285df332171693757a75968fd54e
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  persist-credentials: false
+            - name: Verify the frozen source before building
+              run: |
+                  set -eu
+                  test "$RUNNER_OS" = macOS
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git status --porcelain)"
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-sha: ${{ env.HUB_PRODUCT_SHA }}
