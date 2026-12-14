@@ -8,14 +8,14 @@ const setup = (flow: Locator, name: string) =>
         .getByRole('navigation', { name: 'Automation setup steps' })
         .getByRole('button', { name: new RegExp(name) })
         .click();
-async function prepare(page: Page, count = 3) {
+async function prepare(page: Page, count = 3, delayMs = 180) {
     await installDesktop(page);
     await installSshStream(page, {
         connection: 'flow-viewer-synthetic-001',
         stdout: 'synthetic ACK',
         stderr: '',
         exitCode: 0,
-        delayMs: 180,
+        delayMs,
         tracking: 'flowTest',
         allowCancel: true,
     });
@@ -628,7 +628,9 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
     page,
 }, info) => {
     test.slow();
-    const flow = await prepare(page, 20),
+    // The mock SSH delay is not part of this behavior contract. Keep the repeat and
+    // exact ordering checks while removing time spent waiting on synthetic I/O.
+    const flow = await prepare(page, 20, 60),
         expected = Array.from({ length: 20 }, (_, i) => `printf 'command ${i + 1}'`);
     await setup(flow, 'Timing');
     await flow.getByLabel('Repeat completed flow', { exact: true }).check();

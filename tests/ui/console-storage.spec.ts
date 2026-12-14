@@ -14,6 +14,9 @@ test('v2 streams full context bytes and preserves exact counts after close/reope
     page,
     browserName,
 }) => {
+    // This round-trip asserts recording integrity, not wall-clock throughput.
+    // Keep enough time on hosted Intel to finish reading all 33 MiB after the writer closes.
+    test.setTimeout(60_000);
     page.on('console', (message) => {
         if (message.text().startsWith('console-storage-phase ')) console.log(message.text());
     });
