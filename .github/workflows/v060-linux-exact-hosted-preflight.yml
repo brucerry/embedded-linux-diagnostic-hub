@@ -1,7 +1,7 @@
-name: Verify hosted reproducible Linux packaging without uploads
+name: Verify native FUSE launch on the independently reproduced hosted Linux package
 on:
     push:
-        branches: [ci/v060-linux-reproducible-pair-20261214]
+        branches: [ci/v060-linux-normalized-fuse-20261214]
 permissions:
     contents: read
 jobs:
@@ -45,10 +45,10 @@ jobs:
                   test "$(node -p process.versions.node)" = 24.21.0
                   dpkg-query -W gcc-11 binutils libc6-dev
                   command -v xvfb-run Xvfb xauth dbus-run-session
-                  if test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse; then
-                      echo 'FUSE device accessible; mounting separately required.'
-                  else
-                      echo 'FUSE unavailable to the runner; exact byte check remains independent.'
+                  test -x /usr/bin/fusermount3
+                  if ! { test -c /dev/fuse && test -r /dev/fuse && test -w /dev/fuse; }; then
+                      echo 'FUSE device unavailable on the standard runner; no extraction fallback.'
+                      exit 1
                   fi
                   umask 077
                   d="$(mktemp -d "$HOME/.hub-exact.XXXXXXXX")"
@@ -87,14 +87,29 @@ jobs:
                   bash controller/.github/diagnostics/linux-normalize-prospective.sh "$EXACT_SCRATCH/source" "$p" "$tool"
                   cd "$EXACT_SCRATCH/source"
                   node scripts/verify-linux-package.mjs "$p"
-            - name: Compare the prospective pair against the independently rebuilt local bytes
+            - name:
+                  Compare the prospective pair against the two independently rebuilt hosted packages
               shell: bash
               run: |
                   set -euo pipefail
                   cd "$EXACT_SCRATCH/prospective"
                   sha256sum Diagnostic-Hub-linux-x64.AppImage Diagnostic-Hub-linux-x64.tar.gz
                   sha256sum --check --strict <<'HASHES'
-                  8aae765d6541fc7eaec84473d250bc89518a4f625db1348e0d9935f973a9ed68  Diagnostic-Hub-linux-x64.AppImage
-                  122de6046514f70a64313cf7563cb91f81d7183130d5624026bb689251bd7b83  Diagnostic-Hub-linux-x64.tar.gz
+                  5a0bef46502770c7b661c03b774a0403f044df80989d2d984b891de43def607f  Diagnostic-Hub-linux-x64.AppImage
+                  1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
-                  printf '%s\n' 'Reproducible package bytes only. No soak, runtime qualification or binary upload.'
+                  printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
+            - name: Verify owned window, normal exit and automatic FUSE unmount
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  home="$(mktemp -d "$HOME/.hf.XXXXXXXX")"
+                  test -d "$home"
+                  mkdir -m 700 "$home"/{cache,data,config}
+                  cp controller/.github/diagnostics/linux-window-close.py "$home/window-close.py"
+                  cp controller/.github/diagnostics/linux-fuse-launch-probe.py "$home/probe.py"
+                  app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"
+                  unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE NODE_OPTIONS WAYLAND_DISPLAY
+                  timeout --kill-after=5s 45s xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' \
+                      env HOME="$home" LANG=C.UTF-8 python3 -IB "$home/probe.py" "$home" "$app"
+                  printf '%s\n' 'Native hosted launch diagnostic only; no release or memory qualification.'
