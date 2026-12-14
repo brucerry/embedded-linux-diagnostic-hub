@@ -718,7 +718,11 @@ export async function exerciseProductResultsReadFault(
 }
 
 /** Caller provides only real produced IDs/bytes; no fixture seed or ownership fake is implemented. */
-export async function exerciseProductResults(page: Page, input: ProductResultsOptions) {
+export async function exerciseProductResults(
+    page: Page,
+    input: ProductResultsOptions,
+    selectedNativeSaveProbe?: (view: Locator, selected: readonly ResultsCapture[]) => Promise<void>,
+) {
     assert.ok(path.isAbsolute(input.evidenceDirectory));
     assert.ok(Number.isSafeInteger(input.maxDownloadBytes) && input.maxDownloadBytes > 0);
     assert.ok(input.catalog.length <= 500 && input.selection.length > 0);
@@ -814,6 +818,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     const covered = ['stored-results-bounded-pages'];
     if (selectedPages.size > 1) covered.push('stored-results-cross-page-selection');
     await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
+    await selectedNativeSaveProbe?.(view, input.selection);
     const exports = [];
     for (const format of ['json', 'csv', 'markdown', 'text'] as const) {
         exports.push(

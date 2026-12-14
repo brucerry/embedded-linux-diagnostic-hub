@@ -90,7 +90,11 @@ export async function createQualificationDriver(context: {
 }): Promise<QualificationDriver & { inspect(): Promise<unknown> }> {
     const admit = productStartup(context);
     admit();
-    if (context.lane === 'desktop') return createNativeAggregateDriver(context);
+    if (context.lane === 'desktop') {
+        if (process.env.HUB_DIAGNOSTIC_NATIVE_SAVE_PROBE !== '1')
+            return createNativeAggregateDriver(context);
+        return createNativeAggregateDriver({ ...context, diagnosticNativeSaveProbe: true });
+    }
     assert.ok(['browser', 'gateway'].includes(context.lane), 'Unknown aggregate lane.');
     assert.ok(['normal', 'forced'].includes(context.gcMode));
     assert.equal(

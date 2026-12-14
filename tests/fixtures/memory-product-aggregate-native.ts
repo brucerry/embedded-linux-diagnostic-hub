@@ -3,7 +3,7 @@ import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CDPSession } from '@playwright/test';
+import { expect, type CDPSession } from '@playwright/test';
 import { createProductNative } from './memory-product-native-host';
 import { createProductGateway } from './memory-product-gateway';
 import {
@@ -15,7 +15,9 @@ import {
     exerciseProductSerialLifecycle,
     type ProductSerialLifecycleCase,
 } from './memory-product-serial-lifecycle';
-import { exerciseProductResults, type ResultsCapture } from './memory-product-results-ui';
+import { exerciseProductResults, inspectProductResultsReport, type ResultsCapture } from './memory-product-results-ui';
+import { exerciseNativeSave } from './native-save/save-flow.mjs';
+import { prepareSaveUi } from './native-save/playwright-save-ui.mjs';
 import {
     aggregateSupported,
     aggregateCaptureAccounting,
@@ -48,6 +50,7 @@ export async function createNativeAggregateDriver(context: {
     component?: boolean;
     signal?: AbortSignal;
     workDeadlineMs?: number;
+    diagnosticNativeSaveProbe?: boolean;
     emit(stage: string, data: unknown): Promise<void>;
 }): Promise<QualificationDriver & { inspect(): Promise<unknown> }> {
     const admit = productStartup(context);
@@ -305,7 +308,21 @@ export async function createNativeAggregateDriver(context: {
                     clear: 'none',
                     reopen: 'none',
                     nativeDownload: host!.reportDownload,
-                });
+                }, context.diagnosticNativeSaveProbe ? async (view, selected) => {
+                    const outputRoot = await fs.mkdtemp(path.join(path.dirname(context.profile), 'save-probe-'));
+                    try {
+                        const ui = await prepareSaveUi(view, expect);
+                        const receipt = await exerciseNativeSave({
+                            host: host!,
+                            outputRoot, ui, signal: context.signal,
+                            verifyRetry: (bytes: Uint8Array) =>
+                                inspectProductResultsReport('json', bytes, selected).identityAttested,
+                        });
+                        await context.emit('native-save-diagnostic', receipt);
+                    } finally {
+                        await fs.rm(outputRoot, { recursive: true, force: true });
+                    }
+                } : undefined);
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
                     filtered: results.exports[4].captureIds!,

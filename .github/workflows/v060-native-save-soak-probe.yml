@@ -1,0 +1,51 @@
+name: One-cycle Linux Save soak probe
+on:
+    push:
+        branches: [ci/v060-native-save-soak-probe-20261215]
+permissions:
+    contents: read
+jobs:
+    native-save-probe:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false &&
+            github.event_name == 'push' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.21.0'
+                  package-manager-cache: false
+            - name: Install locked dependencies and Electron only
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(uname -m)" = x86_64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  command -v Xvfb xvfb-run xauth dbus-run-session
+                  npm ci --ignore-scripts
+                  node node_modules/electron/install.js
+                  test -x node_modules/electron/dist/electron
+                  test ! -e node_modules/ssh2/lib/protocol/crypto/build/Release/sshcrypto.node
+            - name: Verify type safety and fixture tests
+              run: |
+                  set -euo pipefail
+                  node node_modules/typescript/bin/tsc --noEmit
+                  node --import tsx --test tests/memory-product-aggregate.test.ts tests/memory-product-teardown-ack.test.ts
+            - name: Exercise instrumented native Save and clean shutdown
+              env:
+                  HUB_DIAGNOSTIC_NATIVE_SAVE_PROBE: '1'
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  p="$(mktemp -d "$HOME/.hub-native-save.XXXXXXXX")"
+                  mkdir -m 700 "$p"/{runtime,config,cache,data}
+                  export XDG_RUNTIME_DIR="$p/runtime" XDG_CONFIG_HOME="$p/config" XDG_CACHE_HOME="$p/cache" XDG_DATA_HOME="$p/data"
+                  unset WAYLAND_DISPLAY ELECTRON_RUN_AS_NODE NODE_OPTIONS
+                  timeout --kill-after=10s 260s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
+                      dbus-run-session -- node --import tsx tests/fixtures/native-save/one-cycle.mts "$p"
