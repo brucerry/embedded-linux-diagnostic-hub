@@ -1,7 +1,7 @@
 name: Verify native FUSE launch on the independently reproduced hosted Linux package
 on:
     push:
-        branches: [ci/v060-linux-window-admission-20261215]
+        branches: [ci/v060-linux-window-display-pin-20261215]
 permissions:
     contents: read
 jobs:
@@ -110,6 +110,6 @@ jobs:
                   cp controller/.github/diagnostics/linux-fuse-launch-probe.py "$home/probe.py"
                   app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"
                   unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE NODE_OPTIONS WAYLAND_DISPLAY
-                  timeout --kill-after=5s 45s xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' \
+                  timeout --kill-after=5s 45s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
                       env HOME="$home" LANG=C.UTF-8 python3 -IB "$home/probe.py" "$home" "$app"
                   printf '%s\n' 'Native hosted launch diagnostic only; no release or memory qualification.'
