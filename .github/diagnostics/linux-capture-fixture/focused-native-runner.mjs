@@ -36,5 +36,17 @@ export function composeFocusedRunner(source,pin){
    });
    report('instrumented-save-witness',retry);`+s.slice(b);
  assert(!s.includes('visible-fuse-window') && !s.includes('APPIMAGE_EXTRACT_AND_RUN ='));
+ s=replaceOnce(s,"import { appendFile } from 'node:fs/promises';","import { appendFile } from 'node:fs/promises';\nimport {randomBytes} from 'node:crypto';\nimport {readOwnedOutput} from './native-save/snapshot.mjs';");
+ s=replaceOnce(s,'let app, primary;', "const nonce=randomBytes(16).toString('hex');\nlet app, primary;");
+ s=replaceOnce(s,"TMPDIR:'/tmp'}","TMPDIR:'/tmp',HUB_DIAGNOSTIC_SAVE_NONCE:nonce}");
+ s=replaceOnce(s,"assert.equal(proc.exitCode,0);report('app-exited',{code:proc.exitCode});",
+ `assert.equal(proc.exitCode,0);
+ if(!primary){
+   const raw=await readOwnedOutput(path.join(root,'profile'),'native-save-quit-'+nonce+'.json',4096);
+   const quit=JSON.parse(raw.toString('utf8'));
+   assert.deepEqual(quit,{nonce,pid:proc.pid,candidate:'1eacd58f9ac005b3ea4e6979acaca70b5dba3cda',receipt:{source:'native-will-quit',sawActive:true,hostObserved:true,joined:true,exportOwners:0,memoryQualified:false}});
+   report('native-save-quit-receipt',{verified:true});
+ }
+ report('app-exited',{code:proc.exitCode});`);
  return s;
 }

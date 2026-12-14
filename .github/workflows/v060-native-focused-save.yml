@@ -1,7 +1,7 @@
-name: Exact-source instrumented Linux Save probe
+name: Exact-source instrumented Linux Save and quit probe
 on:
     push:
-        branches: [ci/v060-native-focused-save-20261215]
+        branches: [ci/v060-native-focused-quit-20261215]
 permissions:
     contents: read
 jobs:
