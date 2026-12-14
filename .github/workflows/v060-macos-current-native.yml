@@ -1,0 +1,75 @@
+name: Diagnose Mac installers independently of pending browser gate
+on:
+    push:
+        branches: [ci/v060-macos-source-receipts-20261214]
+permissions:
+    contents: read
+jobs:
+    native:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-macos-source-receipts-20261214' && github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                      lane: native
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+                      lane: native
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 80
+        env:
+            HUB_PRODUCT_SHA: 8966f5dc4aa48d5483d303ec2e3c73cac7feffe2
+            HUB_PRODUCT_TREE: 93fe5c35f5408febe42127df29c5e759fc6ced5e
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: app-source
+                  persist-credentials: false
+            - name: Verify the frozen source before building
+              working-directory: app-source
+              run: |
+                  set -eu
+                  test "$RUNNER_OS" = macOS
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git status --porcelain)"
+            - name: Use a runner-owned physical temporary directory
+              shell: bash
+              run: |
+                  set -eu
+                  umask 077
+                  base="$(cd -- "$RUNNER_TEMP" && pwd -P)"
+                  temp="$(mktemp -d "$base/hub-native-temp.XXXXXXXX")"
+                  test -d "$temp"
+                  test "$(cd -- "$temp" && pwd -P)" = "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+            - name: Materialize the exact CI-only split action
+              uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: .ci-mac-lanes
+                  persist-credentials: false
+            - name: Verify the pinned diagnostic controller
+              shell: bash
+              run: |
+                  set -eu
+                  test "$(git -C .ci-mac-lanes rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git -C app-source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git -C app-source rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  printf '%s\n' 'Installer diagnostic only; separate browser checks still required.'
+            - uses: ./.ci-mac-lanes/.github/actions/macos-split
+              with:
+                  source-dir: app-source
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-sha: ${{ env.HUB_PRODUCT_SHA }}
+                  lane: ${{ matrix.lane }}
