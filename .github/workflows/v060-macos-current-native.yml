@@ -1,7 +1,7 @@
 name: Diagnose Mac installers independently of pending browser gate
 on:
     push:
-        branches: [ci/v060-macos-parallel-lanes-20261214]
+        branches: [ci/v060-macos-sibling-lanes-20261214]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-macos-parallel-lanes-20261214' && github.run_attempt == 1
+            'refs/heads/ci/v060-macos-sibling-lanes-20261214' && github.run_attempt == 1
         strategy:
             fail-fast: false
             matrix:
@@ -31,8 +31,10 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: app-source
                   persist-credentials: false
             - name: Verify the frozen source before building
+              working-directory: app-source
               run: |
                   set -eu
                   test "$RUNNER_OS" = macOS
@@ -61,11 +63,12 @@ jobs:
               run: |
                   set -eu
                   test "$(git -C .ci-mac-lanes rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
-                  test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test "$(git -C app-source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git -C app-source rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
                   printf '%s\n' 'Installer diagnostic only; separate unchanged browser checks still required.'
             - uses: ./.ci-mac-lanes/.github/actions/macos-split
               with:
+                  source-dir: app-source
                   arch: ${{ matrix.arch }}
                   app-dir: ${{ matrix.app-dir }}
                   source-sha: ${{ env.HUB_PRODUCT_SHA }}
