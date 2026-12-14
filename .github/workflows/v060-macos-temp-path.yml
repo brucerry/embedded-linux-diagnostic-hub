@@ -1,0 +1,99 @@
+name: Diagnose macOS test temporary path
+on:
+  push:
+    branches: [ci/v060-macos-temp-path-20261214]
+permissions:
+  contents: read
+jobs:
+  native-temp-path:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event.repository.private == false && github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/v060-macos-temp-path-20261214' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    env:
+      HUB_PRODUCT_SHA: 442473b4f67bfccf5f8729997d9d6a70d55b2fe8
+      HUB_PRODUCT_TREE: e7ac66baf56d4f219e9ac948fa201d69b3bd147f
+      HUB_MAC_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.HUB_PRODUCT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check source, runner and locked dependencies
+        run: |
+          set -eu
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+          test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+          test -z "$(git status --porcelain)"
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+      - name: Compare default and physical paths with bounded tests
+        run: |
+          python3 -B - <<'PY'
+          import json, os, signal, subprocess, tempfile
+          from pathlib import Path
+
+          tests = [
+              ("broker", "capture-export-broker", "export tokens reject other clients"),
+              ("catalog", "capture-index-lifecycle", "rebuilding a disposable index preserves legacy metadata"),
+              ("gateway", "console-protocol", "actual authenticated GatewayClient carries"),
+          ]
+          node_tmp = subprocess.check_output(
+              ["node", "-p", 'require("node:os").tmpdir()'], text=True
+          ).strip()
+          default_is_alias = os.path.abspath(node_tmp) != os.path.realpath(node_tmp)
+          results = {}
+          with tempfile.TemporaryDirectory(prefix="hub-temp-path-", dir=os.path.realpath(os.environ["RUNNER_TEMP"])) as root:
+              physical = Path(root, "physical")
+              physical.mkdir(mode=0o700)
+              assert str(physical.resolve(strict=True)) == str(physical)
+              for mode in ("default", "physical"):
+                  env = os.environ.copy()
+                  if mode == "physical":
+                      env.update(TMPDIR=str(physical), TMP=str(physical), TEMP=str(physical))
+                  for name, file, pattern in tests:
+                      argv = ["node", "--import", "tsx", "--test", "--test-timeout=12000",
+                              "--test-name-pattern=" + pattern, "tests/" + file + ".test.ts"]
+                      with tempfile.TemporaryFile() as capture:
+                          child = subprocess.Popen(argv, env=env, stdout=capture,
+                                                   stderr=subprocess.STDOUT, start_new_session=True)
+                          try:
+                              code = child.wait(timeout=18)
+                              timed_out = False
+                          except subprocess.TimeoutExpired:
+                              try:
+                                  os.killpg(child.pid, signal.SIGKILL)
+                              except ProcessLookupError:
+                                  pass
+                              code = child.wait(timeout=5)
+                              timed_out = True
+                          capture.seek(0)
+                          output = capture.read(524288).decode("utf-8", "replace")
+                          results[f"{mode}:{name}"] = {
+                              "exit": code, "timedOut": timed_out,
+                              "unaliasedPathError": "must be physical, unaliased directories." in output or
+                                  "requires physical, unaliased directories." in output,
+                              "oneTestPassed": "ℹ pass 1" in output and "ℹ fail 0" in output,
+                          }
+              print(json.dumps({"releaseAcceptance": False, "defaultIsAlias": default_is_alias,
+                                "results": results}, sort_keys=True))
+              if any(not results[f"physical:{name}"]["oneTestPassed"] or
+                     results[f"physical:{name}"]["exit"] != 0 for name, _, _ in tests):
+                  raise SystemExit("Physical temporary path did not pass all diagnostic cases")
+          PY
