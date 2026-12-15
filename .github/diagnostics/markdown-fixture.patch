@@ -1,0 +1,13 @@
+--- a/tests/capture-storage.test.ts
++++ b/tests/capture-storage.test.ts
+@@ -42,7 +42,9 @@
+     receivedAt: stamp,
+ });
+ async function fixture(t: TestContext) {
+-    const temp = path.resolve(os.tmpdir()),
++    // macOS can report an alias for the trusted temporary parent. Keep the owned
++    // profile physical without relaxing the capture store’s path checks.
++    const temp = await fs.realpath(os.tmpdir()),
+         profile = await fs.mkdtemp(path.join(temp, 'hub-capture-storage-'));
+     const store = await NativeCaptureStore.open(profile, { profileOwned: true });
+     t.after(async () => {

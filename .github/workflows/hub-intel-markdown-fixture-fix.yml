@@ -1,0 +1,61 @@
+name: Intel Markdown fixture patch verification
+on:
+  push:
+    branches: [ci/v060-intel-markdown-fixture-fix-20261215]
+permissions:
+  contents: read
+jobs:
+  intel-markdown:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      PRODUCT: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+      TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: controller
+          persist-credentials: false
+      - name: Bind exact source and untouched browser contract
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test "$(git hash-object tests/ui/automation-flow.spec.ts)" = ed77cf54b514219e235101d6d2ccb6a2bfd4ff78
+          test "$(git hash-object playwright.config.ts)" = 1fdd1dfcda3e6f70af5e36e8147dda351533a1b0
+          test "$(git hash-object package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+          test -z "$(git status --porcelain)"
+      - name: Install pinned dependencies and project Chromium
+        working-directory: product
+        run: |
+          set -euo pipefail
+          npm ci
+          ./node_modules/.bin/playwright install chromium
+      - name: Apply only the test fixture correction
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/capture-storage.test.ts)" = 071a32d3a1949f85d2b5e9b726e7da2ea3640596
+          test "$(git hash-object ../controller/.github/diagnostics/markdown-fixture.patch)" = f9f3de59ee34ff77f9f6be345ee98a1d4670911e
+          git apply --check ../controller/.github/diagnostics/markdown-fixture.patch
+          git apply ../controller/.github/diagnostics/markdown-fixture.patch
+          test "$(git diff --name-only)" = tests/capture-storage.test.ts
+          test "$(git hash-object electron/capture-store.ts)" = 169946f5b91a421e7606ac285d27dce0982b238c
+          node -e 'const fs=require("node:fs"),os=require("node:os"),p=require("node:path");if(fs.realpathSync(os.tmpdir())===p.resolve(os.tmpdir()))process.exit(1);console.log("::notice::Stock aliased temporary path is present")'
+      - name: Verify targeted Chromium Markdown with stock aliased temp root
+        working-directory: product
+        run: |
+          set -euo pipefail
+          npm run test:e2e -- tests/ui/capture-storage.spec.ts --grep 'representative rich Markdown renders as a summary table' --retries=0
