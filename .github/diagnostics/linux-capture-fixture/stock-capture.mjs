@@ -11,6 +11,7 @@ import {verifyCapturePayload} from './payload-witness.mjs';
 import {admitStockAppImage} from './archive.mjs';
 import {receipt as admissionCause} from './admission-cause.mjs';
 import {privateProfileFrame} from './profile-binding.mjs';
+import {readAdmittedMainMemory} from './collect.mjs';
 const phase=name=>process.stderr.write('HUB_APP_PHASE '+name+'\n');
 phase('module-enter');
 const [root, deps, executable, expectedAsarSHA256]=process.argv.slice(2);
@@ -55,6 +56,17 @@ try {
  }
  phase('bundle-admitted');
  assert.equal(admission.qualified,false);
+ const recordMemory=async(label)=>{
+   try{
+     const sample=await readAdmittedMainMemory(app.process(),profile,admission);
+     phase('main-memory-'+label);
+     if(process.env.GITHUB_STEP_SUMMARY)
+       await appendFile(process.env.GITHUB_STEP_SUMMARY,`App main only, ${label}: RSS ${sample.Rss} KiB; PSS ${sample.Pss} KiB. Diagnostic, not a soak.\n`);
+   }catch(error){
+     process.stderr.write('HUB_MEMORY_SAMPLE '+label+' '+admissionCause(error)+'\n');throw error;
+   }
+ };
+ await recordMemory('before');
  process.stderr.write('Matched owned Electron main and mounted ASAR to the independently pinned Linux tar.\n');
  report('visible-fuse-window');
  await page.getByRole('button',{name:'Connect device',exact:true}).click({timeout:9000});
@@ -162,6 +174,7 @@ try {
 `);
  }
  assert.equal(fixture.completed(),1);
+ await recordMemory('after');
  report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
 } catch(error){primary=error;process.exitCode=1;throw error;}
 finally {

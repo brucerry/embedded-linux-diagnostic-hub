@@ -4,6 +4,7 @@ import {ChildProcess} from 'node:child_process';
 import {frameStartTicks} from './identity.mjs';
 import {bindOwnedAppMain} from './lineage.mjs';
 import {shape} from './profile-shape.mjs';
+import {preciseSmapsKb} from './smaps.mjs';
 const readCap = async (file, cap) => {
   const fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW);
   try{
@@ -18,6 +19,20 @@ const readCap = async (file, cap) => {
     return new TextDecoder('utf-8',{fatal:true}).decode(b.subarray(0,n));
   }finally{await fd.close()}
 };
+
+// This measures only the admitted app main, not the process tree or a soak.
+export async function readAdmittedMainMemory(child, profile, admission, signal) {
+  assert(admission?.kind==='exact-fuse-process-admission'&&admission.qualified===false);
+  const collect=()=>collectOwnedProcess(child,profile,signal,admission.pid);
+  const before=await collect();
+  assert.equal(frameStartTicks(before.initialStat,admission.pid),admission.startTicks);
+  const live=preciseSmapsKb(await readCap('/proc/'+admission.pid+'/smaps_rollup',16384));
+  const after=await collect();
+  assert.equal(frameStartTicks(after.finalStat,admission.pid),admission.startTicks);
+  assert.equal(before.exe,after.exe);assert.equal(before.bootId,after.bootId);
+  assert(live.Rss>0&&live.Pss>0);
+  return live;
+}
 
 // Use only a process object launched by this supervisor. This checks a live
 // identity frame, not an AppImage or its ASAR. No signal is sent here.
