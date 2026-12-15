@@ -204,13 +204,14 @@ async function main() {
         negative: 'memory-resource-negative.ts',
         soak: 'memory-resource-soak.ts',
         'gateway-smoke': 'memory-resource-gateway-smoke.ts',
+        'native-held-reload-smoke': 'memory-product-native-held-reload-smoke.mts',
         self: 'memory-resource-adoption.test.ts',
         identity: 'memory-resource-invocation.ts',
         policy: 'memory-resource-invocation.ts',
     };
     assert.ok(
         mode && Object.hasOwn(entries, mode),
-        'Use --entry=fast|calibrate|negative|soak|gateway-smoke|self|identity|policy.',
+        'Use --entry=fast|calibrate|negative|soak|gateway-smoke|native-held-reload-smoke|self|identity|policy.',
     );
     const profile = await prepareMemoryRuntime();
     const forwarded = process.argv.slice(2).filter((value) => value !== argument);

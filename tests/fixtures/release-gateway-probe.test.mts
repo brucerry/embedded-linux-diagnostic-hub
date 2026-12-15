@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { instrumentProductSource } from './memory-product-instrument';
+import { transformSync } from 'esbuild';
+const root = new URL('../../', import.meta.url);
+const read = (file: string) => readFileSync(new URL(file, root), 'utf8');
+test('candidate gateway probe wraps the full reader and still rejects changed bytes', () => {
+    const file = 'src/services/GatewayClient.ts';
+    const source = read(file);
+    const result = instrumentProductSource(source, '/' + file, 'release-1eacd58')!;
+    assert.match(result.code, /__trackProduct\('gateway', this, 'release-1eacd58'\)/);
+    const start = result.code.indexOf("__trackProductTask(this, 'httpReader'");
+    const end = result.code.indexOf('return ready;', start);
+    const reader = result.code.slice(start, end);
+    assert(start > 0 && end > start);
+    assert(reader.indexOf('await reader.cancel()') > reader.indexOf('await reader.read()'));
+    assert(reader.indexOf('reader.releaseLock()') > reader.indexOf('await reader.cancel()'));
+    assert.doesNotThrow(() => transformSync(result.code, { loader: 'ts' }));
+    assert.throws(() => instrumentProductSource(source + '\n', '/' + file, 'release-1eacd58'), /preimage/);
+    assert.throws(() => instrumentProductSource(source, '/' + file, 'current-e9bb9bc'), /preimage/);
+});

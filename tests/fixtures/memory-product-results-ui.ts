@@ -70,6 +70,7 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    nativeRefusal?: (action: () => Promise<void>) => Promise<void>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -905,10 +906,16 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     page.on('download', refusalListener);
     const browserRefusalBaseline = input.browserDownloads?.count();
     try {
-        await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
-        await expect(view.getByRole('alert')).toContainText(
-            'No stored captures match this export.',
-        );
+        const attempt = async (expected: string) => {
+            await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
+            await expect(view.getByRole('alert')).toContainText(expected);
+        };
+        if (input.nativeRefusal) {
+            await view.getByLabel('Export format', { exact: true }).selectOption('json');
+            await input.nativeRefusal(() => attempt('Native Results export did not complete.'));
+        } else {
+            await attempt('No stored captures match this export.');
+        }
         await expect(
             view.getByRole('button', { name: 'Download QA results', exact: true }),
         ).toBeEnabled();
