@@ -147,6 +147,7 @@ jobs:
                       grep -E '^HUB_LAUNCH_(ENTER (xvfb|dbus|node)|EXIT (xvfb|dbus|node) [0-9]{1,3})$' "$launch_trace" | head -n 6 || :
                       grep -E '^HUB_DIRECT_XVFB_(READY|AUTH_FAILED|SERVER_FAILED|READINESS_TIMEOUT|NO_DISPLAY|MISSING (Xvfb|xauth|mcookie|node|timeout))$' "$launch_trace" | head -n 4 || :
                       grep -E '^HUB_APP_PHASE (module-enter|dependencies-ready|fixture-ready|launch-enter|launched|window-ready|fuse-window-ready|pid-ready|bundle-admitted)$' "$launch_trace" | head -n 9 || :
+                      grep -E '^HUB_APP_ADMISSION (ERR_ASSERTION|EACCES|EPERM|ENOENT|ELOOP|ENOTDIR|EINVAL|OTHER) ((archive|collect|lineage|identity):[1-9][0-9]{0,3}|unknown)$' "$launch_trace" | head -n 1 || :
                       if [[ -f "$display_home/xvfb.log" ]]; then
                           bash "$h/classify-xvfb.sh" "$launch_trace" "$display_home/xvfb.log"
                       fi

@@ -9,6 +9,7 @@ import {exerciseRejectedNativeDestination} from './packaged-save-recovery.mjs';
 import {exercisePackagedSaveCancel} from './packaged-save-draft.mjs';
 import {verifyCapturePayload} from './payload-witness.mjs';
 import {admitStockAppImage} from './archive.mjs';
+import {receipt as admissionCause} from './admission-cause.mjs';
 const phase=name=>process.stderr.write('HUB_APP_PHASE '+name+'\n');
 phase('module-enter');
 const [root, deps, executable, expectedAsarSHA256]=process.argv.slice(2);
@@ -36,7 +37,9 @@ try {
  phase('fuse-window-ready');
  const observedMainPid=await app.evaluate(()=>process.pid);
  phase('pid-ready');
- const admission=await admitStockAppImage({launcher:app.process(),observedMainPid,profile:root+'/profile',expectedAsarSHA256});
+ let admission;
+ try {admission=await admitStockAppImage({launcher:app.process(),observedMainPid,profile:root+'/profile',expectedAsarSHA256});}
+ catch(error){process.stderr.write('HUB_APP_ADMISSION '+admissionCause(error)+'\n');throw error;}
  phase('bundle-admitted');
  assert.equal(admission.qualified,false);
  process.stderr.write('Matched owned Electron main and mounted ASAR to the independently pinned Linux tar.\n');
