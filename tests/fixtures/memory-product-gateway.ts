@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { isolatedGateway } from './memory-resource-gateway-process';
-import { verifyProductHostObservation } from './memory-product-current-observer';
+import { verifyProductHostObservation } from './memory-product-host-ownership';
 import type { ProductTargetControl, ProductTargetSnapshot } from './memory-product-gateway-target';
 
 /** Real product gateway in its own process plus a private synthetic authenticated SSH target. */
@@ -11,18 +11,24 @@ export async function createProductGateway(context: {
     origin: string;
     gcMode: string;
     profile: string;
+    sourceProfile?: 'release-1eacd58';
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     assert.ok(context.profile, 'A private qualification profile identity is required.');
+    const source = context.sourceProfile ?? 'current-e9bb9bc';
+    if (source !== 'current-e9bb9bc' && source !== 'release-1eacd58')
+        throw Error('Unsupported private gateway observer profile.');
+    const hostEntry = source === 'release-1eacd58'
+        ? './memory-product-release-gateway-host.ts' : './memory-product-gateway-host.ts';
     const gateway = await isolatedGateway(context.origin, context.gcMode, context.emit, {
         signal: context.signal,
         workDeadlineMs: context.workDeadlineMs,
         hostFiles: {
             'gateway-node': fileURLToPath(
-                new URL('./memory-product-gateway-host.ts', import.meta.url),
+                new URL(hostEntry, import.meta.url),
             ),
             'ssh-fixture-node': fileURLToPath(
-                new URL('./memory-product-gateway-host.ts', import.meta.url),
+                new URL(hostEntry, import.meta.url),
             ),
         },
     });
@@ -81,6 +87,7 @@ export async function createProductGateway(context: {
                     host.productStreamOwnership,
                     host.productOwnership,
                     'gateway',
+                    source,
                 ),
                 target: target.fixtureOwnership as ProductTargetSnapshot,
                 services: { gateway: host.resources, target: target.resources },
