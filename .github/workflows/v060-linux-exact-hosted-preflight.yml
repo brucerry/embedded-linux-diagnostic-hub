@@ -1,7 +1,7 @@
 name: Locate failure within exact packaged app test
 on:
     push:
-        branches: [ci/v060-linux-stock-fuse-node-phases-20261215]
+        branches: [ci/v060-linux-stock-fuse-admission-cause-20261215]
 permissions:
     contents: read
 jobs:
