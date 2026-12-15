@@ -200,6 +200,7 @@ async function main() {
     const mode = argument?.slice(8);
     const entries = {
         fast: 'memory-resource-regression.ts',
+        'release-native-ssh-exit': '../memory-product-release-native-ssh-exit.mts',
         calibrate: 'memory-resource-calibrate.ts',
         negative: 'memory-resource-negative.ts',
         soak: 'memory-resource-soak.ts',
