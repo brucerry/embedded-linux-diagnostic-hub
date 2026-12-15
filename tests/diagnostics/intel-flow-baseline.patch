@@ -1,0 +1,33 @@
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -400,11 +400,27 @@
+             { enabled: diagnosticEnabled, label },
+         );
+     try {
++        const baselineStart = performance.now();
+         await monitor('baseline');
+         await flow.getByRole('button', { name: 'Run once', exact: true }).click();
+-        await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
+-            timeout: 15000,
+-        });
++        try {
++            await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
++                timeout: 15000,
++            });
++        } catch (primary) {
++            console.log('[flow-run-once] baseline wait failed', Math.round(performance.now() - baselineStart));
++            const counters = await Promise.race([
++                page.evaluate(() => {
++                    const evidence = (window as any).flowTest;
++                    const heartbeat = (window as any).flowHeartbeat;
++                    return { started: evidence?.commands?.length, completed: evidence?.completed, active: evidence?.active, cancelled: evidence?.cancelled, maxHeartbeatMs: Math.round(heartbeat?.gap ?? 0) };
++                }).catch(() => null),
++                new Promise<null>((resolve) => setTimeout(() => resolve(null), 750)),
++            ]);
++            console.log('[flow-run-once] synthetic counters', JSON.stringify(counters));
++            throw primary;
++        }
++        console.log('[flow-run-once] baseline completed', Math.round(performance.now() - baselineStart));
+         const baseline = await page.evaluate(() => {
+             clearInterval((window as any).flowHeartbeatTimer);
+             const state = (window as any).flowHeartbeat;

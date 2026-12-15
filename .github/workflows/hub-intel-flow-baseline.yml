@@ -1,11 +1,11 @@
-name: Exact Hub Intel flow phase timing
+name: Exact Hub Intel flow baseline timing
 on:
   push:
-    branches: [ci/v060-intel-flow-phases-20261216]
+    branches: [ci/v060-intel-flow-baseline-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-flow-phases-20261216
+  group: exact-intel-flow-baseline-20261216
   cancel-in-progress: false
 jobs:
   intel-flow-keyboard:
@@ -48,13 +48,13 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Measure original flow keyboard case
+      - name: Measure original 20-command flow baseline
         working-directory: product
         run: |
           set -euo pipefail
-          git apply --check ../controller/tests/diagnostics/intel-flow-phases.patch
-          git apply ../controller/tests/diagnostics/intel-flow-phases.patch
+          git apply --check ../controller/tests/diagnostics/intel-flow-baseline.patch
+          git apply ../controller/tests/diagnostics/intel-flow-baseline.patch
           test "$(git diff --name-only)" = tests/ui/automation-flow.spec.ts
-          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = a74a48b6a929c8d24573aed22cc09f67187f16bc2ee52be2e802a516fc4405bc
+          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = e2aef18e83a37068e45281efc554aa9433e2cd478f2b1bdffa412a14d52432b1
           git diff --check
-          npm run test:e2e -- --retries=0 --workers=1 tests/ui/automation-flow.spec.ts --grep 'lazy viewer supports ordered arrows, drag, keyboard, full details'
+          npm run test:e2e -- --retries=0 --workers=1 tests/ui/automation-flow.spec.ts --grep 'bounded maximum commands export with explicit downscale'
