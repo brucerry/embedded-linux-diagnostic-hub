@@ -1,0 +1,16 @@
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -163,9 +163,13 @@
+     );
+     await page.screenshot({ path: `evidence/${info.project.name}-narrow.png` });
+     await first.focus();
++    console.log('[flow-key-probe] left start', performance.now()); // flow-key-probe
+     for (let i = 0; i < 60; i++) await first.press('Shift+ArrowLeft');
++    console.log('[flow-key-probe] left end', performance.now()); // flow-key-probe
+     await last.focus();
++    console.log('[flow-key-probe] right start', performance.now()); // flow-key-probe
+     for (let i = 0; i < 60; i++) await last.press('Shift+ArrowRight');
++    console.log('[flow-key-probe] right end', performance.now()); // flow-key-probe
+     await expect(first).toHaveCSS('left', '-2000px');
+     await expect(last).toHaveCSS('left', '2000px');
+     await dialog.getByRole('button', { name: 'Fit graph' }).click();
