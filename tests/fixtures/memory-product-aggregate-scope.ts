@@ -207,6 +207,25 @@ print(json.dumps(result))`;
     }
     return facts;
 }
+/** These are still owned RSS-only rows, not renderer or Node allocation samples. */
+export function linuxOwnedHelperRole(executablePath: string): string {
+    assert.ok(path.isAbsolute(executablePath));
+    switch (path.basename(executablePath)) {
+        case 'esbuild': return 'owned-esbuild-helper';
+        case 'electron': return 'owned-electron-helper';
+        default: return 'owned-descendant';
+    }
+}
+export async function attributeLinuxOwnedHelpers(rows: ProcessSample[]): Promise<void> {
+    assert.equal(process.platform, 'linux');
+    const generic = rows.filter(row => row.state === 'running' && row.role === 'owned-descendant');
+    const launches = await actualProcessLaunches(generic);
+    for (const row of generic) {
+        const actual = launches.find(value => value.pid === row.pid && value.created === row.created);
+        assert.ok(actual, 'Owned helper launch identity is absent.');
+        row.role = linuxOwnedHelperRole(actual.executablePath);
+    }
+}
 export async function bindAggregateScope(
     samples: readonly ProcessSample[],
     launch: Record<string, unknown>,
