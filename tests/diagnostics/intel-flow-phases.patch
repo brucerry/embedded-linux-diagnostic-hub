@@ -1,61 +1,119 @@
+diff --git a/src/features/automation/runner.ts b/src/features/automation/runner.ts
+index df1b102..0d0ef99 100644
+--- a/src/features/automation/runner.ts
++++ b/src/features/automation/runner.ts
+@@ -338,12 +338,23 @@ export class FlowRunner {
+                 const id = crypto.randomUUID().replaceAll('-', ''),
+                     startedAt = new Date(this.clock.local()).toISOString(),
+                     began = this.clock.mono();
++                const traceBoundary = (phase: string) => {
++                    const test = (globalThis as typeof globalThis & {
++                        flowTest?: { baselineTraceStart?: number };
++                    }).flowTest;
++                    const start = test?.baselineTraceStart;
++                    if (typeof start === 'number' && Number.isFinite(start) && run === 1 && ordinal < 20)
++                        console.log('HUB_RUNNER_PHASE ' + phase + ' ' + (ordinal + 1) + ' ' +
++                            (performance.now() - start).toFixed(1));
++                };
++                traceBoundary('state-enter');
+                 this.changed({
+                     state: 'running',
+                     message: 'Run ' + run + ' · ' + step.name,
+                     step: step.id,
+                 });
+                 this.executing = true;
++                traceBoundary('state-published');
+                 const unwatch = this.clock.watch?.(() => {
+                     if (signal.aborted) return;
+                     try {
+@@ -358,6 +369,7 @@ export class FlowRunner {
+                 let capture: Awaited<ReturnType<FlowBackend['execute']>>;
+                 try {
+                     try {
++                        traceBoundary('execute-enter');
+                         capture = await backend.execute(step, plan, signal, id, {
+                             runId,
+                             ordinal: ordinal + 1,
+@@ -374,6 +386,7 @@ export class FlowRunner {
+                             chunks: [],
+                         };
+                     }
++                    traceBoundary('execute-return');
+                     const completedAt = new Date(this.clock.local()).toISOString();
+                     // A durable result commit is part of command completion. Never send a later
+                     // command, repeat, or release the flow owner while this promise is pending.
+@@ -423,12 +436,14 @@ export class FlowRunner {
+                             ...(plan.transport === 'serial' ? { serial: { ...plan.serial } } : {}),
+                         },
+                     });
++                    traceBoundary('record-return');
+                     // A persistence acknowledgement may resume before the timer callback after
+                     // sleep. Check freshness against the last observed tick, never a reset baseline.
+                     guard();
+                 } finally {
+                     try {
+                         await backend.finalize?.(id);
++                        traceBoundary('finalize-return');
+                     } finally {
+                         unwatch?.();
+                         this.executing = false;
+diff --git a/tests/ui/automation-flow.spec.ts b/tests/ui/automation-flow.spec.ts
+index ed77cf5..45808b2 100644
 --- a/tests/ui/automation-flow.spec.ts
 +++ b/tests/ui/automation-flow.spec.ts
-@@ -115,13 +115,17 @@
-     await page.emulateMedia({ reducedMotion: 'reduce' });
-     const requests: string[] = [];
-     page.on('request', (r) => requests.push(r.url()));
-+    console.log('[flow-phase] prepare start', performance.now()); // flow-phase-probe
-     const flow = await prepare(page, 6);
-+    console.log('[flow-phase] prepare end', performance.now()); // flow-phase-probe
-     const command = '<script>hostile()</script> 日本語 😀\n' + 'long label '.repeat(100);
-     await flow.getByLabel('Command 6 script').fill(command);
-     expect(requests.some((url) => /FlowViewer\.tsx|export\.worker/.test(url))).toBe(false);
-     const trigger = flow.getByRole('button', { name: 'Show flow', exact: true });
-     const listeners = await page.evaluate(() => (window as any).flowTest.listeners);
-+    console.log('[flow-phase] show-dialog start', performance.now()); // flow-phase-probe
-     await trigger.click();
-+    console.log('[flow-phase] show-dialog end', performance.now()); // flow-phase-probe
-     const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
-     await expect(dialog).toBeVisible();
-     await expect(dialog.locator('[data-flow-edge]')).toHaveCount(5);
-@@ -142,7 +146,9 @@
-     await page.mouse.move(box.x + 35, box.y + 30);
-     await page.mouse.down();
-     await page.mouse.move(box.x + 90, box.y + 90, { steps: 8 });
-+    console.log('[flow-phase] input-and-drag start', performance.now()); // flow-phase-probe
-     await page.mouse.up();
-+    console.log('[flow-phase] input-and-drag end', performance.now()); // flow-phase-probe
-     expect(
-         await dialog
-             .locator('[data-flow-edge]')
-@@ -154,18 +160,30 @@
-     await page.keyboard.press('ArrowLeft');
-     await dialog.getByRole('button', { name: 'Reset layout' }).click();
-     await expect(dialog.locator('[data-ordinal="1"]')).toHaveCSS('left', '0px');
-+    console.log('[flow-phase] toast-wait start', performance.now()); // flow-phase-probe
-     await expect(page.locator('.toast')).not.toBeVisible({ timeout: 15000 });
-+    console.log('[flow-phase] toast-wait end', performance.now()); // flow-phase-probe
-+    console.log('[flow-phase] wide-screenshot start', performance.now()); // flow-phase-probe
-     await page.screenshot({ path: `evidence/${info.project.name}-wide.png` });
-+    console.log('[flow-phase] wide-screenshot end', performance.now()); // flow-phase-probe
-+    console.log('[flow-phase] mobile-resize start', performance.now()); // flow-phase-probe
-     await page.setViewportSize({ width: 412, height: 915 });
-+    console.log('[flow-phase] mobile-resize end', performance.now()); // flow-phase-probe
-     await expect(dialog).toBeVisible();
-     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-         true,
-     );
-+    console.log('[flow-phase] narrow-screenshot start', performance.now()); // flow-phase-probe
-     await page.screenshot({ path: `evidence/${info.project.name}-narrow.png` });
-+    console.log('[flow-phase] narrow-screenshot end', performance.now()); // flow-phase-probe
-     await first.focus();
-+    console.log('[flow-phase] left-keys start', performance.now()); // flow-phase-probe
-     for (let i = 0; i < 60; i++) await first.press('Shift+ArrowLeft');
-+    console.log('[flow-phase] left-keys end', performance.now()); // flow-phase-probe
-     await last.focus();
-+    console.log('[flow-phase] right-keys start', performance.now()); // flow-phase-probe
-     for (let i = 0; i < 60; i++) await last.press('Shift+ArrowRight');
-+    console.log('[flow-phase] right-keys end', performance.now()); // flow-phase-probe
-     await expect(first).toHaveCSS('left', '-2000px');
-     await expect(last).toHaveCSS('left', '2000px');
-     await dialog.getByRole('button', { name: 'Fit graph' }).click();
+@@ -401,10 +401,27 @@ test('bounded maximum commands export with explicit downscale while timers and e
+         );
+     try {
+         await monitor('baseline');
+-        await flow.getByRole('button', { name: 'Run once', exact: true }).click();
+-        await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
+-            timeout: 15000,
+-        });
++        const relayBaseline = (message: { text(): string }) => {
++            const value = message.text();
++            if (/^HUB_BASELINE_TIMING (?:start|complete) (?:[1-9]|1[0-9]|20) [0-9.]+$/.test(value) ||
++                /^HUB_RUNNER_PHASE (?:state-enter|state-published|execute-enter|execute-return|record-return|finalize-return) (?:[1-9]|1[0-9]|20) [0-9.]+$/.test(value))
++                console.log(value);
++        };
++        page.on('console', relayBaseline);
++        try {
++            await page.evaluate(() => {
++                (window as any).flowTest.baselineTraceStart = performance.now();
++            });
++            await flow.getByRole('button', { name: 'Run once', exact: true }).click();
++            await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
++                timeout: 15000,
++            });
++        } finally {
++            page.off('console', relayBaseline);
++            await page.evaluate(() => {
++                delete (window as any).flowTest.baselineTraceStart;
++            }).catch(() => undefined);
++        }
+         const baseline = await page.evaluate(() => {
+             clearInterval((window as any).flowHeartbeatTimer);
+             const state = (window as any).flowHeartbeat;
+diff --git a/tests/ui/fixtures/ssh-stream.ts b/tests/ui/fixtures/ssh-stream.ts
+index 69ca42b..ce05cd5 100644
+--- a/tests/ui/fixtures/ssh-stream.ts
++++ b/tests/ui/fixtures/ssh-stream.ts
+@@ -70,6 +70,9 @@ export async function installSshStream(
+                 if (output.tracking === 'armingTest') tracked.executions++;
+                 if (output.tracking === 'flowTest') {
+                     tracked.commands.push(request.request.command);
++                    if (Number.isFinite(tracked.baselineTraceStart) && tracked.commands.length <= 20)
++                        console.log('HUB_BASELINE_TIMING start ' + tracked.commands.length + ' ' +
++                            (performance.now() - tracked.baselineTraceStart).toFixed(1));
+                     tracked.active++;
+                     tracked.maxActive = Math.max(tracked.maxActive, tracked.active);
+                 }
+@@ -153,6 +156,9 @@ export async function installSshStream(
+                 const tracked = (window as any).flowTest;
+                 tracked.active--;
+                 if (!active.cancelled) tracked.completed++;
++                if (!active.cancelled && Number.isFinite(tracked.baselineTraceStart) && tracked.completed <= 20)
++                    console.log('HUB_BASELINE_TIMING complete ' + tracked.completed + ' ' +
++                        (performance.now() - tracked.baselineTraceStart).toFixed(1));
+             }
+             active.ended = true;
+             return {
