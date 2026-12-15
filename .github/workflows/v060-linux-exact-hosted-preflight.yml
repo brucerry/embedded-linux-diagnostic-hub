@@ -1,7 +1,7 @@
-name: Verify exact Linux package with native X11 readiness
+name: Locate failure within exact packaged app test
 on:
     push:
-        branches: [ci/v060-linux-stock-fuse-direct-x11-cookie-20261215]
+        branches: [ci/v060-linux-stock-fuse-node-phases-20261215]
 permissions:
     contents: read
 jobs:
@@ -146,6 +146,7 @@ jobs:
                       printf 'HUB_LAUNCH_PIPELINE_FAILURE %s\n' "$code"
                       grep -E '^HUB_LAUNCH_(ENTER (xvfb|dbus|node)|EXIT (xvfb|dbus|node) [0-9]{1,3})$' "$launch_trace" | head -n 6 || :
                       grep -E '^HUB_DIRECT_XVFB_(READY|AUTH_FAILED|SERVER_FAILED|READINESS_TIMEOUT|NO_DISPLAY|MISSING (Xvfb|xauth|mcookie|node|timeout))$' "$launch_trace" | head -n 4 || :
+                      grep -E '^HUB_APP_PHASE (module-enter|dependencies-ready|fixture-ready|launch-enter|launched|window-ready|fuse-window-ready|pid-ready|bundle-admitted)$' "$launch_trace" | head -n 9 || :
                       if [[ -f "$display_home/xvfb.log" ]]; then
                           bash "$h/classify-xvfb.sh" "$launch_trace" "$display_home/xvfb.log"
                       fi
