@@ -1,3 +1,4 @@
+import { assertReleaseSaveRetirement } from './memory-product-release-save-verdict';
 import type { ObserverSourceProfile } from './memory-product-source-profile';
 import {
     assertNativeMainRetired,
@@ -69,6 +70,8 @@ export function assertProductNativeShutdown(
     const activity = object(own(snapshot, 'activity', 'snapshot'), 'activity');
     falseValue(own(activity, 'lease', 'activity'), 'activity.lease');
 
+    if (profile === 'release-1eacd58')
+        assertReleaseSaveRetirement(own(snapshot, 'saveRetirement', 'snapshot'));
     const captureValue = own(snapshot, 'capture', 'snapshot');
     let cachedMetadata: { completed: number; expiredPins: number } | null = null;
     if (captureValue === null) {
