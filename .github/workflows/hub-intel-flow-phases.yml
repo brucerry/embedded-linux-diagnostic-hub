@@ -1,11 +1,11 @@
-name: Exact Hub Intel flow keyboard timing
+name: Exact Hub Intel flow phase timing
 on:
   push:
-    branches: [ci/v060-intel-flow-keyboard-20261216]
+    branches: [ci/v060-intel-flow-phases-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-flow-keyboard-20261216
+  group: exact-intel-flow-phases-20261216
   cancel-in-progress: false
 jobs:
   intel-flow-keyboard:
@@ -52,9 +52,9 @@ jobs:
         working-directory: product
         run: |
           set -euo pipefail
-          git apply --check ../controller/tests/diagnostics/intel-flow-keyboard.patch
-          git apply ../controller/tests/diagnostics/intel-flow-keyboard.patch
+          git apply --check ../controller/tests/diagnostics/intel-flow-phases.patch
+          git apply ../controller/tests/diagnostics/intel-flow-phases.patch
           test "$(git diff --name-only)" = tests/ui/automation-flow.spec.ts
-          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = 1d20f8bb424fbfa72caf4adceac831e91684423e9abddf77875691575eb3204f
+          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = a74a48b6a929c8d24573aed22cc09f67187f16bc2ee52be2e802a516fc4405bc
           git diff --check
           npm run test:e2e -- --retries=0 --workers=1 tests/ui/automation-flow.spec.ts --grep 'lazy viewer supports ordered arrows, drag, keyboard, full details'

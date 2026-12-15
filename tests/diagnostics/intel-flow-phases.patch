@@ -1,0 +1,61 @@
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -115,13 +115,17 @@
+     await page.emulateMedia({ reducedMotion: 'reduce' });
+     const requests: string[] = [];
+     page.on('request', (r) => requests.push(r.url()));
++    console.log('[flow-phase] prepare start', performance.now()); // flow-phase-probe
+     const flow = await prepare(page, 6);
++    console.log('[flow-phase] prepare end', performance.now()); // flow-phase-probe
+     const command = '<script>hostile()</script> 日本語 😀\n' + 'long label '.repeat(100);
+     await flow.getByLabel('Command 6 script').fill(command);
+     expect(requests.some((url) => /FlowViewer\.tsx|export\.worker/.test(url))).toBe(false);
+     const trigger = flow.getByRole('button', { name: 'Show flow', exact: true });
+     const listeners = await page.evaluate(() => (window as any).flowTest.listeners);
++    console.log('[flow-phase] show-dialog start', performance.now()); // flow-phase-probe
+     await trigger.click();
++    console.log('[flow-phase] show-dialog end', performance.now()); // flow-phase-probe
+     const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
+     await expect(dialog).toBeVisible();
+     await expect(dialog.locator('[data-flow-edge]')).toHaveCount(5);
+@@ -142,7 +146,9 @@
+     await page.mouse.move(box.x + 35, box.y + 30);
+     await page.mouse.down();
+     await page.mouse.move(box.x + 90, box.y + 90, { steps: 8 });
++    console.log('[flow-phase] input-and-drag start', performance.now()); // flow-phase-probe
+     await page.mouse.up();
++    console.log('[flow-phase] input-and-drag end', performance.now()); // flow-phase-probe
+     expect(
+         await dialog
+             .locator('[data-flow-edge]')
+@@ -154,18 +160,30 @@
+     await page.keyboard.press('ArrowLeft');
+     await dialog.getByRole('button', { name: 'Reset layout' }).click();
+     await expect(dialog.locator('[data-ordinal="1"]')).toHaveCSS('left', '0px');
++    console.log('[flow-phase] toast-wait start', performance.now()); // flow-phase-probe
+     await expect(page.locator('.toast')).not.toBeVisible({ timeout: 15000 });
++    console.log('[flow-phase] toast-wait end', performance.now()); // flow-phase-probe
++    console.log('[flow-phase] wide-screenshot start', performance.now()); // flow-phase-probe
+     await page.screenshot({ path: `evidence/${info.project.name}-wide.png` });
++    console.log('[flow-phase] wide-screenshot end', performance.now()); // flow-phase-probe
++    console.log('[flow-phase] mobile-resize start', performance.now()); // flow-phase-probe
+     await page.setViewportSize({ width: 412, height: 915 });
++    console.log('[flow-phase] mobile-resize end', performance.now()); // flow-phase-probe
+     await expect(dialog).toBeVisible();
+     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+         true,
+     );
++    console.log('[flow-phase] narrow-screenshot start', performance.now()); // flow-phase-probe
+     await page.screenshot({ path: `evidence/${info.project.name}-narrow.png` });
++    console.log('[flow-phase] narrow-screenshot end', performance.now()); // flow-phase-probe
+     await first.focus();
++    console.log('[flow-phase] left-keys start', performance.now()); // flow-phase-probe
+     for (let i = 0; i < 60; i++) await first.press('Shift+ArrowLeft');
++    console.log('[flow-phase] left-keys end', performance.now()); // flow-phase-probe
+     await last.focus();
++    console.log('[flow-phase] right-keys start', performance.now()); // flow-phase-probe
+     for (let i = 0; i < 60; i++) await last.press('Shift+ArrowRight');
++    console.log('[flow-phase] right-keys end', performance.now()); // flow-phase-probe
+     await expect(first).toHaveCSS('left', '-2000px');
+     await expect(last).toHaveCSS('left', '2000px');
+     await dialog.getByRole('button', { name: 'Fit graph' }).click();
