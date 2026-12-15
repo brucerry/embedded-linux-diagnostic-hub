@@ -1,7 +1,7 @@
 import { appendFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {mkdir,readdir,readFile,stat} from 'node:fs/promises';
+import {readdir,readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {openFixture} from './ssh-fixture.mjs';
 import {COMMAND,BYTES} from './payload.mjs';
@@ -26,7 +26,6 @@ try {
  delete env.APPIMAGE_EXTRACT_AND_RUN;
  delete env.ELECTRON_RUN_AS_NODE;
  const profile=root+'/profile';
- await mkdir(profile,{mode:0o700});
  const privateDirectory=await privateProfileFrame(profile,process.getuid());
  phase('launch-enter');
  app=await electron.launch({executablePath:executable,args:['--user-data-dir='+profile],env,chromiumSandbox:true,timeout:35000});
