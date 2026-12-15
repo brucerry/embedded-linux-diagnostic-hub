@@ -1,0 +1,33 @@
+--- a/tests/ui/console-storage.spec.ts
++++ b/tests/ui/console-storage.spec.ts
+@@ -20,7 +20,7 @@
+     const result = await page.evaluate(
+         async (total) => {
+             const started = performance.now();
+-            // At most twelve metadata-only markers identify progress without changing the workload.
++            // At most fourteen metadata-only markers identify progress without changing the workload.
+             const mark = (phase: string, bytes: number, observations: number) =>
+                 console.info(
+                     'console-storage-phase ' +
+@@ -57,7 +57,8 @@
+                 observations = 0;
+             mark('reading', retained, observations);
+             try {
+-                for await (const event of archive.read(capture.header.id))
++                for await (const event of archive.read(capture.header.id)) {
++                    if (event.kind === 'metadata') mark('read-metadata', retained, observations);
+                     if (event.kind === 'record' && event.record.kind === 'observation') {
+                         const bytes = q.base64Bytes(event.record.base64);
+                         for (const byte of bytes)
+@@ -65,9 +66,11 @@
+                                 throw Error('Retained pattern differs');
+                         retained += bytes.length;
+                         observations++;
++                        if (observations === 1) mark('read-first-observation', retained, observations);
+                         if (retained <= 32 * 1024 * 1024 && retained % (8 * 1024 * 1024) === 0)
+                             mark('read-progress', retained, observations);
+                     }
++                }
+                 const list = await archive.list();
+                 return {
+                     retained,

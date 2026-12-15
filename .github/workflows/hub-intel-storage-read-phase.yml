@@ -1,0 +1,59 @@
+name: Exact Hub Intel storage readback diagnostic
+on:
+  push:
+    branches: [ci/v060-intel-storage-read-phase-20261215]
+permissions:
+  contents: read
+concurrency:
+  group: exact-intel-storage-read-phase-20261215
+  cancel-in-progress: false
+jobs:
+  intel-storage:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      PRODUCT: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+      TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Bind exact source and untouched browser contract
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test "$(git hash-object tests/ui/console-storage.spec.ts)" = 43ccafca375e660e7497f30ba24719d5d82604d9
+          test "$(git hash-object playwright.config.ts)" = 1fdd1dfcda3e6f70af5e36e8147dda351533a1b0
+          test "$(git hash-object package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+          test -z "$(git status --porcelain)"
+      - name: Install pinned dependencies and project Chromium
+        working-directory: product
+        run: |
+          set -euo pipefail
+          npm ci
+          ./node_modules/.bin/playwright install chromium
+      - name: Run exact 33 MiB storage readback with two phase markers
+        working-directory: product
+        run: |
+          set -euo pipefail
+          git apply --check ../controller/tests/diagnostics/intel-storage-read-phase.patch
+          git apply ../controller/tests/diagnostics/intel-storage-read-phase.patch
+          test "$(git diff --name-only)" = tests/ui/console-storage.spec.ts
+          git diff --check
+          npm run test:e2e -- --retries=0 tests/ui/console-storage.spec.ts --grep 'v2 streams full context bytes'
+
