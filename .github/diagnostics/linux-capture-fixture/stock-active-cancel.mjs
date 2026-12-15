@@ -1,0 +1,166 @@
+import {runNativeNormalSchedule} from './schedule.mjs';
+import {newReceipt} from './receipt.mjs';
+import { appendFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {readdir,readFile,stat} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {openFixture} from './ssh-fixture.mjs';
+import {observeHeldPeer} from './observe-held-peer.mjs';
+import {verifyActiveCaptureCancel} from './verify-active-cancel.mjs';
+import {randomBytes} from 'node:crypto';
+import {COMMAND,BYTES} from './payload.mjs';
+import {exerciseRejectedNativeDestination} from './packaged-save-recovery.mjs';
+import {exercisePackagedSaveCancel} from './packaged-save-draft.mjs';
+import {verifyCapturePayload} from './payload-witness.mjs';
+import {admitStockAppImage} from './archive.mjs';
+import {receipt as admissionCause} from './admission-cause.mjs';
+import {privateProfileFrame} from './profile-binding.mjs';
+import {readAdmittedMainMemory,readPairedRendererMemory} from './collect.mjs';
+const phase=name=>process.stderr.write('HUB_APP_PHASE '+name+'\n');
+phase('module-enter');
+const [root, deps, executable, expectedAsarSHA256]=process.argv.slice(2);
+assert.match(expectedAsarSHA256,/^[a-f0-9]{64}$/);
+const { _electron:electron, expect }=createRequire(deps+'/package.json')('@playwright/test');
+phase('dependencies-ready');
+const operation=randomBytes(8).toString('hex');
+const heldCommand='printf hub-cancel-'+operation;
+const held=observeHeldPeer(operation);
+const fixture=await openFixture(deps,{operation,command:heldCommand,observer:held});
+phase('fixture-ready');
+const report=(stage,detail={})=>console.log(JSON.stringify({stage,...detail}));
+let receipt;
+let measurementFinished=false;
+let cleanAppExit=false;
+let app, primary;
+try {
+ const env={...process.env,FUSERMOUNT_PROG:'/usr/bin/fusermount3',TMPDIR:'/tmp'};
+ delete env.APPIMAGE_EXTRACT_AND_RUN;
+ delete env.ELECTRON_RUN_AS_NODE;
+ const profile=root+'/profile';
+ const privateDirectory=await privateProfileFrame(profile,process.getuid());
+ phase('launch-enter');
+ app=await electron.launch({executablePath:executable,args:['--user-data-dir='+profile],env,chromiumSandbox:true,timeout:35000});
+ phase('launched');
+ const page=await app.firstWindow({timeout:12000});
+ phase('window-ready');
+ assert.equal(await app.evaluate(()=>process.argv.includes('--no-sandbox')),false);
+ const inner=await app.evaluate(()=>process.execPath);
+ assert.ok(inner.startsWith('/tmp/.mount_'), 'Require a real FUSE launch');
+ const mounts=(await readFile('/proc/self/mountinfo','utf8')).split('\n');
+ assert.ok(mounts.some(line=>line.split(' ')[4]===path.dirname(inner) && line.includes(' - fuse.')));
+ phase('fuse-window-ready');
+ const observedMainPid=await app.evaluate(()=>process.pid);
+ phase('pid-ready');
+ let admission;
+ const readEffectiveProfile=()=>app.evaluate(({app})=>({pid:process.pid,profile:app.getPath('userData')}));
+ try {admission=await admitStockAppImage({launcher:app.process(),observedMainPid,profile,expectedAsarSHA256,readEffectiveProfile,privateDirectory});}
+ catch(error){
+  process.stderr.write('HUB_APP_ADMISSION '+admissionCause(error)+'\n');
+  let profileMatch='unavailable';
+  try {
+    const reported=await app.evaluate(({app},expected)=>app.getPath('userData')===expected,root+'/profile');
+    profileMatch=reported===true?'matches':reported===false?'differs':'unavailable';
+  } catch {}
+  process.stderr.write('HUB_EFFECTIVE_PROFILE '+profileMatch+'\n');
+  throw error;
+ }
+ phase('bundle-admitted');
+ assert.equal(admission.qualified,false);
+ const readVisibleRendererPid=()=>app.evaluate(({BrowserWindow})=>{
+  const visible=BrowserWindow.getAllWindows().filter(w=>!w.isDestroyed()&&w.isVisible());
+  return visible.length===1?visible[0].webContents.getOSProcessId():null;
+ });
+ const recordMemory=async(label)=>{
+   try{
+     const sample=await readAdmittedMainMemory(app.process(),profile,admission);
+     phase('main-memory-'+label);
+   const renderer=await readPairedRendererMemory(app.process(),admission,readVisibleRendererPid);
+   phase('renderer-memory-'+label);
+     if(process.env.GITHUB_STEP_SUMMARY)
+       await appendFile(process.env.GITHUB_STEP_SUMMARY,`App main only, ${label}: RSS ${sample.Rss} KiB; PSS ${sample.Pss} KiB. Visible renderer only: RSS ${renderer.Rss} KiB; PSS ${renderer.Pss} KiB. Diagnostic, not a soak.\n`);
+   }catch(error){
+     process.stderr.write('HUB_MEMORY_SAMPLE '+label+' '+admissionCause(error)+'\n');throw error;
+   }
+ };
+ await recordMemory('before');
+ process.stderr.write('Matched owned Electron main and mounted ASAR to the independently pinned Linux tar.\n');
+ report('visible-fuse-window');
+ await page.getByRole('button',{name:'Connect device',exact:true}).click({timeout:9000});
+ const dialog=page.getByRole('dialog',{name:'Connect a Linux device',exact:true});
+ await dialog.getByLabel('Hostname or IP address').fill(fixture.host);
+ await dialog.getByLabel('Port',{exact:true}).fill(String(fixture.port));
+ await dialog.getByLabel('SSH username').fill(fixture.username);
+ await dialog.getByLabel('Authentication',{exact:true}).selectOption('password');
+ await dialog.getByLabel('Password',{exact:true}).fill(fixture.password);
+ await dialog.getByRole('button',{name:'Connect via SSH',exact:true}).click();
+ const verification=dialog.getByRole('alertdialog',{name:'Verify SSH device identity'});
+ await expect(verification.locator('.host-fingerprint').last().locator('code')).toHaveText(fixture.fingerprintDisplay,{timeout:12000});
+ await expect(verification.locator('strong')).toHaveText(fixture.host+':'+fixture.port);
+ await verification.getByRole('button',{name:'Trust device',exact:true}).click();
+ await expect(dialog).not.toBeVisible({timeout:18000});
+ const live=page.getByRole('switch',{name:'Live updates',exact:true});
+ if(await live.getAttribute('aria-checked')==='true') await live.click();
+ report('trusted-connection');
+ await page.getByRole('button',{name:'Automation',exact:true}).click();
+ const flow=page.getByRole('region',{name:'Automation',exact:true});
+ const step=async name=>{await flow.getByRole('navigation',{name:'Automation setup steps'}).getByRole('button',{name:new RegExp(name)}).click({timeout:7000});};
+ await step('Connection');
+ await flow.getByLabel('Automation transport',{exact:true}).selectOption('ssh');
+ await flow.getByLabel('SSH execution mode',{exact:true}).selectOption('independent-script');
+ await step('Commands');
+ const removes=flow.getByRole('button',{name:'Remove',exact:true});
+ while(await removes.count()>1) await removes.last().click();
+ await flow.getByLabel('Enabled',{exact:true}).check();
+ await flow.getByLabel('Command 1 script',{exact:true}).fill(heldCommand);
+ await step('Timing');
+ await flow.getByLabel('Command timeout',{exact:true}).fill('60');
+ await flow.getByLabel('Command 1 delay',{exact:true}).fill('0');
+ await flow.getByLabel('Run mode',{exact:true}).selectOption('immediate');
+ await flow.getByLabel('Repeat completed flow',{exact:true}).uncheck();
+ await flow.getByLabel('Capture device time',{exact:true}).uncheck();
+ await step('Review');
+ const run=flow.getByRole('button',{name:'Run once',exact:true});
+ const captures=path.join(root,'profile','captures-v1');
+ const catalog=async()=>{
+   const ids=await readdir(captures).catch(error=>{if(error.code==='ENOENT') return [];throw error});
+   const rows=[];
+   for(const id of ids.filter(x=>/^[a-z0-9-]{16,60}$/i.test(x))){
+     const base=path.join(captures,id);
+     const pair=await Promise.all(['meta.json','result.json'].map(n=>readFile(path.join(base,n),'utf8').then(JSON.parse).catch(error=>{if(error.code==='ENOENT')return null;throw error})));
+     if(pair[0]?.capture?.header?.command===heldCommand)rows.push({id,meta:pair[0],result:pair[1]});
+   }
+   return rows;
+ };
+ const initial = await readdir(path.join(root, 'profile'));
+ assert.equal(root,process.env.HOME);
+ assert.notEqual(path.dirname(executable),root);
+ assert.equal((await catalog()).length,0);
+ const lookup=async requested=>{
+   assert.equal(requested,operation);
+   await expect.poll(async()=>{
+     const rows=await catalog(); assert.ok(rows.length<=1);
+     return rows[0]?.result?.completion??null;
+   },{timeout:15000}).toBe('cancelled');
+   const rows=await catalog();
+   assert.equal(rows.length,1);
+   assert.equal(rows[0].meta.capture.header.command,heldCommand);
+   const captured=rows[0].meta.capture.committedBytes;
+   assert(Number.isSafeInteger(captured)&&captured>0&&captured<=16*1024);
+   assert.equal(rows[0].result.completion,'cancelled');
+   return {operation,outcome:'cancelled'};
+ };
+ const evidence=await verifyActiveCaptureCancel({flow,expect,fixture:held,operation,lookup});
+ assert.equal(fixture.completed(),0);
+ await recordMemory('after-cancel');
+ report('active-capture-cancel-diagnostic',evidence);
+} catch(error){primary=error;process.exitCode=1;throw error;}
+finally {
+ try{if(app){const proc=app.process();await app.close();assert.equal(proc.exitCode,0);cleanAppExit=true;report('app-exited',{code:proc.exitCode});}}
+ catch(error){if(!primary) throw error;console.error('cleanup:',error.message);}
+ finally{try{await fixture.close();assert.equal(fixture.remainingPeers(),0);report('fixture-closed');
+   if(receipt&&measurementFinished&&!primary&&cleanAppExit){
+     receipt.emit({type:'exit',mode:'normal',result:'clean',ms:Math.floor(performance.now())});
+   }
+ } finally {receipt?.close();}}
+}

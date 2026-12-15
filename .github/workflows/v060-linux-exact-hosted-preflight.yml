@@ -1,7 +1,7 @@
 name: Exact Linux normal capture-export long-run diagnostic
 on:
     push:
-        branches: [ci/v060-linux-normal-capture-window-20261215]
+        branches: [ci/v060-linux-active-capture-cancel-20261215]
 permissions:
     contents: read
 jobs:
@@ -115,7 +115,7 @@ jobs:
                   1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
                   printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
-            - name: Measure normal exact native capture and export cycles
+            - name: Verify exact packaged active capture cancellation
               shell: bash
               run: |
                   set -euo pipefail
@@ -132,15 +132,14 @@ jobs:
                   export XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
                   umask 077
                   node --test "$h/receipt.test.mjs" "$h/profile-binding.test.mjs"
-                  export HUB_EXPERIMENTAL_NORMAL_SOAK=1
                   export HUB_PINNED_APPIMAGE_SHA256=5a0bef46502770c7b661c03b774a0403f044df80989d2d984b891de43def607f
                   launch_trace="$(mktemp "$home/launch-stderr.XXXXXXXX")"
                   display_home="$(mktemp -d "$home/display.XXXXXXXX")"
                   guard="$h/launch-boundary.sh"
-                  if { bash "$guard" xvfb timeout --kill-after=5s 14400s bash "$h/run-owned-xvfb.sh" "$display_home" \
+                  if { bash "$guard" xvfb timeout --kill-after=5s 150s bash "$h/run-owned-xvfb.sh" "$display_home" \
                         bash "$guard" dbus dbus-run-session -- env HOME="$home" LANG=C.UTF-8 \
-                        bash "$guard" node node "$h/stock-normal-receipt-preview.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
-                        ; } 2> "$launch_trace" > /dev/null; then
+                        bash "$guard" node node "$h/stock-active-cancel.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
+                        ; } 2> "$launch_trace" > "$home/active-cancel.jsonl"; then
                       :
                   else
                       code=$?
@@ -157,5 +156,16 @@ jobs:
                       fi
                       exit "$code"
                   fi
-                  node "$h/verify-normal-soak-receipt.mjs" "$home/normal-soak-receipt.jsonl" "$HUB_PINNED_APPIMAGE_SHA256"
-                  printf '%s\n' 'Normal long-run capture/export diagnostic only: no forced mode, complete process census, or release qualification.'
+                  node --input-type=module - "$home/active-cancel.jsonl" <<'RECEIPT'
+                  import fs from 'node:fs';
+                  import assert from 'node:assert/strict';
+                  const rows=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);
+                  const one=name=>{const matches=rows.filter(x=>x.stage===name);assert.equal(matches.length,1);return matches[0];};
+                  const result=one('active-capture-cancel-diagnostic');
+                  assert.equal(result.outcome,'cancelled');
+                  assert.equal(result.diagnosticOnly,true);
+                  assert(result.activeBytesObserved>0);
+                  assert.equal(one('app-exited').code,0);
+                  one('fixture-closed');
+                  RECEIPT
+                  printf '%s\n' 'Single active capture cancellation diagnostic; no full soak or release qualification.'
