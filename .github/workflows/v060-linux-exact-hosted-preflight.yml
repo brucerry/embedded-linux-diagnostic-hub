@@ -1,7 +1,7 @@
 name: Locate failure within exact packaged app test
 on:
     push:
-        branches: [ci/v060-linux-stock-renderer-smaps-20261215]
+        branches: [ci/v060-linux-stock-three-cycle-20261215]
 permissions:
     contents: read
 jobs:
@@ -136,7 +136,7 @@ jobs:
                   launch_trace="$(mktemp "$home/launch-stderr.XXXXXXXX")"
                   display_home="$(mktemp -d "$home/display.XXXXXXXX")"
                   guard="$h/launch-boundary.sh"
-                  if { bash "$guard" xvfb timeout --kill-after=5s 350s bash "$h/run-owned-xvfb.sh" "$display_home" \
+                  if { bash "$guard" xvfb timeout --kill-after=5s 560s bash "$h/run-owned-xvfb.sh" "$display_home" \
                         bash "$guard" dbus dbus-run-session -- env HOME="$home" LANG=C.UTF-8 \
                         bash "$guard" node node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
                         ; } 2> "$launch_trace" | head -c 16385 > "$transcript"; then
@@ -156,5 +156,5 @@ jobs:
                       fi
                       exit "$code"
                   fi
-                  node "$h/emit-stock-export-receipt.mjs" "$transcript"
-                  printf '%s\n' 'One externally driven native Save diagnostic, not a full soak or release qualification.'
+                  node "$h/emit-stock-export-receipt.mjs" "$transcript" 3
+                  printf '%s\n' 'Three externally driven native Save diagnostics, not a full soak or release qualification.'

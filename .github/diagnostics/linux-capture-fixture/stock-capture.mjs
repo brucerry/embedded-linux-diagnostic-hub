@@ -126,7 +126,8 @@ try {
  assert.notEqual(path.dirname(executable),root);
  assert.equal((await catalog()).length,0);
  const times=[];
- for (let ordinal=1;ordinal<=1;ordinal++) {
+ const diagnosticCycles=3;
+ for (let ordinal=1;ordinal<=diagnosticCycles;ordinal++) {
    await step('Review');
    await expect(run).toBeEnabled({timeout:8000});
    const start=performance.now();
@@ -174,13 +175,13 @@ try {
      catalog:delta(peerComplete,catalogReady),verifyBytes:delta(catalogReady,payloadVerified),
      settle:delta(payloadVerified,flowSettled),retire:delta(flowSettled,retired)};
    report('capture-and-retire',{ordinal,durationMs,bytes:capture.committedBytes,raw,phaseMs});
+   await recordMemory('after');
    if(process.env.GITHUB_STEP_SUMMARY)
      await appendFile(process.env.GITHUB_STEP_SUMMARY,
        `Cycle ${ordinal}: ${JSON.stringify(phaseMs)} ms
 `);
  }
- assert.equal(fixture.completed(),1);
- await recordMemory('after');
+ assert.equal(fixture.completed(),diagnosticCycles);
  report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
 } catch(error){primary=error;process.exitCode=1;throw error;}
 finally {
