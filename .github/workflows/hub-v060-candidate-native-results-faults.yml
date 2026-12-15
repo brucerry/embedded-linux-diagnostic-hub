@@ -1,0 +1,43 @@
+name: Hub Linux candidate export fault evidence
+on:
+  push:
+    branches: [ci/v060-candidate-native-results-faults-20261215]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-candidate-native-results-faults
+  cancel-in-progress: false
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install the pinned dependencies and Electron runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          test "$(git rev-parse 'HEAD^^{tree}')" = 847f0d0596fc13b28db5c5543928fcce15cf4a62
+          command -v Xvfb
+          command -v xvfb-run
+          command -v xauth
+          npm ci --ignore-scripts --no-audit --no-fund
+          test "$(node -p 'require("./node_modules/electron/package.json").version')" = 44.5.1
+          node node_modules/electron/install.js
+          test -x node_modules/electron/dist/electron
+      - name: Verify candidate observer contracts and normal exit
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node_modules/.bin/tsc --noEmit
+          node --import tsx --test tests/fixtures/release-save-verdict.test.mts tests/fixtures/release-capture-opening.test.mts tests/fixtures/candidate-existing-admission.test.mts
+          timeout --kill-after=10s 210s xvfb-run --auto-servernum -s '-screen 0 1366x768x24 -nolisten tcp' node scripts/memory-runtime.mjs --entry=release-native-results-faults
