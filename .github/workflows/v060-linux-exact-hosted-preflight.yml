@@ -1,7 +1,7 @@
-name: Locate failure within exact packaged app test
+name: Exact Linux forced reopen capture diagnostic
 on:
     push:
-        branches: [ci/v060-linux-stock-three-cycle-20261215]
+        branches: [ci/v060-linux-forced-reopen-short-20261215]
 permissions:
     contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
             github.event.repository.private == false && github.event_name == 'push' &&
             github.run_attempt == 1
         runs-on: ubuntu-22.04
-        timeout-minutes: 22
+        timeout-minutes: 24
         env:
             SOURCE: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
             SOURCE_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
@@ -115,7 +115,7 @@ jobs:
                   1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
                   printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
-            - name: Verify packaged Save cancellation and rejected destination recovery
+            - name: Verify exact packaged forced exit and retained capture reopen
               shell: bash
               run: |
                   set -euo pipefail
@@ -132,13 +132,16 @@ jobs:
                   export XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
                   umask 077
                   transcript="$(mktemp "$home/stock-transcript.XXXXXXXX")"
-                  node --test "$h/bridge.test.mjs" "$h/profile-binding.test.mjs"
+                  export HUB_EXACT_FORCED_REOPEN=1 HUB_FORCED_PIN_ASAR_SHA256="$asar" HUB_PINNED_APPIMAGE_SHA256=5a0bef46502770c7b661c03b774a0403f044df80989d2d984b891de43def607f
+                  command -v /usr/bin/python3
+                  node --test "$h/profile-binding.test.mjs"
+                  HUB_FORCED_PIN_ASAR_SHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa node --test "$h/execute.test.mjs"
                   launch_trace="$(mktemp "$home/launch-stderr.XXXXXXXX")"
                   display_home="$(mktemp -d "$home/display.XXXXXXXX")"
                   guard="$h/launch-boundary.sh"
                   if { bash "$guard" xvfb timeout --kill-after=5s 560s bash "$h/run-owned-xvfb.sh" "$display_home" \
                         bash "$guard" dbus dbus-run-session -- env HOME="$home" LANG=C.UTF-8 \
-                        bash "$guard" node node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
+                        bash "$guard" node node "$h/stock-forced-preview.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
                         ; } 2> "$launch_trace" | head -c 16385 > "$transcript"; then
                       :
                   else
@@ -156,5 +159,6 @@ jobs:
                       fi
                       exit "$code"
                   fi
-                  node "$h/emit-stock-export-receipt.mjs" "$transcript" 3
-                  printf '%s\n' 'Three externally driven native Save diagnostics, not a full soak or release qualification.'
+                  test "$(wc -c < "$transcript")" -le 16384
+                  test "$(grep -Fxc '{"stage":"forced-reopen-diagnostic","scope":"forced-reopen-receipt-only","qualified":false}' "$transcript")" = 1
+                  printf '%s\n' 'One native forced-reopen diagnostic, not a forced soak or release qualification.'
