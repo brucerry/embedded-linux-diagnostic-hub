@@ -1,3 +1,19 @@
+diff --git a/playwright.config.ts b/playwright.config.ts
+index 1fdd1df..46704bd 100644
+--- a/playwright.config.ts
++++ b/playwright.config.ts
+@@ -10,7 +10,10 @@ export default defineConfig({
+         trace: 'retain-on-failure',
+     },
+     webServer: {
+-        command: 'npm run dev',
++        // CI-only comparison: both modes keep the same Vite source and fixtures.
++        command: process.env.HUB_REACT_PAIR === 'production'
++            ? 'NODE_ENV=production npm run dev -- --force'
++            : 'NODE_ENV=development npm run dev -- --force',
+         url: 'http://127.0.0.1:5173',
+         reuseExistingServer: !process.env.CI,
+     },
 diff --git a/shared/capture-store.ts b/shared/capture-store.ts
 index 32c16aa..8f32ca5 100644
 --- a/shared/capture-store.ts

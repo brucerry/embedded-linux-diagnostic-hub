@@ -1,11 +1,11 @@
-name: Hub candidate Intel post-close rendering profile
+name: Hub candidate Intel React-mode comparison
 on:
   push:
-    branches: [ci/v060-intel-postclose-profile-20261216]
+    branches: [ci/v060-intel-react-modes-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-postclose-profile-20261216
+  group: exact-intel-react-modes-20261216
   cancel-in-progress: false
 jobs:
   intel-browser:
@@ -47,16 +47,24 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Measure Intel renderer tasks after viewer closes
+      - name: Compare development and production React on one Intel runner
         working-directory: product
         run: |
           set -euo pipefail
           patch=../controller/.github/diagnostics/hub-intel-browser-candidate.patch
-          test "$(shasum -a 256 "$patch" | cut -d' ' -f1)" = 81fe136cdf70009764bd6a57beee8dd83b758450bf6e198a4bdcae287cc94ba7
+          test "$(shasum -a 256 "$patch" | cut -d' ' -f1)" = 102b67240df6a3275d76514536a73c48812e55be646c04d6fa238d0d5d3a2c50
           git apply --check "$patch"
           git apply "$patch"
-          test "$(git diff --name-only | paste -sd , -)" = shared/capture-store.ts,src/features/automation/capture/StoredSerialResults.tsx,src/features/automation/capture/indexeddb-store.ts,src/features/automation/capture/ssh-backend.ts,src/features/automation/capture/ssh-stream-client.ts,src/features/automation/capture/use-console-results.ts,src/features/automation/runner.ts,tests/capture-storage.test.ts,tests/fixtures/console-results-running.tsx,tests/ui/automation-flow.spec.ts,tests/ui/console-client-ownership.spec.ts,tests/ui/fixtures/desktop.ts,tests/ui/fixtures/ssh-stream.ts,tests/ui/stored-ssh-results.spec.ts
+          test "$(git diff --name-only | paste -sd , -)" = playwright.config.ts,shared/capture-store.ts,src/features/automation/capture/StoredSerialResults.tsx,src/features/automation/capture/indexeddb-store.ts,src/features/automation/capture/ssh-backend.ts,src/features/automation/capture/ssh-stream-client.ts,src/features/automation/capture/use-console-results.ts,src/features/automation/runner.ts,tests/capture-storage.test.ts,tests/fixtures/console-results-running.tsx,tests/ui/automation-flow.spec.ts,tests/ui/console-client-ownership.spec.ts,tests/ui/fixtures/desktop.ts,tests/ui/fixtures/ssh-stream.ts,tests/ui/stored-ssh-results.spec.ts
           test "$(shasum -a 256 shared/capture-store.ts | cut -d' ' -f1)" = d8ac7c502cca564e5c64ae41cd82f75d8745fce5afcbeb811072aa03729b87a3
           test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = 30d9c1d977a7aaf9cb3858bc90af09ad4724daa2f3263f8678a00b213b8b50ab
           git diff --check
-          HUB_FLOW_VERIFY=1 HUB_REPEAT_PROFILE=1 npm run test:e2e -- --retries=0 tests/ui/automation-flow.spec.ts tests/ui/capture-storage.spec.ts
+          result=0
+          for lane in development production; do
+            echo "HUB_REACT_LANE $lane"
+            status=0
+            HUB_REACT_PAIR="$lane" HUB_FLOW_VERIFY=1 HUB_REPEAT_PROFILE=0 npm run test:e2e -- --retries=0 tests/ui/automation-flow.spec.ts tests/ui/capture-storage.spec.ts || status=$?
+            echo "HUB_REACT_LANE_EXIT $lane $status"
+            if [ "$status" -ne 0 ]; then result=1; fi
+          done
+          exit "$result"
