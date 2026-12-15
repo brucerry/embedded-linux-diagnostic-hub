@@ -44,7 +44,22 @@ index 69ca42b..d159aa1 100644
                  return {
 --- a/src/features/automation/capture/use-console-results.ts
 +++ b/src/features/automation/capture/use-console-results.ts
-@@ -142,7 +142,13 @@
+@@ -85,7 +85,13 @@
+         return disposal.current;
+     };
+     useEffect(() => {
+-        const timer = setTimeout(() => setApplied(filter), 250);
++        const timer = setTimeout(() => setApplied((previous) =>
++            previous.completion === filter.completion &&
++            previous.name === filter.name &&
++            previous.query === filter.query
++                ? previous
++                : filter,
++        ), 250);
+         return () => clearTimeout(timer);
+     }, [filter]);
+     useEffect(() => {
+@@ -142,7 +148,13 @@
              );
          };
      }, [options.visible, reopen]);
@@ -58,7 +73,7 @@ index 69ca42b..d159aa1 100644
          if (
              !options.visible ||
              !owner ||
-@@ -151,14 +157,18 @@
+@@ -151,14 +163,18 @@
              armReservation.current
          )
              return;
@@ -114,6 +129,16 @@ index 69ca42b..d159aa1 100644
              setFailure(message(error));
              setNotice(
                  nativeResultCleanupBlocked
+--- a/tests/fixtures/console-results-running.tsx
++++ b/tests/fixtures/console-results-running.tsx
+@@ -57,6 +57,7 @@
+         state.phase = running ? 'running' : 'idle';
+         state.failure = view.message ?? '';
+         state.setRunning = (value) => flushSync(() => setRunning(value));
++        Object.assign(state, { repeatFilter: () => view.onFilter({ ...view.filter }) });
+         state.quiesce = () => {
+             void view.quiesce().then(
+                 (resume) => {
 --- a/tests/ui/console-client-ownership.spec.ts
 +++ b/tests/ui/console-client-ownership.spec.ts
 @@ -1,6 +1,23 @@
@@ -140,9 +165,33 @@ index 69ca42b..d159aa1 100644
  test('writer handoff joins an admitted catalog and an old resume cannot clear a newer reservation', async ({
      page,
  }) => {
+@@ -83,6 +100,10 @@
+             s.setRunning(false);
+         });
+         await expect.poll(state).toEqual({ lists: 3, busy: true, phase: 'idle' });
++        await page.evaluate(() => (window as any).catalogRegression.state.repeatFilter());
++        // Let one full filter debounce elapse while the completion scan is held.
++        await page.waitForTimeout(600);
++        expect(await state()).toEqual({ lists: 3, busy: true, phase: 'idle' });
+         await page.evaluate(() => (window as any).catalogRegression.state.release());
+         await expect.poll(state).toEqual({ lists: 3, busy: false, phase: 'idle' });
+         await page.evaluate(() => (window as any).catalogRegression.state.setRunning(true));
+@@ -90,6 +111,12 @@
+         expect(await state()).toEqual({ lists: 3, busy: false, phase: 'running' });
+         await page.getByRole('button', { name: 'Refresh captures', exact: true }).click();
+         await expect.poll(state).toEqual({ lists: 4, busy: false, phase: 'running' });
++        const query = page.getByLabel('Search all stored console output', { exact: true });
++        await query.fill('changed-query');
++        await expect.poll(state).toEqual({ lists: 5, busy: false, phase: 'running' });
++        await query.fill('');
++        await expect.poll(state).toEqual({ lists: 6, busy: false, phase: 'running' });
++
+     } finally {
+         await page.evaluate(() => (window as any).catalogRegression.dispose());
+     }
 --- a/tests/ui/stored-ssh-results.spec.ts
 +++ b/tests/ui/stored-ssh-results.spec.ts
-@@ -2,6 +2,23 @@
+@@ -2,9 +2,28 @@
  import fs from 'node:fs/promises';
  import { gatewayFixture } from '../fixtures/gateway';
  
@@ -166,3 +215,56 @@ index 69ca42b..d159aa1 100644
  test('actual gateway SSH flow stores complete output, searches/exports beyond preview, survives reload and clears explicitly', async ({
      page,
  }) => {
++    const started = performance.now();
++    const mark = (phase: string) => console.log('HUB_SSH_STAGE ' + phase + ' ' + Math.round(performance.now() - started));
+     const gateway = await gatewayFixture(undefined, {
+         exec: (command, channel) => {
+             if (command !== 'fixture-ui-large') return false;
+@@ -44,6 +63,7 @@
+         await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
+         await modal.getByRole('button', { name: 'Connect via SSH' }).click();
+         await expect(modal).not.toBeVisible({ timeout: 20000 });
++        mark('connected');
+         await page.getByRole('button', { name: 'Automation', exact: true }).click();
+         let flow = page.getByRole('region', { name: 'Automation', exact: true });
+         const stage = (name: string) =>
+@@ -60,6 +80,7 @@
+             timeout: 30000,
+         });
+         await expect(flow.locator('tbody tr')).toHaveCount(1);
++        mark('rows-ready');
+         await expect(flow.getByRole('heading', { name: 'Stored SSH results' })).toBeVisible();
+         await expect(flow.locator('tbody')).toContainText('First 8 KiB');
+         await flow.getByLabel('Search automation results').fill('ssh-beyond-preview');
+@@ -68,6 +89,7 @@
+         const pending = page.waitForEvent('download');
+         await flow.getByRole('button', { name: 'Download QA results', exact: true }).click();
+         const file = await pending;
++        mark('download-event');
+         expect(await file.failure()).toBeNull();
+         const data = JSON.parse(await fs.readFile((await file.path())!, 'utf8'));
+         expect(data.captures).toHaveLength(1);
+@@ -80,11 +102,15 @@
+         expect(capture.capture.header.transport).toBe('ssh');
+         expect(capture.capture.header.receiveTimeSource).toBe('gateway');
+         expect(capture.outcome.exitCode).toBe(0);
++        mark('download-verified');
++        mark('switch-begin');
+         await stage('Connection');
+         await flow.getByLabel('Automation transport').selectOption('serial');
+         await flow.getByLabel('Automation transport').selectOption('ssh');
+         await expect(flow.locator('tbody tr')).toHaveCount(1);
++        mark('reload-begin');
+         await page.reload();
++        mark('reload-complete');
+         await page.getByRole('button', { name: 'Automation', exact: true }).click();
+         flow = page.getByRole('region', { name: 'Automation', exact: true });
+         await expect(flow.locator('tbody tr')).toHaveCount(1);
+@@ -93,6 +119,7 @@
+             .getByRole('button', { name: 'Delete all stored SSH captures', exact: true })
+             .click();
+         await expect(flow.locator('tbody tr')).toHaveCount(0);
++        mark('cleanup-complete');
+     } finally {
+         await gateway.close();
+     }
