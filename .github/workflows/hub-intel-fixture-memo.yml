@@ -1,14 +1,14 @@
-name: Exact Hub Intel SSH fixture import timing
+name: Exact Hub Intel SSH fixture memoization experiment
 on:
   push:
-    branches: [ci/v060-intel-fixture-import-20261216]
+    branches: [ci/v060-intel-fixture-memo-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-fixture-import-20261216
+  group: exact-intel-fixture-memo-20261216
   cancel-in-progress: false
 jobs:
-  intel-fixture-import:
+  intel-fixture-memo:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 20
@@ -48,15 +48,15 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Measure fixture imports during original baseline
+      - name: Measure shared fixture module loading during original baseline
         working-directory: product
         run: |
           set -euo pipefail
-          git apply --check ../controller/tests/diagnostics/intel-fixture-import.patch
-          git apply ../controller/tests/diagnostics/intel-fixture-import.patch
+          git apply --check ../controller/tests/diagnostics/intel-fixture-memo.patch
+          git apply ../controller/tests/diagnostics/intel-fixture-memo.patch
           test "$(git diff --name-only | paste -sd , -)" = src/features/automation/runner.ts,tests/ui/automation-flow.spec.ts,tests/ui/fixtures/ssh-stream.ts
           test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = a26aef8a1694c1683d20701388b472071c35e782797c7897e033de6454d6789d
-          test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = 05f8af03036e796755413e6977737b9c5108d5c181c1bdf7b382c6e4f61729ff
+          test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = aeeb16ce636aed3b47d32f35c26aac617aa3c09a213ceb9401bf4defc8f95d96
           test "$(shasum -a 256 src/features/automation/runner.ts | cut -d' ' -f1)" = 06eb64cea20a6adce5054f9caab68231b425a83899c5ed5c5cda1a1e50a4aa46
           git diff --check
           npm run test:e2e -- --retries=0 --workers=1 tests/ui/automation-flow.spec.ts --grep 'bounded maximum commands export with explicit downscale'
