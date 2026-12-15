@@ -15,33 +15,6 @@ index 32c16aa..8f32ca5 100644
      if (bytesBase64(bytes) !== value)
          throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
      return bytes;
-diff --git a/tests/ui/fixtures/ssh-stream.ts b/tests/ui/fixtures/ssh-stream.ts
-index 69ca42b..d159aa1 100644
---- a/tests/ui/fixtures/ssh-stream.ts
-+++ b/tests/ui/fixtures/ssh-stream.ts
-@@ -41,13 +41,16 @@ export async function installSshStream(
-             state.legacyCalls++;
-             throw Error('This fixture requires the independent streaming API.');
-         };
-+        const loadFixtureModules = async () => {
-+            const capture = await import(new URL('/shared/capture-store.ts', location.href).href);
-+            const stream = await import(new URL('/shared/ssh-stream-rpc.ts', location.href).href);
-+            return { CAPTURE_STORAGE: capture.CAPTURE_STORAGE, frameCrc: capture.frameCrc, streamRequest: stream.streamRequest };
-+        };
-+        let fixtureModules: Awaited<ReturnType<typeof loadFixtureModules>> | undefined;
-+        let pendingModules: ReturnType<typeof loadFixtureModules> | undefined;
-         api.automationStream = async (input) => {
--            const { CAPTURE_STORAGE, frameCrc } = await import(
--                new URL('/shared/capture-store.ts', location.href).href
--            );
--            const { streamRequest } = await import(
--                new URL('/shared/ssh-stream-rpc.ts', location.href).href
--            );
-+            const { CAPTURE_STORAGE, frameCrc, streamRequest } =
-+                fixtureModules ?? (fixtureModules = await (pendingModules ??= loadFixtureModules()));
-             const request = streamRequest(input);
-             if (request.action === 'capabilities')
-                 return {
 --- a/src/features/automation/capture/use-console-results.ts
 +++ b/src/features/automation/capture/use-console-results.ts
 @@ -85,7 +85,13 @@
@@ -283,7 +256,27 @@ index 69ca42b..d159aa1 100644
      t.after(async () => {
 --- a/tests/ui/automation-flow.spec.ts
 +++ b/tests/ui/automation-flow.spec.ts
-@@ -478,6 +478,11 @@
+@@ -3,6 +3,19 @@
+ import { installDesktop } from './fixtures/desktop';
+ import { installSshStream } from './fixtures/ssh-stream';
+ 
++async function cadenceReport(page: Page) {
++    const result = await page.evaluate(() => {
++        const events = ((window.sshStreamTest as any)?.cadence ?? []) as Array<[number, number]>;
++        const sections = [[1, 2], [2, 3], [3, 4], [4, 1]];
++        return sections.map(([from, to]) => {
++            const delays = events.slice(1).flatMap(([phase, ms], i) =>
++                events[i][0] === from && phase === to ? [ms - events[i][1]] : [],
++            ).sort((a, b) => a - b);
++            return [delays.length, delays[Math.floor(delays.length / 2)] ?? null, delays.at(-1) ?? null];
++        });
++    }).catch(() => null);
++    console.log('HUB_FLOW_CADENCE', JSON.stringify(result));
++}
+ const setup = (flow: Locator, name: string) =>
+     flow
+         .getByRole('navigation', { name: 'Automation setup steps' })
+@@ -478,6 +491,12 @@
              }),
              contentType: 'application/json',
          });
@@ -292,10 +285,11 @@ index 69ca42b..d159aa1 100644
 +                baseline: Math.round(baseline), viewer: Math.round(result.gap),
 +            }));
 +        }
++        if (process.env.HUB_FLOW_VERIFY === '1' || baseline >= 500 || result.gap >= 500) await cadenceReport(page);
          expect(baseline).toBeLessThan(500);
          expect(result.gap).toBeLessThan(500);
          expect(result.commands).toEqual(
-@@ -644,13 +649,28 @@
+@@ -644,13 +663,30 @@
      await dialog.locator('[data-ordinal="2"]').focus();
      await page.keyboard.press('ArrowDown');
      await dialog.getByRole('button', { name: 'Zoom in' }).click();
@@ -318,12 +312,81 @@ index 69ca42b..d159aa1 100644
 +            .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
 +            .toBeGreaterThanOrEqual(40);
 +        mark('countReached');
++        if (process.env.HUB_FLOW_VERIFY === '1') await cadenceReport(page);
 +        if (process.env.HUB_FLOW_VERIFY === '1') console.log('HUB_FLOW_LIMIT', JSON.stringify(stageTimes));
 +    } catch (error) {
 +        mark('countFailure');
++        await cadenceReport(page);
 +        console.log('HUB_FLOW_LIMIT', JSON.stringify(stageTimes));
 +        throw error;
 +    }
      await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
      await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);
      await expect.poll(() => page.evaluate(() => (window as any).flowTest.active)).toBe(0);
+--- a/tests/ui/fixtures/ssh-stream.ts
++++ b/tests/ui/fixtures/ssh-stream.ts
+@@ -23,6 +23,13 @@
+             epoch = 'a'.repeat(32),
+             capability = 'b'.repeat(64);
+         const state = { commands: [] as string[], finalized: 0, legacyCalls: 0 };
++        const cadence: Array<[number, number]> = [];
++        if (output.tracking === 'flowTest')
++            Object.defineProperty(state, 'cadence', { value: cadence });
++        const stamp = (phase: number) => {
++            if (output.tracking === 'flowTest' && cadence.length < 512)
++                cadence.push([phase, Math.round(performance.now())]);
++        };
+         window.sshStreamTest = state;
+         let active:
+             | {
+@@ -41,13 +48,16 @@
+             state.legacyCalls++;
+             throw Error('This fixture requires the independent streaming API.');
+         };
++        const loadFixtureModules = async () => {
++            const capture = await import(new URL('/shared/capture-store.ts', location.href).href);
++            const stream = await import(new URL('/shared/ssh-stream-rpc.ts', location.href).href);
++            return { CAPTURE_STORAGE: capture.CAPTURE_STORAGE, frameCrc: capture.frameCrc, streamRequest: stream.streamRequest };
++        };
++        let fixtureModules: Awaited<ReturnType<typeof loadFixtureModules>> | undefined;
++        let pendingModules: ReturnType<typeof loadFixtureModules> | undefined;
+         api.automationStream = async (input) => {
+-            const { CAPTURE_STORAGE, frameCrc } = await import(
+-                new URL('/shared/capture-store.ts', location.href).href
+-            );
+-            const { streamRequest } = await import(
+-                new URL('/shared/ssh-stream-rpc.ts', location.href).href
+-            );
++            const { CAPTURE_STORAGE, frameCrc, streamRequest } =
++                fixtureModules ?? (fixtureModules = await (pendingModules ??= loadFixtureModules()));
+             const request = streamRequest(input);
+             if (request.action === 'capabilities')
+                 return {
+@@ -66,6 +76,7 @@
+                 )
+                     throw Error('Synthetic SSH start owner mismatch.');
+                 state.commands.push(request.request.command);
++                stamp(1);
+                 const tracked = output.tracking ? (window as any)[output.tracking] : undefined;
+                 if (output.tracking === 'armingTest') tracked.executions++;
+                 if (output.tracking === 'flowTest') {
+@@ -115,9 +126,11 @@
+                 return { ok: true };
+             }
+             if (!active.delayed) {
++                stamp(2);
+                 active.delayed = true;
+                 if (output.delayMs)
+                     await new Promise((resolve) => setTimeout(resolve, output.delayMs));
++                stamp(3);
+             }
+             if (active.waiting !== null)
+                 throw Error('Synthetic SSH read preceded persistence ACK.');
+@@ -153,6 +166,7 @@
+                 const tracked = (window as any).flowTest;
+                 tracked.active--;
+                 if (!active.cancelled) tracked.completed++;
++                if (!active.cancelled) stamp(4);
+             }
+             active.ended = true;
+             return {
