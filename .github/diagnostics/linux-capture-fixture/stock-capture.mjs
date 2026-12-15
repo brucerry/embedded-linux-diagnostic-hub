@@ -39,7 +39,16 @@ try {
  phase('pid-ready');
  let admission;
  try {admission=await admitStockAppImage({launcher:app.process(),observedMainPid,profile:root+'/profile',expectedAsarSHA256});}
- catch(error){process.stderr.write('HUB_APP_ADMISSION '+admissionCause(error)+'\n');throw error;}
+ catch(error){
+  process.stderr.write('HUB_APP_ADMISSION '+admissionCause(error)+'\n');
+  let profileMatch='unavailable';
+  try {
+    const reported=await app.evaluate(({app},expected)=>app.getPath('userData')===expected,root+'/profile');
+    profileMatch=reported===true?'matches':reported===false?'differs':'unavailable';
+  } catch {}
+  process.stderr.write('HUB_EFFECTIVE_PROFILE '+profileMatch+'\n');
+  throw error;
+ }
  phase('bundle-admitted');
  assert.equal(admission.qualified,false);
  process.stderr.write('Matched owned Electron main and mounted ASAR to the independently pinned Linux tar.\n');

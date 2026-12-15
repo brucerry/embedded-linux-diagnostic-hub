@@ -3,6 +3,7 @@ import {constants, lstat, open, readlink, realpath} from 'node:fs/promises';
 import {ChildProcess} from 'node:child_process';
 import {frameStartTicks} from './identity.mjs';
 import {bindOwnedAppMain} from './lineage.mjs';
+import {shape} from './profile-shape.mjs';
 const readCap = async (file, cap) => {
   const fd=await open(file,constants.O_RDONLY|constants.O_NOFOLLOW);
   try{
@@ -35,6 +36,8 @@ export async function collectOwnedProcess(child, profile, signal, observedPid=ch
   const [args,mountInfo,profileReal]=await Promise.all([readCap(root+'/cmdline',16384),readCap(root+'/mountinfo',524288),realpath(profile)]);
   assert(profileReal===profile && args.endsWith('\0'),'Profile or process arguments unbound');
   const argv=args.slice(0,-1).split('\0');
+  const profileShape=shape(argv,profile);
+  if(profileShape!=='exact')process.stderr.write('HUB_PROFILE_ARG_SHAPE '+profileShape+'\n');
   assert.deepEqual(argv.filter(x=>x.startsWith('--user-data-dir')),['--user-data-dir='+profile]);
   const [finalBootId,finalStat,finalExe,finalDirectory]=await Promise.all([readCap('/proc/sys/kernel/random/boot_id',64),readCap(root+'/stat',4096),readlink(root+'/exe'),lstat(root)]);
   signal?.throwIfAborted();
