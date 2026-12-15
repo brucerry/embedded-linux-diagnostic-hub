@@ -1,7 +1,7 @@
-name: Verify exact Linux packaged export receipt
+name: Verify exact running Linux AppImage bundle
 on:
     push:
-        branches: [ci/v060-linux-stock-export-receipt-20261215]
+        branches: [ci/v060-linux-stock-fuse-identity-20261215]
 permissions:
     contents: read
 jobs:
@@ -110,12 +110,14 @@ jobs:
                   node "$h/preflight.mjs"
                   timeout --kill-after=2s 20s node "$h/fixture-api-check.mjs" "$EXACT_SCRATCH/source"
                   app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"
+                  asar="$(timeout --kill-after=5s 135s node "$h/tar-pin.mjs" "$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.tar.gz" 1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56 "$EXACT_SCRATCH/source")"
+                  [[ "$asar" =~ ^[0-9a-f]{64}$ ]]
                   unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE NODE_OPTIONS WAYLAND_DISPLAY
                   export XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
                   umask 077
                   transcript="$(mktemp "$home/stock-transcript.XXXXXXXX")"
                   node --test "$h/bridge.test.mjs"
                   timeout --kill-after=5s 350s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
-                      dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" | head -c 16385 > "$transcript"
+                      dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" | head -c 16385 > "$transcript"
                   node "$h/emit-stock-export-receipt.mjs" "$transcript"
                   printf '%s\n' 'One externally driven native Save diagnostic, not a full soak or release qualification.'
