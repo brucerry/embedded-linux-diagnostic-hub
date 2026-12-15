@@ -1,0 +1,39 @@
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -400,6 +400,27 @@
+             { enabled: diagnosticEnabled, label },
+         );
+     try {
++        await page.evaluate(() => {
++            const host = window as any;
++            const stopRows: Array<{ at: number; duration: number; commands: number; completed: number }> = [];
++            const supported = typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes.includes('longtask');
++            let count = 0;
++            const observe = (entries: PerformanceEntry[]) => {
++                for (const e of entries) {
++                    count++;
++                    const row = { at: Math.round(e.startTime), duration: Math.round(e.duration), commands: host.flowTest.commands.length, completed: host.flowTest.completed };
++                    stopRows.push(row);
++                    stopRows.sort((a, b) => b.duration - a.duration || a.at - b.at);
++                    if (stopRows.length > 12) stopRows.pop();
++                }
++            };
++            const observer = supported ? new PerformanceObserver((entries) => observe(entries.getEntries())) : null;
++            observer?.observe({ type: 'longtask' });
++            host.flowBaseLongtaskStop = () => {
++                if (observer) { observe(observer.takeRecords()); observer.disconnect(); }
++                return { supported, count, rows: stopRows };
++            };
++        });
+         await monitor('baseline');
+         await flow.getByRole('button', { name: 'Run once', exact: true }).click();
+         await expect(flow.locator('.automation-state')).toContainText('Flow finished', {
+@@ -414,6 +435,8 @@
+             }
+             return state.gap;
+         });
++        const baselineLongtasks = await page.evaluate(() => (window as any).flowBaseLongtaskStop());
++        console.log('[flow-baseline-longtask]', JSON.stringify({ baseline, ...baselineLongtasks }));
+         // Arm the diagnostic in the idle gap. Preserve the original Show-flow → monitor
+         // adjacency; the CPU profile also includes the Clear/Start/Show setup clicks, explicitly bracketed.
+         if (diagnosticEnabled) {

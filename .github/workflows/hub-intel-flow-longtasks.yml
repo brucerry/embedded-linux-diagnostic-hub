@@ -1,11 +1,11 @@
-name: Exact Hub Intel flow baseline timing
+name: Exact Hub Intel flow long-task timing
 on:
   push:
-    branches: [ci/v060-intel-flow-baseline-20261216]
+    branches: [ci/v060-intel-flow-longtasks-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-flow-baseline-20261216
+  group: exact-intel-flow-longtasks-20261216
   cancel-in-progress: false
 jobs:
   intel-flow-keyboard:
@@ -48,13 +48,13 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Measure original 20-command flow baseline
+      - name: Measure original flow baseline long tasks
         working-directory: product
         run: |
           set -euo pipefail
-          git apply --check ../controller/tests/diagnostics/intel-flow-baseline.patch
-          git apply ../controller/tests/diagnostics/intel-flow-baseline.patch
+          git apply --check ../controller/tests/diagnostics/intel-flow-longtasks.patch
+          git apply ../controller/tests/diagnostics/intel-flow-longtasks.patch
           test "$(git diff --name-only)" = tests/ui/automation-flow.spec.ts
-          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = e2aef18e83a37068e45281efc554aa9433e2cd478f2b1bdffa412a14d52432b1
+          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = 696f374a18f4a8fd59d71b0990c7d8ce67d293e457c6eebc6fd5866587181a38
           git diff --check
           npm run test:e2e -- --retries=0 --workers=1 tests/ui/automation-flow.spec.ts --grep 'bounded maximum commands export with explicit downscale'
