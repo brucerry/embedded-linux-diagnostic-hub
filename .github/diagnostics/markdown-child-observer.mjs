@@ -9,6 +9,7 @@ export function classify(e){
  if(e?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')return 'stdio-budget';
  if(e?.code==='ENOENT')return 'runtime-missing';
  const body=String(e?.stderr??'')+'\n'+String(e?.stdout??'');
+ if(/Capture directories must be physical, unaliased directories\./.test(body))return 'temp-path-integrity';
  for(const [re,label] of [[/ERR_MODULE_NOT_FOUND|Cannot find package/,'module-resolution'],[/ENOSPC/,'storage-full'],[/EACCES|EPERM/,'filesystem-permission'],[/AssertionError|ERR_ASSERTION/,'test-assertion']])if(re.test(body))return label;
  if(e?.signal)return 'unexpected-signal';
  return Number.isInteger(e?.code)?'nonzero-unclassified':'wrapper-error';

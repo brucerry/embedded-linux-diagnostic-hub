@@ -1,7 +1,7 @@
-name: Exact Intel Markdown child diagnostic
+name: Exact Intel Markdown temp-path comparison
 on:
   push:
-    branches: [ci/v060-exact-intel-markdown-child-20261215]
+    branches: [ci/v060-intel-markdown-temp-path-20261215]
 permissions:
   contents: read
 jobs:
@@ -43,19 +43,46 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Check exact Markdown child without a browser
-        id: direct
+      - name: Compare stock and physical temp paths on the same Intel runner
         working-directory: product
         run: |
           set -euo pipefail
           test "$(git hash-object tests/capture-storage.test.ts)" = 071a32d3a1949f85d2b5e9b726e7da2ea3640596
           test "$(git hash-object tests/ui/capture-storage.spec.ts)" = 19e331737f04d6ffb7dda14249f652c30ed8aac9
-          export EVIDENCE="$(mktemp -d)"
-          trap 'rm -rf -- "$EVIDENCE"' EXIT
-          node -e 'import("../controller/.github/diagnostics/markdown-child-observer.mjs").then(async ({check})=>{const status=await check(process.env.EVIDENCE);console.log("OBSERVED_MARKDOWN_CHILD="+status);if(status!=="pass") process.exitCode=1;})'
-      - name: Check exact Markdown through Chromium once
-        if: ${{ !cancelled() && (steps.direct.outcome == 'success' || steps.direct.outcome == 'failure') }}
+          root="$(mktemp -d)"
+          trap 'rmdir "$root" 2>/dev/null || true' EXIT
+          physical="$(cd "$root" && pwd -P)"
+          export HUB_PROBE_PHYSICAL="$physical"
+          node --input-type=module <<'JS'
+          import {tmpdir} from 'node:os';
+          import {realpath,mkdtemp,rm} from 'node:fs/promises';
+          import path from 'node:path';
+          import assert from 'node:assert/strict';
+          import {check} from '../controller/.github/diagnostics/markdown-child-observer.mjs';
+          const physical=process.env.HUB_PROBE_PHYSICAL;
+          assert.equal(await realpath(physical),physical);
+          const stockAliased=(await realpath(tmpdir()))!==path.resolve(tmpdir());
+          const dir1=await mkdtemp(path.join(physical,'stock-evidence-'));
+          const dir2=await mkdtemp(path.join(physical,'physical-evidence-'));
+          const before=process.env.TMPDIR;
+          try {
+            const stock=await check(dir1);
+            process.env.TMPDIR=physical;
+            assert.equal(path.resolve(tmpdir()),physical);
+            const control=await check(dir2);
+            console.log('::notice::Markdown temp-path comparison: stockAliased='+stockAliased+' stock='+stock+' physical='+control);
+            assert.equal(control,'pass');
+            assert.equal(stock,stockAliased?'temp-path-integrity':'pass');
+          } finally {
+            if(before===undefined)delete process.env.TMPDIR;else process.env.TMPDIR=before;
+            await rm(dir1,{recursive:true,force:true});await rm(dir2,{recursive:true,force:true});
+          }
+          JS
+      - name: Check exact Markdown through Chromium with physical temp root
         working-directory: product
         run: |
           set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rmdir "$root" 2>/dev/null || true' EXIT
+          export TMPDIR="$(cd "$root" && pwd -P)"
           npm run test:e2e -- tests/ui/capture-storage.spec.ts --grep 'representative rich Markdown renders as a summary table' --retries=0
