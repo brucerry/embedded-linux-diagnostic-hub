@@ -16,10 +16,40 @@ index 32c16aa..8f32ca5 100644
          throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
      return bytes;
 diff --git a/src/features/automation/capture/StoredSerialResults.tsx b/src/features/automation/capture/StoredSerialResults.tsx
-index 6bc0905..cad9be8 100644
+index 6bc0905..f28d4a9 100644
 --- a/src/features/automation/capture/StoredSerialResults.tsx
 +++ b/src/features/automation/capture/StoredSerialResults.tsx
-@@ -123,6 +123,7 @@ export default function StoredSerialResults(props: Props) {
+@@ -50,6 +50,20 @@ export default function StoredSerialResults(props: Props) {
+         [confirmClear, setConfirmClear] = useState(false);
+     const job = useRef<{ native?: true; cancel(): Promise<void> } | null>(null);
+     const [cancelPending, setCancelPending] = useState(false);
++    const [presentedEpoch, setPresentedEpoch] = useState(props.epoch);
++    const lastEpochPresentation = useRef(0);
++    useEffect(() => {
++        if (!props.visible || presentedEpoch === props.epoch) return;
++        const publish = () => {
++            lastEpochPresentation.current = performance.now();
++            setPresentedEpoch(props.epoch);
++        };
++        // Limit automatic catalog refresh during a run; manual refresh and filter changes stay immediate.
++        const delay = props.running ? 1000 - (performance.now() - lastEpochPresentation.current) : 0;
++        if (delay <= 0) return publish();
++        const timer = setTimeout(publish, delay);
++        return () => clearTimeout(timer);
++    }, [props.visible, props.running, props.epoch, presentedEpoch]);
+     const filter = useMemo<CaptureFilter>(
+         () => ({
+             transport,
+@@ -104,7 +118,7 @@ export default function StoredSerialResults(props: Props) {
+                 if (!controller.signal.aborted) setLoading(false);
+             });
+         return () => controller.abort();
+-    }, [props.visible, store, filter, cursor, props.epoch, revision]);
++    }, [props.visible, store, filter, cursor, presentedEpoch, revision]);
+     const action = (value: boolean) => {
+         setBusy(value);
+         props.onBusy(value);
+@@ -123,6 +137,7 @@ export default function StoredSerialResults(props: Props) {
              return value;
          });
      const exportClicked = async () => {
@@ -27,7 +57,7 @@ index 6bc0905..cad9be8 100644
          if (!store || props.running || busy || job.current || nativeResultCleanupBlocked) return;
          // Display search is debounced; an explicit export snapshots the current input.
          const exportFilter: CaptureFilter = {
-@@ -190,6 +191,7 @@ export default function StoredSerialResults(props: Props) {
+@@ -190,6 +205,7 @@ export default function StoredSerialResults(props: Props) {
                      );
                  setNotice(result.value ? 'Export saved.' : 'Export cancelled.');
              } else {
@@ -35,7 +65,7 @@ index 6bc0905..cad9be8 100644
                  const download = await startBrowserCaptureExport(
                      format,
                      chosen,
-@@ -203,15 +205,18 @@ export default function StoredSerialResults(props: Props) {
+@@ -203,15 +219,18 @@ export default function StoredSerialResults(props: Props) {
                          );
                      },
                  );
@@ -312,10 +342,10 @@ index cb99a83..baf0d6a 100644
              void view.quiesce().then(
                  (resume) => {
 diff --git a/tests/ui/automation-flow.spec.ts b/tests/ui/automation-flow.spec.ts
-index ed77cf5..9ec63be 100644
+index ed77cf5..622d512 100644
 --- a/tests/ui/automation-flow.spec.ts
 +++ b/tests/ui/automation-flow.spec.ts
-@@ -3,6 +3,49 @@ import { readFile } from 'node:fs/promises';
+@@ -3,6 +3,51 @@ import { readFile } from 'node:fs/promises';
  import { installDesktop } from './fixtures/desktop';
  import { installSshStream } from './fixtures/ssh-stream';
  
@@ -361,14 +391,32 @@ index ed77cf5..9ec63be 100644
 +        }));
 +    }).catch(() => null);
 +    console.log('HUB_FLOW_CADENCE', JSON.stringify(result));
++    const churn = await page.evaluate(() => (window as any).__hubReadChurn?.() ?? null).catch(() => null);
++    console.log('HUB_CAPTURE_CHURN', JSON.stringify(churn));
 +}
  const setup = (flow: Locator, name: string) =>
      flow
          .getByRole('navigation', { name: 'Automation setup steps' })
-@@ -30,6 +73,46 @@ async function prepare(page: Page, count = 3) {
+@@ -30,6 +75,62 @@ async function prepare(page: Page, count = 3) {
              maxActive: 0,
          };
          (window as any).flowTest = counters;
++        const captureOps = new Map<string, number>(), rawReads = new Map<string, number>();
++        let traceCount = 0;
++        (window as any).__hubCaptureChurn = (request: { op: string; id?: string }) => {
++            if (traceCount++ >= 8192) return;
++            const partition = document.querySelector('[role="dialog"] .flow-kind') ? 'viewer' : 'noViewer';
++            const key = partition + ':' + request.op;
++            captureOps.set(key, (captureOps.get(key) ?? 0) + 1);
++            if (request.op === 'read' && typeof request.id === 'string')
++                rawReads.set(request.id, (rawReads.get(request.id) ?? 0) + 1);
++        };
++        (window as any).__hubReadChurn = () => ({
++            overflow: traceCount > 8192,
++            counts: Object.fromEntries(captureOps),
++            uniqueRawRows: rawReads.size,
++            maxRawReadsPerRow: Math.max(0, ...rawReads.values()),
++        });
 +        const loop = new MessageChannel();
 +        const control: Array<{ queued: number; callback?: number; grant?: number; phase: string }> = [];
 +        (window as any).__captureTaskControl = control;
@@ -412,7 +460,7 @@ index ed77cf5..9ec63be 100644
          const keys = new Set<EventListenerOrEventListenerObject>();
          const add = document.addEventListener.bind(document),
              remove = document.removeEventListener.bind(document);
-@@ -478,6 +561,12 @@ test('bounded maximum commands export with explicit downscale while timers and e
+@@ -478,6 +579,12 @@ test('bounded maximum commands export with explicit downscale while timers and e
              }),
              contentType: 'application/json',
          });
@@ -425,7 +473,7 @@ index ed77cf5..9ec63be 100644
          expect(baseline).toBeLessThan(500);
          expect(result.gap).toBeLessThan(500);
          expect(result.commands).toEqual(
-@@ -644,13 +733,30 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
+@@ -644,13 +751,30 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
      await dialog.locator('[data-ordinal="2"]').focus();
      await page.keyboard.press('ArrowDown');
      await dialog.getByRole('button', { name: 'Zoom in' }).click();
@@ -459,6 +507,38 @@ index ed77cf5..9ec63be 100644
      await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
      await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);
      await expect.poll(() => page.evaluate(() => (window as any).flowTest.active)).toBe(0);
+@@ -732,3 +856,31 @@ test('disconnect, pointer cancellation and closing during export release only vi
+     expect(await page.evaluate(() => (window as any).flowTest.commands.length)).toBe(sent);
+     expect(await page.evaluate(() => window.desktopTest.terminal!.inputs)).toEqual([]);
+ });
++
++test('stored results stay searchable, refreshable and complete when paced repetition is cancelled', async ({page}) => {
++    const flow = await prepare(page, 20);
++    await setup(flow, 'Timing');
++    await flow.getByLabel('Repeat completed flow', { exact: true }).check();
++    await flow.getByLabel('Repetition delay', { exact: true }).fill('1');
++    await setup(flow, 'Review');
++    await flow.getByRole('button', {name: 'Start flow', exact: true}).click();
++    const rows = flow.locator('tr[data-capture-id]');
++    await expect.poll(() => rows.count()).toBeGreaterThan(0);
++    const search = flow.getByLabel('Search automation results');
++    await search.fill('not-in-capture-anywhere-8902');
++    await expect(rows).toHaveCount(0);
++    await search.fill('');
++    await expect.poll(() => rows.count()).toBeGreaterThan(0);
++    const catalog = () => page.evaluate(() => (window as any).__hubReadChurn().counts['noViewer:page'] ?? 0);
++    const prior = await catalog();
++    await flow.getByRole('button', {name: 'Refresh stored results', exact: true}).click();
++    await expect.poll(catalog).toBeGreaterThan(prior);
++    await flow.getByRole('button', {name: 'Cancel run', exact: true}).click();
++    await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);
++    await expect.poll(() => page.evaluate(() => (window as any).flowTest.active)).toBe(0);
++    const recorded = await page.evaluate(() => (window as any).__hubReadChurn().counts['noViewer:record'] ?? 0);
++    expect(recorded).toBeGreaterThan(0);
++    expect(recorded).toBeLessThanOrEqual(20);
++    await expect(rows).toHaveCount(recorded);
++    await expect(rows.first()).toContainText('synthetic ACK');
++});
 diff --git a/tests/ui/console-client-ownership.spec.ts b/tests/ui/console-client-ownership.spec.ts
 index 2fd5424..be15fcd 100644
 --- a/tests/ui/console-client-ownership.spec.ts
@@ -511,6 +591,21 @@ index 2fd5424..be15fcd 100644
      } finally {
          await page.evaluate(() => (window as any).catalogRegression.dispose());
      }
+diff --git a/tests/ui/fixtures/desktop.ts b/tests/ui/fixtures/desktop.ts
+index 779ba8d..2cb61b7 100644
+--- a/tests/ui/fixtures/desktop.ts
++++ b/tests/ui/fixtures/desktop.ts
+@@ -138,6 +138,10 @@ export async function installDesktop(page: Page, recovery: UpdateRecovery | null
+             let captureHost: Promise<CaptureRpcServer> | undefined;
+             window.diagnosticHub = {
+                 captureStorage: async (request) => {
++                    const trace = (window as unknown as {
++                        __hubCaptureChurn?: (request: unknown) => void;
++                    }).__hubCaptureChurn;
++                    trace?.(request);
+                     captureHost ??= (async () => {
+                         const rpcPath = new URL('/shared/capture-rpc.ts', location.href).href,
+                             storePath = new URL(
 diff --git a/tests/ui/fixtures/ssh-stream.ts b/tests/ui/fixtures/ssh-stream.ts
 index 69ca42b..9fdadad 100644
 --- a/tests/ui/fixtures/ssh-stream.ts
