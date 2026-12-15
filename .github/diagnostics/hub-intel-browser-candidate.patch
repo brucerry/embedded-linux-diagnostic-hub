@@ -42,3 +42,127 @@ index 69ca42b..d159aa1 100644
              const request = streamRequest(input);
              if (request.action === 'capabilities')
                  return {
+--- a/src/features/automation/capture/use-console-results.ts
++++ b/src/features/automation/capture/use-console-results.ts
+@@ -142,7 +142,13 @@
+             );
+         };
+     }, [options.visible, reopen]);
++    const diagnosticCatalog = useRef<{ inputs: unknown[]; seq: number }>({ inputs: [], seq: 0 });
+     useEffect(() => {
++        const inputs = [options.visible, owner, ready, applied, cursor, revision, options.revision, completedRuns];
++        const labels = ['visible', 'owner', 'ready', 'filter', 'cursor', 'manualOrAction', 'external', 'runCompletion'];
++        const diagnostic = diagnosticCatalog.current;
++        const changed = labels.filter((_, i) => !Object.is(diagnostic.inputs[i], inputs[i]));
++        diagnostic.inputs = inputs;
+         if (
+             !options.visible ||
+             !owner ||
+@@ -151,14 +157,18 @@
+             armReservation.current
+         )
+             return;
++        const seq = ++diagnostic.seq;
++        console.debug('HUB_DIAG catalog ' + seq + ' admitted ' + changed.join(','));
+         const controller = new AbortController();
+         setStatus('loading');
+         void owner
+             .run(async (archive, check) => {
+                 check();
++                console.debug('HUB_DIAG catalog ' + seq + ' start');
+                 return consoleCatalogPage(archive, applied, cursor, controller.signal);
+             })
+             .then((page) => {
++                console.debug('HUB_DIAG catalog ' + seq + ' complete');
+                 if (isCurrent(owner) && !controller.signal.aborted) {
+                     setRows(page.captures);
+                     setNext(page.next);
+--- a/src/features/automation/capture/StoredSerialResults.tsx
++++ b/src/features/automation/capture/StoredSerialResults.tsx
+@@ -123,6 +123,7 @@
+             return value;
+         });
+     const exportClicked = async () => {
++        console.debug('HUB_DIAG ssh-export handler-enter');
+         if (!store || props.running || busy || job.current || nativeResultCleanupBlocked) return;
+         // Display search is debounced; an explicit export snapshots the current input.
+         const exportFilter: CaptureFilter = {
+@@ -190,6 +191,7 @@
+                     );
+                 setNotice(result.value ? 'Export saved.' : 'Export cancelled.');
+             } else {
++                console.debug('HUB_DIAG ssh-export worker-start');
+                 const download = await startBrowserCaptureExport(
+                     format,
+                     chosen,
+@@ -203,15 +205,18 @@
+                         );
+                     },
+                 );
++                console.debug('HUB_DIAG ssh-export worker-ready');
+                 job.current = download;
+                 setNotice('Exporting complete stored captures…');
+                 await download.completed;
++                console.debug('HUB_DIAG ssh-export dispatch-returned');
+                 setFailure('');
+                 setNotice(
+                     'Complete export sent to the browser. Check Downloads for final save status.',
+                 );
+             }
+         } catch (error) {
++            console.debug('HUB_DIAG ssh-export error');
+             setFailure(message(error));
+             setNotice(
+                 nativeResultCleanupBlocked
+--- a/tests/ui/console-client-ownership.spec.ts
++++ b/tests/ui/console-client-ownership.spec.ts
+@@ -1,6 +1,23 @@
+ import { test, expect } from '@playwright/test';
+ import type {} from '../fixtures/console-browser';
+ 
++const traces = new WeakMap<object, string[]>();
++test.beforeEach(({ page }) => {
++    const entries: string[] = [];
++    traces.set(page, entries);
++    page.on('console', (msg) => {
++        if (entries.length < 32 && msg.type() === 'debug' &&
++            /^HUB_DIAG (catalog [0-9]+ (admitted [A-Za-z,]*|start|complete)|ssh-export (handler-enter|serialized|dispatch-returned|error))$/.test(msg.text())) {
++            entries.push(msg.text());
++        }
++    });
++});
++test.afterEach(({ page }, info) => {
++    if (process.env.HUB_DIAG_VERIFY === '1' || info.status !== info.expectedStatus) {
++        console.log('HUB_DIAG collected', JSON.stringify(traces.get(page) ?? []));
++    }
++});
++
+ test('writer handoff joins an admitted catalog and an old resume cannot clear a newer reservation', async ({
+     page,
+ }) => {
+--- a/tests/ui/stored-ssh-results.spec.ts
++++ b/tests/ui/stored-ssh-results.spec.ts
+@@ -2,6 +2,23 @@
+ import fs from 'node:fs/promises';
+ import { gatewayFixture } from '../fixtures/gateway';
+ 
++const traces = new WeakMap<object, string[]>();
++test.beforeEach(({ page }) => {
++    const entries: string[] = [];
++    traces.set(page, entries);
++    page.on('console', (msg) => {
++        if (entries.length < 32 && msg.type() === 'debug' &&
++            /^HUB_DIAG (catalog [0-9]+ (admitted [A-Za-z,]*|start|complete)|ssh-export (handler-enter|worker-start|worker-ready|dispatch-returned|error))$/.test(msg.text())) {
++            entries.push(msg.text());
++        }
++    });
++});
++test.afterEach(({ page }, info) => {
++    if (process.env.HUB_DIAG_VERIFY === '1' || info.status !== info.expectedStatus) {
++        console.log('HUB_DIAG collected', JSON.stringify(traces.get(page) ?? []));
++    }
++});
++
+ test('actual gateway SSH flow stores complete output, searches/exports beyond preview, survives reload and clears explicitly', async ({
+     page,
+ }) => {
