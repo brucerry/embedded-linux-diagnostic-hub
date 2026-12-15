@@ -69,12 +69,24 @@ const currentProbePreimages = Object.freeze(
         Object.freeze([file, name, kind, currentProductPinChanges[file] ?? hash] as const),
     ),
 );
+// GatewayClient and both SSH stream deltas are reviewed for the release candidate.
+const releaseProbePreimages = Object.freeze(
+    currentProbePreimages.map(([file, name, kind, hash]) => Object.freeze([
+        file, name, kind,
+        kind === 'gateway' ? '2a6afabb730af05aa94d0c360735ca69deb0954f4f14976e29d41de380762351' :
+        kind === 'ssh-stream-client' ? '9608ff1c0c9c7c04eb1ee46287762bfeb8487a75184274976626a158d9f3d56f' :
+        kind === 'ssh-stream-host' ? 'cf597c9614f5199f088cb0a8ffa722aec53b160b0385962d1aaa8b8e8693f818' : hash,
+    ] as const)),
+);
 export function productProbePins(profile: ObserverSourceProfile = 'historical-96a56cd') {
     observerSourceIdentity(profile);
+    if (profile === 'release-1eacd58') return releaseProbePreimages;
     return profile === 'current-e9bb9bc' ? currentProbePreimages : productProbePreimages;
 }
 function selectedPreimage(file: string, historical: string, profile: ObserverSourceProfile) {
-    return profile === 'current-e9bb9bc'
+    if (profile === 'release-1eacd58' && file === 'src/features/automation/AutomationPage.tsx')
+        return '53c4e9f4d6348698e09ffad6a151aa87a1408d2c58207a6833b634223cae36e2';
+    return profile === 'current-e9bb9bc' || profile === 'release-1eacd58'
         ? (currentProductPinChanges[file] ?? historical)
         : historical;
 }
@@ -102,6 +114,15 @@ export function instrumentProductSource(
             throw Error('Actual Page Start continuation boundary changed.');
         if (source.split(needle).length !== 2)
             throw Error('Actual Page inspection ref boundary changed.');
+        if (profile === 'release-1eacd58') {
+            const scoped = source.split(begin)[1].split(end)[0];
+            const retire = 'else await retire().catch(() => {});';
+            const lease = 'lease = await desktop?.acquireAutomationActivity?.();';
+            if (!scoped.includes('} finally {') || scoped.split(lease).length !== 2 ||
+                scoped.split(retire).length !== 2 || scoped.indexOf(lease) >= scoped.indexOf(retire) ||
+                !scoped.includes('cleanupActivityRetirement.current = retire;'))
+                throw Error('Candidate Page Start retirement scope changed.');
+        }
         return {
             code:
                 "import {trackProductPageRefs as __observeProductPageRefs,trackProductPageRun as __trackProductPageRun} from '/tests/fixtures/memory-product-page-refs';\n" +
@@ -171,9 +192,11 @@ function __memoryTrackExportRpc<T>(task:Promise<T>){__memoryExportRpcs++;const r
     const needle = `export class ${name}${clause[name] ?? ''} {`;
     if (source.split(needle).length !== 2)
         throw Error(`Ambiguous qualification constructor: ${file}`);
+    const candidateGateway = profile === 'release-1eacd58' && kind === 'gateway';
+    const profileArg = (candidateGateway || (profile === 'release-1eacd58' && kind === 'ssh-stream-host')) ? ", 'release-1eacd58'" : '';
     let instrumented = source.replace(
         needle,
-        needle + `\n private readonly __qualificationProbe = __trackProduct('${kind}', this);`,
+        needle + `\n private readonly __qualificationProbe = __trackProduct('${kind}', this${profileArg});`,
     );
     if (kind === 'gateway') {
         const newline = source.includes('\r\n') ? '\r\n' : '\n';
@@ -181,6 +204,14 @@ function __memoryTrackExportRpc<T>(task:Promise<T>){__memoryExportRpcs++;const r
             end = `        })();${newline}        return ready;`;
         if (instrumented.split(begin).length !== 2 || instrumented.split(end).length !== 2)
             throw Error('Gateway actual HTTP reader boundary changed.');
+        if (candidateGateway) {
+            const scoped = source.split(begin)[1].split(end)[0];
+            const cancel = 'await reader.cancel().catch(() => {});';
+            const release = 'reader.releaseLock();';
+            if (!scoped?.includes('await reader.read()') || scoped.split(cancel).length !== 2 ||
+                scoped.split(release).length !== 2 || scoped.indexOf(cancel) >= scoped.indexOf(release))
+                throw Error('Candidate Gateway reader observation boundary changed.');
+        }
         instrumented = instrumented
             .replace(begin, "        void __trackProductTask(this, 'httpReader', (async () => {")
             .replace(end, `        })());${newline}        return ready;`);
