@@ -1,11 +1,11 @@
-name: Hub candidate Intel capture lock diagnostic
+name: Hub candidate Intel renderer scheduling diagnostic
 on:
   push:
-    branches: [ci/v060-intel-browser-lock-dispatch-20261216]
+    branches: [ci/v060-intel-renderer-task-pair-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-browser-lock-dispatch-20261216
+  group: exact-intel-renderer-task-pair-20261216
   cancel-in-progress: false
 jobs:
   intel-browser:
@@ -47,12 +47,12 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Measure Intel capture lock dispatch and durable commit
+      - name: Compare Intel lock grants with ordinary renderer tasks
         working-directory: product
         run: |
           set -euo pipefail
           patch=../controller/.github/diagnostics/hub-intel-browser-candidate.patch
-          test "$(shasum -a 256 "$patch" | cut -d' ' -f1)" = 56e96705840a06483dd7cbca76b1b341e11f0ecb41444046636744797a01d79b
+          test "$(shasum -a 256 "$patch" | cut -d' ' -f1)" = be3b89fa0c9a2572c191fe69409036e96bf48325ff3e0a158e2f77ed95f331a5
           git apply --check "$patch"
           git apply "$patch"
           test "$(git diff --name-only | paste -sd , -)" = shared/capture-store.ts,src/features/automation/capture/StoredSerialResults.tsx,src/features/automation/capture/indexeddb-store.ts,src/features/automation/capture/ssh-backend.ts,src/features/automation/capture/ssh-stream-client.ts,src/features/automation/capture/use-console-results.ts,src/features/automation/runner.ts,tests/capture-storage.test.ts,tests/fixtures/console-results-running.tsx,tests/ui/automation-flow.spec.ts,tests/ui/console-client-ownership.spec.ts,tests/ui/fixtures/ssh-stream.ts,tests/ui/stored-ssh-results.spec.ts

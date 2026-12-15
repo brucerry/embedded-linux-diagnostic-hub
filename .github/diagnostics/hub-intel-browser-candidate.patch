@@ -312,10 +312,10 @@ index cb99a83..baf0d6a 100644
              void view.quiesce().then(
                  (resume) => {
 diff --git a/tests/ui/automation-flow.spec.ts b/tests/ui/automation-flow.spec.ts
-index ed77cf5..53fa58b 100644
+index ed77cf5..9ec63be 100644
 --- a/tests/ui/automation-flow.spec.ts
 +++ b/tests/ui/automation-flow.spec.ts
-@@ -3,6 +3,36 @@ import { readFile } from 'node:fs/promises';
+@@ -3,6 +3,49 @@ import { readFile } from 'node:fs/promises';
  import { installDesktop } from './fixtures/desktop';
  import { installSshStream } from './fixtures/ssh-stream';
  
@@ -342,6 +342,19 @@ index ed77cf5..53fa58b 100644
 +                cycle = undefined;
 +            }
 +        }
++        const pairs = ((window as any).__captureTaskControl ?? []).filter(
++            (sample: { callback?: number; grant?: number }) =>
++                typeof sample.callback === 'number' && typeof sample.grant === 'number',
++        ) as Array<{ queued: number; callback: number; grant: number; phase: string }>;
++        for (const phase of ['viewer', 'noViewer', 'transition']) {
++            const inPhase = pairs.filter(p => p.phase === phase);
++            Object.assign(samples, {
++                [phase + 'MessageTask']: inPhase.map(p => p.callback - p.queued),
++                [phase + 'LockGrant']: inPhase.map(p => p.grant - p.queued),
++                [phase + 'LockMinusTask']: inPhase.map(p => p.grant - p.callback),
++            });
++        }
++        (window as any).__captureTaskClose?.();
 +        return Object.fromEntries(Object.entries(samples).map(([key, times]) => {
 +            times.sort((a,b) => a-b);
 +            return [key, [times.length, times[Math.floor(times.length / 2)] ?? null, times.at(-1) ?? null]];
@@ -352,18 +365,54 @@ index ed77cf5..53fa58b 100644
  const setup = (flow: Locator, name: string) =>
      flow
          .getByRole('navigation', { name: 'Automation setup steps' })
-@@ -30,6 +60,10 @@ async function prepare(page: Page, count = 3) {
+@@ -30,6 +73,46 @@ async function prepare(page: Page, count = 3) {
              maxActive: 0,
          };
          (window as any).flowTest = counters;
++        const loop = new MessageChannel();
++        const control: Array<{ queued: number; callback?: number; grant?: number; phase: string }> = [];
++        (window as any).__captureTaskControl = control;
++        let pending: number | undefined;
++        let captureOpening = false;
++        let closed = false;
++        const phaseNow = () => document.querySelector('[role="dialog"] .flow-kind') ? 'viewer' : 'noViewer';
++        const close = () => {
++            if (closed) return;
++            loop.port1.close();
++            loop.port2.close();
++            closed = true;
++        };
++        (window as any).__captureTaskClose = close;
++        window.addEventListener('pagehide', close, { once: true });
++        loop.port1.onmessage = (event: MessageEvent<number>) => {
++            const sample = control[event.data];
++            if (sample) {
++                sample.callback = performance.now();
++                if (sample.phase !== phaseNow()) sample.phase = 'transition';
++            }
++        };
 +        (window as any).__hubRunnerPhase = (phase: number) => {
++            if (phase === 30) captureOpening = true;
++            if (phase === 50) {
++                pending = undefined;
++                if (captureOpening && !closed && control.length < 80) {
++                    pending = control.push({ queued: performance.now(), phase: phaseNow() }) - 1;
++                    loop.port2.postMessage(pending);
++                }
++                captureOpening = false;
++            } else if (phase === 51 && pending !== undefined) {
++                const sample = control[pending];
++                sample.grant = performance.now();
++                if (sample.phase !== phaseNow()) sample.phase = 'transition';
++                pending = undefined;
++            }
 +            const events = (window.sshStreamTest as any)?.cadence as Array<[number, number]> | undefined;
 +            if (events && events.length < 1024) events.push([phase + 10, Math.round(performance.now())]);
 +        };
          const keys = new Set<EventListenerOrEventListenerObject>();
          const add = document.addEventListener.bind(document),
              remove = document.removeEventListener.bind(document);
-@@ -478,6 +512,12 @@ test('bounded maximum commands export with explicit downscale while timers and e
+@@ -478,6 +561,12 @@ test('bounded maximum commands export with explicit downscale while timers and e
              }),
              contentType: 'application/json',
          });
@@ -376,7 +425,7 @@ index ed77cf5..53fa58b 100644
          expect(baseline).toBeLessThan(500);
          expect(result.gap).toBeLessThan(500);
          expect(result.commands).toEqual(
-@@ -644,13 +684,30 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
+@@ -644,13 +733,30 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
      await dialog.locator('[data-ordinal="2"]').focus();
      await page.keyboard.press('ArrowDown');
      await dialog.getByRole('button', { name: 'Zoom in' }).click();
