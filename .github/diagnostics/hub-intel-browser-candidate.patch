@@ -254,6 +254,64 @@ index 32c16aa..8f32ca5 100644
          profile = await fs.mkdtemp(path.join(temp, 'hub-capture-storage-'));
      const store = await NativeCaptureStore.open(profile, { profileOwned: true });
      t.after(async () => {
+--- a/src/features/automation/runner.ts
++++ b/src/features/automation/runner.ts
+@@ -326,6 +326,10 @@
+                 unwatch?.();
+             }
+         }
++        const stampRunner = (phase: number) => {
++            const monitor = (globalThis as { __hubRunnerPhase?: (phase: number) => void }).__hubRunnerPhase;
++            if (typeof monitor === 'function') monitor(phase);
++        };
+         do {
+             guard();
+             const runId = crypto.randomUUID();
+@@ -343,6 +347,7 @@
+                     message: 'Run ' + run + ' · ' + step.name,
+                     step: step.id,
+                 });
++                stampRunner(1);
+                 this.executing = true;
+                 const unwatch = this.clock.watch?.(() => {
+                     if (signal.aborted) return;
+@@ -374,9 +379,11 @@
+                             chunks: [],
+                         };
+                     }
++                    stampRunner(2);
+                     const completedAt = new Date(this.clock.local()).toISOString();
+                     // A durable result commit is part of command completion. Never send a later
+                     // command, repeat, or release the flow owner while this promise is pending.
++                    stampRunner(3);
+                     await this.recorded({
+                         ...capture,
+                         ...(backend.receiveTimeSource
+@@ -423,13 +430,16 @@
+                             ...(plan.transport === 'serial' ? { serial: { ...plan.serial } } : {}),
+                         },
+                     });
++                    stampRunner(4);
+                     // A persistence acknowledgement may resume before the timer callback after
+                     // sleep. Check freshness against the last observed tick, never a reset baseline.
+                     guard();
+                 } finally {
+                     try {
++                        stampRunner(5);
+                         await backend.finalize?.(id);
+                     } finally {
++                        stampRunner(6);
+                         unwatch?.();
+                         this.executing = false;
+                     }
+@@ -464,6 +474,7 @@
+                 if (this.stopped) break;
+             }
+             if (this.stopped || !this.repeat || plan.repeatSeconds === null) break;
++            stampRunner(7);
+             await wait(
+                 plan.repeatSeconds * 1000,
+                 'waiting',
 --- a/tests/ui/automation-flow.spec.ts
 +++ b/tests/ui/automation-flow.spec.ts
 @@ -3,6 +3,19 @@
@@ -263,7 +321,7 @@ index 32c16aa..8f32ca5 100644
 +async function cadenceReport(page: Page) {
 +    const result = await page.evaluate(() => {
 +        const events = ((window.sshStreamTest as any)?.cadence ?? []) as Array<[number, number]>;
-+        const sections = [[1, 2], [2, 3], [3, 4], [4, 1]];
++        const sections = [[1, 2], [2, 3], [3, 4], [4, 12], [13, 14], [15, 16], [16, 11], [16, 17], [17, 11], [11, 1]];
 +        return sections.map(([from, to]) => {
 +            const delays = events.slice(1).flatMap(([phase, ms], i) =>
 +                events[i][0] === from && phase === to ? [ms - events[i][1]] : [],
@@ -276,7 +334,18 @@ index 32c16aa..8f32ca5 100644
  const setup = (flow: Locator, name: string) =>
      flow
          .getByRole('navigation', { name: 'Automation setup steps' })
-@@ -478,6 +491,12 @@
+@@ -30,6 +43,10 @@
+             maxActive: 0,
+         };
+         (window as any).flowTest = counters;
++        (window as any).__hubRunnerPhase = (phase: number) => {
++            const events = (window.sshStreamTest as any)?.cadence as Array<[number, number]> | undefined;
++            if (events && events.length < 1024) events.push([phase + 10, Math.round(performance.now())]);
++        };
+         const keys = new Set<EventListenerOrEventListenerObject>();
+         const add = document.addEventListener.bind(document),
+             remove = document.removeEventListener.bind(document);
+@@ -478,6 +495,12 @@
              }),
              contentType: 'application/json',
          });
@@ -289,7 +358,7 @@ index 32c16aa..8f32ca5 100644
          expect(baseline).toBeLessThan(500);
          expect(result.gap).toBeLessThan(500);
          expect(result.commands).toEqual(
-@@ -644,13 +663,30 @@
+@@ -644,13 +667,30 @@
      await dialog.locator('[data-ordinal="2"]').focus();
      await page.keyboard.press('ArrowDown');
      await dialog.getByRole('button', { name: 'Zoom in' }).click();
@@ -333,7 +402,7 @@ index 32c16aa..8f32ca5 100644
 +        if (output.tracking === 'flowTest')
 +            Object.defineProperty(state, 'cadence', { value: cadence });
 +        const stamp = (phase: number) => {
-+            if (output.tracking === 'flowTest' && cadence.length < 512)
++            if (output.tracking === 'flowTest' && cadence.length < 1024)
 +                cadence.push([phase, Math.round(performance.now())]);
 +        };
          window.sshStreamTest = state;
