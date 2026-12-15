@@ -34,6 +34,27 @@ export async function readAdmittedMainMemory(child, profile, admission, signal) 
   return live;
 }
 
+// Main and renderer are independently bound to the same owned supervisor.
+export async function readPairedRendererMemory(child, admission, readVisibleRendererPid, signal) {
+  assert(admission?.kind==='exact-fuse-process-admission'&&admission.qualified===false);
+  const pid=await readVisibleRendererPid();
+  assert(Number.isSafeInteger(pid)&&pid>1&&pid!==admission.pid,'Invalid renderer process identity');
+  const main=()=>bindOwnedAppMain(child,admission.pid,signal);
+  const renderer=()=>bindOwnedAppMain(child,pid,signal);
+  assert.equal((await main()).mainStartTicks,admission.startTicks);
+  const before=await renderer();
+  const directory=await lstat('/proc/'+pid);
+  assert(directory.isDirectory()&&directory.uid===process.getuid(),'Renderer owner mismatch');
+  const live=preciseSmapsKb(await readCap('/proc/'+pid+'/smaps_rollup',16384));
+  const after=await lstat('/proc/'+pid);
+  assert(after.ino===directory.ino&&after.uid===directory.uid,'Renderer directory changed');
+  assert.deepEqual(await renderer(),before);
+  assert.equal(await readVisibleRendererPid(),pid,'Visible renderer changed during sample');
+  assert.equal((await main()).mainStartTicks,admission.startTicks);
+  assert(live.Rss>0&&live.Pss>0);
+  return live;
+}
+
 // Use only a process object launched by this supervisor. This checks a live
 // identity frame, not an AppImage or its ASAR. No signal is sent here.
 export async function collectOwnedProcess(child, profile, signal, observedPid=child?.pid) {

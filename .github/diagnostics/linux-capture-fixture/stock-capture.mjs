@@ -11,7 +11,7 @@ import {verifyCapturePayload} from './payload-witness.mjs';
 import {admitStockAppImage} from './archive.mjs';
 import {receipt as admissionCause} from './admission-cause.mjs';
 import {privateProfileFrame} from './profile-binding.mjs';
-import {readAdmittedMainMemory} from './collect.mjs';
+import {readAdmittedMainMemory,readPairedRendererMemory} from './collect.mjs';
 const phase=name=>process.stderr.write('HUB_APP_PHASE '+name+'\n');
 phase('module-enter');
 const [root, deps, executable, expectedAsarSHA256]=process.argv.slice(2);
@@ -56,12 +56,18 @@ try {
  }
  phase('bundle-admitted');
  assert.equal(admission.qualified,false);
+ const readVisibleRendererPid=()=>app.evaluate(({BrowserWindow})=>{
+  const visible=BrowserWindow.getAllWindows().filter(w=>!w.isDestroyed()&&w.isVisible());
+  return visible.length===1?visible[0].webContents.getOSProcessId():null;
+ });
  const recordMemory=async(label)=>{
    try{
      const sample=await readAdmittedMainMemory(app.process(),profile,admission);
      phase('main-memory-'+label);
+   const renderer=await readPairedRendererMemory(app.process(),admission,readVisibleRendererPid);
+   phase('renderer-memory-'+label);
      if(process.env.GITHUB_STEP_SUMMARY)
-       await appendFile(process.env.GITHUB_STEP_SUMMARY,`App main only, ${label}: RSS ${sample.Rss} KiB; PSS ${sample.Pss} KiB. Diagnostic, not a soak.\n`);
+       await appendFile(process.env.GITHUB_STEP_SUMMARY,`App main only, ${label}: RSS ${sample.Rss} KiB; PSS ${sample.Pss} KiB. Visible renderer only: RSS ${renderer.Rss} KiB; PSS ${renderer.Pss} KiB. Diagnostic, not a soak.\n`);
    }catch(error){
      process.stderr.write('HUB_MEMORY_SAMPLE '+label+' '+admissionCause(error)+'\n');throw error;
    }
