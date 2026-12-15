@@ -1,7 +1,7 @@
-name: Classify Xvfb failure on exact Linux package
+name: Verify exact Linux package on directly owned Xvfb
 on:
     push:
-        branches: [ci/v060-linux-stock-fuse-xvfb-evidence-20261215]
+        branches: [ci/v060-linux-stock-fuse-direct-xvfb-20261215]
 permissions:
     contents: read
 jobs:
@@ -134,9 +134,9 @@ jobs:
                   transcript="$(mktemp "$home/stock-transcript.XXXXXXXX")"
                   node --test "$h/bridge.test.mjs"
                   launch_trace="$(mktemp "$home/launch-stderr.XXXXXXXX")"
-                  xvfb_trace="$(mktemp "$home/xvfb-stderr.XXXXXXXX")"
+                  display_home="$(mktemp -d "$home/display.XXXXXXXX")"
                   guard="$h/launch-boundary.sh"
-                  if { bash "$guard" xvfb timeout --kill-after=5s 350s xvfb-run -n 181 -e "$xvfb_trace" -s '-screen 0 1280x800x24 -nolisten tcp' \
+                  if { bash "$guard" xvfb timeout --kill-after=5s 350s bash "$h/run-owned-xvfb.sh" "$display_home" \
                         bash "$guard" dbus dbus-run-session -- env HOME="$home" LANG=C.UTF-8 \
                         bash "$guard" node node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
                         ; } 2> "$launch_trace" | head -c 16385 > "$transcript"; then
@@ -145,7 +145,10 @@ jobs:
                       code=$?
                       printf 'HUB_LAUNCH_PIPELINE_FAILURE %s\n' "$code"
                       grep -E '^HUB_LAUNCH_(ENTER (xvfb|dbus|node)|EXIT (xvfb|dbus|node) [0-9]{1,3})$' "$launch_trace" | head -n 6 || :
-                      bash "$h/classify-xvfb.sh" "$launch_trace" "$xvfb_trace"
+                      grep -E '^HUB_DIRECT_XVFB_(READY|AUTH_FAILED|SERVER_FAILED|READINESS_TIMEOUT|NO_DISPLAY|MISSING (Xvfb|xauth|mcookie|xdpyinfo|timeout))$' "$launch_trace" | head -n 4 || :
+                      if [[ -f "$display_home/xvfb.log" ]]; then
+                          bash "$h/classify-xvfb.sh" "$launch_trace" "$display_home/xvfb.log"
+                      fi
                       exit "$code"
                   fi
                   node "$h/emit-stock-export-receipt.mjs" "$transcript"
