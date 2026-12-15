@@ -1,7 +1,9 @@
+import { nativeRendererBuildEnvironment } from './memory-product-native-renderer-profile';
+import { assertNativeRunIdentity } from './memory-product-native-run-identity';
 import { prepareNativeBuild } from './memory-product-native-preparation';
-import { nativeObserverBuildPlugin } from './memory-product-current-observer';
-import { verifyNativeMainSources } from './memory-product-current-observer';
-import { verifyProductHostSources } from './memory-product-current-observer';
+import { nativeObserverBuildPlugin } from './memory-product-native-build-plugin';
+import { verifyNativeMainSources } from './memory-product-native-main-transform';
+import { verifyProductHostSources } from './memory-product-host-source';
 import { productStartup } from './memory-product-startup';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +17,7 @@ import { sshQualificationProfile } from './memory-resource-ssh-profile';
 import type { ProcessSample } from './memory-resource-verdict';
 import type {} from './memory-product-app';
 import { runNativeCleanup } from './memory-product-native-cleanup';
-import { assertProductNativeShutdown } from './memory-product-current-observer';
+import { assertProductNativeShutdown } from './memory-product-native-verdict';
 import type { AggregateWindowTransition } from './memory-product-aggregate-contract';
 
 export async function createProductNative(options: {
@@ -24,6 +26,7 @@ export async function createProductNative(options: {
     profile: string;
     gcMode: string;
     coldStart?: boolean;
+    sourceProfile?: 'release-1eacd58';
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     const admit = productStartup(options);
@@ -34,9 +37,13 @@ export async function createProductNative(options: {
         throw Error('Unsupported product native GC mode.');
     const sourceRoot = path.resolve(import.meta.dirname, '../..'),
         require = createRequire(import.meta.url);
+    const sourceProfile = options.sourceProfile ?? 'current-e9bb9bc';
+    if (sourceProfile !== 'current-e9bb9bc' && sourceProfile !== 'release-1eacd58')
+        throw Error('Unreviewed runtime source profile.');
+    const releaseRun = sourceProfile === 'release-1eacd58' ? cryptoRandomId() : null;
     // Verify the ownership snapshot producers before creating output or starting a build.
-    const hostBinding = await verifyProductHostSources(sourceRoot, 'native');
-    await verifyNativeMainSources(sourceRoot);
+    const hostBinding = await verifyProductHostSources(sourceRoot, 'native', undefined, sourceProfile);
+    await verifyNativeMainSources(sourceRoot, undefined, sourceProfile);
     const root = path.resolve(options.profile, '..', 'native-app'),
         renderer = path.join(root, 'dist'),
         desktop = path.join(root, 'dist-electron');
@@ -70,8 +77,8 @@ export async function createProductNative(options: {
     await prepareNativeBuild({
         admit,
         verify: async () => {
-            await verifyProductHostSources(sourceRoot, 'native');
-            await verifyNativeMainSources(sourceRoot);
+            await verifyProductHostSources(sourceRoot, 'native', undefined, sourceProfile);
+            await verifyNativeMainSources(sourceRoot, undefined, sourceProfile);
         },
         directories: async () => {
             await fs.mkdir(desktop, { recursive: true });
@@ -90,11 +97,7 @@ export async function createProductNative(options: {
                         '--config',
                         'tests/fixtures/memory-product.vite.mts',
                     ],
-                    {
-                        ...process.env,
-                        HUB_PRODUCT_BUILD_OUT: renderer,
-                        HUB_PRODUCT_AGGREGATE_COLD_START: options.coldStart ? '1' : '0',
-                    },
+                    nativeRendererBuildEnvironment(sourceProfile, renderer, options.coldStart),
                 ),
             );
         },
@@ -108,7 +111,7 @@ export async function createProductNative(options: {
                 outdir: desktop,
                 outExtension: { '.js': '.cjs' },
                 external: ['electron'],
-                plugins: [nativeObserverBuildPlugin(sourceRoot, hostBinding, profile.sshEntry)],
+                plugins: [nativeObserverBuildPlugin(sourceRoot, hostBinding, profile.sshEntry, sourceProfile)],
             });
         },
         syntax: async () => {
@@ -128,7 +131,7 @@ export async function createProductNative(options: {
             );
         },
     });
-    const exitFile = path.resolve(options.profile, '..', 'native-will-quit.json');
+    const exitFile = path.resolve(options.profile, '..', releaseRun ? 'native-will-quit-' + releaseRun + '.json' : 'native-will-quit.json');
     const environment = Object.fromEntries(
         Object.entries(process.env).filter(
             ([key, value]) => value !== undefined && key !== 'ELECTRON_RUN_AS_NODE',
@@ -146,6 +149,7 @@ export async function createProductNative(options: {
         env: {
             ...environment,
             HUB_PRODUCT_NATIVE_EXIT: exitFile,
+            ...(releaseRun ? { HUB_PRODUCT_NATIVE_RUN_ID: releaseRun } : {}),
             HUB_PRODUCT_NATIVE_DOWNLOADS: downloads,
         },
     });
@@ -245,10 +249,11 @@ export async function createProductNative(options: {
                     name: 'validate-final-product-shutdown',
                     run: async () => {
                         const receipt = JSON.parse(await fs.readFile(exitFile, 'utf8'));
+                        if (releaseRun) assertNativeRunIdentity(receipt, child.pid, releaseRun);
                         const verdict = assertProductNativeShutdown(receipt.snapshot, {
                             captureExpected,
                             downloads: receipt.downloads,
-                        });
+                        }, sourceProfile);
                         await options.emit('native-will-quit', { ...receipt, verdict });
                     },
                 },
@@ -362,6 +367,27 @@ export async function createProductNative(options: {
                     scope: 'Actual UI/IPC/native store/export writer; private deterministic trusted-main destination replaces only Save selection, not the report pipeline.',
                 });
                 return bytes;
+            },
+            async reportRefusal(action: () => Promise<void>) {
+                const file = path.join(downloads, 'refused-report-' + cryptoRandomId() + '.json');
+                const before = (await fs.readdir(downloads)).sort();
+                assert.ok(!before.includes(path.basename(file)));
+                await application.evaluate(
+                    (_electron, file) =>
+                        (globalThis as any).__memoryNativeQualification.prepareReport(file),
+                    file,
+                );
+                await action();
+                const actual = await snapshot();
+                assert.equal(actual.capture?.owners.export, 0, 'Native no-match export remains owned.');
+                assert.equal(actual.capture?.owners.pin, 0, 'Native no-match pin remains owned.');
+                const receipt = await application.evaluate(() =>
+                    (globalThis as any).__memoryNativeQualification.finishReport(),
+                );
+                assert.ok(receipt.invoked && receipt.file === file && receipt.format === 'json');
+                assert.deepEqual((await fs.readdir(downloads)).sort(), before,
+                    'Native no-match export changed destination files.');
+                await options.emit('actual-native-results-no-match-refusal', { noFile: true, joined: true });
             },
             readFault: {
                 realm: 'native-main' as const,

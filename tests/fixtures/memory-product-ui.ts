@@ -178,7 +178,7 @@ export async function exerciseProductSerial(
         ] as const) {
             await page.evaluate((m) => {
                 window.memoryProduct.faults.arm(m, 'hold');
-                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0 });
+                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0, tail: '' });
             }, method);
             await setProductCommand(page, command + '-cancel-' + label);
             await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();
@@ -206,7 +206,7 @@ export async function exerciseProductSerial(
         ] as const) {
             await page.evaluate((m) => {
                 window.memoryProduct.faults.arm(m, 'quota');
-                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0 });
+                window.memoryProduct.serial.configure({ bytes: 32768, delayMs: 0, tail: '' });
             }, method);
             const before = await page.evaluate(() => window.memoryProduct.serial.snapshot().sent);
             await setProductCommand(page, command + '-' + label);
