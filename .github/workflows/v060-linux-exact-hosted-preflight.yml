@@ -1,7 +1,7 @@
-name: Verify back-to-back exact Linux capture and retirement
+name: Verify exact Linux packaged export receipt
 on:
     push:
-        branches: [ci/v060-linux-packaged-save-recovery-20261215]
+        branches: [ci/v060-linux-stock-export-receipt-20261215]
 permissions:
     contents: read
 jobs:
@@ -112,6 +112,10 @@ jobs:
                   app="$EXACT_SCRATCH/prospective/Diagnostic-Hub-linux-x64.AppImage"
                   unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE NODE_OPTIONS WAYLAND_DISPLAY
                   export XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
+                  umask 077
+                  transcript="$(mktemp "$home/stock-transcript.XXXXXXXX")"
+                  node --test "$h/bridge.test.mjs"
                   timeout --kill-after=5s 350s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
-                      dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app"
+                      dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" | head -c 16385 > "$transcript"
+                  node "$h/emit-stock-export-receipt.mjs" "$transcript"
                   printf '%s\n' 'One externally driven native Save diagnostic, not a full soak or release qualification.'

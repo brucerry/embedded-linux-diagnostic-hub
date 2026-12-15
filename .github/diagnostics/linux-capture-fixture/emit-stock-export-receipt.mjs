@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {lstat,readFile} from 'node:fs/promises';
+import {bindStockExportTranscript} from './bridge.mjs';
+import {fixtureIdentity} from './payload.mjs';
+assert.equal(process.argv.length,3);
+const file=process.argv[2];
+const stat=await lstat(file);
+assert(stat.isFile()&&stat.nlink===1&&stat.size>=1&&stat.size<=16384);
+const text=await readFile(file);
+assert.equal(text.length,stat.size);
+const payload=fixtureIdentity();
+const receipt=bindStockExportTranscript(text,payload.bytes,payload.sha256);
+console.log(JSON.stringify(receipt));
