@@ -1,14 +1,14 @@
-name: Exact Hub Intel flow runner phases
+name: Exact Hub Intel SSH fixture import timing
 on:
   push:
-    branches: [ci/v060-intel-runner-phases-20261216]
+    branches: [ci/v060-intel-fixture-import-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-runner-phases-20261216
+  group: exact-intel-fixture-import-20261216
   cancel-in-progress: false
 jobs:
-  intel-flow-phases:
+  intel-fixture-import:
     if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.run_attempt == 1
     runs-on: macos-15-intel
     timeout-minutes: 20
@@ -48,15 +48,15 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Capture original baseline runner phases
+      - name: Measure fixture imports during original baseline
         working-directory: product
         run: |
           set -euo pipefail
-          git apply --check ../controller/tests/diagnostics/intel-flow-phases.patch
-          git apply ../controller/tests/diagnostics/intel-flow-phases.patch
+          git apply --check ../controller/tests/diagnostics/intel-fixture-import.patch
+          git apply ../controller/tests/diagnostics/intel-fixture-import.patch
           test "$(git diff --name-only | paste -sd , -)" = src/features/automation/runner.ts,tests/ui/automation-flow.spec.ts,tests/ui/fixtures/ssh-stream.ts
-          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = d201212126c7497c85791293db384719b5695d9e1f0ef37a13812f6ad43d2f27
-          test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = e9ab4a587f1055de22a5d64224f0116a43f16f2a88397dacb843949d7306bada
+          test "$(shasum -a 256 tests/ui/automation-flow.spec.ts | cut -d' ' -f1)" = a26aef8a1694c1683d20701388b472071c35e782797c7897e033de6454d6789d
+          test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = 05f8af03036e796755413e6977737b9c5108d5c181c1bdf7b382c6e4f61729ff
           test "$(shasum -a 256 src/features/automation/runner.ts | cut -d' ' -f1)" = 06eb64cea20a6adce5054f9caab68231b425a83899c5ed5c5cda1a1e50a4aa46
           git diff --check
           npm run test:e2e -- --retries=0 --workers=1 tests/ui/automation-flow.spec.ts --grep 'bounded maximum commands export with explicit downscale'
