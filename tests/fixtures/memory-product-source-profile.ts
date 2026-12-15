@@ -1,5 +1,7 @@
+import {exactCandidate,exactPins} from './candidate-pins.mjs';
+export {exactPins};
 /** Source-only private observer binding; no historical receipt is migrated or qualified. */
-export type ObserverSourceProfile = 'historical-96a56cd' | 'current-e9bb9bc';
+export type ObserverSourceProfile = 'historical-96a56cd' | 'current-e9bb9bc' | 'release-1eacd58';
 export const currentObserverSource = Object.freeze({
     commit: 'e9bb9bc2c599fc47f7f422d7dcae291337b55478',
     tree: 'f1119793f8109d4d81faba07ace52f43e346e4e4',
@@ -20,6 +22,7 @@ export function observerSourceIdentity(profile: ObserverSourceProfile) {
             protocol: 1,
             production: '96a56cdbb462320c54fe74022d7436e665a31d31',
         };
+    if (profile === 'release-1eacd58') return {protocol:3,production:exactCandidate.commit,sourceTree:exactCandidate.tree};
     if (profile !== 'current-e9bb9bc') throw Error('Unsupported observer source profile.');
     return {
         protocol: 2,
@@ -29,6 +32,7 @@ export function observerSourceIdentity(profile: ObserverSourceProfile) {
 }
 export function observerMainPreimage(profile: ObserverSourceProfile) {
     observerSourceIdentity(profile);
+    if (profile === 'release-1eacd58') return exactPins['electron/main.ts'];
     return profile === 'current-e9bb9bc'
         ? currentNativePinChanges['electron/main.ts']
         : '5c2fb3610fdf1801e521be69cc726572df82d4357c03a2c488695783855b78ef';
