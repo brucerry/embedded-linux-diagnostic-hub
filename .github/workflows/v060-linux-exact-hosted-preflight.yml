@@ -1,7 +1,7 @@
-name: Verify exact running Linux AppImage bundle
+name: Locate exact Linux AppImage launch failure
 on:
     push:
-        branches: [ci/v060-linux-stock-fuse-identity-20261215]
+        branches: [ci/v060-linux-stock-fuse-launch-boundaries-20261215]
 permissions:
     contents: read
 jobs:
@@ -117,7 +117,22 @@ jobs:
                   umask 077
                   transcript="$(mktemp "$home/stock-transcript.XXXXXXXX")"
                   node --test "$h/bridge.test.mjs"
-                  timeout --kill-after=5s 350s xvfb-run -n 181 -s '-screen 0 1280x800x24 -nolisten tcp' \
-                      dbus-run-session -- env HOME="$home" LANG=C.UTF-8 node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" | head -c 16385 > "$transcript"
+                  launch_trace="$(mktemp "$home/launch-stderr.XXXXXXXX")"
+                  xvfb_trace="$(mktemp "$home/xvfb-stderr.XXXXXXXX")"
+                  guard="$h/launch-boundary.sh"
+                  if { bash "$guard" xvfb timeout --kill-after=5s 350s xvfb-run -n 181 -e "$xvfb_trace" -s '-screen 0 1280x800x24 -nolisten tcp' \
+                        bash "$guard" dbus dbus-run-session -- env HOME="$home" LANG=C.UTF-8 \
+                        bash "$guard" node node "$h/stock-capture.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
+                        ; } 2> "$launch_trace" | head -c 16385 > "$transcript"; then
+                      :
+                  else
+                      code=$?
+                      printf 'HUB_LAUNCH_PIPELINE_FAILURE %s\n' "$code"
+                      grep -E '^HUB_LAUNCH_(ENTER (xvfb|dbus|node)|EXIT (xvfb|dbus|node) [0-9]{1,3})$' "$launch_trace" | head -n 6 || :
+                      if grep -Eqi 'Server is already active|X server already running' "$xvfb_trace"; then
+                          printf '%s\n' 'HUB_XVFB_DISPLAY_IN_USE'
+                      fi
+                      exit "$code"
+                  fi
                   node "$h/emit-stock-export-receipt.mjs" "$transcript"
                   printf '%s\n' 'One externally driven native Save diagnostic, not a full soak or release qualification.'
