@@ -1,11 +1,11 @@
-name: Exact Hub Intel storage finalization diagnostic
+name: Exact Hub Intel storage decoder validation
 on:
   push:
-    branches: [ci/v060-intel-storage-finish-verify-20261215]
+    branches: [ci/v060-intel-storage-decoder-20261215]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-storage-finish-verify-20261215
+  group: exact-intel-storage-decoder-20261215
   cancel-in-progress: false
 jobs:
   intel-storage:
@@ -40,6 +40,8 @@ jobs:
           test "$(git hash-object tests/ui/console-storage.spec.ts)" = 43ccafca375e660e7497f30ba24719d5d82604d9
           test "$(git hash-object playwright.config.ts)" = 1fdd1dfcda3e6f70af5e36e8147dda351533a1b0
           test "$(git hash-object package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+          test "$(git hash-object shared/capture-store.ts)" = 32c16aa7a8eadaf3c3129880a3163878e8268199
+          test "$(shasum -a 256 package-lock.json | cut -d' ' -f1)" = 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d
           test -z "$(git status --porcelain)"
       - name: Install pinned dependencies and project Chromium
         working-directory: product
@@ -47,12 +49,15 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Run exact 33 MiB storage test with finalization markers
+      - name: Verify the decoder against unchanged storage assertions
         working-directory: product
         run: |
           set -euo pipefail
           git apply --check ../controller/tests/diagnostics/intel-storage-finish-verify.patch
           git apply ../controller/tests/diagnostics/intel-storage-finish-verify.patch
           test "$(git diff --name-only)" = tests/ui/console-storage.spec.ts
+          git apply --check ../controller/tests/diagnostics/intel-storage-decoder.patch
+          git apply ../controller/tests/diagnostics/intel-storage-decoder.patch
+          test "$(git diff --name-only | sort)" = "$(printf '%s\n' shared/capture-store.ts tests/ui/console-storage.spec.ts)"
           git diff --check
-          npm run test:e2e -- --retries=0 tests/ui/console-storage.spec.ts --grep 'v2 streams full context bytes'
+          npm run test:e2e -- --retries=0 tests/ui/console-storage.spec.ts --grep 'v2 streams full context bytes|outgoing idle corruption|complete metadata refuses'
