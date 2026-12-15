@@ -1,11 +1,11 @@
-name: Hub candidate Intel capture list pacing
+name: Hub candidate Intel post-close rendering profile
 on:
   push:
-    branches: [ci/v060-intel-paced-capture-refresh-20261216]
+    branches: [ci/v060-intel-postclose-profile-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-paced-capture-refresh-20261216
+  group: exact-intel-postclose-profile-20261216
   cancel-in-progress: false
 jobs:
   intel-browser:
@@ -47,16 +47,16 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Verify paced capture list during Intel Automation
+      - name: Measure Intel renderer tasks after viewer closes
         working-directory: product
         run: |
           set -euo pipefail
           patch=../controller/.github/diagnostics/hub-intel-browser-candidate.patch
-          test "$(shasum -a 256 "$patch" | cut -d' ' -f1)" = 57328a9dc962c1918e8bfe3b7fe1f9a1ea1bbc128e1432572475b365181b0f3e
+          test "$(shasum -a 256 "$patch" | cut -d' ' -f1)" = 81fe136cdf70009764bd6a57beee8dd83b758450bf6e198a4bdcae287cc94ba7
           git apply --check "$patch"
           git apply "$patch"
           test "$(git diff --name-only | paste -sd , -)" = shared/capture-store.ts,src/features/automation/capture/StoredSerialResults.tsx,src/features/automation/capture/indexeddb-store.ts,src/features/automation/capture/ssh-backend.ts,src/features/automation/capture/ssh-stream-client.ts,src/features/automation/capture/use-console-results.ts,src/features/automation/runner.ts,tests/capture-storage.test.ts,tests/fixtures/console-results-running.tsx,tests/ui/automation-flow.spec.ts,tests/ui/console-client-ownership.spec.ts,tests/ui/fixtures/desktop.ts,tests/ui/fixtures/ssh-stream.ts,tests/ui/stored-ssh-results.spec.ts
           test "$(shasum -a 256 shared/capture-store.ts | cut -d' ' -f1)" = d8ac7c502cca564e5c64ae41cd82f75d8745fce5afcbeb811072aa03729b87a3
           test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = 30d9c1d977a7aaf9cb3858bc90af09ad4724daa2f3263f8678a00b213b8b50ab
           git diff --check
-          HUB_FLOW_VERIFY=1 npm run test:e2e -- --retries=0 tests/ui/automation-flow.spec.ts tests/ui/capture-storage.spec.ts
+          HUB_FLOW_VERIFY=1 HUB_REPEAT_PROFILE=1 npm run test:e2e -- --retries=0 tests/ui/automation-flow.spec.ts tests/ui/capture-storage.spec.ts

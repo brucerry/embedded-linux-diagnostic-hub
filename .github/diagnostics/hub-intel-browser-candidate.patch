@@ -342,7 +342,7 @@ index cb99a83..baf0d6a 100644
              void view.quiesce().then(
                  (resume) => {
 diff --git a/tests/ui/automation-flow.spec.ts b/tests/ui/automation-flow.spec.ts
-index ed77cf5..622d512 100644
+index ed77cf5..363b002 100644
 --- a/tests/ui/automation-flow.spec.ts
 +++ b/tests/ui/automation-flow.spec.ts
 @@ -3,6 +3,51 @@ import { readFile } from 'node:fs/promises';
@@ -473,7 +473,7 @@ index ed77cf5..622d512 100644
          expect(baseline).toBeLessThan(500);
          expect(result.gap).toBeLessThan(500);
          expect(result.commands).toEqual(
-@@ -644,13 +751,30 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
+@@ -644,13 +751,96 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
      await dialog.locator('[data-ordinal="2"]').focus();
      await page.keyboard.press('ArrowDown');
      await dialog.getByRole('button', { name: 'Zoom in' }).click();
@@ -485,13 +485,25 @@ index ed77cf5..622d512 100644
      await exportFile(page, dialog, 'PNG');
 +    mark('png');
      await exportFile(page, dialog, 'PDF');
-+    mark('pdf');
-     await page.keyboard.press('Escape');
+-    await page.keyboard.press('Escape');
 -    await expect
 -        .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
 -        .toBeGreaterThanOrEqual(40);
-+    mark('closed');
++    mark('pdf');
++    let profileSession: CDPSession | undefined;
++    if (process.env.HUB_REPEAT_PROFILE === '1') {
++        profileSession = await page.context().newCDPSession(page);
++        await profileSession.send('Profiler.enable');
++        await profileSession.send('Profiler.setSamplingInterval', { interval: 10000 });
++    }
++    let profileStarted = false;
 +    try {
++        await page.keyboard.press('Escape');
++        mark('closed');
++        if (profileSession) {
++            await profileSession.send('Profiler.start');
++            profileStarted = true;
++        }
 +        await expect
 +            .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
 +            .toBeGreaterThanOrEqual(40);
@@ -503,11 +515,66 @@ index ed77cf5..622d512 100644
 +        await cadenceReport(page);
 +        console.log('HUB_FLOW_LIMIT', JSON.stringify(stageTimes));
 +        throw error;
++    } finally {
++        if (profileSession) {
++            try {
++                if (profileStarted) {
++                    const { profile } = await profileSession.send('Profiler.stop');
++                    const samples = profile.samples ?? [], nodes = profile.nodes;
++                    if (samples.length > 12000 || nodes.length > 8000) {
++                        console.log('HUB_REPEAT_PROFILE', JSON.stringify({ overflow: true }));
++                    } else {
++                        const marks = new Map(nodes.map(node => [node.id, node.callFrame]));
++                        const parent = new Map<number, number>();
++                        for (const node of nodes) for (const child of node.children ?? []) parent.set(child, node.id);
++                        const counts = new Map<string, number>(), reactOwners = new Map<string, number>();
++                        const appPath = (url: string) => /\/(src|shared)\/[A-Za-z0-9_./-]+/.exec(url)?.[0];
++                        const inc = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
++                        const react = /^(commit|reconcile|renderWithHooks|performUnitOfWork|beginWork|completeWork|flushPassiveEffects|workLoop)/;
++                        const packages = /\/node_modules\/(?:\.vite\/deps\/)?(react-dom|react|scheduler|lucide-react|xterm|highlight\.js)(?:[\._/]|$)/;
++                        for (const id of samples) {
++                            const frame = marks.get(id);
++                            if (!frame) continue;
++                            const dependency = packages.exec(frame.url)?.[1];
++                            const reactSample = dependency === 'react-dom' ||
++                                (frame.url.includes('/node_modules/') && react.test(frame.functionName));
++                            const jsxDev = frame.url.includes('/node_modules/') &&
++                                (frame.url.includes('jsx-dev-runtime') || /^jsxDEV(?:Impl)?$/.test(frame.functionName));
++                            const jsx = frame.url.includes('/node_modules/') && frame.url.includes('jsx-runtime');
++                            const group = jsxDev ? '[react-dev-jsx]' : jsx ? '[react-jsx]' : appPath(frame.url) ?? (frame.functionName === '(idle)' ? '[idle]' :
++                                frame.functionName === '(program)' ? '[browser]' :
++                                frame.functionName === '(garbage collector)' ? '[gc]' : reactSample ? '[react-renderer]' :
++                                dependency ? '[' + dependency + ']' :
++                                frame.url.includes('/node_modules/') ? '[other-dependencies]' : '[other]');
++                            inc(counts, group);
++                            if (reactSample) {
++                                let ancestor: number | undefined = parent.get(id), owner: string | undefined;
++                                for (let hops = 0; ancestor !== undefined && hops < 24 && !owner; hops++) {
++                                    owner = appPath(marks.get(ancestor)?.url ?? '');
++                                    ancestor = parent.get(ancestor);
++                                }
++                                inc(reactOwners, owner ?? '[no-application-ancestor]');
++                            }
++                        }
++                        console.log('HUB_REPEAT_PROFILE', JSON.stringify({
++                            sampleCount: samples.length, durationMs: Math.round((profile.endTime-profile.startTime)/1000),
++                            groups: [...counts].sort((a,b) => b[1]-a[1]).slice(0,16),
++                            reactOwners: [...reactOwners].sort((a,b) => b[1]-a[1]).slice(0,8),
++                        }));
++                    }
++                }
++            } catch {
++                console.log('HUB_REPEAT_PROFILE', JSON.stringify({ unavailable: true }));
++            } finally {
++                await profileSession.send('Profiler.disable').catch(() => {});
++                await profileSession.detach().catch(() => {});
++            }
++        }
 +    }
      await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
      await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);
      await expect.poll(() => page.evaluate(() => (window as any).flowTest.active)).toBe(0);
-@@ -732,3 +856,31 @@ test('disconnect, pointer cancellation and closing during export release only vi
+@@ -732,3 +922,31 @@ test('disconnect, pointer cancellation and closing during export release only vi
      expect(await page.evaluate(() => (window as any).flowTest.commands.length)).toBe(sent);
      expect(await page.evaluate(() => window.desktopTest.terminal!.inputs)).toEqual([]);
  });
