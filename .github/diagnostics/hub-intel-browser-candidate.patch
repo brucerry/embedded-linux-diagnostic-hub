@@ -268,3 +268,62 @@ index 69ca42b..d159aa1 100644
      } finally {
          await gateway.close();
      }
+--- a/tests/capture-storage.test.ts
++++ b/tests/capture-storage.test.ts
+@@ -42,7 +42,9 @@
+     receivedAt: stamp,
+ });
+ async function fixture(t: TestContext) {
+-    const temp = path.resolve(os.tmpdir()),
++    // macOS can report an alias for the trusted temporary parent. Keep the owned
++    // profile physical without relaxing the capture store’s path checks.
++    const temp = await fs.realpath(os.tmpdir()),
+         profile = await fs.mkdtemp(path.join(temp, 'hub-capture-storage-'));
+     const store = await NativeCaptureStore.open(profile, { profileOwned: true });
+     t.after(async () => {
+--- a/tests/ui/automation-flow.spec.ts
++++ b/tests/ui/automation-flow.spec.ts
+@@ -478,6 +478,11 @@
+             }),
+             contentType: 'application/json',
+         });
++        if (process.env.HUB_FLOW_VERIFY === '1' || baseline >= 500 || result.gap >= 500) {
++            console.log('HUB_FLOW_LIMIT', JSON.stringify({
++                baseline: Math.round(baseline), viewer: Math.round(result.gap),
++            }));
++        }
+         expect(baseline).toBeLessThan(500);
+         expect(result.gap).toBeLessThan(500);
+         expect(result.commands).toEqual(
+@@ -644,13 +649,28 @@
+     await dialog.locator('[data-ordinal="2"]').focus();
+     await page.keyboard.press('ArrowDown');
+     await dialog.getByRole('button', { name: 'Zoom in' }).click();
++    const stageTimes: Record<string, number> = {};
++    const started = performance.now();
++    const mark = (stage: string) => { stageTimes[stage] = Math.round(performance.now() - started); };
+     await exportFile(page, dialog, 'SVG');
++    mark('svg');
+     await exportFile(page, dialog, 'PNG');
++    mark('png');
+     await exportFile(page, dialog, 'PDF');
++    mark('pdf');
+     await page.keyboard.press('Escape');
+-    await expect
+-        .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
+-        .toBeGreaterThanOrEqual(40);
++    mark('closed');
++    try {
++        await expect
++            .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
++            .toBeGreaterThanOrEqual(40);
++        mark('countReached');
++        if (process.env.HUB_FLOW_VERIFY === '1') console.log('HUB_FLOW_LIMIT', JSON.stringify(stageTimes));
++    } catch (error) {
++        mark('countFailure');
++        console.log('HUB_FLOW_LIMIT', JSON.stringify(stageTimes));
++        throw error;
++    }
+     await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
+     await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);
+     await expect.poll(() => page.evaluate(() => (window as any).flowTest.active)).toBe(0);

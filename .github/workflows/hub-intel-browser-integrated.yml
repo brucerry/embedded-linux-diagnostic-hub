@@ -1,11 +1,11 @@
-name: Hub candidate focused Intel ownership and download
+name: Hub candidate full Intel integrated regression
 on:
   push:
-    branches: [ci/v060-intel-filter-ssh-timing-20261216]
+    branches: [ci/v060-intel-integrated-flow-diagnostics-20261216]
 permissions:
   contents: read
 concurrency:
-  group: exact-intel-filter-ssh-timing-20261216
+  group: exact-intel-integrated-flow-diagnostics-20261216
   cancel-in-progress: false
 jobs:
   intel-browser:
@@ -47,15 +47,15 @@ jobs:
           set -euo pipefail
           npm ci
           ./node_modules/.bin/playwright install chromium
-      - name: Verify Intel filter fix and measure SSH stages
+      - name: Run full Intel regression with bounded timing markers
         working-directory: product
         run: |
           set -euo pipefail
           patch=../controller/.github/diagnostics/hub-intel-browser-candidate.patch
           git apply --check "$patch"
           git apply "$patch"
-          test "$(git diff --name-only | paste -sd , -)" = shared/capture-store.ts,src/features/automation/capture/StoredSerialResults.tsx,src/features/automation/capture/use-console-results.ts,tests/fixtures/console-results-running.tsx,tests/ui/console-client-ownership.spec.ts,tests/ui/fixtures/ssh-stream.ts,tests/ui/stored-ssh-results.spec.ts
+          test "$(git diff --name-only | paste -sd , -)" = shared/capture-store.ts,src/features/automation/capture/StoredSerialResults.tsx,src/features/automation/capture/use-console-results.ts,tests/capture-storage.test.ts,tests/fixtures/console-results-running.tsx,tests/ui/automation-flow.spec.ts,tests/ui/console-client-ownership.spec.ts,tests/ui/fixtures/ssh-stream.ts,tests/ui/stored-ssh-results.spec.ts
           test "$(shasum -a 256 shared/capture-store.ts | cut -d' ' -f1)" = d8ac7c502cca564e5c64ae41cd82f75d8745fce5afcbeb811072aa03729b87a3
           test "$(shasum -a 256 tests/ui/fixtures/ssh-stream.ts | cut -d' ' -f1)" = 332d8e29e71e32f460e259978691573e3be6bdd021a6ed0d056004715b0e61be
           git diff --check
-          npm run test:e2e -- --retries=0 tests/ui/console-client-ownership.spec.ts tests/ui/stored-ssh-results.spec.ts -g 'arming does not start a competing catalog scan|actual gateway SSH flow'
+          npm run test:e2e -- --retries=0
