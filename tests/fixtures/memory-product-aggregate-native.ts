@@ -1,7 +1,10 @@
+import { witnessNativePeerRetirement } from './memory-product-native-peer-retirement';
+import { assertNativeNavigationEpoch } from './memory-product-native-navigation-witness';
+import { exerciseNativeHeldReload } from './memory-product-native-held-reload';
+import { measureNativeProfileBytes } from './memory-product-native-profile-measure';
 import { productStartup } from './memory-product-startup';
 import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CDPSession } from '@playwright/test';
 import { createProductNative } from './memory-product-native-host';
@@ -31,6 +34,7 @@ import {
     produceAggregateCrossPage,
 } from './memory-product-aggregate-workloads';
 import {
+    attributeLinuxOwnedHelpers,
     bindAggregateScope,
     inventoryProductArtifacts,
     sampleAggregateHarness,
@@ -45,6 +49,7 @@ export async function createNativeAggregateDriver(context: {
     gcMode: string;
     profile: string;
     viewer?: boolean;
+    sourceProfile?: 'release-1eacd58';
     component?: boolean;
     signal?: AbortSignal;
     workDeadlineMs?: number;
@@ -55,6 +60,8 @@ export async function createNativeAggregateDriver(context: {
     assert.equal(context.lane, 'desktop');
     assert.equal(Boolean(context.component), false);
     assert.ok(['normal', 'forced'].includes(context.gcMode) && path.isAbsolute(context.profile));
+    if (context.sourceProfile !== undefined && context.sourceProfile !== 'release-1eacd58')
+        throw Error('Unsupported native aggregate source profile.');
     const sourceSHA256 = await sourceFingerprint(path.resolve(import.meta.dirname, '../..'));
     const unsupported = {
         versionchange:
@@ -88,6 +95,7 @@ export async function createNativeAggregateDriver(context: {
         },
     };
     let destroyed = 0;
+    let heldReloadVerified = false;
     async function cold() {
         assert.ok(host);
         await host.page.locator('#root').count();
@@ -106,6 +114,8 @@ export async function createNativeAggregateDriver(context: {
             ...(await gateway.sample(input)),
         ];
         assert.equal(new Set(rows.map((row) => `${row.pid}/${row.created}`)).size, rows.length);
+        if (context.sourceProfile === 'release-1eacd58' && process.platform === 'linux')
+            await attributeLinuxOwnedHelpers(rows);
         rememberProcessRoles(rows, processRoles);
         return rows;
     }
@@ -133,20 +143,27 @@ export async function createNativeAggregateDriver(context: {
             } catch (error) {
                 errors.push(error);
             }
-        if (gateway)
+        const closeGateway = async () => {
+            if (!gateway) return;
             try {
                 await gateway.close();
                 await gateway.assertExited();
             } catch (error) {
                 errors.push(error);
             }
+        };
+        if (!context.sourceProfile) await closeGateway();
         if (host)
             try {
                 await host.close();
                 await host.assertExited();
+                if (context.sourceProfile && gateway)
+                    await context.emit('aggregate-native-peer-retired',
+                        await witnessNativePeerRetirement(async () => (await gateway!.snapshotOwners()).target));
             } catch (error) {
                 errors.push(error);
             }
+        if (context.sourceProfile) await closeGateway();
         if (workers)
             try {
                 workers.dispose();
@@ -164,6 +181,7 @@ export async function createNativeAggregateDriver(context: {
             workDeadlineMs: context.workDeadlineMs,
             profile: context.profile,
             gcMode: context.gcMode,
+            sourceProfile: context.sourceProfile,
             coldStart: true,
             emit: context.emit,
         });
@@ -174,6 +192,7 @@ export async function createNativeAggregateDriver(context: {
             profile: path.join(path.dirname(context.profile), 'target-profile'),
             origin: 'http://127.0.0.1:9',
             gcMode: context.gcMode,
+            sourceProfile: context.sourceProfile,
             emit: context.emit,
         });
         admit();
@@ -305,6 +324,7 @@ export async function createNativeAggregateDriver(context: {
                     clear: 'none',
                     reopen: 'none',
                     nativeDownload: host!.reportDownload,
+                    nativeRefusal: host!.reportRefusal,
                 });
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
@@ -314,6 +334,18 @@ export async function createNativeAggregateDriver(context: {
                 for (const format of ['json', 'csv', 'markdown', 'text'])
                     coverage.add('export-' + format);
                 if (cross) coverage.add('search-page-offscreen-selection');
+                if (context.sourceProfile === 'release-1eacd58' && !heldReloadVerified) {
+                    const heldReload = await exerciseNativeHeldReload(
+                        host!,
+                        path.join(path.dirname(context.profile), 'native-downloads'),
+                        primary[1],
+                        // Catalogue verification already opened storage in this new realm.
+                        // Mount for the retry; do not tag it as a cold memory baseline.
+                        () => page.evaluate(() => window.memoryProduct.mount()),
+                    );
+                    await context.emit('aggregate-native-held-export-reload', heldReload);
+                    heldReloadVerified = true;
+                }
                 if (input.ordinal % 8 === 0) {
                     const held = await exerciseAggregateHeldViewer(page, {
                         ordinal: ordinal++,
@@ -382,6 +414,11 @@ export async function createNativeAggregateDriver(context: {
                     all.filter((row) => !keep.includes(row.id)).map((row) => row.id),
                 );
                 await page.evaluate(() => window.memoryProduct.joinAggregatePageOperations());
+                const captureEpoch = () => host!.application.evaluate(
+                    () => (globalThis as any).__memoryNativeQualification?.captureEpoch?.(),
+                );
+                const releaseProfile = context.sourceProfile === 'release-1eacd58';
+                const beforeCaptureEpoch = releaseProfile ? await captureEpoch() : undefined;
                 const epoch = destroyed;
                 await page.reload();
                 await page.waitForFunction(() => Boolean(window.memoryProduct));
@@ -391,6 +428,17 @@ export async function createNativeAggregateDriver(context: {
                 );
                 const reopened = await page.evaluate(() => window.memoryProduct.catalog());
                 assert.deepEqual(reopened.map((row) => row.id).sort(), [...keep].sort());
+                if (releaseProfile) {
+                    const navigation = assertNativeNavigationEpoch(
+                        beforeCaptureEpoch,
+                        await captureEpoch(),
+                    );
+                    await context.emit('aggregate-native-reload-generation', {
+                        navigation,
+                        sealedCatalogCount: reopened.length,
+                        scope: 'ordinary-reload-only',
+                    });
+                }
                 await page.evaluate(() => window.memoryProduct.closeRepository());
                 await page.reload();
                 await page.waitForFunction(() => Boolean(window.memoryProduct));
@@ -405,16 +453,15 @@ export async function createNativeAggregateDriver(context: {
                 for (const id of coverage)
                     assert.ok(supported.includes(id as never), 'Unadvertised native case: ' + id);
                 assert.deepEqual(host!.errors(), []);
-                let diskBytes = 0;
-                async function disk(directory: string) {
-                    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-                        assert.ok(!entry.isSymbolicLink());
-                        const file = path.join(directory, entry.name);
-                        if (entry.isDirectory()) await disk(file);
-                        else diskBytes += (await fs.stat(file)).size;
-                    }
-                }
-                await disk(context.profile);
+                const { bytes: diskBytes, singletonLinks } = await measureNativeProfileBytes(
+                    context.profile,
+                    process.platform === 'linux' && context.sourceProfile === 'release-1eacd58',
+                );
+                if (singletonLinks.length)
+                    await context.emit('aggregate-native-profile-metadata', {
+                        singletonLinks,
+                        scope: 'profile-root link metadata bytes only; never traversed',
+                    });
                 latestCycle = {
                     input,
                     coverage: [...coverage],

@@ -1,3 +1,4 @@
+import { productQualificationPlugin as selectQualificationPlugin } from './memory-product-instrument';
 import { defineConfig, mergeConfig, type Plugin } from 'vite';
 import path from 'node:path';
 import config from '../../vite.config.mts';
@@ -10,6 +11,9 @@ export default defineConfig((env) => {
     const out = process.env.HUB_PRODUCT_BUILD_OUT;
     if (!out || !path.isAbsolute(out))
         throw Error('Private product build needs an absolute isolated output.');
+    const profile = process.env.HUB_PRIVATE_PRODUCT_RENDERER_PROFILE;
+    if (profile !== undefined && profile !== 'release-1eacd58')
+        throw Error('Unsupported private renderer profile.');
     const inherited = typeof config === 'function' ? config(env) : config;
     const viewer = createPrivateViewerQualification({
         sourceRoot: path.resolve(import.meta.dirname, '../..'),
@@ -23,7 +27,7 @@ export default defineConfig((env) => {
         },
         plugins: [
             viewer.renderer,
-            productQualificationPlugin(),
+            profile ? selectQualificationPlugin(profile) : productQualificationPlugin(),
             {
                 name: 'private-actual-product-entry',
                 transformIndexHtml: {
