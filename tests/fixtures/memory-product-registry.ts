@@ -1,3 +1,5 @@
+import { observeReleaseSshHost } from './memory-product-release-ssh-host';
+import { observeReleaseGatewayDisconnect } from './memory-product-release-gateway-disconnect';
 /** Private qualification build only. Never imported by the shipping entry. */
 export type ProductKind =
     | 'serial'
@@ -21,7 +23,7 @@ import {
 } from './memory-product-ownership';
 import { readProductPageCustody } from './memory-product-page-refs';
 type Fields = Record<string, unknown>;
-type Tracked = { id: number; kind: ProductKind; value: WeakRef<object> };
+type Tracked = { id: number; kind: ProductKind; value: WeakRef<object>; releaseOwner?: true };
 const tracked: Tracked[] = [];
 let sequence = 0;
 const tasks = new WeakMap<object, Map<string, Set<number>>>();
@@ -85,12 +87,15 @@ export const productFaults = {
     },
 };
 
-export function trackProduct(kind: ProductKind, value: object) {
+export function trackProduct(kind: ProductKind, value: object, profile?: 'release-1eacd58') {
+    if (profile !== undefined && (profile !== 'release-1eacd58' || kind !== 'gateway' && kind !== 'ssh-stream-host'))
+        throw Error('Unexpected renderer observer profile.');
+
     // Keep no product object alive merely to inspect it after unmount.
     for (let i = tracked.length - 1; i >= 0; i--)
         if (!tracked[i].value.deref()) tracked.splice(i, 1);
     if (tracked.length >= 256) throw Error('Private product probe inventory exceeded.');
-    tracked.push({ id: ++sequence, kind, value: new WeakRef(value) });
+    tracked.push({ id: ++sequence, kind, value: new WeakRef(value), ...(profile ? { releaseOwner: true } : {}) });
     if (kind === 'native-repository' || kind === 'gateway') {
         const row = value as Record<string, (...args: unknown[]) => Promise<unknown>>;
         for (const method of kind === 'native-repository'
@@ -243,7 +248,7 @@ export function productOwnership() {
                 entry.kind === 'ssh-stream-client'
                     ? sshClientCustody(value)
                     : entry.kind === 'ssh-stream-host'
-                      ? sshHostCustody(value)
+                      ? (entry.releaseOwner ? observeReleaseSshHost(value) : sshHostCustody(value))
                       : activityReleaseCustody(value);
             for (const key of ['producer', 'writer', 'reader', 'ack', 'cleanup'] as const)
                 owners[key] += custody[key];
@@ -292,6 +297,8 @@ export function productOwnership() {
             ]);
             owners.channel += has(row.sessionId) + has(row.terminalAbort);
             owners.cleanup += has(row.clockAbort);
+            const disconnect = entry.releaseOwner ? observeReleaseGatewayDisconnect(value) : undefined;
+            if (disconnect) owners.cleanup += disconnect.pendingDisconnect + disconnect.failedDisconnect;
             retained.push({
                 id: entry.id,
                 kind: entry.kind,
@@ -300,6 +307,7 @@ export function productOwnership() {
                     terminalListeners: size(row.terminalListeners, 'gateway.terminalListeners'),
                     heartbeat: has(row.heartbeat),
                     connectionAttemptMetadata: has(row.connectionAttempt),
+                    ...(disconnect ?? {}),
                 },
             });
         } else if (entry.kind === 'console-journal') {

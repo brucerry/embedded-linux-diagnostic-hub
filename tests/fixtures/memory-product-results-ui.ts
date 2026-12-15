@@ -686,9 +686,14 @@ export async function exerciseProductResultsReadFault(
             heldSnapshot = await hook.snapshot?.();
             await hook.release();
         }
-        await expect(view.getByRole('alert')).toContainText(
-            action === 'hold' ? 'Export cancelled.' : hook.quotaMessage,
-        );
+        if (hook.realm === 'native-main' && action === 'hold')
+            await expect(view.getByRole('status')).toHaveText('Export cancelled.');
+        else if (hook.realm === 'native-main')
+            await expect(view.getByRole('alert')).toHaveText('Native Results export did not complete.');
+        else
+            await expect(view.getByRole('alert')).toContainText(
+                action === 'hold' ? 'Export cancelled.' : hook.quotaMessage,
+            );
         await expect(
             view.getByRole('button', { name: 'Download QA results', exact: true }),
         ).toBeEnabled();

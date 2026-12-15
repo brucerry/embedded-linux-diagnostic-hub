@@ -1,3 +1,5 @@
+import {observeReleaseCaptureOpening} from './memory-product-release-capture-opening';
+import {exactPins} from './memory-product-source-profile';
 import {
     currentNativePinChanges,
     observerSourceIdentity,
@@ -39,6 +41,7 @@ export function nativeMainPins(
     profile: ObserverSourceProfile = 'historical-96a56cd',
 ): Readonly<Record<string, string>> {
     observerSourceIdentity(profile);
+    if (profile === 'release-1eacd58') return exactPins;
     return profile === 'current-e9bb9bc' ? currentNativeMainSourcePins : nativeMainSourcePins;
 }
 const mainProbe = String.raw`
@@ -118,25 +121,33 @@ export function transformNativeOwnedSource(
         throw Error('Native probe preimage changed or unsupported: ' + file);
     if (file === 'electron/main.ts') {
         const accepted = validateHostBinding(binding, 'native', profile);
+        const release = profile === 'release-1eacd58';
+        const opening = release ? observeReleaseCaptureOpening(source) : undefined;
+        const probe = release
+            ? mainProbe
+                .replace('capture:__memoryObserveCapture(host),', 'capture:__memoryObserveCapture(host),saveRetirement:__memoryObserveReleaseSave(nativeExportRouter,host),')
+                .replace('snapshot:()=>({at:new Date().toISOString(),snapshot:', 'snapshot:()=>({at:new Date().toISOString(),runId:process.env.HUB_PRODUCT_NATIVE_RUN_ID,pid:process.pid,snapshot:')
+            : mainProbe;
         const needle = "    app.on('window-all-closed', () => app.quit());";
         const begin = '        return (captureHostPromise ??= NativeCaptureHost.open(';
         const end = '        }));\n    };\n    const resetCaptureRenderer';
-        for (const boundary of [needle, begin, end])
+        for (const boundary of (release ? [needle] : [needle, begin, end]))
             if (source.split(boundary).length !== 2)
                 throw Error('Native main observation boundary changed.');
-        const hostModule =
+        const hostModule = release ? 'memory-product-release-observer' :
             profile === 'current-e9bb9bc'
                 ? 'memory-product-current-observer'
                 : 'memory-product-host-ownership';
-        const stateModule =
+        const stateModule = release ? 'memory-product-release-observer' :
             profile === 'current-e9bb9bc'
                 ? 'memory-product-current-observer'
                 : 'memory-product-native-main-state';
-        const verdictModule =
+        const verdictModule = release ? 'memory-product-release-observer' :
             profile === 'current-e9bb9bc'
                 ? 'memory-product-current-observer'
                 : 'memory-product-native-verdict';
         const imports =
+            (release ? "import {observeReleaseSave as __memoryObserveReleaseSave} from '../tests/fixtures/memory-product-release-save-observation';\n" : '') +
             "import {writeFileSync as __memoryWriteSnapshot} from 'node:fs';\n" +
             "import {workerReadFault as __memoryNativeReadFault} from '../tests/fixtures/memory-product-worker-faults';\n" +
             "import {observeProductHost as __memoryObserveHost} from '../tests/fixtures/" +
@@ -152,6 +163,11 @@ export function transformNativeOwnedSource(
             'const __memoryHostBinding=' +
             JSON.stringify(accepted) +
             ';\nconst __memoryCaptureOpening=__memoryCreateCaptureOpening();\n';
+        if (opening) return {
+            code: imports + source.replace(opening.before, opening.after).replace(needle, probe + '\n' + needle),
+            importPrefix: imports,
+            observation: probe,
+        };
         return {
             code:
                 imports +
