@@ -1,6 +1,7 @@
 import {
     observerSourceIdentity,
     currentNativePinChanges,
+    exactPins,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 /** Private qualification only. Reads existing local snapshots; never acknowledges or cleans work. */
@@ -52,6 +53,13 @@ export function hostPins(realm: HostRealm, profile: ObserverSourceProfile = 'his
     observerSourceIdentity(profile);
     if (realm !== 'gateway' && realm !== 'native')
         throw Error('Unsupported host observation realm.');
+    if (profile === 'release-1eacd58') {
+        const native = Object.fromEntries(['backend/ssh/stream-host.ts','backend/ssh/session.ts']
+            .map(name=>[name,exactPins[name as keyof typeof exactPins]]));
+        return realm === 'gateway'
+            ? { ...native, 'gateway/server.ts': 'f3115e20ba709d164c50ef01c2c2fca784d6b4577d568bcc0d8165b3d214e6c5' }
+            : native;
+    }
     return Object.fromEntries(
         Object.entries(
             profile === 'current-e9bb9bc'
@@ -105,6 +113,12 @@ export function observeProductHost(
         const all = own(row, 'allSessionOwners');
         if (!Array.isArray(all) || all.length !== count(own(row, 'ownedSessions')))
             throw Error('Gateway owned-session inventory incomplete.');
+        if (profile === 'release-1eacd58') {
+            const active = own(row, 'sessionOwners');
+            if (!Array.isArray(active) || active.length !== count(own(row, 'sessions')) ||
+                active.length > all.length || count(own(row, 'retiringSessions')) > all.length)
+                throw Error('Candidate gateway session inventories disagree.');
+        }
         sessions = all;
     } else sessions = [row];
     const owners = Object.fromEntries(names.map((name) => [name, 0])) as StreamCounts;
