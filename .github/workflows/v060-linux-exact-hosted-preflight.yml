@@ -1,7 +1,7 @@
 name: Exact Linux normal capture-export long-run diagnostic
 on:
     push:
-        branches: [ci/v060-linux-forced-gc-smoke-20261215]
+        branches: [ci/v060-linux-forced-gc-window-20261215]
 permissions:
     contents: read
 jobs:
@@ -115,7 +115,7 @@ jobs:
                   1556ca9c2244caf420334501c8feb86d4f9cc17af6c0e37edd3de9ef1bd69f56  Diagnostic-Hub-linux-x64.tar.gz
                   HASHES
                   printf '%s\n' 'Matched prospective hosted package bytes. Not the local package or release qualification.'
-            - name: Verify exact packaged forced GC samples
+            - name: Measure long forced GC capture and export
               shell: bash
               run: |
                   set -euo pipefail
@@ -136,10 +136,10 @@ jobs:
                   launch_trace="$(mktemp "$home/launch-stderr.XXXXXXXX")"
                   display_home="$(mktemp -d "$home/display.XXXXXXXX")"
                   guard="$h/launch-boundary.sh"
-                  if { bash "$guard" xvfb timeout --kill-after=5s 420s bash "$h/run-owned-xvfb.sh" "$display_home" \
+                  if { bash "$guard" xvfb timeout --kill-after=5s 14400s bash "$h/run-owned-xvfb.sh" "$display_home" \
                         bash "$guard" dbus dbus-run-session -- env HOME="$home" LANG=C.UTF-8 \
-                        bash "$guard" node node "$h/stock-forced-gc.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
-                        ; } 2> "$launch_trace" > "$home/forced-gc.jsonl"; then
+                        bash "$guard" node node "$h/stock-forced-long.mjs" "$home" "$EXACT_SCRATCH/source" "$app" "$asar" \
+                        ; } 2> "$launch_trace" > /dev/null; then
                       :
                   else
                       code=$?
@@ -156,17 +156,5 @@ jobs:
                       fi
                       exit "$code"
                   fi
-                  node --input-type=module - "$home/forced-gc.jsonl" <<'RECEIPT'
-                  import fs from 'node:fs';
-                  import assert from 'node:assert/strict';
-                  const rows=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(JSON.parse);
-                  const only=(stage)=>{const x=rows.filter(r=>r.stage===stage);assert.equal(x.length,1);return x[0];};
-                  const sampled=rows.filter(x=>x.stage==='forced-gc-paired-sample');
-                  assert.deepEqual(sampled.map(x=>x.ordinal),[1,2,3,4]);
-                  assert.deepEqual(sampled.map(x=>x.label),['before','after','after','after']);
-                  assert(sampled.every(x=>x.mode==='forced'&&x.mainGc&&x.rendererGc));
-                  const m=only('forced-gc-diagnostic-summary');
-                  assert.equal(m.cycles,3);assert.equal(m.observations,4);assert.equal(m.fullQualification,false);
-                  assert.equal(only('app-exited').code,0);only('fixture-closed');
-                  RECEIPT
-                  printf '%s\n' 'Short exact packaged forced GC diagnostic only; no full soak or release qualification.'
+                  node "$h/read-forced-receipt.mjs" "$home/forced-soak-receipt.jsonl" "$HUB_PINNED_APPIMAGE_SHA256"
+                  printf '%s\n' 'Exact packaged forced GC capture/export timing only, no full memory or release qualification.'
