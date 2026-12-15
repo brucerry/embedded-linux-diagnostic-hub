@@ -1,7 +1,7 @@
 import { appendFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {readdir,readFile,stat} from 'node:fs/promises';
+import {mkdir,readdir,readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {openFixture} from './ssh-fixture.mjs';
 import {COMMAND,BYTES} from './payload.mjs';
@@ -10,6 +10,7 @@ import {exercisePackagedSaveCancel} from './packaged-save-draft.mjs';
 import {verifyCapturePayload} from './payload-witness.mjs';
 import {admitStockAppImage} from './archive.mjs';
 import {receipt as admissionCause} from './admission-cause.mjs';
+import {privateProfileFrame} from './profile-binding.mjs';
 const phase=name=>process.stderr.write('HUB_APP_PHASE '+name+'\n');
 phase('module-enter');
 const [root, deps, executable, expectedAsarSHA256]=process.argv.slice(2);
@@ -24,8 +25,11 @@ try {
  const env={...process.env,FUSERMOUNT_PROG:'/usr/bin/fusermount3',TMPDIR:'/tmp'};
  delete env.APPIMAGE_EXTRACT_AND_RUN;
  delete env.ELECTRON_RUN_AS_NODE;
+ const profile=root+'/profile';
+ await mkdir(profile,{mode:0o700});
+ const privateDirectory=await privateProfileFrame(profile,process.getuid());
  phase('launch-enter');
- app=await electron.launch({executablePath:executable,args:['--user-data-dir='+root+'/profile'],env,chromiumSandbox:true,timeout:35000});
+ app=await electron.launch({executablePath:executable,args:['--user-data-dir='+profile],env,chromiumSandbox:true,timeout:35000});
  phase('launched');
  const page=await app.firstWindow({timeout:12000});
  phase('window-ready');
@@ -38,7 +42,8 @@ try {
  const observedMainPid=await app.evaluate(()=>process.pid);
  phase('pid-ready');
  let admission;
- try {admission=await admitStockAppImage({launcher:app.process(),observedMainPid,profile:root+'/profile',expectedAsarSHA256});}
+ const readEffectiveProfile=()=>app.evaluate(({app})=>({pid:process.pid,profile:app.getPath('userData')}));
+ try {admission=await admitStockAppImage({launcher:app.process(),observedMainPid,profile,expectedAsarSHA256,readEffectiveProfile,privateDirectory});}
  catch(error){
   process.stderr.write('HUB_APP_ADMISSION '+admissionCause(error)+'\n');
   let profileMatch='unavailable';

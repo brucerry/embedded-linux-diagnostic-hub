@@ -37,8 +37,8 @@ export async function collectOwnedProcess(child, profile, signal, observedPid=ch
   assert(profileReal===profile && args.endsWith('\0'),'Profile or process arguments unbound');
   const argv=args.slice(0,-1).split('\0');
   const profileShape=shape(argv,profile);
-  if(profileShape!=='exact')process.stderr.write('HUB_PROFILE_ARG_SHAPE '+profileShape+'\n');
-  assert.deepEqual(argv.filter(x=>x.startsWith('--user-data-dir')),['--user-data-dir='+profile]);
+  if(profileShape!=='exact'&&profileShape!=='missing')process.stderr.write('HUB_PROFILE_ARG_SHAPE '+profileShape+'\n');
+  assert(profileShape==='exact'||profileShape==='missing','Conflicting profile launch argument');
   const [finalBootId,finalStat,finalExe,finalDirectory]=await Promise.all([readCap('/proc/sys/kernel/random/boot_id',64),readCap(root+'/stat',4096),readlink(root+'/exe'),lstat(root)]);
   signal?.throwIfAborted();
   assert(available()&&bootId===finalBootId&&exe===finalExe&&ticks===frameStartTicks(finalStat,pid)&&directory.ino===finalDirectory.ino&&finalDirectory.uid===uid,'Owned process changed while reading');

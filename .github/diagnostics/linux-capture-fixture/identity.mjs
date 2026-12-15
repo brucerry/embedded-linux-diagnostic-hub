@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import {validateEffectiveProfile} from './profile-binding.mjs';
 const pidPattern=/^[1-9][0-9]*$/;
 const digest=/^[0-9a-f]{64}$/;
 const exactFile = /^\/tmp\/\.mount_[A-Za-z0-9_-]{1,96}\/diagnostic-hub$/;
@@ -23,7 +24,8 @@ export function bindFuseSnapshot(sample,expected) {
   assert.equal(ticks,frameStartTicks(sample.finalStat,expected.pid));
   assert(exactFile.test(sample.exe)&&sample.exe===sample.finalExe);
   assert(Array.isArray(sample.argv));
-  assert.deepEqual(sample.argv.filter(x=>typeof x==='string'&&x.startsWith('--user-data-dir')),['--user-data-dir='+expected.profile]);
+  for(const effective of [sample.effectiveStart,sample.effectiveEnd])
+    validateEffectiveProfile({pid:expected.pid,profile:expected.profile,sample:effective,argv:sample.argv,before:expected.privateDirectory,after:sample.privateDirectory});
   const mount=path.dirname(sample.exe);
   const entries=sample.mountInfo.split('\n').map(line=>line.split(' - ')).filter(([a,b])=>b&&a.split(' ')[4]===mount);
   assert(entries.length===1&&/^fuse(?:\.[A-Za-z0-9._-]+)? /.test(entries[0][1]),'Exact live AppImage FUSE mount absent or ambiguous');
