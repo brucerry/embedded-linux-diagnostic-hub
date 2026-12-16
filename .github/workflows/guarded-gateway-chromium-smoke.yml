@@ -1,0 +1,60 @@
+name: Packaged Web and Gateway Chromium HTTPS smoke
+on:
+    push:
+        branches: [ci/v060-packaged-gateway-chromium]
+permissions:
+    contents: read
+jobs:
+    verify-browser:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+                github.event_name == 'push' && github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 16
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Verify exact source and create private test packages
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(node --version)" = v24.22.0
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  node scripts/ci/verify-guarded-gateway-source.mjs
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  npm run package:web
+                  bash scripts/ci/package-website-guarded-gateway.sh
+                  npm run checksums
+            - name: Install the locked Chromium build and certificate utility
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npx --no-install playwright install --with-deps chromium
+                  if ! command -v certutil >/dev/null; then
+                      sudo apt-get install -y libnss3-tools
+                  fi
+                  command -v certutil >/dev/null
+            - name: Run real packaged browser with verified TLS
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-packaged-browser.XXXXXXXX")"
+                  trap 'rm -rf -- "$scratch"' EXIT
+                  mkdir "$scratch"/{web,gateway,cert,profiles}
+                  (
+                    cd release
+                    sha256sum --check --strict Diagnostic-Hub-Web-0.6.0.zip.sha256 Diagnostic-Hub-Gateway-0.6.0.tar.gz.sha256
+                    unzip -q Diagnostic-Hub-Web-0.6.0.zip -d "$scratch/web"
+                    tar -xf Diagnostic-Hub-Gateway-0.6.0.tar.gz -C "$scratch/gateway"
+                  )
+                  ( cd "$scratch/gateway"; npm ci --offline --ignore-scripts --omit=optional --no-audit --no-fund )
+                  bash scripts/ci/make-owned-browser-ca.sh "$scratch/cert"
+                  export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+                  timeout 90s node scripts/ci/check-packaged-chromium.mjs "$scratch/web" "$scratch/gateway" "$scratch/cert" "$scratch/profiles"
