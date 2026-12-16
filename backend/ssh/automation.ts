@@ -1,4 +1,5 @@
 import type { Client, ClientChannel } from 'ssh2';
+import { closeAfterOwnedCleanupTimeout, executeOwnedCommand, isGuardedClient, ownedTransportCleanupMs } from './owned-exec';
 import { StringDecoder } from 'node:string_decoder';
 import { AUTOMATION_LIMITS, type CommandCapture, type Completion } from '../../shared/automation';
 export function captureCommand(
@@ -10,6 +11,8 @@ export function captureCommand(
     return new Promise((resolve) => {
         let channel: ClientChannel | undefined,
             settled = false,
+            stopped: Completion | undefined,
+            cleanupTimer: ReturnType<typeof setTimeout> | undefined,
             bytes = 0,
             stdout = '',
             stderr = '',
@@ -23,6 +26,8 @@ export function captureCommand(
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            clearTimeout(cleanupTimer);
+            client.off?.('close', disconnected);
             signal.removeEventListener('abort', cancel);
             stdout += out.end();
             stderr += err.end();
@@ -37,12 +42,25 @@ export function captureCommand(
                 ...(termination ? { termination } : {}),
             });
         };
-        const cancel = () => finish('cancelled'),
-            timer = setTimeout(() => finish('timeout'), timeoutMs);
+        const stop = (reason: Completion) => {
+            if (!isGuardedClient(client)) return finish(reason);
+            if (settled || stopped) return;
+            stopped = reason;
+            cleanupTimer = setTimeout(() => {
+                if (!settled) closeAfterOwnedCleanupTimeout(client);
+            }, ownedTransportCleanupMs);
+            channel?.close();
+            channel?.resume();
+            channel?.stderr.resume();
+        };
+        const cancel = () => stop('cancelled'),
+            disconnected = () => finish(stopped ?? 'transport-error'),
+            timer = setTimeout(() => stop('timeout'), timeoutMs);
         signal.addEventListener('abort', cancel, { once: true });
-        if (signal.aborted) return cancel();
+        if (signal.aborted) return finish('cancelled');
+        if (isGuardedClient(client)) client.once('close', disconnected);
         const append = (stream: 'stdout' | 'stderr', buffer: Buffer) => {
-            if (settled) return;
+            if (settled || stopped) return;
             const retained = buffer.subarray(0, Math.max(0, AUTOMATION_LIMITS.outputBytes - bytes));
             if (chunks.length >= AUTOMATION_LIMITS.chunks) {
                 truncated = true;
@@ -64,8 +82,8 @@ export function captureCommand(
             }
         };
         try {
-            client.exec(command, (error, stream) => {
-                if (error) return finish('transport-error');
+            executeOwnedCommand(client, command, () => Boolean(stopped) || settled || signal.aborted, (error, stream) => {
+                if (error) return finish(stopped ?? 'transport-error');
                 channel = stream;
                 if (settled) return stream.close();
                 stream.on('data', (b: Buffer) => append('stdout', b));
@@ -114,14 +132,19 @@ export function captureCommand(
                     ) => {
                         observeExit(code, exitSignal, coreDumped, message);
                         finish(
-                            termination
+                            stopped ?? (termination
                                 ? 'signalled'
                                 : exitCode !== null
                                   ? 'exit'
-                                  : 'uncertain-close',
+                                  : 'uncertain-close'),
                         );
                     },
                 );
+                if (stopped) {
+                    stream.close();
+                    stream.resume();
+                    stream.stderr.resume();
+                }
             });
         } catch {
             finish('transport-error');

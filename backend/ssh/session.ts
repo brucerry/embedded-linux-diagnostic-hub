@@ -8,6 +8,7 @@ import { isIP } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { Client } from 'ssh2';
 import { OwnedSshClient } from './owned-client';
+import { closedForOwnedCleanup } from './owned-exec';
 import { randomUUID } from 'node:crypto';
 import { captureCommand } from './automation';
 import { captureStreamingCommand } from './automation-stream';
@@ -260,7 +261,7 @@ export class SshSession {
         };
     }
 
-    constructor(private readonly onDisconnected: () => void = () => {}) {}
+    constructor(private readonly onDisconnected: (reason?: 'automation-cleanup-timeout') => void = () => {}) {}
 
     assertCanReplaceConnection() {
         if (this.streams.transportLossPending)
@@ -352,7 +353,7 @@ export class SshSession {
                     this.ready = false;
                     this.client = null;
                     this.options = null;
-                    this.onDisconnected();
+                    this.onDisconnected(closedForOwnedCleanup(client) ? 'automation-cleanup-timeout' : undefined);
                 }
             });
             try {

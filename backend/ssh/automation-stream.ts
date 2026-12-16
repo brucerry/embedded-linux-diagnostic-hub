@@ -1,4 +1,5 @@
 import type { Client, ClientChannel } from 'ssh2';
+import { closeAfterOwnedCleanupTimeout, executeOwnedCommand, isGuardedClient, ownedTransportCleanupMs } from './owned-exec';
 import type { Completion, TerminationEvidence } from '../../shared/automation';
 import {
     CommandPreview,
@@ -23,6 +24,7 @@ export function captureStreamingCommand(
             ended = false,
             errEnded = false,
             settled = false,
+            cleanupTimer: ReturnType<typeof setTimeout> | undefined,
             pendingBytes = 0,
             pending = Promise.resolve(),
             exitCode: number | null = null,
@@ -55,6 +57,7 @@ export function captureStreamingCommand(
                 return;
             settled = true;
             clearTimeout(timer);
+            clearTimeout(cleanupTimer);
             signal.removeEventListener('abort', cancel);
             client.off('close', disconnected);
             resolve({
@@ -72,6 +75,11 @@ export function captureStreamingCommand(
         const stop = (reason: Completion) => {
             if (settled) return;
             stopped ??= reason;
+            if (!closed && !cleanupTimer && isGuardedClient(client)) {
+                cleanupTimer = setTimeout(() => {
+                    if (!closed && !settled) closeAfterOwnedCleanupTimeout(client);
+                }, ownedTransportCleanupMs);
+            }
             channel?.close();
             // Drain discarded post-stop input so stream lifecycle events can settle. No more sink writes.
             channel?.resume();
@@ -128,7 +136,7 @@ export function captureStreamingCommand(
                 });
         };
         try {
-            client.exec(command, (error, stream) => {
+            executeOwnedCommand(client, command, () => Boolean(stopped) || settled || signal.aborted, (error, stream) => {
                 if (error) {
                     closed = true;
                     stop('transport-error');
