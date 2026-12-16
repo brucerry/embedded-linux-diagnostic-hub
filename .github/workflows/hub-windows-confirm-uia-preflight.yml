@@ -1,7 +1,7 @@
 name: Hub Windows read-only Confirm helper preflight
 on:
   push:
-    branches: [ci/v060-win-confirm-uia-preflight-20261217]
+    branches: [ci/v060-win-confirm-uia-refs-20261217]
 permissions:
   contents: read
 jobs:
@@ -38,6 +38,9 @@ jobs:
           foreach($ref in $refs){$null=[Reflection.Assembly]::LoadFrom($ref)}
           $dir=Join-Path $PWD '.github/diagnostics/confirm-read'
           $files=@('Caption.cs','Text.cs','Bounded.cs' | ForEach-Object {Join-Path $dir $_})
-          Add-Type -Path $files -ReferencedAssemblies ($refs+@('System.Runtime','System.Collections','System.Threading','System.Runtime.InteropServices'))
+          $refDir=Join-Path $PSHOME 'ref'
+          $core=@(Get-ChildItem -LiteralPath $refDir -Filter '*.dll' -File | Where-Object {$_.Name -notin @('UIAutomationTypes.dll','UIAutomationClient.dll')} | ForEach-Object FullName)
+          if (@($core | Where-Object {[IO.Path]::GetFileName($_) -ceq 'System.Threading.Thread.dll'}).Count -ne 1) { throw 'built-in Thread reference unavailable' }
+          Add-Type -Path $files -ReferencedAssemblies ($core+$refs)
           if([HubBoundedConfirmQuery]::Run($null,0,[IntPtr]::Zero,'') -cne 'window-not-admitted'){throw 'missing refusal'}
           'Read-only observer compiled; rejected absent owned window. No product or UI run.'
