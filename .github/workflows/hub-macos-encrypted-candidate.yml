@@ -1,12 +1,12 @@
 name: Hub v0.6.0 unsigned Mac encrypted candidate custody
 on:
   push:
-    branches: [ci/v060-macos-unsigned-custody-20261217]
+    branches: [ci/v060-macos-unsigned-custody-20261217-chromium]
 permissions:
   contents: read
 jobs:
   exact-unsigned-build:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-macos-unsigned-custody-20261217' && github.run_attempt == 1
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-macos-unsigned-custody-20261217-chromium' && github.run_attempt == 1
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
@@ -52,6 +52,7 @@ jobs:
           npm ci --ignore-scripts
           node scripts/verify-shipping-ssh2.cjs
           npm run build
+          npx --no-install playwright install chromium
       - name: Build and round-trip the stock unsigned candidate
         shell: bash
         env:
