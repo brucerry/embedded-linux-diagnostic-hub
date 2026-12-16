@@ -1,0 +1,49 @@
+name: Website and guarded Gateway package integration
+on:
+    push:
+        branches: [ci/v060-website-gateway-integration]
+permissions:
+    contents: read
+jobs:
+    verify-build:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+                github.event_name == 'push' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check source and install locked tools
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test "$(node --version)" = 'v24.22.0'
+                  node scripts/ci/verify-guarded-gateway-source.mjs
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Build and preserve the original Web and launcher packages
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run package:web
+                  npm run package:launchers
+                  ( cd release; sha256sum Diagnostic-Hub-Web-0.6.0.zip download-run.ps1 download-run.sh download-run-macos.sh ) > "$RUNNER_TEMP/original-website-files.sha256"
+            - name: Package the guarded Gateway from a clean exact source
+              run: bash scripts/ci/package-website-guarded-gateway.sh
+            - name: Verify coexistence and the existing distribution checksums
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run checksums
+                  cd release
+                  sha256sum --check --strict "$RUNNER_TEMP/original-website-files.sha256"
+                  printf '%s  %s\n' 403eb1d71171ba3b6b1c2c9867ba371c955682e5291791bd7c2c508727a96861 Diagnostic-Hub-Gateway-0.6.0.tar.gz | sha256sum --check --strict
+                  sha256sum --check --strict Diagnostic-Hub-Gateway-0.6.0.tar.gz.sha256 Diagnostic-Hub-Web-0.6.0.zip.sha256 download-run.ps1.sha256 download-run.sh.sha256 download-run-macos.sh.sha256
