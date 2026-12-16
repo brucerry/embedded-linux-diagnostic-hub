@@ -1,0 +1,72 @@
+name: Hub Windows Setup compiler binding
+on:
+  push:
+    branches: [ci/v060-windows-setup-compiler-binding-20261217]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-windows-setup-compiler-binding
+  cancel-in-progress: false
+jobs:
+  build-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          path: candidate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Package the exact Windows Setup with a held compiler input
+        shell: pwsh
+        working-directory: candidate
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference='Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'wrong runner' }
+          if (Test-Path Env:ELECTRON_BUILDER_NSIS_DIR) { throw 'override not admitted' }
+          if ((git rev-parse HEAD) -cne '1eacd58f9ac005b3ea4e6979acaca70b5dba3cda' -or
+            (git rev-parse 'HEAD^{tree}') -cne '847f0d0596fc13b28db5c5543928fcce15cf4a62') { throw 'wrong product' }
+          if ((Get-FileHash package-lock.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne '8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d') { throw 'wrong lock' }
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
+          node scripts/verify-shipping-ssh2.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'ssh2 verification failed' }
+          $out = @(node -e "(async()=>{const f=require('node:fs');const x=await require('app-builder-lib/out/toolsets/windows').getMakeNsisPath();console.log('HUB_NSIS:'+f.realpathSync(x.path))})().catch(()=>{process.exitCode=1})")
+          if ($LASTEXITCODE -ne 0) { throw 'compiler resolver failed' }
+          $markers=@($out | Where-Object { $_.StartsWith('HUB_NSIS:') })
+          if($markers.Count -ne 1) { throw 'compiler resolver receipt missing' }
+          $compiler=$markers[0].Substring(9)
+          if(-not [IO.Path]::IsPathFullyQualified($compiler) -or [IO.Path]::GetFileName($compiler) -ine 'makensis.exe') { throw 'invalid compiler resolver path' }
+          $owner=Get-Item -LiteralPath $compiler
+          if($owner.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'compiler reparse point' }
+          for($parent=$owner.Directory;$null -ne $parent;$parent=$parent.Parent) {
+            if($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'compiler ancestor reparse point' }
+          }
+          $pin=[IO.File]::Open($compiler,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+          try {
+            if((Get-FileHash -InputStream $pin -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'e277b7378931b74392015f5ad6b1d744dcd8a347baa4480350a75ebeab8d8e3d') { throw 'actual compiler differs' }
+            $env:HUB_BOUND_COMPILER=$compiler
+            $env:HUB_BIND_RECEIPT=Join-Path $env:RUNNER_TEMP ([Guid]::NewGuid().ToString('N')+'.json')
+            $env:HUB_BIND_SETUP='1'
+            $preload=Join-Path $env:GITHUB_WORKSPACE 'controller/.github/diagnostics/windows-bind-nsis.cjs'
+            if(Test-Path Env:NODE_OPTIONS) { throw 'unexpected inherited Node options' }
+            $env:NODE_OPTIONS='--require "'+$preload+'"'
+            npm run package:win-setup
+            if ($LASTEXITCODE -ne 0) { throw 'setup packaging failed' }
+            $r=Get-Content -Raw -LiteralPath $env:HUB_BIND_RECEIPT | ConvertFrom-Json
+            if ($r.requestMatched -ne $true -or $r.compilerExit -ne 0 -or $r.memberSha -cne 'e277b7378931b74392015f5ad6b1d744dcd8a347baa4480350a75ebeab8d8e3d') { throw 'compiler binding missing' }
+            $setup=Join-Path $PWD 'release/Diagnostic-Hub-Windows-x64-Setup.exe'
+            [ordered]@{compilerSha=$r.memberSha;setupSha=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant();compilerRequestMatched=$true;compilerExit=0;installerExecuted=$false;kernelImageIdentityMeasured=$false;releaseAcceptance=$false} | ConvertTo-Json -Compress
+          } finally {
+            $pin.Dispose()
+          }
