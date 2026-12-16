@@ -1,11 +1,11 @@
-name: Hub Windows no-console fixture basename compile
+name: Hub Windows held fixture image check
 on:
   push:
-    branches: [ci/v060-win-owned-gui-basename-20261217]
+    branches: [ci/v060-win-owned-image-witness-20261217]
 permissions:
   contents: read
 concurrency:
-  group: hub-v060-win-owned-gui-basename
+  group: hub-v060-win-owned-image-witness
   cancel-in-progress: false
 jobs:
   inert-only:
@@ -23,7 +23,7 @@ jobs:
           Set-StrictMode -Version Latest
           $ErrorActionPreference='Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'wrong runner' }
-          Add-Type -LiteralPath '.github/diagnostics/windows-owned-create-calibration.cs'
+          Add-Type -Path @('.github/diagnostics/windows-owned-create-calibration.cs','.github/diagnostics/windows-debug-image-witness.cs')
           $d=Join-Path $env:RUNNER_TEMP ([Guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $d | Out-Null
           $fixture=Join-Path $d 'HubOwnedInertFixture.exe'
@@ -40,6 +40,6 @@ jobs:
           if ($fixtureCompileExit -ne 0 -or -not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'fixture compilation failed' }
           $handle=[IO.File]::Open($fixture,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
           try {
-            if (-not [HubOwnedCreateCalibration]::Run($fixture)) { throw 'owned fixture incomplete' }
+            if (-not [HubOwnedCreateCalibration]::Run($fixture,$handle.Length,(Get-FileHash -InputStream $handle -Algorithm SHA256).Hash.ToLowerInvariant())) { throw 'owned fixture incomplete' }
           } finally { $handle.Dispose() }
-          [ordered]@{fixture='inert-parent-child';creationObservation=$true;retainedChildHandle=$true;bothRetired=$true;installerExecuted=$false;standardTokenProved=$false;releaseAcceptance=$false} | ConvertTo-Json -Compress
+          [ordered]@{fixture='inert-parent-child';creationObservation=$true;retainedChildHandle=$true;imageBytesFromEvent=$true;bothRetired=$true;installerExecuted=$false;standardTokenProved=$false;releaseAcceptance=$false} | ConvertTo-Json -Compress

@@ -40,7 +40,7 @@ public static class HubOwnedCreateCalibration {
         return b.ToString();
     }
     static void Close(IntPtr h) { if(h!=IntPtr.Zero && h!=new IntPtr(-1)) CloseHandle(h); }
-    public static bool Run(string fixturePath) {
+    public static bool Run(string fixturePath,long bytes,string sha) {
         Ensure(Environment.OSVersion.Platform==PlatformID.Win32NT && IntPtr.Size==8,"windows-x64-only");
         Ensure(System.IO.Path.IsPathRooted(fixturePath)&&
             String.Equals(System.IO.Path.GetFileName(fixturePath),"HubOwnedInertFixture.exe",StringComparison.Ordinal),
@@ -69,8 +69,10 @@ public static class HubOwnedCreateCalibration {
                 uint next=0x00010002;
                 try {
                     if(e.kind==3) {
-                        Close(e.imageFile);
-                        bool mine; Ensure(IsProcessInJob(e.process,job,out mine)&&mine&&GetProcessId(e.process)==e.pid,"owned-create-event");
+                        try {
+                            bool mine; Ensure(IsProcessInJob(e.process,job,out mine)&&mine&&GetProcessId(e.process)==e.pid,"owned-create-event");
+                            Ensure(HubDebugImageWitness.Matches(e.imageFile,bytes,sha),"owned-image-byte-match");
+                        } finally { Close(e.imageFile); }
                         if(e.pid==info.pid) {
                             Ensure(!parentCreate&&String.Equals(Image(e.process),parent,StringComparison.OrdinalIgnoreCase),"parent-create-image");
                             parentCreate=true;
