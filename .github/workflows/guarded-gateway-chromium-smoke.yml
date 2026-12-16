@@ -1,7 +1,7 @@
-name: Packaged Web and Gateway Chromium HTTPS smoke
+name: Packaged Web Chromium response custody and HTTPS
 on:
     push:
-        branches: [ci/v060-packaged-gateway-chromium]
+        branches: [ci/v060-packaged-gateway-chromium-custody]
 permissions:
     contents: read
 jobs:
@@ -57,4 +57,4 @@ jobs:
                   ( cd "$scratch/gateway"; npm ci --offline --ignore-scripts --omit=optional --no-audit --no-fund )
                   bash scripts/ci/make-owned-browser-ca.sh "$scratch/cert"
                   export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
-                  timeout 90s node scripts/ci/check-packaged-chromium.mjs "$scratch/web" "$scratch/gateway" "$scratch/cert" "$scratch/profiles"
+                  timeout 90s node scripts/ci/check-packaged-chromium.mjs "$scratch/web" "$scratch/gateway" "$scratch/cert" "$scratch/profiles" "$PWD/release/Diagnostic-Hub-Web-0.6.0.zip"

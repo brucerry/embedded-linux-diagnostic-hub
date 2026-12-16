@@ -8,9 +8,15 @@ import {resolve,sep,extname} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from '@playwright/test';
-const [webRoot,gatewayRoot,ca,profileRoot]=process.argv.slice(2).map(x=>realpathSync(x));
-assert.equal([webRoot,gatewayRoot,ca,profileRoot].length,4);
+const [webRoot,gatewayRoot,ca,profileRoot,webZip]=process.argv.slice(2).map(x=>realpathSync(x));
+assert.equal(process.argv.length,7);
 const hash=b=>createHash('sha256').update(b).digest('hex');
+const archived=new Map(['index.html','capture-download-frame.js','capture-download-sw.js'].map(name=>{
+ const bytes=execFileSync('unzip',['-p',webZip,name],{maxBuffer:1024*1024,timeout:3500});
+ assert.equal(Buffer.compare(bytes,readFileSync(resolve(webRoot,name))),0);
+ return [name,bytes];
+}));
+const archiveSHA256=hash(readFileSync(webZip));
 assert.equal(hash(readFileSync(resolve(gatewayRoot,'dist-gateway/main.cjs'))),'58c64a95fb9343d681e0aef423b9f2bcfa1cdf3a8949f3578dd466f2d11be06a');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2'};
 const web=httpServer((q,r)=>{
@@ -57,8 +63,26 @@ try {
    const context=await browser.newContext({ignoreHTTPSErrors:false});
    const page=await context.newPage();const errors=[];
    page.on('pageerror',()=>errors.push(true));
-   await page.goto(origin,{timeout:12000,waitUntil:'domcontentloaded'});
+   const document=await page.goto(origin,{timeout:12000,waitUntil:'domcontentloaded'});
    await page.getByText('NOT CONNECTED',{exact:true}).waitFor({timeout:4000});
+   if(trusted){
+    assert.equal(document.status(),200);
+    assert.equal(Buffer.compare(await document.body(),archived.get('index.html')),0);
+    for(const name of ['capture-download-frame.js','capture-download-sw.js']){
+     const result=await page.evaluate(async path=>{
+      const c=new AbortController(),timer=setTimeout(()=>c.abort(),3500);
+      try{
+       const resource=await fetch('/'+path,{signal:c.signal,redirect:'error',cache:'no-store'});
+       const bytes=new Uint8Array(await resource.arrayBuffer());
+       if(bytes.length>1024*1024)throw Error('response too large');
+       return {status:resource.status,url:resource.url,bytes:Array.from(bytes)};
+      }finally{clearTimeout(timer);}
+     },name);
+     assert.equal(result.url,origin+'/'+name);
+     assert.equal(result.status,200);
+     assert.equal(Buffer.compare(Buffer.from(result.bytes),archived.get(name)),0);
+    }
+   }
    const returned=await page.evaluate(async ({url,bearer})=>{
     const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000);
     try{const r=await fetch(url,{headers:{Authorization:'Bearer '+bearer},signal:ctrl.signal});return {status:r.status,body:await r.json()};}
@@ -72,7 +96,7 @@ try {
  assert.deepEqual(method,[],'untrusted request reached TLS application');
  assert.deepEqual(await check(true),{status:200,body:{version:'0.6.0',activeSessions:0,connectionCancellation:true}});
  assert.deepEqual(method,['OPTIONS','GET']);
- console.log(JSON.stringify({scope:'actual packaged browser startup and TLS cross-origin health',expected:200,untrusted:'refused',probes:method,ssh:'not contacted',releaseQualification:false}));
+ console.log(JSON.stringify({scope:'actual packaged browser startup and TLS cross-origin health',expected:200,untrusted:'refused',probes:method,archiveSHA256,resources:[...archived.entries()].map(([path,b])=>({path,bytes:b.length,sha256:hash(b)})),ssh:'not contacted',releaseQualification:false}));
 }finally{
  child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),3000);
  try{assert.deepEqual(await ended,[0,null]);}
