@@ -1,0 +1,28 @@
+name: Hub Windows owned process calibration
+on:
+  push:
+    branches: [ci/v060-win-owned-create-calibration-20261217]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-win-owned-create-calibration
+  cancel-in-progress: false
+jobs:
+  inert-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Capture and retire only the owned inert fixture
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference='Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'wrong runner' }
+          Add-Type -LiteralPath '.github/diagnostics/windows-owned-create-calibration.cs'
+          if (-not [HubOwnedCreateCalibration]::Run()) { throw 'owned fixture incomplete' }
+          [ordered]@{fixture='inert-parent-child';creationObservation=$true;retainedChildHandle=$true;bothRetired=$true;installerExecuted=$false;standardTokenProved=$false;releaseAcceptance=$false} | ConvertTo-Json -Compress
