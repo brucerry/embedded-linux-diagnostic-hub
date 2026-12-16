@@ -1,0 +1,144 @@
+name: Hub v0.6.0 unsigned Mac encrypted candidate custody
+on:
+  push:
+    branches: [ci/v060-macos-unsigned-custody-20261217]
+permissions:
+  contents: read
+jobs:
+  exact-unsigned-build:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-macos-unsigned-custody-20261217' && github.run_attempt == 1
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            machine: arm64
+            appdir: mac-arm64
+          - runner: macos-15-intel
+            arch: x64
+            machine: x86_64
+            appdir: mac
+    env:
+      HUB_ARCH: ${{ matrix.arch }}
+      HUB_MACHINE: ${{ matrix.machine }}
+      HUB_APPDIR: ${{ matrix.appdir }}
+      HUB_SOURCE: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+      HUB_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Verify native runner and exact source, then build the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = "$HUB_MACHINE"
+          test "$(node -p process.arch)" = "$HUB_ARCH"
+          test "$(git rev-parse HEAD)" = "$HUB_SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$HUB_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=normal)"
+          sw_vers
+          node --version
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          npm run build
+      - name: Build and round-trip the stock unsigned candidate
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          node scripts/generate-macos-icon.mjs
+          npx electron-builder --mac dir "--$HUB_ARCH" --publish never \
+              --config.mac.identity=- --config.mac.hardenedRuntime=false \
+              --config.mac.icon=release/macos-icon.png
+          GITHUB_SHA="$HUB_SOURCE" node scripts/package-macos.mjs "release/$HUB_APPDIR/Diagnostic Hub.app" "$HUB_ARCH"
+          (cd release; shasum -a 256 -c "Diagnostic-Hub-macos-$HUB_ARCH.zip.sha256")
+          node --input-type=module <<'END_MAC_RECEIPT'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import { macAsset, macManifest, validateMacManifest } from './scripts/lib/macos-release.mjs';
+          import { validateMacPayloadIdentity } from './scripts/lib/macos-payload-identity.mjs';
+          const arch = process.env.HUB_ARCH;
+          const manifest = JSON.parse(readFileSync('release/'+macManifest(arch),'utf8'));
+          const sidecar = readFileSync('release/'+macAsset(arch)+'.sha256','utf8');
+          assert.match(sidecar,/^[a-f0-9]{64}  Diagnostic-Hub-macos-(arm64|x64)\.zip\n$/);
+          const archiveSHA256=sidecar.slice(0,64);
+          assert.equal(sidecar,archiveSHA256+'  '+macAsset(arch)+'\n');
+          validateMacManifest(manifest,{arch,version:'0.6.0',commit:process.env.HUB_SOURCE,sha256:archiveSHA256});
+          assert.equal(manifest.distribution,true);
+          validateMacPayloadIdentity(manifest.payloadIdentity);
+          console.log(JSON.stringify({commit:manifest.commit,tree:process.env.HUB_TREE, arch,asset:manifest.asset,archiveSHA256,manifestSHA256:createHash('sha256').update(readFileSync('release/'+macManifest(arch))).digest('hex'),asarSHA256:manifest.asarSHA256,payloadIdentity:manifest.payloadIdentity,signature:'ad-hoc',testOnly:true,artifactRetained:false,nativeFirstOpenVerified:false}));
+          END_MAC_RECEIPT
+
+      - name: Seal exact candidate package with the pinned public recipient
+        id: seal
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$(mktemp -d "$RUNNER_TEMP/hub-mac-seal.XXXXXXXX")"
+          trap 'if [ -n "${stage:-}" ]; then gpgconf --homedir "$stage/pgp" --kill all 2>/dev/null || true; rm -rf -- "$stage"; fi' EXIT
+          mkdir -m700 "$stage/pgp"
+          cat > "$stage/recipient.pub" <<'RECIPIENT_PUBLIC'
+          -----BEGIN PGP PUBLIC KEY BLOCK-----
+          
+          mQGNBGsivs4BDADDluIG8eZFKqmA05K1FrpUXQOdWljfyzqT25x5zlL9IAbD2An+
+          85Kii9mhiD07nxgedk0CYITB1PlxAJsfU2txFTD8Bl1lAZigg2CWmNs8GcwaKcxo
+          +ovwP2h8kd8Q7XMAHfMETH74ComVX56iKNAxEGVbFAeZre3gxiQKcGoMxUqC1ffP
+          KqaRmdNAFaOpy1Msjt6cCZHl7MUlo9xVSV3wWfl2hDEy9KtRPsBnDY025U4GUEQ3
+          0/9wSoUBSheoAh61xdTWkSQiNslSYhYds8J+zBEFjnMKCBEAyr/Dwie2tz+lmwmu
+          J8qA4518jI5wpLelViNEOtFHORcKUVazAHi1l5eIj6vH+hF7D1lgvzsCVspkZsjK
+          XC37gTWlDrLKFBmTnTK9vFn5ZJTiKl0PbnQMKHWTJDbRx6fGq/3g3P3H41P6fMN0
+          6laG9SVTBxgyYd1jY4/L/Lqq3jJoml3euox++2lzSyNaFuFIyQbuc2bfNuggYw2W
+          m28MUyDJBQSHOIkAEQEAAbQ/SHViIHYwLjYuMCBvbmUtdGltZSBidWlsZCBjdXN0
+          b2R5IDxodWItY3VzdG9keUBpbnZhbGlkLmV4YW1wbGU+iQHUBBMBCgA+FiEEMFai
+          4d2nYNUCqOP8Hky2hGAvLEgFAmsivs4CGw0FCQACowAFCwkIBwIGFQoJCAsCBBYC
+          AwECHgECF4AACgkQHky2hGAvLEigCgwAlb60Mf2HPbwTbJMmKW7/cZwk7VA6WEqm
+          imlH9dUhCsZlVBUO2UOIqevAcc/y2hRJK0ppzYiTvBN/GPctZY1jPjucWhSqst+Z
+          +4nSeunnipjssQ1i1H/ZnH7I1aP5sJo7ObTbjMliEAkf6uiXcdoDAWptB2DVWRS0
+          n9p8MPU2QRGwp9zAVcSZKTjn8nFafIbH7e4ITXZD8r9hJT8xzcjh/io5jZLqtDZU
+          /1/gDLEQA7zV/QfEGpWAsiNe2ERr1yAuqikFrWeZfx9ZNJbQjiNA8xC+InxQDpVc
+          9vGz5r5afu+9aYcu6nEmeFXLxV3dCKcRRPSc99L7iFxxttzUIQexeX5w4QTuEkVL
+          31r31tvs1qEWHuh2TieBPvJt5AFELo0aVry6Km7zO8XxGe2TXg5vTGTNiDBf/pXH
+          hKNFwbPHwNqPgz94y30Ljg1ZU+9j12eJl4EGFHnmAmQmBtafU+US7yUtiDIo0cyN
+          cXAY7dCobcW0qArF/My2NVdtXr6a8bM5
+          =tjAK
+          -----END PGP PUBLIC KEY BLOCK-----
+          RECIPIENT_PUBLIC
+          (cd "$stage"; printf '%s  recipient.pub\n' 'fe8634bdb001754d1e945854cd572aa43e091156284b262abb24de0a4354b0c4' | shasum -a 256 -c -)
+          gpg --homedir "$stage/pgp" --batch --no-tty --import "$stage/recipient.pub"
+          keys="$(gpg --homedir "$stage/pgp" --batch --with-colons --list-keys | awk -F: '$1=="fpr"{print $10}')"
+          test "$keys" = '3056A2E1DDA760D502A8E3FC1E4CB684602F2C48'
+          test -z "$(gpg --homedir "$stage/pgp" --batch --with-colons --list-secret-keys | grep '^sec:' || true)"
+          zip="Diagnostic-Hub-macos-$HUB_ARCH.zip"
+          info="macos-build-info-$HUB_ARCH.json"
+          for name in "$zip" "$zip.sha256" "$info"; do test -f "release/$name" && test ! -L "release/$name"; done
+          (cd release; shasum -a 256 -c "$zip.sha256")
+          out="$(mktemp -d "$RUNNER_TEMP/hub-mac-cipher.XXXXXXXX")"
+          final="$out/Diagnostic-Hub-macos-$HUB_ARCH.custody.tar.gpg"
+          tar -C release -cf - "$zip" "$zip.sha256" "$info" |
+            gpg --homedir "$stage/pgp" --batch --no-tty --trust-model always --compress-algo none --cipher-algo AES256 --recipient "$keys!" --output "$final" --encrypt
+          test -s "$final" && test ! -L "$final"
+          test "$(find "$out" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" = 1
+          shasum -a 256 "$final"
+          printf 'path=%s\n' "$final" >> "$GITHUB_OUTPUT"
+      - name: Retain only the encrypted test bundle for one day
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: encrypted-hub-mac-test-${{ matrix.arch }}
+          path: ${{ steps.seal.outputs.path }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
