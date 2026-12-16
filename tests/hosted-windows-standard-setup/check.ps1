@@ -205,11 +205,35 @@ try {
     Write-Output 'HUB_SETUP_MILESTONE app-and-helpers-retired'
     Require-SetupIdentity $file
     if ((Get-FileHash -LiteralPath $appPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $byPath['Diagnostic Hub.exe'].sha256) { throw 'Installed binary changed after launch.' }
-    $record = @{source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
+
+# Read-only diagnostic; the registered command is data, not a command to execute.
+$phase = 'remove-admission'
+if ($registration.installationId -isnot [string] -or $registration.installationId -cnotmatch '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$') { throw 'Invalid installed owner identity.' }
+$uninstallerName = 'Uninstall Diagnostic Hub.exe'
+$uninstallerPath = Join-Path $install $uninstallerName
+$ownedUninstaller = $byPath[$uninstallerName]
+$unBefore = Get-Item -LiteralPath $uninstallerPath -Force
+if ($unBefore.PSIsContainer -or ($unBefore.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $unBefore.Length -ne $ownedUninstaller.bytes -or $unBefore.Length -le 0 -or $unBefore.Length -gt 268435456) { throw 'Owned removal executable is not the selected ordinary file.' }
+$unDigest = (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$regPath = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\DiagnosticHub-' + $registration.installationId
+$regKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($regPath, $false)
+if ($null -eq $regKey) { throw 'Owned current-user removal registration absent.' }
+try {
+    $expectedString = '"' + $uninstallerPath + '" /ROOT="' + $install + '"'
+    $expectations = [ordered]@{ DisplayName=('Diagnostic Hub 0.6.0 (' + $registration.installationId.Substring(0,8) + ')');
+        DisplayVersion='0.6.0'; Publisher='Diagnostic Hub contributors'; InstallLocation=$install; DisplayIcon=$appPath;
+        UninstallString=$expectedString; NoModify='1'; NoRepair='1' }
+    foreach ($item in $expectations.GetEnumerator()) {
+        if ($regKey.GetValueKind($item.Key) -ne [Microsoft.Win32.RegistryValueKind]::String -or $regKey.GetValue($item.Key,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $item.Value) { throw 'Installed removal registration differs from reviewed owner or command.' }
+    }
+} finally { $regKey.Dispose() }
+$unAfter = Get-Item -LiteralPath $uninstallerPath -Force
+if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unAfter.LastWriteTimeUtc -or ($unAfter.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $unDigest -cne $ownedUninstaller.sha256 -or (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $unDigest) { throw 'Owned removal executable changed during observation.' }
+    $record = @{removeAdmissionObserved=$true; removeExecuted=$false; uninstallerSHA256=$unDigest; source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
-    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-exit')) { $phase } else { 'setup-start' }
+    $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-exit','remove-admission')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }
         elseif ($failure -ceq 'Finish shown without installation record.') { 'finish-missing-record' }

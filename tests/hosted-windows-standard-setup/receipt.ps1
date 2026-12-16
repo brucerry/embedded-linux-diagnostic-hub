@@ -4,13 +4,15 @@ param([Parameter(Mandatory)][System.Collections.IDictionary]$Record,
       [Parameter(Mandatory)][string]$PayloadDigest,
       [Parameter(Mandatory)][string]$AppDigest)
 $ErrorActionPreference = 'Stop'
-$booleans = @('setupStandard','appStandard','cleanAppExit','installObserved','finishObserved','appLaunched','autoLaunch','releaseAcceptance')
+$booleans = @('setupStandard','appStandard','cleanAppExit','installObserved','finishObserved','appLaunched','autoLaunch','removeAdmissionObserved','removeExecuted','releaseAcceptance')
 foreach ($key in $booleans) {
     if (-not $Record.Contains($key) -or $Record[$key] -isnot [bool]) { throw 'Missing or untyped observation flag.' }
 }
 foreach ($key in @('setupExit','payloadFiles')) {
     if ($Record[$key] -isnot [int] -and $Record[$key] -isnot [long]) { throw 'Missing or untyped observation count.' }
 }
+if ($Record.removeAdmissionObserved -ne $true -or $Record.removeExecuted -ne $false -or
+    $Record.uninstallerSHA256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing same-run registered-remover admission or overclaimed execution.' }
 if ($record.source -cne $Source -or $record.setupSHA256 -cne $setupDigest -or $record.payloadManifestSHA256 -cne $payloadDigest -or
         $record.installedAppSHA256 -cne $AppDigest -or $record.setupExit -ne 0 -or $record.payloadFiles -ne 72 -or
         $record.setupStandard -ne $true -or $record.appStandard -ne $true -or $record.cleanAppExit -ne $true -or
