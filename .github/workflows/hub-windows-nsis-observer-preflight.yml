@@ -1,0 +1,65 @@
+name: Hub Windows NSIS and observer preflight
+on:
+  push:
+    branches: [ci/v060-windows-nsis-observer-preflight-20261217]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-windows-nsis-observer-preflight
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          persist-credentials: false
+          path: candidate
+      - name: Identify pinned compiler and parse Windows observer
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference='Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'wrong runner' }
+          if (Test-Path Env:ELECTRON_BUILDER_NSIS_DIR) { throw 'compiler override' }
+          $product = Join-Path $env:GITHUB_WORKSPACE 'candidate'
+          if ((git -C $product rev-parse HEAD) -cne '1eacd58f9ac005b3ea4e6979acaca70b5dba3cda' -or
+              (git -C $product rev-parse 'HEAD^{tree}') -cne '847f0d0596fc13b28db5c5543928fcce15cf4a62') { throw 'wrong product' }
+          $observer = Join-Path $env:GITHUB_WORKSPACE 'controller/.github/diagnostics/windows-nsis-readonly-observer.ps1'
+          $tokens=$null
+          $parseErrors=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile($observer,[ref]$tokens,[ref]$parseErrors)
+          if (@($parseErrors).Count -ne 0) { throw "observer parser rejected source: $(@($parseErrors).Count) errors" }
+          Write-Output 'Observer PowerShell parser accepted exact source; not invoked.'
+          $d=Join-Path $env:RUNNER_TEMP ([Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $d | Out-Null
+          $archive=Join-Path $d 'nsis-3.0.4.1.7z'
+          $uri='https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z'
+          curl.exe --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --retry 0 --connect-timeout 10 --max-time 75 --max-filesize 50000000 --output $archive $uri
+          if ($LASTEXITCODE -ne 0) { throw 'compiler archive download failed' }
+          $digest=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne '9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa') { throw 'compiler archive SHA mismatch' }
+          $tool=Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'expected runner 7-Zip missing' }
+          $out=Join-Path $d 'member'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          & $tool e -bd -y "-o$out" $archive 'Bin/makensis.exe' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'compiler member extract failed' }
+          $entries=@(Get-ChildItem -LiteralPath $out -Force)
+          if ($entries.Count -ne 1 -or $entries[0].Name -cne 'makensis.exe' -or
+              $entries[0].PSIsContainer -or ($entries[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'unexpected extracted compiler' }
+          $compiler=$entries[0].FullName
+          $handle=[IO.File]::Open($compiler,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+          try {
+            $sha256=(Get-FileHash -InputStream $handle -Algorithm SHA256).Hash.ToLowerInvariant()
+            $pe=[Diagnostics.FileVersionInfo]::GetVersionInfo($compiler)
+            if ([string]::IsNullOrWhiteSpace($pe.FileVersion)) { throw 'compiler PE version unavailable' }
+            [ordered]@{archiveSha=$digest;member='Bin/makensis.exe';memberSha=$sha256;compilerPeVersion=$pe.FileVersion;observedOnWindows=$true;compilerInvoked=$false;installerInvoked=$false;releaseAcceptance=$false} | ConvertTo-Json -Compress
+          } finally { $handle.Dispose() }
