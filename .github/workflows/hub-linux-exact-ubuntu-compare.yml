@@ -1,0 +1,67 @@
+name: Hub Linux exact AppImage build comparison
+on:
+  push:
+    branches: [ci/v060-linux-exact-ubuntu-compare-20261217]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-linux-exact-ubuntu-compare
+  cancel-in-progress: false
+jobs:
+  build-compare:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Admit exact producer inputs
+        shell: bash
+        working-directory: candidate
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          umask 022
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          test "$(git rev-parse 'HEAD^{tree}')" = 847f0d0596fc13b28db5c5543928fcce15cf4a62
+          test -z "$(git status --porcelain)"
+          test "$(node --version)" = v24.21.0
+          printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json 7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c "$(realpath "$(command -v node)")" | sha256sum --check --strict
+          npm --version
+          /usr/bin/cc --version | sed -n '1p'
+          getconf GNU_LIBC_VERSION
+          npm ci --ignore-scripts
+          node scripts/verify-shipping-ssh2.cjs
+          ./node_modules/.bin/playwright install chromium
+          test -z "$(git status --porcelain)"
+      - name: Build and compare exact bytes without launching
+        shell: bash
+        working-directory: candidate
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          umask 022
+          npm run package:linux
+          test -z "$(git status --porcelain)"
+          a=release/Diagnostic-Hub-linux-x64.AppImage
+          b=release/Diagnostic-Hub-linux-x64.tar.gz
+          asar=release/linux-unpacked/resources/app.asar
+          native=release/linux-unpacked/resources/diagnostic_hub_rename_noreplace.node
+          for subject in "$a" "$b" "$asar" "$native"; do test -f "$subject" && test ! -L "$subject" || exit 2; done
+          sha256sum "$a" "$b" "$asar" "$native"
+          printf '%s  %s\n' \
+            09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$a" \
+            ea50ccc87710bd9e2ab08c8384cc8fb4c4153c7d4fdd37ea161d3369934d0d22 "$b" \
+            cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b "$asar" \
+            e7d1308b23ebfa24e831149c505b6319ea84515163b84e89866e965aba90a18e "$native" | sha256sum --check --strict
+          echo 'Exact build byte match only; no FUSE launch, uploads, or release acceptance.'
