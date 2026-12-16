@@ -26,7 +26,8 @@ jobs:
             - run: npm run build:web
             - run: npm run package:web
             - run: npm run package:launchers
-            - run: npm run package:gateway
+            - name: Package the guarded Gateway from a clean exact source
+              run: bash scripts/ci/package-website-guarded-gateway.sh
             - run: npm run checksums
             - uses: actions/upload-artifact@v4
               with:
