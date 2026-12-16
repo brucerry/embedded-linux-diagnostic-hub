@@ -1,0 +1,126 @@
+name: Hub Jammy native helper comparison
+on:
+  push:
+    branches: [ci/v060-linux-jammy-helper-compare-20261217]
+permissions:
+  contents: read
+concurrency:
+  group: hub-v060-linux-jammy-helper-compare
+  cancel-in-progress: false
+jobs:
+  native-inputs:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Compare pinned Jammy native helper bytes without packaging
+        shell: bash
+        working-directory: candidate
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          umask 022
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+          test "$(git rev-parse 'HEAD^{tree}')" = 847f0d0596fc13b28db5c5543928fcce15cf4a62
+          test -z "$(git status --porcelain)"
+          test "$(node --version)" = v24.21.0
+          printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json 7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c "$(realpath "$(command -v node)")" | sha256sum --check --strict
+          grep -Fxq 'VERSION_ID="22.04"' /etc/os-release
+          dpkg-query -W -f='${Package} ${Version}\n' gcc-11 binutils libc6-dev
+          test "$(dpkg-query -W -f='${Version}' gcc-11)" = '11.4.0-1ubuntu1~22.04.5'
+          test "$(dpkg-query -W -f='${Version}' binutils)" = '2.38-4ubuntu2.14'
+          test "$(dpkg-query -W -f='${Version}' libc6-dev)" = '2.35-0ubuntu3.19'
+          /usr/bin/cc --version | sed -n '1p' | grep -Fx 'cc (Ubuntu 11.4.0-1ubuntu1~22.04.5) 11.4.0'
+          workspace="$PWD"
+          umask 077
+          scratch="$(mktemp -d "$HOME/.hub-native-diagnosis.XXXXXXXX")"
+          cat > "$scratch/diagnose.mjs" <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { linuxNativeBuildAncestorCategory as category } from './scripts/lib/linux-native-build-ancestors.mjs';
+          import { buildLinuxNative } from './scripts/build-linux-native.mjs';
+          const allowedFs = new Set(['EACCES','EPERM','ENOENT','EEXIST','ENOTDIR','ELOOP','EROFS','ENOSPC']);
+          const uid=process.getuid(), root=process.cwd(), headers=path.resolve(path.dirname(process.execPath),'../include/node');
+          const errorCode=e=>allowedFs.has(e?.code)?e.code:'unclassified';
+          let ok=true;
+          for(const [label,dir] of [['source',root],['headers',headers]]) {
+            let result;
+            try { result=category(dir,uid); } catch(e) { result=errorCode(e); }
+            console.log('ancestor:'+label+':'+result);
+            ok&&=result==='accepted';
+          }
+          for(const [label,file,max] of [
+            ['source-c',path.join(root,'native/linux-rename-noreplace/rename-noreplace.c'),1048576],
+            ['binding',path.join(root,'native/linux-rename-noreplace/binding.gyp'),65536],
+            ...['node_api.h','node_api_types.h','js_native_api.h','js_native_api_types.h'].map(x=>[x,path.join(headers,x),1048576]),
+          ]) {
+            let result;
+            try {
+              const s=fs.lstatSync(file);
+              result=!s.isFile()?'type':s.nlink!==1?'links':s.size<=0||s.size>max?'size':
+                s.uid!==0&&s.uid!==uid?'owner':(s.mode&0o7022)!==0?'mode':
+                fs.realpathSync(file)!==file?'canonical':'accepted';
+            } catch(e) { result=errorCode(e); }
+            console.log('input:'+label+':'+result);
+            ok&&=result==='accepted';
+          }
+          const out=path.join(root,'dist-linux-native');
+          try { fs.lstatSync(out); console.error('output:already-exists'); ok=false; }
+          catch(e) { if(e.code!=='ENOENT'){console.error('output:'+errorCode(e));ok=false;} }
+          if(!ok) process.exitCode=1;
+          else if(process.env.HUB_DIAG_PREFLIGHT_ONLY!=='1') {
+            try {
+              const r=await buildLinuxNative(out);
+              console.log('native-helper-sha256:'+r.sha256);
+            } catch(e) {
+              const safe = /^LINUX_NATIVE_BUILD_(PLATFORM|USER|OUTPUT|PARENT|INPUT|INPUT_CHANGED|READ|OUTPUT_CHANGED|COMPILER_FAILED|SOURCE_CHANGED|ELF)$/.test(e?.message);
+              console.error('build:'+(safe?e.message:errorCode(e)));
+              process.exitCode=1;
+            }
+          }
+          JS
+          if HUB_DIAG_PREFLIGHT_ONLY=1 node --input-type=module < "$scratch/diagnose.mjs" > "$scratch/direct.log"; then
+            cat "$scratch/direct.log"
+            echo 'direct-inputs:accepted'
+          else
+            cat "$scratch/direct.log"
+            grep -Fxq 'ancestor:source:accepted' "$scratch/direct.log"
+            grep -Fxq 'ancestor:headers:mode' "$scratch/direct.log"
+            test "$(grep -c '^input:.*:accepted$' "$scratch/direct.log")" = 6
+            echo 'direct-inputs:header-ancestor-mode'
+          fi
+          n="$(dirname "$(dirname "$(node -p process.execPath)")")"
+          mkdir -m 700 "$scratch/node" "$scratch/node/bin" "$scratch/node/include" "$scratch/source"
+          cp -p "$n/bin/node" "$scratch/node/bin/node"
+          cp -r "$n/include/node" "$scratch/node/include/node"
+          chmod -R go-w "$scratch/node"
+          cmp "$n/bin/node" "$scratch/node/bin/node"
+          for f in node_api.h node_api_types.h js_native_api.h js_native_api_types.h; do
+            cmp "$n/include/node/$f" "$scratch/node/include/node/$f"
+          done
+          (
+            cd "$scratch/node/include/node"
+            sha256sum --check --strict <<'HASHES'
+          2d4560831e525b47b060ec8a0864ab73993df9e20215ce9f0fe7b24cd31af32a  node_api.h
+          a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00  node_api_types.h
+          8808ef8899a1691411928ef5dd7dae0537aedc93d3a34e223b2d89692e79c788  js_native_api.h
+          4f19cb90d240765cc0961d92a1ee20f65fdc50db7de1ab0a5cb6bc227224e1a0  js_native_api_types.h
+          HASHES
+          )
+          git -C "$workspace" archive HEAD | tar -xf - -C "$scratch/source"
+          cd "$scratch/source"
+          umask 022
+          "$scratch/node/bin/node" --input-type=module < "$scratch/diagnose.mjs"
+          printf '%s  %s\n' e7d1308b23ebfa24e831149c505b6319ea84515163b84e89866e965aba90a18e dist-linux-native/diagnostic_hub_rename_noreplace.node | sha256sum --check --strict
