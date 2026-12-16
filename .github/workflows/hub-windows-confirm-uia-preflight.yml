@@ -1,0 +1,43 @@
+name: Hub Windows read-only Confirm helper preflight
+on:
+  push:
+    branches: [ci/v060-win-confirm-uia-preflight-20261217]
+permissions:
+  contents: read
+jobs:
+  compile-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Load and compile the read-only observer in the existing PowerShell
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference='Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'wrong runner' }
+          $fx=[System.Runtime.InteropServices.RuntimeInformation]::FrameworkDescription
+          if ($fx -notmatch '^\.NET ([0-9]+)\.') { throw 'unknown framework' }
+          $major=$Matches[1]
+          $roots=@((Join-Path $PSHOME '.'),(Join-Path $env:ProgramFiles 'dotnet/shared/Microsoft.WindowsDesktop.App'))
+          $refs=@()
+          foreach($base in $roots) {
+            if(-not (Test-Path -LiteralPath $base -PathType Container)){continue}
+            $candidates=@($base)+@(Get-ChildItem -LiteralPath $base -Directory | Where-Object {$_.Name -match ('^'+$major+'\.[0-9]+\.[0-9]+$')} | Sort-Object -Property @{Expression={[version]$_.Name};Descending=$true} | ForEach-Object FullName)
+            foreach($p in $candidates) {
+              $names=@('UIAutomationTypes.dll','UIAutomationClient.dll')
+              $test=@($names | ForEach-Object {Join-Path $p $_})
+              if(@($test | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}).Count -eq 2) {$refs=$test;break}
+            }
+            if($refs.Count -eq 2){break}
+          }
+          if($refs.Count -ne 2){throw 'matching Windows desktop UIA assemblies not found'}
+          foreach($ref in $refs){$null=[Reflection.Assembly]::LoadFrom($ref)}
+          $dir=Join-Path $PWD '.github/diagnostics/confirm-read'
+          $files=@('Caption.cs','Text.cs','Bounded.cs' | ForEach-Object {Join-Path $dir $_})
+          Add-Type -Path $files -ReferencedAssemblies ($refs+@('System.Runtime','System.Collections','System.Threading','System.Runtime.InteropServices'))
+          if([HubBoundedConfirmQuery]::Run($null,0,[IntPtr]::Zero,'') -cne 'window-not-admitted'){throw 'missing refusal'}
+          'Read-only observer compiled; rejected absent owned window. No product or UI run.'
