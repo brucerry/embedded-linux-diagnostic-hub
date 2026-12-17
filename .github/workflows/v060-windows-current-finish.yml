@@ -1,7 +1,7 @@
 name: Verify same-run Windows owned-removal admission (diagnostic)
 on:
     push:
-        branches: [ci/v060-windows-owned-removal-preflight-20261217]
+        branches: [ci/v060-windows-owned-confirm-20261217]
 permissions:
     contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-owned-removal-preflight-20261217' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-owned-confirm-20261217' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 42
         env:
@@ -20,7 +20,7 @@ jobs:
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'
-                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-owned-removal-preflight-20261217' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+                  if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-owned-confirm-20261217' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
                   if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
                   if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -296,8 +296,8 @@ jobs:
                   $manifest = Join-Path $PWD 'release/win-unpacked/diagnostic-hub-setup-payload.json'
                   node --input-type=module -e $program $reader $setup $manifest ($setup + '.info.json') $env:HUB_PRODUCT_SHA
                   if ($LASTEXITCODE -ne 0) { throw 'Embedded Windows manifest verification failed.' }
-            - name: Verify registered removal target after exact Setup and owned app retirement
-              timeout-minutes: 8
+            - name: Verify no-click Confirm after exact Setup and owned app retirement
+              timeout-minutes: 10
               shell: pwsh
               run: |
                   $ErrorActionPreference = 'Stop'

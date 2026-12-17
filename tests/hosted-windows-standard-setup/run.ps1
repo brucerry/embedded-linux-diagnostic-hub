@@ -61,7 +61,7 @@ try {
         Copy-Item -LiteralPath $relative -Destination (Join-Path $root $relative)
         if ((Get-FileHash -LiteralPath $relative).Hash -cne (Get-FileHash -LiteralPath (Join-Path $root $relative)).Hash) { throw 'Private copy differs.' }
     }
-    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs')) {
+    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.cs','DebugImage.cs','ConfirmCaption.cs','ConfirmText.cs','ConfirmBounded.cs','confirm-load.ps1','confirm-state.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
     $stage = 'credentialed-launch'
@@ -75,7 +75,7 @@ try {
     $start.LoadUserProfile = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid)) { $start.ArgumentList.Add($arg) }
+    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid,'-ObserveConfirm')) { $start.ArgumentList.Add($arg) }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -89,10 +89,10 @@ try {
         $state.token.isElevated -or $state.token.hasAdministratorsSid -or $state.token.elevationType -ne 1 -or
         $state.token.integrityRid -ne 8192) { throw 'Controller process is not the selected standard account.' }
     $stage = 'child-install-launch-exit'
-    if (-not $owned.WaitForExit(375000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
+    if (-not $owned.WaitForExit(435000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     foreach ($line in ($out.Result -split '\r?\n')) {
-        if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|owned-confirm-readonly-retired)$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit|remove-admission); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FINISH surface=(process-not-observable|invalid-pid|root-enumeration-failed|root-missing|root-ambiguous|modal-enumeration-failed|modal-ambiguous|owned-modal:(elevated-user|worker-no-result|location-refused|payload-refused|unclassified)|root-disabled-without-modal|options|location-still-visible|review-still-visible|finish-identity-visible|finish-path-not-observed|finish-heading-not-observed|root-stage-unclassified); install-record=(present|absent|unobserved)$') { Write-Output $line }
@@ -106,6 +106,7 @@ try {
     if ($stderrChars -ne 0) { $stage = 'child-stderr-nonempty'; throw 'Standard account trial failed.' }
     $stage = 'child-receipt'
     if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }
+    if (@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired' }).Count -ne 1) { throw 'Expected one verified no-click Confirm milestone.' }
     $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
     & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
 } catch {
@@ -135,4 +136,5 @@ try {
 if (-not $record) { throw 'No bounded observation receipt.' }
 $record.previousCandidateByteMatch = $previous
 $record.ownedAccountRemoved = $true
-Write-Output ('::notice title=Hosted Windows owned removal preflight; diagnostic only::' + ($record | ConvertTo-Json -Compress))
+$record.noClickConfirmObserved = $true
+Write-Output ('::notice title=Hosted Windows no-click Confirm; removal not exercised::' + ($record | ConvertTo-Json -Compress))

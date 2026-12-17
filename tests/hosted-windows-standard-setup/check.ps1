@@ -1,10 +1,10 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [switch]$ObserveConfirm)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
-Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
+if($ObserveConfirm) { . (Join-Path $PSScriptRoot 'confirm-load.ps1') } else { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs') }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'CallbackCapture.cs')
 function Require-Standard([Diagnostics.Process]$Process,[string]$Exe) {
@@ -229,6 +229,41 @@ try {
 } finally { $regKey.Dispose() }
 $unAfter = Get-Item -LiteralPath $uninstallerPath -Force
 if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unAfter.LastWriteTimeUtc -or ($unAfter.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $unDigest -cne $ownedUninstaller.sha256 -or (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $unDigest) { throw 'Owned removal executable changed during observation.' }
+    if ($ObserveConfirm) {
+        . (Join-Path $PSScriptRoot 'confirm-state.ps1')
+        $profile = Join-Path $env:APPDATA ('DiagnosticHub/profiles/' + $registration.installationId)
+        $control = Join-Path $privateHome 'ConfirmControl'
+        if (Test-Path -LiteralPath $control) { throw 'Owned control already exists.' }
+        [void](New-Item -Path $control -ItemType Directory)
+        [IO.File]::WriteAllText((Join-Path $control 'outside-control.txt'),'Hub Confirm external fixture.')
+        $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations}
+        $beforeConfirm = Get-ConfirmState @confirmState
+        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+            $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'No-click fixture requires the disposable first-attempt hosted runner.' }
+        $probeDirectory = Join-Path $env:TEMP ('hub-confirm-' + [Guid]::NewGuid().ToString('N'))
+        if (Test-Path -LiteralPath $probeDirectory) { throw 'Confirm scratch already exists.' }
+        [void][IO.Directory]::CreateDirectory($probeDirectory)
+        $priorTemp = $env:TEMP
+        $priorTmp = $env:TMP
+        $observedConfirm = $false
+        try {
+            $env:TEMP = $probeDirectory
+            $env:TMP = $probeDirectory
+            $env:HUB_HOSTED_CONFIRM_MODE = 'owned-standard-no-click-v1'
+            $ownedWorker = $byPath['Diagnostic Hub.exe']
+            $observedConfirm = [HubOwnedConfirmOpen]::Run($install,$probeDirectory,$AccountSid,$ownedUninstaller.bytes,$unDigest,$ownedWorker.bytes,$ownedWorker.sha256)
+        } finally {
+            Remove-Item Env:HUB_HOSTED_CONFIRM_MODE -ErrorAction SilentlyContinue
+            $env:TEMP = $priorTemp
+            $env:TMP = $priorTmp
+            $afterConfirm = Get-ConfirmState @confirmState
+            foreach($name in @('install','profile','control')) {
+                if($afterConfirm[$name] -cne $beforeConfirm[$name]) { throw 'No-click fixture state changed.' }
+            }
+        }
+        if(-not $observedConfirm) { throw 'No-click Confirm was not verified.' }
+        Write-Output 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired'
+    }
     $record = @{removeAdmissionObserved=$true; removeExecuted=$false; uninstallerSHA256=$unDigest; source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {

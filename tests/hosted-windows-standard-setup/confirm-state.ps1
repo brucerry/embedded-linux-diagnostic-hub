@@ -1,0 +1,53 @@
+function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
+    $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
+    for ($dir = $rootItem; $null -ne $dir; $dir = $dir.Parent) {
+        if (-not $dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe snapshot root or ancestor.' }
+    }
+    $rows = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+    $queue = [Collections.Generic.Queue[IO.DirectoryInfo]]::new()
+    $queue.Enqueue($rootItem)
+    [long]$size = 0
+    while ($queue.Count) {
+        $current = $queue.Dequeue()
+        foreach ($entry in (Get-ChildItem -LiteralPath $current.FullName -Force -ErrorAction Stop)) {
+            if ($rows.Count -ge $Limit -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected snapshot entry or limit.' }
+            $rel = [IO.Path]::GetRelativePath($rootItem.FullName,$entry.FullName).Replace('\','/')
+            if ($rel -match '(^|/)\.\.(/|$)' -or [IO.Path]::IsPathRooted($rel)) { throw 'Snapshot entry escaped its root.' }
+            if ($entry.PSIsContainer) { $rows.Add($rel,'dir'); $queue.Enqueue($entry); continue }
+            $size += $entry.Length
+            if ($size -gt $BytesLimit) { throw 'Snapshot byte limit exceeded.' }
+            $stream = [IO.File]::Open($entry.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            try {
+                if ($stream.Length -ne $entry.Length) { throw 'Snapshot length changed.' }
+                $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))
+                if ($stream.Length -ne $entry.Length) { throw 'Snapshot length changed.' }
+            } finally { $stream.Dispose() }
+            $live = Get-Item -LiteralPath $entry.FullName -Force -ErrorAction Stop
+            if ($live.PSIsContainer -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $live.Length -ne $entry.Length -or $live.LastWriteTimeUtc -ne $entry.LastWriteTimeUtc) { throw 'Snapshot entry changed.' }
+            $rows.Add($rel,('file:{0}:{1}' -f $entry.Length,$digest))
+        }
+    }
+    $json = ConvertTo-Json -InputObject $rows -Compress -Depth 2
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
+}
+function Get-ConfirmState {
+    param([string]$Install,[string]$Profile,[string]$RegPath,[string]$Menu,[string]$Desktop,[string]$Control,[object]$ExpectedRegistry)
+    $info = [ordered]@{}
+    $info.install = Get-ConfirmTree $Install 500 524288000
+    $info.profile = Get-ConfirmTree $Profile 1000 134217728
+    $info.control = Get-ConfirmTree $Control 20 65536
+    if ((Test-Path -LiteralPath $Menu -ErrorAction Stop) -or
+        @(Get-ChildItem -LiteralPath $Desktop -Force -Filter 'Diagnostic Hub*.lnk' -ErrorAction Stop).Count -ne 0) {
+        throw 'Unexpected shortcut; this fixture expects none.'
+    }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RegPath,$false)
+    if ($null -eq $key) { throw 'Owned uninstall registration missing.' }
+    try {
+        if ($key.SubKeyCount -ne 0 -or $key.ValueCount -ne $ExpectedRegistry.Count) { throw 'Owned uninstall registry shape changed.' }
+        foreach ($item in $ExpectedRegistry.GetEnumerator()) {
+            if ($key.GetValueKind($item.Key) -ne [Microsoft.Win32.RegistryValueKind]::String -or
+                $key.GetValue($item.Key,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $item.Value) { throw 'Owned uninstall registration changed.' }
+        }
+    } finally { $key.Dispose() }
+    return $info
+}
