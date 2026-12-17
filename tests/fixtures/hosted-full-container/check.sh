@@ -69,6 +69,13 @@ stage=linux-native-helper
 stage=exact-native-before-package
 printf '%s  %s\n' e7d1308b23ebfa24e831149c505b6319ea84515163b84e89866e965aba90a18e dist-linux-native/diagnostic_hub_rename_noreplace.node | sha256sum -c --status -
 printf '%s\n' '::notice title=Native helper before packaging::exact'
+stage=private-icon-mode
+test -f public/app-icon.png && test ! -L public/app-icon.png
+test "$(stat -c %a /case/scratch)" = 700
+printf '%s  %s\n' d022375d1b59ea9af3a23b9b8f54d03b23281a592e99a28b520d28337d1cd85a public/app-icon.png | sha256sum -c --status -
+test "$(stat -c %a public/app-icon.png)" = 600
+chmod 0664 public/app-icon.png
+test "$(stat -c %a public/app-icon.png)" = 664
 stage=linux-electron-builder
 ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never
 stage=packaged-dependency

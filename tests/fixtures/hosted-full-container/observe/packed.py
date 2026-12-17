@@ -79,6 +79,34 @@ def inspect(a,b,pkg,reader,manifest):
         if h.hexdigest()==digest:matched+=1
         else:different+=1
     print(f"::notice title=Packed regular file comparison::matched={matched} different={different} unavailable={unavailable}",flush=True)
+    from pathlib import Path
+    import stat
+    unpacked=Path("/case/product/release/linux-unpacked")
+    if unpacked.is_dir() and not unpacked.is_symlink():
+        provenance=collections.defaultdict(collections.Counter)
+        for rel in sorted(expected):
+            path=b"squashfs-root/"+rel
+            candidate=unpacked.joinpath(*rel.decode("ascii").split("/"))
+            cursor=candidate.parent
+            while cursor!=unpacked and not cursor.is_symlink():
+                cursor=cursor.parent
+            if cursor!=unpacked or path not in b or not b[path][0].startswith(b"-"):
+                continue
+            try:
+                st=candidate.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(st.st_mode) or st.st_size!=int(b[path][2]):
+                continue
+            leaf=rel.split(b"/",1)
+            group="resources" if leaf[0]==b"resources" else "locales" if leaf[0]==b"locales" else "root"
+            epoch=int(datetime.datetime.fromisoformat(b[path][3].decode("ascii")).replace(tzinfo=datetime.timezone.utc).timestamp())
+            delta=epoch-st.st_mtime_ns//10**9
+            provenance[group][delta]+=1
+        parts=[]
+        for group, vals in sorted(provenance.items()):
+            parts.append(group+"="+",".join(f"{v}:{n}" for v,n in sorted(vals.items())[:8])+f"/{len(vals)}")
+        print("::notice title=Packed versus unpacked timestamp offsets::"+(";".join(parts) or "no-shared-regular-file"),flush=True)
     return different or unavailable
 if __name__ == "__main__":
     a,b=map(listing,sys.argv[1:3])
