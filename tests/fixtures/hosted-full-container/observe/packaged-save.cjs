@@ -4,7 +4,9 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash}=require('node:crypto');
 const {once}=require('node:events');
 const {createRequire}=require('node:module');
-const {execFile}=require('node:child_process');
+const {execFile,spawn}=require('node:child_process');
+const {createInterface}=require('node:readline');
+const {identity,withExportBudget}=require('./soft-export-budget.cjs');
 const invoke=require('node:util').promisify(execFile);
 const {verifyReadback}=require('./retained-readback.cjs');
 const [image,source,root,profile]=process.argv.slice(2);
@@ -55,7 +57,33 @@ async function prove(){
         await panel.getByLabel('Export format',{exact:true}).selectOption('json',{timeout:4000});
         console.log('native-save: exact capture selected');
         const dest=path.join(root,'exports','capture-1.json');
-        await panel.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
+        const button=panel.getByRole('button',{name:'Download QA results',exact:true});
+        const witness=spawn('/usr/bin/python3',['-EsB',path.join(__dirname,'stage-sidecar.py'),path.dirname(dest)],{
+            env:en,stdio:['pipe','pipe','inherit']
+        });
+        const witnessDone=once(witness,'exit');
+        const lines=createInterface({input:witness.stdout})[Symbol.asyncIterator]();
+        try {
+            assert.equal((await lines.next()).value,'ready');
+            const pinned=identity(app.process(),root);
+            await withExportBudget(app.process(),root,pinned,async()=>{
+                await button.click({timeout:4000});
+                await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),dest,'save'],{env:en,timeout:9500});
+                await expect(panel.getByText('Export did not complete; stored captures are retained.',{exact:true})).toBeVisible({timeout:8500});
+                await expect(button).toBeEnabled({timeout:3500});
+            });
+            assert.deepEqual(identity(app.process(),root),pinned);
+            witness.stdin.end('verify\n');
+            const receipt=JSON.parse((await lines.next()).value);
+            assert(receipt.created&&receipt.opened&&receipt.closed&&receipt.removed);
+            assert.deepEqual(await witnessDone,[0,null]);
+            assert.deepEqual(fs.readdirSync(path.dirname(dest)),[]);
+            assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
+            console.log('native-save: failed attempt staged and retired with no output');
+        } finally {
+            if(witness.exitCode===null&&witness.signalCode===null)witness.kill();
+        }
+        await button.click({timeout:4000});
         await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),dest,'save'],{env:en,timeout:9500});
         console.log('native-save: owned dialog accepted input');
         await expect(panel.getByText('Export saved.',{exact:true})).toBeVisible({timeout:8500});
@@ -69,6 +97,6 @@ async function prove(){
     assert.equal(exit,0); assert.equal(signal,null);
     assert.equal(fs.existsSync(mount),false);
     assert.equal(sha(fs.readFileSync(image)),exact);
-    console.log('Owned native Save, seed byte recovery, and clean mount retirement verified.');
+    console.log('Native write-failure recovery, exact saved bytes and clean mount retirement verified.');
 }
 prove().catch(e=>{console.error(String(e).slice(0,700));process.exitCode=1});
