@@ -1,0 +1,58 @@
+name: Observe packed Linux AppImage metadata
+'on':
+  push:
+    branches: [ci/v060-linux-packed-observer-20261217]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-packed-observer-20261217' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 22
+    env:
+      PRODUCT_SHA: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+      PRODUCT_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product-checkout
+          persist-credentials: false
+      - name: Build frozen source and verify full Linux artifacts without launch
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C product-checkout status --porcelain)"
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/hub-native-container.XXXXXXXX")"
+          mkdir "$scratch/source"
+          git -C product-checkout archive --format=tar "$PRODUCT_SHA" | tar --extract --no-same-owner --no-same-permissions --directory="$scratch/source"
+          test "$(find "$scratch/source" -type f -printf '\n' | wc -l)" = 1264
+          test -z "$(find "$scratch/source" ! -type f ! -type d -print -quit)"
+          for name in Dockerfile check.sh compiler.sha256; do
+            install -m 644 "control/tests/fixtures/hosted-full-container/$name" "$scratch/$name"
+          done
+          mkdir "$scratch/observe"
+          for name in verify.py content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt; do
+            install -m 644 "control/tests/fixtures/hosted-full-container/observe/$name" "$scratch/observe/$name"
+          done
+          curl -qfsS --proto '=https' --max-time 60 --max-filesize 50000000 https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz -o "$scratch/node.tar.xz"
+          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$scratch/node.tar.xz" | sha256sum -c --status -
+          git init --quiet "$scratch/observer-git"
+          git -C "$scratch/observer-git" -c credential.helper= fetch --no-tags --depth=1 https://github.com/plougher/squashfs-tools.git d8cb82d9840330f9344ec37b992595b5d7b44184
+          test "$(git -C "$scratch/observer-git" rev-parse FETCH_HEAD)" = d8cb82d9840330f9344ec37b992595b5d7b44184
+          test "$(git -C "$scratch/observer-git" rev-parse "FETCH_HEAD^{tree}")" = 34f1f1eb843f518db6fb67d2bc050fa1fc7b2369
+          mkdir "$scratch/squashfs-source"
+          git -C "$scratch/observer-git" archive --format=tar FETCH_HEAD | tar --extract --no-same-owner --no-same-permissions --directory="$scratch/squashfs-source"
+          rm -rf -- "$scratch/observer-git"
+          docker build --pull --platform linux/amd64 --tag "hub-full-check:$GITHUB_RUN_ID" "$scratch"
+          docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 "hub-full-check:$GITHUB_RUN_ID"

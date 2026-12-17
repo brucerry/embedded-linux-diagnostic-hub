@@ -79,4 +79,5 @@ rc=0
 python3 -IB /case/observe/verify.py /case/product/release || rc=$?
 python3 -IB /case/observe/content.py || :
 python3 -IB /case/observe/sections.py || :
+bash /case/observe/packed.sh || printf '%s\n' '::notice title=Packed inode observer::not-exact-or-unavailable'
 exit "$rc"
