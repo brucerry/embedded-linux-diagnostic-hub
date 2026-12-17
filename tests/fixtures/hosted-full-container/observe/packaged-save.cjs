@@ -77,75 +77,32 @@ async function prove(){
         nav.on('framenavigated',frame=>{if(frame===nav.mainFrame())health.mainNavigation++;});
         nav.on('crash',()=>{health.rendererCrash++;});
         nav.on('close',()=>{health.pageClose++;});
-        const dest=path.join(root,'exports','capture-1.json');
+        const cancelledDir=path.join(root,'retry');
+        const cancelledDest=path.join(cancelledDir,'cancelled.json');
         const button=panel.getByRole('button',{name:'Download QA results',exact:true});
-        const witness=spawn('/usr/bin/python3',['-EsB',path.join(__dirname,'stage-sidecar.py'),path.dirname(dest)],{
-            env:en,stdio:['pipe','pipe','inherit']
-        });
-        const witnessDone=once(witness,'exit');
-        const lines=createInterface({input:witness.stdout})[Symbol.asyncIterator]();
-        try {
-            assert.equal((await lines.next()).value,'ready');
-            const pinned=identity(app.process(),root);
-            assert.equal(countDestinationDescriptors(pid,root,capped),0);
-            let faultVerdict=null, stageVerdict=null;
-            let chooser=null;
-            const retained=panel.getByText('Export did not complete; stored captures are retained.',{exact:true});
-            const blocked=panel.getByText('Export cleanup is not acknowledged; results operations remain blocked.',{exact:true});
-            const saved=panel.getByText('Export saved.',{exact:true});
-            const cancelled=panel.getByText('Export cancelled.',{exact:true});
-            const exporting=panel.getByText('Exporting complete stored captures…',{exact:true});
-            try {
-                await button.click({timeout:4000});
-                const helper=path.join(__dirname,'owned-save-dialog.py');
-                const prepared=(await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'prepare'],{env:en,timeout:9500})).stdout.trim();
-                assert.match(prepared,/^0x[0-9a-f]{1,12}$/);
-                prepareDestinations(destinations,pinnedDestinations);
-                console.log('native-save: fault mount rebound before activation');
-                chooser=JSON.parse((await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'activate',prepared],{env:en,timeout:14000})).stdout);
-                assert(chooser.inputSent===true && typeof chooser.chooserVisible==='boolean');
-                assert(Number.isInteger(chooser.newOwnedWindows) && chooser.newOwnedWindows>=0 && chooser.newOwnedWindows<=8);
-                await expect(retained).toBeVisible({timeout:8500});
-                await expect(button).toBeEnabled({timeout:3500});
-            } catch (error) {faultVerdict=error;}
-            const child=app.process();
-            const closed=nav.isClosed();
-            const status=closed?'page-closed':(await Promise.all([retained,blocked,saved,cancelled,exporting].map(
-                async (locator)=>await locator.isVisible().catch(()=>false)))).map(Number).join('');
-            const healthReceipt={...health,
-                resultPanel:closed?false:await panel.isVisible().catch(()=>false),
-                resultsButton:closed?false:await button.isVisible().catch(()=>false),
-                exactRow:closed?false:await row.isVisible().catch(()=>false),
-                alertVisible:closed?false:await panel.getByRole('alert').first().isVisible().catch(()=>false),
-                statusVisible:closed?false:await panel.getByRole('status').first().isVisible().catch(()=>false)
-            };
-            const hasFinal=fs.existsSync(dest);
-            try {
-                witness.stdin.end('verify\n');
-                const receipt=JSON.parse((await lines.next()).value);
-                assert(receipt.created&&receipt.opened&&receipt.closed&&receipt.removed);
-                assert.deepEqual(await witnessDone,[0,null]);
-                stageVerdict=true;
-            } catch {stageVerdict=false;}
-            console.log('native-fault-receipt '+JSON.stringify({
-                healthReceipt,chooser,exit:child.exitCode,signal:child.signalCode,status,
-                order:'retained/blocked/saved/cancelled/exporting',hasFinal,stageVerdict,
-                journalMatch:sha(fs.readFileSync(journal))===seed.rawSHA256
-            }));
-            if(faultVerdict)throw faultVerdict;
-            assert(stageVerdict,'staged-failure observation missing');
-            assert.equal(health.rendererCrash,0);
-            assert.equal(health.mainNavigation,0);
-            assert.deepEqual(identity(child,root),pinned);
-            assert.deepEqual(fs.readdirSync(path.dirname(dest)),[]);
-            assert.equal(countDestinationDescriptors(pid,root,capped),0,
-                'failed export still owns an output descriptor');
-            assert.deepEqual(identity(child,root),pinned);
-            assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
-            console.log('native-save: failed attempt staged and retired with no output');
-        } finally {
-            if(witness.exitCode===null&&witness.signalCode===null)witness.kill();
-        }
+        const cancel=panel.getByRole('button',{name:'Cancel export',exact:true});
+        const helper=path.join(__dirname,'owned-save-dialog.py');
+        const pinned=identity(app.process(),root);
+        assert.deepEqual(fs.readdirSync(cancelledDir),[]);
+        await button.click({timeout:4000});
+        const prepared=(await invoke('/usr/bin/python3',['-EsB',helper,String(pid),cancelledDest,'prepare'],{env:en,timeout:9500})).stdout.trim();
+        assert.match(prepared,/^0x[0-9a-f]{1,12}$/);
+        await expect(cancel).toBeVisible({timeout:4000});
+        await expect(cancel).toBeEnabled({timeout:4000});
+        // The GTK modal owns physical pointer input: invoke the real renderer Cancel handler.
+        await cancel.evaluate((element)=>element.click());
+        await expect(cancel).toBeDisabled({timeout:4000});
+        await expect(button).toBeDisabled({timeout:4000});
+        prepareDestinations(destinations,pinnedDestinations);
+        const verdict=JSON.parse((await invoke('/usr/bin/python3',['-EsB',helper,String(pid),cancelledDest,'activate',prepared],{env:en,timeout:14000})).stdout);
+        assert.equal(verdict.inputSent,true);
+        await expect(panel.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:8500});
+        await expect(button).toBeEnabled({timeout:3500});
+        assert.deepEqual(identity(app.process(),root),pinned);
+        assert.deepEqual(fs.readdirSync(cancelledDir),[]);
+        assert.equal(countDestinationDescriptors(pid,root,cancelledDir),0);
+        assert.equal(sha(fs.readFileSync(journal)),expectedPayload.journalSHA256);
+        console.log('native-save: pending chooser cancellation acknowledged with no output');
         const retryDest=path.join(root,'retry','capture-1.json');
         await button.click({timeout:4000});
         prepareDestinations(destinations,pinnedDestinations);
@@ -159,6 +116,8 @@ async function prove(){
         const retryJournal=fs.readFileSync(journal);
         assert.equal(sha(retryJournal),expectedPayload.journalSHA256);
         const readback=verifyReadback(JSON.parse(fs.readFileSync(retryDest,'utf8')),retryJournal,seed.captureId);
+        assert.deepEqual(identity(app.process(),root),pinned);
+        assert.equal(health.mainNavigation+health.rendererCrash+health.pageClose,0);
         assert.deepEqual(readback,{
             bytes:expectedPayload.bytes,frames:expectedPayload.frames,
             payloadSHA256:expectedPayload.payloadSHA256
@@ -169,6 +128,6 @@ async function prove(){
     assert.equal(exit,0); assert.equal(signal,null);
     assert.equal(fs.existsSync(mount),false);
     assert.equal(sha(fs.readFileSync(image)),exact);
-    console.log('Native write-failure recovery, exact saved bytes and clean mount retirement verified.');
+    console.log('Native chooser-pending cancel and retry verified; not mid-write cancellation.');
 }
 prove().catch(e=>{console.error(String(e).slice(0,700));process.exitCode=1});
