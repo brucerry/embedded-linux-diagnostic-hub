@@ -77,7 +77,8 @@ stage=artifact-hashes
 cd /case
 rc=0
 python3 -IB /case/observe/verify.py /case/product/release || rc=$?
-python3 -IB /case/observe/content.py || :
-python3 -IB /case/observe/sections.py || :
 bash /case/observe/packed.sh || printf '%s\n' '::notice title=Packed inode observer::not-exact-or-unavailable'
+python3 -IB /case/observe/content.py || :
+# Exact section summary is auxiliary, not an admission check.
+python3 -IB /case/observe/sections.py | sed 's/^::notice title=/section-observation /' || :
 exit "$rc"
