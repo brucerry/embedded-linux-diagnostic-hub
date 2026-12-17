@@ -52,4 +52,7 @@ chmod 0600 "$fresh"
 test "$(sha256sum "$input"|cut -d' ' -f1)" = "$before"
 test "$(stat -c %s "$fresh")" = 123332184
 printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$fresh" | sha256sum -c --status -
+test ! -e /case/scratch/fresh-probe.bin
+install -m 0400 "$fresh" /case/scratch/fresh-probe.bin
+printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 /case/scratch/fresh-probe.bin | sha256sum -c --status -
 echo '::notice title=Fresh source-derived AppImage proof::exact-full-sha256-in-private-staging'

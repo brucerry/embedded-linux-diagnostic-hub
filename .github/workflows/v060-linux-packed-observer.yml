@@ -1,14 +1,14 @@
-name: Observe packed Linux AppImage metadata
+name: Verify exact fresh AppImage FUSE mount
 'on':
   push:
-    branches: [ci/v060-fresh-stage-cache-admission-20261217]
+    branches: [ci/v060-exact-fresh-fuse-mount-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-fresh-stage-cache-admission-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-exact-fresh-fuse-mount-20261217' }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 22
+    timeout-minutes: 25
     env:
       PRODUCT_SHA: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
       PRODUCT_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
@@ -81,4 +81,33 @@ jobs:
           stage=product-container-build
           docker build --pull --platform linux/amd64 --tag "hub-full-check:$GITHUB_RUN_ID" "$scratch"
           stage=product-container-check
-          docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 "hub-full-check:$GITHUB_RUN_ID"
+          container="$(docker create --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 "hub-full-check:$GITHUB_RUN_ID")"
+          [[ "$container" =~ ^[a-f0-9]{64}$ ]]
+          trap 'docker rm "$container" >/dev/null || true' EXIT
+          ordinary_status=0
+          docker start -a "$container" || ordinary_status=$?
+          test "$(docker inspect --format '{{.State.Status}}' "$container")" = exited
+          echo "ordinary packaging check exit=$ordinary_status"
+          stage=exact-byte-custody
+          mount_work="$(mktemp -d "$RUNNER_TEMP/hub-exact-mount.XXXXXXXX")"
+          docker cp "$container:/case/scratch/fresh-probe.bin" "$mount_work/Diagnostic-Hub-linux-x64.AppImage"
+          image="$mount_work/Diagnostic-Hub-linux-x64.AppImage"
+          test -f "$image" && test ! -L "$image"
+          test "$(stat -c %s "$image")" = 123332184
+          printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$image" | sha256sum -c --status -
+          chmod 0500 "$image"
+          stage=native-fuse-mount
+          test "$(id -u)" != 0
+          test -c /dev/fuse
+          test -x /usr/bin/findmnt
+          proof="$(timeout --kill-after=5s 35s python3 -IB control/tests/fixtures/hosted-full-container/observe/mount-probe.py "$image" 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b)"
+          python3 -IB - "$proof" <<'PY_MOUNT'
+          import json,sys
+          d=json.loads(sys.argv[1])
+          assert d["imageSHA256"]=="09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732"
+          assert d["appAsarSHA256"]=="cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b"
+          assert d["mountReleased"] is True and d["applicationLaunched"] is False and d["releaseAcceptance"] is False
+          assert d["filesystem"]=="fuse" or d["filesystem"].startswith("fuse.")
+          PY_MOUNT
+          echo '::notice title=Fresh exact AppImage native FUSE proof::mounted, app ASAR exact, mount released without launching application'
+          exit "$ordinary_status"
