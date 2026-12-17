@@ -1,12 +1,12 @@
 name: Verify exact fresh AppImage Save recovery
 'on':
   push:
-    branches: [ci/v060-recovery-split-observer-20261217]
+    branches: [ci/v060-recovery-fault-receipt-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-recovery-split-observer-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-recovery-fault-receipt-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
