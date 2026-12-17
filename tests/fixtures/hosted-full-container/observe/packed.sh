@@ -12,8 +12,4 @@ printf '%s  %s\n' 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec26
 work="$(mktemp -d /case/scratch/packed.XXXXXXXX)"
 trap 'rm -f -- "$work/list"; rmdir -- "$work"' EXIT
 (ulimit -f 128; timeout 30 /opt/hub-unsquashfs -processors 1 -lln -full-precision -UTC -o 944632 "$p" >"$work/list")
-rc=0
-result="$(python3 -IB /case/observe/packed.py /case/observe/packed-reference.txt "$work/list")" || rc=$?
-[[ "$result" =~ ^shared=[0-9]+\ missing=[0-9]+\ extra=[0-9]+\ mode=[0-9]+\ owner=[0-9]+\ size=[0-9]+\ timestamp=[0-9]+\ link-target=[0-9]+$ ]]
-printf '%s%s\n' '::notice title=Packed AppImage inode comparison::' "$result"
-exit "$rc"
+timeout 60 python3 -IB /case/observe/packed.py /case/observe/packed-reference.txt "$work/list" "$p" /opt/hub-unsquashfs /case/observe/packed-content.sha256
