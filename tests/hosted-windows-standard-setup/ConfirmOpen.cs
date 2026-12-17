@@ -20,6 +20,35 @@ public static class HubOwnedConfirmOpen {
             return "probe-extra-worker-wow-powershell";
         return "probe-extra-other-worker-child";
     }
+    [DllImport("ntdll.dll", EntryPoint="NtQueryInformationProcess")]
+    static extern int NtOwnedCommandLine(IntPtr process,int category,IntPtr buffer,int size,out int actual);
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr CommandLineToArgvW(string commandLine,out int argc);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr handle);
+    static string ObservedOwnedRole(IntPtr process) {
+        const int cap=16*1024;
+        if(IntPtr.Size!=8 || process==IntPtr.Zero) return "unavailable";
+        IntPtr buffer=Marshal.AllocHGlobal(cap), args=IntPtr.Zero;
+        try {
+            // This is used only for the already-validated owned debug event. Never read by PID.
+            if(NtOwnedCommandLine(process,60,buffer,cap,out int actual)!=0 || actual<16 || actual>cap)
+                return "unavailable";
+            int length=(ushort)Marshal.ReadInt16(buffer,0), max=(ushort)Marshal.ReadInt16(buffer,2);
+            long address=Marshal.ReadIntPtr(buffer,8).ToInt64(), start=buffer.ToInt64();
+            if(length<=0 || length>8192 || (length&1)!=0 || max<length ||
+                address<start+16 || address>start+actual-length) return "unavailable";
+            string line=Marshal.PtrToStringUni(new IntPtr(address),length/2);
+            if(String.IsNullOrWhiteSpace(line) || line.IndexOf('\0')>=0) return "unavailable";
+            args=CommandLineToArgvW(line,out int argc);
+            if(args==IntPtr.Zero || argc<2 || argc>128) return "unavailable";
+            string[] argv=new string[argc];
+            for(int i=0;i<argc;i++) argv[i]=Marshal.PtrToStringUni(Marshal.ReadIntPtr(args,i*IntPtr.Size));
+            return HubOwnedRole.Classify(argv);
+        } finally {
+            if(args!=IntPtr.Zero) LocalFree(args);
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     struct Startup { public uint cb; public IntPtr a,b,c; public uint x,y,xs,ys,xc,yc,fill,flags; public ushort show,size; public IntPtr res,input,output,error; }
     [StructLayout(LayoutKind.Sequential)]
@@ -152,6 +181,7 @@ public static class HubOwnedConfirmOpen {
                                     string reason=ExtraChildReason(extraParent,worker,child,seen,
                                         Environment.GetFolderPath(Environment.SpecialFolder.System),
                                         Environment.GetFolderPath(Environment.SpecialFolder.SystemX86),sameWorkerImage);
+                                    if(sameWorkerImage) reason="probe-extra-same-role-"+ObservedOwnedRole(e.process);
                                     Ensure(false,reason);
                                 }
                                 Ensure(ParentOf(e.process,e.pid)==child,"probe-worker-parent");
@@ -194,4 +224,29 @@ public static class HubOwnedConfirmOpen {
         }
         return matched;
     }
+}
+
+public static class HubOwnedRole {
+  public static string Classify(string[] argv) {
+    if (argv == null || argv.Length < 2 || argv.Length > 128) return "unavailable";
+    int total=0; string role=null;
+    for(int i=0;i<argv.Length;i++) {
+      string a=argv[i];
+      if(a==null || a.Length>2048 || (total+=a.Length)>8192 || a.IndexOf('\0')>=0) return "unavailable";
+      if(i==0) continue;
+      if(a=="--" || a=="--diagnostic-hub-setup-worker" || a.StartsWith("--request=",StringComparison.Ordinal) ||
+          a.StartsWith("--response=",StringComparison.Ordinal)) return "not-isolated-role";
+      if(a=="--type" || a.StartsWith("--type=",StringComparison.Ordinal)) {
+        if(role!=null || !a.StartsWith("--type=",StringComparison.Ordinal)) return "ambiguous";
+        role=a.Substring(7);
+      }
+    }
+    switch(role) {
+      case "crashpad-handler": return "crashpad";
+      case "gpu-process": return "gpu";
+      case "utility": return "utility";
+      case "renderer": return "renderer";
+      default: return "other";
+    }
+  }
 }
