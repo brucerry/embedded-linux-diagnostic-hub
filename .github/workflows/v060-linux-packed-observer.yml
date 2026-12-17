@@ -1,12 +1,12 @@
 name: Verify exact fresh AppImage Save recovery
 'on':
   push:
-    branches: [ci/v060-native-save-destination-bound-20261218]
+    branches: [ci/v060-native-save-retry-payload-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-native-save-destination-bound-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-native-save-retry-payload-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:

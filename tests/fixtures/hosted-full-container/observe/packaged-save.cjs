@@ -9,6 +9,8 @@ const {createInterface}=require('node:readline');
 const {identity}=require('./soft-export-budget.cjs');
 const invoke=require('node:util').promisify(execFile);
 const {verifyReadback}=require('./retained-readback.cjs');
+const {baseline}=require('./payload-baseline.cjs');
+const {countDestinationDescriptors}=require('./export-stage-joined.cjs');
 const {prepareDestinations}=require('./fault-destination-admission.cjs');
 const [image,source,root,profile]=process.argv.slice(2);
 const load=createRequire(path.join(source,'package.json'));
@@ -24,7 +26,9 @@ async function prove(){
     assert.match(seed.captureId,/^[a-f0-9-]{36}$/);
     assert.equal(seed.nativeCaptureReopened,true);
     const journal=path.join(profile,'captures-v1',seed.captureId,'raw.jsonl');
-    assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
+    const expectedPayload=baseline(fs.readFileSync(journal));
+    assert.equal(expectedPayload.journalSHA256,seed.rawSHA256);
+    assert.equal(expectedPayload.bytes,seed.sourceBytes);
     for(const p of ['home','retry','runtime']) fs.mkdirSync(path.join(root,p),{mode:0o700});
     const capped=path.join(root,'exports');
     assert.equal(fs.realpathSync(capped),capped);
@@ -83,6 +87,7 @@ async function prove(){
         try {
             assert.equal((await lines.next()).value,'ready');
             const pinned=identity(app.process(),root);
+            assert.equal(countDestinationDescriptors(pid,root,capped),0);
             let faultVerdict=null, stageVerdict=null;
             let chooser=null;
             const retained=panel.getByText('Export did not complete; stored captures are retained.',{exact:true});
@@ -133,6 +138,9 @@ async function prove(){
             assert.equal(health.mainNavigation,0);
             assert.deepEqual(identity(child,root),pinned);
             assert.deepEqual(fs.readdirSync(path.dirname(dest)),[]);
+            assert.equal(countDestinationDescriptors(pid,root,capped),0,
+                'failed export still owns an output descriptor');
+            assert.deepEqual(identity(child,root),pinned);
             assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
             console.log('native-save: failed attempt staged and retired with no output');
         } finally {
@@ -148,8 +156,14 @@ async function prove(){
         assert.deepEqual(fs.readdirSync(path.dirname(retryDest)),['capture-1.json']);
         const info=fs.lstatSync(retryDest);
         assert.ok(info.isFile()&&info.nlink===1&&info.size<8*1024*1024);
-        assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
-        assert.equal(verifyReadback(JSON.parse(fs.readFileSync(retryDest,'utf8')),fs.readFileSync(journal),seed.captureId).bytes,seed.sourceBytes);
+        const retryJournal=fs.readFileSync(journal);
+        assert.equal(sha(retryJournal),expectedPayload.journalSHA256);
+        const readback=verifyReadback(JSON.parse(fs.readFileSync(retryDest,'utf8')),retryJournal,seed.captureId);
+        assert.deepEqual(readback,{
+            bytes:expectedPayload.bytes,frames:expectedPayload.frames,
+            payloadSHA256:expectedPayload.payloadSHA256
+        });
+        console.log('native-save: retry payload digest and frame count matched pre-fault baseline');
     } finally {await app.close();}
     const [exit,signal]=await stop;
     assert.equal(exit,0); assert.equal(signal,null);
