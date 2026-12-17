@@ -299,6 +299,9 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
+    if ($failure -cmatch '^HUB_SNAPSHOT_REFUSAL:(install|profile|control|shortcuts|registry):([a-z-]{1,32})$') {
+        Write-Output ('HUB_CONFIRM_FAILURE phase=snapshot; reason=' + $Matches[1] + ':' + $Matches[2])
+    }
     $safePhase = if ($phase -cin @('welcome','location','options','review','finish','installer-exit','installed-inventory','app-launch-exit','remove-admission')) { $phase } else { 'setup-start' }
     $reason = if ($failure -ceq "Setup stage unconfirmed: $safePhase") { 'stage-timeout' }
         elseif ($failure -cmatch "^Setup exited before stage: $safePhase; exit=-?[0-9]{1,10}$") { 'early-exit' }

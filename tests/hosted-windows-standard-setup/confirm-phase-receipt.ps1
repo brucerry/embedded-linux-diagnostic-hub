@@ -10,6 +10,7 @@ function Get-ConfirmPhaseReceipt {
         if($line -cmatch '^HUB_SETUP_MILESTONE ([a-z-]{1,64})$' -and $Matches[1] -cin $markers) { $last=$Matches[1];$observed++ }
         elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=compile; reason=(CS[0-9]{4}|load-refused)$'){$failure='compile:'+$Matches[1]}
         elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=observe; reason=([A-Za-z0-9-]{1,48})$' -and $Matches[1] -cin $observe){$failure='observe:'+$Matches[1]}
+        elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=snapshot; reason=(install|profile|control|shortcuts|registry):(directory-refused|entry-refused|byte-bound|length-changed|entry-changed|escaped-root|unexpected-shortcut|registry-missing|registry-shape|registry-values|missing-item|access-denied|io-error|other)$'){$failure='snapshot:'+$Matches[1]+':'+$Matches[2]}
         elseif($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit|remove-admission); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$' -and $failure -ceq 'unobserved'){$failure=$Matches[1]+':'+$Matches[2]}
     }
     [ordered]@{lastMarker=$last;markers=$observed;failure=$failure;failureScopeOnly=$true}

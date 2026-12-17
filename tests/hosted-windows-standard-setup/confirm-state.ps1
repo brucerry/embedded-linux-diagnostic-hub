@@ -32,22 +32,50 @@ function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
 }
 function Get-ConfirmState {
     param([string]$Install,[string]$Profile,[string]$RegPath,[string]$Menu,[string]$Desktop,[string]$Control,[object]$ExpectedRegistry)
-    $info = [ordered]@{}
-    $info.install = Get-ConfirmTree $Install 500 524288000
-    $info.profile = Get-ConfirmTree $Profile 1000 134217728
-    $info.control = Get-ConfirmTree $Control 20 65536
-    if ((Test-Path -LiteralPath $Menu -ErrorAction Stop) -or
-        @(Get-ChildItem -LiteralPath $Desktop -Force -Filter 'Diagnostic Hub*.lnk' -ErrorAction Stop).Count -ne 0) {
-        throw 'Unexpected shortcut; this fixture expects none.'
-    }
-    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RegPath,$false)
-    if ($null -eq $key) { throw 'Owned uninstall registration missing.' }
     try {
-        if ($key.SubKeyCount -ne 0 -or $key.ValueCount -ne $ExpectedRegistry.Count) { throw 'Owned uninstall registry shape changed.' }
-        foreach ($item in $ExpectedRegistry.GetEnumerator()) {
-            if ($key.GetValueKind($item.Key) -ne [Microsoft.Win32.RegistryValueKind]::String -or
-                $key.GetValue($item.Key,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $item.Value) { throw 'Owned uninstall registration changed.' }
+        $info = [ordered]@{}
+        $snapshotPart='install'
+        $info.install = Get-ConfirmTree $Install 500 524288000
+        $snapshotPart='profile'
+        $info.profile = Get-ConfirmTree $Profile 1000 134217728
+        $snapshotPart='control'
+        $info.control = Get-ConfirmTree $Control 20 65536
+        $snapshotPart='shortcuts'
+        if ((Test-Path -LiteralPath $Menu -ErrorAction Stop) -or
+            @(Get-ChildItem -LiteralPath $Desktop -Force -Filter 'Diagnostic Hub*.lnk' -ErrorAction Stop).Count -ne 0) {
+            throw 'Unexpected shortcut; this fixture expects none.'
         }
-    } finally { $key.Dispose() }
+        $snapshotPart='registry'
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RegPath,$false)
+        if ($null -eq $key) { throw 'Owned uninstall registration missing.' }
+        try {
+            if ($key.SubKeyCount -ne 0 -or $key.ValueCount -ne $ExpectedRegistry.Count) { throw 'Owned uninstall registry shape changed.' }
+            foreach ($item in $ExpectedRegistry.GetEnumerator()) {
+                if ($key.GetValueKind($item.Key) -ne [Microsoft.Win32.RegistryValueKind]::String -or
+                    $key.GetValue($item.Key,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $item.Value) { throw 'Owned uninstall registration changed.' }
+            }
+        } finally { $key.Dispose() }
+    } catch {
+        $cause = $_.Exception
+        $reason = switch -CaseSensitive ($cause.Message) {
+            'Unsafe snapshot root or ancestor.' {'directory-refused'}
+            'Unexpected snapshot entry or limit.' {'entry-refused'}
+            'Snapshot byte limit exceeded.' {'byte-bound'}
+            'Snapshot length changed.' {'length-changed'}
+            'Snapshot entry changed.' {'entry-changed'}
+            'Snapshot entry escaped its root.' {'escaped-root'}
+            'Unexpected shortcut; this fixture expects none.' {'unexpected-shortcut'}
+            'Owned uninstall registration missing.' {'registry-missing'}
+            'Owned uninstall registry shape changed.' {'registry-shape'}
+            'Owned uninstall registration changed.' {'registry-values'}
+            default {
+                if ($cause -is [System.Management.Automation.ItemNotFoundException]) {'missing-item'}
+                elseif ($cause -is [UnauthorizedAccessException]) {'access-denied'}
+                elseif ($cause -is [IO.IOException]) {'io-error'}
+                else {'other'}
+            }
+        }
+        throw ('HUB_SNAPSHOT_REFUSAL:' + $snapshotPart + ':' + $reason)
+    }
     return $info
 }
