@@ -12,7 +12,7 @@ public static class HubHostedTargetToken
 {
     private const uint TokenQuery = 0x0008;
     private const string Administrators = "S-1-5-32-544";
-    private enum Kind { User=1, Groups=2, ElevationType=18, Elevation=20, Integrity=25 }
+    private enum Kind { User=1, Groups=2, ElevationType=18, Elevation=20, Integrity=25, IsAppContainer=29, RestrictedSids=11 }
     [StructLayout(LayoutKind.Sequential)] private struct Entry { public IntPtr Sid; public uint Attributes; }
     [StructLayout(LayoutKind.Sequential)] private struct Groups { public uint Count; public Entry First; }
     [DllImport("advapi32.dll", SetLastError=true)]
@@ -26,7 +26,7 @@ public static class HubHostedTargetToken
     {
         // Elevation is one DWORD; its associated type is a Win32 enum.
         // Their kernel queries reject lengths other than the exact fixed size.
-        bool scalar = k == Kind.Elevation || k == Kind.ElevationType;
+        bool scalar = k == Kind.Elevation || k == Kind.ElevationType || k == Kind.IsAppContainer;
         int size = scalar ? sizeof(uint) : 65536;
         IntPtr buffer=Marshal.AllocHGlobal(size);
         try {
@@ -100,6 +100,31 @@ public static class HubHostedTargetToken
         return state.pid==(int)pid && String.Equals(state.image,image,StringComparison.OrdinalIgnoreCase) &&
           String.Equals(state.token.userSid,sid,StringComparison.Ordinal) && !state.token.isElevated &&
           !state.token.hasAdministratorsSid && state.token.elevationType==1 && state.token.integrityRid==8192;
+    }
+
+    public static string ProtectionCategory(bool? appContainer,int? restrictingSids) {
+        if(!appContainer.HasValue||!restrictingSids.HasValue||restrictingSids.Value<0) return "unknown";
+        return appContainer.Value ? "appcontainer" : restrictingSids.Value>0 ? "restricted" : "neither";
+    }
+
+    public static string ObserveProtection(IntPtr retained,uint pid,long start) {
+        if(retained==IntPtr.Zero||retained==new IntPtr(-1)) return "unknown";
+        using(var process=new SafeProcessHandle(retained,false)) {
+            if(!SameLiveProcess(process,pid,start)||!OpenProcessToken(process,TokenQuery,out var token)) return "unknown";
+            using(token) {
+                try {
+                    int app=Read(token,Kind.IsAppContainer,(b,l)=>Marshal.ReadInt32(b));
+                    int count=Read(token,Kind.RestrictedSids,(b,l)=>{
+                        int n=Marshal.ReadInt32(b);
+                        int offset=Marshal.OffsetOf<Groups>(nameof(Groups.First)).ToInt32();
+                        return n==0 || (n>0 && offset<=l && n<=(l-offset)/Marshal.SizeOf<Entry>()) ? n : -1;
+                    });
+                    if(!SameLiveProcess(process,pid,start)||(app!=0&&app!=1)) return "unknown";
+                    return ProtectionCategory(app==1,count);
+                } catch(Win32Exception) { return "unknown"; }
+                  catch(InvalidOperationException) { return "unknown"; }
+            }
+        }
     }
 
     private static object ObserveRetained(SafeProcessHandle process,uint pid,long start) {

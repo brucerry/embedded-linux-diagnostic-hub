@@ -181,7 +181,12 @@ public static class HubOwnedConfirmOpen {
                                     string reason=ExtraChildReason(extraParent,worker,child,seen,
                                         Environment.GetFolderPath(Environment.SpecialFolder.System),
                                         Environment.GetFolderPath(Environment.SpecialFolder.SystemX86),sameWorkerImage);
-                                    if(sameWorkerImage) reason="probe-extra-same-role-"+ObservedOwnedRole(e.process);
+                                    if(sameWorkerImage) {
+                                        string role=ObservedOwnedRole(e.process);
+                                        reason="probe-extra-same-role-"+role;
+                                        if(role.StartsWith("utility-",StringComparison.Ordinal))
+                                            reason+="-token-"+HubHostedTargetToken.ObserveProtection(e.process,e.pid,created);
+                                    }
                                     Ensure(false,reason);
                                 }
                                 Ensure(ParentOf(e.process,e.pid)==child,"probe-worker-parent");
@@ -255,7 +260,11 @@ public static class HubOwnedRole {
       case "crashpad-handler": return "crashpad";
       case "gpu-process": return "gpu";
       case "utility":
-        if(off || sandbox=="none") return "utility-sandbox-disabled";
+        if(off || sandbox=="none") {
+          string kind=svc=="network.mojom.NetworkService"?"network":svc=="storage.mojom.StorageService"?"storage":
+            svc=="tracing.mojom.TracingService"?"tracing":svc==null?"missing":"other";
+          return "utility-"+kind+"-"+(off ? (sandbox=="none" ? "both-disabled" : "global-disabled") : "service-none");
+        }
         if(svc==null) return "utility";
         if(svc=="network.mojom.NetworkService") return sandbox=="network" ? "utility-network-sandbox" : "utility-network-other-policy";
         if(svc=="storage.mojom.StorageService") return sandbox=="utility" ? "utility-storage-sandbox" : "utility-storage-other-policy";
