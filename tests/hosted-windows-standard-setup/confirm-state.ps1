@@ -40,8 +40,36 @@ function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit, [object]
     $json = ConvertTo-Json -InputObject $rows -Compress -Depth 2
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
 }
+function Get-ConfirmOwnerEvidence([string]$Path,[string]$Root,[string]$Id,[string]$RegPath,[object]$ExpectedRegistry) {
+    $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($item -isnot [IO.FileInfo] -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $item.Length -le 0 -or $item.Length -gt 16384) { throw 'Invalid owned setup metadata.' }
+    $reader=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try {
+        if($reader.Length -ne $item.Length){throw 'Owned setup metadata length changed.'}
+        $bytes=[byte[]]::new([int]$item.Length)
+        $reader.ReadExactly($bytes,0,$bytes.Length)
+        if($reader.Length -ne $item.Length){throw 'Owned setup metadata length changed.'}
+    } finally { $reader.Dispose() }
+    $owner=[Text.UTF8Encoding]::new($false,$true).GetString($bytes) | ConvertFrom-Json -AsHashtable
+    if ($owner -isnot [Collections.IDictionary] -or $owner.Count -ne 7 -or $owner.schemaVersion -ne 1 -or
+        $owner.product -cne 'dev.diagnostichub.desktop' -or $owner.installationId -cne $Id -or $owner.root -ine $Root -or
+        $owner.transactionId -cnotmatch '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$' -or
+        $owner.options -isnot [Collections.IDictionary] -or $owner.options.Count -ne 3 -or
+        $owner.integrations -isnot [array] -or $owner.integrations.Count -ne 1) { throw 'Owned setup metadata does not match fixture.' }
+    foreach ($flag in @('startMenu','desktop','launch')) {
+        if ($owner.options[$flag] -isnot [bool] -or $owner.options[$flag]) { throw 'Owned setup options do not match fixture.' }
+    }
+    $reg=$owner.integrations[0]
+    if($reg -isnot [Collections.IDictionary] -or $reg.Count -ne 3 -or $reg.kind -cne 'registry' -or $reg.path -ine $RegPath -or
+        $reg.values -isnot [Collections.IDictionary] -or $reg.values.Count -ne $ExpectedRegistry.Count) { throw 'Owned setup registry link does not match fixture.' }
+    foreach($row in $ExpectedRegistry.GetEnumerator()){
+        if($reg.values[$row.Key] -isnot [string] -or $reg.values[$row.Key] -cne $row.Value){throw 'Owned setup registry values do not match fixture.'}
+    }
+    return [pscustomobject]@{bytes=[long]$bytes.LongLength;sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()}
+}
 function Get-ConfirmInstallBudget([object]$Files) {
-    if ($null -eq $Files -or $Files.Count -ne 76) { throw 'Invalid reviewed install inventory.' }
+    if ($null -eq $Files -or $Files.Count -ne 77) { throw 'Invalid reviewed install inventory.' }
     [long]$sum=0
     foreach($row in $Files.Values) {
         if (($row.bytes -isnot [int] -and $row.bytes -isnot [long]) -or $row.bytes -lt 0 -or

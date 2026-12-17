@@ -259,6 +259,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
             if($md -cne $verifiedDigest){throw 'Installed metadata changed after verified launch.'}
             $expectedInstall.Add($metadata,[pscustomobject]@{bytes=$mi.Length;sha256=$md})
         }
+        $expectedInstall.Add('.diagnostic-hub-ownership.json',(Get-ConfirmOwnerEvidence (Join-Path $install '.diagnostic-hub-ownership.json') $install $registration.installationId $regPath $expectations))
         $installSnapshotBytes = Get-ConfirmInstallBudget $expectedInstall
         Write-Output ('HUB_CONFIRM_INSTALL_BOUND bytes=' + $installSnapshotBytes + '; files=' + $expectedInstall.Count)
         $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations;ExpectedInstallFiles=$expectedInstall}
