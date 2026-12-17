@@ -10,7 +10,7 @@ function Get-ConfirmPhaseReceipt {
     foreach($line in ($Output -split '\r?\n')){
         if($line -cmatch '^HUB_SETUP_MILESTONE ([a-z-]{1,64})$' -and $Matches[1] -cin $markers) { $last=$Matches[1];$observed++ }
         elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=compile; reason=(CS[0-9]{4}|load-refused)$'){$failure='compile:'+$Matches[1]}
-        elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=observe; reason=([A-Za-z0-9-]{1,48})$' -and $Matches[1] -cin $observe){$failure='observe:'+$Matches[1]}
+        elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=observe; reason=([A-Za-z0-9-]{1,96})$' -and $Matches[1] -cin $observe){$failure='observe:'+$Matches[1]}
         elseif($line -cmatch '^HUB_CONFIRM_INSTALL_BOUND bytes=([1-9][0-9]{0,9}); files=77$' -and [long]$Matches[1] -le 1073741824) {$installBytes=[long]$Matches[1]}
         elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=snapshot; reason=(install|profile|control|shortcuts|registry):(directory-refused|entry-refused|byte-bound|bad-install-contract|install-contract-hard-bound|unexpected-installed-file|installed-length-mismatch|installed-digest-mismatch|installed-files-missing|length-changed|entry-changed|escaped-root|unexpected-shortcut|registry-missing|registry-shape|registry-values|missing-item|access-denied|io-error|other)$'){$failure='snapshot:'+$Matches[1]+':'+$Matches[2]}
         elseif($line -cmatch '^HUB_CONFIRM_FAILURE phase=welcome; reason=(process-not-observable|enumeration-refused|no-owned-window|no-owned-dialog|expected-root-missing|expected-root-ambiguous|expected-root-hidden|expected-root-disabled|welcome-visible-at-deadline|welcome-heading-not-observed)$'){$failure='welcome:'+$Matches[1]}
