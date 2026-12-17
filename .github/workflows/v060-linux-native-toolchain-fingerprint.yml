@@ -1,0 +1,122 @@
+name: Compare frozen Linux native helper without loading
+'on':
+  push:
+    branches: [ci/v060-linux-native-toolchain-fingerprint-20261217]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-native-toolchain-fingerprint-20261217' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 9
+    env:
+      PRODUCT_SHA: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+      PRODUCT_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product-checkout
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Admit frozen source and stage repository-free archive
+        run: |
+          set -euo pipefail
+          test "$(git -C product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C product-checkout status --porcelain)"
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e product && test ! -L product
+          mkdir -m 700 product
+          git -C product-checkout archive --format=tar "$PRODUCT_SHA" | tar --extract --no-same-owner --no-same-permissions --directory=product
+          test ! -e product/.git && test ! -L product/.git
+          test "$(find product -type f -printf '\n' | wc -l)" = 1264
+          test -z "$(find product ! -type f ! -type d -print -quit)"
+          (cd product; node -e 'const p=require("./package.json"); if(p.repository!==undefined || p.build?.publish!==undefined || p.build?.linux?.publish!==undefined) process.exit(1)')
+          for v in TRAVIS_REPO_SLUG APPVEYOR_REPO_NAME CIRCLE_PROJECT_USERNAME CIRCLE_PROJECT_REPONAME; do test -z "${!v-}"; done
+      - name: Compile only the exact native helper and inspect its ELF
+        working-directory: product
+        run: |
+          set -euo pipefail
+          stage=preflight
+          trap 'printf "::error title=Hub Linux build stage::%s\n" "$stage" >&2' ERR
+          stage=runner-identity
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          stage=event-identity
+          test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
+          stage=product-source
+          test "$(git -C ../product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
+          stage=product-tree
+          test "$(git -C ../product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          stage=controller-source
+          test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+          stage=clean-source
+          test -z "$(git -C ../product-checkout status --porcelain)"
+          test ! -e .git && test ! -L .git
+          stage=node-version
+          test "$(node -v)" = v24.21.0
+          stage=glibc-version
+          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
+          stage=compiler-present
+          test -x /usr/bin/cc
+          stage=lock-hash
+          printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json | sha256sum -c -
+          umask 077
+          stage=private-native-node
+          source_node="$(command -v node)"
+          source_headers="$(dirname "$source_node")/../include/node"
+          prefix="$(mktemp -d "$HOME/.hub-native-node.XXXXXXXX")"
+          install -d -m 700 "$prefix/bin" "$prefix/include"
+          install -m 700 "$source_node" "$prefix/bin/node"
+          test -z "$(find "$source_headers/" ! -type f ! -type d -print -quit)"
+          cp -R --no-preserve=mode,ownership "$source_headers" "$prefix/include/node"
+          printf '%s  %s\n' 7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c "$prefix/bin/node" | sha256sum -c --status -
+          headers_hash="$(cd "$prefix/include/node"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)"
+          test "$headers_hash" = '5d22e858981781478246519810f11a56de580f249295e9fc69bc806599f1cb99  -'
+          test "$("$prefix/bin/node" -v)" = v24.21.0
+          stage=toolchain-provenance
+          versions="$(dpkg-query -W -f='${Package}=${Version} ' gcc-11 binutils-x86-64-linux-gnu libc6-dev)"
+          case "$versions" in *[!a-zA-Z0-9.+~_=\ -]*) exit 1;; esac
+          printf '::notice title=Native toolchain packages::%s\n' "$versions"
+          compare() {
+            local label="$1" expected="$2" input="$3" actual
+            actual="$(sha256sum -- "$input")"
+            if [[ "${actual%% *}" == "$expected" ]]; then printf '%s=match ' "$label"; else printf '%s=diff ' "$label"; fi
+          }
+          printf '::notice title=Native compiler input hashes::'
+          compare gcc 8523dc4c746ae72c8c27e437c272fd7d7065cca9274a16d06d2d09895d5501dc /usr/bin/cc
+          compare cc1 52551c65abdfa85b8079932f183d57a21e2c001e3a99b40032682aba4066327f "$(/usr/bin/cc -print-prog-name=cc1)"
+          compare assembler 6fdf35548b73e3752788a214752842e3f75df0242fa8a5373146ca2e3d2bba23 /usr/bin/as
+          compare linker 368d3dde114da59ee3344e4b96d5cdbfc39a363f6ede0abd16921af3c7cd9c16 /usr/bin/ld
+          compare crtbegin b8401dcbcab785e1ad08543d6de359bf318ff4501984b0b911b8301a613f1d2c "$(/usr/bin/cc -print-file-name=crtbeginS.o)"
+          compare crtend e232b80a38a263a2c884e5642dd6cd0178b55f09a3feac6c656a23551b8cfd64 "$(/usr/bin/cc -print-file-name=crtendS.o)"
+          compare crti 077ccb6c68db1794da3ee262c4a16a3c6f8e902845dd0829110ad4b7065e5aa3 "$(/usr/bin/cc -print-file-name=crti.o)"
+          compare crtn a2266079f95b84ccc2162ebbf279bcd78858a748aa1882e0bdb912316c76a58f "$(/usr/bin/cc -print-file-name=crtn.o)"
+          printf '\n'
+          stage=native-alone
+          umask 022
+          "$prefix/bin/node" scripts/build-linux-native.mjs --output-dir "$PWD/dist-linux-native" >/dev/null
+          binary=dist-linux-native/diagnostic_hub_rename_noreplace.node
+          test -f "$binary" && test ! -L "$binary"
+          stage=sections
+          work="$(mktemp -d "$HOME/.hub-elf-observe.XXXXXXXX")"
+          for h in text rodata eh_frame note.gnu.build-id; do
+            /usr/bin/objcopy --dump-section ".$h=$work/$h.bin" "$binary" "$work/copy"
+          done
+          printf '::notice title=Native ELF section hashes::'
+          compare text 84b784e941c4811c10cf4e494b017752942df720d91c621876d0ea718a4e4ff6 "$work/text.bin"
+          compare rodata c522a62fd2c48f2f7ec221c06a46aea0307a8bce765bee8e68702a335aadb15b "$work/rodata.bin"
+          compare eh-frame e13821cdf4df58fb9e9e95d9f2d0d0fb0c9b2fdf4ac2c93be05a7ecb690caaf3 "$work/eh_frame.bin"
+          compare build-id f5baef125e82d8961ae231a2945e7ecb55f7222edd121a29b5071aabdad32203 "$work/note.gnu.build-id.bin"
+          compare whole e7d1308b23ebfa24e831149c505b6319ea84515163b84e89866e965aba90a18e "$binary"
+          printf '\n'
+          stage=exact-native
+          printf '%s  %s\n' e7d1308b23ebfa24e831149c505b6319ea84515163b84e89866e965aba90a18e "$binary" | sha256sum -c --status -
