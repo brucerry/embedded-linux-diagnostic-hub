@@ -1,0 +1,47 @@
+name: Verify native helper with digest-pinned Ubuntu
+'on':
+  push:
+    branches: [ci/v060-linux-native-container-pinned-20261217]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-native-container-pinned-20261217' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      PRODUCT_SHA: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+      PRODUCT_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          path: product-checkout
+          persist-credentials: false
+      - name: Stage verified compiler inputs and run compile-only isolated container
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C product-checkout status --porcelain)"
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/hub-native-container.XXXXXXXX")"
+          mkdir "$scratch/source"
+          git -C product-checkout archive --format=tar "$PRODUCT_SHA" -- scripts/build-linux-native.mjs scripts/lib/linux-native-build-ancestors.mjs native/linux-rename-noreplace/binding.gyp native/linux-rename-noreplace/rename-noreplace.c | tar --extract --no-same-owner --no-same-permissions --directory="$scratch/source"
+          test "$(find "$scratch/source" -type f -printf '\n' | wc -l)" = 4
+          test -z "$(find "$scratch/source" ! -type f ! -type d -print -quit)"
+          for name in Dockerfile check.sh compiler.sha256; do
+            install -m 644 "control/tests/fixtures/hosted-native-container/$name" "$scratch/$name"
+          done
+          curl -qfsS --proto '=https' --max-time 60 --max-filesize 50000000 https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz -o "$scratch/node.tar.xz"
+          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$scratch/node.tar.xz" | sha256sum -c --status -
+          docker build --pull --platform linux/amd64 --tag "hub-native-check:$GITHUB_RUN_ID" "$scratch"
+          docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /work:rw,noexec,nosuid,nodev,mode=0700,uid=10001,gid=10001,size=16m "hub-native-check:$GITHUB_RUN_ID"
