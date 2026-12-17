@@ -56,6 +56,10 @@ async function prove(){
         await panel.getByLabel('Export scope',{exact:true}).selectOption('selected',{timeout:4000});
         await panel.getByLabel('Export format',{exact:true}).selectOption('json',{timeout:4000});
         console.log('native-save: exact capture selected');
+        const health={mainNavigation:0,rendererCrash:0,pageClose:0};
+        nav.on('framenavigated',frame=>{if(frame===nav.mainFrame())health.mainNavigation++;});
+        nav.on('crash',()=>{health.rendererCrash++;});
+        nav.on('close',()=>{health.pageClose++;});
         const dest=path.join(root,'exports','capture-1.json');
         const button=panel.getByRole('button',{name:'Download QA results',exact:true});
         const witness=spawn('/usr/bin/python3',['-EsB',path.join(__dirname,'stage-sidecar.py'),path.dirname(dest)],{
@@ -90,6 +94,13 @@ async function prove(){
             const closed=nav.isClosed();
             const status=closed?'page-closed':(await Promise.all([retained,blocked,saved,cancelled,exporting].map(
                 async (locator)=>await locator.isVisible().catch(()=>false)))).map(Number).join('');
+            const healthReceipt={...health,
+                resultPanel:closed?false:await panel.isVisible().catch(()=>false),
+                resultsButton:closed?false:await button.isVisible().catch(()=>false),
+                exactRow:closed?false:await row.isVisible().catch(()=>false),
+                alertVisible:closed?false:await panel.getByRole('alert').first().isVisible().catch(()=>false),
+                statusVisible:closed?false:await panel.getByRole('status').first().isVisible().catch(()=>false)
+            };
             const hasFinal=fs.existsSync(dest);
             try {
                 witness.stdin.end('verify\n');
@@ -99,7 +110,7 @@ async function prove(){
                 stageVerdict=true;
             } catch {stageVerdict=false;}
             console.log('native-fault-receipt '+JSON.stringify({
-                chooser,exit:child.exitCode,signal:child.signalCode,status,
+                healthReceipt,chooser,exit:child.exitCode,signal:child.signalCode,status,
                 order:'retained/blocked/saved/cancelled/exporting',hasFinal,stageVerdict,
                 journalMatch:sha(fs.readFileSync(journal))===seed.rawSHA256
             }));
