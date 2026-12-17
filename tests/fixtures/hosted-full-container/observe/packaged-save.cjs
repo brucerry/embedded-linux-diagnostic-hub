@@ -40,8 +40,10 @@ async function prove(){
         assert.equal(path.dirname(mount),root);
         assert.ok(path.basename(mount).startsWith('.mount_'));
         const mountInfo=async()=>await invoke('/usr/bin/findmnt',['--mountpoint',mount,'-nro','FSTYPE'],{timeout:2000});
-        assert.match((await mountInfo()).stdout.trim(),/^fuse(?:\.[a-z0-9_.-]+)?$/);
+        const kind=(await mountInfo()).stdout.trim();
+        assert.ok(kind==='fuse'||kind==='fuse.'+path.basename(image),'unexpected FUSE runtime type');
         assert.equal(sha(fs.readFileSync(path.join(mount,'resources','app.asar'))),asar);
+        console.log('native-save: mounted package and bundle admitted');
         await nav.getByRole('button',{name:'Automation',exact:true}).click({timeout:8000});
         const flow=nav.getByRole('region',{name:'Automation',exact:true});
         await flow.getByLabel('Automation transport',{exact:true}).selectOption('serial',{timeout:6000});
@@ -51,9 +53,11 @@ async function prove(){
         await row.getByRole('checkbox').check({timeout:4000});
         await panel.getByLabel('Export scope',{exact:true}).selectOption('selected',{timeout:4000});
         await panel.getByLabel('Export format',{exact:true}).selectOption('json',{timeout:4000});
+        console.log('native-save: exact capture selected');
         const dest=path.join(root,'exports','capture-1.json');
         await panel.getByRole('button',{name:'Download QA results',exact:true}).click({timeout:4000});
         await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),dest,'save'],{env:en,timeout:9500});
+        console.log('native-save: owned dialog accepted input');
         await expect(panel.getByText('Export saved.',{exact:true})).toBeVisible({timeout:8500});
         assert.deepEqual(fs.readdirSync(path.dirname(dest)),['capture-1.json']);
         const info=fs.lstatSync(dest);
