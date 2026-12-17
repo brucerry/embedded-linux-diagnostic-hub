@@ -4,7 +4,15 @@ param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [switch]$ObserveConfirm)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
-if($ObserveConfirm) { . (Join-Path $PSScriptRoot 'confirm-load.ps1') } else { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs') }
+if($ObserveConfirm) {
+    try { . (Join-Path $PSScriptRoot 'confirm-load.ps1') }
+    catch {
+        $category = if ($_.Exception.Message -cmatch '\bCS[0-9]{4}\b') { $Matches[0] } else { 'load-refused' }
+        Write-Output ('HUB_CONFIRM_FAILURE phase=compile; reason=' + $category)
+        throw 'Confirm helper compilation unsuccessful.'
+    }
+    Write-Output 'HUB_SETUP_MILESTONE owned-confirm-compiled'
+} else { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs') }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'CallbackCapture.cs')
 function Require-Standard([Diagnostics.Process]$Process,[string]$Exe) {
@@ -251,7 +259,23 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
             $env:TMP = $probeDirectory
             $env:HUB_HOSTED_CONFIRM_MODE = 'owned-standard-no-click-v1'
             $ownedWorker = $byPath['Diagnostic Hub.exe']
-            $observedConfirm = [HubOwnedConfirmOpen]::Run($install,$probeDirectory,$AccountSid,$ownedUninstaller.bytes,$unDigest,$ownedWorker.bytes,$ownedWorker.sha256)
+            try {
+                $observedConfirm = [HubOwnedConfirmOpen]::Run($install,$probeDirectory,$AccountSid,$ownedUninstaller.bytes,$unDigest,$ownedWorker.bytes,$ownedWorker.sha256)
+            } catch {
+                $kind='unclassified'
+                $errorObject=$_.Exception
+                for($depth=0; $null -ne $errorObject -and $depth -lt 5; $depth++){
+                    if($errorObject.Message -cmatch '^(owned-no-click-scope|interactive-session|create-owned-job|launch-installed-uninstaller|assign-owned-job|resume-owned-launcher|event-budget|wait-owned-events|owned-confirm-text|owned-event-job-session|owned-live-process|owned-creation|owned-standard-event-token|mapped-installed-uninstaller|owned-parent-link|mapped-owned-relocation|retain-relocated-process|mapped-no-consent-probe|owned-process-exit|continue-owned-event) \(Win32 [0-9]{1,10}\)$'){
+                        $kind=$Matches[1]
+                        break
+                    }
+                    if($errorObject.Message -ceq 'Uninstall probe scope rejected.') { $kind='probe-ini-refused';break }
+                    if($errorObject.Message -ceq 'Confirm process ended before observation.') { $kind='confirm-ended';break }
+                    $errorObject=$errorObject.InnerException
+                }
+                Write-Output ('HUB_CONFIRM_FAILURE phase=observe; reason=' + $kind)
+                throw
+            }
         } finally {
             Remove-Item Env:HUB_HOSTED_CONFIRM_MODE -ErrorAction SilentlyContinue
             $env:TEMP = $priorTemp

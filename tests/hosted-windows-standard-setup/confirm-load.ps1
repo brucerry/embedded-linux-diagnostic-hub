@@ -16,4 +16,16 @@ foreach($base in $roots) {
 if($refs.Count -ne 2){throw 'matching Windows desktop UIA assemblies not found'}
 foreach($ref in $refs){$null=[Reflection.Assembly]::LoadFrom($ref)}
 $files=@('TargetToken.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.cs','DebugImage.cs','ConfirmCaption.cs','ConfirmText.cs','ConfirmBounded.cs' | ForEach-Object {Join-Path $PSScriptRoot $_})
-Add-Type -Path $files -ReferencedAssemblies ($refs+@('System.Runtime','System.Collections','System.Threading','System.Runtime.InteropServices','System.Security.Principal.Windows','System.Security.AccessControl','System.ComponentModel.Primitives','System.Diagnostics.Process','System.Security.Cryptography','System.Text.RegularExpressions'))
+$systemRef = Join-Path $PSHOME 'ref'
+if (-not (Test-Path -LiteralPath $systemRef -PathType Container)) { throw 'PowerShell framework references unavailable.' }
+for($ancestor = Get-Item -LiteralPath $systemRef -Force; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
+    if(-not $ancestor.PSIsContainer -or ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Framework reference location is not ordinary.' }
+}
+$baseRefs = @(Get-ChildItem -LiteralPath $systemRef -File -Filter '*.dll' | Sort-Object Name)
+if ($baseRefs.Count -lt 100 -or $baseRefs.Count -gt 250 -or @($baseRefs | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -ne 0) {
+    throw 'Unexpected PowerShell framework reference census.'
+}
+if (@($baseRefs | Where-Object { $_.Name -cin @('UIAutomationClient.dll','UIAutomationTypes.dll') }).Count -ne 0) {
+    throw 'Duplicate UI Automation references are not admitted.'
+}
+Add-Type -Path $files -ReferencedAssemblies (@($baseRefs | ForEach-Object FullName) + $refs)
