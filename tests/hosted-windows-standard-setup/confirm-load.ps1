@@ -19,7 +19,7 @@ $files=@('TargetToken.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.
 $systemRef = Join-Path $PSHOME 'ref'
 if (-not (Test-Path -LiteralPath $systemRef -PathType Container)) { throw 'PowerShell framework references unavailable.' }
 for($ancestor = Get-Item -LiteralPath $systemRef -Force; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
-    if(-not $ancestor.PSIsContainer -or ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Framework reference location is not ordinary.' }
+    if($ancestor -isnot [IO.DirectoryInfo] -or -not $ancestor.Exists -or ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Framework reference location is not ordinary.' }
 }
 $baseRefs = @(Get-ChildItem -LiteralPath $systemRef -File -Filter '*.dll' | Sort-Object Name)
 if ($baseRefs.Count -lt 100 -or $baseRefs.Count -gt 250 -or @($baseRefs | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -ne 0) {

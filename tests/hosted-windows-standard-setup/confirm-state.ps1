@@ -1,7 +1,7 @@
 function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
     $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
     for ($dir = $rootItem; $null -ne $dir; $dir = $dir.Parent) {
-        if (-not $dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe snapshot root or ancestor.' }
+        if ($dir -isnot [IO.DirectoryInfo] -or -not $dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe snapshot root or ancestor.' }
     }
     $rows = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
     $queue = [Collections.Generic.Queue[IO.DirectoryInfo]]::new()
