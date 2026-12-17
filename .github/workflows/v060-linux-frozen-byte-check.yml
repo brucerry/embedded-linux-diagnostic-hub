@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-frozen-stage-check-20261217]
+    branches: [ci/v060-linux-package-split-check-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-frozen-stage-check-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-package-split-check-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -77,8 +77,31 @@ jobs:
           ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
           stage=shipping-dependency
           node scripts/verify-shipping-ssh2.cjs
-          stage=linux-package
-          npm run package:linux
+          stage=linux-package-hooks
+          node -e 'const p=require("./package.json").scripts; if(p["prepackage:linux"] || p["postpackage:linux"]) process.exit(1)'
+          umask 022
+          stage=linux-web-desktop
+          npm run build
+          stage=linux-native-ancestors
+          node --input-type=module - <<'NODE'
+          import path from 'node:path';
+          import { linuxNativeBuildAncestorCategory as classify } from './scripts/lib/linux-native-build-ancestors.mjs';
+          const uid=process.getuid();
+          const pairs=[['output',process.cwd()],['node-headers',path.resolve(path.dirname(process.execPath),'../include/node')]];
+          let blocked=false;
+          for(const [kind,local] of pairs) {
+            const result=classify(local,uid);
+            if(result!=='accepted') {
+              console.error('::error title=Linux native build ancestry::'+kind+'-refused');
+              blocked=true;
+            }
+          }
+          if(blocked) process.exit(1);
+          NODE
+          stage=linux-native-helper
+          npm run build:linux-native
+          stage=linux-electron-builder
+          ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never
           stage=packaged-dependency
           node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
       - name: Require both complete artifact hashes without app launch
