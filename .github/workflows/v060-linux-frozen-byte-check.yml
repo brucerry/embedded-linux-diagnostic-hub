@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-appimage-components-20261217]
+    branches: [ci/v060-linux-squashfs-metadata-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-appimage-components-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-squashfs-metadata-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -126,5 +126,11 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             printf '%s  %s\n' 3c08801ab5889f8215cb009da7f0c01f2da97d1f8c12c4e036a2d91601641400 control/tests/fixtures/hosted-linux-exact/sections.py | sha256sum -c -
             python3 -IB control/tests/fixtures/hosted-linux-exact/sections.py || :
+            printf '%s  %s\n' 89b64215ea2dc5e469b9fba30dd71825f63fe2bf9c0f979ddb404750789c1cf9 control/tests/fixtures/hosted-linux-exact/metadata.py | sha256sum -c -
+            if [ -x /usr/bin/unsquashfs ] && [ ! -L /usr/bin/unsquashfs ]; then
+              python3 -IB control/tests/fixtures/hosted-linux-exact/metadata.py || :
+            else
+              printf '%s\n' '::notice title=SquashFS metadata::host-tool-unavailable'
+            fi
           fi
           exit "$rc"
