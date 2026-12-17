@@ -1,12 +1,12 @@
 name: Verify exact fresh AppImage FUSE mount
 'on':
   push:
-    branches: [ci/v060-exact-fresh-fuse-mount-20261217]
+    branches: [ci/v060-fresh-native-runtime-admission-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-exact-fresh-fuse-mount-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-fresh-native-runtime-admission-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -23,7 +23,8 @@ jobs:
           ref: ${{ env.PRODUCT_SHA }}
           path: product-checkout
           persist-credentials: false
-      - name: Build frozen source and verify full Linux artifacts without launch
+      - name: Build frozen source and verify exact native mount
+        id: package
         run: |
           set -euo pipefail
           stage=venue
@@ -110,4 +111,33 @@ jobs:
           assert d["filesystem"]=="fuse" or d["filesystem"].startswith("fuse.")
           PY_MOUNT
           echo '::notice title=Fresh exact AppImage native FUSE proof::mounted, app ASAR exact, mount released without launching application'
-          exit "$ordinary_status"
+          [[ "$ordinary_status" =~ ^[0-9]{1,3}$ ]]
+          [[ "$image" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
+          printf 'image=%s\nordinary_status=%s\n' "$image" "$ordinary_status" >> "$GITHUB_OUTPUT"
+      - name: Launch exact AppImage on private Xvfb and verify normal close
+        env:
+          EXACT_IMAGE: ${{ steps.package.outputs.image }}
+        run: |
+          set -euo pipefail
+          [[ "$EXACT_IMAGE" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
+          python3 -IB control/tests/fixtures/hosted-full-container/observe/runtime-admit.py "$EXACT_IMAGE"
+          if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+            test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 update
+            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 install -y --no-install-recommends xvfb xauth x11-utils
+          fi
+          for bin in xvfb-run Xvfb xauth xwininfo xprop; do command -v "$bin" >/dev/null; done
+          umask 077
+          private="$(mktemp -d "$RUNNER_TEMP/hub-runtime-window.XXXXXXXX")"
+          TMPDIR="$private" timeout --kill-after=12s 75s xvfb-run -a -s '-screen 0 1440x1000x24 -nolisten tcp' \
+            python3 -EsB control/tests/fixtures/hosted-full-container/observe/native-lifecycle.py "$EXACT_IMAGE" "$private"
+          python3 -IB control/tests/fixtures/hosted-full-container/observe/runtime-admit.py "$EXACT_IMAGE"
+          echo '::notice title=Exact fresh native app lifecycle::owned native window and matching ASAR, normal exit and private mount released'
+      - name: Preserve ordinary packaging checksum result
+        if: ${{ always() && steps.package.outcome == 'success' }}
+        env:
+          ORDINARY_STATUS: ${{ steps.package.outputs.ordinary_status }}
+        run: |
+          set -euo pipefail
+          [[ "$ORDINARY_STATUS" =~ ^[0-9]{1,3}$ ]] && (( ORDINARY_STATUS <= 255 ))
+          exit "$ORDINARY_STATUS"
