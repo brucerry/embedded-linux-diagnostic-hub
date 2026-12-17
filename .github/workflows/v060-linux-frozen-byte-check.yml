@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-detached-source-archive-20261217]
+    branches: [ci/v060-linux-unpacked-content-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-detached-source-archive-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-unpacked-content-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -151,4 +151,6 @@ jobs:
               printf '%s\n' '::notice title=SquashFS metadata::host-tool-unavailable'
             fi
           fi
+          printf '%s  %s\n' 08c0c20c99c4ee6725448e1007742429d06bdcffefcb7b5ba958006ba988f11b control/tests/fixtures/hosted-linux-exact/content.py | sha256sum -c -
+          python3 -IB control/tests/fixtures/hosted-linux-exact/content.py || :
           exit "$rc"
