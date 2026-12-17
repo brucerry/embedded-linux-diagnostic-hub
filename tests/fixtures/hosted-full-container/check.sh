@@ -84,6 +84,7 @@ stage=artifact-hashes
 cd /case
 rc=0
 python3 -IB /case/observe/verify.py /case/product/release || rc=$?
+bash /case/observe/fresh-stage.sh || printf '%s\n' '::notice title=Fresh source-derived AppImage proof::not-verified'
 bash /case/observe/packed.sh || printf '%s\n' '::notice title=Packed inode observer::not-exact-or-unavailable'
 python3 -IB /case/observe/content.py || :
 # Exact section summary is auxiliary, not an admission check.

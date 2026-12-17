@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+umask 077
+stage=admission
+trap 'printf "::error title=Fresh stage proof phase::%s\n" "$stage"' ERR
+test "$(id -u)" = 10001
+test "$(stat -c %a /case/scratch)" = 700
+shopt -s nullglob
+a=(/case/product/release/*.AppImage)
+test "${#a[@]}" = 1
+input="${a[0]}"
+test -f "$input" && test ! -L "$input"
+test "$(stat -c %s "$input")" -lt 130000000
+before="$(sha256sum "$input" | cut -d' ' -f1)"
+work="$(mktemp -d /case/scratch/fresh-stage.XXXXXXXX)"
+tools=( "$ELECTRON_BUILDER_CACHE"/appimage@1.0.3/appimage-tools-runtime-20251108-* )
+test "${#tools[@]}" = 1
+tool="${tools[0]}"
+test -d "$tool" && test ! -L "$tool"
+test "$(readlink "$tool/mksquashfs")" = appimage-tool
+runtime="$tool/runtimes/runtime-x64"
+block=/case/product/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuilder.js
+printf '%s  %s\n' \
+ b4a6ca0d0cde9a665ed6e9adac266dc00c3449b3885a4718a0bcb530ed6d0be8 "$tool/appimage-tool" \
+ 4dd903764f04d65559508e67a98e91b054af2962181e3bc6a2b0449b1b07bf80 "$tool/select-runtime.env" \
+ dac172a43e46b9d3f96a8ef270d1fe8194e46ace2863f72a03a24eb0f8f9e61c "$tool/linux/x64/mksquashfs" \
+ 70ccbc667e32cf4fb66bb7183c32ced9e0df4eec6a9093aae7d2471b7c053b64 "$tool/linux/x64/lib/libzstd.so.1" \
+ 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d "$runtime" \
+ d9ae97504feb6a3bcf2232fb1fa3e2d206f9c7d319f2ae1e1f5d2a27e3c5471d "$block" | sha256sum -c --status -
+test "$(stat -c %s "$runtime")" = 944632
+stage=decode-produced-not-reference
+timeout 45 /opt/hub-unsquashfs -processors 2 -no-progress -o 944632 -d "$work/stage" "$input" >"$work/decode.txt"
+stage=validate-and-set-stage-metadata
+python3 -IB /case/observe/stage.py "$work/stage" apply
+stage=build-separate-diagnostic
+fresh="$work/fresh-diagnostic.bin"
+test ! -e "$fresh"
+cd "$work/stage"
+env -u SOURCE_DATE_EPOCH timeout 90 "$tool/mksquashfs" "$PWD" "$fresh" -offset 944632 -all-root -noappend -no-progress -quiet -no-xattrs -no-fragments -comp zstd -mkfs-time 1797378946 -processors 2
+test "$(stat -c %s "$fresh")" = 123202040
+stage=assemble-and-check
+dd if="$runtime" of="$fresh" conv=notrunc status=none
+timeout 35 /opt/node/bin/node - "$block" "$fresh" <<'NODE'
+const [, , library, file] = process.argv;
+require(library).appendBlockmap(file).catch(() => {process.exitCode=1;});
+NODE
+chmod 0600 "$fresh"
+test "$(sha256sum "$input"|cut -d' ' -f1)" = "$before"
+test "$(stat -c %s "$fresh")" = 123332184
+printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$fresh" | sha256sum -c --status -
+echo '::notice title=Fresh source-derived AppImage proof::exact-full-sha256-in-private-staging'
