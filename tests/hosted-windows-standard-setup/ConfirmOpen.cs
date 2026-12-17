@@ -229,13 +229,23 @@ public static class HubOwnedConfirmOpen {
 public static class HubOwnedRole {
   public static string Classify(string[] argv) {
     if (argv == null || argv.Length < 2 || argv.Length > 128) return "unavailable";
-    int total=0; string role=null;
+    int total=0; string role=null, svc=null, sandbox=null; bool off=false;
     for(int i=0;i<argv.Length;i++) {
       string a=argv[i];
       if(a==null || a.Length>2048 || (total+=a.Length)>8192 || a.IndexOf('\0')>=0) return "unavailable";
       if(i==0) continue;
       if(a=="--" || a=="--diagnostic-hub-setup-worker" || a.StartsWith("--request=",StringComparison.Ordinal) ||
           a.StartsWith("--response=",StringComparison.Ordinal)) return "not-isolated-role";
+      const string sub="--utility-sub-type", policy="--service-sandbox-type";
+      if(a==sub || a.StartsWith(sub+"=",StringComparison.Ordinal)) {
+        if(svc!=null || a==sub) return "ambiguous";
+        svc=a.Substring(sub.Length+1);
+      }
+      if(a==policy || a.StartsWith(policy+"=",StringComparison.Ordinal)) {
+        if(sandbox!=null || a==policy) return "ambiguous";
+        sandbox=a.Substring(policy.Length+1);
+      }
+      if(a=="--no-sandbox" || a.StartsWith("--no-sandbox=",StringComparison.Ordinal)) off=true;
       if(a=="--type" || a.StartsWith("--type=",StringComparison.Ordinal)) {
         if(role!=null || !a.StartsWith("--type=",StringComparison.Ordinal)) return "ambiguous";
         role=a.Substring(7);
@@ -244,7 +254,13 @@ public static class HubOwnedRole {
     switch(role) {
       case "crashpad-handler": return "crashpad";
       case "gpu-process": return "gpu";
-      case "utility": return "utility";
+      case "utility":
+        if(off || sandbox=="none") return "utility-sandbox-disabled";
+        if(svc==null) return "utility";
+        if(svc=="network.mojom.NetworkService") return sandbox=="network" ? "utility-network-sandbox" : "utility-network-other-policy";
+        if(svc=="storage.mojom.StorageService") return sandbox=="utility" ? "utility-storage-sandbox" : "utility-storage-other-policy";
+        if(svc=="tracing.mojom.TracingService") return "utility-tracing";
+        return "utility-other-service";
       case "renderer": return "renderer";
       default: return "other";
     }
