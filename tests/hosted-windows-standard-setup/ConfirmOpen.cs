@@ -8,6 +8,18 @@ using System.Collections.Generic;
 using Microsoft.Win32.SafeHandles;
 
 public static class HubOwnedConfirmOpen {
+    public static string ExtraChildReason(uint observedParent,uint worker,uint relocated,string seen,
+        string systemDir,string wowDir,bool sameMappedWorker) {
+        if(observedParent!=worker) return observedParent==relocated ?
+            "probe-extra-relocated-child":"probe-extra-unexpected-parent";
+        if(sameMappedWorker) return "probe-extra-worker-same-image";
+        const string suffix=@"\WindowsPowerShell\v1.0\powershell.exe";
+        if(!String.IsNullOrEmpty(systemDir) && Same(seen,systemDir.TrimEnd('\\')+suffix))
+            return "probe-extra-worker-system-powershell";
+        if(!String.IsNullOrEmpty(wowDir) && Same(seen,wowDir.TrimEnd('\\')+suffix))
+            return "probe-extra-worker-wow-powershell";
+        return "probe-extra-other-worker-child";
+    }
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
     struct Startup { public uint cb; public IntPtr a,b,c; public uint x,y,xs,ys,xc,yc,fill,flags; public ushort show,size; public IntPtr res,input,output,error; }
     [StructLayout(LayoutKind.Sequential)]
@@ -135,10 +147,11 @@ public static class HubOwnedConfirmOpen {
                             } else {
                                 if(worker!=0){
                                     uint extraParent=ParentOf(e.process,e.pid);
-                                    string systemShell=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe");
-                                    string reason=extraParent==worker&&Same(seen,systemShell)?"probe-extra-worker-system-powershell":
-                                        extraParent==worker?"probe-extra-other-worker-child":
-                                        extraParent==child?"probe-extra-relocated-child":"probe-extra-unexpected-parent";
+                                    bool sameWorkerImage=extraParent==worker &&
+                                        HubDebugImageWitness.Matches(e.imageFile,workerBytes,workerHash);
+                                    string reason=ExtraChildReason(extraParent,worker,child,seen,
+                                        Environment.GetFolderPath(Environment.SpecialFolder.System),
+                                        Environment.GetFolderPath(Environment.SpecialFolder.SystemX86),sameWorkerImage);
                                     Ensure(false,reason);
                                 }
                                 Ensure(ParentOf(e.process,e.pid)==child,"probe-worker-parent");
