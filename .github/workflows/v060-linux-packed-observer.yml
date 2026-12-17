@@ -1,12 +1,12 @@
-name: Verify exact fresh AppImage reader reload
+name: Verify exact fresh AppImage staged write cancellation
 'on':
   push:
-    branches: [ci/v060-stock-reader-reload-20261218]
+    branches: [ci/v060-stock-write-cancel-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-stock-reader-reload-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-stock-write-cancel-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -114,7 +114,7 @@ jobs:
           [[ "$ordinary_status" =~ ^[0-9]{1,3}$ ]]
           [[ "$image" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
           printf 'image=%s\nordinary_status=%s\nnode_archive=%s\n' "$image" "$ordinary_status" "$scratch/node.tar.xz" >> "$GITHUB_OUTPUT"
-      - name: Verify held capture reader across reload on exact AppImage
+      - name: Verify cancellation with a staged write held on exact AppImage
         env:
           EXACT_IMAGE: ${{ steps.package.outputs.image }}
           NODE_ARCHIVE: ${{ steps.package.outputs.node_archive }}
@@ -148,9 +148,9 @@ jobs:
           test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
           install -m 600 /dev/null "$private/xauth"
           TMPDIR="$private" timeout --kill-after=12s 110s xvfb-run -a -f "$private/xauth" -s '-screen 0 1440x1000x24 -nolisten tcp' \
-            node "$observe/packaged-reader-reload.cjs" "$EXACT_IMAGE" "$source" "$private" "$profile"
+            node "$observe/packaged-save-write-cancel.cjs" "$EXACT_IMAGE" "$source" "$private" "$profile"
           python3 -IB "$observe/runtime-admit.py" "$EXACT_IMAGE"
-          echo '::notice title=Exact fresh AppImage reader reload::old reader retired; equivalent replacement read and app retirement verified'
+          echo '::notice title=Exact fresh AppImage staged write cancellation::controlled write hold, cancellation and retry verified'
       - name: Preserve ordinary packaging checksum result
         if: ${{ always() && steps.package.outcome == 'success' }}
         env:
