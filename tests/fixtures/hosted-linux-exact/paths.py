@@ -74,11 +74,35 @@ def metadata():
     finally: os.close(fd)
 
 
+def diff(paths,reference):
+    if len(reference)!=81 or any(not re.fullmatch(r'[a-f0-9]{64}',h) for h in reference):
+        raise ValueError("reference")
+    matched={hashlib.sha256(p).hexdigest():p for p in paths}
+    if len(matched)!=len(paths):
+        raise ValueError("collision")
+    extra=[matched[h] for h in sorted(matched.keys()-reference)]
+    missing=len(reference-matched.keys())
+    approved={
+        b'libEGL.so':'libEGL', b'libGLESv2.so':'libGLESv2',
+        b'chrome-management-service':'chrome-management-service',
+        b'libvulkan.so':'libvulkan-alias',
+        b'resources/default_app.asar':'default-app-asar',
+        b'.DS_Store':'Finder-metadata',
+    }
+    return missing, [(hashlib.sha256(p).hexdigest(), approved.get(p, 'resources' if p.startswith(b'resources/') else 'locale' if p.startswith(b'locales/') else 'other')) for p in extra]
+
 if __name__=='__main__':
     try:
         block,packed=metadata()
         unpacked=unpacked_paths()
         adds=packed-unpacked
+        ref=os.path.join(os.path.dirname(__file__),"reference.sha256")
+        with open(ref, "rt", encoding="ascii") as fh:
+            raw=fh.read(5300)
+        if len(raw)!=5265: raise ValueError("reference-size")
+        missing,extra=diff(unpacked,set(raw.splitlines()))
+        safe=",".join(f"{name}:{hash_value}" for hash_value,name in extra) if len(extra)<=3 else "more-than-three"
+        print(f"::notice title=AppImage unpacked reference delta::missing={missing} extra={len(extra)} candidates={safe or 'none'}",flush=True)
         expected=(b"usr",b".DirIcon",b"diagnostic-hub.png",b"diagnostic-hub.desktop")
         count=[sum(p.split(b"/",1)[0]==g for p in adds) for g in expected]
         other=len(adds)-sum(count)

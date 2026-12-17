@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-appimage-path-classes-20261217]
+    branches: [ci/v060-linux-appimage-path-delta-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-appimage-path-classes-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-appimage-path-delta-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -128,7 +128,8 @@ jobs:
             python3 -IB control/tests/fixtures/hosted-linux-exact/sections.py || :
             printf '%s  %s\n' 89b64215ea2dc5e469b9fba30dd71825f63fe2bf9c0f979ddb404750789c1cf9 control/tests/fixtures/hosted-linux-exact/metadata.py | sha256sum -c -
             if [ -x /usr/bin/unsquashfs ] && [ ! -L /usr/bin/unsquashfs ]; then
-              printf '%s  %s\n' fdd6c4df5144adc3f171891d473c6ffd14dc82e8b1a549a00b3cb4c60f643eb9 control/tests/fixtures/hosted-linux-exact/paths.py | sha256sum -c -
+              printf '%s  %s\n' 87127c502677b0a7d3f0db6b0a68e1c08428e3dedd5ece5e2a7ae1e2af1c7784 control/tests/fixtures/hosted-linux-exact/paths.py | sha256sum -c -
+              printf '%s  %s\n' 84fff146ba45256193dd256eb8ab8413aefcaded34d44d00d7a2a32610b83ea0 control/tests/fixtures/hosted-linux-exact/reference.sha256 | sha256sum -c -
               python3 -IB control/tests/fixtures/hosted-linux-exact/paths.py || :
             else
               printf '%s\n' '::notice title=SquashFS metadata::host-tool-unavailable'
