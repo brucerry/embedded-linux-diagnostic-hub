@@ -1,0 +1,50 @@
+name: Check pinned AppImage reader independently
+'on':
+  push:
+    branches: [ci/v060-packed-reader-only-20261217]
+permissions:
+  contents: read
+jobs:
+  reader:
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-packed-reader-only-20261217' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Admit exact upstream source for reader
+        run: |
+          set -euo pipefail
+          umask 077
+          stage=venue
+          trap 'echo "::error title=Reader source admission phase::$stage"' ERR
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          stage=directory
+          scratch="$RUNNER_TEMP/hub-reader-$GITHUB_RUN_ID"
+          mkdir "$scratch"
+          git init --quiet "$scratch/git"
+          stage=fetch
+          GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$scratch/git" -c credential.helper= fetch --no-tags --depth=1 https://github.com/plougher/squashfs-tools.git d8cb82d9840330f9344ec37b992595b5d7b44184
+          stage=verify-upstream
+          test "$(git -C "$scratch/git" rev-parse FETCH_HEAD)" = d8cb82d9840330f9344ec37b992595b5d7b44184
+          test "$(git -C "$scratch/git" rev-parse 'FETCH_HEAD^{tree}')" = 34f1f1eb843f518db6fb67d2bc050fa1fc7b2369
+          mkdir "$scratch/context" "$scratch/context/squashfs-source"
+          git -C "$scratch/git" archive --format=tar FETCH_HEAD >"$scratch/source.tar"
+          stage=verify-archive
+          printf '%s  %s\n' 6975933615c3dfb44f59911a88e2fd89d4a4a20a75044e833d453b16377385ac "$scratch/source.tar" | sha256sum -c --status -
+          tar --extract --no-same-owner --no-same-permissions --directory="$scratch/context/squashfs-source" --file="$scratch/source.tar"
+          echo '::notice title=Reader source admission::exact'
+      - name: Compile only the pinned reader container target
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/hub-reader-$GITHUB_RUN_ID"
+          head -n 4 tests/fixtures/hosted-full-container/Dockerfile >"$scratch/context/Dockerfile"
+          grep -q 'unsquashfs$' "$scratch/context/Dockerfile"
+          stage=docker-build
+          trap 'echo "::error title=Reader container phase::$stage"' ERR
+          docker build --pull --platform linux/amd64 --target packed-observer --tag "hub-packed-reader:$GITHUB_RUN_ID" "$scratch/context"
+          stage=isolated-version-smoke
+          result="$(docker run --rm --network none --platform linux/amd64 --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 256m "hub-packed-reader:$GITHUB_RUN_ID" /audit-source/squashfs-tools/unsquashfs -version)"
+          grep -q '^unsquashfs version 4\.6\.1 ' <<<"$result"
+          echo '::notice title=Reader version smoke::4.6.1'
