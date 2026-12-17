@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-appimage-path-delta-20261217]
+    branches: [ci/v060-linux-detached-source-archive-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-appimage-path-delta-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-detached-source-archive-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -21,12 +21,27 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ env.PRODUCT_SHA }}
-          path: product
+          path: product-checkout
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.21.0'
           package-manager-cache: false
+      - name: Admit frozen source and stage repository-free archive
+        run: |
+          set -euo pipefail
+          test "$(git -C product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C product-checkout status --porcelain)"
+          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e product && test ! -L product
+          mkdir -m 700 product
+          git -C product-checkout archive --format=tar "$PRODUCT_SHA" | tar --extract --no-same-owner --no-same-permissions --directory=product
+          test ! -e product/.git && test ! -L product/.git
+          test "$(find product -type f -printf '\n' | wc -l)" = 1264
+          test -z "$(find product ! -type f ! -type d -print -quit)"
+          (cd product; node -e 'const p=require("./package.json"); if(p.repository!==undefined || p.build?.publish!==undefined || p.build?.linux?.publish!==undefined) process.exit(1)')
+          for v in TRAVIS_REPO_SLUG APPVEYOR_REPO_NAME CIRCLE_PROJECT_USERNAME CIRCLE_PROJECT_REPONAME; do test -z "${!v-}"; done
       - name: Build frozen source without publishing or app execution
         working-directory: product
         run: |
@@ -38,13 +53,14 @@ jobs:
           stage=event-identity
           test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
           stage=product-source
-          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          test "$(git -C ../product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
           stage=product-tree
-          test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test "$(git -C ../product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
           stage=controller-source
           test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
           stage=clean-source
-          test -z "$(git status --porcelain)"
+          test -z "$(git -C ../product-checkout status --porcelain)"
+          test ! -e .git && test ! -L .git
           stage=node-version
           test "$(node -v)" = v24.21.0
           stage=glibc-version
