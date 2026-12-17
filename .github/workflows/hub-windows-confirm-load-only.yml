@@ -1,7 +1,7 @@
 name: Hub Windows Confirm helper emit and load only
 on:
   push:
-    branches: [ci/v060-win-confirm-load-only-20261217]
+    branches: [ci/v060-win-confirm-directory-info-20261217]
 permissions:
   contents: read
 jobs:
