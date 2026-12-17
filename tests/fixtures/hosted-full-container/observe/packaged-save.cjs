@@ -6,7 +6,7 @@ const {once}=require('node:events');
 const {createRequire}=require('node:module');
 const {execFile,spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
-const {identity,withExportBudget}=require('./soft-export-budget.cjs');
+const {identity}=require('./soft-export-budget.cjs');
 const invoke=require('node:util').promisify(execFile);
 const {verifyReadback}=require('./retained-readback.cjs');
 const [image,source,root,profile]=process.argv.slice(2);
@@ -24,7 +24,17 @@ async function prove(){
     assert.equal(seed.nativeCaptureReopened,true);
     const journal=path.join(profile,'captures-v1',seed.captureId,'raw.jsonl');
     assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
-    for(const p of ['home','exports','runtime']) fs.mkdirSync(path.join(root,p),{mode:0o700});
+    for(const p of ['home','retry','runtime']) fs.mkdirSync(path.join(root,p),{mode:0o700});
+    const capped=path.join(root,'exports');
+    assert.equal(fs.realpathSync(capped),capped);
+    assert.equal(fs.statSync(capped).uid,process.getuid());
+    assert.equal(fs.statSync(capped).mode&0o777,0o700);
+    assert.notEqual(fs.statSync(capped).dev,fs.statSync(root).dev);
+    const capacity=fs.statfsSync(capped);
+    assert.equal(capacity.bsize*capacity.blocks,96*1024);
+    assert.deepEqual(fs.readdirSync(capped),[]);
+    assert(seed.sourceBytes>96*1024);
+    console.log('native-save: isolated export destination capacity admitted');
     const en={PATH:process.env.PATH,LANG:'C.UTF-8',HOME:path.join(root,'home'),TMPDIR:root,
         DISPLAY:process.env.DISPLAY,XAUTHORITY:process.env.XAUTHORITY,
         HUB_ROUNDTRIP_ROOT:root,HUB_TEST_WORK:root,GTK_USE_PORTAL:'0',XDG_SESSION_TYPE:'x11',
@@ -82,13 +92,11 @@ async function prove(){
                 const helper=path.join(__dirname,'owned-save-dialog.py');
                 const prepared=(await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'prepare'],{env:en,timeout:9500})).stdout.trim();
                 assert.match(prepared,/^0x[0-9a-f]{1,12}$/);
-                await withExportBudget(app.process(),root,pinned,async()=>{
-                    chooser=JSON.parse((await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'activate',prepared],{env:en,timeout:14000})).stdout);
-                    assert(chooser.inputSent===true && typeof chooser.chooserVisible==='boolean');
-                    assert(Number.isInteger(chooser.newOwnedWindows) && chooser.newOwnedWindows>=0 && chooser.newOwnedWindows<=8);
-                    await expect(retained).toBeVisible({timeout:8500});
-                    await expect(button).toBeEnabled({timeout:3500});
-                });
+                chooser=JSON.parse((await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'activate',prepared],{env:en,timeout:14000})).stdout);
+                assert(chooser.inputSent===true && typeof chooser.chooserVisible==='boolean');
+                assert(Number.isInteger(chooser.newOwnedWindows) && chooser.newOwnedWindows>=0 && chooser.newOwnedWindows<=8);
+                await expect(retained).toBeVisible({timeout:8500});
+                await expect(button).toBeEnabled({timeout:3500});
             } catch (error) {faultVerdict=error;}
             const child=app.process();
             const closed=nav.isClosed();
@@ -116,6 +124,8 @@ async function prove(){
             }));
             if(faultVerdict)throw faultVerdict;
             assert(stageVerdict,'staged-failure observation missing');
+            assert.equal(health.rendererCrash,0);
+            assert.equal(health.mainNavigation,0);
             assert.deepEqual(identity(child,root),pinned);
             assert.deepEqual(fs.readdirSync(path.dirname(dest)),[]);
             assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
@@ -123,15 +133,16 @@ async function prove(){
         } finally {
             if(witness.exitCode===null&&witness.signalCode===null)witness.kill();
         }
+        const retryDest=path.join(root,'retry','capture-1.json');
         await button.click({timeout:4000});
-        await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),dest,'save'],{env:en,timeout:9500});
+        await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),retryDest,'save'],{env:en,timeout:9500});
         console.log('native-save: owned dialog accepted input');
         await expect(panel.getByText('Export saved.',{exact:true})).toBeVisible({timeout:8500});
-        assert.deepEqual(fs.readdirSync(path.dirname(dest)),['capture-1.json']);
-        const info=fs.lstatSync(dest);
+        assert.deepEqual(fs.readdirSync(path.dirname(retryDest)),['capture-1.json']);
+        const info=fs.lstatSync(retryDest);
         assert.ok(info.isFile()&&info.nlink===1&&info.size<8*1024*1024);
         assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
-        assert.equal(verifyReadback(JSON.parse(fs.readFileSync(dest,'utf8')),fs.readFileSync(journal),seed.captureId).bytes,seed.sourceBytes);
+        assert.equal(verifyReadback(JSON.parse(fs.readFileSync(retryDest,'utf8')),fs.readFileSync(journal),seed.captureId).bytes,seed.sourceBytes);
     } finally {await app.close();}
     const [exit,signal]=await stop;
     assert.equal(exit,0); assert.equal(signal,null);
