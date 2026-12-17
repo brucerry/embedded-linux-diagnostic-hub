@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID as cryptoRandomId } from 'node:crypto';
 import { build } from 'esbuild';
-import { _electron, expect } from '@playwright/test';
+import { _electron, expect, type Locator } from '@playwright/test';
 import { ProcessSampler } from './memory-resource-processes';
 import { sshQualificationProfile } from './memory-resource-ssh-profile';
 import type { ProcessSample } from './memory-resource-verdict';
@@ -320,6 +320,72 @@ export async function createProductNative(options: {
             root,
             version: metadata.version,
             application,
+            // Test-only; select a private trusted destination, then hold the actual native read.
+            async cancelHeldReport(view: Locator): Promise<{acknowledged:true, scope:string}> {
+                const file = path.join(downloads, 'cancel-' + cryptoRandomId() + '.json');
+                const bridge = {
+                    status: () => application.evaluate(() =>
+                        (globalThis as any).__memoryNativeQualification.readFault.status(),
+                    ),
+                    release: () => application.evaluate(() =>
+                        (globalThis as any).__memoryNativeQualification.readFault.release(),
+                    ),
+                };
+                const button = view.getByRole('button', {name: 'Download QA results', exact:true});
+                const cancel = view.getByRole('button', {name: 'Cancel export', exact:true});
+                const empty = async () => {
+                    const entries = await fs.readdir(downloads);
+                    if (entries.includes(path.basename(file)) ||
+                        entries.some((entry) => /^\.diagnostic-hub-export-.*\.tmp$/.test(entry)))
+                        throw Error('Cancelled export left a native output or stage.');
+                };
+                await empty();
+                await view.getByLabel('Export format', {exact:true}).selectOption('json');
+                await application.evaluate((_electron, file) => {
+                    (globalThis as any).__memoryNativeQualification.prepareReport(file);
+                }, file);
+                let armed = false;
+                try {
+                    await application.evaluate(() =>
+                        (globalThis as any).__memoryNativeQualification.readFault.arm('hold'),
+                    );
+                    armed = true;
+                    await button.click({timeout: 5000});
+                    await expect.poll(async () => (await bridge.status())?.entered, {timeout: 6500}).toBe(true);
+                    const held = await bridge.status();
+                    if (held.action !== 'hold' || held.released ||
+                        (await snapshot()).capture?.owners.export !== 1)
+                        throw Error('No owned native read was held.');
+                    await cancel.click({timeout: 4000});
+                    await expect(cancel).toBeDisabled({timeout:4000});
+                    await expect(button).toBeDisabled({timeout:4000});
+                    if ((await bridge.status())?.released ||
+                        (await snapshot()).capture?.owners.export !== 1)
+                        throw Error('Cancellation did not retain ownership while the read was held.');
+                    await bridge.release();
+                    await expect(view.getByText('Export cancelled.', {exact:true})).toBeVisible({timeout:6500});
+                    await expect(button).toBeEnabled({timeout:6500});
+                    await expect.poll(async () => (await snapshot()).capture?.owners.export, {timeout: 4000}).toBe(0);
+                    await empty();
+                    const destination = await application.evaluate(() =>
+                        (globalThis as any).__memoryNativeQualification.reportStatus(),
+                    );
+                    if (!destination?.invoked || destination.file !== file || destination.format !== 'json')
+                        throw Error('Cancelled export did not use the expected trusted destination.');
+                    return {acknowledged:true, scope:'instrumented native Results; real cancellation action and storage ownership' };
+                } finally {
+                    if (armed) {
+                        const state = await bridge.status();
+                        if (state?.entered && !state.released) await bridge.release();
+                    }
+                    await expect.poll(async () => (await snapshot()).capture?.owners.export, {timeout:4000}).toBe(0);
+                    await application.evaluate(() => {
+                        const probe = (globalThis as any).__memoryNativeQualification;
+                        probe.finishReport();
+                        probe.readFault.clear();
+                    });
+                }
+            },
             async reportDownload(extension: string, action: () => Promise<void>) {
                 if (!['json', 'csv', 'md', 'txt'].includes(extension))
                     throw Error('Unknown native report format.');

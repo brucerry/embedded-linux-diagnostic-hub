@@ -70,6 +70,7 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    nativeCancelRecovery?: (view: Locator) => Promise<{acknowledged:true}>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -814,6 +815,9 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     const covered = ['stored-results-bounded-pages'];
     if (selectedPages.size > 1) covered.push('stored-results-cross-page-selection');
     await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
+    const cancellation = input.nativeCancelRecovery
+        ? await input.nativeCancelRecovery(view)
+        : null;
     const exports = [];
     for (const format of ['json', 'csv', 'markdown', 'text'] as const) {
         exports.push(
@@ -829,6 +833,9 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             ),
         );
         covered.push('stored-results-' + format + '-download-semantics');
+        if (format === 'json' && cancellation)
+            assert.equal(cancellation.acknowledged, true);
+
     }
     const searchExpected = input.search.expectedIds
         .map((id) => {

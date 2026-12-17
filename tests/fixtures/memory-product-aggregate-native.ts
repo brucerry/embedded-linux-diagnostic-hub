@@ -60,7 +60,7 @@ export async function createNativeAggregateDriver(context: {
         versionchange:
             'The native capture backend has no IndexedDB versionchange. A backend-specific mandatory-case contract requires review; browser receipts cannot qualify it.',
         'export-cancel':
-            'The native Results UI has no cancel control while its trusted-main Save/export promise is active. No browser mid-read cancellation substitution is allowed.',
+            'Native Results cancellation trial is not qualified. Browser mid-read cancellation cannot substitute.',
         'export-failure':
             'Native Results held/failure orchestration is not yet composed through the trusted-main Save boundary.',
     };
@@ -305,6 +305,10 @@ export async function createNativeAggregateDriver(context: {
                     clear: 'none',
                     reopen: 'none',
                     nativeDownload: host!.reportDownload,
+                    ...(process.env.HUB_PRIVATE_NATIVE_CANCEL_TRIAL === '1'
+                        ? {nativeCancelRecovery: host!.cancelHeldReport}
+                        : {}),
+
                 });
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
