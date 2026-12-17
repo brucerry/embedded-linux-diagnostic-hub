@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-independent-artifact-check-20261217]
+    branches: [ci/v060-linux-appimage-components-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-independent-artifact-check-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-appimage-components-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -121,4 +121,10 @@ jobs:
           set -euo pipefail
           printf '%s  %s\n' cec5bd5d4cdd7c8b7ace9863d90b2ecfcc82b9ef470308b2e42c552f98ebe833 control/tests/fixtures/hosted-linux-exact/verify.py | sha256sum -c -
           printf '%s  %s\n' 343cb88ab7f41b7aafb1b77650bde1b08a5837858a8ddc2a5b967d722ba05b5f control/tests/fixtures/hosted-linux-exact/split.py | sha256sum -c -
-          python3 -IB -c 'import pathlib,runpy,sys; p=pathlib.Path(sys.argv[1]).resolve(strict=True); sys.path.insert(0,str(p.parent)); sys.argv=sys.argv[1:]; runpy.run_path(str(p),run_name="__main__")' control/tests/fixtures/hosted-linux-exact/split.py product/release
+          rc=0
+          python3 -IB -c 'import pathlib,runpy,sys; p=pathlib.Path(sys.argv[1]).resolve(strict=True); sys.path.insert(0,str(p.parent)); sys.argv=sys.argv[1:]; runpy.run_path(str(p),run_name="__main__")' control/tests/fixtures/hosted-linux-exact/split.py product/release || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            printf '%s  %s\n' 3c08801ab5889f8215cb009da7f0c01f2da97d1f8c12c4e036a2d91601641400 control/tests/fixtures/hosted-linux-exact/sections.py | sha256sum -c -
+            python3 -IB control/tests/fixtures/hosted-linux-exact/sections.py || :
+          fi
+          exit "$rc"
