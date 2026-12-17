@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 if($ObserveConfirm) {
+    Write-Output 'HUB_SETUP_MILESTONE owned-confirm-loading'
     try { . (Join-Path $PSScriptRoot 'confirm-load.ps1') }
     catch {
         $category = if ($_.Exception.Message -cmatch '\bCS[0-9]{4}\b') { $Matches[0] } else { 'load-refused' }
@@ -245,7 +246,9 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         [void](New-Item -Path $control -ItemType Directory)
         [IO.File]::WriteAllText((Join-Path $control 'outside-control.txt'),'Hub Confirm external fixture.')
         $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations}
+        Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-started'
         $beforeConfirm = Get-ConfirmState @confirmState
+        Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-taken'
         if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
             $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'No-click fixture requires the disposable first-attempt hosted runner.' }
         $probeDirectory = Join-Path $env:TEMP ('hub-confirm-' + [Guid]::NewGuid().ToString('N'))
@@ -259,6 +262,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
             $env:TMP = $probeDirectory
             $env:HUB_HOSTED_CONFIRM_MODE = 'owned-standard-no-click-v1'
             $ownedWorker = $byPath['Diagnostic Hub.exe']
+            Write-Output 'HUB_SETUP_MILESTONE owned-confirm-before-start'
             try {
                 $observedConfirm = [HubOwnedConfirmOpen]::Run($install,$probeDirectory,$AccountSid,$ownedUninstaller.bytes,$unDigest,$ownedWorker.bytes,$ownedWorker.sha256)
             } catch {
@@ -285,7 +289,10 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                 if($afterConfirm[$name] -cne $beforeConfirm[$name]) { throw 'No-click fixture state changed.' }
             }
         }
-        if(-not $observedConfirm) { throw 'No-click Confirm was not verified.' }
+        if(-not $observedConfirm) {
+            Write-Output 'HUB_CONFIRM_FAILURE phase=observe; reason=not-verified'
+            throw 'No-click Confirm was not verified.'
+        }
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired'
     }
     $record = @{removeAdmissionObserved=$true; removeExecuted=$false; uninstallerSHA256=$unDigest; source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}

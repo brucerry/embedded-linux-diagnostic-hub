@@ -91,6 +91,10 @@ try {
     $stage = 'child-install-launch-exit'
     if (-not $owned.WaitForExit(435000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
+    . (Join-Path $PSScriptRoot 'confirm-phase-receipt.ps1')
+    $diag = Get-ConfirmPhaseReceipt -Output $out.Result
+    if($null -eq $diag) { throw 'Child diagnostic output exceeds its bound.' }
+    Write-Output ('::notice title=Windows owned Confirm diagnostic::' + ($diag | ConvertTo-Json -Compress))
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|owned-confirm-compiled|owned-confirm-readonly-retired)$') { Write-Output $line }
         if ($line -cmatch '^HUB_CONFIRM_FAILURE phase=(compile|observe); reason=[A-Za-z0-9-]{1,48}$') { Write-Output $line }
