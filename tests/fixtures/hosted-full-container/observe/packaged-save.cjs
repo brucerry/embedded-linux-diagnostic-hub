@@ -67,17 +67,21 @@ async function prove(){
             assert.equal((await lines.next()).value,'ready');
             const pinned=identity(app.process(),root);
             let faultVerdict=null, stageVerdict=null;
-            let dialogAccepted=false;
+            let chooser=null;
             const retained=panel.getByText('Export did not complete; stored captures are retained.',{exact:true});
             const blocked=panel.getByText('Export cleanup is not acknowledged; results operations remain blocked.',{exact:true});
             const saved=panel.getByText('Export saved.',{exact:true});
             const cancelled=panel.getByText('Export cancelled.',{exact:true});
             const exporting=panel.getByText('Exporting complete stored captures…',{exact:true});
             try {
+                await button.click({timeout:4000});
+                const helper=path.join(__dirname,'owned-save-dialog.py');
+                const prepared=(await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'prepare'],{env:en,timeout:9500})).stdout.trim();
+                assert.match(prepared,/^0x[0-9a-f]{1,12}$/);
                 await withExportBudget(app.process(),root,pinned,async()=>{
-                    await button.click({timeout:4000});
-                    await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),dest,'save'],{env:en,timeout:9500});
-                    dialogAccepted=true;
+                    chooser=JSON.parse((await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'activate',prepared],{env:en,timeout:14000})).stdout);
+                    assert(chooser.inputSent===true && typeof chooser.chooserVisible==='boolean');
+                    assert(Number.isInteger(chooser.newOwnedWindows) && chooser.newOwnedWindows>=0 && chooser.newOwnedWindows<=8);
                     await expect(retained).toBeVisible({timeout:8500});
                     await expect(button).toBeEnabled({timeout:3500});
                 });
@@ -95,7 +99,7 @@ async function prove(){
                 stageVerdict=true;
             } catch {stageVerdict=false;}
             console.log('native-fault-receipt '+JSON.stringify({
-                dialogAccepted,exit:child.exitCode,signal:child.signalCode,status,
+                chooser,exit:child.exitCode,signal:child.signalCode,status,
                 order:'retained/blocked/saved/cancelled/exporting',hasFinal,stageVerdict,
                 journalMatch:sha(fs.readFileSync(journal))===seed.rawSHA256
             }));

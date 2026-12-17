@@ -55,7 +55,7 @@ class Watch:
                 if NAME.fullmatch(name):
                     rows.append((name,m))
         ids={name for name,_ in rows}
-        if len(ids)!=1: raise ValueError('expected one exact native stage')
+        if len(ids)!=1: raise ValueError('expected one exact native stage; observed=' + ('zero' if not ids else 'multiple'))
         stage=next(iter(ids))
         observed=[m for _,m in rows]
         if observed!=[CREATE,OPEN,CLOSE,DELETE]:
