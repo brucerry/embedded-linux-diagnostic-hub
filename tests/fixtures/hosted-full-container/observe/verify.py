@@ -26,8 +26,27 @@ def check(root,name,size,digest):
             sha.update(b);left-=len(b)
         if h.read(1) or identity(a)!=identity(os.fstat(h.fileno())) or sha.hexdigest()!=digest:
             raise ValueError('changed-or-different')
+def report(root, expected):
+    labels={
+        'Diagnostic-Hub-linux-x64.AppImage':'AppImage',
+        'linux-unpacked/resources/app.asar':'ASAR',
+        'Diagnostic-Hub-linux-x64.tar.gz':'tar.gz',
+    }
+    failed=[]
+    for name,(size,digest) in expected.items():
+        try:
+            check(root,name,size,digest)
+            matched=True
+        except (OSError,ValueError,IndexError):
+            matched=False
+            failed.append(name)
+        print('::notice title=Standard build '+labels[name]+'::'+('matched' if matched else 'mismatch-or-unavailable'),flush=True)
+    return failed
 if __name__=='__main__':
-    try:
-        for path,(size,digest) in EXPECTED.items(): check(sys.argv[1],path,size,digest)
-    except (OSError,ValueError,IndexError): sys.exit('Linux release artifacts did not match the exact candidate')
-    print('Both Linux artifacts matched; no application was launched.')
+    if len(sys.argv)!=2: sys.exit('Expected one release directory')
+    root=sys.argv[1]
+    failed=report(root,EXPECTED)
+    report(root,{'Diagnostic-Hub-linux-x64.tar.gz':
+        (125098367,'ea50ccc87710bd9e2ab08c8384cc8fb4c4153c7d4fdd37ea161d3369934d0d22')})
+    if failed: sys.exit('Linux release artifacts did not match the exact candidate')
+    print('Both admitted Linux artifacts matched; tar.gz receipt is diagnostic.')
