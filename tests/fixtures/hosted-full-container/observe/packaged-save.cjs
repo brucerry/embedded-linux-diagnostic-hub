@@ -9,6 +9,7 @@ const {createInterface}=require('node:readline');
 const {identity}=require('./soft-export-budget.cjs');
 const invoke=require('node:util').promisify(execFile);
 const {verifyReadback}=require('./retained-readback.cjs');
+const {prepareDestinations}=require('./fault-destination-admission.cjs');
 const [image,source,root,profile]=process.argv.slice(2);
 const load=createRequire(path.join(source,'package.json'));
 const {_electron,expect}=load('@playwright/test');
@@ -34,6 +35,8 @@ async function prove(){
     assert.equal(capacity.bsize*capacity.blocks,96*1024);
     assert.deepEqual(fs.readdirSync(capped),[]);
     assert(seed.sourceBytes>96*1024);
+    const destinations={privateRoot:root,fault:capped,retry:path.join(root,'retry'),outputBytes:seed.sourceBytes};
+    const pinnedDestinations=prepareDestinations(destinations);
     console.log('native-save: isolated export destination capacity admitted');
     const en={PATH:process.env.PATH,LANG:'C.UTF-8',HOME:path.join(root,'home'),TMPDIR:root,
         DISPLAY:process.env.DISPLAY,XAUTHORITY:process.env.XAUTHORITY,
@@ -92,6 +95,8 @@ async function prove(){
                 const helper=path.join(__dirname,'owned-save-dialog.py');
                 const prepared=(await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'prepare'],{env:en,timeout:9500})).stdout.trim();
                 assert.match(prepared,/^0x[0-9a-f]{1,12}$/);
+                prepareDestinations(destinations,pinnedDestinations);
+                console.log('native-save: fault mount rebound before activation');
                 chooser=JSON.parse((await invoke('/usr/bin/python3',['-EsB',helper,String(pid),dest,'activate',prepared],{env:en,timeout:14000})).stdout);
                 assert(chooser.inputSent===true && typeof chooser.chooserVisible==='boolean');
                 assert(Number.isInteger(chooser.newOwnedWindows) && chooser.newOwnedWindows>=0 && chooser.newOwnedWindows<=8);
@@ -135,6 +140,8 @@ async function prove(){
         }
         const retryDest=path.join(root,'retry','capture-1.json');
         await button.click({timeout:4000});
+        prepareDestinations(destinations,pinnedDestinations);
+        console.log('native-save: retry destination rebound before activation');
         await invoke('/usr/bin/python3',['-EsB',path.join(__dirname,'owned-save-dialog.py'),String(pid),retryDest,'save'],{env:en,timeout:9500});
         console.log('native-save: owned dialog accepted input');
         await expect(panel.getByText('Export saved.',{exact:true})).toBeVisible({timeout:8500});

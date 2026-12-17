@@ -1,12 +1,12 @@
 name: Verify exact fresh AppImage Save recovery
 'on':
   push:
-    branches: [ci/v060-recovery-destination-full-20261217]
+    branches: [ci/v060-native-save-destination-bound-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-recovery-destination-full-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-native-save-destination-bound-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -141,6 +141,7 @@ jobs:
           test "$(git -C "$source" rev-parse HEAD)" = "$PRODUCT_SHA"
           (cd "$source"; timeout --kill-after=10s 300s npm ci --ignore-scripts --no-audit --no-fund --cache "$private/npm-cache")
           observe="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-full-container/observe"
+          printf '%s  %s\n' 470c1a8becd946ff32891ecdb5f1ed53c76be0cafc4ab3061bab9859041a40de "$observe/fault-destination-admission.cjs" | sha256sum -c --status -
           mkdir "$source/isolated-checks"
           install -m 600 "$observe/seed-export-capture.ts" "$source/isolated-checks/seed-export-capture.ts"
           profile="$(mktemp -d "$private/hub-export-profile.XXXXXXXX")"
