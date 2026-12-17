@@ -1,3 +1,13 @@
+function Assert-HostedConfirmScope([string]$Path,[string]$Digest,[string]$Source,[string]$Sid){
+    $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if($item -isnot [IO.FileInfo] -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -lt 1 -or $item.Length -gt 240){throw 'Hosted scope handoff is not a bounded file.'}
+    $bytes=[IO.File]::ReadAllBytes($Path)
+    $actual=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    if($bytes.Length -ne $item.Length -or $actual -cne $Digest -or
+       [Text.Encoding]::UTF8.GetString($bytes) -cne ('hub-hosted-confirm-v1|github-hosted|Windows|X64|1|'+$Source+'|'+$Sid)){
+        throw 'Hosted scope handoff does not bind this exact source and account.'
+    }
+}
 function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit, [object]$ExpectedFiles) {
     $seenFiles=0
     $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
