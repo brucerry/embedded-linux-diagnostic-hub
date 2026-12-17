@@ -286,7 +286,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                 $kind='unclassified'
                 $errorObject=$_.Exception
                 for($depth=0; $null -ne $errorObject -and $depth -lt 5; $depth++){
-                    if($errorObject.Message -cmatch '^(owned-no-click-scope|interactive-session|create-owned-job|launch-installed-uninstaller|assign-owned-job|resume-owned-launcher|event-budget|wait-owned-events|owned-confirm-text|owned-event-job-session|owned-live-process|owned-creation|owned-standard-event-token|mapped-installed-uninstaller|owned-parent-link|mapped-owned-relocation|retain-relocated-process|probe-worker-unique|probe-worker-parent|probe-worker-image|probe-worker-ini-fields|owned-process-exit|continue-owned-event) \(Win32 [0-9]{1,10}\)$'){
+                    if($errorObject.Message -cmatch '^(owned-no-click-scope|interactive-session|create-owned-job|launch-installed-uninstaller|assign-owned-job|resume-owned-launcher|event-budget|wait-owned-events|owned-confirm-text|owned-event-job-session|owned-live-process|owned-creation|owned-standard-event-token|mapped-installed-uninstaller|owned-parent-link|mapped-owned-relocation|retain-relocated-process|probe-extra-worker-system-powershell|probe-extra-other-worker-child|probe-extra-relocated-child|probe-extra-unexpected-parent|probe-worker-parent|probe-worker-image|probe-worker-ini-fields|owned-process-exit|continue-owned-event) \(Win32 [0-9]{1,10}\)$'){
                         $kind=$Matches[1]
                         break
                     }

@@ -133,7 +133,14 @@ public static class HubOwnedConfirmOpen {
                                 relocated=new SafeProcessHandle(copy,true);
                                 child=e.pid; childCreation=created;
                             } else {
-                                Ensure(worker==0,"probe-worker-unique");
+                                if(worker!=0){
+                                    uint extraParent=ParentOf(e.process,e.pid);
+                                    string systemShell=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe");
+                                    string reason=extraParent==worker&&Same(seen,systemShell)?"probe-extra-worker-system-powershell":
+                                        extraParent==worker?"probe-extra-other-worker-child":
+                                        extraParent==child?"probe-extra-relocated-child":"probe-extra-unexpected-parent";
+                                    Ensure(false,reason);
+                                }
                                 Ensure(ParentOf(e.process,e.pid)==child,"probe-worker-parent");
                                 Ensure(HubDebugImageWitness.Matches(e.imageFile,workerBytes,workerHash),"probe-worker-image");
                                 Ensure(HubConfirmProbe.ProbeRequest(seen,temp,root),"probe-worker-ini-fields");
