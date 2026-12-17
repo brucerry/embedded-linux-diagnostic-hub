@@ -1,7 +1,7 @@
 """One bounded stage receipt, from the owned temporary output directory."""
 import json,os,select,sys
 from pathlib import Path
-from stage import Watch
+from export_stage_watch import Watch
 output=Path(sys.argv[1])
 private=Path(os.environ['HUB_ROUNDTRIP_ROOT'])
 assert output.parent==private and output.name=='exports'
