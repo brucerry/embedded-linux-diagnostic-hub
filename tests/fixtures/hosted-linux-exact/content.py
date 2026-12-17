@@ -1,4 +1,4 @@
-import hashlib,os,re,stat
+import hashlib,os,re,stat,subprocess
 def feed(fd,rel,actual,budget,stamps,depth=0):
     if depth>12: raise ValueError("depth")
     for name in os.listdir(fd):
@@ -44,6 +44,14 @@ def compare():
     finally: os.close(fd)
     common=expected.keys()&real.keys()
     bad=[p for p in common if expected[p]!=real[p]]
+    known={b"./resources/"+p.encode():p for p in ("app.asar","diagnostic_hub_rename_noreplace.node","linux-installed-AppRun","linux-setup-bootstrap.cjs","linux-setup-install.cjs","linux-setup-install.sh","linux-setup-review.cjs","linux-setup-review.json")}
+    candidates=','.join(sorted(known.get(p,'other') for p in bad)) if len(bad)<=8 else 'many'
+    try:
+        compiler=subprocess.check_output(['/usr/bin/cc','-dumpfullversion'],timeout=3,stderr=subprocess.DEVNULL,text=True).strip()
+        if not re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{1,3}){1,3}',compiler): compiler='unrecognized'
+    except (OSError,subprocess.SubprocessError):
+        compiler='unavailable'
+    print(f'::notice title=Unpacked resource identity::changed={candidates or "none"} gcc={compiler}',flush=True)
     groups=sorted({ 'resources' if p.startswith(b'./resources/') else 'runtime' for p in bad })
     relative=sorted({t-min(stamps) for t in stamps})
     print(f'::notice title=Unpacked file bytes::matched={len(common)-len(bad)} different={len(bad)} missing={len(expected.keys()-real.keys())} extra={len(real.keys()-expected.keys())} changed-groups={",".join(groups) or "none"} timestamp-seconds-buckets={len(stamps)} timestamps-absolute={"match" if stamps=={1797378937,1797378938,1797378940} else "diff"} timestamps-relative={"match" if relative==[0,1,3] else "diff"}',flush=True)
