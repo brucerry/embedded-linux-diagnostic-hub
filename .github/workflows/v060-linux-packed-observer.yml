@@ -1,12 +1,12 @@
 name: Observe packed Linux AppImage metadata
 'on':
   push:
-    branches: [ci/v060-linux-packed-observer-20261217]
+    branches: [ci/v060-packed-direct-reader-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-packed-observer-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-packed-direct-reader-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 22
     env:
@@ -26,12 +26,15 @@ jobs:
       - name: Build frozen source and verify full Linux artifacts without launch
         run: |
           set -euo pipefail
+          stage=venue
+          trap 'echo "::error title=Packed direct build phase::$stage"' ERR
           test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
           test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
           test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
           test "$(git -C product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
           test -z "$(git -C product-checkout status --porcelain)"
+          stage=source-archive
           umask 077
           scratch="$(mktemp -d "$RUNNER_TEMP/hub-native-container.XXXXXXXX")"
           mkdir "$scratch/source"
@@ -45,14 +48,37 @@ jobs:
           for name in verify.py content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt; do
             install -m 644 "control/tests/fixtures/hosted-full-container/observe/$name" "$scratch/observe/$name"
           done
+          stage=pinned-node-download
           curl -qfsS --proto '=https' --max-time 60 --max-filesize 50000000 https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz -o "$scratch/node.tar.xz"
           printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$scratch/node.tar.xz" | sha256sum -c --status -
+          stage=reader-source-admission
           git init --quiet "$scratch/observer-git"
           git -C "$scratch/observer-git" -c credential.helper= fetch --no-tags --depth=1 https://github.com/plougher/squashfs-tools.git d8cb82d9840330f9344ec37b992595b5d7b44184
           test "$(git -C "$scratch/observer-git" rev-parse FETCH_HEAD)" = d8cb82d9840330f9344ec37b992595b5d7b44184
           test "$(git -C "$scratch/observer-git" rev-parse "FETCH_HEAD^{tree}")" = 34f1f1eb843f518db6fb67d2bc050fa1fc7b2369
-          mkdir "$scratch/squashfs-source"
-          git -C "$scratch/observer-git" archive --format=tar FETCH_HEAD | tar --extract --no-same-owner --no-same-permissions --directory="$scratch/squashfs-source"
+          reader="$(mktemp -d "$RUNNER_TEMP/hub-direct-reader.XXXXXXXX")"
+          mkdir "$reader/source" "$reader/zstd"
+          git -C "$scratch/observer-git" archive --format=tar FETCH_HEAD >"$reader/source.tar"
+          printf '%s  %s\n' 6975933615c3dfb44f59911a88e2fd89d4a4a20a75044e833d453b16377385ac "$reader/source.tar" | sha256sum -c --status -
+          tar --extract --no-same-owner --no-same-permissions --directory="$reader/source" --file="$reader/source.tar"
           rm -rf -- "$scratch/observer-git"
+          echo '::notice title=Packed direct reader source::exact'
+          stage=reader-zstd-archive
+          curl -qfsS --proto '=https' --max-time 25 --max-filesize 450000 'https://archive.ubuntu.com/ubuntu/pool/main/libz/libzstd/libzstd-dev_1.4.8+dfsg-3build1_amd64.deb' -o "$reader/zstd.deb"
+          printf '%s  %s\n' 971297916405f1f184ec0ee5f18734b448a80b45813fe40ff2e00b77609689e7 "$reader/zstd.deb" | sha256sum -c --status -
+          dpkg-deb -x "$reader/zstd.deb" "$reader/zstd"
+          stage=reader-compile
+          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
+          make -sC "$reader/source/squashfs-tools" -j2 COMP_DEFAULT=zstd GZIP_SUPPORT=0 ZSTD_SUPPORT=1 XZ_SUPPORT=0 LZO_SUPPORT=0 LZ4_SUPPORT=0 XATTR_SUPPORT=0 EXTRA_CFLAGS="-I$reader/zstd/usr/include" EXTRA_LDFLAGS="-L$reader/zstd/usr/lib/x86_64-linux-gnu" unsquashfs
+          u="$reader/source/squashfs-tools/unsquashfs"
+          test "$(readelf -d "$u" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort | paste -sd: -)" = 'libc.so.6:libm.so.6'
+          code=0
+          version="$("$u" -version)" || code=$?
+          test "$code" = 1
+          grep -q '^unsquashfs version 4\.6\.1 ' <<<"$version"
+          install -m 755 "$u" "$scratch/hub-unsquashfs"
+          echo '::notice title=Packed direct reader compile::4.6.1 verified'
+          stage=product-container-build
           docker build --pull --platform linux/amd64 --tag "hub-full-check:$GITHUB_RUN_ID" "$scratch"
+          stage=product-container-check
           docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 "hub-full-check:$GITHUB_RUN_ID"
