@@ -1,0 +1,20 @@
+name: Test the disposable Windows account desktop only
+'on':
+  push:
+    branches: [ci/v060-windows-desktop-venue-20261217]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-windows-desktop-venue-20261217' }}
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Inspect only the disposable account current desktop
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or @(git status --porcelain).Count -ne 0) { throw 'Controller identity failed.' }
+          ./tests/hosted-windows-venue/run.ps1
