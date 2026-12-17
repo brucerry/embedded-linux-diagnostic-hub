@@ -309,6 +309,16 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         elseif ($failure -ceq "Setup action refused: $safePhase") { 'action-refused' }
         else { 'other' }
     Write-Output ('HUB_STANDARD_SETUP_FAILURE phase=' + $safePhase + '; reason=' + $reason)
+    if ($safePhase -ceq 'welcome' -and $reason -ceq 'stage-timeout') {
+        $welcome='process-not-observable'
+        try {
+            if (-not $p.HasExited -and $p.StartTime.ToFileTimeUtc() -eq $start) {
+                $welcome=[HubHostedInstall]::WelcomeObservation($owned)
+                if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $start) { $welcome='process-not-observable' }
+            }
+        } catch { $welcome='process-not-observable' }
+        Write-Output ('HUB_CONFIRM_FAILURE phase=welcome; reason=' + $welcome)
+    }
     if ($safePhase -ceq 'finish' -and $reason -ceq 'stage-timeout') {
         $boundFlags = '000000000'
         $callbackFlags = $stdout.SnapshotFlags()

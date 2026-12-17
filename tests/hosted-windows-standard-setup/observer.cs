@@ -165,6 +165,33 @@ public static class HubHostedInstall {
         if (identity) return "finish-heading-not-observed";
         return "root-stage-unclassified";
     }
+    // Read-only witness: only the already retained process, no window text emitted.
+    public static string WelcomeObservation(int pid) {
+        if (pid<=0) return "process-not-observable";
+        int owned=0, dialogs=0, expected=0, visible=0;
+        IntPtr selected=IntPtr.Zero;
+        if (!EnumWindows((hwnd,ignored)=>{
+            if (GetWindowThreadProcessId(hwnd,out uint candidate)==0 || candidate!=(uint)pid)
+                return true;
+            owned++;
+            if (ClassOf(hwnd)!="#32770") return true;
+            dialogs++;
+            if (Caption(hwnd)!=Title || GetWindow(hwnd,4)!=IntPtr.Zero) return true;
+            expected++;
+            if (!IsWindowVisible(hwnd)) return true;
+            visible++;
+            selected=hwnd;
+            return true;
+        },IntPtr.Zero)) return "enumeration-refused";
+        if (owned==0) return "no-owned-window";
+        if (dialogs==0) return "no-owned-dialog";
+        if (expected==0) return "expected-root-missing";
+        if (expected>1) return "expected-root-ambiguous";
+        if (visible==0) return "expected-root-hidden";
+        if (!IsWindowEnabled(selected)) return "expected-root-disabled";
+        return ContainsStatic(selected,pid,"Install Diagnostic Hub for your current user.")
+            ? "welcome-visible-at-deadline" : "welcome-heading-not-observed";
+    }
     public static int MenuOff(IntPtr w,int pid) {
         if (!Root(w,pid) || !ContainsStatic(w,pid,"Choose an action")) return 0;
         var menu=FindChild(w,pid,"Button",-1,"Create a Start menu shortcut (recommended)");
