@@ -84,6 +84,9 @@ stage=artifact-hashes
 cd /case
 rc=0
 python3 -IB /case/observe/verify.py /case/product/release || rc=$?
+if printf '%s  %s\n' d662d8c79b9c0cd730f80dcdfb8dbaaf5d2411bdebfe1990f0e59c4fc4de823d /case/observe/tar_observer.py | sha256sum -c --status -; then
+  timeout 45s python3 -IB /case/observe/tar_observer.py /case/product/release/Diagnostic-Hub-linux-x64.tar.gz || :
+fi
 bash /case/observe/fresh-stage.sh || printf '%s\n' '::notice title=Fresh source-derived AppImage proof::not-verified'
 bash /case/observe/packed.sh || printf '%s\n' '::notice title=Packed inode observer::not-exact-or-unavailable'
 python3 -IB /case/observe/content.py || :
