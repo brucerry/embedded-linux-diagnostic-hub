@@ -42,15 +42,34 @@ test ! -e "$fresh"
 cd "$work/stage"
 env -u SOURCE_DATE_EPOCH timeout 90 "$tool/mksquashfs" "$PWD" "$fresh" -offset 944632 -all-root -noappend -no-progress -quiet -no-xattrs -no-fragments -comp zstd -mkfs-time 1797378946 -processors 2
 test "$(stat -c %s "$fresh")" = 123202040
+stage=compressed-squashfs-observation
+compressed="$(dd if="$fresh" iflag=skip_bytes,count_bytes skip=944632 count=122257408 bs=1M status=none | sha256sum | cut -d' ' -f1)"
+printf 'fresh-section squashfs bytes=122257408 sha256=%s\n' "$compressed"
 stage=assemble-and-check
 dd if="$runtime" of="$fresh" conv=notrunc status=none
+stage=append-tool-observation
+block_impl="$(dirname "$block")/blockmap/blockmap.js"
+printf '%s  %s\n' 3681fc85bae69106c98d39c299242311a3e4f33b4b1a7786d1c0033fb4b1c0e5 "$block_impl" | sha256sum -c --status -
+/opt/node/bin/node -p '"fresh-section zlib=" + process.versions.zlib'
+stage=append-blockmap
 timeout 35 /opt/node/bin/node - "$block" "$fresh" <<'NODE'
 const [, , library, file] = process.argv;
 require(library).appendBlockmap(file).catch(() => {process.exitCode=1;});
 NODE
 chmod 0600 "$fresh"
 test "$(sha256sum "$input"|cut -d' ' -f1)" = "$before"
-test "$(stat -c %s "$fresh")" = 123332184
+stage=final-section-observation
+final_size="$(stat -c %s "$fresh")"
+test "$final_size" -ge 123202040 && test "$final_size" -lt 130000000
+head_sha="$(head -c 944632 "$fresh"|sha256sum|cut -d' ' -f1)"
+intermediate="$(head -c 123202040 "$fresh"|sha256sum|cut -d' ' -f1)"
+trailer="$(tail -c +123202041 "$fresh"|sha256sum|cut -d' ' -f1)"
+printf 'fresh-section runtime sha256=%s\n' "$head_sha"
+printf 'fresh-section runtime+squashfs sha256=%s\n' "$intermediate"
+printf 'fresh-section blockmap bytes=%s sha256=%s\n' "$((final_size-123202040))" "$trailer"
+stage=full-sha-size
+test "$final_size" = 123332184
+stage=full-sha-exact
 printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$fresh" | sha256sum -c --status -
 test ! -e /case/scratch/fresh-probe.bin
 install -m 0400 "$fresh" /case/scratch/fresh-probe.bin
