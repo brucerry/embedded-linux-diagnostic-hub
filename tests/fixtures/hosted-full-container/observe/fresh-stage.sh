@@ -75,3 +75,20 @@ test ! -e /case/scratch/fresh-probe.bin
 install -m 0400 "$fresh" /case/scratch/fresh-probe.bin
 printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 /case/scratch/fresh-probe.bin | sha256sum -c --status -
 echo '::notice title=Fresh source-derived AppImage proof::exact-full-sha256-in-private-staging'
+# Observation only. Never overwrite the stock image or change its checksum verdict.
+stage=normalized-source-derived-image
+alternate="$work/private-normalized.bin"
+test ! -e "$alternate"
+env -u SOURCE_DATE_EPOCH timeout 90 "$tool/mksquashfs" "$PWD" "$alternate" -offset 944632 -all-root -noappend -no-progress -quiet -no-xattrs -no-fragments -comp zstd -mkfs-time 1797378946 -all-time 1797378940 -processors 2
+dd if="$runtime" of="$alternate" conv=notrunc status=none
+timeout 35 /opt/node/bin/node - "$block" "$alternate" <<'NODE'
+const [, , library, file] = process.argv;
+require(library).appendBlockmap(file).catch(() => {process.exitCode=1;});
+NODE
+chmod 0400 "$alternate"
+test ! -x "$alternate"
+printf '%s  %s\n' f20f3a6881b93cc4e0af9676ef101acf2038185eb29270df2f1a3576149dde02 "$alternate" | sha256sum -c --status -
+printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 /case/scratch/fresh-probe.bin | sha256sum -c --status -
+test "$(sha256sum "$input"|cut -d' ' -f1)" = "$before"
+echo '::notice title=Independent hosted normalized AppImage::fresh source-derived bytes match local experimental checksum; no release credit'
+printf '%s\n' f20f3a6881b93cc4e0af9676ef101acf2038185eb29270df2f1a3576149dde02 > /case/scratch/private-normalized-receipt
