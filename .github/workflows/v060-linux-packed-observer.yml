@@ -1,12 +1,12 @@
 name: Diagnose standard Linux artifact checksums
 'on':
   push:
-    branches: [ci/v060-ordinary-tar-metadata-20261217]
+    branches: [ci/v060-fresh-stock-tar-normalization-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-ordinary-tar-metadata-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-fresh-stock-tar-normalization-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -46,7 +46,7 @@ jobs:
             install -m 644 "control/tests/fixtures/hosted-full-container/$name" "$scratch/$name"
           done
           mkdir "$scratch/observe"
-          for name in verify.py tar_observer.py content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt packed-content.sha256 stage.py fresh-stage.sh; do
+          for name in verify.py tar_observer.py tar_admit.py tar_normalize.py tar_mtimes.tsv tar_fresh.sh content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt packed-content.sha256 stage.py fresh-stage.sh; do
             install -m 644 "control/tests/fixtures/hosted-full-container/observe/$name" "$scratch/observe/$name"
           done
           stage=pinned-node-download
