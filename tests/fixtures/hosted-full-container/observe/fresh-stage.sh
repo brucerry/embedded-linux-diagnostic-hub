@@ -14,11 +14,14 @@ test -f "$input" && test ! -L "$input"
 test "$(stat -c %s "$input")" -lt 130000000
 before="$(sha256sum "$input" | cut -d' ' -f1)"
 work="$(mktemp -d /case/scratch/fresh-stage.XXXXXXXX)"
-tools=( "$ELECTRON_BUILDER_CACHE"/appimage@1.0.3/appimage-tools-runtime-20251108-* )
+stage=tool-cache-directory
+tools=( "$ELECTRON_BUILDER_CACHE"/appimage@1.0.3/appimage-tools-runtime-20251108-*/ )
 test "${#tools[@]}" = 1
-tool="${tools[0]}"
+tool="${tools[0]%/}"
 test -d "$tool" && test ! -L "$tool"
+stage=tool-wrapper-link
 test "$(readlink "$tool/mksquashfs")" = appimage-tool
+stage=tool-archives-and-checksums
 runtime="$tool/runtimes/runtime-x64"
 block=/case/product/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuilder.js
 printf '%s  %s\n' \

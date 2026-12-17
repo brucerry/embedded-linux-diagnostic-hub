@@ -1,12 +1,12 @@
 name: Observe packed Linux AppImage metadata
 'on':
   push:
-    branches: [ci/v060-packed-fresh-stage-proof-20261217]
+    branches: [ci/v060-fresh-stage-cache-admission-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-packed-fresh-stage-proof-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-fresh-stage-cache-admission-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 22
     env:
