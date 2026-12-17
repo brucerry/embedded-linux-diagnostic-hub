@@ -1,12 +1,12 @@
 name: Verify independently normalized source-derived AppImage
 'on':
   push:
-    branches: [ci/v060-normalized-appimage-repro-20261218]
+    branches: [ci/v060-pinned-zstd-appimage-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-appimage-repro-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-pinned-zstd-appimage-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -93,7 +93,7 @@ jobs:
           normalized_status=unverified
           if docker cp "$container:/case/scratch/private-normalized-receipt" "$scratch/private-normalized-receipt" 2>/dev/null; then
             test -f "$scratch/private-normalized-receipt" && test ! -L "$scratch/private-normalized-receipt"
-            if test "$(cat "$scratch/private-normalized-receipt")" = f20f3a6881b93cc4e0af9676ef101acf2038185eb29270df2f1a3576149dde02; then
+            if test "$(cat "$scratch/private-normalized-receipt")" = 4fdab902beb218565037d14a01cbc4e2768721d09eb974f2efcd4b9bf828cfd2; then
               normalized_status=verified
             fi
           fi
