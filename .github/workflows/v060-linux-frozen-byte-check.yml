@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-frozen-byte-check-20261217]
+    branches: [ci/v060-linux-frozen-stage-check-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-frozen-byte-check-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-frozen-stage-check-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -31,21 +31,36 @@ jobs:
         working-directory: product
         run: |
           set -euo pipefail
+          stage=preflight
+          trap 'printf "::error title=Hub Linux build stage::%s\n" "$stage" >&2' ERR
+          stage=runner-identity
           test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          stage=event-identity
           test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
+          stage=product-source
           test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          stage=product-tree
           test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          stage=controller-source
           test "$(git -C ../control rev-parse HEAD)" = "$GITHUB_SHA"
+          stage=clean-source
           test -z "$(git status --porcelain)"
+          stage=node-version
           test "$(node -v)" = v24.21.0
+          stage=glibc-version
           test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
+          stage=compiler-present
           test -x /usr/bin/cc
+          stage=lock-hash
           printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json | sha256sum -c -
+          stage=isolated-scratch
           umask 077
           scratch="$(mktemp -d "$RUNNER_TEMP/hub-linux-exact.XXXXXXXX")"
           export npm_config_cache="$scratch/npm" electron_config_cache="$scratch/electron" ELECTRON_BUILDER_CACHE="$scratch/builder" TMPDIR="$scratch/tmp"
           mkdir "$TMPDIR"
+          stage=dependency-install
           ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+          stage=electron-identity
           node - <<'NODE'
           const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
           a.equal(require('./package.json').scripts['package:linux'],'umask 022 && npm run build && npm run build:linux-native && electron-builder --linux AppImage tar.gz --x64 --publish never');
@@ -58,9 +73,13 @@ jobs:
             a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/.test(name));
           }
           NODE
+          stage=electron-install
           ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+          stage=shipping-dependency
           node scripts/verify-shipping-ssh2.cjs
+          stage=linux-package
           npm run package:linux
+          stage=packaged-dependency
           node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
       - name: Require both complete artifact hashes without app launch
         run: |
