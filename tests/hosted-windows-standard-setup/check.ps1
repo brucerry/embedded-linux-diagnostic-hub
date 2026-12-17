@@ -155,6 +155,7 @@ try {
         $item = Get-Item -LiteralPath $name -Force
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt 131072) { throw 'Installed metadata is not bounded and ordinary.' }
     }
+    $installedRegistrationDigest=(Get-FileHash -LiteralPath $recordPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $registration = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
     $release = Get-Content -LiteralPath $releasePath -Raw | ConvertFrom-Json
     if ($registration.manifestSHA256 -cne (Get-FileHash -LiteralPath $releasePath -Algorithm SHA256).Hash.ToLowerInvariant() -or $registration.profile -cne 'dedicated' -or $release.sourceCommit -cne $Source -or $release.layout -cne 'windows-nsis' -or $release.files.Count -ne 74) { throw 'Installed metadata did not bind.' }
@@ -245,7 +246,22 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         if (Test-Path -LiteralPath $control) { throw 'Owned control already exists.' }
         [void](New-Item -Path $control -ItemType Directory)
         [IO.File]::WriteAllText((Join-Path $control 'outside-control.txt'),'Hub Confirm external fixture.')
-        $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations}
+        $expectedInstall = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in $release.files) {
+            $expectedInstall.Add($entry.path,[pscustomobject]@{bytes=$entry.bytes;sha256=$entry.sha256})
+        }
+        foreach ($metadata in @('.diagnostic-hub-release.json','.diagnostic-hub-installation.json')) {
+            $mp = Join-Path $install $metadata
+            $mi = Get-Item -LiteralPath $mp -Force
+            if ($mi -isnot [IO.FileInfo] -or ($mi.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $mi.Length -le 0 -or $mi.Length -gt 131072) { throw 'Installed metadata is not bounded and ordinary.' }
+            $md=(Get-FileHash -LiteralPath $mp -Algorithm SHA256).Hash.ToLowerInvariant()
+            $verifiedDigest=if($metadata -ceq '.diagnostic-hub-release.json'){$registration.manifestSHA256}else{$installedRegistrationDigest}
+            if($md -cne $verifiedDigest){throw 'Installed metadata changed after verified launch.'}
+            $expectedInstall.Add($metadata,[pscustomobject]@{bytes=$mi.Length;sha256=$md})
+        }
+        $installSnapshotBytes = Get-ConfirmInstallBudget $expectedInstall
+        Write-Output ('HUB_CONFIRM_INSTALL_BOUND bytes=' + $installSnapshotBytes + '; files=' + $expectedInstall.Count)
+        $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations;ExpectedInstallFiles=$expectedInstall}
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-started'
         $beforeConfirm = Get-ConfirmState @confirmState
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-taken'
