@@ -1,12 +1,12 @@
 name: Compare frozen Hub Linux AppImage bytes without launching
 'on':
   push:
-    branches: [ci/v060-linux-package-split-check-20261217]
+    branches: [ci/v060-linux-private-node-exact-20261217]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-package-split-check-20261217' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-linux-private-node-exact-20261217' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     env:
@@ -82,8 +82,20 @@ jobs:
           umask 022
           stage=linux-web-desktop
           npm run build
+          stage=private-native-node
+          source_node="$(command -v node)"
+          source_headers="$(dirname "$source_node")/../include/node"
+          prefix="$(mktemp -d "$HOME/.hub-native-node.XXXXXXXX")"
+          install -d -m 700 "$prefix/bin" "$prefix/include"
+          install -m 700 "$source_node" "$prefix/bin/node"
+          test -z "$(find "$source_headers/" ! -type f ! -type d -print -quit)"
+          cp -R --no-preserve=mode,ownership "$source_headers" "$prefix/include/node"
+          printf '%s  %s\n' 7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c "$prefix/bin/node" | sha256sum -c --status -
+          headers_hash="$(cd "$prefix/include/node"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)"
+          test "$headers_hash" = '5d22e858981781478246519810f11a56de580f249295e9fc69bc806599f1cb99  -'
+          test "$("$prefix/bin/node" -v)" = v24.21.0
           stage=linux-native-ancestors
-          node --input-type=module - <<'NODE'
+          "$prefix/bin/node" --input-type=module - <<'NODE'
           import path from 'node:path';
           import { linuxNativeBuildAncestorCategory as classify } from './scripts/lib/linux-native-build-ancestors.mjs';
           const uid=process.getuid();
@@ -99,7 +111,7 @@ jobs:
           if(blocked) process.exit(1);
           NODE
           stage=linux-native-helper
-          npm run build:linux-native
+          "$prefix/bin/node" scripts/build-linux-native.mjs --output-dir "$PWD/dist-linux-native"
           stage=linux-electron-builder
           ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never
           stage=packaged-dependency
