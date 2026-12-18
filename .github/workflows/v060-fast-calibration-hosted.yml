@@ -1,0 +1,57 @@
+name: Measure frozen Linux component calibration on hosted disk
+on:
+    push:
+        branches: [ci/v060-fast-calibration-hosted-20261219]
+        paths: [.github/workflows/v060-fast-calibration-hosted.yml]
+permissions:
+    contents: read
+concurrency:
+    group: v060-fast-calibration-hosted-20261219
+    cancel-in-progress: false
+jobs:
+    measure:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-fast-calibration-hosted-20261219'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+            - name: Verify candidate and install pinned dependencies without scripts
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
+                  test "$(git rev-parse HEAD^{tree})" = 847f0d0596fc13b28db5c5543928fcce15cf4a62
+                  test -z "$(git status --porcelain)"
+                  test "$(node --version)" = v24.22.2
+                  npm ci --ignore-scripts --no-audit --no-fund
+            - name: Run unchanged calibration on hosted disk
+              shell: bash
+              timeout-minutes: 43
+              run: |
+                  set -euo pipefail
+                  root=$(mktemp -d "$RUNNER_TEMP/hub-calibration.XXXXXXXX")
+                  case "$(stat -f -c %T "$root")" in ext2/ext3|xfs|btrfs) ;; *) echo "Refusing unverified disk filesystem" >&2; exit 1;; esac
+                  test -z "$(git status --porcelain)"
+                  node scripts/memory-runtime.mjs --entry=calibrate --profile=fast --out="$root"
+                  test -z "$(git status --porcelain)"
+                  node - "$root" <<'JS'
+                  const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto'), assert=require('node:assert/strict');
+                  const root=process.argv[2], dirs=fs.readdirSync(root);
+                  assert.equal(dirs.length,1);
+                  const raw=fs.readFileSync(path.join(root,dirs[0],'policy-review.json'));
+                  const draft=JSON.parse(raw);
+                  assert.equal(draft.reviewed,false);
+                  assert.equal(draft.ceilings,null);
+                  assert.equal(draft.profile,'fast');
+                  for(const list of [draft.cleanRuns,draft.unsampledReceiptSHA256s]) {
+                      assert.equal(list.length,10);
+                      assert(list.every(s=>/^[a-f0-9]{64}$/.test(s)));
+                  }
+                  console.log('Unreviewed venue evidence: ten matched pairs, '+crypto.createHash('sha256').update(raw).digest('hex'));
+                  JS
