@@ -1,12 +1,12 @@
 name: Verify exact Linux archive launch and clean shutdown
 'on':
   push:
-    branches: [ci/v060-normalized-tar-launch-20261218]
+    branches: [ci/v060-tar-display-fix-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-tar-launch-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-tar-display-fix-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -23,6 +23,16 @@ jobs:
           ref: ${{ env.PRODUCT_SHA }}
           path: product-checkout
           persist-credentials: false
+      - name: Provision the missing display probe on the hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/Xvfb && test -x /usr/bin/xauth
+          if ! test -x /usr/bin/xdpyinfo; then
+            sudo apt-get -o Acquire::Retries=0 update
+            sudo apt-get -o Acquire::Retries=0 install -y --no-install-recommends x11-utils
+          fi
+          test -x /usr/bin/xdpyinfo
       - name: Reproduce both Linux packages and verify native AppImage mount
         id: package
         run: |
