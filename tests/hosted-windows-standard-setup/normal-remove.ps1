@@ -59,7 +59,7 @@ function Invoke-HubOwnedNormalRemoval {
         $remove=[HubHostedNormalConfirm]::new()
         $null=$remove.ClickReviewedUninstall($child.Handle,$child.Creation,$Install,$exact,$bound)
         $safeStage=$remove.Stage
-        if ($safeStage -cnotmatch '^(scope|wizard|inner|button-identity|button-label|page-text|scope-recheck|wizard-recheck|latch|ready-no-click)$') { throw 'Normal remove action refused; no retry.' }
+        if ($safeStage -cnotmatch '^(scope|wizard|inner|button-identity|caption-transport-refused|caption-empty|caption-boundary|caption-known-remove|caption-known-next|caption-known-non-remove|caption-other|page-text|scope-recheck|wizard-recheck|latch|ready-no-click)$') { throw 'Normal remove action refused; no retry.' }
         throw ('Normal Confirm read-only witness: '+$safeStage)
         $clock.Restart()
         do {

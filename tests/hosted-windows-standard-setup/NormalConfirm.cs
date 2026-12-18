@@ -21,9 +21,21 @@ public sealed class HubHostedNormalConfirm {
             GetWindowThreadProcessId(button,out uint observed)!=0&&observed==pid&&
             GetClassName(button,type,type.Capacity)==6&&type.ToString()=="Button";
     }
-    private static string ButtonText(IntPtr button) {
+    public static string ClassifyCaption(bool transported,ulong count,string raw) {
+        if(!transported) return "caption-transport-refused";
+        if(count==0) return "caption-empty";
+        if(raw==null||count>=63||count!=(ulong)raw.Length) return "caption-boundary";
+        string value=raw.Replace("&","");
+        if(value=="Uninstall") return "caption-exact";
+        if(value=="Remove") return "caption-known-remove";
+        if(value=="Next"||value=="Next >") return "caption-known-next";
+        if(value=="Cancel"||value=="Close"||value=="Finish") return "caption-known-non-remove";
+        return "caption-other";
+    }
+    private static string ButtonTextWitness(IntPtr button) {
         var value=new StringBuilder(64);
-        return Read(button,0x000d,(UIntPtr)value.Capacity,value,2,150,out _) == IntPtr.Zero ? "" : value.ToString().Replace("&","");
+        bool transported=Read(button,0x000d,(UIntPtr)value.Capacity,value,2,150,out UIntPtr copied)!=IntPtr.Zero;
+        return ClassifyCaption(transported,copied.ToUInt64(),value.ToString());
     }
     public bool ClickReviewedUninstall(IntPtr retained,long started,
         string exactOwnedRoot,Func<IntPtr,long,IntPtr,string,bool> confirmText,
@@ -43,7 +55,8 @@ public sealed class HubHostedNormalConfirm {
         Stage = "button-identity";
         if(!OwnedButton(outer,button,pid)) return false;
         Stage = "button-label";
-        if(ButtonText(button)!="Uninstall") return false;
+        Stage = ButtonTextWitness(button);
+        if(Stage!="caption-exact") return false;
         Stage = "page-text";
         if(!confirmText(retained,started,inner,exactOwnedRoot)) return false;
         Stage = "scope-recheck";
@@ -51,7 +64,7 @@ public sealed class HubHostedNormalConfirm {
         Stage = "wizard-recheck";
         if(HubReadOnlyUninstallWindow.FindOwnedWizardForReadOnlyContent(retained,started)!=outer||
            HubReadOnlyUninstallWindow.FindInner(retained,started,outer)!=inner||
-           GetDlgItem(outer,1)!=button||!OwnedButton(outer,button,pid)||ButtonText(button)!="Uninstall") return false;
+           GetDlgItem(outer,1)!=button||!OwnedButton(outer,button,pid)||ButtonTextWitness(button)!="caption-exact") return false;
         // This latch is set before posting. A false return must never be retried.
         Stage = "latch";
         if(!exactHostedIdentity()||System.Threading.Interlocked.CompareExchange(ref attempted,1,0)!=0)return false;
