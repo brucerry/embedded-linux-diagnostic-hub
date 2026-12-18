@@ -1,0 +1,42 @@
+name: v0.6.0 browser export recovery CI
+on:
+    push:
+        branches: [ci/v060-browser-export-recovery-20261219]
+permissions:
+    contents: read
+jobs:
+    candidate:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 16
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Detach to reviewed product candidate
+              run: |
+                  test "$(git rev-parse HEAD^)" = 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+                  git -c advice.detachedHead=false checkout --detach HEAD^
+                  test "$(git rev-parse 'HEAD^{tree}')" = 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+                  git diff --exit-code
+            - name: Install locked dependencies
+              run: npm ci --ignore-scripts
+            - name: Build standard web package
+              run: npm run build:web
+            - name: Exercise export ownership regression cases
+              run:
+                  ./node_modules/.bin/tsx --test --test-concurrency=1
+                  tests/closed-export-scope.test.ts tests/capture-export-broker.test.ts
+                  tests/browser-export-nonadmission.test.ts
+                  tests/browser-export-cleanup-characterization.test.ts
+            - name: Install pinned headless browser and its runner dependencies
+              run: ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+            - name: Check owned browser reader and existing storage lifecycle
+              run:
+                  ./node_modules/.bin/playwright test tests/ui/capture-export-reader-safety.spec.ts
+                  tests/ui/capture-storage-lifecycle.spec.ts tests/ui/console-storage.spec.ts --grep
+                  'dedicated reader|versionchange' --workers=1
