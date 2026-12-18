@@ -23,7 +23,7 @@ public static class HubNormalUninstallWitness {
         return QueryFullProcessImageName(process,0,b,ref size)&&size>0&&size<b.Capacity ? b.ToString() : null;
     }
     public static string ObserveConfirm(HubNormalUninstallJob job,string temp,string root,
-        string sid,long expectedBytes,string expectedHash,Func<SafeProcessHandle,long,IntPtr,string,string> observeText) {
+        string sid,long expectedBytes,string expectedHash,Func<SafeProcessHandle,long,IntPtr,string,string> observeText,ref uint stages) {
         if(!OperatingSystem.IsWindows()||IntPtr.Size!=8||job==null||observeText==null||
            expectedBytes<=0||expectedBytes>268435456||String.IsNullOrEmpty(expectedHash)||expectedHash.Length!=64)
             return "scope-refused";
@@ -33,14 +33,17 @@ public static class HubNormalUninstallWitness {
         string matchedResult=null;
         foreach(uint member in job.SnapshotMembers()) {
             if(member==job.LauncherId)continue;
+            stages|=1u; // Any non-launcher member, not a trusted identity.
             using(var handle=OpenProcess(0x00101000,false,member)) {
                 if(handle.IsInvalid) continue;
                 IntPtr raw=handle.DangerousGetHandle();
                 if(!job.Owns(raw)||WaitForSingleObject(raw,0)!=258||
                    !ProcessIdToSessionId(member,out uint session)||session!=thisSession||
                    !GetProcessTimes(raw,out long creation,out _,out _,out _)||creation<=0)continue;
+                stages|=2u; // Owned live same-session process.
                 string image=Image(raw);
                 if(!HubConfirmRelocation.IsChildPath(image,temp))continue;
+                stages|=4u; // Existing exact relocation shape, no relaxation.
                 if(++matches>1)return "relocation-ambiguous";
                 if(!HubHostedTargetToken.RequireStandardEvent(raw,member,creation,sid,image))return "identity-refused";
                 using(var stream=new FileStream(image,FileMode.Open,FileAccess.Read,FileShare.Read)) {
@@ -48,9 +51,12 @@ public static class HubNormalUninstallWitness {
                         return "image-refused";
                     if(!job.Owns(raw)||WaitForSingleObject(raw,0)!=258||
                        !String.Equals(Image(raw),image,StringComparison.OrdinalIgnoreCase))return "process-changed";
+                    stages|=8u; // SID, age and binary verified by existing checks.
                     IntPtr outer=HubReadOnlyUninstallWindow.Find(raw,creation,"Diagnostic Hub 0.6.0 Uninstall");
+                    if(outer!=IntPtr.Zero)stages|=16u;
                     IntPtr inner=outer==IntPtr.Zero?IntPtr.Zero:HubReadOnlyUninstallWindow.FindInner(raw,creation,outer);
                     if(inner==IntPtr.Zero){matchedResult="pending";continue;}
+                    stages|=32u;
                     matchedResult=observeText(handle,creation,inner,root);
                     if(!job.Owns(raw)||WaitForSingleObject(raw,0)!=258||
                        HubReadOnlyUninstallWindow.Find(raw,creation,"Diagnostic Hub 0.6.0 Uninstall")!=outer||

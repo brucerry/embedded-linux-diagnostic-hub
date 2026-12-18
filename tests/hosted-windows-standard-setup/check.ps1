@@ -276,6 +276,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
             $priorTmp=$env:TMP
             $job=$null
             $witness='pending'
+            [uint32]$stages=0
             try{
                 $env:TEMP=$temp
                 $env:TMP=$temp
@@ -293,11 +294,12 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                 $job=[HubNormalUninstallJob]::Start($install,$temp,$guard)
                 $clock=[Diagnostics.Stopwatch]::StartNew()
                 do {
-                    $witness=[HubNormalUninstallWitness]::ObserveConfirm($job,$temp,$install,$AccountSid,[long]$ownedUninstaller.bytes,$unDigest,$observe)
+                    $witness=[HubNormalUninstallWitness]::ObserveConfirm($job,$temp,$install,$AccountSid,[long]$ownedUninstaller.bytes,$unDigest,$observe,[ref]$stages)
                     if($witness -cne 'pending' -or $job.Empty){break}
                     Start-Sleep -Milliseconds 200
                 } while($clock.ElapsedMilliseconds -lt 42000)
                 Write-Output ('HUB_NORMAL_WINDOW_RESULT '+$witness)
+                Write-Output ('HUB_NORMAL_WINDOW_STAGES '+$stages.ToString('X2'))
                 if($witness -ceq 'pending'){
                     if($job.Empty){
                         Write-Output ('HUB_NORMAL_WINDOW_EARLY_EXIT '+$job.ObserveEmptyExit())

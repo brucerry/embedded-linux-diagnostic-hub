@@ -130,6 +130,7 @@ try {
         if ($line -cmatch '^HUB_NORMAL_WINDOW_RESULT (pending|scope-refused|relocation-ambiguous|identity-refused|image-refused|process-changed|window-changed|window-not-admitted|handle-not-retained|unobserved|page-unverified|uia-unavailable|uia-timeout|page-matched)$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_WINDOW_EARLY_EXIT (unavailable|launcher=0x[0-9A-F]{8}; members=([1-9]|[1-5][0-9]|6[0-5]))$') { Write-Output $line }
         if ($line -ceq 'HUB_NORMAL_WINDOW_TIMEOUT no-confirmation') { Write-Output $line }
+        if ($line -cmatch '^HUB_NORMAL_WINDOW_STAGES (00|01|03|07|0F|1F|3F)$') { Write-Output $line }
         if ($line -cmatch '^HUB_CONFIRM_FAILURE phase=(compile|observe); reason=[A-Za-z0-9-]{1,48}$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit|remove-admission); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
