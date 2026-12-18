@@ -125,7 +125,21 @@ async function prove(){
     }
     const [exit,signal]=await stop;
     assert.equal(exit,0); assert.equal(signal,null);
-    assert.equal(fs.existsSync(mount),false);
+    assert.ok(path.dirname(mount)===root && path.basename(mount).startsWith('.mount_'));
+    await expect.poll(async()=>{
+        try {
+            const answer=await invoke('/usr/bin/findmnt',['--mountpoint',mount,'-nro','FSTYPE'],{timeout:800});
+            assert.match(answer.stdout.trim(),/^fuse(?:\.[A-Za-z0-9_.-]+)?$/);
+            return 'still-mounted';
+        } catch(e){
+            if(e.code!==1 || e.stdout!=='')throw e;
+            return 'unmounted';
+        }
+    },{message:'owned-runtime-fuse-retirement',timeout:5000,intervals:[50,100,250]}).toBe('unmounted');
+    console.log('held-quit: owned FUSE mount retired');
+    await expect.poll(()=>fs.existsSync(mount),{message:'owned-runtime-directory-retirement',
+        timeout:5000,intervals:[50,100,250]}).toBe(false);
+    console.log('held-quit: owned temporary mount directory retired');
     assert.equal(sha(fs.readFileSync(image)),exact);
     console.log('Exact native AppImage held-write quit diagnostic passed; not a formal memory soak.');
 }

@@ -1,12 +1,12 @@
 name: Verify exact AppImage held-write shutdown
 'on':
   push:
-    branches: [ci/v060-appimage-held-quit-20261218]
+    branches: [ci/v060-appimage-held-quit-retirement-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-appimage-held-quit-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-appimage-held-quit-retirement-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
