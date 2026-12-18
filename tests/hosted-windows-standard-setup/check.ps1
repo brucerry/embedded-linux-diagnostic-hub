@@ -313,6 +313,14 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                 $proof=Invoke-HubOwnedNormalRemoval -PrivateHome $privateHome -Install $install -InstallationId $registration.installationId -AccountSid $AccountSid -ScopeDigest $NormalTicketDigest -UninstallerBytes $ownedUninstaller.bytes -UninstallerDigest $unDigest -AppStderrCount $appStderrCount -ScopeGuard $scopeGuard -LaunchGuard $launchGuard
             } catch {
                 $reason=switch -Exact ($_.Exception.Message){
+                    'Owned removal scope refused.' {'owned-scope-refused'}
+                    'Disposable account root refused.' {'owned-root-refused'}
+                    'Pre-removal install or registration absent.' {'initial-state-absent'}
+                    'Disposable child path already exists.' {'fixture-path-present'}
+                    'Unsafe snapshot root or ancestor.' {'snapshot-root-refused'}
+                    'Existing retention marker refused.' {'retention-marker-present'}
+                    'Retention directory identity refused.' {'retention-root-refused'}
+                    'Registry parent unavailable.' {'registry-unavailable'}
                     'Normal confirmation was not verified.' {'confirm-unverified'}
                     'Could not pin exact owned uninstaller child.' {'owned-child-unverified'}
                     'Normal remove action refused; no retry.' {'remove-refused'}

@@ -11,20 +11,20 @@ function Invoke-HubOwnedNormalRemoval {
        [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $AccountSid -or -not $ScopeGuard.Invoke()){
         throw 'Owned removal scope refused.'
     }
-    $home=Assert-PlainRetentionDirectory $PrivateHome
-    if([IO.Path]::GetFileName($home) -cnotmatch '^Hub-CI-owned-[0-9a-f]{32}$' -or
-       -not [StringComparer]::OrdinalIgnoreCase.Equals([IO.Path]::GetDirectoryName($home),$env:USERPROFILE)){
+    $ownedHome=Assert-PlainRetentionDirectory $PrivateHome
+    if([IO.Path]::GetFileName($ownedHome) -cnotmatch '^Hub-CI-owned-[0-9a-f]{32}$' -or
+       -not [StringComparer]::OrdinalIgnoreCase.Equals([IO.Path]::GetDirectoryName($ownedHome),$env:USERPROFILE)){
         throw 'Disposable account root refused.'
     }
     $registry='Software\Microsoft\Windows\CurrentVersion\Uninstall\DiagnosticHub-' + $InstallationId
-    if((Get-ExactOwnedInstallPresence $home $Install) -cne 'present' -or
+    if((Get-ExactOwnedInstallPresence $ownedHome $Install) -cne 'present' -or
        (Get-OwnedUninstallRegistryPresence $AccountSid $registry) -cne 'present'){
        throw 'Pre-removal install or registration absent.'
     }
     $profile=Assert-PlainRetentionDirectory (Join-Path $env:APPDATA ('DiagnosticHub/profiles/'+$InstallationId))
     $fixture=[Guid]::NewGuid().ToString('N')
-    $control=Join-Path $home ('RemovalRetention-'+$fixture)
-    $temp=Join-Path $home ('hub-normal-uninstall-'+$fixture)
+    $control=Join-Path $ownedHome ('RemovalRetention-'+$fixture)
+    $temp=Join-Path $ownedHome ('hub-normal-uninstall-'+$fixture)
     foreach($d in @($control,$temp)){
         if(Test-Path -LiteralPath $d){throw 'Disposable child path already exists.'}
         [void](New-Item -Path $d -ItemType Directory -ErrorAction Stop)
@@ -67,7 +67,7 @@ function Invoke-HubOwnedNormalRemoval {
         }while($clock.ElapsedMilliseconds -lt 95000)
         if($finishWindow -eq [IntPtr]::Zero){throw 'Normal Finish not verified.'}
         $afterState=[Func[bool]]{
-            return ((Get-ExactOwnedInstallPresence $home $Install) -ceq 'absent' -and
+            return ((Get-ExactOwnedInstallPresence $ownedHome $Install) -ceq 'absent' -and
                 (Get-OwnedUninstallRegistryPresence $AccountSid $registry) -ceq 'absent' -and
                 (Test-HubOwnedRetainedContent $baseline (Get-HubOwnedRetainedContent $profile $control)))
         }
