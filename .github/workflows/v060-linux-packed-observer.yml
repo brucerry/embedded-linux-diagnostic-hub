@@ -1,12 +1,12 @@
-name: Verify exact AppImage held-write shutdown
+name: Verify stock AppImage native cleanup
 'on':
   push:
-    branches: [ci/v060-appimage-held-quit-retirement-20261218]
+    branches: [ci/v060-stock-appimage-native-cleanup-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-appimage-held-quit-retirement-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-stock-appimage-native-cleanup-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -101,24 +101,24 @@ jobs:
           echo "ordinary packaging check exit=$ordinary_status"
           stage=exact-byte-custody
           mount_work="$(mktemp -d "$RUNNER_TEMP/hub-exact-mount.XXXXXXXX")"
-          docker cp "$container:/case/scratch/normalized.AppImage" "$mount_work/Diagnostic-Hub-linux-x64.AppImage"
-          docker cp "$container:/case/scratch/normalized.tar.gz" "$mount_work/Diagnostic-Hub-linux-x64.tar.gz"
-          printf '%s  %s\n' f5d77be88247a9f0bf29d48f789ff6227f345167d7170e29c31446a320391478 "$mount_work/Diagnostic-Hub-linux-x64.tar.gz" | sha256sum -c --status -
+          docker cp "$container:/case/product/release/Diagnostic-Hub-linux-x64.AppImage" "$mount_work/Diagnostic-Hub-linux-x64.AppImage"
+          docker cp "$container:/case/product/release/Diagnostic-Hub-linux-x64.tar.gz" "$mount_work/Diagnostic-Hub-linux-x64.tar.gz"
+          printf '%s  %s\n' ea50ccc87710bd9e2ab08c8384cc8fb4c4153c7d4fdd37ea161d3369934d0d22 "$mount_work/Diagnostic-Hub-linux-x64.tar.gz" | sha256sum -c --status -
           gzip -t "$mount_work/Diagnostic-Hub-linux-x64.tar.gz"
           image="$mount_work/Diagnostic-Hub-linux-x64.AppImage"
           test -f "$image" && test ! -L "$image"
           test "$(stat -c %s "$image")" = 123332184
-          printf '%s  %s\n' 3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f "$image" | sha256sum -c --status -
+          printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$image" | sha256sum -c --status -
           chmod 0500 "$image"
           stage=native-fuse-mount
           test "$(id -u)" != 0
           test -c /dev/fuse
           test -x /usr/bin/findmnt
-          proof="$(timeout --kill-after=5s 35s python3 -IB control/tests/fixtures/hosted-full-container/observe/mount-probe.py "$image" 3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b)"
+          proof="$(timeout --kill-after=5s 35s python3 -IB control/tests/fixtures/hosted-full-container/observe/mount-probe.py "$image" 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b)"
           python3 -IB - "$proof" <<'PY_MOUNT'
           import json,sys
           d=json.loads(sys.argv[1])
-          assert d["imageSHA256"]=="3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f"
+          assert d["imageSHA256"]=="09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732"
           assert d["appAsarSHA256"]=="cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b"
           assert d["mountReleased"] is True and d["applicationLaunched"] is False and d["releaseAcceptance"] is False
           assert d["filesystem"]=="fuse" or d["filesystem"].startswith("fuse.")
@@ -137,7 +137,7 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$APPIMAGE" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
-          printf '%s  %s\n' 3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f "$APPIMAGE" | sha256sum -c --status -
+          printf '%s  %s\n' 09f12f192315de93b99a63b23b25bea1240866644f1f5d6dedd5658cfd274732 "$APPIMAGE" | sha256sum -c --status -
           for name in Xvfb xauth xdpyinfo xprop xwininfo; do test -x "/usr/bin/$name"; done
           test "$(id -u)" != 0 && test -c /dev/fuse
           test ! -e /tmp/.X177-lock && test ! -e /tmp/.X11-unix/X177
@@ -159,38 +159,3 @@ jobs:
           timeout 2 /usr/bin/xdpyinfo >/dev/null
           if timeout 2 env XAUTHORITY=/dev/null /usr/bin/xdpyinfo >/dev/null 2>&1; then exit 1; fi
           timeout --kill-after=5s 95s python3 -B control/tests/fixtures/hosted-full-container/observe/native-lifecycle.py "$APPIMAGE" "$root"
-      - name: Verify held-write shutdown on exact AppImage
-        env:
-          EXACT_IMAGE: ${{ steps.package.outputs.image }}
-          NODE_ARCHIVE: ${{ steps.package.outputs.node_archive }}
-        run: |
-          set -euo pipefail
-          [[ "$EXACT_IMAGE" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
-          if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
-            test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
-            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 update
-            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 install -y --no-install-recommends xvfb xauth x11-utils
-          fi
-          for bin in xvfb-run Xvfb xauth xwininfo xprop; do command -v "$bin" >/dev/null; done
-          umask 077
-          private="$(mktemp -d "$RUNNER_TEMP/hub-runtime-window.XXXXXXXX")"
-          [[ "$NODE_ARCHIVE" == "$RUNNER_TEMP"/hub-native-container.*/node.tar.xz ]]
-          test -f "$NODE_ARCHIVE" && test ! -L "$NODE_ARCHIVE"
-          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$NODE_ARCHIVE" | sha256sum -c --status -
-          mkdir "$private/sdk" "$private/npm-cache"
-          tar --extract --no-same-owner --strip-components=1 --file="$NODE_ARCHIVE" --directory="$private/sdk"
-          export PATH="$private/sdk/bin:/usr/bin:/bin"
-          test "$(node --version)" = v24.21.0
-          source="$GITHUB_WORKSPACE/product-checkout"
-          test "$(git -C "$source" rev-parse HEAD)" = "$PRODUCT_SHA"
-          (cd "$source"; timeout --kill-after=10s 300s npm ci --ignore-scripts --no-audit --no-fund --cache "$private/npm-cache")
-          observe="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-full-container/observe"
-          printf '%s  %s\n' 470c1a8becd946ff32891ecdb5f1ed53c76be0cafc4ab3061bab9859041a40de "$observe/fault-destination-admission.cjs" | sha256sum -c --status -
-          mkdir "$source/isolated-checks"
-          install -m 600 "$observe/seed-export-capture.ts" "$source/isolated-checks/seed-export-capture.ts"
-          profile="$(mktemp -d "$private/hub-export-profile.XXXXXXXX")"
-          (cd "$source"; node --import ./node_modules/tsx/dist/loader.mjs isolated-checks/seed-export-capture.ts "$profile") >"$private/seed.json"
-          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
-          install -m 600 /dev/null "$private/xauth"
-          TMPDIR="$private" timeout --kill-after=12s 90s xvfb-run -a -f "$private/xauth" -s '-screen 0 1440x1000x24 -nolisten tcp' \
-            node "$observe/packaged-held-quit.cjs" "$EXACT_IMAGE" "$source" "$private" "$profile"

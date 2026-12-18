@@ -74,6 +74,10 @@ def stop_owned_group(child, initial):
             return
         time.sleep(.25)
 
+from collect import namespace, read_bounded, snapshot
+from mount_id import select_mount
+from teardown import verdict
+
 def run(image, root):
     assert os.getuid() != 0 and root.is_dir() and root.stat().st_uid == os.getuid()
     assert root.stat().st_mode & 0o077 == 0
@@ -119,6 +123,16 @@ def run(image, root):
             observed=group(child.pid)
             owned.update(observed)
             assert observed.get(pid)==identity[3]
+            stage='admit-external-cleanup-witness'
+            observed_ns=namespace()
+            app_ns=os.stat('/proc/'+str(pid)+'/ns/mnt')
+            assert (app_ns.st_dev,app_ns.st_ino)==observed_ns
+            (mount_id, _, _)=select_mount(
+                read_bounded('/proc/self/mountinfo',2*1024*1024).decode(),
+                str(mount.parent),mount.name)
+            assert observed.get(pid)==identity[3]
+            pinned_cleanup=dict(namespace=observed_ns,started=time.monotonic_ns(),
+                owned=list(observed.items()),mount_id=mount_id,mount_path=str(mount))
             stage='close-owned-window'
             assert same_live_identity(identity,pstat(pid)) and window_pid(win,env)==pid
             assert same_live_identity(identity,pstat(pid))
@@ -134,6 +148,11 @@ def run(image, root):
                 if not live and not original and not fuse_at(mount) and not windows(env): break
                 time.sleep(.2)
             else: raise RuntimeError('retirement deadline')
+            stage='independent-process-and-mount-retirement'
+            early=snapshot(mount.parent,mount,list(observed))
+            time.sleep(.2)
+            late=snapshot(mount.parent,mount,list(observed))
+            assert verdict(pinned_cleanup,[early,late])=='cleanup_observed'
             accepted=True
         except (AssertionError,OSError,RuntimeError,subprocess.SubprocessError):
             raise SystemExit('native lifecycle failed at '+stage)
