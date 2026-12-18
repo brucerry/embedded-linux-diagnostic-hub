@@ -148,10 +148,12 @@ export class IndexedDbCaptureStore implements CaptureRepository {
     private recording?: Promise<void>;
     private leases = new Set<Lease>();
     private reserving = 0;
+    private leaseReleaseFailed = false;
     private releasing?: Promise<void>;
     private constructor(
         private db: IDBDatabase,
         private name: string,
+        private exportReadScope: boolean,
     ) {
         db.onversionchange = () => {
             db.close();
@@ -174,7 +176,12 @@ export class IndexedDbCaptureStore implements CaptureRepository {
         try {
             const owned = await lease(name, mode);
             if (this.closed) {
-                await owned.release();
+                try {
+                    await owned.release();
+                } catch (error) {
+                    this.leaseReleaseFailed = true;
+                    throw error;
+                }
                 throw new CaptureStorageError(
                     'io',
                     'Capture database closed while acquiring ownership.',
@@ -186,6 +193,9 @@ export class IndexedDbCaptureStore implements CaptureRepository {
                     (closing ??= (async () => {
                         try {
                             await owned.release();
+                        } catch (error) {
+                            this.leaseReleaseFailed = true;
+                            throw error;
                         } finally {
                             this.leases.delete(tracked);
                         }
@@ -198,6 +208,12 @@ export class IndexedDbCaptureStore implements CaptureRepository {
         }
     }
     static async open(name = 'diagnostic-hub-captures-v1') {
+        return this.openStore(name, false);
+    }
+    static async openExportReader(name = 'diagnostic-hub-captures-v1') {
+        return this.openStore(name, true);
+    }
+    private static async openStore(name: string, exportReadScope: boolean) {
         if (!isSecureContext || !globalThis.indexedDB || !navigator.locks)
             throw new CaptureStorageError(
                 'unsupported',
@@ -210,6 +226,14 @@ export class IndexedDbCaptureStore implements CaptureRepository {
             let rejected = false;
             let upgradeFailure: CaptureStorageError | undefined;
             opening.onupgradeneeded = (event) => {
+                if (exportReadScope) {
+                    upgradeFailure = new CaptureStorageError(
+                        'unsupported',
+                        'Export cannot change capture schema.',
+                    );
+                    opening.transaction!.abort();
+                    return;
+                }
                 try {
                     if (event.oldVersion > 0)
                         captureSchema(opening.result, opening.transaction!, false);
@@ -253,7 +277,7 @@ export class IndexedDbCaptureStore implements CaptureRepository {
                 );
             };
         });
-        const store = new IndexedDbCaptureStore(db, name);
+        const store = new IndexedDbCaptureStore(db, name, exportReadScope);
         try {
             if (
                 !['captures', 'frames', 'settings', 'results'].every((name) =>
@@ -268,7 +292,7 @@ export class IndexedDbCaptureStore implements CaptureRepository {
                 db,
                 db.transaction(['captures', 'frames', 'settings', 'results'], 'readonly'),
             );
-            await store.recover();
+            if (!exportReadScope) await store.recover();
             return store;
         } catch (error) {
             db.close();
@@ -284,6 +308,11 @@ export class IndexedDbCaptureStore implements CaptureRepository {
         body: (tx: IDBTransaction) => Promise<T>,
     ) {
         this.check();
+        if (this.exportReadScope && mode !== 'readonly')
+            throw new CaptureStorageError(
+                'unsupported',
+                'Export reader cannot write capture storage.',
+            );
         const tx = this.db.transaction(stores, mode),
             done = completed(tx);
         // Install rejection handling before requests, including validation failures that abort explicitly.
@@ -721,6 +750,14 @@ export class IndexedDbCaptureStore implements CaptureRepository {
         this.db.close();
         this.closed = true;
         if (failure) throw failure;
+    }
+    async closeExportReader(): Promise<true> {
+        if (!this.exportReadScope)
+            throw new CaptureStorageError('unsupported', 'Export reader scope is not owned.');
+        await this.close();
+        if (this.leaseReleaseFailed || this.leases.size || this.reserving)
+            throw new CaptureStorageError('io', 'Export reader cleanup is unconfirmed.');
+        return true;
     }
     async pin() {
         this.check();

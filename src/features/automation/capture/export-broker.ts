@@ -1,3 +1,4 @@
+import { consumeClosedExportScope } from './closed-export-scope';
 import { captureScope } from '../../../../shared/capture-query';
 import {
     CaptureStorageError,
@@ -151,7 +152,10 @@ export class CaptureExportBroker {
             .catch((error) => {
                 // Our exact cancellation object proves a controlled stop. Every other iterator
                 // failure is conservatively unclassified: its nested finalizers may have failed.
-                if (job.stopError === undefined || error !== job.stopError) {
+                if (
+                    (job.stopError === undefined || error !== job.stopError) &&
+                    !consumeClosedExportScope(iterator, error)
+                ) {
                     if (!job.iteratorFailed) job.iteratorFailure = error;
                     job.iteratorFailed = true;
                 }

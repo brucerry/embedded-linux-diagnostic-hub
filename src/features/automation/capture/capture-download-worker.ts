@@ -1,3 +1,4 @@
+import { visiblyClosedExportScope } from './closed-export-scope';
 import { IndexedDbCaptureStore } from './indexeddb-store';
 import { IndexedDbConsoleJournal } from './indexeddb-console';
 import { consoleExportSource } from './console-export-source';
@@ -65,8 +66,12 @@ const lazyCaptures: ExportReportSource = {
     filename: 'automation-results',
     validateScope: captureScope,
     pin: async () => (await captures()).pin(),
-    async *streamReport(format, scope, through, progress) {
-        yield* captureExportSource(await captures()).streamReport(format, scope, through, progress);
+    streamReport(format, scope, through, progress) {
+        return visiblyClosedExportScope(
+            () => IndexedDbCaptureStore.openExportReader(),
+            (reader) => captureExportSource(reader).streamReport(format, scope, through, progress),
+            (reader) => reader.closeExportReader(),
+        );
     },
 };
 const broker = () =>
