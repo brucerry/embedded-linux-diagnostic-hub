@@ -140,6 +140,8 @@ public static class HubOwnedConfirmOpen {
                                             "WindowsPowerShell","v1.0","powershell.exe");
                                         denied=ParentOf(e.process,e.pid)!=worker ? "probe-descendant-other-parent" :
                                             Same(seen,systemPowerShell) ? "probe-descendant-system-powershell" :
+                                            HubDebugImageWitness.Matches(e.imageFile,workerBytes,workerHash) ? "probe-descendant-mapped-app" :
+                                            Same(System.IO.Path.GetFileName(seen),"powershell.exe") ? "probe-descendant-other-powershell" :
                                             "probe-descendant-worker-other";
                                     } catch { }
                                     Ensure(false,denied); // Diagnosis only; the existing stop remains unconditional.
