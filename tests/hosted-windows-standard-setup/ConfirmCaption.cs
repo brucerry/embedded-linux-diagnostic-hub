@@ -58,6 +58,41 @@ public static class HubReadOnlyUninstallWindow {
         if(matches.Count==0)return IntPtr.Zero;
         return Live(retained,pid,created)&&Own(outer,pid)&&InnerCandidate(matches[0],outer,pid)?matches[0]:IntPtr.Zero;
     }
+    public static uint ClassifyDiagnosticSurface(bool visible,bool enabled,bool dialog,string title) {
+        uint flags=1;
+        if(visible)flags|=2;
+        if(enabled)flags|=4;
+        if(dialog)flags|=8;
+        if(String.Equals(title,"Diagnostic Hub 0.6.0 Uninstall",StringComparison.Ordinal))flags|=16;
+        else if(String.Equals(title,"Diagnostic Hub Setup 0.6.0",StringComparison.Ordinal))flags|=32;
+        else if(!String.IsNullOrEmpty(title))flags|=64;
+        else flags|=128;
+        if(visible&&enabled&&dialog){
+            if((flags&16u)!=0)flags|=256u;
+            else if((flags&32u)!=0)flags|=512u;
+            else flags|=1024u;
+        }
+        return flags;
+    }
+    // Diagnostics only. Never supply or change the existing action-admission handle.
+    public static uint ClassifyOwnedSurfaces(IntPtr handle,long created) {
+        if(!OperatingSystem.IsWindows())return 2048u;
+        uint pid=GetProcessId(handle), aggregate=0, scanned=0, matches=0;
+        if(!Live(handle,pid,created))return 2048u;
+        if(!EnumWindows((hwnd,unused)=>{
+            if(++scanned>4096)return false;
+            if(!Own(hwnd,pid))return true;
+            if(++matches>32)return false;
+            var cls=new StringBuilder(32);var caption=new StringBuilder(256);
+            bool dialog=GetClassName(hwnd,cls,cls.Capacity)==6&&cls.ToString()=="#32770";
+            int chars=GetWindowText(hwnd,caption,caption.Capacity);
+            if(Own(hwnd,pid))
+                aggregate|=ClassifyDiagnosticSurface(IsWindowVisible(hwnd),IsWindowEnabled(hwnd),dialog,
+                   chars>0?caption.ToString():null);
+            return true;
+        },IntPtr.Zero)||!Live(handle,pid,created))return 2048u;
+        return aggregate|4096u;
+    }
     public static IntPtr Find(IntPtr retainedPidHandle,long created,string fixedCaption) {
         if(fixedCaption==null||fixedCaption.Length<3||fixedCaption.Length>120||
             !fixedCaption.StartsWith("Diagnostic Hub",StringComparison.Ordinal)||
