@@ -127,6 +127,7 @@ try {
     Write-Output ('::notice title=Windows owned Confirm diagnostic::' + ($diag | ConvertTo-Json -Compress))
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|owned-confirm-compiled|owned-confirm-readonly-retired)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_FAMILIES setup=[0-9]{1,3}; quit=[0-9]{1,3}; capture=[0-9]{1,3}; connection=[0-9]{1,3}; runtime=[0-9]{1,3}; other=[0-9]{1,3}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR chars=([0-9]{1,4}|1[0-6][0-9]{3})$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_WINDOW_RESULT (pending|scope-refused|relocation-ambiguous|identity-refused|image-refused|process-changed|window-changed|window-not-admitted|handle-not-retained|unobserved|page-unverified|uia-unavailable|uia-timeout|page-matched|page-matched-readonly-structure)$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_WINDOW_EARLY_EXIT (unavailable|launcher=0x[0-9A-F]{8}; members=([1-9]|[1-5][0-9]|6[0-5]))$') { Write-Output $line }

@@ -225,7 +225,25 @@ try {
             if(-not $appStderr.Wait(3000)){throw 'Installed app stderr did not close.'}
             $appStderrCount=$appStderr.Result.Length
             if($appStderrCount -gt 16384){throw 'Installed app stderr exceeded bound.'}
+            function Get-HubAppStderrFamilies([string]$Text) {
+                if ($Text.Length -gt 16384) { throw 'Application error-output classification bounded.' }
+                $lines=@($Text -split '\r?\n' | Where-Object { $_.Length -gt 0 })
+                if ($lines.Count -gt 128) { throw 'Application error-output line count bounded.' }
+                [int]$setup=0;[int]$quit=0;[int]$capture=0;[int]$connection=0;[int]$runtime=0;[int]$other=0
+                foreach($line in $lines) {
+                    switch -CaseSensitive -Regex ($line) {
+                        '^Setup (acknowledgement unavailable|worker refused):' { $setup++; break }
+                        '^Quit cleanup blocked:' { $quit++; break }
+                        '^(Console reader cleanup:|Capture cleanup:|Native Results export cleanup not confirmed\.$)' { $capture++; break }
+                        '^Connection attempt ended before quit:' { $connection++; break }
+                        '^\[[0-9]{1,10}:[0-9]{1,12}/[0-9]{6}\.[0-9]{3,6}:(?:INFO|WARNING|ERROR|FATAL):' { $runtime++; break }
+                        default { $other++ }
+                    }
+                }
+                return ('setup={0}; quit={1}; capture={2}; connection={3}; runtime={4}; other={5}' -f $setup,$quit,$capture,$connection,$runtime,$other)
+            }
             Write-Output ('HUB_STANDARD_SETUP_APP_STDERR chars=' + $appStderrCount)
+            if($appStderrCount -gt 0){Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_FAMILIES ' + (Get-HubAppStderrFamilies $appStderr.Result))}
         }
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
