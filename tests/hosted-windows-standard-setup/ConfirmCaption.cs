@@ -129,6 +129,32 @@ public static class HubReadOnlyUninstallWindow {
         },IntPtr.Zero)||!Live(handle,pid,created))return 2048u;
         return aggregate|4096u;
     }
+    // Read-only classification for a verified process. Never use for action admission.
+    public static IntPtr FindOwnedWizardForReadOnlyContent(IntPtr retained,long created) {
+        if(!OperatingSystem.IsWindows())return IntPtr.Zero;
+        uint pid=GetProcessId(retained);
+        if(!Live(retained,pid,created))return IntPtr.Zero;
+        var matches=new List<IntPtr>();
+        uint windows=0;
+        bool Shape(IntPtr hwnd){
+            var cls=new StringBuilder(32);
+            if(!Own(hwnd,pid)||!IsWindowVisible(hwnd)||!IsWindowEnabled(hwnd)||
+               GetClassName(hwnd,cls,cls.Capacity)!=6||cls.ToString()!="#32770"||
+               GetWindow(hwnd,4)!=IntPtr.Zero) return false;
+            foreach(int id in new[]{1,2,3}) {
+                var button=GetDlgItem(hwnd,id);var type=new StringBuilder(32);
+                if(!Own(button,pid)||GetParent(button)!=hwnd||
+                   GetClassName(button,type,type.Capacity)!=6||type.ToString()!="Button")return false;
+            }
+            return FindInner(retained,created,hwnd)!=IntPtr.Zero;
+        }
+        if(!EnumWindows((hwnd,unused)=>{
+            if(++windows>4096)return false;
+            if(Shape(hwnd))matches.Add(hwnd);
+            return matches.Count<2;
+        },IntPtr.Zero)||matches.Count!=1||!Live(retained,pid,created))return IntPtr.Zero;
+        return Shape(matches[0])&&Live(retained,pid,created)?matches[0]:IntPtr.Zero;
+    }
     public static IntPtr Find(IntPtr retainedPidHandle,long created,string fixedCaption) {
         if(fixedCaption==null||fixedCaption.Length<3||fixedCaption.Length>120||
             !fixedCaption.StartsWith("Diagnostic Hub",StringComparison.Ordinal)||

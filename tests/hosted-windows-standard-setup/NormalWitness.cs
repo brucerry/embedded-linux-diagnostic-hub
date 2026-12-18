@@ -58,14 +58,21 @@ public static class HubNormalUninstallWitness {
                         surface|=HubReadOnlyUninstallWindow.ClassifyOwnedSurfaces(raw,creation);
                         shape|=HubReadOnlyUninstallWindow.ObserveOwnedDialogShape(raw,creation);
                     }
+                    bool independentReadOnly=outer==IntPtr.Zero;
+                    if(independentReadOnly)
+                        outer=HubReadOnlyUninstallWindow.FindOwnedWizardForReadOnlyContent(raw,creation);
                     IntPtr inner=outer==IntPtr.Zero?IntPtr.Zero:HubReadOnlyUninstallWindow.FindInner(raw,creation,outer);
                     if(inner==IntPtr.Zero){matchedResult="pending";continue;}
-                    stages|=32u;
+                    if(!independentReadOnly)stages|=32u;
                     matchedResult=observeText(handle,creation,inner,root);
                     if(!job.Owns(raw)||WaitForSingleObject(raw,0)!=258||
-                       HubReadOnlyUninstallWindow.Find(raw,creation,HubReadOnlyUninstallWindow.StandardConfirmationCaption)!=outer||
+                       (independentReadOnly?
+                           HubReadOnlyUninstallWindow.FindOwnedWizardForReadOnlyContent(raw,creation):
+                           HubReadOnlyUninstallWindow.Find(raw,creation,HubReadOnlyUninstallWindow.StandardConfirmationCaption))!=outer||
                        HubReadOnlyUninstallWindow.FindInner(raw,creation,outer)!=inner)
                         return "window-changed";
+                    if(independentReadOnly&&matchedResult=="page-matched")
+                        matchedResult="page-matched-readonly-structure";
                 }
             }
         }

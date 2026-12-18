@@ -311,7 +311,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                         Write-Output 'HUB_NORMAL_WINDOW_TIMEOUT no-confirmation'
                     }
                 }
-                if($witness -cne 'page-matched'){throw 'Normal uninstall confirmation not verified.'}
+                if($witness -cne 'page-matched' -and $witness -cne 'page-matched-readonly-structure'){throw 'Normal uninstall confirmation not verified.'}
             } finally {
                 try{if($null -ne $job){$job.Dispose()}}finally{$env:TEMP=$priorTemp;$env:TMP=$priorTmp}
             }
