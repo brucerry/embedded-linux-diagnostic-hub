@@ -1,12 +1,12 @@
-name: Verify exact AppImage native launch and clean shutdown
+name: Verify exact AppImage held-write shutdown
 'on':
   push:
-    branches: [ci/v060-appimage-owned-close-20261218]
+    branches: [ci/v060-appimage-held-quit-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-appimage-owned-close-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-appimage-held-quit-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -159,3 +159,38 @@ jobs:
           timeout 2 /usr/bin/xdpyinfo >/dev/null
           if timeout 2 env XAUTHORITY=/dev/null /usr/bin/xdpyinfo >/dev/null 2>&1; then exit 1; fi
           timeout --kill-after=5s 95s python3 -B control/tests/fixtures/hosted-full-container/observe/native-lifecycle.py "$APPIMAGE" "$root"
+      - name: Verify held-write shutdown on exact AppImage
+        env:
+          EXACT_IMAGE: ${{ steps.package.outputs.image }}
+          NODE_ARCHIVE: ${{ steps.package.outputs.node_archive }}
+        run: |
+          set -euo pipefail
+          [[ "$EXACT_IMAGE" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
+          if ! (command -v xvfb-run && command -v Xvfb && command -v xauth && command -v xwininfo && command -v xprop); then
+            test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 update
+            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 install -y --no-install-recommends xvfb xauth x11-utils
+          fi
+          for bin in xvfb-run Xvfb xauth xwininfo xprop; do command -v "$bin" >/dev/null; done
+          umask 077
+          private="$(mktemp -d "$RUNNER_TEMP/hub-runtime-window.XXXXXXXX")"
+          [[ "$NODE_ARCHIVE" == "$RUNNER_TEMP"/hub-native-container.*/node.tar.xz ]]
+          test -f "$NODE_ARCHIVE" && test ! -L "$NODE_ARCHIVE"
+          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$NODE_ARCHIVE" | sha256sum -c --status -
+          mkdir "$private/sdk" "$private/npm-cache"
+          tar --extract --no-same-owner --strip-components=1 --file="$NODE_ARCHIVE" --directory="$private/sdk"
+          export PATH="$private/sdk/bin:/usr/bin:/bin"
+          test "$(node --version)" = v24.21.0
+          source="$GITHUB_WORKSPACE/product-checkout"
+          test "$(git -C "$source" rev-parse HEAD)" = "$PRODUCT_SHA"
+          (cd "$source"; timeout --kill-after=10s 300s npm ci --ignore-scripts --no-audit --no-fund --cache "$private/npm-cache")
+          observe="$GITHUB_WORKSPACE/control/tests/fixtures/hosted-full-container/observe"
+          printf '%s  %s\n' 470c1a8becd946ff32891ecdb5f1ed53c76be0cafc4ab3061bab9859041a40de "$observe/fault-destination-admission.cjs" | sha256sum -c --status -
+          mkdir "$source/isolated-checks"
+          install -m 600 "$observe/seed-export-capture.ts" "$source/isolated-checks/seed-export-capture.ts"
+          profile="$(mktemp -d "$private/hub-export-profile.XXXXXXXX")"
+          (cd "$source"; node --import ./node_modules/tsx/dist/loader.mjs isolated-checks/seed-export-capture.ts "$profile") >"$private/seed.json"
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          install -m 600 /dev/null "$private/xauth"
+          TMPDIR="$private" timeout --kill-after=12s 90s xvfb-run -a -f "$private/xauth" -s '-screen 0 1440x1000x24 -nolisten tcp' \
+            node "$observe/packaged-held-quit.cjs" "$EXACT_IMAGE" "$source" "$private" "$profile"
