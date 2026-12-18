@@ -1,12 +1,12 @@
-name: Verify normalized Linux extraction modes and mount
+name: Verify exact Linux archive launch and clean shutdown
 'on':
   push:
-    branches: [ci/v060-normalized-linux-mode-fix-20261218]
+    branches: [ci/v060-normalized-tar-launch-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-linux-mode-fix-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-tar-launch-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -117,3 +117,29 @@ jobs:
           [[ "$ordinary_status" =~ ^[0-9]{1,3}$ ]]
           [[ "$image" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
           printf 'image=%s\nordinary_status=%s\nnode_archive=%s\n' "$image" "$ordinary_status" "$scratch/node.tar.xz" >> "$GITHUB_OUTPUT"
+          test ! -e product-checkout/dist-electron
+          docker cp "$container:/case/product/dist-electron" product-checkout/dist-electron
+          printf 'archive=%s\n' "$mount_work/Diagnostic-Hub-linux-x64.tar.gz" >> "$GITHUB_OUTPUT"
+      - name: Launch exact archive app under a private display and verify clean shutdown
+        env:
+          TARBALL: ${{ steps.package.outputs.archive }}
+          NODE_ARCHIVE: ${{ steps.package.outputs.node_archive }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$TARBALL" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.tar.gz ]]
+          [[ "$NODE_ARCHIVE" == "$RUNNER_TEMP"/hub-native-container.*/node.tar.xz ]]
+          test "$(id -u)" != 0
+          test -x /usr/bin/Xvfb && test -x /usr/bin/xdpyinfo && test -x /usr/bin/xauth
+          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$NODE_ARCHIVE" | sha256sum -c --status -
+          work="$(mktemp -d "$RUNNER_TEMP/hub-owned-archive-runtime.XXXXXXXX")"
+          mkdir -m 700 "$work/node" "$work/run"
+          tar -xJf "$NODE_ARCHIVE" --strip-components=1 --no-same-owner --no-same-permissions -C "$work/node"
+          export PATH="$work/node/bin:$PATH"
+          (
+            cd product-checkout
+            test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+            printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json | sha256sum -c --status -
+            ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+          )
+          timeout 120 bash control/tests/fixtures/hosted-full-container/observe/launch.sh "$TARBALL" "$PWD/product-checkout" "$work/run" "$work/node/bin/node"
