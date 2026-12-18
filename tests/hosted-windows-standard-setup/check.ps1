@@ -298,6 +298,13 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                     Start-Sleep -Milliseconds 200
                 } while($clock.ElapsedMilliseconds -lt 42000)
                 Write-Output ('HUB_NORMAL_WINDOW_RESULT '+$witness)
+                if($witness -ceq 'pending'){
+                    if($job.Empty){
+                        Write-Output ('HUB_NORMAL_WINDOW_EARLY_EXIT '+$job.ObserveEmptyExit())
+                    }else{
+                        Write-Output 'HUB_NORMAL_WINDOW_TIMEOUT no-confirmation'
+                    }
+                }
                 if($witness -cne 'page-matched'){throw 'Normal uninstall confirmation not verified.'}
             } finally {
                 try{if($null -ne $job){$job.Dispose()}}finally{$env:TEMP=$priorTemp;$env:TMP=$priorTmp}

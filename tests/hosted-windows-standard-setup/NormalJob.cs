@@ -55,6 +55,16 @@ public sealed class HubNormalUninstallJob : IDisposable {
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll",SetLastError=true)] static extern uint ResumeThread(IntPtr h);
     [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr h,uint ms);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr h,out uint code);
+    public string ObserveEmptyExit() {
+        if(!OperatingSystem.IsWindows()||!started||job==IntPtr.Zero||launch.process==IntPtr.Zero) return "unavailable";
+        int n=Marshal.SizeOf<Accounting>();
+        if(!QueryInformationJobObject(job,1,out Accounting info,n,out uint read)||read!=n||info.active!=0||info.total==0)
+            return "unavailable";
+        if(WaitForSingleObject(launch.process,0)!=0||!GetExitCodeProcess(launch.process,out uint exit))
+            return "unavailable";
+        return "launcher=0x"+exit.ToString("X8")+"; members="+Math.Min(info.total,65u);
+    }
     [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
     static extern bool CreateProcess(string application,StringBuilder command,IntPtr pa,IntPtr ta,
         bool inherit,uint flags,IntPtr env,string dir,ref Startup cfg,out ProcessInfo result);
