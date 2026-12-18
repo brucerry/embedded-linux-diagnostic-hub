@@ -250,7 +250,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         if (Test-Path -LiteralPath $control) { throw 'Owned control already exists.' }
         [void](New-Item -Path $control -ItemType Directory)
         [IO.File]::WriteAllText((Join-Path $control 'outside-control.txt'),'Hub Confirm external fixture.')
-        # Map only same-run verified bundle files and the two bounded installation records.
+        # Map only same-run verified bundle files and the three bounded installation records.
         $expectedInstallFiles = [Collections.Generic.Dictionary[string,long]]::new([StringComparer]::OrdinalIgnoreCase)
         [long]$expectedInstallBytes = 0
         foreach ($entry in $release.files) {
@@ -265,6 +265,17 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
             $expectedInstallFiles.Add($recordItem.Name,$recordItem.Length)
             $expectedInstallBytes += $recordItem.Length
         }
+        # The setup transaction writes ownership separately from the release manifest.
+        $ownerPath = Join-Path $install '.diagnostic-hub-ownership.json'
+        $ownerItem = Get-Item -LiteralPath $ownerPath -Force -ErrorAction Stop
+        if ($ownerItem -isnot [IO.FileInfo] -or ($ownerItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $ownerItem.Length -le 0 -or $ownerItem.Length -gt 16384) { throw 'Installed ownership record is not bounded and ordinary.' }
+        $ownerRecord = Get-Content -LiteralPath $ownerPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        if ($ownerRecord.schemaVersion -ne 1 -or $ownerRecord.product -cne 'dev.diagnostichub.desktop' -or
+            $ownerRecord.installationId -cne $registration.installationId -or
+            -not [StringComparer]::OrdinalIgnoreCase.Equals($ownerRecord.root,$install) -or
+            $ownerRecord.transactionId -cnotmatch '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$') { throw 'Installed ownership record did not bind.' }
+        $expectedInstallFiles.Add($ownerItem.Name,$ownerItem.Length)
+        $expectedInstallBytes += $ownerItem.Length
         $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations;ExpectedInstallFiles=$expectedInstallFiles;ExpectedInstallBytes=$expectedInstallBytes}
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-started'
         $beforeConfirm = Get-ConfirmState @confirmState

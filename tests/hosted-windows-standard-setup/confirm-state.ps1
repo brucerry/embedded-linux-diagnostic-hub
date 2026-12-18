@@ -39,7 +39,7 @@ function Get-ConfirmState {
     try {
         $info = [ordered]@{}
         $snapshotPart='install'
-        if ($null -eq $ExpectedInstallFiles -or $ExpectedInstallFiles.Count -ne 76 -or $ExpectedInstallBytes -le 0 -or $ExpectedInstallBytes -gt 2147483648) { throw 'Snapshot byte limit exceeded.' }
+        if ($null -eq $ExpectedInstallFiles -or $ExpectedInstallFiles.Count -ne 77 -or $ExpectedInstallBytes -le 0 -or $ExpectedInstallBytes -gt 2147483648) { throw 'Snapshot byte limit exceeded.' }
         $info.install = Get-ConfirmTree $Install 500 $ExpectedInstallBytes $ExpectedInstallFiles
         $snapshotPart='profile'
         $info.profile = Get-ConfirmTree $Profile 1000 134217728
