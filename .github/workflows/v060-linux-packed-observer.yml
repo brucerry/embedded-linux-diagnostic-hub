@@ -1,12 +1,12 @@
-name: Verify normalized Linux download pair
+name: Compare hosted normalized AppImage sections
 'on':
   push:
-    branches: [ci/v060-normalized-linux-pair-20261218]
+    branches: [ci/v060-normalized-section-witness-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-linux-pair-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-section-witness-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -46,7 +46,7 @@ jobs:
             install -m 644 "control/tests/fixtures/hosted-full-container/$name" "$scratch/$name"
           done
           mkdir "$scratch/observe"
-          for name in verify.py content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt packed-content.sha256 stage.py normalized-stage.sh; do
+          for name in verify.py content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt packed-content.sha256 stage.py normalized-stage.sh normalized-custody.py normalized-local-reference.json; do
             install -m 644 "control/tests/fixtures/hosted-full-container/observe/$name" "$scratch/observe/$name"
           done
           stage=pinned-node-download

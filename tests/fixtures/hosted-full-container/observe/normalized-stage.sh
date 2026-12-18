@@ -43,6 +43,23 @@ cat "$runtime" "$work/inner.sq" > "$image"
 printf '%s  %s\n' 3681fc85bae69106c98d39c299242311a3e4f33b4b1a7786d1c0033fb4b1c0e5 "$(dirname "$block")/blockmap/blockmap.js" | sha256sum -c --status -
 test "$(/opt/node/bin/node -p 'process.versions.zlib')" = 1.3.2.1-motley-8002e91
 timeout 40 /opt/node/bin/node -e 'require(process.argv[1]).appendBlockmap(process.argv[2]).catch(()=>{process.exitCode=1})' "$block" "$image"
+stage=report-appimage-sections
+printf '%s  %s
+' 43d1308d643739ad25e9c47a52a78e80c1f7c1d6528b48c0ac6fedd3632d5ef7 /case/observe/normalized-local-reference.json | sha256sum -c --status -
+python3 -IB /case/observe/normalized-custody.py "$work/stage" "$image" "$work/inner.sq" >"$work/manifest.json"
+python3 -IB - "$work/manifest.json" <<'PYSECTIONS'
+import json,sys
+a=json.load(open('/case/observe/normalized-local-reference.json'))
+b=json.load(open(sys.argv[1]))
+for k in ('runtime','squashfs','blockmap','image'):
+ print('normalized-section',k,'local='+a[k],'hosted='+b[k],'match='+str(a[k]==b[k]))
+x={e['path']:e for e in a['entries']}; y={e['path']:e for e in b['entries']}
+missing=set(x)-set(y); extra=set(y)-set(x)
+diff=[k for k in sorted(set(x)&set(y)) if x[k]!=y[k]]
+print('normalized-entries',len(x),len(y),'missing',len(missing),'extra',len(extra),'different',len(diff))
+for k in diff[:24]:
+ print('normalized-entry-diff',repr(k),sorted(f for f in set(x[k])|set(y[k]) if x[k].get(f)!=y[k].get(f)))
+PYSECTIONS
 stage=normalized-tar
 archiver=( "$ELECTRON_BUILDER_CACHE"/7zip@1.0.0/7zip-linux-x64-*/bin/7zz )
 test "${#archiver[@]}" = 1
