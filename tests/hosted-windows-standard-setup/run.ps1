@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source, [switch]$PrepareNormalRemoval)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source, [switch]$PrepareNormalRemoval, [switch]$ObserveNormalWindow)
 $ErrorActionPreference = 'Stop'
+if($ObserveNormalWindow -and -not $PrepareNormalRemoval){throw 'Window observation requires staged normal preflight.'}
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -74,7 +75,7 @@ try {
     $normalDigest=$null
     if($PrepareNormalRemoval) {
         if($env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{6,19}$'){ throw 'Missing hosted run identity.' }
-        foreach($support in @('scope-handoff.ps1','hosted-scope.ps1')){
+        foreach($support in @('scope-handoff.ps1','hosted-scope.ps1','NormalJob.cs','NormalWitness.cs')){
             $original=Read-Ordinary (Join-Path $PSScriptRoot $support) 32768
             $dest=Join-Path $root $support
             Copy-Item -LiteralPath $original.FullName -Destination $dest
@@ -104,6 +105,7 @@ try {
     } else {
         foreach($arg in @('-HostedScopeDigest',$scopeDigest,'-ObserveConfirm')){ $start.ArgumentList.Add($arg) }
     }
+    if($ObserveNormalWindow){$start.ArgumentList.Add('-ObserveNormalWindow')}
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 1000 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -125,6 +127,7 @@ try {
     Write-Output ('::notice title=Windows owned Confirm diagnostic::' + ($diag | ConvertTo-Json -Compress))
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|owned-confirm-compiled|owned-confirm-readonly-retired)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_NORMAL_WINDOW_RESULT (pending|scope-refused|relocation-ambiguous|identity-refused|image-refused|process-changed|window-changed|window-not-admitted|handle-not-retained|unobserved|page-unverified|uia-unavailable|uia-timeout|page-matched)$') { Write-Output $line }
         if ($line -cmatch '^HUB_CONFIRM_FAILURE phase=(compile|observe); reason=[A-Za-z0-9-]{1,48}$') { Write-Output $line }
         if ($line -cmatch '^owned-install-stage (welcome|location|options|review|finish) confirmed after-ms=[0-9]{1,6}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_FAILURE phase=(setup-start|welcome|location|options|review|finish|installer-exit|installed-inventory|app-launch-exit|remove-admission); reason=(stage-timeout|early-exit|finish-missing-record|action-refused|other)$') { Write-Output $line }
@@ -143,6 +146,12 @@ try {
     if($PrepareNormalRemoval){
         $normal=@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE standard-owned-normal-removal-prepared' })
         if($normal.Count -ne 1){throw 'Expected exactly one normal non-removal preflight milestone.'}
+        if($ObserveNormalWindow){
+            if(@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE standard-owned-normal-window-no-removal' }).Count -ne 1){
+                throw 'Expected exactly one normal window observation with no removal.'
+            }
+            Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-window-no-removal'
+        }
     } else {
     if (@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired' }).Count -ne 1) { throw 'Expected one verified no-click Confirm milestone.' }
     }

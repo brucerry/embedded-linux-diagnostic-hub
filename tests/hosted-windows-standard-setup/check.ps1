@@ -3,8 +3,9 @@ param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
       [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [ValidatePattern('^[a-f0-9]{64}$')][string]$HostedScopeDigest, [switch]$ObserveConfirm,
       [switch]$PrepareNormalRemoval,[ValidatePattern('^[a-f0-9]{64}$')][string]$NormalTicketDigest,
-      [ValidatePattern('^[1-9][0-9]{6,19}$')][string]$ExpectedRunId)
+      [ValidatePattern('^[1-9][0-9]{6,19}$')][string]$ExpectedRunId,[switch]$ObserveNormalWindow)
 $ErrorActionPreference = 'Stop'
+if($ObserveNormalWindow -and (-not $PrepareNormalRemoval -or $ObserveConfirm)){throw 'Refused mixed removal modes.'}
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 if($ObserveConfirm) {
     Write-Output 'HUB_SETUP_MILESTONE owned-confirm-loading'
@@ -15,6 +16,9 @@ if($ObserveConfirm) {
         throw 'Confirm helper compilation unsuccessful.'
     }
     Write-Output 'HUB_SETUP_MILESTONE owned-confirm-compiled'
+} elseif ($ObserveNormalWindow) {
+    $NormalObserverCompile=$true
+    . (Join-Path $PSScriptRoot 'confirm-load.ps1')
 } else { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs') }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'observer.cs')
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'CallbackCapture.cs')
@@ -261,6 +265,50 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         $scope=Confirm-OwnedHostedScope $trusted $observed $NormalTicketDigest $NormalTicketDigest
         if(-not $scope.Prepared -or $scope.UninstallerStarted -or $scope.AccountSid -cne $AccountSid){throw 'Refused unexpected normal removal preflight.'}
         Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-removal-prepared'
+        if($ObserveNormalWindow){
+            . (Join-Path $PSScriptRoot 'confirm-state.ps1')
+            $profile=Join-Path $env:APPDATA ('DiagnosticHub/profiles/'+$registration.installationId)
+            $temp=Join-Path $env:TEMP ('hub-normal-uninstall-'+[Guid]::NewGuid().ToString('N'))
+            if(Test-Path -LiteralPath $temp){throw 'Owned private temp already exists.'}
+            [void][IO.Directory]::CreateDirectory($temp)
+            $preProfile=Get-ConfirmTree $profile 1000 134217728
+            $priorTemp=$env:TEMP
+            $priorTmp=$env:TMP
+            $job=$null
+            $witness='pending'
+            try{
+                $env:TEMP=$temp
+                $env:TMP=$temp
+                $guard=[Func[bool]]{
+                    if($env:HUB_HOSTED_CONFIRM_MODE -or $scope.AccountSid -cne $AccountSid -or $scope.ScopeDigest -cne $NormalTicketDigest){return $false}
+                    if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $AccountSid){return $false}
+                    $u=Get-Item -LiteralPath $uninstallerPath -Force -ErrorAction Stop
+                    return ($u -is [IO.FileInfo] -and ($u.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and
+                        $u.Length -eq $ownedUninstaller.bytes -and (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $unDigest)
+                }
+                $observe=[Func[Microsoft.Win32.SafeHandles.SafeProcessHandle,long,IntPtr,string,string]]{
+                    param($handle,$created,$dialog,$target)
+                    [HubBoundedConfirmQuery]::Run($handle,$created,$dialog,$target)
+                }
+                $job=[HubNormalUninstallJob]::Start($install,$temp,$guard)
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                do {
+                    $witness=[HubNormalUninstallWitness]::ObserveConfirm($job,$temp,$install,$AccountSid,[long]$ownedUninstaller.bytes,$unDigest,$observe)
+                    if($witness -cne 'pending' -or $job.Empty){break}
+                    Start-Sleep -Milliseconds 200
+                } while($clock.ElapsedMilliseconds -lt 42000)
+                Write-Output ('HUB_NORMAL_WINDOW_RESULT '+$witness)
+                if($witness -cne 'page-matched'){throw 'Normal uninstall confirmation not verified.'}
+            } finally {
+                try{if($null -ne $job){$job.Dispose()}}finally{$env:TEMP=$priorTemp;$env:TMP=$priorTmp}
+            }
+            $postProfile=Get-ConfirmTree $profile 1000 134217728
+            if($postProfile -cne $preProfile -or (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $unDigest){throw 'Read-only normal window fixture changed.'}
+            $present=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($regPath,$false)
+            if($null -eq $present){throw 'Read-only normal window removed registration.'}
+            try{if($present.GetValue('UninstallString') -cne $expectedString){throw 'Read-only normal window changed registration.'}}finally{$present.Dispose()}
+            Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-window-no-removal'
+        }
     }
     if ($ObserveConfirm) {
         . (Join-Path $PSScriptRoot 'confirm-state.ps1')
