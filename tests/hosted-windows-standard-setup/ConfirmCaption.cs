@@ -75,6 +75,41 @@ public static class HubReadOnlyUninstallWindow {
         }
         return flags;
     }
+    public static uint DiagnosticDialogShape(bool exactTitle,bool modalOwner,bool validInner,
+        bool ok,bool cancel,bool back,bool label) {
+        uint flags=1;
+        if(exactTitle)flags|=2;
+        if(modalOwner)flags|=4;
+        if(validInner)flags|=8;
+        if(ok&&cancel&&back)flags|=16;
+        if(ok&&!cancel&&!back&&label)flags|=32;
+        if(validInner&&ok&&cancel&&back&&!modalOwner)flags|=64;
+        return flags;
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window,uint command);
+    public static uint ObserveOwnedDialogShape(IntPtr retained,long created) {
+        if(!OperatingSystem.IsWindows())return 128u;
+        uint pid=GetProcessId(retained),aggregate=0,count=0,matched=0;
+        if(!Live(retained,pid,created))return 128u;
+        if(!EnumWindows((hwnd,unused)=>{
+            if(++count>4096)return false;
+            if(!Own(hwnd,pid)||!IsWindowVisible(hwnd)||!IsWindowEnabled(hwnd))return true;
+            var cls=new StringBuilder(32);
+            if(GetClassName(hwnd,cls,cls.Capacity)!=6||cls.ToString()!="#32770")return true;
+            if(++matched>16)return false;
+            var owner=GetWindow(hwnd,4); // GW_OWNER, not parent injection.
+            bool exact=Candidate(hwnd,pid,StandardConfirmationCaption);
+            bool inpage=false;
+            try { inpage=FindInner(retained,created,hwnd)!=IntPtr.Zero; }
+            catch(InvalidOperationException) { aggregate|=128u; }
+            bool id1=Own(GetDlgItem(hwnd,1),pid),id2=Own(GetDlgItem(hwnd,2),pid);
+            bool back=Own(GetDlgItem(hwnd,3),pid),staticLabel=Own(GetDlgItem(hwnd,-1),pid);
+            if(Own(hwnd,pid)&&Live(retained,pid,created))
+                aggregate|=DiagnosticDialogShape(exact,Own(owner,pid),inpage,id1,id2,back,staticLabel);
+            return true;
+        },IntPtr.Zero)||!Live(retained,pid,created))return 128u;
+        return aggregate|256u;
+    }
     // Diagnostics only. Never supply or change the existing action-admission handle.
     public static uint ClassifyOwnedSurfaces(IntPtr handle,long created) {
         if(!OperatingSystem.IsWindows())return 2048u;

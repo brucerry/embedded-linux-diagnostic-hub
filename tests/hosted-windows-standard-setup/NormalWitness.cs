@@ -23,7 +23,7 @@ public static class HubNormalUninstallWitness {
         return QueryFullProcessImageName(process,0,b,ref size)&&size>0&&size<b.Capacity ? b.ToString() : null;
     }
     public static string ObserveConfirm(HubNormalUninstallJob job,string temp,string root,
-        string sid,long expectedBytes,string expectedHash,Func<SafeProcessHandle,long,IntPtr,string,string> observeText,ref uint stages,ref uint surface) {
+        string sid,long expectedBytes,string expectedHash,Func<SafeProcessHandle,long,IntPtr,string,string> observeText,ref uint stages,ref uint surface,ref uint shape) {
         if(!OperatingSystem.IsWindows()||IntPtr.Size!=8||job==null||observeText==null||
            expectedBytes<=0||expectedBytes>268435456||String.IsNullOrEmpty(expectedHash)||expectedHash.Length!=64)
             return "scope-refused";
@@ -54,7 +54,10 @@ public static class HubNormalUninstallWitness {
                     stages|=8u; // SID, age and binary verified by existing checks.
                     IntPtr outer=HubReadOnlyUninstallWindow.Find(raw,creation,HubReadOnlyUninstallWindow.StandardConfirmationCaption);
                     if(outer!=IntPtr.Zero)stages|=16u;
-                    else surface|=HubReadOnlyUninstallWindow.ClassifyOwnedSurfaces(raw,creation);
+                    else {
+                        surface|=HubReadOnlyUninstallWindow.ClassifyOwnedSurfaces(raw,creation);
+                        shape|=HubReadOnlyUninstallWindow.ObserveOwnedDialogShape(raw,creation);
+                    }
                     IntPtr inner=outer==IntPtr.Zero?IntPtr.Zero:HubReadOnlyUninstallWindow.FindInner(raw,creation,outer);
                     if(inner==IntPtr.Zero){matchedResult="pending";continue;}
                     stages|=32u;
