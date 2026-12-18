@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {verifyNativeJsonReport} from './report-witness.mjs';
 import {chmod,mkdtemp,writeFile,readdir,rm} from 'node:fs/promises';
@@ -50,7 +51,7 @@ export async function exercisePackagedSaveCancel({app,view,root,expect,captureEv
     const bytes=await readOwnedOutput(out,name,128*1024**2);
     const verified=verifyNativeJsonReport(bytes,captureEvidence);
     assert.deepEqual(await readdir(out),[name]);
-    return {diagnosticOnly:true,memoryQualified:false,stage:'awaiting-native-destination',bytes:bytes.length,...verified};
+    return {destinationId:createHash('sha256').update(out).digest('hex').slice(0,32),outsideControlPreserved:true,partials:0,diagnosticOnly:true,memoryQualified:false,stage:'awaiting-native-destination',bytes:bytes.length,...verified};
   }finally{
     if(installed)await app.evaluate(()=>globalThis.__hubTestSaveDestination.restore()).catch(()=>{});
     await rm(out,{recursive:true,force:true});

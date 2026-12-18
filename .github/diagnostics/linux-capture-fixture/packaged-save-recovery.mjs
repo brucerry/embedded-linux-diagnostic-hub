@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {chmod,mkdtemp,mkdir,writeFile,readdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -37,7 +38,7 @@ export async function exerciseRejectedNativeDestination({app,view,root,expect,ca
     const verified=verifyNativeJsonReport(await readOwnedOutput(out,name,128*1024**2),captureEvidence);
     assert.deepEqual((await readdir(out)).sort(),['directory.json','report.json']);
     assert.deepEqual(await readOwnedOutput(bad,'sentinel',1024),sentinel);
-    return {diagnosticOnly:true,memoryQualified:false,stage:'rejected-directory-destination',...verified};
+    return {destinationId:createHash('sha256').update(out).digest('hex').slice(0,32),outsideControlPreserved:true,partials:0,diagnosticOnly:true,memoryQualified:false,stage:'rejected-directory-destination',...verified};
   }finally{
     if(installed)await app.evaluate(()=>globalThis.__hubTestRecoveryDestination.restore()).catch(()=>{});
     await rm(out,{recursive:true,force:true});

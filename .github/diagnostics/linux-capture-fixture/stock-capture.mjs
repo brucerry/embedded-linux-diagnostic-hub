@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {validate} from './repeat-witness.mjs';
 import { appendFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -8,7 +11,11 @@ import {COMMAND,BYTES} from './payload.mjs';
 import {exerciseRejectedNativeDestination} from './packaged-save-recovery.mjs';
 import {exercisePackagedSaveCancel} from './packaged-save-draft.mjs';
 import {verifyCapturePayload} from './payload-witness.mjs';
-const [root, deps, executable]=process.argv.slice(2);
+const [root, deps, executable, source, artifact]=process.argv.slice(2);
+assert.match(source,/^[a-f0-9]{40}$/);
+assert.match(artifact,/^[a-f0-9]{64}$/);
+const digest=async()=>{const hash=createHash('sha256');for await(const chunk of createReadStream(executable))hash.update(chunk);return hash.digest('hex');};
+assert.equal(await digest(),artifact);
 const { _electron:electron, expect }=createRequire(deps+'/package.json')('@playwright/test');
 const fixture=await openFixture(deps);
 const report=(stage,detail={})=>console.log(JSON.stringify({stage,...detail}));
@@ -24,6 +31,16 @@ try {
  assert.ok(inner.startsWith('/tmp/.mount_'), 'Require a real FUSE launch');
  const mounts=(await readFile('/proc/self/mountinfo','utf8')).split('\n');
  assert.ok(mounts.some(line=>line.split(' ')[4]===path.dirname(inner) && line.includes(' - fuse.')));
+ const pid=app.process().pid;
+ assert(Number.isSafeInteger(pid)&&pid>1);
+ const identity=async()=>{
+   const row=await readFile('/proc/'+pid+'/stat','utf8');
+   const tail=row.slice(row.lastIndexOf(')')+2).split(' ');
+   assert.match(tail[19],/^[1-9][0-9]*$/);
+   assert.equal(await app.evaluate(()=>process.pid),pid);
+   return pid+':'+tail[19];
+ };
+ const context={app:await identity(),source,artifact,byteCount:BYTES,cycles:2};
  report('visible-fuse-window');
  await page.getByRole('button',{name:'Connect device',exact:true}).click({timeout:9000});
  const dialog=page.getByRole('dialog',{name:'Connect a Linux device',exact:true});
@@ -75,8 +92,14 @@ try {
  assert.equal(root,process.env.HOME);
  assert.notEqual(path.dirname(executable),root);
  assert.equal((await catalog()).length,0);
- const times=[];
- for (let ordinal=1;ordinal<=1;ordinal++) {
+ const times=[], records=[], begun=performance.now();
+ for (let ordinal=1;ordinal<=context.cycles;ordinal++) {
+   assert.equal((await catalog()).length,0);
+   assert.equal(fixture.completed(),ordinal-1);
+   const witness=async(phase,captureId,data)=>records.push({
+     phase,captureId,ordinal,app:await identity(),source,artifact,
+     ms:Math.round(performance.now()-begun),...data,
+   });
    await step('Review');
    await expect(run).toBeEnabled({timeout:8000});
    const start=performance.now();
@@ -96,9 +119,11 @@ try {
    assert.equal(capture.state,'complete');
    assert.equal(hit.result.completion,'exit');
    assert.equal(hit.result.exitCode,0);
+   await witness('capture-complete',hit.id,{completions:fixture.completed(),catalogCount:(await catalog()).length,exitCode:hit.result.exitCode});
    const file=path.join(captures,hit.id,'raw.jsonl');
    const raw=await verifyCapturePayload(file,capture.committedBytes,true);
    assert.ok((await stat(file)).size<=64*1024**2);
+   await witness('payload-verified',hit.id,{bytes:raw.bytes,rawSHA256:raw.sha256});
    const payloadVerified=performance.now();
    await expect(flow.locator('.automation-state')).toContainText('Flow finished',{timeout:15000});
    const flowSettled=performance.now();
@@ -106,14 +131,17 @@ try {
    await expect(retained).toHaveCount(1);
    const capturesView=flow.locator('[aria-label="Stored SSH captures"]').filter({has:page.getByRole('heading',{name:'Stored SSH results',exact:true})});
    await expect(capturesView).toHaveCount(1);
-   report('packaged-save-cancel',await exercisePackagedSaveCancel({app,view:capturesView,root,expect,captureEvidence:{id:hit.id,...raw}}));
-   report('packaged-save-recovery',await exerciseRejectedNativeDestination({app,view:capturesView,root,expect,captureEvidence:{id:hit.id,...raw}}));
+   const one=await exercisePackagedSaveCancel({app,view:capturesView,root,expect,captureEvidence:{id:hit.id,...raw}});
+   const two=await exerciseRejectedNativeDestination({app,view:capturesView,root,expect,captureEvidence:{id:hit.id,...raw}});
+   assert(!(await readdir(root)).some(n=>n.startsWith('cancel-out-')||n.startsWith('recovery-out-')));
+   await witness('export-clean',hit.id,{destinationIds:[one.destinationId,two.destinationId],outsideControlPreserved:one.outsideControlPreserved&&two.outsideControlPreserved,partials:one.partials+two.partials});
 
    await retained.getByRole('button',{name:'Clear retained results',exact:true}).click();
    await flow.getByRole('button',{name:'Delete all stored SSH captures',exact:true}).click();
    await expect.poll(async()=> (await catalog()).length,{timeout:15000}).toBe(0);
    const rawMissing=await stat(file).then(()=>false,e=>{if(e.code==='ENOENT')return true;throw e;});
    assert.equal(rawMissing,true);
+   await witness('capture-retired',hit.id,{catalogCount:(await catalog()).length,rawMissing});
    const durationMs=Math.round(performance.now()-start);
    times.push(durationMs);
    const retired=performance.now();
@@ -129,7 +157,9 @@ try {
        `Cycle ${ordinal}: ${JSON.stringify(phaseMs)} ms
 `);
  }
- assert.equal(fixture.completed(),1);
+ assert.equal(fixture.completed(),context.cycles);
+ assert.equal(await digest(),artifact);
+ report('two-cycle-witness',validate(records,context));
  report('bounded-cycle-summary',{cycleDurationsMs:times,initialProfileEntries:initial.length,fullQualification:false});
 } catch(error){primary=error;process.exitCode=1;throw error;}
 finally {
