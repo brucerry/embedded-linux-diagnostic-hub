@@ -12,6 +12,8 @@ const {verifyReadback}=require('./retained-readback.cjs');
 const {baseline}=require('./payload-baseline.cjs');
 const {countDestinationDescriptors}=require('./export-stage-joined.cjs');
 const {prepareDestinations}=require('./fault-destination-admission.cjs');
+const {performance}=require('node:perf_hooks');
+const {randomUUID}=require('node:crypto');
 const [image,source,root,profile]=process.argv.slice(2);
 const load=createRequire(path.join(source,'package.json'));
 const {_electron,expect}=load('@playwright/test');
@@ -51,6 +53,9 @@ async function prove(){
     const pid=app.process().pid;
     const stop=app.process().exitCode===null?once(app.process(),'exit'):Promise.resolve([app.process().exitCode,app.process().signalCode]);
     let mount, heldDriverInstalled=false;
+    const cycleNonce=randomUUID(), timeline=[];
+    const mark=(event)=>timeline.push({event,monotonicMs:performance.now()});
+    let admittedAppHash, outputSHA256, outputBytes;
     try {
         const nav=await app.firstWindow({timeout:14000});
         const exe=fs.readlinkSync('/proc/'+pid+'/exe');
@@ -78,6 +83,8 @@ async function prove(){
         nav.on('crash',()=>{health.rendererCrash++;});
         nav.on('close',()=>{health.pageClose++;});
         const appIdentity=identity(app.process(),root);
+        admittedAppHash=sha(JSON.stringify(appIdentity));
+        mark('cancel-start');
         {
         const cancelledDir=path.join(root,'retry');
         const cancelledDest=path.join(cancelledDir,'cancelled.json');
@@ -99,15 +106,18 @@ async function prove(){
         assert.equal(path.dirname(staged.file),cancelledDir);
         assert.equal(fs.readlinkSync('/proc/'+pid+'/fd/'+staged.fd),staged.file);
         assert.equal(fs.statSync(staged.file).size,staged.bytes);
+        mark('cancel-stage-fd-verified');
         assert.equal(fs.existsSync(cancelledDest),false);
         await expect(cancel).toBeVisible({timeout:4000});
         await expect(cancel).toBeEnabled({timeout:4000});
         await cancel.click({timeout:4000});
         await expect(cancel).toBeDisabled({timeout:4000});
+        mark('cancel-request-acknowledged');
         await expect(button).toBeDisabled({timeout:4000});
         assert.equal(fs.existsSync(staged.file),true);
         assert.equal(fs.existsSync(cancelledDest),false);
         await app.evaluate(()=>globalThis.__hubHeldWriteDriver.release());
+        mark('cancel-held-write-released');
         await expect(panel.getByText('Export cancelled.',{exact:true})).toBeVisible({timeout:8500});
         await expect(button).toBeEnabled({timeout:3500});
         assert.deepEqual(identity(app.process(),root),pinned);
@@ -115,8 +125,10 @@ async function prove(){
         assert.equal(countDestinationDescriptors(pid,root,cancelledDir),0);
         assert.equal(sha(fs.readFileSync(journal)),expectedPayload.journalSHA256);
         console.log('native-save: held native write cancellation acknowledged with no output');
+        mark('cancel-retired');
         await app.evaluate(()=>{globalThis.__hubHeldWriteDriver.restore();delete globalThis.__hubHeldWriteDriver;});
         heldDriverInstalled=false;
+        mark('cancel-retry-start');
         const retryDest=path.join(root,'retry','capture-1.json');
         await button.click({timeout:4000});
         console.log('native-save: retry destination rebound before activation');
@@ -136,10 +148,13 @@ async function prove(){
             payloadSHA256:expectedPayload.payloadSHA256
         });
         const firstOutputSHA=sha(fs.readFileSync(retryDest));
+        outputSHA256=firstOutputSHA;
+        outputBytes=info.size;
         assert.equal(countDestinationDescriptors(pid,root,cancelledDir),0);
         fs.unlinkSync(retryDest);
         assert.deepEqual(fs.readdirSync(cancelledDir),[]);
         console.log('combined-export: cancel cleanup and retry finished before kernel fault');
+        mark('cancel-retry-retired');
         const stageIDs=new Set();
         for(const ordinal of [1]){
             const filename='capture-'+ordinal+'.json';
@@ -153,6 +168,7 @@ async function prove(){
             try {
                 assert.equal((await lines.next()).value,'ready');
                 const pinned=identity(app.process(),root);
+                mark('disk-full-start');
                 assert.equal(countDestinationDescriptors(pid,root,capped),0);
                 let faultVerdict=null, stageVerdict=null;
                 let chooser=null;
@@ -215,6 +231,7 @@ async function prove(){
                 assert.deepEqual(identity(child,root),pinned);
                 assert.equal(sha(fs.readFileSync(journal)),seed.rawSHA256);
                 console.log('native-save: failed attempt staged and retired with no output');
+                mark('disk-full-retired');
             } finally {
                 if(witness.exitCode===null&&witness.signalCode===null)witness.kill();
             }
@@ -222,6 +239,7 @@ async function prove(){
             const retryDest=path.join(retryDir,filename);
             const helper=path.join(__dirname,'owned-save-dialog.py');
             const processBeforeRetry=identity(app.process(),root);
+            mark('disk-full-retry-start');
             await button.click({timeout:4000});
             await expect(panel.getByText('Exporting complete stored captures…',{exact:true})).toBeVisible({timeout:4500});
             const retryWindow=(await invoke('/usr/bin/python3',['-EsB',helper,String(pid),retryDest,'prepare'],{env:en,timeout:9500})).stdout.trim();
@@ -252,6 +270,7 @@ async function prove(){
             fs.unlinkSync(retryDest);
             assert.deepEqual(fs.readdirSync(retryDir),[]);
             console.log('native-save: completed same-process cycle '+ordinal);
+            mark('disk-full-retry-retired');
 
         }
         }
@@ -264,5 +283,8 @@ async function prove(){
     assert.equal(fs.existsSync(mount),false);
     assert.equal(sha(fs.readFileSync(image)),exact);
     console.log('Native write-failure recovery, exact saved bytes and clean mount retirement verified.');
+    assert.deepEqual(timeline.map(m=>m.event),['cancel-start', 'cancel-stage-fd-verified', 'cancel-request-acknowledged', 'cancel-held-write-released', 'cancel-retired', 'cancel-retry-start', 'cancel-retry-retired', 'disk-full-start', 'disk-full-retired', 'disk-full-retry-start', 'disk-full-retry-retired']);
+    assert(timeline.every((m,i)=>!i||m.monotonicMs>timeline[i-1].monotonicMs));
+    console.log('native-export-diagnostic-cycle '+JSON.stringify({cycleNonce, exact, asar, admittedAppHash, captureId:seed.captureId, journalSHA256:seed.rawSHA256, outputSHA256, outputBytes, timeline, aggregateQualified:false}));
 }
 prove().catch(e=>{console.error(String(e).slice(0,700));process.exitCode=1});

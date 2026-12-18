@@ -1,12 +1,12 @@
-name: Verify exact fresh AppImage combined export recovery
+name: Verify native export cycle evidence on exact AppImage
 'on':
   push:
-    branches: [ci/v060-stock-combined-export-20261218]
+    branches: [ci/v060-stock-export-evidence-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-stock-combined-export-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-stock-export-evidence-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
