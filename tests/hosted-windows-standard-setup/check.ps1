@@ -247,6 +247,8 @@ try {
                 Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_FAMILIES ' + (Get-HubAppStderrFamilies $appStderr.Result))
                 . (Join-Path $PSScriptRoot 'stderr-shape.ps1')
                 Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_SHAPE ' + (Get-HubStderrShape $appStderr.Result))
+                . (Join-Path $PSScriptRoot 'stderr-witness.ps1')
+                Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_WITNESS ' + (Get-HubStderrWarningWitness $appStderr.Result))
             }
         }
     } finally {
