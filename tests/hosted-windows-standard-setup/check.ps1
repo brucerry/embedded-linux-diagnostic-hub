@@ -250,7 +250,22 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         if (Test-Path -LiteralPath $control) { throw 'Owned control already exists.' }
         [void](New-Item -Path $control -ItemType Directory)
         [IO.File]::WriteAllText((Join-Path $control 'outside-control.txt'),'Hub Confirm external fixture.')
-        $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations}
+        # Map only same-run verified bundle files and the two bounded installation records.
+        $expectedInstallFiles = [Collections.Generic.Dictionary[string,long]]::new([StringComparer]::OrdinalIgnoreCase)
+        [long]$expectedInstallBytes = 0
+        foreach ($entry in $release.files) {
+            $length = [long]$entry.bytes
+            if ($length -lt 0 -or $length -gt 2147483648) { throw 'Unexpected verified installer entry size.' }
+            $expectedInstallFiles.Add($entry.path,$length)
+            $expectedInstallBytes += $length
+        }
+        foreach ($record in @($releasePath,$recordPath)) {
+            $recordItem = Get-Item -LiteralPath $record -Force -ErrorAction Stop
+            if ($recordItem -isnot [IO.FileInfo] -or ($recordItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $recordItem.Length -le 0 -or $recordItem.Length -gt 131072) { throw 'Installed metadata is not bounded and ordinary.' }
+            $expectedInstallFiles.Add($recordItem.Name,$recordItem.Length)
+            $expectedInstallBytes += $recordItem.Length
+        }
+        $confirmState = @{Install=$install;Profile=$profile;RegPath=$regPath;Menu=(Join-Path $startMenu 'Diagnostic Hub');Desktop=$desktop;Control=$control;ExpectedRegistry=$expectations;ExpectedInstallFiles=$expectedInstallFiles;ExpectedInstallBytes=$expectedInstallBytes}
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-started'
         $beforeConfirm = Get-ConfirmState @confirmState
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-taken'

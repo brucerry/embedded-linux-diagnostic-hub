@@ -1,4 +1,4 @@
-function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
+function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit, [Collections.Generic.Dictionary[string,long]]$ExpectedFiles = $null) {
     $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
     for ($dir = $rootItem; $null -ne $dir; $dir = $dir.Parent) {
         if ($dir -isnot [IO.DirectoryInfo] -or -not $dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe snapshot root or ancestor.' }
@@ -7,6 +7,7 @@ function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
     $queue = [Collections.Generic.Queue[IO.DirectoryInfo]]::new()
     $queue.Enqueue($rootItem)
     [long]$size = 0
+    $filesSeen = 0
     while ($queue.Count) {
         $current = $queue.Dequeue()
         foreach ($entry in (Get-ChildItem -LiteralPath $current.FullName -Force -ErrorAction Stop)) {
@@ -14,6 +15,8 @@ function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
             $rel = [IO.Path]::GetRelativePath($rootItem.FullName,$entry.FullName).Replace('\','/')
             if ($rel -match '(^|/)\.\.(/|$)' -or [IO.Path]::IsPathRooted($rel)) { throw 'Snapshot entry escaped its root.' }
             if ($entry.PSIsContainer) { $rows.Add($rel,'dir'); $queue.Enqueue($entry); continue }
+            if ($null -ne $ExpectedFiles -and (-not $ExpectedFiles.ContainsKey($rel) -or $ExpectedFiles[$rel] -ne $entry.Length)) { throw 'Unexpected snapshot entry or limit.' }
+            $filesSeen++
             $size += $entry.Length
             if ($size -gt $BytesLimit) { throw 'Snapshot byte limit exceeded.' }
             $stream = [IO.File]::Open($entry.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
@@ -27,15 +30,17 @@ function Get-ConfirmTree([string]$Root, [int]$Limit, [long]$BytesLimit) {
             $rows.Add($rel,('file:{0}:{1}' -f $entry.Length,$digest))
         }
     }
+    if ($null -ne $ExpectedFiles -and ($filesSeen -ne $ExpectedFiles.Count -or $size -ne $BytesLimit)) { throw 'Unexpected snapshot entry or limit.' }
     $json = ConvertTo-Json -InputObject $rows -Compress -Depth 2
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
 }
 function Get-ConfirmState {
-    param([string]$Install,[string]$Profile,[string]$RegPath,[string]$Menu,[string]$Desktop,[string]$Control,[object]$ExpectedRegistry)
+    param([string]$Install,[string]$Profile,[string]$RegPath,[string]$Menu,[string]$Desktop,[string]$Control,[object]$ExpectedRegistry,[Collections.Generic.Dictionary[string,long]]$ExpectedInstallFiles,[long]$ExpectedInstallBytes)
     try {
         $info = [ordered]@{}
         $snapshotPart='install'
-        $info.install = Get-ConfirmTree $Install 500 524288000
+        if ($null -eq $ExpectedInstallFiles -or $ExpectedInstallFiles.Count -ne 76 -or $ExpectedInstallBytes -le 0 -or $ExpectedInstallBytes -gt 2147483648) { throw 'Snapshot byte limit exceeded.' }
+        $info.install = Get-ConfirmTree $Install 500 $ExpectedInstallBytes $ExpectedInstallFiles
         $snapshotPart='profile'
         $info.profile = Get-ConfirmTree $Profile 1000 134217728
         $snapshotPart='control'
