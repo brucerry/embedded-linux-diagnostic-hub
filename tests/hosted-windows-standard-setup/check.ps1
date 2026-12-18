@@ -243,7 +243,11 @@ try {
                 return ('setup={0}; quit={1}; capture={2}; connection={3}; runtime={4}; other={5}' -f $setup,$quit,$capture,$connection,$runtime,$other)
             }
             Write-Output ('HUB_STANDARD_SETUP_APP_STDERR chars=' + $appStderrCount)
-            if($appStderrCount -gt 0){Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_FAMILIES ' + (Get-HubAppStderrFamilies $appStderr.Result))}
+            if($appStderrCount -gt 0){
+                Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_FAMILIES ' + (Get-HubAppStderrFamilies $appStderr.Result))
+                . (Join-Path $PSScriptRoot 'stderr-shape.ps1')
+                Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_SHAPE ' + (Get-HubStderrShape $appStderr.Result))
+            }
         }
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
