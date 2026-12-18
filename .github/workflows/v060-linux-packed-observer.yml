@@ -1,12 +1,12 @@
 name: Verify exact AppImage native launch and clean shutdown
 'on':
   push:
-    branches: [ci/v060-exact-appimage-runtime-20261218]
+    branches: [ci/v060-appimage-owned-close-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-exact-appimage-runtime-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-appimage-owned-close-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:

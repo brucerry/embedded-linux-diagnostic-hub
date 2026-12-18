@@ -23,6 +23,11 @@ def descends(pid, root, lookup=pstat):
         pid = value[1]
     return False
 
+def same_live_identity(before, after):
+    # Scheduler status may change while ownership stays the same.
+    return bool(before and after and before[0] not in 'ZXx' and after[0] not in 'ZXx'
+                and before[1:] == after[1:])
+
 def fuse_at(path):
     out = subprocess.run(['/usr/bin/findmnt','--mountpoint',str(path),'-nro','FSTYPE'],
                          text=True,capture_output=True,timeout=2).stdout.strip()
@@ -110,12 +115,17 @@ def run(image, root):
                 digest=hashlib.sha256()
                 for block in iter(lambda:f.read(1 << 20),b''): digest.update(block)
                 assert digest.hexdigest()==ASAR
-            stage='normal-close'
+            stage='close-owned-group'
             observed=group(child.pid)
             owned.update(observed)
             assert observed.get(pid)==identity[3]
-            assert pstat(pid)==identity and window_pid(win,env)==pid
+            stage='close-owned-window'
+            assert same_live_identity(identity,pstat(pid)) and window_pid(win,env)==pid
+            assert same_live_identity(identity,pstat(pid))
+            print('native FUSE window and matching bundle admitted for close',flush=True)
+            stage='close-protocol'
             request_delete(env,win)
+            stage='close-exit-status'
             assert child.wait(timeout=12)==0
             stage='native-retirement'
             for _ in range(40):
