@@ -197,10 +197,13 @@ try {
     $launch.FileName = $appPath
     $launch.WorkingDirectory = $install
     $launch.UseShellExecute = $false
+    if($ObserveNormalWindow){$launch.RedirectStandardError=$true}
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
+    $appStderrCount=0
     try {
+        $appStderr=if($ObserveNormalWindow){$app.StandardError.ReadToEndAsync()}else{$null}
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()
@@ -218,6 +221,12 @@ try {
             if ($timer.ElapsedMilliseconds -gt 10000) { throw 'Hub helper still present after normal exit.' }
             Start-Sleep -Milliseconds 200
         } while ($true)
+        if($null -ne $appStderr){
+            if(-not $appStderr.Wait(3000)){throw 'Installed app stderr did not close.'}
+            $appStderrCount=$appStderr.Result.Length
+            if($appStderrCount -gt 16384){throw 'Installed app stderr exceeded bound.'}
+            Write-Output ('HUB_STANDARD_SETUP_APP_STDERR chars=' + $appStderrCount)
+        }
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
         $app.Dispose()
@@ -423,6 +432,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         }
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired'
     }
+    if($ObserveNormalWindow -and $appStderrCount -ne 0){throw 'Installed app emitted unexpected stderr.'}
     $record = @{removeAdmissionObserved=$true; removeExecuted=$false; uninstallerSHA256=$unDigest; source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
