@@ -151,6 +151,31 @@ public static class HubHostedInstall {
         if (ContainsStatic(root,pid,"Choose an empty folder within your user profile")) return "location-still-visible";
         return "root-stage-unclassified";
     }
+    // Failure-only readback: fixed categories, no path, caption or UI action.
+    public static string WelcomeObservation(int pid) {
+        if (pid <= 0) return "invalid-pid";
+        var hint = OptionsObservation(pid);
+        switch (hint) {
+            case "root-enumeration-failed":
+            case "root-missing":
+            case "root-ambiguous":
+            case "modal-enumeration-failed":
+            case "modal-ambiguous":
+            case "root-disabled-without-modal":
+            case "owned-modal:elevated-user":
+            case "owned-modal:worker-no-result":
+            case "owned-modal:location-refused":
+            case "owned-modal:payload-refused":
+            case "owned-modal:unclassified":
+                return hint;
+        }
+        IntPtr w;
+        try { w=Find(pid); }
+        catch (InvalidOperationException) { return "root-changed-between-reads"; }
+        if (w==IntPtr.Zero) return "root-retired-between-reads";
+        if (Ready(w,pid,"welcome","")) return "welcome-visible-at-timeout";
+        return "welcome-label-unconfirmed";
+    }
     // Describes only the already-owned installer, without sending any UI action or printing text.
     public static string FinishObservation(int pid, string installRoot) {
         string basic=OptionsObservation(pid);

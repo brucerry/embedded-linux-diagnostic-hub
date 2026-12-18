@@ -103,6 +103,11 @@ try {
             if ($p.HasExited) { throw ('Setup exited before stage: ' + $phase + '; exit=' + $p.ExitCode) }
             if ($p.StartTime.ToFileTimeUtc() -ne $start) { throw 'Setup process identity changed.' }
             if ($clock.ElapsedMilliseconds -ge $budget) {
+                if ($phase -ceq 'welcome') {
+                    $surface = [HubHostedInstall]::WelcomeObservation($owned)
+                    if ($p.HasExited -or $p.StartTime.ToFileTimeUtc() -ne $start) { throw 'Setup process identity changed during Welcome observation.' }
+                    Write-Output ('HUB_STANDARD_SETUP_WELCOME surface=' + $surface)
+                }
                 if ($phase -ceq 'options') {
                     $state = [HubHostedInstall]::OptionsObservation($owned)
                     $parentAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
