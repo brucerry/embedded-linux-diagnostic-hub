@@ -1,12 +1,12 @@
-name: Verify exact Linux archive launch and clean shutdown
+name: Verify exact AppImage native launch and clean shutdown
 'on':
   push:
-    branches: [ci/v060-tar-display-fix-20261218]
+    branches: [ci/v060-exact-appimage-runtime-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-tar-display-fix-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-exact-appimage-runtime-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           test -x /usr/bin/Xvfb && test -x /usr/bin/xauth
-          if ! test -x /usr/bin/xdpyinfo; then
+          if ! test -x /usr/bin/xdpyinfo || ! test -x /usr/bin/xprop || ! test -x /usr/bin/xwininfo; then
             sudo apt-get -o Acquire::Retries=0 update
             sudo apt-get -o Acquire::Retries=0 install -y --no-install-recommends x11-utils
           fi
@@ -130,26 +130,32 @@ jobs:
           test ! -e product-checkout/dist-electron
           docker cp "$container:/case/product/dist-electron" product-checkout/dist-electron
           printf 'archive=%s\n' "$mount_work/Diagnostic-Hub-linux-x64.tar.gz" >> "$GITHUB_OUTPUT"
-      - name: Launch exact archive app under a private display and verify clean shutdown
+      - name: Verify normal desktop launch and retirement through exact AppImage runtime
         env:
-          TARBALL: ${{ steps.package.outputs.archive }}
-          NODE_ARCHIVE: ${{ steps.package.outputs.node_archive }}
+          APPIMAGE: ${{ steps.package.outputs.image }}
         run: |
           set -euo pipefail
           umask 077
-          [[ "$TARBALL" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.tar.gz ]]
-          [[ "$NODE_ARCHIVE" == "$RUNNER_TEMP"/hub-native-container.*/node.tar.xz ]]
-          test "$(id -u)" != 0
-          test -x /usr/bin/Xvfb && test -x /usr/bin/xdpyinfo && test -x /usr/bin/xauth
-          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$NODE_ARCHIVE" | sha256sum -c --status -
-          work="$(mktemp -d "$RUNNER_TEMP/hub-owned-archive-runtime.XXXXXXXX")"
-          mkdir -m 700 "$work/node" "$work/run"
-          tar -xJf "$NODE_ARCHIVE" --strip-components=1 --no-same-owner --no-same-permissions -C "$work/node"
-          export PATH="$work/node/bin:$PATH"
-          (
-            cd product-checkout
-            test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
-            printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json | sha256sum -c --status -
-            ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
-          )
-          timeout 120 bash control/tests/fixtures/hosted-full-container/observe/launch.sh "$TARBALL" "$PWD/product-checkout" "$work/run" "$work/node/bin/node"
+          [[ "$APPIMAGE" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
+          printf '%s  %s\n' 3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f "$APPIMAGE" | sha256sum -c --status -
+          for name in Xvfb xauth xdpyinfo xprop xwininfo; do test -x "/usr/bin/$name"; done
+          test "$(id -u)" != 0 && test -c /dev/fuse
+          test ! -e /tmp/.X177-lock && test ! -e /tmp/.X11-unix/X177
+          root="$(mktemp -d "$RUNNER_TEMP/hub-owned-appimage-runtime.XXXXXXXX")"
+          export XAUTHORITY="$root/Xauthority" DISPLAY=:177
+          touch "$XAUTHORITY"
+          cookie="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          [[ "$cookie" =~ ^[a-f0-9]{32}$ ]]
+          printf 'add :177 MIT-MAGIC-COOKIE-1 %s\n' "$cookie" | /usr/bin/xauth -f "$XAUTHORITY" source -
+          unset cookie
+          /usr/bin/Xvfb :177 -screen 0 1280x800x24 -nolisten tcp -auth "$XAUTHORITY" >"$root/display.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || :; wait "$pid" || :' EXIT
+          for n in {1..30}; do
+            kill -0 "$pid"
+            if timeout 1 /usr/bin/xdpyinfo >/dev/null 2>&1; then break; fi
+            sleep .2
+          done
+          timeout 2 /usr/bin/xdpyinfo >/dev/null
+          if timeout 2 env XAUTHORITY=/dev/null /usr/bin/xdpyinfo >/dev/null 2>&1; then exit 1; fi
+          timeout --kill-after=5s 95s python3 -B control/tests/fixtures/hosted-full-container/observe/native-lifecycle.py "$APPIMAGE" "$root"
