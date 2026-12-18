@@ -1,12 +1,12 @@
-name: Verify exact fresh AppImage Save recovery
+name: Verify exact fresh AppImage combined export recovery
 'on':
   push:
-    branches: [ci/v060-native-save-two-cycles-20261218]
+    branches: [ci/v060-stock-combined-export-20261218]
 permissions:
   contents: read
 jobs:
   check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-native-save-two-cycles-20261218' }}
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-stock-combined-export-20261218' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
@@ -174,7 +174,7 @@ jobs:
           print("bounded destination control: 98304 bytes then ENOSPC")' "$fault/.capacity-control"
           install -m 600 /dev/null "$private/xauth"
           TMPDIR="$private" timeout --kill-after=12s 150s xvfb-run -a -f "$private/xauth" -s '-screen 0 1440x1000x24 -nolisten tcp' \
-            node "$observe/packaged-save.cjs" "$EXACT_IMAGE" "$source" "$private" "$profile"
+            node "$observe/packaged-combined-export.cjs" "$EXACT_IMAGE" "$source" "$private" "$profile"
           cleanup_fault
           trap - EXIT
           python3 -IB "$observe/runtime-admit.py" "$EXACT_IMAGE"
