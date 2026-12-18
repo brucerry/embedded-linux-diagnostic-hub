@@ -1,6 +1,6 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source, [switch]$PrepareNormalRemoval, [switch]$ObserveNormalWindow)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source, [switch]$PrepareNormalRemoval, [switch]$ObserveNormalWindow, [switch]$ExecuteNormalRemoval)
 $ErrorActionPreference = 'Stop'
-if($ObserveNormalWindow -and -not $PrepareNormalRemoval){throw 'Window observation requires staged normal preflight.'}
+if((($ObserveNormalWindow -or $ExecuteNormalRemoval) -and -not $PrepareNormalRemoval) -or ($ObserveNormalWindow -and $ExecuteNormalRemoval)){throw 'Window observation requires staged normal preflight.'}
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -75,7 +75,9 @@ try {
     $normalDigest=$null
     if($PrepareNormalRemoval) {
         if($env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{6,19}$'){ throw 'Missing hosted run identity.' }
-        foreach($support in @('scope-handoff.ps1','hosted-scope.ps1','NormalJob.cs','NormalWitness.cs')){
+        $supports=@('scope-handoff.ps1','hosted-scope.ps1','NormalJob.cs','NormalWitness.cs')
+        if($ExecuteNormalRemoval){$supports+=@('RetainedChild.cs','NormalConfirm.cs','FinishContract.cs','FinishWitness.cs','normal-remove.ps1','retention.ps1','collect.ps1','result.ps1')}
+        foreach($support in $supports){
             $original=Read-Ordinary (Join-Path $PSScriptRoot $support) 32768
             $dest=Join-Path $root $support
             Copy-Item -LiteralPath $original.FullName -Destination $dest
@@ -106,6 +108,7 @@ try {
         foreach($arg in @('-HostedScopeDigest',$scopeDigest,'-ObserveConfirm')){ $start.ArgumentList.Add($arg) }
     }
     if($ObserveNormalWindow){$start.ArgumentList.Add('-ObserveNormalWindow')}
+    if($ExecuteNormalRemoval){$start.ArgumentList.Add('-ExecuteNormalRemoval')}
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 1000 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -119,7 +122,8 @@ try {
         $state.token.isElevated -or $state.token.hasAdministratorsSid -or $state.token.elevationType -ne 1 -or
         $state.token.integrityRid -ne 8192) { throw 'Controller process is not the selected standard account.' }
     $stage = 'child-install-launch-exit'
-    if (-not $owned.WaitForExit(435000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
+    $childBound=if($ExecuteNormalRemoval){540000}else{435000}
+    if (-not $owned.WaitForExit($childBound) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Standard account trial exceeded its time bound.' }
     if ($out.Result.Length -gt 16384 -or $err.Result.Length -gt 16384) { throw 'Standard account trial output exceeded its bound.' }
     . (Join-Path $PSScriptRoot 'confirm-phase-receipt.ps1')
     $diag = Get-ConfirmPhaseReceipt -Output $out.Result
@@ -127,6 +131,8 @@ try {
     Write-Output ('::notice title=Windows owned Confirm diagnostic::' + ($diag | ConvertTo-Json -Compress))
     foreach ($line in ($out.Result -split '\r?\n')) {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|owned-confirm-compiled|owned-confirm-readonly-retired)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_SETUP_MILESTONE standard-owned-normal-removal-starting$' -or
+            $line -cmatch '^HUB_NORMAL_REMOVE_FAILURE (confirm-unverified|owned-child-unverified|remove-refused|pre-finish-exit|finish-unverified|finish-refused|post-exit-unverified|scope-or-runtime-refused)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_FAMILIES setup=[0-9]{1,3}; quit=[0-9]{1,3}; capture=[0-9]{1,3}; connection=[0-9]{1,3}; runtime=[0-9]{1,3}; other=[0-9]{1,3}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR chars=([0-9]{1,4}|1[0-6][0-9]{3})$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_WINDOW_RESULT (pending|scope-refused|relocation-ambiguous|identity-refused|image-refused|process-changed|window-changed|window-not-admitted|handle-not-retained|unobserved|page-unverified|uia-unavailable|uia-timeout|page-matched|page-matched-readonly-structure)$') { Write-Output $line }
@@ -183,8 +189,10 @@ try {
     } else {
     if (@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired' }).Count -ne 1) { throw 'Expected one verified no-click Confirm milestone.' }
     }
+    if($ExecuteNormalRemoval -and @($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE standard-owned-normal-remove-retention-verified' }).Count -ne 1){throw 'Expected one Windows removal and retention proof.'}
     $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
-    & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
+    & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256 -ExpectRemoval:$ExecuteNormalRemoval
+    if($ExecuteNormalRemoval){Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-remove-retention-verified'}
 } catch {
     $inner = $_.Exception
     $nativeCode = 'unknown'

@@ -19,6 +19,9 @@ $files=@('TargetToken.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.
 if ((Get-Variable -Name 'NormalObserverCompile' -ValueOnly -ErrorAction SilentlyContinue) -eq $true) {
     $files=@('TargetToken.cs','ConfirmRelocation.cs','ConfirmCaption.cs','ConfirmText.cs','ConfirmBounded.cs','NormalJob.cs','NormalWitness.cs' | ForEach-Object {Join-Path $PSScriptRoot $_})
 }
+if ((Get-Variable -Name 'ExecuteNormalRemoval' -ValueOnly -ErrorAction SilentlyContinue) -eq $true) {
+    $files+=@('RetainedChild.cs','NormalConfirm.cs','FinishContract.cs','FinishWitness.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ })
+}
 $systemRef = Join-Path $PSHOME 'ref'
 if (-not (Test-Path -LiteralPath $systemRef -PathType Container)) { throw 'PowerShell framework references unavailable.' }
 for($ancestor = Get-Item -LiteralPath $systemRef -Force; $null -ne $ancestor; $ancestor = $ancestor.Parent) {

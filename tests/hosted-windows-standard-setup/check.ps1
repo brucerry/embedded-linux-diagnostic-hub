@@ -3,9 +3,9 @@ param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
       [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [ValidatePattern('^[a-f0-9]{64}$')][string]$HostedScopeDigest, [switch]$ObserveConfirm,
       [switch]$PrepareNormalRemoval,[ValidatePattern('^[a-f0-9]{64}$')][string]$NormalTicketDigest,
-      [ValidatePattern('^[1-9][0-9]{6,19}$')][string]$ExpectedRunId,[switch]$ObserveNormalWindow)
+      [ValidatePattern('^[1-9][0-9]{6,19}$')][string]$ExpectedRunId,[switch]$ObserveNormalWindow,[switch]$ExecuteNormalRemoval)
 $ErrorActionPreference = 'Stop'
-if($ObserveNormalWindow -and (-not $PrepareNormalRemoval -or $ObserveConfirm)){throw 'Refused mixed removal modes.'}
+if((($ObserveNormalWindow -or $ExecuteNormalRemoval) -and (-not $PrepareNormalRemoval -or $ObserveConfirm)) -or ($ExecuteNormalRemoval -and $ObserveNormalWindow)){throw 'Refused mixed removal modes.'}
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 if($ObserveConfirm) {
     Write-Output 'HUB_SETUP_MILESTONE owned-confirm-loading'
@@ -16,7 +16,7 @@ if($ObserveConfirm) {
         throw 'Confirm helper compilation unsuccessful.'
     }
     Write-Output 'HUB_SETUP_MILESTONE owned-confirm-compiled'
-} elseif ($ObserveNormalWindow) {
+} elseif ($ObserveNormalWindow -or $ExecuteNormalRemoval) {
     $NormalObserverCompile=$true
     . (Join-Path $PSScriptRoot 'confirm-load.ps1')
 } else { Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs') }
@@ -197,13 +197,13 @@ try {
     $launch.FileName = $appPath
     $launch.WorkingDirectory = $install
     $launch.UseShellExecute = $false
-    if($ObserveNormalWindow){$launch.RedirectStandardError=$true}
+    if($ObserveNormalWindow -or $ExecuteNormalRemoval){$launch.RedirectStandardError=$true}
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
     $appStderrCount=0
     try {
-        $appStderr=if($ObserveNormalWindow){$app.StandardError.ReadToEndAsync()}else{$null}
+        $appStderr=if($ObserveNormalWindow -or $ExecuteNormalRemoval){$app.StandardError.ReadToEndAsync()}else{$null}
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()
@@ -276,6 +276,7 @@ try {
 } finally { $regKey.Dispose() }
 $unAfter = Get-Item -LiteralPath $uninstallerPath -Force
 if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unAfter.LastWriteTimeUtc -or ($unAfter.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $unDigest -cne $ownedUninstaller.sha256 -or (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $unDigest) { throw 'Owned removal executable changed during observation.' }
+    $removeObserved=$false
     if($PrepareNormalRemoval){
         if($ObserveConfirm -or $env:HUB_HOSTED_CONFIRM_MODE -or -not $NormalTicketDigest -or -not $ExpectedRunId){throw 'Refused mixed or unbound hosted normal scope.'}
         . (Join-Path $PSScriptRoot 'scope-handoff.ps1')
@@ -292,7 +293,42 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         $scope=Confirm-OwnedHostedScope $trusted $observed $NormalTicketDigest $NormalTicketDigest
         if(-not $scope.Prepared -or $scope.UninstallerStarted -or $scope.AccountSid -cne $AccountSid){throw 'Refused unexpected normal removal preflight.'}
         Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-removal-prepared'
-        if($ObserveNormalWindow){
+        if($ExecuteNormalRemoval){
+            if($appStderrCount -ne 0){throw 'Installed app emitted unexpected stderr.'}
+            . (Join-Path $PSScriptRoot 'normal-remove.ps1')
+            $scopeGuard=[Func[bool]]{
+                if($env:HUB_HOSTED_CONFIRM_MODE -or $scope.AccountSid -cne $AccountSid -or $scope.ScopeDigest -cne $NormalTicketDigest -or
+                   [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $AccountSid){return $false}
+                Require-Standard $self ([IO.Path]::GetFullPath((Join-Path $PSHOME 'pwsh.exe')))
+                return $true
+            }
+            $launchGuard=[Func[bool]]{
+                if(-not $scopeGuard.Invoke()){return $false}
+                $u=Get-Item -LiteralPath $uninstallerPath -Force -ErrorAction Stop
+                return ($u -is [IO.FileInfo] -and ($u.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and
+                        $u.Length -eq $ownedUninstaller.bytes -and (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $unDigest)
+            }
+            Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-removal-starting'
+            try {
+                $proof=Invoke-HubOwnedNormalRemoval -PrivateHome $privateHome -Install $install -InstallationId $registration.installationId -AccountSid $AccountSid -ScopeDigest $NormalTicketDigest -UninstallerBytes $ownedUninstaller.bytes -UninstallerDigest $unDigest -AppStderrCount $appStderrCount -ScopeGuard $scopeGuard -LaunchGuard $launchGuard
+            } catch {
+                $reason=switch -Exact ($_.Exception.Message){
+                    'Normal confirmation was not verified.' {'confirm-unverified'}
+                    'Could not pin exact owned uninstaller child.' {'owned-child-unverified'}
+                    'Normal remove action refused; no retry.' {'remove-refused'}
+                    'Uninstaller exited before Finish.' {'pre-finish-exit'}
+                    'Normal Finish not verified.' {'finish-unverified'}
+                    'Normal Finish action refused; no retry.' {'finish-refused'}
+                    'Post-exit removal or retention not verified.' {'post-exit-unverified'}
+                    default {'scope-or-runtime-refused'}
+                }
+                Write-Output ('HUB_NORMAL_REMOVE_FAILURE '+$reason)
+                throw 'Hosted normal removal failed.'
+            }
+            if($proof.RemoveObserved -ne $true -or $proof.RetainedProfile -ne $true -or $proof.RetainedControl -ne $true -or $proof.FullReleaseAcceptance -ne $false){throw 'Incomplete normal removal proof.'}
+            $removeObserved=$true
+            Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-remove-retention-verified'
+        } elseif($ObserveNormalWindow){
             . (Join-Path $PSScriptRoot 'confirm-state.ps1')
             $profile=Join-Path $env:APPDATA ('DiagnosticHub/profiles/'+$registration.installationId)
             $temp=Join-Path $env:TEMP ('hub-normal-uninstall-'+[Guid]::NewGuid().ToString('N'))
@@ -451,7 +487,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired'
     }
     if($ObserveNormalWindow -and $appStderrCount -ne 0){throw 'Installed app emitted unexpected stderr.'}
-    $record = @{removeAdmissionObserved=$true; removeExecuted=$false; uninstallerSHA256=$unDigest; source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
+    $record = @{removeAdmissionObserved=$true; removeExecuted=$removeObserved; removalRetentionVerified=$removeObserved; uninstallerSHA256=$unDigest; source=$Source; setupSHA256=$info.sha256; payloadManifestSHA256=$ExpectedManifest; setupExit=0; installObserved=$true; finishObserved=$true; payloadFiles=$m.files.Count; autoLaunch=$false; appLaunched=$true; installedAppSHA256=$byPath['Diagnostic Hub.exe'].sha256; setupStandard=$true; appStandard=$true; cleanAppExit=$true; releaseAcceptance=$false}
     Write-Output ('HUB_STANDARD_SETUP_RESULT ' + ($record | ConvertTo-Json -Compress))
 } catch {
     $failure = $_.Exception.Message
