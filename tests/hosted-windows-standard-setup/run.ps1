@@ -62,7 +62,7 @@ try {
         Copy-Item -LiteralPath $relative -Destination (Join-Path $root $relative)
         if ((Get-FileHash -LiteralPath $relative).Hash -cne (Get-FileHash -LiteralPath (Join-Path $root $relative)).Hash) { throw 'Private copy differs.' }
     }
-    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.cs','DebugImage.cs','ConfirmCaption.cs','ConfirmText.cs','ConfirmBounded.cs','confirm-load.ps1','confirm-state.ps1','stderr-shape.ps1','stderr-witness.ps1')) {
+    foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.cs','DebugImage.cs','ConfirmCaption.cs','ConfirmText.cs','ConfirmBounded.cs','confirm-load.ps1','confirm-state.ps1','stderr-shape.ps1','stderr-witness.ps1','AppStderrPhases.cs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
     # The credentialed child's environment may come from its account profile.
@@ -130,6 +130,7 @@ try {
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_FAMILIES setup=[0-9]{1,3}; quit=[0-9]{1,3}; capture=[0-9]{1,3}; connection=[0-9]{1,3}; runtime=[0-9]{1,3}; other=[0-9]{1,3}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_SHAPE chromium=[0-9]{1,3}; nodeWarning=[0-9]{1,3}; nodeUnhandled=[0-9]{1,3}; nodeStack=[0-9]{1,3}; osAccess=[0-9]{1,3}; osMissing=[0-9]{1,3}; graphics=[0-9]{1,3}; ipc=[0-9]{1,3}; installer=[0-9]{1,3}; other=[0-9]{1,3}; tiny=[0-9]{1,3}; short=[0-9]{1,3}; mid=[0-9]{1,3}; long=[0-9]{1,3}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_WITNESS sqliteExperimental=[0-9]{1,3}; otherExperimental=[0-9]{1,3}; deprecated=[0-9]{1,3}; otherNodeWarning=[0-9]{1,3}; warningHint=[0-9]{1,3}; sqliteInternalFrame=[0-9]{1,3}; otherInternalFrame=[0-9]{1,3}; catalogFrame=[0-9]{1,3}; unknown=[0-9]{1,3}$') { Write-Output $line }
+        if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_PHASES visible=[0-9]{1,5}; preClose=[0-9]{1,5}; final=[0-9]{1,5}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR chars=([0-9]{1,4}|1[0-6][0-9]{3})$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_WINDOW_RESULT (pending|scope-refused|relocation-ambiguous|identity-refused|image-refused|process-changed|window-changed|window-not-admitted|handle-not-retained|unobserved|page-unverified|uia-unavailable|uia-timeout|page-matched|page-matched-readonly-structure)$') { Write-Output $line }
         if ($line -cmatch '^HUB_NORMAL_WINDOW_EARLY_EXIT (unavailable|launcher=0x[0-9A-F]{8}; members=([1-9]|[1-5][0-9]|6[0-5]))$') { Write-Output $line }
