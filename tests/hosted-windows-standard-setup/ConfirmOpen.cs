@@ -133,9 +133,10 @@ public static class HubOwnedConfirmOpen {
                                 relocated=new SafeProcessHandle(copy,true);
                                 child=e.pid; childCreation=created;
                             } else {
-                                Ensure(worker==0&&ParentOf(e.process,e.pid)==child&&
-                                    HubDebugImageWitness.Matches(e.imageFile,workerBytes,workerHash)&&
-                                    HubConfirmProbe.ProbeRequest(seen,temp,root),"mapped-no-consent-probe");
+                                Ensure(worker==0,"probe-single-worker");
+                                Ensure(ParentOf(e.process,e.pid)==child,"probe-worker-parent");
+                                Ensure(HubDebugImageWitness.Matches(e.imageFile,workerBytes,workerHash),"probe-worker-image");
+                                Ensure(HubConfirmProbe.ProbeRequest(seen,temp,root),"probe-request-content");
                                 worker=e.pid;
                             }
                         } finally { Close(e.imageFile); }
