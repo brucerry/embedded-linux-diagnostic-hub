@@ -1,145 +1,40 @@
-name: Verify exact Linux archive launch and clean shutdown
-'on':
+name: Linux archive display preflight
+on:
   push:
-    branches: [ci/v060-normalized-tar-launch-20261218]
+    branches: [ci/v060-display-preflight-20261218]
 permissions:
   contents: read
 jobs:
-  check:
-    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/ci/v060-normalized-tar-launch-20261218' }}
+  display:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
-    env:
-      PRODUCT_SHA: 1eacd58f9ac005b3ea4e6979acaca70b5dba3cda
-      PRODUCT_TREE: 847f0d0596fc13b28db5c5543928fcce15cf4a62
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: ${{ github.sha }}
-          path: control
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: ${{ env.PRODUCT_SHA }}
-          path: product-checkout
-          persist-credentials: false
-      - name: Reproduce both Linux packages and verify native AppImage mount
-        id: package
+      - name: Observe hosted display prerequisites
+        shell: bash
         run: |
-          set -euo pipefail
-          stage=venue
-          trap 'echo "::error title=Packed direct build phase::$stage"' ERR
-          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
-          test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_RUN_ATTEMPT" = brucerry/embedded-linux-diagnostic-hub:push:1
-          test "$(git -C control rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C product-checkout rev-parse HEAD)" = "$PRODUCT_SHA"
-          test "$(git -C product-checkout rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
-          test -z "$(git -C product-checkout status --porcelain)"
-          stage=source-archive
+          set -eu
           umask 077
-          scratch="$(mktemp -d "$RUNNER_TEMP/hub-native-container.XXXXXXXX")"
-          mkdir "$scratch/source"
-          git -C product-checkout archive --format=tar "$PRODUCT_SHA" | tar --extract --no-same-owner --no-same-permissions --directory="$scratch/source"
-          test "$(find "$scratch/source" -type f -printf '\n' | wc -l)" = 1264
-          test -z "$(find "$scratch/source" ! -type f ! -type d -print -quit)"
-          for name in Dockerfile check.sh compiler.sha256; do
-            install -m 644 "control/tests/fixtures/hosted-full-container/$name" "$scratch/$name"
+          missing=0
+          for name in Xvfb xauth xdpyinfo; do
+            if test -x "/usr/bin/$name"; then echo "$name: present"; else echo "$name: missing"; missing=1; fi
           done
-          mkdir "$scratch/observe"
-          for name in verify.py content.py content-reference.sha256 sections.py packed.py packed.sh packed-reference.txt packed-content.sha256 stage.py normalized-stage.sh normalized-custody.py normalized-local-reference.json; do
-            install -m 644 "control/tests/fixtures/hosted-full-container/observe/$name" "$scratch/observe/$name"
+          test "$missing" = 0 || exit 2
+          test ! -e /tmp/.X177-lock && test ! -e /tmp/.X11-unix/X177 || { echo "display slot occupied"; exit 3; }
+          p="$(mktemp -d "$RUNNER_TEMP/hub-display-preflight.XXXXXXXX")"
+          touch "$p/authority"
+          cookie="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          [[ "$cookie" =~ ^[a-f0-9]{32}$ ]]
+          printf 'add :177 MIT-MAGIC-COOKIE-1 %s\n' "$cookie" | /usr/bin/xauth -f "$p/authority" source -
+          unset cookie
+          echo "display-authority-created"
+          /usr/bin/Xvfb :177 -screen 0 1280x800x24 -nolisten tcp -auth "$p/authority" >"$p/display.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || :; wait "$pid" || :' EXIT
+          for n in {1..30}; do
+            kill -0 "$pid" || { echo "display-exited"; exit 4; }
+            if timeout 1 env XAUTHORITY="$p/authority" DISPLAY=:177 /usr/bin/xdpyinfo >/dev/null 2>&1; then break; fi
+            sleep .2
           done
-          stage=pinned-node-download
-          curl -qfsS --proto '=https' --max-time 60 --max-filesize 50000000 https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz -o "$scratch/node.tar.xz"
-          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$scratch/node.tar.xz" | sha256sum -c --status -
-          stage=reader-source-admission
-          git init --quiet "$scratch/observer-git"
-          git -C "$scratch/observer-git" -c credential.helper= fetch --no-tags --depth=1 https://github.com/plougher/squashfs-tools.git d8cb82d9840330f9344ec37b992595b5d7b44184
-          test "$(git -C "$scratch/observer-git" rev-parse FETCH_HEAD)" = d8cb82d9840330f9344ec37b992595b5d7b44184
-          test "$(git -C "$scratch/observer-git" rev-parse "FETCH_HEAD^{tree}")" = 34f1f1eb843f518db6fb67d2bc050fa1fc7b2369
-          reader="$(mktemp -d "$RUNNER_TEMP/hub-direct-reader.XXXXXXXX")"
-          mkdir "$reader/source" "$reader/zstd"
-          git -C "$scratch/observer-git" archive --format=tar FETCH_HEAD >"$reader/source.tar"
-          printf '%s  %s\n' 6975933615c3dfb44f59911a88e2fd89d4a4a20a75044e833d453b16377385ac "$reader/source.tar" | sha256sum -c --status -
-          tar --extract --no-same-owner --no-same-permissions --directory="$reader/source" --file="$reader/source.tar"
-          rm -rf -- "$scratch/observer-git"
-          echo '::notice title=Packed direct reader source::exact'
-          stage=reader-zstd-archive
-          curl -qfsS --proto '=https' --max-time 25 --max-filesize 450000 'https://archive.ubuntu.com/ubuntu/pool/main/libz/libzstd/libzstd-dev_1.4.8+dfsg-3build1_amd64.deb' -o "$reader/zstd.deb"
-          printf '%s  %s\n' 971297916405f1f184ec0ee5f18734b448a80b45813fe40ff2e00b77609689e7 "$reader/zstd.deb" | sha256sum -c --status -
-          dpkg-deb -x "$reader/zstd.deb" "$reader/zstd"
-          stage=reader-compile
-          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
-          make -sC "$reader/source/squashfs-tools" -j2 COMP_DEFAULT=zstd GZIP_SUPPORT=0 ZSTD_SUPPORT=1 XZ_SUPPORT=0 LZO_SUPPORT=0 LZ4_SUPPORT=0 XATTR_SUPPORT=0 EXTRA_CFLAGS="-I$reader/zstd/usr/include" EXTRA_LDFLAGS="-L$reader/zstd/usr/lib/x86_64-linux-gnu" unsquashfs
-          u="$reader/source/squashfs-tools/unsquashfs"
-          test "$(readelf -d "$u" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort | paste -sd: -)" = 'libc.so.6:libm.so.6'
-          code=0
-          version="$("$u" -version)" || code=$?
-          test "$code" = 1
-          grep -q '^unsquashfs version 4\.6\.1 ' <<<"$version"
-          install -m 755 "$u" "$scratch/hub-unsquashfs"
-          echo '::notice title=Packed direct reader compile::4.6.1 verified'
-          stage=product-container-build
-          docker build --pull --platform linux/amd64 --tag "hub-full-check:$GITHUB_RUN_ID" "$scratch"
-          stage=product-container-check
-          container="$(docker create --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 "hub-full-check:$GITHUB_RUN_ID")"
-          [[ "$container" =~ ^[a-f0-9]{64}$ ]]
-          trap 'docker rm "$container" >/dev/null || true' EXIT
-          ordinary_status=0
-          docker start -a "$container" || ordinary_status=$?
-          test "$(docker inspect --format '{{.State.Status}}' "$container")" = exited
-          echo "ordinary packaging check exit=$ordinary_status"
-          stage=exact-byte-custody
-          mount_work="$(mktemp -d "$RUNNER_TEMP/hub-exact-mount.XXXXXXXX")"
-          docker cp "$container:/case/scratch/normalized.AppImage" "$mount_work/Diagnostic-Hub-linux-x64.AppImage"
-          docker cp "$container:/case/scratch/normalized.tar.gz" "$mount_work/Diagnostic-Hub-linux-x64.tar.gz"
-          printf '%s  %s\n' f5d77be88247a9f0bf29d48f789ff6227f345167d7170e29c31446a320391478 "$mount_work/Diagnostic-Hub-linux-x64.tar.gz" | sha256sum -c --status -
-          gzip -t "$mount_work/Diagnostic-Hub-linux-x64.tar.gz"
-          image="$mount_work/Diagnostic-Hub-linux-x64.AppImage"
-          test -f "$image" && test ! -L "$image"
-          test "$(stat -c %s "$image")" = 123332184
-          printf '%s  %s\n' 3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f "$image" | sha256sum -c --status -
-          chmod 0500 "$image"
-          stage=native-fuse-mount
-          test "$(id -u)" != 0
-          test -c /dev/fuse
-          test -x /usr/bin/findmnt
-          proof="$(timeout --kill-after=5s 35s python3 -IB control/tests/fixtures/hosted-full-container/observe/mount-probe.py "$image" 3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b)"
-          python3 -IB - "$proof" <<'PY_MOUNT'
-          import json,sys
-          d=json.loads(sys.argv[1])
-          assert d["imageSHA256"]=="3e14dbec81f7637f252aacde4008c0d7c7304cd36117b8bfe2f9bf83c9a0999f"
-          assert d["appAsarSHA256"]=="cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b"
-          assert d["mountReleased"] is True and d["applicationLaunched"] is False and d["releaseAcceptance"] is False
-          assert d["filesystem"]=="fuse" or d["filesystem"].startswith("fuse.")
-          PY_MOUNT
-          echo '::notice title=Fresh exact AppImage native FUSE proof::mounted, app ASAR exact, mount released without launching application'
-          [[ "$ordinary_status" =~ ^[0-9]{1,3}$ ]]
-          [[ "$image" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.AppImage ]]
-          printf 'image=%s\nordinary_status=%s\nnode_archive=%s\n' "$image" "$ordinary_status" "$scratch/node.tar.xz" >> "$GITHUB_OUTPUT"
-          test ! -e product-checkout/dist-electron
-          docker cp "$container:/case/product/dist-electron" product-checkout/dist-electron
-          printf 'archive=%s\n' "$mount_work/Diagnostic-Hub-linux-x64.tar.gz" >> "$GITHUB_OUTPUT"
-      - name: Launch exact archive app under a private display and verify clean shutdown
-        env:
-          TARBALL: ${{ steps.package.outputs.archive }}
-          NODE_ARCHIVE: ${{ steps.package.outputs.node_archive }}
-        run: |
-          set -euo pipefail
-          umask 077
-          [[ "$TARBALL" == "$RUNNER_TEMP"/hub-exact-mount.*/Diagnostic-Hub-linux-x64.tar.gz ]]
-          [[ "$NODE_ARCHIVE" == "$RUNNER_TEMP"/hub-native-container.*/node.tar.xz ]]
-          test "$(id -u)" != 0
-          test -x /usr/bin/Xvfb && test -x /usr/bin/xdpyinfo && test -x /usr/bin/xauth
-          printf '%s  %s\n' fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 "$NODE_ARCHIVE" | sha256sum -c --status -
-          work="$(mktemp -d "$RUNNER_TEMP/hub-owned-archive-runtime.XXXXXXXX")"
-          mkdir -m 700 "$work/node" "$work/run"
-          tar -xJf "$NODE_ARCHIVE" --strip-components=1 --no-same-owner --no-same-permissions -C "$work/node"
-          export PATH="$work/node/bin:$PATH"
-          (
-            cd product-checkout
-            test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
-            printf '%s  %s\n' 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d package-lock.json | sha256sum -c --status -
-            ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
-          )
-          timeout 120 bash control/tests/fixtures/hosted-full-container/observe/launch.sh "$TARBALL" "$PWD/product-checkout" "$work/run" "$work/node/bin/node"
+          timeout 2 env XAUTHORITY="$p/authority" DISPLAY=:177 /usr/bin/xdpyinfo >/dev/null || { echo "authorized-display-failed"; exit 5; }
+          if timeout 2 env XAUTHORITY=/dev/null DISPLAY=:177 /usr/bin/xdpyinfo >/dev/null 2>&1; then echo "anonymous-display-unexpected"; exit 6; fi
+          echo "authenticated display works and rejects anonymous clients"
