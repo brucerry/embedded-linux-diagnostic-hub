@@ -12,7 +12,7 @@ public sealed class HubHostedNormalConfirm {
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window,StringBuilder s,int max);
-    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW")] private static extern IntPtr Read(IntPtr window,uint message,UIntPtr wParam,StringBuilder lParam,uint flags,uint timeout,out UIntPtr value);
+    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",ExactSpelling=true,CharSet=CharSet.Unicode)] private static extern IntPtr Read(IntPtr window,uint message,UIntPtr wParam,StringBuilder lParam,uint flags,uint timeout,out UIntPtr value);
     [DllImport("user32.dll",SetLastError=true)] private static extern bool PostMessage(IntPtr window,uint message,IntPtr wParam,IntPtr lParam);
     [DllImport("kernel32.dll")] private static extern uint GetProcessId(IntPtr process);
     private static bool OwnedButton(IntPtr outer,IntPtr button,uint pid) {
@@ -23,7 +23,10 @@ public sealed class HubHostedNormalConfirm {
     }
     private static string ButtonText(IntPtr button) {
         var value=new StringBuilder(64);
-        return Read(button,0x000d,(UIntPtr)value.Capacity,value,2,150,out _) == IntPtr.Zero ? "" : value.ToString().Replace("&","");
+        IntPtr ok=Read(button,0x000d,(UIntPtr)value.Capacity,value,2,150,out UIntPtr copied);
+        string raw=value.ToString();
+        ulong length=copied.ToUInt64();
+        return ok==IntPtr.Zero||length==0||length>=(ulong)value.Capacity-1||length!=(ulong)raw.Length ? "" : raw.Replace("&","");
     }
     public bool ClickReviewedUninstall(IntPtr retained,long started,
         string exactOwnedRoot,Func<IntPtr,long,IntPtr,string,bool> confirmText,

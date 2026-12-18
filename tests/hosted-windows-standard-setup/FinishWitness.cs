@@ -14,7 +14,7 @@ public static class HubFinishWitness {
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window,StringBuilder name,int cap);
-    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW")] private static extern IntPtr Read(IntPtr window,uint msg,UIntPtr max,StringBuilder value,uint flags,uint timeout,out UIntPtr size);
+    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",ExactSpelling=true,CharSet=CharSet.Unicode)] private static extern IntPtr Read(IntPtr window,uint msg,UIntPtr max,StringBuilder value,uint flags,uint timeout,out UIntPtr size);
     [DllImport("kernel32.dll")] private static extern uint GetProcessId(IntPtr p);
     private static bool Owned(IntPtr w,uint pid) =>
         w!=IntPtr.Zero && IsWindowVisible(w) && GetWindowThreadProcessId(w,out uint p)!=0 && p==pid;
@@ -25,7 +25,7 @@ public static class HubFinishWitness {
     private static string Text(IntPtr w) {
         var b=new StringBuilder(257);
         return Read(w,0x000D,(UIntPtr)b.Capacity,b,2,100,out UIntPtr used)!=IntPtr.Zero &&
-            used.ToUInt64()<256 ? b.ToString() : null;
+            used.ToUInt64()<256 && used.ToUInt64()==(ulong)b.Length ? b.ToString() : null;
     }
     private static bool Identify(IntPtr top,uint pid) {
         if(!Owned(top,pid)||!IsWindowEnabled(top)||!Type(top,"#32770")||GetWindow(top,4)!=IntPtr.Zero)
