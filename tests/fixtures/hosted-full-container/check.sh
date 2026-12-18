@@ -74,8 +74,8 @@ test -f public/app-icon.png && test ! -L public/app-icon.png
 test "$(stat -c %a /case/scratch)" = 700
 printf '%s  %s\n' d022375d1b59ea9af3a23b9b8f54d03b23281a592e99a28b520d28337d1cd85a public/app-icon.png | sha256sum -c --status -
 test "$(stat -c %a public/app-icon.png)" = 600
-chmod 0664 public/app-icon.png
-test "$(stat -c %a public/app-icon.png)" = 664
+chmod 0644 public/app-icon.png
+test "$(stat -c %a public/app-icon.png)" = 644
 stage=linux-electron-builder
 ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never
 stage=packaged-dependency
@@ -84,7 +84,7 @@ stage=artifact-hashes
 cd /case
 rc=0
 python3 -IB /case/observe/verify.py /case/product/release || rc=$?
-bash /case/observe/fresh-stage.sh || printf '%s\n' '::notice title=Fresh source-derived AppImage proof::not-verified'
+bash /case/observe/normalized-stage.sh
 bash /case/observe/packed.sh || printf '%s\n' '::notice title=Packed inode observer::not-exact-or-unavailable'
 python3 -IB /case/observe/content.py || :
 # Exact section summary is auxiliary, not an admission check.
