@@ -57,7 +57,10 @@ function Invoke-HubOwnedNormalRemoval {
             return $child.ObservePinnedConfirm($dialog,$root,$observe) -ceq 'page-matched'
         }
         $remove=[HubHostedNormalConfirm]::new()
-        if(-not $remove.ClickReviewedUninstall($child.Handle,$child.Creation,$Install,$exact,$bound)){throw 'Normal remove action refused; no retry.'}
+        $null=$remove.ClickReviewedUninstall($child.Handle,$child.Creation,$Install,$exact,$bound)
+        $safeStage=$remove.Stage
+        if ($safeStage -cnotmatch '^(scope|wizard|inner|button-identity|button-label|page-text|scope-recheck|wizard-recheck|latch|ready-no-click)$') { throw 'Normal remove action refused; no retry.' }
+        throw ('Normal Confirm read-only witness: '+$safeStage)
         $clock.Restart()
         do {
             if($job.Empty){throw 'Uninstaller exited before Finish.'}

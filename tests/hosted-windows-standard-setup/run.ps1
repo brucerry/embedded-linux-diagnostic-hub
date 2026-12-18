@@ -133,6 +133,7 @@ try {
         if ($line -cmatch '^HUB_SETUP_MILESTONE (finish-action-posted|installer-exit-and-callbacks-verified|installed-files-verified|app-process-started|app-standard-window-verified|app-and-helpers-retired|owned-confirm-compiled|owned-confirm-readonly-retired)$') { Write-Output $line }
         if ($line -cmatch '^HUB_SETUP_MILESTONE standard-owned-normal-removal-starting$' -or
             $line -cmatch '^HUB_NORMAL_REMOVE_FAILURE (owned-scope-refused|owned-root-refused|initial-state-absent|fixture-path-present|snapshot-root-refused|retention-marker-present|retention-root-refused|registry-unavailable|confirm-unverified|owned-child-unverified|remove-refused|pre-finish-exit|finish-unverified|finish-refused|post-exit-unverified|scope-or-runtime-refused)$') { Write-Output $line }
+        if ($line -cmatch '^HUB_NORMAL_REMOVE_WITNESS (scope|wizard|inner|button-identity|button-label|page-text|scope-recheck|wizard-recheck|latch|ready-no-click)$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_FAMILIES setup=[0-9]{1,3}; quit=[0-9]{1,3}; capture=[0-9]{1,3}; connection=[0-9]{1,3}; runtime=[0-9]{1,3}; other=[0-9]{1,3}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR_PHASES visible=[0-9]{1,5}; preClose=[0-9]{1,5}; final=[0-9]{1,5}$') { Write-Output $line }
         if ($line -cmatch '^HUB_STANDARD_SETUP_APP_STDERR chars=([0-9]{1,4}|1[0-6][0-9]{3})$') { Write-Output $line }

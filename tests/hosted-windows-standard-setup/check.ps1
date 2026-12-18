@@ -321,6 +321,9 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
             try {
                 $proof=Invoke-HubOwnedNormalRemoval -PrivateHome $privateHome -Install $install -InstallationId $registration.installationId -AccountSid $AccountSid -ScopeDigest $NormalTicketDigest -UninstallerBytes $ownedUninstaller.bytes -UninstallerDigest $unDigest -AppStderrCount $appStderrCount -ScopeGuard $scopeGuard -LaunchGuard $launchGuard
             } catch {
+                if ($_.Exception.Message -cmatch '^Normal Confirm read-only witness: (scope|wizard|inner|button-identity|button-label|page-text|scope-recheck|wizard-recheck|latch|ready-no-click)$') {
+                    Write-Output ('HUB_NORMAL_REMOVE_WITNESS '+$Matches[1])
+                }
                 $reason=switch -Exact ($_.Exception.Message){
                     'Owned removal scope refused.' {'owned-scope-refused'}
                     'Disposable account root refused.' {'owned-root-refused'}
