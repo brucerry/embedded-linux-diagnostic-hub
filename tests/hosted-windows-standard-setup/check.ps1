@@ -317,7 +317,7 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
                 $kind='unclassified'
                 $errorObject=$_.Exception
                 for($depth=0; $null -ne $errorObject -and $depth -lt 5; $depth++){
-                    if($errorObject.Message -cmatch '^(owned-no-click-scope|interactive-session|create-owned-job|launch-installed-uninstaller|assign-owned-job|resume-owned-launcher|event-budget|wait-owned-events|owned-confirm-text|owned-event-job-session|owned-live-process|owned-creation|owned-standard-event-token|mapped-installed-uninstaller|owned-parent-link|mapped-owned-relocation|retain-relocated-process|mapped-no-consent-probe|probe-single-worker|probe-worker-parent|probe-worker-image|probe-request-content|owned-process-exit|continue-owned-event) \(Win32 [0-9]{1,10}\)$'){
+                    if($errorObject.Message -cmatch '^(owned-no-click-scope|interactive-session|create-owned-job|launch-installed-uninstaller|assign-owned-job|resume-owned-launcher|event-budget|wait-owned-events|owned-confirm-text|owned-event-job-session|owned-live-process|owned-creation|owned-standard-event-token|mapped-installed-uninstaller|owned-parent-link|mapped-owned-relocation|retain-relocated-process|mapped-no-consent-probe|probe-single-worker|probe-descendant-system-powershell|probe-descendant-worker-other|probe-descendant-other-parent|probe-descendant-unclassified|probe-worker-parent|probe-worker-image|probe-request-content|owned-process-exit|continue-owned-event) \(Win32 [0-9]{1,10}\)$'){
                         $kind=$Matches[1]
                         break
                     }

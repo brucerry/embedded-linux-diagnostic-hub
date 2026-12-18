@@ -133,7 +133,17 @@ public static class HubOwnedConfirmOpen {
                                 relocated=new SafeProcessHandle(copy,true);
                                 child=e.pid; childCreation=created;
                             } else {
-                                Ensure(worker==0,"probe-single-worker");
+                                if(worker!=0) {
+                                    string denied="probe-descendant-unclassified";
+                                    try {
+                                        string systemPowerShell=System.IO.Path.Combine(Environment.SystemDirectory,
+                                            "WindowsPowerShell","v1.0","powershell.exe");
+                                        denied=ParentOf(e.process,e.pid)!=worker ? "probe-descendant-other-parent" :
+                                            Same(seen,systemPowerShell) ? "probe-descendant-system-powershell" :
+                                            "probe-descendant-worker-other";
+                                    } catch { }
+                                    Ensure(false,denied); // Diagnosis only; the existing stop remains unconditional.
+                                }
                                 Ensure(ParentOf(e.process,e.pid)==child,"probe-worker-parent");
                                 Ensure(HubDebugImageWitness.Matches(e.imageFile,workerBytes,workerHash),"probe-worker-image");
                                 Ensure(HubConfirmProbe.ProbeRequest(seen,temp,root),"probe-request-content");
