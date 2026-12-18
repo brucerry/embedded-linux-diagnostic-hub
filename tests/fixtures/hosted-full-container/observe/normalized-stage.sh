@@ -34,7 +34,10 @@ printf '%s  %s\n' \
 test "$(stat -c %s "$runtime")" = 944632
 stage=normalized-appimage
 epoch=1797378946
-timeout 60 /opt/hub-unsquashfs -processors 2 -no-progress -o 944632 -d "$work/stage" "$input" >"$work/decode.txt"
+# Keep the outer scratch directory private. Only preserve normal artifact modes while decoding its contents.
+test "$(stat -c %a "$work")" = 700
+(umask 022; timeout 60 /opt/hub-unsquashfs -processors 2 -no-progress -o 944632 -d "$work/stage" "$input") >"$work/decode.txt"
+test "$(stat -c %a "$work")" = 700
 asar=cd959117eccac2a5a792f78d971c7b34a9a6622c950a2728e1c431a0ad1a178b
 printf '%s  %s\n' "$asar" "$work/stage/resources/app.asar" | sha256sum -c --status -
 env -u SOURCE_DATE_EPOCH LD_LIBRARY_PATH="$tool/linux/x64/lib" timeout 100 "$tool/linux/x64/mksquashfs" "$work/stage" "$work/inner.sq" -all-root -noappend -no-progress -quiet -no-xattrs -no-fragments -comp zstd -mkfs-time "$epoch" -all-time "$epoch" -processors 2
@@ -59,6 +62,7 @@ diff=[k for k in sorted(set(x)&set(y)) if x[k]!=y[k]]
 print('normalized-entries',len(x),len(y),'missing',len(missing),'extra',len(extra),'different',len(diff))
 for k in diff[:24]:
  print('normalized-entry-diff',repr(k),sorted(f for f in set(x[k])|set(y[k]) if x[k].get(f)!=y[k].get(f)))
+if a != b: raise SystemExit('Normalized AppImage staged entries or sections differ')
 PYSECTIONS
 stage=normalized-tar
 archiver=( "$ELECTRON_BUILDER_CACHE"/7zip@1.0.0/7zip-linux-x64-*/bin/7zz )
