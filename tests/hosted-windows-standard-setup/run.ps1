@@ -145,6 +145,27 @@ try {
     $stderrChars = $err.Result.Length
     Write-Output ('HUB_STANDARD_SETUP_CHILD exit={0}; stderrChars={1}; receiptCount={2}' -f $childExit, $stderrChars, $rows.Count)
     if ($childExit -ne 0) { $stage = 'child-nonzero-exit'; throw 'Standard account trial failed.' }
+    if ($stderrChars -ne 0) {
+    function Get-BoundedSetupStderrCategories([string]$Buffer) {
+        if ($Buffer.Length -gt 16384) { return 'overflow' }
+        $lines = @($Buffer -split '\r?\n' | Where-Object { $_.Length -ne 0 })
+        if ($lines.Count -gt 128) { return 'overflow' }
+        [int]$chromium=0
+        [int]$warning=0
+        [int]$other=0
+        foreach ($line in $lines) {
+            if ($line -cmatch '^\[[0-9]{1,10}:[0-9]{1,12}/[0-9]{6}\.[0-9]{3,6}:(INFO|WARNING|ERROR|FATAL):[A-Za-z0-9_./-]{1,128}(\([0-9]{1,7}\)|:[0-9]{1,7})\]') {
+                if ($Matches[1] -cin @('ERROR','FATAL')) { $other++ } else { $chromium++ }
+            } elseif ($line -cmatch '^\(node:[0-9]{1,10}\) \[[A-Z0-9_]{1,32}\] (DeprecationWarning|ExperimentalWarning):') {
+                $warning++
+            } else {
+                $other++
+            }
+        }
+        return ('chromium-info-warning={0}; node-warning={1}; other={2}' -f $chromium,$warning,$other)
+    }
+        Write-Output ('HUB_STANDARD_SETUP_CHILD_STDERR_CATEGORY ' + (Get-BoundedSetupStderrCategories $err.Result))
+    }
     if ($stderrChars -ne 0) { $stage = 'child-stderr-nonempty'; throw 'Standard account trial failed.' }
     $stage = 'child-receipt'
     if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }
