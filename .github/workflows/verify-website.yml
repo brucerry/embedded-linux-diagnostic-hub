@@ -16,7 +16,7 @@ jobs:
               with:
                   node-version: '24'
                   cache: npm
-            - run: npm ci
+            - run: npm ci --ignore-scripts
               env:
                   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
             - run: npm run verify

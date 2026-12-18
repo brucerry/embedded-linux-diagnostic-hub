@@ -36,7 +36,10 @@ runs:
               printf 'Qualification source: %s\n' "$HUB_MAC_SOURCE_SHA"
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
-          run: npm ci
+          run: npm ci --ignore-scripts
+        - shell: bash
+          working-directory: ${{ inputs.source-dir }}
+          run: node scripts/verify-shipping-ssh2.cjs
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run verify
@@ -92,6 +95,16 @@ runs:
           run:
               GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node scripts/package-macos.mjs "release/${{
               inputs.app-dir }}/Diagnostic Hub.app" "${{ inputs.arch }}"
+        - name: Stage the exact launcher and checksum required by installer smoke
+          shell: bash
+          working-directory: ${{ inputs.source-dir }}
+          run: |
+              set -eu
+              npm run package:launchers
+              cmp public/download-run-macos.sh release/download-run-macos.sh
+              cd release
+              shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+              shasum -a 256 -c download-run-macos.sh.sha256
         - name: Exercise installer rejection, rollback, spaces and native installed app
           shell: bash
           working-directory: ${{ inputs.source-dir }}

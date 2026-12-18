@@ -29,7 +29,8 @@ jobs:
               with:
                   node-version: '24'
                   cache: npm
-            - run: npm ci
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
             - run: npm run verify
             - name: Test download command with Windows PowerShell 5.1
               run:
@@ -42,7 +43,7 @@ jobs:
               run: npm run test:e2e -- --workers=1
             - run: npx tsx tests/desktop-smoke.ts
             - name: Build portable executable
-              run: npx electron-builder --win portable --x64 --publish never
+              run: node scripts/package-windows-portable.mjs
               env:
                   CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
                   CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
@@ -74,6 +75,8 @@ jobs:
               run: npx tsx tests/windows-update-handoff-smoke.ts
               env:
                   HUB_FEATURE_EVIDENCE: validation/update-handoff
+            - name: Build the approved version-gated assisted setup and descriptor
+              run: node scripts/staged-artifact-gate.mjs build-setup
             - run: npm run checksums
             - name: Record signing status
               shell: pwsh
@@ -92,6 +95,9 @@ jobs:
                       release/Diagnostic-Hub.exe
                       release/Diagnostic-Hub.exe.sha256
                       release/build-info.json
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe.sha256
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe.info.json
                   if-no-files-found: error
             - name: Retain isolated update handoff evidence separately
               uses: actions/upload-artifact@v4

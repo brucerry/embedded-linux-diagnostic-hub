@@ -1,5 +1,7 @@
 import { coalesceTerminalEvents } from './gateway-terminal-events';
 import { validateCapture } from '../../shared/automation';
+import { streamRequest, type SshStreamRequest } from '../../shared/ssh-stream-rpc';
+import { consoleRpcRequest, type ConsoleRpcRequest } from '../../shared/console-rpc';
 import { validateSnapshot } from '../../shared/report';
 import {
     ConnectionFailure,
@@ -32,6 +34,12 @@ export class GatewayClient implements TerminalTransport {
     readonly url: string;
     private sessionId = '';
     private connectionAttempt?: { id: string; controller: AbortController; posted: boolean };
+    private pendingDisconnect?: {
+        id: string;
+        attempt: { id: string; controller: AbortController; posted: boolean } | undefined;
+        task: Promise<void>;
+    };
+    private failedDisconnectId = '';
     private listeners = new Set<() => void>();
     private readonly token: string;
     private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -51,10 +59,12 @@ export class GatewayClient implements TerminalTransport {
     }
 
     private releaseOnPageExit(): void {
-        const attempt = this.connectionAttempt;
+        const attempt = this.connectionAttempt,
+            id = this.sessionId,
+            pending = this.pendingDisconnect?.id === id ? this.pendingDisconnect : undefined;
         this.connectionAttempt = undefined;
         attempt?.controller.abort();
-        if (attempt?.posted)
+        if (attempt?.posted && pending?.attempt !== attempt)
             void fetch(`${this.url}/api/connection-attempts/cancel`, {
                 method: 'POST',
                 headers: {
@@ -66,18 +76,18 @@ export class GatewayClient implements TerminalTransport {
                 cache: 'no-store',
                 keepalive: true,
             }).catch(() => {});
-        const id = this.sessionId;
         this.sessionId = '';
         this.stopLifecycle();
         if (!id) return;
         // Page exit delivery is best-effort; gateway idle expiry handles crashes/offline exits.
-        void fetch(`${this.url}/api/sessions/${id}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${this.token}` },
-            credentials: 'omit',
-            cache: 'no-store',
-            keepalive: true,
-        }).catch(() => {});
+        if (!pending)
+            void fetch(`${this.url}/api/sessions/${id}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${this.token}` },
+                credentials: 'omit',
+                cache: 'no-store',
+                keepalive: true,
+            }).catch(() => {});
         for (const listener of this.listeners) listener();
     }
 
@@ -105,7 +115,7 @@ export class GatewayClient implements TerminalTransport {
         route: string,
         method = 'GET',
         data?: unknown,
-        options?: { signal?: AbortSignal; clock?: boolean },
+        options?: { signal?: AbortSignal; clock?: boolean; stream?: boolean },
     ): Promise<Record<string, unknown>> {
         const sessionAtStart = this.sessionId;
         let response: Response;
@@ -141,6 +151,7 @@ export class GatewayClient implements TerminalTransport {
                 this.sessionId === sessionAtStart &&
                 [401, 404].includes(response.status) &&
                 !route.includes('/terminal') &&
+                !(options?.stream && response.status === 404) &&
                 !(options?.clock && response.status === 404)
             ) {
                 this.sessionId = '';
@@ -174,7 +185,15 @@ export class GatewayClient implements TerminalTransport {
     }
 
     async connect(options: ConnectOptions, requestedId?: string): Promise<void> {
-        if (this.sessionId) await this.disconnect();
+        if (this.sessionId) {
+            try {
+                await this.disconnect(true);
+            } catch {
+                throw new ConnectionFailure('cleanup', CONNECTION_FAILURE_MESSAGES.cleanup);
+            }
+            if (this.sessionId)
+                throw new ConnectionFailure('cleanup', CONNECTION_FAILURE_MESSAGES.cleanup);
+        }
         const id = connectionAttemptId(requestedId ?? crypto.randomUUID().replaceAll('-', ''));
         const attempt = { id, controller: new AbortController(), posted: false };
         this.connectionAttempt = attempt;
@@ -201,6 +220,7 @@ export class GatewayClient implements TerminalTransport {
         if (this.connectionAttempt !== attempt || attempt.controller.signal.aborted)
             throw new ConnectionFailure('cancelled', 'Connection cancelled.');
         this.sessionId = data.sessionId;
+        this.failedDisconnectId = '';
         window.addEventListener('pagehide', this.onPageHide);
         this.heartbeat = setInterval(() => {
             if (this.sessionId)
@@ -249,6 +269,51 @@ export class GatewayClient implements TerminalTransport {
     automationConnection() {
         return this.sessionId;
     }
+    async automationConsole(input: ConsoleRpcRequest, options?: { signal?: AbortSignal }) {
+        const request = consoleRpcRequest(input),
+            connection = this.sessionId;
+        if (!connection) throw Error('Connect through a gateway first.');
+        if (request.action !== 'capabilities' && request.connection !== connection)
+            throw Error('Console connection changed.');
+        const result = await this.request(
+            '/api/sessions/' + connection + '/automation/console/' + request.action,
+            'POST',
+            request,
+            {
+                stream: true,
+                signal: AbortSignal.any([
+                    AbortSignal.timeout(
+                        ['read', 'step', 'finish'].includes(request.action) ? 310000 : 15000,
+                    ),
+                    ...(options?.signal ? [options.signal] : []),
+                ]),
+            },
+        );
+        if (connection !== this.sessionId) throw Error('Console connection changed.');
+        return result;
+    }
+    async automationStream(input: SshStreamRequest) {
+        const request = streamRequest(input),
+            connection = this.sessionId;
+        if (!connection) throw Error('Connect through a gateway first.');
+        if (
+            request.action !== 'capabilities' &&
+            (request.action === 'start' ? request.request.connection : request.connection) !==
+                connection
+        )
+            throw Error('SSH capture connection changed.');
+        const result = await this.request(
+            '/api/sessions/' + connection + '/automation/stream/' + request.action,
+            'POST',
+            request,
+            {
+                stream: true,
+                signal: AbortSignal.timeout(request.action === 'read' ? 310000 : 15000),
+            },
+        );
+        if (connection !== this.sessionId) throw Error('SSH capture connection changed.');
+        return result;
+    }
     async runAutomation(request: import('../../shared/automation').AutomationRequest) {
         if (!request.connection || request.connection !== this.sessionId)
             throw Error('Automation connection changed.');
@@ -290,12 +355,47 @@ export class GatewayClient implements TerminalTransport {
         }
     }
 
-    async disconnect(): Promise<void> {
+    disconnect(forReplacement = false): Promise<void> {
         const id = this.sessionId;
-        this.sessionId = '';
-        this.stopLifecycle();
-        if (!id) return;
-        await this.request(`/api/sessions/${id}`, 'DELETE');
+        if (!id) return Promise.resolve();
+        if (this.pendingDisconnect?.id === id) return this.pendingDisconnect.task;
+        if (forReplacement && this.failedDisconnectId === id)
+            return Promise.reject(
+                new ConnectionFailure('cleanup', CONNECTION_FAILURE_MESSAGES.cleanup),
+            );
+        const closing = {
+            id,
+            attempt: this.connectionAttempt,
+            task: undefined as unknown as Promise<void>,
+        };
+        closing.task = Promise.resolve().then(async () => {
+            const acknowledgement = await this.request(`/api/sessions/${id}`, 'DELETE');
+            if (
+                acknowledgement?.disconnected !== true ||
+                this.pendingDisconnect !== closing ||
+                (this.sessionId && this.sessionId !== id)
+            )
+                throw new ConnectionFailure('cleanup', CONNECTION_FAILURE_MESSAGES.cleanup);
+            if (this.sessionId === id) {
+                this.sessionId = '';
+                this.stopLifecycle();
+                if (this.connectionAttempt === closing.attempt) this.connectionAttempt = undefined;
+            }
+            if (this.failedDisconnectId === id) this.failedDisconnectId = '';
+        });
+        this.pendingDisconnect = closing; // Before fetch can run, throw, or reenter.
+        void closing.task.then(
+            () => {
+                if (this.pendingDisconnect === closing) this.pendingDisconnect = undefined;
+            },
+            () => {
+                if (this.pendingDisconnect === closing) {
+                    if (this.sessionId === id) this.failedDisconnectId = id;
+                    this.pendingDisconnect = undefined;
+                }
+            },
+        );
+        return closing.task;
     }
 
     onDisconnected(callback: () => void): () => void {
