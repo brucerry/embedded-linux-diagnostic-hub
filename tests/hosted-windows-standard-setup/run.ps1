@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
-    $env:RUNNER_ARCH -cne 'X64' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
+    $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
 $asset = 'Diagnostic-Hub-Windows-x64-Setup.exe'
 $manifest = 'release/win-unpacked/diagnostic-hub-setup-payload.json'
@@ -64,6 +64,13 @@ try {
     foreach ($file in @('check.ps1','TargetToken.cs','observer.cs','CallbackCapture.cs','ConfirmOpen.cs','ConfirmProbe.cs','ConfirmRelocation.cs','DebugImage.cs','ConfirmCaption.cs','ConfirmText.cs','ConfirmBounded.cs','confirm-load.ps1','confirm-state.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file)
     }
+    # The credentialed child's environment may come from its account profile.
+    # Bind the parent-validated hosted scope without copying a runner environment.
+    $scopePath = Join-Path $root 'hosted-scope.json'
+    $scope = [ordered]@{schema=1; runner=$env:RUNNER_ENVIRONMENT; os=$env:RUNNER_OS; arch=$env:RUNNER_ARCH;
+        attempt=$env:GITHUB_RUN_ATTEMPT; source=$Source; accountSid=$accountSid; setupSha256=$setupDigest}
+    [IO.File]::WriteAllText($scopePath,($scope | ConvertTo-Json -Compress))
+    $scopeDigest=(Get-FileHash -LiteralPath $scopePath -Algorithm SHA256).Hash.ToLowerInvariant()
     $stage = 'credentialed-launch'
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = [IO.Path]::GetFullPath((Join-Path $PSHOME 'pwsh.exe'))
@@ -75,10 +82,10 @@ try {
     $start.LoadUserProfile = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid,'-ObserveConfirm')) { $start.ArgumentList.Add($arg) }
+    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid,'-HostedScopeDigest',$scopeDigest,'-ObserveConfirm')) { $start.ArgumentList.Add($arg) }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
-    if ($bound -gt 900 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
+    if ($bound -gt 1000 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
     $owned = [Diagnostics.Process]::Start($start)
     if ($null -eq $owned -or $owned.SafeHandle.IsInvalid -or $owned.SafeHandle.IsClosed) { throw 'Owned test process unavailable.' }
     $out = $owned.StandardOutput.ReadToEndAsync()

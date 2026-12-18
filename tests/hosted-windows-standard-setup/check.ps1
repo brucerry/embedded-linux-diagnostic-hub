@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [switch]$ObserveConfirm)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [ValidatePattern('^[a-f0-9]{64}$')][string]$HostedScopeDigest, [switch]$ObserveConfirm)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 if($ObserveConfirm) {
@@ -280,8 +280,25 @@ if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unA
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-started'
         $beforeConfirm = Get-ConfirmState @confirmState
         Write-Output 'HUB_SETUP_MILESTONE owned-confirm-snapshot-taken'
-        if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
-            $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'No-click fixture requires the disposable first-attempt hosted runner.' }
+        try {
+            $scopePath = Join-Path $PSScriptRoot 'hosted-scope.json'
+            $scopeFile = Get-Item -LiteralPath $scopePath -Force -ErrorAction Stop
+            if ($scopeFile -isnot [IO.FileInfo] -or ($scopeFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $scopeFile.Length -le 0 -or $scopeFile.Length -gt 1024 -or $HostedScopeDigest -cnotmatch '^[a-f0-9]{64}$' -or
+                (Get-FileHash -LiteralPath $scopePath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $HostedScopeDigest) { throw 'Invalid hosted scope bytes.' }
+            $scope = Get-Content -LiteralPath $scopePath -Raw | ConvertFrom-Json -ErrorAction Stop
+            if ($scope.schema -ne 1 -or $scope.runner -cne 'github-hosted' -or $scope.os -cne 'Windows' -or $scope.arch -cne 'X64' -or $scope.attempt -cne '1' -or
+                $scope.source -cne $Source -or $scope.accountSid -cne $AccountSid -or $scope.setupSha256 -cne $ExpectedSetup -or
+                [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne 'X64') { throw 'Invalid hosted scope identity.' }
+            foreach ($pair in @(@('RUNNER_ENVIRONMENT',$scope.runner),@('RUNNER_OS',$scope.os),@('RUNNER_ARCH',$scope.arch),@('GITHUB_RUN_ATTEMPT',$scope.attempt))) {
+                $observed = [Environment]::GetEnvironmentVariable($pair[0])
+                if ($observed -and $observed -cne $pair[1]) { throw 'Runner environment conflicts with protected scope.' }
+            }
+        } catch {
+            Write-Output 'HUB_CONFIRM_FAILURE phase=scope; reason=scope-refused'
+            throw
+        }
+        Write-Output 'HUB_SETUP_MILESTONE owned-confirm-hosted-scope-bound'
         $probeDirectory = Join-Path $env:TEMP ('hub-confirm-' + [Guid]::NewGuid().ToString('N'))
         if (Test-Path -LiteralPath $probeDirectory) { throw 'Confirm scratch already exists.' }
         [void][IO.Directory]::CreateDirectory($probeDirectory)
