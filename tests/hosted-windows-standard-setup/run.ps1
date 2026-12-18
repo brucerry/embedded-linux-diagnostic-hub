@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source)
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source, [switch]$PrepareNormalRemoval)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
@@ -71,6 +71,22 @@ try {
         attempt=$env:GITHUB_RUN_ATTEMPT; source=$Source; accountSid=$accountSid; setupSha256=$setupDigest}
     [IO.File]::WriteAllText($scopePath,($scope | ConvertTo-Json -Compress))
     $scopeDigest=(Get-FileHash -LiteralPath $scopePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $normalDigest=$null
+    if($PrepareNormalRemoval) {
+        if($env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{6,19}$'){ throw 'Missing hosted run identity.' }
+        foreach($support in @('scope-handoff.ps1','hosted-scope.ps1')){
+            $original=Read-Ordinary (Join-Path $PSScriptRoot $support) 32768
+            $dest=Join-Path $root $support
+            Copy-Item -LiteralPath $original.FullName -Destination $dest
+            if((Get-FileHash -LiteralPath $original.FullName).Hash -cne (Get-FileHash -LiteralPath $dest).Hash){throw 'Normal scope helper changed during staging.'}
+        }
+        $normalPath=Join-Path $root 'normal-removal-ticket.json'
+        $ticket=[ordered]@{Schema='1';Purpose='normal-ui-owned-uninstall';Runner=$env:RUNNER_ENVIRONMENT;OS=$env:RUNNER_OS;
+            Arch=$env:RUNNER_ARCH;Attempt=$env:GITHUB_RUN_ATTEMPT;RunId=$env:GITHUB_RUN_ID;Source=$Source;
+            AccountSid=$accountSid;SetupDigest=$setupDigest;PayloadDigest=$payloadDigest}
+        [IO.File]::WriteAllText($normalPath,($ticket|ConvertTo-Json -Compress))
+        $normalDigest=(Get-FileHash -LiteralPath $normalPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
     $stage = 'credentialed-launch'
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = [IO.Path]::GetFullPath((Join-Path $PSHOME 'pwsh.exe'))
@@ -82,7 +98,12 @@ try {
     $start.LoadUserProfile = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid,'-HostedScopeDigest',$scopeDigest,'-ObserveConfirm')) { $start.ArgumentList.Add($arg) }
+    foreach ($arg in @('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',(Join-Path $root 'check.ps1'),'-Source',$Source,'-ExpectedManifest',$payloadDigest,'-ExpectedSetup',$setupDigest,'-AccountSid',$accountSid)) { $start.ArgumentList.Add($arg) }
+    if($PrepareNormalRemoval){
+        foreach($arg in @('-PrepareNormalRemoval','-NormalTicketDigest',$normalDigest,'-ExpectedRunId',$env:GITHUB_RUN_ID)){ $start.ArgumentList.Add($arg) }
+    } else {
+        foreach($arg in @('-HostedScopeDigest',$scopeDigest,'-ObserveConfirm')){ $start.ArgumentList.Add($arg) }
+    }
     $bound = $start.FileName.Length + 2
     foreach ($arg in $start.ArgumentList) { $bound += $arg.Length + 3 }
     if ($bound -gt 1000 -or $root -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9_.\\-]+$') { throw 'Bounded credentialed launch refused.' }
@@ -119,7 +140,12 @@ try {
     if ($stderrChars -ne 0) { $stage = 'child-stderr-nonempty'; throw 'Standard account trial failed.' }
     $stage = 'child-receipt'
     if ($rows.Count -ne 1) { throw 'Expected one trial receipt.' }
+    if($PrepareNormalRemoval){
+        $normal=@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE standard-owned-normal-removal-prepared' })
+        if($normal.Count -ne 1){throw 'Expected exactly one normal non-removal preflight milestone.'}
+    } else {
     if (@($out.Result -split '\r?\n' | Where-Object { $_ -ceq 'HUB_SETUP_MILESTONE owned-confirm-readonly-retired' }).Count -ne 1) { throw 'Expected one verified no-click Confirm milestone.' }
+    }
     $record = $rows[0].Substring('HUB_STANDARD_SETUP_RESULT '.Length) | ConvertFrom-Json -AsHashtable
     & (Join-Path $PSScriptRoot 'receipt.ps1') -Record $record -Source $Source -SetupDigest $setupDigest -PayloadDigest $payloadDigest -AppDigest $appRows[0].sha256
 } catch {

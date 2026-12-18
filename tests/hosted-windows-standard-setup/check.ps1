@@ -1,7 +1,9 @@
 param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Source,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedManifest,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSetup,
-      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [ValidatePattern('^[a-f0-9]{64}$')][string]$HostedScopeDigest, [switch]$ObserveConfirm)
+      [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-(?:[0-9]+-){3}[0-9]+$')][string]$AccountSid, [ValidatePattern('^[a-f0-9]{64}$')][string]$HostedScopeDigest, [switch]$ObserveConfirm,
+      [switch]$PrepareNormalRemoval,[ValidatePattern('^[a-f0-9]{64}$')][string]$NormalTicketDigest,
+      [ValidatePattern('^[1-9][0-9]{6,19}$')][string]$ExpectedRunId)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not [Environment]::UserInteractive) { throw 'Interactive Windows required.' }
 if($ObserveConfirm) {
@@ -243,6 +245,23 @@ try {
 } finally { $regKey.Dispose() }
 $unAfter = Get-Item -LiteralPath $uninstallerPath -Force
 if ($unBefore.Length -ne $unAfter.Length -or $unBefore.LastWriteTimeUtc -ne $unAfter.LastWriteTimeUtc -or ($unAfter.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $unDigest -cne $ownedUninstaller.sha256 -or (Get-FileHash -LiteralPath $uninstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $unDigest) { throw 'Owned removal executable changed during observation.' }
+    if($PrepareNormalRemoval){
+        if($ObserveConfirm -or $env:HUB_HOSTED_CONFIRM_MODE -or -not $NormalTicketDigest -or -not $ExpectedRunId){throw 'Refused mixed or unbound hosted normal scope.'}
+        . (Join-Path $PSScriptRoot 'scope-handoff.ps1')
+        $trusted=Read-OwnedRemovalTicket (Join-Path $PSScriptRoot 'normal-removal-ticket.json') $NormalTicketDigest
+        $liveSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        Require-Standard $self ([IO.Path]::GetFullPath((Join-Path $PSHOME 'pwsh.exe')))
+        $observed=@{
+            Runner=$trusted.Runner;OS='Windows';Arch=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();
+            Attempt=$trusted.Attempt;RunId=$ExpectedRunId;AccountSid=$liveSid;Source=$info.commit;
+            SetupDigest=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant();
+            PayloadDigest=$info.payloadManifestSHA256;HasStandardToken=$true;
+            Interactive=[bool][Environment]::UserInteractive;NoClickModePresent=[bool]$env:HUB_HOSTED_CONFIRM_MODE
+        }
+        $scope=Confirm-OwnedHostedScope $trusted $observed $NormalTicketDigest $NormalTicketDigest
+        if(-not $scope.Prepared -or $scope.UninstallerStarted -or $scope.AccountSid -cne $AccountSid){throw 'Refused unexpected normal removal preflight.'}
+        Write-Output 'HUB_SETUP_MILESTONE standard-owned-normal-removal-prepared'
+    }
     if ($ObserveConfirm) {
         . (Join-Path $PSScriptRoot 'confirm-state.ps1')
         $profile = Join-Path $env:APPDATA ('DiagnosticHub/profiles/' + $registration.installationId)
