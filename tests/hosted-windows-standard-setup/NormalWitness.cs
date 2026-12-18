@@ -52,7 +52,7 @@ public static class HubNormalUninstallWitness {
                     if(!job.Owns(raw)||WaitForSingleObject(raw,0)!=258||
                        !String.Equals(Image(raw),image,StringComparison.OrdinalIgnoreCase))return "process-changed";
                     stages|=8u; // SID, age and binary verified by existing checks.
-                    IntPtr outer=HubReadOnlyUninstallWindow.Find(raw,creation,"Diagnostic Hub 0.6.0 Uninstall");
+                    IntPtr outer=HubReadOnlyUninstallWindow.Find(raw,creation,HubReadOnlyUninstallWindow.StandardConfirmationCaption);
                     if(outer!=IntPtr.Zero)stages|=16u;
                     else surface|=HubReadOnlyUninstallWindow.ClassifyOwnedSurfaces(raw,creation);
                     IntPtr inner=outer==IntPtr.Zero?IntPtr.Zero:HubReadOnlyUninstallWindow.FindInner(raw,creation,outer);
@@ -60,7 +60,7 @@ public static class HubNormalUninstallWitness {
                     stages|=32u;
                     matchedResult=observeText(handle,creation,inner,root);
                     if(!job.Owns(raw)||WaitForSingleObject(raw,0)!=258||
-                       HubReadOnlyUninstallWindow.Find(raw,creation,"Diagnostic Hub 0.6.0 Uninstall")!=outer||
+                       HubReadOnlyUninstallWindow.Find(raw,creation,HubReadOnlyUninstallWindow.StandardConfirmationCaption)!=outer||
                        HubReadOnlyUninstallWindow.FindInner(raw,creation,outer)!=inner)
                         return "window-changed";
                 }

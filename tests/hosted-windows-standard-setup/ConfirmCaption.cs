@@ -5,6 +5,7 @@ using System.Text;
 
 // Test-only: a matched caption is NOT a confirmed uninstall wizard page.
 public static class HubReadOnlyUninstallWindow {
+    public const string StandardConfirmationCaption="Diagnostic Hub 0.6.0 Uninstall: Confirmation";
     delegate bool WindowCallback(IntPtr h,IntPtr unused);
     [DllImport("user32.dll",SetLastError=true)] static extern bool EnumWindows(WindowCallback callback,IntPtr unused);
     [DllImport("user32.dll",SetLastError=true)] static extern uint GetWindowThreadProcessId(IntPtr h,out uint process);
@@ -63,7 +64,7 @@ public static class HubReadOnlyUninstallWindow {
         if(visible)flags|=2;
         if(enabled)flags|=4;
         if(dialog)flags|=8;
-        if(String.Equals(title,"Diagnostic Hub 0.6.0 Uninstall",StringComparison.Ordinal))flags|=16;
+        if(String.Equals(title,StandardConfirmationCaption,StringComparison.Ordinal))flags|=16;
         else if(String.Equals(title,"Diagnostic Hub Setup 0.6.0",StringComparison.Ordinal))flags|=32;
         else if(!String.IsNullOrEmpty(title))flags|=64;
         else flags|=128;
@@ -96,7 +97,7 @@ public static class HubReadOnlyUninstallWindow {
     public static IntPtr Find(IntPtr retainedPidHandle,long created,string fixedCaption) {
         if(fixedCaption==null||fixedCaption.Length<3||fixedCaption.Length>120||
             !fixedCaption.StartsWith("Diagnostic Hub",StringComparison.Ordinal)||
-            !fixedCaption.EndsWith("Uninstall",StringComparison.Ordinal)) throw new InvalidOperationException("unreviewed-caption");
+            (!fixedCaption.EndsWith("Uninstall",StringComparison.Ordinal)&&fixedCaption!=StandardConfirmationCaption)) throw new InvalidOperationException("unreviewed-caption");
         uint pid=GetProcessId(retainedPidHandle);
         if(!Live(retainedPidHandle,pid,created)) throw new InvalidOperationException("owned-process-unavailable");
         var matches=new List<IntPtr>();
