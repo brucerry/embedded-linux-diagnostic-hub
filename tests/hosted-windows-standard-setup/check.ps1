@@ -197,13 +197,13 @@ try {
     $launch.FileName = $appPath
     $launch.WorkingDirectory = $install
     $launch.UseShellExecute = $false
-    if($ObserveNormalWindow -or $ExecuteNormalRemoval){$launch.RedirectStandardError=$true}
+    if($ObserveNormalWindow -or $ExecuteNormalRemoval){ Add-Type -Path (Join-Path $PSScriptRoot 'AppStderrPhases.cs'); $launch.RedirectStandardError=$true }
     $app = [Diagnostics.Process]::Start($launch)
     if ($null -eq $app) { throw 'Installed app failed to start.' }
     Write-Output 'HUB_SETUP_MILESTONE app-process-started'
     $appStderrCount=0
     try {
-        $appStderr=if($ObserveNormalWindow -or $ExecuteNormalRemoval){$app.StandardError.ReadToEndAsync()}else{$null}
+        $appStderr=if($ObserveNormalWindow -or $ExecuteNormalRemoval){[HubAppStderrPhases]::new($app.StandardError)}else{$null}
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $app.Refresh()
@@ -213,6 +213,13 @@ try {
         } while ($true)
         Require-Standard $app $appPath
         Write-Output 'HUB_SETUP_MILESTONE app-standard-window-verified'
+        if ($null -ne $appStderr) {
+            $atWindow=$appStderr.SampleCount()
+            Start-Sleep -Seconds 2
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Installed app left the visible dwell.' }
+            $beforeClose=$appStderr.SampleCount()
+        }
         if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000) -or $app.ExitCode -ne 0) { throw 'Normal installed app shutdown not confirmed.' }
         $timer.Restart()
         do {
@@ -222,8 +229,10 @@ try {
             Start-Sleep -Milliseconds 200
         } while ($true)
         if($null -ne $appStderr){
-            if(-not $appStderr.Wait(3000)){throw 'Installed app stderr did not close.'}
-            $appStderrCount=$appStderr.Result.Length
+            $appStderrText = $appStderr.Complete(3000)
+            $appStderrCount = $appStderrText.Length
+            if ($atWindow -gt $beforeClose -or $beforeClose -gt $appStderrCount) { throw 'App stderr phases not monotonic.' }
+            Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_PHASES visible={0}; preClose={1}; final={2}' -f $atWindow,$beforeClose,$appStderrCount)
             if($appStderrCount -gt 16384){throw 'Installed app stderr exceeded bound.'}
             function Get-HubAppStderrFamilies([string]$Text) {
                 if ($Text.Length -gt 16384) { throw 'Application error-output classification bounded.' }
@@ -243,7 +252,7 @@ try {
                 return ('setup={0}; quit={1}; capture={2}; connection={3}; runtime={4}; other={5}' -f $setup,$quit,$capture,$connection,$runtime,$other)
             }
             Write-Output ('HUB_STANDARD_SETUP_APP_STDERR chars=' + $appStderrCount)
-            if($appStderrCount -gt 0){Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_FAMILIES ' + (Get-HubAppStderrFamilies $appStderr.Result))}
+            if($appStderrCount -gt 0){Write-Output ('HUB_STANDARD_SETUP_APP_STDERR_FAMILIES ' + (Get-HubAppStderrFamilies $appStderrText))}
         }
     } finally {
         if (-not $app.HasExited) { $app.Kill($true); if (-not $app.WaitForExit(5000)) { throw 'Owned app did not retire.' } }
