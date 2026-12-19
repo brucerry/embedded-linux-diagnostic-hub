@@ -1,0 +1,126 @@
+name: Verify the physical console fixture temp path on Apple Silicon
+'on':
+  push:
+    branches:
+    - ci/v060-macos-arm-console-path-fix-2340de51-20261220
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private
+      == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-macos-arm-console-path-fix-2340de51-20261220'
+      && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: macos-15
+          arch: arm64
+          appDir: mac-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    env:
+      HUB_PRODUCT_SHA: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+      HUB_PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Verify test-only changes and exact patched fixture
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf ''%s\n''
+        .github/workflows/v060-macos-arm-console-path-fix.yml tests/console-protocol.test.ts)"
+
+        printf "%s  %s\n" 6fd3ee3377a8aee26e4c47e1b1cec8915687b281dd50212b603f70cf76b9919c
+        tests/console-protocol.test.ts | shasum -a 256 -c -
+
+        '
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ env.HUB_PRODUCT_SHA }}
+        path: source
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Verify the pinned product tree and unmodified Mac composite
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git -C source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git -C source rev-parse ''HEAD^{tree}'')" = "$HUB_PRODUCT_TREE"
+
+        test -z "$(git -C source status --porcelain --untracked-files=all)"
+
+        cmp .github/actions/macos-build/action.yml source/.github/actions/macos-build/action.yml
+
+        '
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        package-manager-cache: false
+      name: Set up Node 24
+    - name: Confirm native runner architecture and actual app source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+        HUB_MAC_ARCH: ${{ matrix.arch }}
+      run: 'test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+
+        test "$(git rev-parse HEAD)" = "$HUB_MAC_SOURCE_SHA"
+
+        sw_vers
+
+        node --version
+
+        printf ''Qualification source: %s\n'' "$HUB_MAC_SOURCE_SHA"
+
+        '
+    - shell: bash
+      working-directory: source
+      run: npm ci --ignore-scripts
+      name: npm ci --ignore-scripts
+    - shell: bash
+      working-directory: source
+      run: node scripts/verify-shipping-ssh2.cjs
+      name: node scripts/verify-shipping-ssh2.cjs
+    - name: Verify format
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: npm run format:check
+    - name: Prove the six fixed fixture cases and normal process exit
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: "set -euo pipefail\ntest \"$(git hash-object tests/console-protocol.test.ts)\"\
+        \ = 8e78ba2dc994236868bfed1797027ea3322004f0\ncp \"$GITHUB_WORKSPACE/tests/console-protocol.test.ts\"\
+        \ tests/console-protocol.test.ts\ntest \"$(git status --porcelain --untracked-files=no)\"\
+        \ = \" M tests/console-protocol.test.ts\"\nprintf \"%s  %s\\n\" 6fd3ee3377a8aee26e4c47e1b1cec8915687b281dd50212b603f70cf76b9919c\
+        \ tests/console-protocol.test.ts | shasum -a 256 -c -\nrunner_alias=$(node\
+        \ -e 'const fs=require(\"node:fs\"),path=require(\"node:path\"),os=require(\"\
+        node:os\"); const a=path.resolve(os.tmpdir()); console.log(String(a!==fs.realpathSync(a)))')\n\
+        case \"$runner_alias\" in true|false) ;; *) exit 1 ;; esac\necho \"::notice\
+        \ title=Mac console fixture path::runner-temp-aliased=$runner_alias\"\nscratch=\"\
+        $(mktemp -d \"${RUNNER_TEMP%/}/hub-path-fix.XXXXXXXX\")\"\nif [ \"$runner_alias\"\
+        \ = false ]; then\n  t=\"$(mktemp -d /tmp/hub-fixture.XXXXXXXX)\"\n  trap\
+        \ 'rm -rf -- \"$t\"' EXIT\n  mkdir \"$t/physical\"\n  ln -s \"$(cd \"$t/physical\"\
+        \ && pwd -P)\" \"$t/alias\"\n  export TMPDIR=\"$t/alias\"\nfi\ntest \"$(node\
+        \ -e 'const fs=require(\"node:fs\"),path=require(\"node:path\"),os=require(\"\
+        node:os\"); const a=path.resolve(os.tmpdir()); console.log(String(a!==fs.realpathSync(a)))')\"\
+        \ = true\nrc=0\n./node_modules/.bin/tsx --test --test-concurrency=1 --test-reporter\
+        \ tap tests/console-protocol.test.ts > \"$scratch/test.tap\" 2> \"$scratch/test.stderr\"\
+        \ || rc=$?\nif [ \"$rc\" -ne 0 ] || ! grep -Fxq '# pass 6' \"$scratch/test.tap\"\
+        \ || ! grep -Fxq '# fail 0' \"$scratch/test.tap\" || ! grep -Fxq '# cancelled\
+        \ 0' \"$scratch/test.tap\"; then\n  echo \"::error title=Mac console fixture\
+        \ path::fixed-console-cases-not-verified\"\n  exit 1\nfi\necho \"::notice\
+        \ title=Mac console fixture path::aliased-temp=true; cases=6/6; normal-exit=true\"\
+        \n"

@@ -38,21 +38,37 @@ const segment = (
     },
 });
 async function fixture(t: import('node:test').TestContext) {
-    const model = consoleFixture({ fragment: 3 }),
-        server = await gatewayFixture(undefined, model);
-    const session = new SshSession(),
-        profile = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-console-protocol-'));
-    const store = await NativeConsoleJournal.open(profile, { profileOwned: true });
+    const base = await fs.realpath(os.tmpdir());
+    const profile = await fs.mkdtemp(path.join(base, 'hub-console-protocol-'));
+    const model = consoleFixture({ fragment: 3 });
+    const session = new SshSession();
+    let store: NativeConsoleJournal | undefined;
+    let server: Awaited<ReturnType<typeof gatewayFixture>> | undefined;
     let client: SshConsoleClient | undefined;
+    // Register teardown before opening the journal or either loopback listener.
     t.after(async () => {
-        await client?.close('cancelled').catch(() => {});
-        session.disconnect();
-        await server.close();
-        await store.close();
-        assert.equal(path.dirname(profile), path.resolve(os.tmpdir()));
-        assert.ok(path.basename(profile).startsWith('hub-console-protocol-'));
-        await fs.rm(profile, { recursive: true, force: true });
+        const errors: unknown[] = [];
+        for (const close of [
+            () => client?.close('cancelled').catch(() => {}),
+            () => session.disconnect(),
+            () => server?.close(),
+            () => store?.close(),
+            async () => {
+                assert.equal(path.dirname(profile), base);
+                assert.ok(path.basename(profile).startsWith('hub-console-protocol-'));
+                await fs.rm(profile, { recursive: true, force: true });
+            },
+        ]) {
+            try {
+                await close();
+            } catch (error) {
+                errors.push(error);
+            }
+        }
+        if (errors.length) throw new AggregateError(errors, 'Console fixture teardown failed.');
     });
+    store = await NativeConsoleJournal.open(profile, { profileOwned: true });
+    server = await gatewayFixture(undefined, model);
     return {
         model,
         server,
