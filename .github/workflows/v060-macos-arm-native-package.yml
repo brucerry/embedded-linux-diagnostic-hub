@@ -1,0 +1,366 @@
+name: Build pinned Apple Silicon with physical desktop smoke paths
+'on':
+  push:
+    branches:
+    - ci/v060-macos-arm-physical-smoke-2340de51-20261220
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private
+      == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-macos-arm-physical-smoke-2340de51-20261220'
+      && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: macos-15
+          arch: arm64
+          appDir: mac-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      HUB_PRODUCT_SHA: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+      HUB_PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Verify exact source parent and unchanged candidate files
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf ''%s\n''
+        .github/diagnostics/physical-unit-env.sh .github/diagnostics/physical-storage-probe.mjs
+        .github/diagnostics/macos-tsx-file-progress.mjs .github/diagnostics/macos-serial-stage-supervisor.mjs
+        .github/workflows/v060-macos-arm-native-package.yml tests/fixtures/memory-product-retained-read.ts tests/ui/capture-storage.spec.ts
+        | LC_ALL=C sort)"
+
+        printf "%s  %s\n" 041217d60014ea38434e2d0f520c9464a7456f9b7564ec26186c91dc1192fe3e
+        .github/diagnostics/physical-unit-env.sh | shasum -a 256 -c -
+
+        printf "%s  %s\n" dffe5a731d8c48b5a55a528b78e2cca50c2388dda53924827b9dd769acf39c14
+        .github/diagnostics/physical-storage-probe.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" d69e4d8fe340815fd8a063caee998d4b094a744e929c2c9067677de7efb8c286
+        .github/diagnostics/macos-tsx-file-progress.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" 7b253fee1c0028c0d96b2757878be1c13f23180f6824540b71f2ce5ed67a62d9
+        .github/diagnostics/macos-serial-stage-supervisor.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" 68bc9f022e8fa588a270ce9d957e37e49cfeaa3b5ad728f06d04529fa1b8a05f
+        tests/fixtures/memory-product-retained-read.ts | shasum -a 256 -c -
+
+        '
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ env.HUB_PRODUCT_SHA }}
+        path: source
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Verify the pinned product tree and unmodified Mac composite
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git -C source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git -C source rev-parse ''HEAD^{tree}'')" = "$HUB_PRODUCT_TREE"
+
+        test -z "$(git -C source status --porcelain --untracked-files=all)"
+
+        cmp .github/actions/macos-build/action.yml source/.github/actions/macos-build/action.yml
+
+        '
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        package-manager-cache: false
+      name: Set up Node 24
+    - name: Install the exact historical test-data reader only
+      shell: bash
+      working-directory: source
+      timeout-minutes: 2
+      run: 'set -euo pipefail
+
+        test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test -z "$(git status --porcelain --untracked-files=all)"
+
+        cp "$GITHUB_WORKSPACE/tests/fixtures/memory-product-retained-read.ts" tests/fixtures/memory-product-retained-read.ts
+
+        test "$(git status --porcelain --untracked-files=no)" = " M tests/fixtures/memory-product-retained-read.ts"
+
+        printf "%s  %s\n" 68bc9f022e8fa588a270ce9d957e37e49cfeaa3b5ad728f06d04529fa1b8a05f
+        tests/fixtures/memory-product-retained-read.ts | shasum -a 256 -c -
+
+        '
+    - name: Confirm native runner architecture and actual app source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+        HUB_MAC_ARCH: ${{ matrix.arch }}
+      run: 'test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+
+        test "$(git rev-parse HEAD)" = "$HUB_MAC_SOURCE_SHA"
+
+        sw_vers
+
+        node --version
+
+        printf ''Qualification source: %s\n'' "$HUB_MAC_SOURCE_SHA"
+
+        '
+    - shell: bash
+      working-directory: source
+      run: npm ci --ignore-scripts
+      name: npm ci --ignore-scripts
+    - shell: bash
+      working-directory: source
+      run: node scripts/verify-shipping-ssh2.cjs
+      name: node scripts/verify-shipping-ssh2.cjs
+    - name: Verify format
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: npm run format:check
+    - name: Verify physical-profile acceptance and explicit alias rejection
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" node
+        --import tsx "$GITHUB_WORKSPACE/.github/diagnostics/physical-storage-probe.mjs"
+    - name: Verify source formatting
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        format:check
+    - name: Verify source TypeScript
+      shell: bash
+      working-directory: source
+      timeout-minutes: 4
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        typecheck
+    - name: Run updater memory fixtures
+      shell: bash
+      working-directory: source
+      timeout-minutes: 4
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        test:updater-memory
+    - name: Run all 369 serial source test files with failure witness
+      shell: bash
+      working-directory: source
+      timeout-minutes: 26
+      run: 'set -euo pipefail
+
+        manifest="$RUNNER_TEMP/hub-source-test-files"
+
+        git ls-files ''tests/*.test.ts'' | grep -E ''^tests/[^/]+\.test\.ts$'' > "$manifest"
+
+        test "$(wc -l < "$manifest" | tr -d '' '')" = 369
+
+        printf ''%s  %s\n'' b3c7854f30a69fff2e93a1421b076599db9fe22945a2af94509402d20c1b688a
+        "$manifest" | shasum -a 256 -c -
+
+        node --input-type=module -e ''import fs from "node:fs"; const [i,o]=process.argv.slice(1);
+        fs.writeFileSync(o, JSON.stringify(fs.readFileSync(i,"utf8").trimEnd().split("\n")),
+        {flag:"wx"});'' "$manifest" "$manifest.json"
+
+        export HUB_TEST_FILE_LIST="$manifest.json"
+
+        actual="$(mktemp "$RUNNER_TEMP/hub-glob.XXXXXXXX")"
+
+        LC_ALL=C bash -c ''printf "%s\n" tests/*.test.ts'' > "$actual"
+
+        cmp "$manifest" "$actual"
+
+        export LC_ALL=C
+
+        bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" node "$GITHUB_WORKSPACE/.github/diagnostics/macos-serial-stage-supervisor.mjs"
+        1440000 ./node_modules/.bin/tsx --test --test-concurrency=1 --test-reporter
+        "$GITHUB_WORKSPACE/.github/diagnostics/macos-tsx-file-progress.mjs" tests/*.test.ts
+
+        '
+    - name: Verify release catalog boundary
+      shell: bash
+      working-directory: source
+      timeout-minutes: 4
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        test:catalog-boundary
+    - name: Verify Gateway package format
+      shell: bash
+      working-directory: source
+      timeout-minutes: 4
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        test:gateway-format
+    - name: Verify Mac native package contracts
+      shell: bash
+      working-directory: source
+      timeout-minutes: 4
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        test:macos-package-contract
+    - name: Verify only the preserved test-data reader differs
+      shell: bash
+      working-directory: source
+      timeout-minutes: 2
+      run: 'set -euo pipefail
+
+        test "$(git status --porcelain --untracked-files=no)" = " M tests/fixtures/memory-product-retained-read.ts"
+
+        printf "%s  %s\n" 68bc9f022e8fa588a270ce9d957e37e49cfeaa3b5ad728f06d04529fa1b8a05f
+        tests/fixtures/memory-product-retained-read.ts | shasum -a 256 -c -
+
+        '
+    - name: Restore the frozen source tree before building any product
+      shell: bash
+      working-directory: source
+      timeout-minutes: 2
+      run: 'set -euo pipefail
+
+        git restore --source=HEAD --worktree -- tests/fixtures/memory-product-retained-read.ts
+
+        test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE"
+
+        test -z "$(git status --porcelain --untracked-files=no)"
+
+        '
+    - shell: bash
+      working-directory: source
+      run: npm run build
+      name: Build exact desktop sources
+    - shell: bash
+      working-directory: source
+      run: npm run build:web
+      name: Build exact web sources
+    - shell: bash
+      working-directory: source
+      run: npm run build:gateway
+      name: Build exact Gateway sources
+    - shell: bash
+      working-directory: source
+      run: npx playwright install chromium
+      name: Install Chromium for required browser suite
+    - name: Run the full browser suite with one worker
+      id: browser-suite
+      shell: bash
+      working-directory: source
+      run: |
+        set -euo pipefail
+        spec=tests/ui/capture-storage.spec.ts
+        exact_tree() {
+          test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA" &&
+          test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE" &&
+          test -z "$(git status --porcelain --untracked-files=no)"
+        }
+        exact_tree
+        printf '%s  %s\n' d5ed5a688a8586be292612893d03be180ea6d8b73abd95427d38e2d5e3ec4d82 "$GITHUB_WORKSPACE/$spec" | shasum -a 256 -c -
+        restore_browser_source() {
+          rc=$?
+          trap - EXIT
+          if ! git restore --source=HEAD --worktree -- "$spec" || ! exact_tree; then
+            echo 'Browser overlay cleanup did not restore the exact product tree.' >&2
+            exit 1
+          fi
+          exit "$rc"
+        }
+        trap restore_browser_source EXIT
+        cp "$GITHUB_WORKSPACE/$spec" "$spec"
+        test "$(git status --porcelain --untracked-files=no)" = " M $spec"
+        printf '%s  %s\n' d5ed5a688a8586be292612893d03be180ea6d8b73abd95427d38e2d5e3ec4d82 "$spec" | shasum -a 256 -c -
+        npm run test:e2e -- --workers=1
+    - name: Verify browser test-only overlay was retired before native package
+      shell: bash
+      working-directory: source
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+        test "$(git rev-parse HEAD^{tree})" = "$HUB_PRODUCT_TREE"
+        test -z "$(git status --porcelain --untracked-files=no)"
+    - name: Verify development SSH, trust, clock, reset and unsupported updates
+      shell: bash
+      working-directory: source
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npx tsx tests/desktop-smoke.ts
+    - name: Generate full-resolution Mac icon from the shared SVG
+      shell: bash
+      working-directory: source
+      run: node scripts/generate-macos-icon.mjs
+    - name: Build complete ad-hoc app directory
+      shell: bash
+      working-directory: source
+      run: npx electron-builder --mac dir --arm64 --publish never --config.mac.identity=-
+        --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+      env:
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    - name: Verify native ZIP roundtrip, bundle integrity and packaged source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+      run: GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node scripts/package-macos.mjs "release/mac-arm64/Diagnostic
+        Hub.app" "arm64"
+    - name: Stage the exact launcher and checksum required by installer smoke
+      shell: bash
+      working-directory: source
+      run: 'set -eu
+
+        npm run package:launchers
+
+        cmp public/download-run-macos.sh release/download-run-macos.sh
+
+        cd release
+
+        shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+
+        shasum -a 256 -c download-run-macos.sh.sha256
+
+        '
+    - name: Exercise installer rejection, rollback, spaces and native installed app
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+      run: GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node tests/macos-installer-smoke.mjs
+    - name: Verify installed SSH, trust, clock, reset and unsupported updates
+      shell: bash
+      working-directory: source
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npx tsx tests/desktop-smoke.ts
+    - name: Verify native manual-update guidance and launchable bundle paths
+      shell: bash
+      working-directory: source
+      run: "if [ -f tests/macos-manual-update-smoke.ts ]; then\n    bash \"$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh\" npx tsx tests/macos-manual-update-smoke.ts\n\
+        else\n    # Immutable older source cannot qualify a later UI/API.\n    node\
+        \ -e \"if(require('semver').gt(require('./package.json').version,'0.5.0'))throw\
+        \ Error('Required Mac manual-flow test is missing')\"\n    printf '%s\\n'\
+        \ 'Legacy source: later Mac manual-guidance test unavailable; existing unsupported-update\
+        \ and installer checks retained.'\nfi\n"
+    - name: Stress installed native windows and in-place terminal
+      shell: bash
+      working-directory: source
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npx tsx tests/native-window-smoke.ts
+      env:
+        HUB_NATIVE_CYCLES: '100'
+    - name: State qualification limits
+      shell: bash
+      working-directory: source
+      run: printf '%s\n' 'Native CI installation and launch; no Safari quarantine,
+        notarization, older macOS or physical-device acceptance.'
+    - name: Record hosted qualification scope without uploading archives
+      shell: bash
+      working-directory: source
+      run: 'set -euo pipefail
+
+        test -z "$(git diff --name-only HEAD)"
+
+        echo ''::notice title=Native Mac package diagnostic::arm64-hosted-only; no-publication;
+        no-download-first-open-claim''
+
+        '
