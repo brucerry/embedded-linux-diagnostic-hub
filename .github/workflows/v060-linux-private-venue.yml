@@ -1,0 +1,44 @@
+name: Identify hosted Linux AppImage venue admission failure
+'on':
+  push:
+    branches: [ci/v060-linux-venue-xprop-2340de51-20261220]
+permissions:
+  contents: read
+jobs:
+  venue:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm pinned parent and bounded controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "2340de51f6d60da79201b8f9e60bd029ce27d7b4"
+          test "$(git rev-parse HEAD^^{tree})" = "8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643"
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/diagnostics/hosted-linux-private-venue.sh .github/workflows/v060-linux-private-venue.yml | LC_ALL=C sort)"
+          printf '%s  %s\n' a4000be8672fd8ed20a8b424fc7fb202fbb3fa105e24abd9d1d2d4904a98efc1 .github/diagnostics/hosted-linux-private-venue.sh | sha256sum -c -
+      - name: Supply missing xprop on the disposable hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v xprop >/dev/null; then
+            sudo -n apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 update -qq
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 install -y --no-install-recommends x11-utils
+          fi
+          command -v xprop
+      - name: Confirm network and storage isolation on hosted Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root=$(mktemp -d "$(realpath "$RUNNER_TEMP")/hub-native-storage.XXXXXXXX")
+          bash .github/diagnostics/hosted-linux-private-venue.sh "$root"
+      - name: Separate runner admission from package evidence
+        run: printf '%s\n' 'Preflight only. No build, artifact upload, application launch, or release acceptance.'
