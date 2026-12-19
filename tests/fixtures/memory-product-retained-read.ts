@@ -11,6 +11,7 @@ const supplemental = new Set([
     'src/services/GatewayClient.ts',
     'electron/capture-host.ts',
     'electron/capture-store.ts',
+    'src/features/automation/capture/indexeddb-store.ts',
 ]);
 const retainedMain = 'electron/main.ts';
 const retainedMainSHA = 'db6c3bbc4d16df23f2abb35b90684d73123217d0e9fc91a053170b41a0e208a5';
