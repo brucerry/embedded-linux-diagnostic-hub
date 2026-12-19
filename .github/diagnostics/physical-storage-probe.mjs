@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {NativeConsoleJournal}=await import(pathToFileURL(path.resolve('electron/console-journal.ts')));
+const tmp=await fs.realpath(process.env.TMPDIR);
+const physical=await fs.mkdtemp(path.join(tmp,'profile-'));
+const alias=path.join(tmp,'profile-alias');
+await fs.symlink(physical,alias,'dir');
+const store=await NativeConsoleJournal.open(physical,{profileOwned:true});
+await store.close();
+await assert.rejects(()=>NativeConsoleJournal.open(alias,{profileOwned:true}), /physical, unaliased directories/);
+console.log('physical-profile=accepted explicit-alias=rejected');
