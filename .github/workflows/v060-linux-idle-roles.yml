@@ -1,0 +1,150 @@
+name: Measure idle roles on a packaged Linux AppImage
+'on':
+  push:
+    branches: [ci/v060-linux-idle-roles-2340de51-20261220]
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name == 'push' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      PRODUCT: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+      PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.PRODUCT }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Bind test inputs and install runner-only display utility
+        run: |
+          set -euo pipefail
+          control="$GITHUB_WORKSPACE/control"
+          product="$GITHUB_WORKSPACE/product"
+          test "$RUNNER_ENVIRONMENT:$RUNNER_OS:$RUNNER_ARCH" = github-hosted:Linux:X64
+          test "$(git -C "$control" rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$control" rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git -C "$product" rev-parse HEAD)" = "$PRODUCT"
+          test "$(git -C "$product" rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git -C "$product" status --porcelain)"
+          driver="$control/.github/diagnostics/hosted-linux-idle-roles"
+          (cd "$driver"; printf '%s  %s\n' 5954bb8535f05728e0d9c28d347c24c3059f4ab7ca9e2e7658c260e1505d9f63 SHA256SUMS 4fc2b6c60e3d2220ec95127c0c40bd7e256b1f0b5efcfd1f43c737b63e425fa5 hosted-capture.sh | sha256sum -c --quiet; sha256sum -c --quiet SHA256SUMS)
+          if ! command -v xprop >/dev/null; then
+            sudo -n apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 update -qq
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 install -y --no-install-recommends x11-utils
+          fi
+          command -v xprop
+          command -v xvfb-run
+          test -x /usr/bin/7z
+          root=$(mktemp -d "$(realpath "$RUNNER_TEMP")/hub-packaged-capture.XXXXXXXX")
+          mv -- "$product" "$root/product"
+          cp -a -- "$driver" "$root/driver"
+          install -m 700 "$(command -v node)" "$root/node"
+          printf 'HUB_BUILD_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
+      - name: Build and bind the AppImage to the exact product tree
+        run: |
+          set -euo pipefail
+          cd "$HUB_BUILD_ROOT/product"
+          test "$(node --version)" = v24.22.2
+          export npm_config_cache="$HUB_BUILD_ROOT/npm" electron_config_cache="$HUB_BUILD_ROOT/electron"
+          export ELECTRON_BUILDER_CACHE="$HUB_BUILD_ROOT/builder" TMPDIR="$HUB_BUILD_ROOT/build-tmp"
+          export ELECTRON_BUILDER_7ZIP_PATH=/usr/bin/7z
+          mkdir -m 700 "$TMPDIR"
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund --fetch-retries=0
+          node - <<'NODE'
+          const a=require('node:assert/strict'), f=require('node:fs'), c=require('node:crypto');
+          a.equal(require('./node_modules/electron/package.json').version,'44.5.1');
+          a.equal(require('./node_modules/electron/checksums.json')['electron-v44.5.1-linux-x64.zip'],'5bcd217611d6843ececd6c9e9c1fcd1da3ab066c43d8b1a9e4b44689a1fba6f5');
+          a.equal(c.createHash('sha256').update(f.readFileSync('node_modules/electron/install.js')).digest('hex'),'3b9e0c3c9070edbdb732dc05ed23c6f1c6b7a404bd623033a2f0b71052534e93');
+          a.equal(require('./node_modules/electron-builder/package.json').version,'26.15.3');
+          a.equal(require('./node_modules/@playwright/test/package.json').version,'1.63.0');
+          for(const key of Object.keys(process.env))
+            a.ok(!/^(?:electron|npmconfigelectron|npmpackageconfigelectron)(?:nightlymirror|mirror|customdir|customfilename|customversion|useremotechecksums|overridedistpath)$/i.test(key.replaceAll('_','')));
+          NODE
+          ELECTRON_INSTALL_PLATFORM=linux ELECTRON_INSTALL_ARCH=x64 node node_modules/electron/install.js
+          node scripts/verify-shipping-ssh2.cjs
+          umask 022
+          npm run build
+          real_node=$(realpath -e "$(command -v node)")
+          installed=$(dirname "$(dirname "$real_node")")
+          local_node="$HUB_BUILD_ROOT/native-toolchain"
+          mkdir -m 700 "$local_node" "$local_node/bin" "$local_node/include" "$local_node/include/node"
+          install -m 700 "$real_node" "$local_node/bin/node"
+          for header in node_api.h node_api_types.h js_native_api.h js_native_api_types.h; do
+            install -m 644 "$installed/include/node/$header" "$local_node/include/node/$header"
+          done
+          (
+            cd "$local_node"
+            sha256sum -c --quiet <<'SHA'
+          904a6d3484241d466989f9df9ba3aab822b1496191bdb28230eb491a55c32a52  bin/node
+          82d3708ce120f8000ec34d72e1aa70b0d7d8a43027986293681374a71b2cb840  include/node/js_native_api.h
+          4f19cb90d240765cc0961d92a1ee20f65fdc50db7de1ab0a5cb6bc227224e1a0  include/node/js_native_api_types.h
+          2d4560831e525b47b060ec8a0864ab73993df9e20215ce9f0fe7b24cd31af32a  include/node/node_api.h
+          a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00  include/node/node_api_types.h
+          SHA
+          )
+          "$local_node/bin/node" --input-type=module - "$installed" "$local_node" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { linuxNativeBuildAncestorCategory as inspect } from './scripts/lib/linux-native-build-ancestors.mjs';
+          const [installed, local] = process.argv.slice(2);
+          function category(p) {
+            try { return inspect(p, process.getuid()); }
+            catch (e) { return e.code === 'ENOENT' ? 'missing' : 'stat-error'; }
+          }
+          const original = category(installed + '/include/node');
+          const product = category(process.cwd());
+          const staged = category(local + '/include/node');
+          console.log('Native path categories:', JSON.stringify({original, product, staged}));
+          assert.equal(product, 'accepted');
+          assert.equal(staged, 'accepted');
+          NODE
+          for source in rename-noreplace.c binding.gyp; do
+            f="native/linux-rename-noreplace/$source"
+            test -f "$f" && test ! -L "$f" && test "$(stat -c %h "$f")" = 1
+            test "$(git hash-object "$f")" = "$(git rev-parse "HEAD:$f")"
+            chmod 644 "$f"
+          done
+          "$local_node/bin/node" scripts/build-linux-native.mjs --output-dir "$PWD/dist-linux-native"
+          ./node_modules/.bin/electron-builder --linux AppImage tar.gz --x64 --publish never --config.electronDist="$PWD/node_modules/electron/dist"
+          node scripts/verify-shipping-ssh2.cjs release/linux-unpacked/resources/app.asar
+          test "$(git rev-parse 'HEAD^{tree}')" = "$PRODUCT_TREE"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          sha256sum release/Diagnostic-Hub-linux-x64.AppImage release/linux-unpacked/resources/app.asar > "$HUB_BUILD_ROOT/build.SHA256SUMS"
+          cat "$HUB_BUILD_ROOT/build.SHA256SUMS"
+      - name: Check idle memory roles and application retirement
+        run: |
+          set -euo pipefail
+          umask 077
+          root=$(mktemp -d "$(realpath "$RUNNER_TEMP")/hub-native-storage.XXXXXXXX")
+          product="$HUB_BUILD_ROOT/product"
+          driver="$HUB_BUILD_ROOT/driver"
+          (cd "$product" && sha256sum -c --quiet "$HUB_BUILD_ROOT/build.SHA256SUMS")
+          if bash "$driver/hosted-capture.sh" "$root" "$HUB_BUILD_ROOT/node" "$product" "$product/release/Diagnostic-Hub-linux-x64.AppImage" "$driver"; then
+            grep -E '^\{"stage":"(idle-role-checkpoint|stock-generation-retired|stock-idle-observer-witness)"' "$root/capture.jsonl"
+          else
+            printf '%s\n' 'Hosted packaged capture did not complete.'
+            if test -f "$root/capture.jsonl"; then
+              grep -E '^\{"stage":"(trusted-connection|checkpoint-failed|idle-role-checkpoint|stock-generation-retired|app-retirement-unconfirmed|observer-retirement-unconfirmed)"' "$root/capture.jsonl" | tail -n 8 || true
+            fi
+            if test -f "$root/capture.err"; then
+              grep -E '^(Error:|AssertionError|TypeError:|cleanup:)' "$root/capture.err" | cut -c1-240 | tail -n 4 || true
+            fi
+            exit 1
+          fi
+          (cd "$product" && sha256sum -c --quiet "$HUB_BUILD_ROOT/build.SHA256SUMS")
+          printf '%s\n' 'Short rebuilt-package idle observer witness only, not full memory qualification or publication.'
