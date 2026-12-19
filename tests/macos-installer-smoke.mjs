@@ -82,6 +82,7 @@ export async function runMacInstallerSmoke() {
         runtime,
         artifacts,
         command: [process.execPath, ...process.execArgv, fileURLToPath(import.meta.url)],
+        compactCommandEvidence: true, // Bind the full command once in the stage evidence.
         startedAt: new Date().toISOString(),
     });
     let root;
