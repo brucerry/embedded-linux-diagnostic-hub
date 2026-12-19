@@ -1,0 +1,141 @@
+name: Verify all pinned Apple Silicon source checks in a physical temp directory
+'on':
+  push:
+    branches:
+    - ci/v060-macos-arm-verify-physical-temp-2340de51-20261220
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private
+      == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-macos-arm-verify-physical-temp-2340de51-20261220'
+      && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: macos-15
+          arch: arm64
+          appDir: mac-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 43
+    env:
+      HUB_PRODUCT_SHA: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+      HUB_PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Verify exact source parent and unchanged candidate files
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf ''%s\n''
+        .github/diagnostics/physical-unit-env.sh .github/diagnostics/physical-storage-probe.mjs
+        .github/workflows/v060-macos-arm-verify-physical-temp.yml | LC_ALL=C sort)"
+
+        printf "%s  %s\n" 041217d60014ea38434e2d0f520c9464a7456f9b7564ec26186c91dc1192fe3e
+        .github/diagnostics/physical-unit-env.sh | shasum -a 256 -c -
+
+        printf "%s  %s\n" dffe5a731d8c48b5a55a528b78e2cca50c2388dda53924827b9dd769acf39c14
+        .github/diagnostics/physical-storage-probe.mjs | shasum -a 256 -c -
+
+        '
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ env.HUB_PRODUCT_SHA }}
+        path: source
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Verify the pinned product tree and unmodified Mac composite
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git -C source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git -C source rev-parse ''HEAD^{tree}'')" = "$HUB_PRODUCT_TREE"
+
+        test -z "$(git -C source status --porcelain --untracked-files=all)"
+
+        cmp .github/actions/macos-build/action.yml source/.github/actions/macos-build/action.yml
+
+        '
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        package-manager-cache: false
+      name: Set up Node 24
+    - name: Confirm native runner architecture and actual app source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+        HUB_MAC_ARCH: ${{ matrix.arch }}
+      run: 'test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+
+        test "$(git rev-parse HEAD)" = "$HUB_MAC_SOURCE_SHA"
+
+        sw_vers
+
+        node --version
+
+        printf ''Qualification source: %s\n'' "$HUB_MAC_SOURCE_SHA"
+
+        '
+    - shell: bash
+      working-directory: source
+      run: npm ci --ignore-scripts
+      name: npm ci --ignore-scripts
+    - shell: bash
+      working-directory: source
+      run: node scripts/verify-shipping-ssh2.cjs
+      name: node scripts/verify-shipping-ssh2.cjs
+    - name: Verify format
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: npm run format:check
+    - name: Verify physical-profile acceptance and explicit alias rejection
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" node
+        --import tsx "$GITHUB_WORKSPACE/.github/diagnostics/physical-storage-probe.mjs"
+    - name: Run unchanged full npm verify with a private physical TMPDIR
+      shell: bash
+      working-directory: source
+      timeout-minutes: 36
+      run: 'set -euo pipefail
+
+        manifest="$(mktemp "$RUNNER_TEMP/hub-tests.XXXXXXXX")"
+
+        git ls-files ''tests/*.test.ts'' | grep -E ''^tests/[^/]+\.test\.ts$'' > "$manifest"
+
+        printf ''%s  %s\n'' b3c7854f30a69fff2e93a1421b076599db9fe22945a2af94509402d20c1b688a
+        "$manifest" | shasum -a 256 -c -
+
+        test "$(wc -l < "$manifest" | tr -d '' '')" = 369
+
+        actual="$(mktemp "$RUNNER_TEMP/hub-glob.XXXXXXXX")"
+
+        LC_ALL=C bash -c ''printf "%s\n" tests/*.test.ts'' > "$actual"
+
+        cmp "$manifest" "$actual"
+
+        export LC_ALL=C
+
+        bash "$GITHUB_WORKSPACE/.github/diagnostics/physical-unit-env.sh" npm run
+        verify
+
+        test -z "$(git status --porcelain --untracked-files=no)"
+
+        echo ''::notice title=Apple Silicon source verification::unchanged-verify=pass;
+        serial-test-files=369; physical-temp=true''
+
+        '
