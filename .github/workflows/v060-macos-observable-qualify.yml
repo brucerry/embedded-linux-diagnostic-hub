@@ -1,0 +1,190 @@
+name: Observe exact v0.6.0 native Mac qualification stages
+'on':
+  push:
+    branches:
+    - ci/v060-macos-observable-2340de51-20261219
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name
+      == 'push' && github.ref == 'refs/heads/ci/v060-macos-observable-2340de51-20261219' && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: macos-15-intel
+          arch: x64
+          appDir: mac
+        - runner: macos-15
+          arch: arm64
+          appDir: mac-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      HUB_PRODUCT_SHA: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+      HUB_PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Confirm controller is the one-workflow child of the product
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/v060-macos-observable-qualify.yml
+
+        '
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ env.HUB_PRODUCT_SHA }}
+        path: source
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Verify the pinned product tree and unmodified Mac composite
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git -C source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git -C source rev-parse ''HEAD^{tree}'')" = "$HUB_PRODUCT_TREE"
+
+        test -z "$(git -C source status --porcelain --untracked-files=all)"
+
+        cmp .github/actions/macos-build/action.yml source/.github/actions/macos-build/action.yml
+
+        '
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        package-manager-cache: false
+      name: Set up Node 24
+    - name: Confirm native runner architecture and actual app source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+        HUB_MAC_ARCH: ${{ matrix.arch }}
+      run: 'test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+
+        test "$(git rev-parse HEAD)" = "$HUB_MAC_SOURCE_SHA"
+
+        sw_vers
+
+        node --version
+
+        printf ''Qualification source: %s\n'' "$HUB_MAC_SOURCE_SHA"
+
+        '
+    - shell: bash
+      working-directory: source
+      run: npm ci --ignore-scripts
+      name: npm ci --ignore-scripts
+    - shell: bash
+      working-directory: source
+      run: node scripts/verify-shipping-ssh2.cjs
+      name: node scripts/verify-shipping-ssh2.cjs
+    - shell: bash
+      working-directory: source
+      run: npm run verify
+      name: npm run verify
+    - shell: bash
+      working-directory: source
+      run: npm run build
+      name: npm run build
+    - shell: bash
+      working-directory: source
+      run: npm run build:web
+      name: npm run build:web
+    - shell: bash
+      working-directory: source
+      run: npm run build:gateway
+      name: npm run build:gateway
+    - shell: bash
+      working-directory: source
+      run: npx playwright install chromium
+      name: npx playwright install chromium
+    - name: Run the full browser suite with one worker
+      id: browser-suite
+      shell: bash
+      working-directory: source
+      run: npm run test:e2e -- --workers=1
+    - name: Retain failed browser traces and geometry
+      if: ${{ failure() && steps.browser-suite.outcome == 'failure' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: macos-browser-failure-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: source/test-results/
+        if-no-files-found: warn
+        retention-days: 3
+    - name: Verify development SSH, trust, clock, reset and unsupported updates
+      shell: bash
+      working-directory: source
+      run: npx tsx tests/desktop-smoke.ts
+    - name: Generate full-resolution Mac icon from the shared SVG
+      shell: bash
+      working-directory: source
+      run: node scripts/generate-macos-icon.mjs
+    - name: Build complete ad-hoc app directory
+      shell: bash
+      working-directory: source
+      run: npx electron-builder --mac dir --${{ matrix.arch }} --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false
+        --config.mac.icon=release/macos-icon.png
+      env:
+        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    - name: Verify native ZIP roundtrip, bundle integrity and packaged source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+      run: GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node scripts/package-macos.mjs "release/${{ matrix.appDir }}/Diagnostic Hub.app" "${{ matrix.arch
+        }}"
+    - name: Stage the exact launcher and checksum required by installer smoke
+      shell: bash
+      working-directory: source
+      run: 'set -eu
+
+        npm run package:launchers
+
+        cmp public/download-run-macos.sh release/download-run-macos.sh
+
+        cd release
+
+        shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+
+        shasum -a 256 -c download-run-macos.sh.sha256
+
+        '
+    - name: Exercise installer rejection, rollback, spaces and native installed app
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+      run: GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node tests/macos-installer-smoke.mjs
+    - name: Verify installed SSH, trust, clock, reset and unsupported updates
+      shell: bash
+      working-directory: source
+      run: npx tsx tests/desktop-smoke.ts
+    - name: Verify native manual-update guidance and launchable bundle paths
+      shell: bash
+      working-directory: source
+      run: "if [ -f tests/macos-manual-update-smoke.ts ]; then\n    npx tsx tests/macos-manual-update-smoke.ts\nelse\n    # Immutable\
+        \ older source cannot qualify a later UI/API.\n    node -e \"if(require('semver').gt(require('./package.json').version,'0.5.0'))throw\
+        \ Error('Required Mac manual-flow test is missing')\"\n    printf '%s\\n' 'Legacy source: later Mac manual-guidance test unavailable;\
+        \ existing unsupported-update and installer checks retained.'\nfi\n"
+    - name: Stress installed native windows and in-place terminal
+      shell: bash
+      working-directory: source
+      run: npx tsx tests/native-window-smoke.ts
+      env:
+        HUB_NATIVE_CYCLES: '100'
+    - name: State qualification limits
+      shell: bash
+      working-directory: source
+      run: printf '%s\n' 'Native CI installation and launch; no Safari quarantine, notarization, older macOS or physical-device acceptance.'
