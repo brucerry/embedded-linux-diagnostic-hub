@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import type {} from '../fixtures/capture-browser';
 import { createReadStream } from 'node:fs';
 import crypto from 'node:crypto';
@@ -592,19 +593,50 @@ test('a missing pinned block fails verification before any native browser downlo
     let downloads = 0;
     page.on('download', () => downloads++);
     await page.locator('#export-json').click();
-    await page.waitForFunction(
-        () => window.captureExportAttempt?.diagnostic?.retirement === 'blocked',
-    );
+    await page.waitForFunction(() => window.captureExportOutcome?.state === 'failed');
     expect(await page.evaluate(() => window.captureExportAttempt)).toMatchObject({
         sequence: 1,
         startup: 'admitted',
-        completion: 'pending',
-        diagnostic: { retirement: 'blocked' },
+        completion: 'rejected',
     });
-    expect(await page.evaluate(() => window.captureExportAttempt?.diagnostic?.message)).toContain(
-        'missing',
+    expect(await page.evaluate(() => window.captureExportOutcome?.error)).toContain('missing');
+    const receipt = await page.evaluate(async () => {
+        const id = window.captureExportJob?.id;
+        const worker = navigator.serviceWorker.controller;
+        if (!id || !worker) throw new Error('Missing the admitted capture job or worker.');
+        return new Promise<unknown>((resolve, reject) => {
+            const channel = new MessageChannel();
+            const finish = () => {
+                clearTimeout(timer);
+                channel.port1.close();
+            };
+            const timer = setTimeout(() => {
+                finish();
+                reject(new Error('Missing retirement receipt.'));
+            }, 5000);
+            channel.port1.onmessage = ({ data }) => {
+                finish();
+                if (data?.ok !== true || data.value?.id !== id)
+                    reject(new Error('Wrong capture retirement receipt.'));
+                else resolve(data.value);
+            };
+            worker.postMessage({ type: 'capture-export-status', id }, [channel.port2]);
+        });
+    });
+    expect(receipt).toMatchObject({
+        retirement: 'acknowledged',
+        state: 'failed',
+        bytes: 0,
+        error: expect.stringContaining('missing'),
+    });
+    const pinReleased = await page.evaluate(() =>
+        navigator.locks.request(
+            'diagnostic-hub-captures-v1:catalog',
+            { mode: 'exclusive', ifAvailable: true },
+            (lock) => lock !== null,
+        ),
     );
-    expect(await page.evaluate(() => window.captureExportOutcome?.state)).toBe('preparing');
+    expect(pinReleased).toBe(true);
     expect(downloads).toBe(0);
 });
 
@@ -761,21 +793,32 @@ test('representative rich Markdown renders as a summary table and separate safe 
     page,
 }, testInfo) => {
     const root = testInfo.outputPath('representative-evidence');
-    await promisify(execFile)(
-        process.execPath,
-        [
-            '--import',
-            'tsx',
-            '--test',
-            '--test-name-pattern=rich Markdown keeps command/output outside tables',
-            path.resolve('tests/capture-storage.test.ts'),
-        ],
-        {
-            timeout: 12_000,
-            maxBuffer: 1024 * 1024,
-            env: { ...process.env, HUB_CAPTURE_EVIDENCE: root },
-        },
-    );
+    const temp = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'hub-md-ui-'));
+    try {
+        await promisify(execFile)(
+            process.execPath,
+            [
+                '--import',
+                'tsx',
+                '--test',
+                '--test-name-pattern=rich Markdown keeps command/output outside tables',
+                path.resolve('tests/capture-storage.test.ts'),
+            ],
+            {
+                timeout: 12_000,
+                maxBuffer: 1024 * 1024,
+                env: {
+                    ...process.env,
+                    TMPDIR: temp,
+                    TEMP: temp,
+                    TMP: temp,
+                    HUB_CAPTURE_EVIDENCE: root,
+                },
+            },
+        );
+    } finally {
+        await fs.rm(temp, { recursive: true, force: true });
+    }
     const ast = JSON.parse(
         await fs.readFile(path.join(root, 'representative-automation.ast.json'), 'utf8'),
     );
