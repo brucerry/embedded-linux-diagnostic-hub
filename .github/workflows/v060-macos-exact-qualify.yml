@@ -1,0 +1,64 @@
+name: Qualify exact v0.6.0 macOS candidate on native runners
+
+on:
+    push:
+        branches: [ci/v060-macos-qualify-2340de51-20261219]
+
+permissions:
+    contents: read
+
+jobs:
+    qualify:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-macos-qualify-2340de51-20261219' &&
+            github.run_attempt == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      appDir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      appDir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 45
+        env:
+            HUB_PRODUCT_SHA: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+            HUB_PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Confirm controller is the one-workflow child of the product
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+                  test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/v060-macos-exact-qualify.yml
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.HUB_PRODUCT_SHA }}
+                  path: source
+                  fetch-depth: 1
+                  persist-credentials: false
+            - name: Verify the pinned product tree and unmodified Mac composite
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git -C source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+                  test "$(git -C source rev-parse 'HEAD^{tree}')" = "$HUB_PRODUCT_TREE"
+                  test -z "$(git -C source status --porcelain --untracked-files=all)"
+                  cmp .github/actions/macos-build/action.yml source/.github/actions/macos-build/action.yml
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.appDir }}
+                  source-dir: source
+                  source-sha: ${{ env.HUB_PRODUCT_SHA }}
