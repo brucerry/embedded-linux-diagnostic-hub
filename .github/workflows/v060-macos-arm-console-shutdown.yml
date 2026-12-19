@@ -1,0 +1,158 @@
+name: Identify the console test process that stays open (diagnostic only)
+'on':
+  push:
+    branches:
+    - ci/v060-macos-arm-console-shutdown-2340de51-20261220
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private
+      == false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-macos-arm-console-shutdown-2340de51-20261220'
+      && github.run_attempt == 1 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: macos-15
+          arch: arm64
+          appDir: mac-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    env:
+      HUB_PRODUCT_SHA: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+      HUB_PRODUCT_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Verify diagnostic-only commit and pinned files
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        test "$(git rev-parse HEAD^)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf ''%s\n''
+        .github/diagnostics/macos-serial-test-supervisor.mjs .github/diagnostics/macos-console-case-reporter.mjs
+        .github/diagnostics/macos-console-case-summary.mjs .github/diagnostics/shutdown-observer.mjs
+        .github/diagnostics/macos-console-shutdown-summary.mjs .github/workflows/v060-macos-arm-console-shutdown.yml
+        | LC_ALL=C sort)"
+
+        printf "%s  %s\n" fff92da6bb4cdda1ea39232d262720f93f942b59a80605edfc74d4d38b80915e
+        .github/diagnostics/macos-serial-test-supervisor.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" 9d578eabcd60ff66b2f9eb3e628274e197748ce354abfa484fb56ff26f2108fb
+        .github/diagnostics/macos-console-case-reporter.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" 3ceeb46cf5b84e9939f4148ab55960938f26a8f32b7799e14b01fa4d52d464f0
+        .github/diagnostics/macos-console-case-summary.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" 4e78cc3a8dfe95cb4739e29a5270099964438ee92fa56a30a0eb40853ee2dc7d
+        .github/diagnostics/shutdown-observer.mjs | shasum -a 256 -c -
+
+        printf "%s  %s\n" 28fb9d5fa91d1867fc69e076f403065a3b325c29fb161631c0ea93be87754e1d
+        .github/diagnostics/macos-console-shutdown-summary.mjs | shasum -a 256 -c
+        -
+
+        '
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ env.HUB_PRODUCT_SHA }}
+        path: source
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Verify the pinned product tree and unmodified Mac composite
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$(git -C source rev-parse HEAD)" = "$HUB_PRODUCT_SHA"
+
+        test "$(git -C source rev-parse ''HEAD^{tree}'')" = "$HUB_PRODUCT_TREE"
+
+        test -z "$(git -C source status --porcelain --untracked-files=all)"
+
+        cmp .github/actions/macos-build/action.yml source/.github/actions/macos-build/action.yml
+
+        '
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        package-manager-cache: false
+      name: Set up Node 24
+    - name: Confirm native runner architecture and actual app source
+      shell: bash
+      working-directory: source
+      env:
+        HUB_MAC_SOURCE_SHA: ${{ env.HUB_PRODUCT_SHA }}
+        HUB_MAC_ARCH: ${{ matrix.arch }}
+      run: 'test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+
+        test "$(git rev-parse HEAD)" = "$HUB_MAC_SOURCE_SHA"
+
+        sw_vers
+
+        node --version
+
+        printf ''Qualification source: %s\n'' "$HUB_MAC_SOURCE_SHA"
+
+        '
+    - shell: bash
+      working-directory: source
+      run: npm ci --ignore-scripts
+      name: npm ci --ignore-scripts
+    - shell: bash
+      working-directory: source
+      run: node scripts/verify-shipping-ssh2.cjs
+      name: node scripts/verify-shipping-ssh2.cjs
+    - name: Verify format
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: npm run format:check
+    - name: Observe exactly one console protocol test file
+      shell: bash
+      working-directory: source
+      timeout-minutes: 3
+      run: 'set -euo pipefail
+
+        test "$(git hash-object tests/console-protocol.test.ts)" = 8e78ba2dc994236868bfed1797027ea3322004f0
+
+        scratch="$(mktemp -d "$RUNNER_TEMP/hub-console-case.XXXXXXXX")"
+
+        export HUB_TEST_FILE_LIST="$scratch/files.json"
+
+        export HUB_CONSOLE_CASE_RECEIPT="$scratch/receipt.jsonl"
+
+        printf ''%s\n'' ''["tests/console-protocol.test.ts"]'' > "$HUB_TEST_FILE_LIST"
+
+        export HUB_SHUTDOWN_OBSERVE="$scratch/resources"
+
+        mkdir -m 700 "$HUB_SHUTDOWN_OBSERVE"
+
+        rc=0
+
+        NODE_OPTIONS="--import=$GITHUB_WORKSPACE/.github/diagnostics/shutdown-observer.mjs"
+        node "$GITHUB_WORKSPACE/.github/diagnostics/macos-serial-test-supervisor.mjs"
+        75000   ./node_modules/.bin/tsx --test --test-concurrency=1   --test-reporter
+        "$GITHUB_WORKSPACE/.github/diagnostics/macos-console-case-reporter.mjs"   tests/console-protocol.test.ts
+        || rc=$?
+
+        case_rc=0
+
+        shutdown_rc=0
+
+        node "$GITHUB_WORKSPACE/.github/diagnostics/macos-console-case-summary.mjs"
+        "$rc" || case_rc=$?
+
+        node "$GITHUB_WORKSPACE/.github/diagnostics/macos-console-shutdown-summary.mjs"
+        || shutdown_rc=$?
+
+        test "$case_rc" -eq 0 || exit "$case_rc"
+
+        exit "$shutdown_rc"
+
+        '
