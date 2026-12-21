@@ -743,7 +743,9 @@ function createBackend(
             ),
         };
     };
+    let activityCode = 'NATIVE_ACTIVITY_UNOBSERVED';
     const activity = (retained: string[] = []) => {
+        activityCode = 'NATIVE_ACTIVITY_SAMPLE_INCOMPLETE';
         const locations = {
             root: fixed.root,
             stage: fixed.stage,
@@ -758,14 +760,16 @@ function createBackend(
                 retained.map((_, index) => ['retained-' + index, 'inactive' as const]),
             ),
         };
-        const unknown = () =>
-            Object.fromEntries(Object.keys(locations).map((key) => [key, 'unknown' as const]));
+        const unknown = (reason: string) => {
+            activityCode = reason;
+            return Object.fromEntries(Object.keys(locations).map((key) => [key, 'unknown' as const]));
+        };
         const before = names('/proc', MAX_PIDS + 1024).filter((name) => /^[1-9][0-9]*$/.test(name));
-        if (before.length > MAX_PIDS) return unknown();
+        if (before.length > MAX_PIDS) return unknown('NATIVE_ACTIVITY_PID_LIMIT');
         for (const text of before) {
             const directory = '/proc/' + text,
                 owner = maybeStat(directory);
-            if (!owner) return unknown();
+            if (!owner) return unknown('NATIVE_ACTIVITY_PROCESS_EXITED');
             // Every replaceable app slot is private0700; other ordinary UIDs cannot execute within it.
             if (owner.uid !== plan.host.uid) continue;
             const first = linuxProcIdentity(
@@ -786,13 +790,14 @@ function createBackend(
                     throw error;
                 }
             });
-            if (executable === null || !normalPath(executable)) return unknown();
+            if (executable === null) return unknown('NATIVE_ACTIVITY_EXE_UNREADABLE');
+            if (!normalPath(executable)) return unknown('NATIVE_ACTIVITY_EXE_NONCANONICAL');
             const last = linuxProcIdentity(
                 read(directory + '/stat', PROC_TEXT, false, true).toString('utf8'),
                 Number(text),
             );
             if (first.startTicks !== last.startTicks || !sameInode(owner, stat(directory)))
-                return unknown();
+                return unknown('NATIVE_ACTIVITY_PROCESS_CHANGED');
             for (const [slot, location] of Object.entries(locations))
                 if (inside(location, executable)) result[slot] = 'active';
         }
@@ -802,7 +807,10 @@ function createBackend(
                 names('/proc', MAX_PIDS + 1024).filter((name) => /^[1-9][0-9]*$/.test(name)),
             )
         )
-            return unknown();
+            return unknown('NATIVE_ACTIVITY_CENSUS_CHANGED');
+        activityCode = Object.values(result).includes('active')
+            ? 'NATIVE_ACTIVITY_SLOT_ACTIVE'
+            : 'NATIVE_ACTIVITY_CLEAR';
         return result;
     };
     // Desktop files keep their admitted mode when retained/restored. Their containing work directory
@@ -3047,6 +3055,7 @@ function createBackend(
         diagnostics: () => ({
             failed: state.failed,
             code: state.code,
+            activityCode,
             pending: state.pending,
             retainedFDs: state.fds.size,
             retainedDirs: state.dirs.size,

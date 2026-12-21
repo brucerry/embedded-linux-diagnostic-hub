@@ -2277,28 +2277,37 @@ async function checkMenuRecoveryReservation(useNativeSocket: boolean) {
     assert.equal(calls, 2);
 }
 
-test('pre-prompt installer review refuses an uninspectable same-UID process', async () => {
-    const f = menuFixture();
-    f.file('/proc/888/stat', procStat(888), 0o444).proc = true;
-    f.node('/proc/888').uid = 1000;
-    const executable = f.file('/proc/888/exe', '', 0o777);
-    executable.kind = 'link';
-    executable.target = '/home/test/unrelated-app';
-    f.setHook((op, file) => {
-        if (op === 'readlink' && file === '/proc/888/exe')
-            throw Object.assign(Error('private fixture refusal'), { code: 'EACCES' });
+for (const [scenario, activity, reason] of [
+    ['unreadable same-UID executable', 'unknown', 'NATIVE_ACTIVITY_EXE_UNREADABLE'],
+    ['active app slot', 'active', 'NATIVE_ACTIVITY_SLOT_ACTIVE'],
+    ['changing process census', 'unknown', 'NATIVE_ACTIVITY_CENSUS_CHANGED'],
+] as const) {
+    test('pre-prompt installer refuses ' + scenario, async () => {
+        const f = menuFixture();
+        f.file('/proc/888/stat', procStat(888), 0o444).proc = true;
+        f.node('/proc/888').uid = 1000;
+        const executable = f.file('/proc/888/exe', '', 0o777);
+        executable.kind = 'link';
+        executable.target = activity === 'active' ? f.plan.root + '/DiagnosticHub' : '/home/test/unrelated-app';
+        f.setHook((op, file) => {
+            if (op !== 'readlink' || file !== '/proc/888/exe') return;
+            if (scenario === 'unreadable same-UID executable')
+                throw Object.assign(Error('private fixture refusal'), { code: 'EACCES' });
+            if (scenario === 'changing process census') f.file('/proc/999/stat', procStat(999), 0o444);
+        });
+        const driver = prepareLinuxNativeDriver({
+            host: f.plan.host, root: f.plan.root, dataHome: f.plan.menu!.dataHome,
+            menu: true, action: 'install',
+        }, { startedMs: 0, deadlineMs: 120000 }, f.ops, f.plan.owner);
+        const review = await driver.inspect();
+        assert.equal(review.activity.root, activity);
+        assert.equal(driver.diagnostics().backend.activityCode, reason);
+        const before = f.calls.length;
+        assert.throws(() => driver.describe(review), /busy or uninspectable model slot/);
+        assert.equal(f.calls.length, before);
+        assert.equal(f.server.listenCalls, 0);
     });
-    const driver = prepareLinuxNativeDriver({
-        host: f.plan.host, root: f.plan.root, dataHome: f.plan.menu!.dataHome,
-        menu: true, action: 'install',
-    }, { startedMs: 0, deadlineMs: 120000 }, f.ops, f.plan.owner);
-    const review = await driver.inspect();
-    assert.equal(review.activity.root, 'unknown');
-    const before = f.calls.length;
-    assert.throws(() => driver.describe(review), /busy or uninspectable model slot/);
-    assert.equal(f.calls.length, before);
-    assert.equal(f.server.listenCalls, 0);
-});
+}
 
 test('native menu recovery reads only its fixed private intent and exact shortcut slots', async () => {
     for (const mode of [
