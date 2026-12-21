@@ -30,17 +30,17 @@ import {
 } from '../shared/capture-store';
 
 const fs = physicalFS.promises,
-    owners = new Set<string>(),
+    owners = new Map<string, NativeCaptureStore>(),
     noFollow = physicalFS.constants.O_NOFOLLOW ?? 0,
     nonBlock = physicalFS.constants.O_NONBLOCK ?? 0;
 const samePath = (a: string, b: string) =>
     process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
-type CloseFailure = (error: unknown) => void;
+type CloseFailure = (error: unknown, handle: FileHandle) => void;
 async function closeFile(handle: FileHandle, onFailure?: CloseFailure) {
     try {
         await handle.close();
     } catch (error) {
-        onFailure?.(error);
+        onFailure?.(error, handle);
         throw error;
     }
 }
@@ -206,6 +206,8 @@ export class NativeCaptureStore implements CaptureRepository {
     private resultWriting = new Set<string>();
     private catalog?: NativeCaptureCatalog;
     private catalogFile?: string;
+    private catalogCloseFailure?: CaptureStorageError;
+    private catalogUnconfirmedFile?: FileHandle;
     private listing = 0;
     private metadataQueues = new Map<string, Promise<void>>();
     private metadataUncertain = new Map<string, CaptureStorageError>();
@@ -232,19 +234,20 @@ export class NativeCaptureStore implements CaptureRepository {
         const key = process.platform === 'win32' ? root.toLowerCase() : root;
         if (owners.has(key))
             throw new CaptureStorageError('busy', 'This profile capture store is already open.');
-        owners.add(key);
         const store = new NativeCaptureStore(root, key);
+        owners.set(key, store);
         try {
             await store.recover();
             return store;
         } catch (error) {
-            await store.closeCatalog().catch(() => {});
-            // An unacknowledged metadata close must not admit another store for this profile.
-            if (!store.metadataUncertain.size) owners.delete(key);
-            throw storageError(error);
+            if (!store.catalogCloseFailure) await store.closeCatalog().catch(() => {});
+            // Unconfirmed SQLite or metadata closure keeps the exact owner reachable.
+            if (!store.metadataUncertain.size && !store.catalogCloseFailure) owners.delete(key);
+            throw store.catalogCloseFailure ?? storageError(error);
         }
     }
     private check() {
+        if (this.catalogCloseFailure) throw this.catalogCloseFailure;
         if (this.closed) throw new CaptureStorageError('io', 'Capture store is closed.');
         if (this.closing) throw new CaptureStorageError('busy', 'Capture store is closing.');
         if (this.metadataUncertain.size)
@@ -254,26 +257,40 @@ export class NativeCaptureStore implements CaptureRepository {
                     this.metadataUncertain.values().next().value!.message,
             );
     }
+    private readonly retainCatalogClose = (_error: unknown, handle?: FileHandle) => {
+        this.catalogUnconfirmedFile ??= handle;
+        this.catalogCloseFailure ??= new CaptureStorageError(
+            'io',
+            'Capture catalog closure was not confirmed; storage remains owned for inspection.',
+        );
+        return this.catalogCloseFailure;
+    };
+    private closeCatalogHandle() {
+        if (this.catalogCloseFailure) throw this.catalogCloseFailure;
+        try {
+            this.catalog?.close();
+        } catch {
+            throw this.retainCatalogClose(undefined);
+        }
+        this.catalog = undefined;
+    }
     private disableCatalog(error: unknown) {
         const failure = storageError(error);
+        this.closeCatalogHandle();
         this.recoveryFailure ??= new CaptureStorageError(
             failure.code,
             'Native catalog index is unavailable; captures are retained and bounded directory reads remain available. ' +
                 failure.message,
         );
-        try {
-            this.catalog?.close();
-        } finally {
-            this.catalog = undefined;
-        }
     }
     private async openCatalog() {
         this.catalogFile = path.join(this.root, '.catalog-' + crypto.randomUUID() + '.sqlite');
         try {
-            const handle = await regular(this.catalogFile, true, true);
+            const handle = await regular(this.catalogFile, true, true, this.retainCatalogClose);
             try {
                 const before = await handle.stat();
                 this.catalog = new NativeCaptureCatalog(this.catalogFile);
+                this.catalog.initialize();
                 const after = await fs.lstat(this.catalogFile);
                 if (
                     !after.isFile() ||
@@ -287,28 +304,26 @@ export class NativeCaptureStore implements CaptureRepository {
                         'Native catalog file identity changed.',
                     );
             } finally {
-                await handle.close();
+                await closeFile(handle, this.retainCatalogClose);
             }
         } catch (error) {
+            if (this.catalogCloseFailure) throw this.catalogCloseFailure;
             if (error instanceof CaptureStorageError && error.code === 'integrity') throw error;
             this.disableCatalog(error);
         }
     }
     private async closeCatalog() {
-        try {
-            this.catalog?.close();
-        } finally {
-            this.catalog = undefined;
-        }
+        this.closeCatalogHandle();
         if (this.catalogFile) {
             try {
-                const handle = await regular(this.catalogFile);
-                await handle.close();
+                const handle = await regular(this.catalogFile, false, false, this.retainCatalogClose);
+                await closeFile(handle, this.retainCatalogClose);
                 await fs.unlink(this.catalogFile);
             } catch (error) {
+                if (this.catalogCloseFailure) throw this.catalogCloseFailure;
                 if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
             } finally {
-                this.catalogFile = undefined;
+                if (!this.catalogCloseFailure) this.catalogFile = undefined;
             }
         }
     }
@@ -915,6 +930,7 @@ export class NativeCaptureStore implements CaptureRepository {
         );
     }
     async close() {
+        if (this.catalogCloseFailure) throw this.catalogCloseFailure;
         if (this.closed) return;
         const busy = () =>
             new CaptureStorageError(
@@ -947,9 +963,11 @@ export class NativeCaptureStore implements CaptureRepository {
             } catch (error) {
                 failure ??= { error };
             } finally {
-                this.closed = true;
                 this.closing = false;
-                owners.delete(this.ownerKey);
+                if (!this.catalogCloseFailure) {
+                    this.closed = true;
+                    owners.delete(this.ownerKey);
+                }
             }
         }
         if (failure) throw failure.error;
