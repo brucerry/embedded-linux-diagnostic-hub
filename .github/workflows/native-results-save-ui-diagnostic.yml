@@ -1,0 +1,80 @@
+name: Apple Silicon Hub Results Save failure diagnostic
+on:
+    push:
+        branches: [ci/v060-native-results-save-ui-20261222]
+permissions:
+    contents: read
+jobs:
+    results-save-failure:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15
+        timeout-minutes: 16
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 1
+                  persist-credentials: false
+            - name: Verify frozen product files and private fixture checksums
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(git status --porcelain)"
+                  test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object src/features/automation/capture/StoredSerialResults.tsx)" = 6bc0905c91e30d71ac5c955f9f5f36aec706ab98
+                  cat <<'REVIEWED_FILES' | shasum -a 256 -c -
+                  6466e7a84cf8ffecf3e24efce4d14624e738791b4ecfd0c09775bab1bde17464  tests/fixtures/native-save-main.patch
+                  f084d28a4e4c9f94a4b03181f7679a858f352e881213b5b22ab3dcb6236a219a  tests/fixtures/memory-product-native-save-main-fixture.ts
+                  6a7d180f6b9fb19256a9b02ffde3df2cb449d8141ada30d3f4905166d5280271  tests/fixtures/native-save-ui-contract.ts
+                  ee3e213f91b65455d31e23a34e9ef02ca0969625bee114423a66e28c57ba9c3d  tests/fixtures/native-save-ui-contract.test.ts
+                  a2f0f9f6b6c5f2f62421151fdc9c5c00c4d37730e2439b504fc2302a9a836188  tests/fixtures/native-save-ui-exercise.ts
+                  5501ca37b7541931bfe539f170a5898b906135bea016134a143a4606e4433483  tests/memory-product-native-save-ui-diagnostic.mts
+                  REVIEWED_FILES
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Install locked Electron and run the evidence contract
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$(node --version)" = v24.22.0
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/.hub-results-cache-XXXXXXXX")"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
+                  node --import tsx --test tests/fixtures/native-save-ui-contract.test.ts
+            - name: Build isolated test main with the unchanged Hub renderer and preload
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  git apply --check --whitespace=error tests/fixtures/native-save-main.patch
+                  git apply --whitespace=error tests/fixtures/native-save-main.patch
+                  test "$(git diff --name-only)" = electron/main.ts
+                  printf '%s  %s\n' e8897fa1b73f0bb08947f522cb68d62177be1ac771295ad583eb397ea31d0d5a electron/main.ts | shasum -a 256 -c
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  npm run build
+                  test -s dist/index.html
+                  test -s dist-electron/preload.cjs
+                  node --check dist-electron/main.cjs
+            - name: Verify Results UI alert, original export, owner retirement and ordinary quit
+              shell: bash
+              timeout-minutes: 3
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-results-save-XXXXXXXX")"
+                  mkdir -m 700 "$scratch/profile"
+                  export HUB_PRIVATE_RESULTS_SAVE_SMOKE="$scratch"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  node --import tsx tests/memory-product-native-save-ui-diagnostic.mts | tee "$scratch/run.log"
+                  grep -Fxq HUB_NATIVE_RESULTS_SAVE_FAILURE_DIAGNOSTIC_PASSED "$scratch/run.log"

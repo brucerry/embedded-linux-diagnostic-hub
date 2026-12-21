@@ -1,0 +1,84 @@
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -1,3 +1,4 @@
++import { createPrivateNativeSaveFixture } from '../tests/fixtures/memory-product-native-save-main-fixture';
+ import { createNativeExportRouter } from './native-export-router';
+ import { isCaptureExportCleanupFailure } from './capture-store';
+ import { DesktopConnectionAttempts } from './connection-attempts';
+@@ -88,6 +89,19 @@
+     const development = process.argv.includes('--dev') && !app.isPackaged;
+     const appUrl = development ? 'http://127.0.0.1:5173/' : 'app://bundle/index.html';
+     let window: BrowserWindow;
++    const diagnosticProfile = app.commandLine.getSwitchValue('user-data-dir');
++    let diagnosticDownloads = 0;
++    const diagnosticFixture = createPrivateNativeSaveFixture(diagnosticProfile, {
++        frame: () => ({
++            url: window.webContents.mainFrame.url,
++            mainFrame: window.webContents.mainFrame.parent === null,
++        }),
++        router: () => {
++            if (!nativeExportRouter) throw Error('Private Results router unavailable.');
++            return nativeExportRouter.state();
++        },
++        downloadEvents: () => diagnosticDownloads,
++    });
+     let startup: ReturnType<typeof selectDesktopStartup>;
+     let ownsProfile = true;
+     let linuxSetupReadback: ReturnType<typeof createLinuxNativeSetupReadback> | null = null;
+@@ -105,6 +119,7 @@
+         });
+         launchTiming?.mark('main-startup-selection-returned');
+         const profile = canonicalProfilePath(startup.profilePath || app.getPath('userData'));
++        if (profile !== diagnosticProfile) throw Error('Private Results profile changed.');
+         app.setPath('userData', profile);
+         app.setPath('sessionData', profile);
+         ownsProfile = app.requestSingleInstanceLock();
+@@ -257,16 +272,7 @@
+         return (captureHostPromise ??= NativeCaptureHost.open(
+             app.getPath('userData'),
+             { profileOwned: true },
+-            async (format) => {
+-                const extensions = { json: 'json', csv: 'csv', markdown: 'md', text: 'txt' };
+-                const result = await dialog.showSaveDialog(window, {
+-                    title: 'Export stored command captures',
+-                    defaultPath: 'automation-results.' + extensions[format],
+-                    filters: [{ name: format.toUpperCase(), extensions: [extensions[format]] }],
+-                    properties: ['showOverwriteConfirmation'],
+-                });
+-                return result.canceled ? null : (result.filePath ?? null);
+-            },
++            diagnosticFixture.destination,
+         ).catch((error) => {
+             captureHostPromise = undefined;
+             throw error;
+@@ -924,6 +930,30 @@
+         launchTiming?.mark('main-load-url-start');
+         await window.loadURL(appUrl);
+         launchTiming?.mark('main-load-url-resolved');
++        const contents = window.webContents as typeof window.webContents & {
++            getLastWebPreferences?(): {
++                sandbox?: boolean;
++                contextIsolation?: boolean;
++                nodeIntegration?: boolean;
++            };
++        };
++        const preferences = contents.getLastWebPreferences?.();
++        if (!preferences?.sandbox || !preferences.contextIsolation || preferences.nodeIntegration)
++            throw Error('Private Results renderer sandbox prerequisites not met.');
++        window.webContents.session.on('will-download', () => { diagnosticDownloads++; });
++        await diagnosticFixture.seed(await captureHost());
++        // Hosted driver attaches to this private main process only; no IPC/preload is added.
++        Object.defineProperty(globalThis, '__hubPrivateResultsSave', {
++            configurable: false,
++            enumerable: false,
++            value: Object.freeze({
++                snapshot: diagnosticFixture.snapshot,
++                prepareHeldReadFailure: diagnosticFixture.prepareHeldReadFailure,
++                readReached: diagnosticFixture.readReached,
++                releaseAndFailSyntheticRead: diagnosticFixture.releaseAndFailSyntheticRead,
++                releaseIfStillHeld: diagnosticFixture.releaseIfStillHeld,
++            }),
++        });
+     });
+
+     app.on('window-all-closed', () => app.quit());
