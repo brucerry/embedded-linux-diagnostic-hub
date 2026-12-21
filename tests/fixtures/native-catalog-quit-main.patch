@@ -1,0 +1,37 @@
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -0,0 +1 @@
++import { createNativeCatalogQuitFixture } from '../tests/fixtures/native-catalog-quit-desktop-fixture';
+@@ -926,0 +928,32 @@
++        if (app.isPackaged || app.commandLine.hasSwitch('no-sandbox'))
++            throw Error('Private quit diagnostic requires unpackaged sandboxed Electron.');
++        const profile = app.getPath('userData');
++        if (profile !== app.commandLine.getSwitchValue('user-data-dir'))
++            throw Error('Private quit diagnostic profile changed.');
++        const fixture = await createNativeCatalogQuitFixture(profile);
++        let notice: { title: string; content: string } | undefined;
++        let noticeCount = 0;
++        const original = dialog.showErrorBox;
++        dialog.showErrorBox = (title, content) => {
++            if (title !== 'Diagnostic Hub could not finish quitting') {
++                original(title, content);
++                return;
++            }
++            noticeCount++;
++            if (noticeCount !== 1) throw Error('Private quit notice repeated.');
++            notice = { title, content };
++        };
++        Object.defineProperty(globalThis, '__hubPrivateCatalogQuit', {
++            value: Object.freeze({
++                async arm() { fixture.arm(await captureHost()); },
++                snapshot() { return { phase: quit.phase, notice, noticeCount, ...fixture.state() }; },
++                verifyOwnerRetained: fixture.verifyOwnerRetained,
++                finish() {
++                    if (quit.phase !== 'blocked' || noticeCount !== 1 || !notice)
++                        throw Error('Do not tear down before observing blocked quit.');
++                    fixture.releaseFixtureHandle();
++                    dialog.showErrorBox = original;
++                    setImmediate(() => app.exit(73)); // Only this synthetic child.
++                },
++            }),
++        });

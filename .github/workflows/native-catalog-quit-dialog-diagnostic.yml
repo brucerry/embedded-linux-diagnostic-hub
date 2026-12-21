@@ -1,0 +1,89 @@
+name: Apple Silicon Hub catalog quit dialog request diagnostic
+on:
+    push:
+        branches: [ci/v060-native-catalog-quit-dialog-20261222]
+permissions:
+    contents: read
+jobs:
+    native-catalog-quit-dialog:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15
+        timeout-minutes: 18
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Verify catalog source and exact diagnostic inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(node --version)/$(node -p process.arch)" = v24.22.0/arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  test "$(git rev-parse HEAD^^{tree})" = 3e3ccdc6759078d8d04d586fff6666fbce482698
+                  test -z "$(git status --porcelain)"
+                  test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object electron/capture-store.ts)" = 4a5415babfcf9c9834cfa961b1052ad362912484
+                  test "$(git hash-object electron/capture-catalog.ts)" = 303737b05c866016b928795a486e842b64f8cf5a
+                  test "$(git hash-object electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+                  test "$(git hash-object shared/quit-cleanup.ts)" = a82fc8988dc91680aa9e14a2bb42110c82455a36
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/native-catalog-quit-dialog-diagnostic.yml \
+                    tests/fixtures/native-catalog-quit-desktop-fixture.ts \
+                    tests/fixtures/native-catalog-quit-main.patch \
+                    tests/native-catalog-quit-desktop.diagnostic.mts)
+                  cat <<'REVIEWED_FILES' | shasum -a 256 -c -
+                  8a3a37d783ffa5597fe37ab035390844163a39b5d609b55699270610a5ce4520  tests/fixtures/native-catalog-quit-main.patch
+                  51f02d2c9106cfbbaf7e71da88783feaa8bc6c16cefeefad2dcb3569226b824b  tests/native-catalog-quit-desktop.diagnostic.mts
+                  cfb5a25ddf83771056591db16609a56083f04418084d731c431f816c65758a6c  tests/fixtures/native-catalog-quit-desktop-fixture.ts
+                  REVIEWED_FILES
+            - name: Install locked Electron and test the catalog custody controls
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-quit-npm-XXXXXXXX")"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
+                  node --import tsx --test tests/native-catalog-custody.test.ts
+            - name: Build isolated diagnostic main without changing renderer or preload
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  git apply --check --whitespace=error --unidiff-zero tests/fixtures/native-catalog-quit-main.patch
+                  git apply --whitespace=error --unidiff-zero tests/fixtures/native-catalog-quit-main.patch
+                  test "$(git diff --name-only)" = electron/main.ts
+                  test "$(git hash-object electron/main.ts)" = 61f13141f3e074c671e29ccfc3dff5d3912eb64b
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  npm run build
+                  test -s dist/index.html
+                  test -s dist-electron/preload.cjs
+                  node --check dist-electron/main.cjs
+            - name: Verify real Quit blocks and requests one dialog without retrying
+              shell: bash
+              timeout-minutes: 3
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-quit-XXXXXXXX")"
+                  chmod 700 "$scratch"
+                  mkdir -m 700 "$scratch/profile"
+                  export HUB_PRIVATE_CATALOG_QUIT_SMOKE="$scratch"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  node --import tsx tests/native-catalog-quit-desktop.diagnostic.mts "$exe" dist-electron/main.cjs | tee "$scratch/run.log"
+                  grep -Fxq HUB_NATIVE_CATALOG_QUIT_DIALOG_REQUEST_DIAGNOSTIC_PASSED "$scratch/run.log"
