@@ -5,10 +5,10 @@ import fs from 'node:fs/promises';
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { NativeCaptureHost } from '../../electron/capture-host';
-import { CaptureStorageError, type CaptureRepository } from '../../shared/capture-store';
+import type { CaptureRepository } from '../../shared/capture-store';
 import { CaptureWriter } from '../../shared/capture-writer';
 import { observeNativeCapture } from './memory-product-native-main-state';
-import { nativeSaveFaultMessage, type NativeSaveSnapshot } from './native-save-ui-contract';
+import type { CancelSaveSnapshot } from './native-save-cancel-contract';
 
 function sha(value: Buffer | string) {
     return createHash('sha256').update(value).digest('hex');
@@ -45,7 +45,7 @@ export function createPrivateNativeSaveFixture(
     let store: CaptureRepository | undefined;
     let original: CaptureRepository['read'] | undefined;
     let fixtureCapture: string | undefined;
-    let selectionCalls = 0;
+    let selectionCalls = 0, cancelRequests = 0;
     let stage: 'unarmed' | 'armed' | 'holding' | 'released' | 'expired' = 'unarmed';
     let releaseHeld: (() => void) | undefined;
     function hostState(): State {
@@ -63,7 +63,7 @@ export function createPrivateNativeSaveFixture(
         assert.equal(sources.router(), 'idle');
         assert.equal(hostState(), 'idle');
     }
-    async function snapshot(): Promise<NativeSaveSnapshot> {
+    async function snapshot(): Promise<CancelSaveSnapshot> {
         assert.ok(store && fixtureCapture);
         const frame = sources.frame();
         const rows = (await fs.readdir(output)).sort();
@@ -86,7 +86,7 @@ export function createPrivateNativeSaveFixture(
             ? null
             : sha(JSON.stringify(await store.page(0, 10)));
         const result = {
-            rendererURL: frame.url, mainFrame: frame.mainFrame, selectionCalls,
+            rendererURL: frame.url, mainFrame: frame.mainFrame, selectionCalls, cancelRequests,
             nativeReaderEntered: stage === 'holding' || stage === 'released',
             writerOwners: owners.export, pinOwners: owners.pin, readerOwners: owners.reader,
             router: sources.router(), host: hostState(), actualDownloadEvents: sources.downloadEvents(),
@@ -99,6 +99,12 @@ export function createPrivateNativeSaveFixture(
         async seed(native: NativeCaptureHost) {
             assert.ok(!host);
             host = native;
+            const cancel = native.cancelOwnedExport;
+            native.cancelOwnedExport = (owner, id) => {
+                const joined = cancel.call(native, owner, id);
+                cancelRequests++;
+                return joined;
+            };
             store = (native as unknown as { store: CaptureRepository }).store;
             await fs.mkdir(output, { mode: 0o700 });
             await fs.writeFile(target, 'original fixture report', { flag: 'wx', mode: 0o600 });
@@ -118,7 +124,7 @@ export function createPrivateNativeSaveFixture(
             return target;
         },
         snapshot,
-        async prepareHeldReadFailure() {
+        async prepareHeldReadCancellation() {
             assertIdle();
             assert.ok(store && fixtureCapture && stage === 'unarmed' && !original);
             original = store.read;
@@ -128,30 +134,42 @@ export function createPrivateNativeSaveFixture(
                     yield* read.call(repo, id);
                     return;
                 }
-                stage = 'holding';
-                let timeout: NodeJS.Timeout | undefined;
+                let first = true;
                 try {
-                    await new Promise<void>((resolve, reject) => {
-                        releaseHeld = resolve;
-                        timeout = setTimeout(() => {
-                            stage = 'expired';
-                            reject(Error('Private native fixture wait expired.'));
-                        }, 15000);
-                    });
+                    for await (const item of read.call(repo, id)) {
+                        if (first) {
+                            first = false;
+                            stage = 'holding';
+                            let timeout: NodeJS.Timeout | undefined;
+                            try {
+                                await new Promise<void>((resolve, reject) => {
+                                    releaseHeld = resolve;
+                                    timeout = setTimeout(() => {
+                                        stage = 'expired';
+                                        reject(Error('Private native fixture wait expired.'));
+                                    }, 15000);
+                                });
+                            } finally {
+                                if (timeout) clearTimeout(timeout);
+                                releaseHeld = undefined;
+                            }
+                            assert.equal(stage, 'released');
+                        }
+                        yield item;
+                    }
+                    assert.equal(first, false, 'Fixture reached no real capture reader item.');
                 } finally {
-                    if (timeout) clearTimeout(timeout);
-                    releaseHeld = undefined;
                     assert.equal(repo.read, fixtureRead, 'Read fixture ownership changed.');
                     repo.read = read;
                 }
-                assert.equal(stage, 'released');
-                throw new CaptureStorageError('io', nativeSaveFaultMessage);
             };
             store.read = fixtureRead;
             stage = 'armed';
         },
         async readReached() { return stage === 'holding'; },
-        async releaseAndFailSyntheticRead() {
+        async cancelReached() { return cancelRequests === 1; },
+        async releaseAndResumeSyntheticRead() {
+            assert.equal(cancelRequests, 1, 'Real native Cancel did not reach the held writer.');
             assert.equal(stage, 'holding');
             assert.ok(releaseHeld);
             stage = 'released';

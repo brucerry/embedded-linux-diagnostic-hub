@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { _electron, expect } from '@playwright/test';
-import { exerciseNativeResultsSaveFailure } from './fixtures/native-save-ui-exercise';
+import { exerciseNativeResultsCancel } from './fixtures/native-save-cancel-exercise';
 
 assert.equal(process.platform, 'darwin');
 assert.equal(process.arch, 'arm64');
@@ -45,11 +45,12 @@ const refresh = view.getByRole('button', { name: 'Refresh stored results', exact
 await expect(refresh).toBeEnabled();
 await refresh.click();
 await view.getByRole('checkbox', { name: /^Select result Private Results Save fixture / }).check();
-const result = await exerciseNativeResultsSaveFailure(browserReady, view, {
+const result = await exerciseNativeResultsCancel(browserReady, view, {
     snapshot: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.snapshot()),
-    prepareHeldReadFailure: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.prepareHeldReadFailure()),
+    prepareHeldReadCancellation: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.prepareHeldReadCancellation()),
     readReached: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.readReached()),
-    releaseAndFailSyntheticRead: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.releaseAndFailSyntheticRead()),
+    cancelReached: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.cancelReached()),
+    releaseAndResumeSyntheticRead: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.releaseAndResumeSyntheticRead()),
     releaseIfStillHeld: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.releaseIfStillHeld()),
 });
 assert.equal(result.qualification, false);
@@ -60,7 +61,7 @@ try {
         timeout = setTimeout(() => reject(Error('Ordinary diagnostic quit not observed.')), 10000);
     })]);
     assert.deepEqual(observed, { code: 0, signal: null });
-    console.log('HUB_NATIVE_RESULTS_SAVE_FAILURE_DIAGNOSTIC_PASSED');
+    console.log('HUB_NATIVE_RESULTS_CANCEL_DIAGNOSTIC_PASSED');
 } finally {
     if (timeout) clearTimeout(timeout);
 }

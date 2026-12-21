@@ -51,7 +51,7 @@
          ).catch((error) => {
              captureHostPromise = undefined;
              throw error;
-@@ -924,6 +930,30 @@
+@@ -924,6 +930,31 @@
          launchTiming?.mark('main-load-url-start');
          await window.loadURL(appUrl);
          launchTiming?.mark('main-load-url-resolved');
@@ -73,9 +73,10 @@
 +            enumerable: false,
 +            value: Object.freeze({
 +                snapshot: diagnosticFixture.snapshot,
-+                prepareHeldReadFailure: diagnosticFixture.prepareHeldReadFailure,
++                prepareHeldReadCancellation: diagnosticFixture.prepareHeldReadCancellation,
 +                readReached: diagnosticFixture.readReached,
-+                releaseAndFailSyntheticRead: diagnosticFixture.releaseAndFailSyntheticRead,
++                cancelReached: diagnosticFixture.cancelReached,
++                releaseAndResumeSyntheticRead: diagnosticFixture.releaseAndResumeSyntheticRead,
 +                releaseIfStillHeld: diagnosticFixture.releaseIfStillHeld,
 +            }),
 +        });

@@ -1,11 +1,11 @@
-name: Apple Silicon Hub Results Save failure diagnostic
+name: Apple Silicon Hub Results Cancel diagnostic
 on:
     push:
         branches: [ci/v060-native-results-save-ui-20261222]
 permissions:
     contents: read
 jobs:
-    results-save-failure:
+    results-cancel:
         if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
         runs-on: macos-15
         timeout-minutes: 16
@@ -26,12 +26,15 @@ jobs:
                   test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
                   test "$(git hash-object src/features/automation/capture/StoredSerialResults.tsx)" = 6bc0905c91e30d71ac5c955f9f5f36aec706ab98
                   cat <<'REVIEWED_FILES' | shasum -a 256 -c -
-                  6466e7a84cf8ffecf3e24efce4d14624e738791b4ecfd0c09775bab1bde17464  tests/fixtures/native-save-main.patch
-                  f084d28a4e4c9f94a4b03181f7679a858f352e881213b5b22ab3dcb6236a219a  tests/fixtures/memory-product-native-save-main-fixture.ts
+                  45f286af33824591b9cd8546649b55be5fcdc8fafaa661cbee7f0079db2918e6  tests/fixtures/native-save-main.patch
+                  576557540f601740c6f02d263d2feff9ab7b1828a653f284587dc6c6b3f5c0a9  tests/fixtures/memory-product-native-save-main-fixture.ts
                   6a7d180f6b9fb19256a9b02ffde3df2cb449d8141ada30d3f4905166d5280271  tests/fixtures/native-save-ui-contract.ts
                   ee3e213f91b65455d31e23a34e9ef02ca0969625bee114423a66e28c57ba9c3d  tests/fixtures/native-save-ui-contract.test.ts
                   a2f0f9f6b6c5f2f62421151fdc9c5c00c4d37730e2439b504fc2302a9a836188  tests/fixtures/native-save-ui-exercise.ts
-                  88924dcdfd8aef50fa8e6e74af3243485fcf68bf9d05e07d91478328c1a18cf0  tests/memory-product-native-save-ui-diagnostic.mts
+                  cdb037bf3bbba42adbcd8b26efa1aca0669b85f5e13966d8db4778cc2a6637ee  tests/memory-product-native-save-ui-diagnostic.mts
+                  64323faf4f7dc0f359adda8638ce975a648011e3f8cacb38743d8e38df4aaaca  tests/fixtures/native-save-cancel-contract.ts
+                  54fa05bc748d8d248c775f13c40008afc0cda1e38c417126ee1a0aec006c032e  tests/fixtures/native-save-cancel-contract.test.ts
+                  ac3a9f0b009cf37daada76dece581f3f2ad77e642374a1c9e45f025f49b67948  tests/fixtures/native-save-cancel-exercise.ts
                   REVIEWED_FILES
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:
@@ -52,7 +55,7 @@ jobs:
                   node node_modules/electron/install.js
                   exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
                   test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
-                  node --import tsx --test tests/fixtures/native-save-ui-contract.test.ts
+                  node --import tsx --test tests/fixtures/native-save-cancel-contract.test.ts
             - name: Build isolated test main with the unchanged Hub renderer and preload
               shell: bash
               timeout-minutes: 6
@@ -61,13 +64,13 @@ jobs:
                   git apply --check --whitespace=error tests/fixtures/native-save-main.patch
                   git apply --whitespace=error tests/fixtures/native-save-main.patch
                   test "$(git diff --name-only)" = electron/main.ts
-                  printf '%s  %s\n' e8897fa1b73f0bb08947f522cb68d62177be1ac771295ad583eb397ea31d0d5a electron/main.ts | shasum -a 256 -c
+                  printf '%s  %s\n' 4e893edc53333b9163837a2494396a34e5c758aab3d76fecf508bc04be19a2b6 electron/main.ts | shasum -a 256 -c
                   export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
                   npm run build
                   test -s dist/index.html
                   test -s dist-electron/preload.cjs
                   node --check dist-electron/main.cjs
-            - name: Verify Results UI alert, original export, owner retirement and ordinary quit
+            - name: Verify native Cancel joins the real reader and preserves the report
               shell: bash
               timeout-minutes: 3
               run: |
@@ -78,4 +81,4 @@ jobs:
                   export HUB_PRIVATE_RESULTS_SAVE_SMOKE="$scratch"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
                   node --import tsx tests/memory-product-native-save-ui-diagnostic.mts | tee "$scratch/run.log"
-                  grep -Fxq HUB_NATIVE_RESULTS_SAVE_FAILURE_DIAGNOSTIC_PASSED "$scratch/run.log"
+                  grep -Fxq HUB_NATIVE_RESULTS_CANCEL_DIAGNOSTIC_PASSED "$scratch/run.log"
