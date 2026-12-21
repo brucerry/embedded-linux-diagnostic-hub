@@ -66,8 +66,9 @@ async function verifyBlockedQuit() {
         executablePath: exe, args: [process.cwd(),'--user-data-dir='+profile,'--disable-background-networking'],
         env, chromiumSandbox:true, timeout:30000,
     });
+    const child = app.process();
     const exited = new Promise<{code:number|null;signal:string|null}>(resolve =>
-        app.process().once('exit',(code,signal)=>resolve({code,signal})));
+        child.once('exit',(code,signal)=>resolve({code,signal})));
     try {
         const page = await app.firstWindow({timeout:20000});
         await page.waitForURL('app://bundle/index.html',{timeout:15000});
@@ -123,12 +124,13 @@ async function verifyBlockedQuit() {
             }));
         });
         assert.deepEqual(await snapshot(), expected);
-        assert.equal(app.process().exitCode, null);
+        assert.equal(child.exitCode, null);
         assert.deepEqual(await indexes(), active);
         assert.deepEqual(await evidence(), baseline);
         await app.evaluate(() =>
             (globalThis as unknown as {__hubPrivateCatalogQuit: Diagnostic}).__hubPrivateCatalogQuit.verifyOwnerRetained());
         assert.deepEqual(await snapshot(), expected);
+        console.log('HUB_NATIVE_CATALOG_QUIT_DIALOG_REQUEST_WITNESSED');
         await app.evaluate(() =>
             (globalThis as unknown as {__hubPrivateCatalogQuit: Diagnostic}).__hubPrivateCatalogQuit.finish());
         let timer: NodeJS.Timeout|undefined;
@@ -140,8 +142,8 @@ async function verifyBlockedQuit() {
         } finally { if (timer) clearTimeout(timer); }
         assert.deepEqual(await evidence(), baseline);
     } finally {
-        if (app.process().exitCode === null && app.process().signalCode === null)
-            app.process().kill('SIGTERM'); // Exact diagnostic child only.
+        if (child.exitCode === null && child.signalCode === null)
+            child.kill('SIGTERM'); // Exact diagnostic child only.
     }
 }
 await verifyBlockedQuit();
