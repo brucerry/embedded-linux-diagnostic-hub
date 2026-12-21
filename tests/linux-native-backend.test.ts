@@ -2280,6 +2280,7 @@ async function checkMenuRecoveryReservation(useNativeSocket: boolean) {
 test('native menu recovery reads only its fixed private intent and exact shortcut slots', async () => {
     for (const mode of [
         'matching', 'stale', 'foreign', 'missing', 'shared-receipt', 'shared-stage', 'not-moved',
+        'changed-archive', 'missing-archive', 'changed-owner', 'wrong-menu-digest',
     ] as const) {
         const f = menuFixture(true, true);
         const original = f.desired.record.path;
@@ -2287,6 +2288,15 @@ test('native menu recovery reads only its fixed private intent and exact shortcu
             '/.DiagnosticHub-maintenance-' + hash(f.plan.root).slice(0, 20);
         const removal = work + '-menu-removal';
         const expectedShortcut = f.plan.review.menu!.current!;
+        const ownerFile = f.node(f.plan.root + '/' + SETUP_OWNER);
+        const originalOwnerSHA = hash(ownerFile.bytes);
+        if (mode === 'changed-owner') ownerFile.bytes = Buffer.from('{}');
+        if (mode === 'wrong-menu-digest') {
+            const owner = JSON.parse(ownerFile.bytes.toString());
+            owner.integrations[0].sha256 = 'e'.repeat(64);
+            ownerFile.bytes = Buffer.from(JSON.stringify(owner));
+        }
+        const approvedOwnerSHA = mode === 'changed-owner' ? originalOwnerSHA : hash(ownerFile.bytes);
         const staged = f.node(original);
         if (mode !== 'not-moved') {
             f.nodes.delete(original);
@@ -2296,6 +2306,10 @@ test('native menu recovery reads only its fixed private intent and exact shortcu
         }
         if (mode === 'foreign') f.file(staged.path, 'unrelated', 0o644);
         const intent = '{"review":"fixture"}';
+        const archive = '{"phase":"completed","review":"fixture"}';
+        f.directory(work);
+        if (mode !== 'missing-archive')
+            f.file(work + '/completed-journal.json', mode === 'changed-archive' ? '{}' : archive);
         if (mode !== 'missing') {
             f.file(
                 work + '-menu-removal-v2-intent.json',
@@ -2307,13 +2321,35 @@ test('native menu recovery reads only its fixed private intent and exact shortcu
         const held = await acquire(f, backend);
         assert.ok(held);
         const calls = f.calls.length;
-        assert.equal(await backend.observeMenuRemovalRecovery({
-            scope: backend.scope,
-            lease: held,
-            phase: 'move-issued',
+        let receiptOrShortcutReads = 0;
+        const originalLeaf = original.split('/').at(-1)!;
+        f.setHook((operation, file) => {
+            if ((operation === 'open' || operation === 'lstat') &&
+                (file?.endsWith('/' + originalLeaf) || file?.endsWith('/shortcut.desktop') ||
+                    file?.endsWith('-menu-removal-v2-intent.json')))
+                receiptOrShortcutReads++;
+        });
+        const evidence = {
+            phase: 'move-issued' as const,
             expectedIntentSHA256: hash(intent),
+            expectedInstallJournalSHA256: hash(archive),
+            expectedInstallOwnerSHA256: approvedOwnerSHA,
             expectedShortcut,
-        }), mode === 'matching' ? 'staged-observed' : mode === 'not-moved' ? 'not-observed' : 'retain');
+        };
+        let output;
+        if (mode === 'matching') {
+            const { reviewLinuxMenuRecovery } = await import('../electron/linux-menu-recovery-review.ts');
+            output = await reviewLinuxMenuRecovery(backend.scope, held, evidence, {
+                confirm: async ({ operation, reviewSHA256, requestId }) => ({ status: 'confirmed', operation, reviewSHA256, requestId }),
+                readLiveEvidence: async () => structuredClone(evidence),
+                observe: backend.observeMenuRemovalRecovery,
+            });
+        } else {
+            output = await backend.observeMenuRemovalRecovery({ ...evidence, scope: backend.scope, lease: held });
+        }
+        assert.equal(output, mode === 'matching' ? 'staged-observed' : mode === 'not-moved' ? 'not-observed' : 'retain');
+        if (['changed-archive', 'missing-archive', 'changed-owner', 'wrong-menu-digest'].includes(mode))
+            assert.equal(receiptOrShortcutReads, 0);
         assert.equal(f.calls.slice(calls).some((name) => /^(write|mkdir|move-noreplace)$/.test(name)), false);
         assert.equal(await backend.kernel.release(held.handle, held.identity), true);
         assert.equal(f.fds.size, 0);
@@ -2383,6 +2419,17 @@ test('native menu recovery inspects physical files without changing them', {
         const staged = path.join(stage, 'shortcut.desktop');
         renameSync(desired.record.path, staged); // Fixture setup, never a backend call.
         const saved = Buffer.from('{"review":"physical-fixture"}');
+        const archive = Buffer.from('{"phase":"completed","review":"physical-fixture"}');
+        const savedOwner = Buffer.from(JSON.stringify({
+            schemaVersion: 1, product: INSTALLATION_PRODUCT,
+            root: config.root, installationId, transactionId,
+            options: { startMenu: true, desktop: false, launch: false },
+            integrations: [desired.record],
+        }));
+        mkdirSync(config.root, { mode: 0o700 });
+        writeFileSync(path.join(config.root, SETUP_OWNER), savedOwner, { flag: 'wx', mode: 0o600 });
+        mkdirSync(work, { mode: 0o700 });
+        writeFileSync(path.join(work, 'completed-journal.json'), archive, { flag: 'wx', mode: 0o600 });
         writeFileSync(intent, saved, { flag: 'wx', mode: 0o600 });
         const stub = new FakeServer();
         const nativeSocket = process.env.HUB_RUN_LIVE_MENU_LEASE === '1';
@@ -2407,14 +2454,36 @@ test('native menu recovery inspects physical files without changing them', {
         });
         assert.ok(held);
         try {
-            const result = await backend.observeMenuRemovalRecovery({
-                scope: backend.scope, lease: held, phase: 'move-issued',
-                expectedIntentSHA256: hash(saved), expectedShortcut,
+            const { reviewLinuxMenuRecovery } = await import('../electron/linux-menu-recovery-review.ts');
+            const evidence = {
+                phase: 'move-issued' as const,
+                expectedIntentSHA256: hash(saved), expectedInstallJournalSHA256: hash(archive),
+                expectedInstallOwnerSHA256: hash(savedOwner), expectedShortcut,
+            };
+            const result = await reviewLinuxMenuRecovery(backend.scope, held, evidence, {
+                confirm: async ({ operation, reviewSHA256, requestId }) =>
+                    ({ status: 'confirmed', operation, reviewSHA256, requestId }),
+                readLiveEvidence: async () => {
+                    const live = statSync(staged);
+                    return {
+                        phase: 'move-issued',
+                        expectedIntentSHA256: hash(readFileSync(intent)),
+                        expectedInstallJournalSHA256: hash(readFileSync(path.join(work, 'completed-journal.json'))),
+                        expectedInstallOwnerSHA256: hash(readFileSync(path.join(config.root, SETUP_OWNER))),
+                        expectedShortcut: {
+                            identity: { dev: live.dev, ino: live.ino, uid: live.uid },
+                            bytes: live.size, sha256: hash(readFileSync(staged)),
+                        },
+                    };
+                },
+                observe: backend.observeMenuRemovalRecovery,
             });
             assert.equal(result, 'staged-observed', JSON.stringify(backend.diagnostics()));
             assert.equal(statSync(staged).ino, heldShortcut.ino);
             assert.equal(readFileSync(staged, 'utf8'), desired.text);
             assert.deepEqual(readFileSync(intent), saved);
+            assert.deepEqual(readFileSync(path.join(config.root, SETUP_OWNER)), savedOwner);
+            assert.deepEqual(readFileSync(path.join(work, 'completed-journal.json')), archive);
             assert.throws(() => statSync(desired.record.path), { code: 'ENOENT' });
             assert.equal(backend.diagnostics().allocations, 0);
         } finally {

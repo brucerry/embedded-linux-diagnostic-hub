@@ -2764,17 +2764,34 @@ function createBackend(
                 lease: LinuxModelLease;
                 phase: Parameters<typeof observeLinuxMenuRecoveryFromIntent>[3];
                 expectedIntentSHA256: string;
+                expectedInstallJournalSHA256: string;
+                expectedInstallOwnerSHA256: string;
                 expectedShortcut: LinuxMenuFile;
             }>,
         ) => {
-            if (!menuPaths) return 'retain' as const;
+            if (!menuPaths || ![selection.expectedInstallJournalSHA256, selection.expectedInstallOwnerSHA256]
+                .every((digest) => /^[a-f0-9]{64}$/.test(digest))) return 'retain' as const;
             const valid = await protect(async () => {
                 scopeCheck(selection.scope);
                 return checkedLinuxMenuFile(selection.expectedShortcut, plan.host.uid);
             });
             const removal = work + '-menu-removal',
                 persistedIntent = work + '-menu-removal-v2-intent.json',
+                archivedInstall = work + '/completed-journal.json',
+                approvedArchive = selection.expectedInstallJournalSHA256,
+                approvedOwner = selection.expectedInstallOwnerSHA256,
                 original = menuPaths.current,
+                readPrivateRecord = (logical: string) => {
+                    const parent = pin(path.posix.dirname(logical));
+                    const file = fdPath(parent.fd) + '/' + path.posix.basename(logical);
+                    const info = maybeStat(file);
+                    const bytes = info?.mode === 0o100600 && info.isFile() &&
+                        info.nlink === 1 && info.uid === fixed.uid
+                        ? readAnchored(file, info, 8192, true)
+                        : null;
+                    parent.finish();
+                    return bytes;
+                },
                 slot = (file: string) => {
                     const found = menuFile(file);
                     if (found === null) return 'verified-absent' as const;
@@ -2785,16 +2802,21 @@ function createBackend(
                 selection.phase, selection.expectedIntentSHA256,
                 {
                     readIntent: async () => {
-                        // The independently archived v2 receipt lives beside, not inside, staging.
-                        const parent = pin(path.posix.dirname(persistedIntent));
-                        const file = fdPath(parent.fd) + '/' + path.posix.basename(persistedIntent);
-                        const info = maybeStat(file);
-                        const bytes = info?.mode === 0o100600 && info.isFile() &&
-                            info.nlink === 1 && info.uid === fixed.uid
-                            ? readAnchored(file, info, 8192, true)
-                            : null;
-                        parent.finish();
-                        return bytes;
+                        const owner = readPrivateRecord(fixed.root + '/' + SETUP_OWNER);
+                        if (owner === null || hash(owner) !== approvedOwner) return null;
+                        const recorded = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(owner));
+                        if (recorded?.schemaVersion !== 1 || recorded.product !== INSTALLATION_PRODUCT ||
+                            recorded.root !== fixed.root || recorded.installationId !== plan.installationId ||
+                            recorded.options?.startMenu !== true || recorded.options.desktop !== false ||
+                            recorded.options.launch !== false || !Array.isArray(recorded.integrations) ||
+                            recorded.integrations.length !== 1) return null;
+                        const menu = checkedLinuxMenuRecord(recorded.integrations[0], plan);
+                        if (menu.path !== original || menu.bytes !== valid.bytes || menu.sha256 !== valid.sha256)
+                            return null;
+                        // An intact intent alone must not admit a different installation.
+                        const archived = readPrivateRecord(archivedInstall);
+                        if (archived === null || hash(archived) !== approvedArchive) return null;
+                        return readPrivateRecord(persistedIntent);
                     },
                     readSlots: async () => {
                         const parent = pin(path.posix.dirname(removal));

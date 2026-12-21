@@ -28,7 +28,7 @@ jobs:
                   npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
                   export npm_config_cache
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
-                  "$HUB_PRIVATE_NODE" --import tsx --test tests/linux-menu-recovery-read-lease.test.ts tests/linux-menu-recovery-observation.test.ts
+                  "$HUB_PRIVATE_NODE" --import tsx --test tests/linux-menu-recovery-read-lease.test.ts tests/linux-menu-recovery-observation.test.ts tests/linux-menu-recovery-review.test.ts
             - name: Verify recovery observer against the native reservation socket
               env:
                   HUB_RUN_LIVE_MENU_LEASE: '1'
