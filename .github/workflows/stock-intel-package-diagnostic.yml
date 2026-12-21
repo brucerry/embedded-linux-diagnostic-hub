@@ -35,6 +35,14 @@ jobs:
                   test -z "$(git status --porcelain)"
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/.hub-intel-npm-XXXXXXXX")"
                   npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Provision locked Chromium for the Mac icon renderer
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  node -e 'const l=require("./package-lock.json");if(require("playwright/package.json").version!==l.packages["node_modules/playwright"].version)process.exit(1)'
+                  node node_modules/playwright/cli.js install chromium
+                  node -e 'const {chromium}=require("playwright");require("node:fs").accessSync(chromium.executablePath(),require("node:fs").constants.X_OK)'
             - name: Build stock Intel desktop and verify the native ZIP roundtrip
               shell: bash
               run: |
