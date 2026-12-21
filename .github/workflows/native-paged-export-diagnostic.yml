@@ -13,7 +13,7 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ github.sha }}
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:
@@ -27,15 +27,16 @@ jobs:
                   test "$(uname -m)" = arm64
                   test "$(node --version)/$(node -p process.arch)" = v24.22.0/arm64
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
-                  test "$(git rev-parse HEAD^^{tree})" = 3e3ccdc6759078d8d04d586fff6666fbce482698
+                  test "$(git rev-parse HEAD^)" = 527f30a93e491ba2688dfe2a86f69958e6017403
+                  test "$(git rev-parse HEAD~2)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  test "$(git rev-parse HEAD~2^{tree})" = 3e3ccdc6759078d8d04d586fff6666fbce482698
                   test -z "$(git status --porcelain)"
                   test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
                   test "$(git hash-object electron/capture-store.ts)" = 4a5415babfcf9c9834cfa961b1052ad362912484
                   test "$(git hash-object electron/capture-catalog.ts)" = 303737b05c866016b928795a486e842b64f8cf5a
                   test "$(git hash-object electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git hash-object shared/quit-cleanup.ts)" = a82fc8988dc91680aa9e14a2bb42110c82455a36
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                  git diff --name-only HEAD~2 HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/native-paged-export-diagnostic.yml \
                     tests/fixtures/memory-product-native-save-main-fixture.ts \
                     tests/fixtures/native-aggregate-catalog-witness.ts \
@@ -49,7 +50,7 @@ jobs:
                   8ad0a94dbd48a1e952e3eb24dee0f06117e0bde65b67c694de8a695d4733744d  tests/fixtures/native-aggregate-export-observation.ts
                   820b3132e749b040207d53273682d7471baaa45cfbb60ca97bd7382f1dd8d5b3  tests/fixtures/native-aggregate-export-witness.ts
                   453f923715cc219e305164d4b84af9a7b7da71f58050e31d3c6aa206fb123053  tests/fixtures/native-aggregate-main.patch
-                  8fbeec53c3cdb1430ac5ceb9acf6456190b7d60ab2da70b124119545843e3a4c  tests/native-aggregate-export-desktop.diagnostic.mts
+                  6cc7b782280a3728a6ffed9764264303dc8b6236c406c04a25e4aff19e10db5e  tests/native-aggregate-export-desktop.diagnostic.mts
                   REVIEWED_FILES
             - name: Install locked Electron and test the catalog custody controls
               shell: bash
@@ -66,6 +67,7 @@ jobs:
                   test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
                   node --import tsx --test tests/native-catalog-custody.test.ts
             - name: Build isolated diagnostic main without changing renderer or preload
+              id: build
               shell: bash
               timeout-minutes: 6
               run: |
@@ -95,6 +97,7 @@ jobs:
                   node --import tsx tests/native-aggregate-export-desktop.diagnostic.mts | tee "$scratch/run.log"
                   grep -Fxq 'HUB_NATIVE_AGGREGATE_EXPORT_DIAGNOSTIC_PASSED cancelled' "$scratch/run.log"
             - name: Verify native read failure preserves all three capture pages
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
               shell: bash
               timeout-minutes: 3
               run: |
