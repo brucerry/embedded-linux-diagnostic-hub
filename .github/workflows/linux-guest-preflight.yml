@@ -9,37 +9,49 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 2
         steps:
-            - name: Check stock runner guest prerequisites without making changes
+            - name: Bind the capability check to this push
+              shell: bash
+              run: test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+            - name: Allocate and immediately close a diskless KVM guest
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   python3 -I -B - <<'PY'
                   import errno
                   import fcntl
                   import os
-                  import shutil
                   import stat
 
-                  def kvm_status():
+                  def check_empty_guest():
+                      # KVM_GET_API_VERSION and KVM_CREATE_VM, no vCPU, disk or network.
+                      if not stat.S_ISCHR(os.stat('/dev/kvm', follow_symlinks=False).st_mode):
+                          return 'not-device'
+                      fd = os.open('/dev/kvm', os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
                       try:
-                          if not stat.S_ISCHR(os.stat('/dev/kvm', follow_symlinks=False).st_mode):
-                              return 'not-device'
-                          fd = os.open('/dev/kvm', os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
-                          try:
-                              # KVM_GET_API_VERSION; does not create a guest or alter device state.
-                              return 'api-12' if fcntl.ioctl(fd, 0xAE00, 0) == 12 else 'wrong-api'
-                          finally:
-                              os.close(fd)
-                      except OSError as exc:
-                          return {
-                              errno.ENOENT: 'not-present',
-                              errno.EACCES: 'not-permitted',
-                              errno.EPERM: 'not-permitted',
-                          }.get(exc.errno, 'unavailable')
+                          if fcntl.ioctl(fd, 0xAE00, 0) != 12:
+                              return 'wrong-api'
+                          vm = fcntl.ioctl(fd, 0xAE01, 0)
+                          os.close(vm)
+                          return 'allocated-and-closed'
+                      finally:
+                          os.close(fd)
 
-                  free = shutil.disk_usage(os.environ['RUNNER_TEMP']).free
-                  print('HUB_GUEST_KVM=' + kvm_status())
-                  print('HUB_GUEST_QEMU=' + ('present' if shutil.which('qemu-system-x86_64') else 'not-present'))
-                  print('HUB_GUEST_SCRATCH_6GIB=' + ('available' if free >= 6 * 1024**3 else 'insufficient'))
+                  try:
+                      result = check_empty_guest()
+                  except OSError as exc:
+                      result = {
+                          errno.ENOENT: 'not-present',
+                          errno.EACCES: 'not-permitted',
+                          errno.EPERM: 'not-permitted',
+                      }.get(exc.errno, 'unavailable')
+                  print('HUB_EMPTY_GUEST=' + result)
+                  raise SystemExit(result != 'allocated-and-closed')
                   PY
+            - name: Confirm a stock QEMU executable is present
+              if: ${{ !cancelled() }}
+              shell: bash
+              run: command -v qemu-system-x86_64 >/dev/null
+            - name: Confirm at least 6 GiB scratch is available
+              if: ${{ !cancelled() }}
+              shell: bash
+              run: python3 -I -B -c 'import os, shutil; raise SystemExit(shutil.disk_usage(os.environ["RUNNER_TEMP"]).free < 6 * 1024**3)'
