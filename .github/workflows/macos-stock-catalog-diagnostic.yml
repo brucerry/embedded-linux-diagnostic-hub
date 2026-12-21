@@ -1,0 +1,66 @@
+name: Apple Silicon stock catalog reopen diagnostic
+on:
+    push:
+        branches: [ci/v060-native-stock-catalog-20261222]
+permissions:
+    contents: read
+jobs:
+    stock-catalog:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15
+        timeout-minutes: 28
+        env:
+            HUB_CATALOG_SOURCE: 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+            HUB_CATALOG_TREE: 3e3ccdc6759078d8d04d586fff6666fbce482698
+            CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  fetch-depth: 1
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Verify clean catalog successor and locked dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(node -p process.arch)" = arm64
+                  test "$(git rev-parse HEAD)" = "$HUB_CATALOG_SOURCE"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_CATALOG_TREE"
+                  test -z "$(git status --porcelain)"
+                  printf '%s  %s\n' c8912199034c8092029a2cecfb0fcade7607ec0dc1b06fec9748504a2673239d electron/capture-store.ts 63071d582bdf31d241482442c93440b5fe2a3390878b3aa54ae0d0709e9d1621 electron/capture-catalog.ts bf9cd5ef0d0806114a53ec321ca4652f0423d21800e8c395833d468e9e120430 tests/native-catalog-custody.test.ts 0fa081990686833c901eae4376d490bbc668b92ddb93e78d2cec7e5608b00ea7 tests/macos-stock-package-catalog-reopen.diagnostic.mts | shasum -a 256 -c -
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-npm-XXXXXXXX")"
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Verify refusal and normal recovery in the custody regression
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node --import tsx --test tests/native-catalog-custody.test.ts
+                  node node_modules/playwright/cli.js install chromium
+            - name: Build the stock Apple Silicon app and verify the native ZIP
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  npm run build
+                  node scripts/generate-macos-icon.mjs
+                  node_modules/.bin/electron-builder --mac dir --arm64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  GITHUB_SHA="$HUB_CATALOG_SOURCE" node scripts/package-macos.mjs "release/mac-arm64/Diagnostic Hub.app" arm64
+                  test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Verify stock packaged catalog reopen and ordinary quit twice
+              shell: bash
+              timeout-minutes: 4
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-package-XXXXXXXX")"
+                  mkdir -m 700 "$scratch/profile"
+                  export HUB_PRIVATE_CATALOG_PACKAGE_SMOKE="$scratch"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  node --import tsx tests/macos-stock-package-catalog-reopen.diagnostic.mts "release/mac-arm64/Diagnostic Hub.app" | tee "$scratch/smoke.log"
+                  grep -Fxq HUB_STOCK_PACKAGE_CATALOG_REOPEN_DIAGNOSTIC_PASSED "$scratch/smoke.log"
