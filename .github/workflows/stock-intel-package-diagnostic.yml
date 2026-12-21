@@ -1,0 +1,56 @@
+name: Stock Intel Mac package and installer diagnostic
+on:
+    push:
+        branches: [ci/v060-stock-intel-package-20261222]
+permissions:
+    contents: read
+jobs:
+    intel-package:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15-intel
+        timeout-minutes: 30
+        env:
+            HUB_FROZEN_SOURCE: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+            HUB_FROZEN_TREE: 8c4f1c9206dacd4dbbff9252c9de0fe29c7ee643
+            CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 2340de51f6d60da79201b8f9e60bd029ce27d7b4
+                  fetch-depth: 1
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: x64
+                  package-manager-cache: false
+            - name: Verify unmodified Intel candidate and install locked dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = x86_64
+                  test "$(node -p process.arch)" = x64
+                  test "$(git rev-parse HEAD)" = "$HUB_FROZEN_SOURCE"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_FROZEN_TREE"
+                  test -z "$(git status --porcelain)"
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/.hub-intel-npm-XXXXXXXX")"
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Build stock Intel desktop and verify the native ZIP roundtrip
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run build
+                  node scripts/generate-macos-icon.mjs
+                  node_modules/.bin/electron-builder --mac dir --x64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  GITHUB_SHA="$HUB_FROZEN_SOURCE" node scripts/package-macos.mjs "release/mac/Diagnostic Hub.app" x64
+                  test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Verify stock Intel installation and launch using the exact staged local package
+              shell: bash
+              timeout-minutes: 9
+              run: |
+                  set -euo pipefail
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  (cd release; shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256; shasum -a 256 -c download-run-macos.sh.sha256)
+                  GITHUB_SHA="$HUB_FROZEN_SOURCE" node tests/macos-installer-smoke.mjs
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_FROZEN_TREE"
