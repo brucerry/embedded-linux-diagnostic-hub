@@ -1,0 +1,112 @@
+name: Linux installer observation prerequisite
+on:
+    push:
+        branches: [ci/v060-linux-activity-preflight-20261222]
+permissions: {}
+jobs:
+    activity-preflight:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 4
+        steps:
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: x64
+                  package-manager-cache: false
+            - name: Sample the normal hosted runner without installing or changing permissions
+              id: observe
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  timeout 20s node <<'HOST_OBSERVER'
+                  const fs = require('node:fs');
+                  const posix = require('node:path').posix;
+                  const allowed = new Set(['CLEAR','ENOENT','EACCES','EPERM','CHURN','BOUNDED','OTHER']);
+                  const bound = 4096;
+                  const maxStat = 8192;
+                  const classify = e => ['ENOENT','EACCES','EPERM'].includes(e?.code) ? e.code : 'OTHER';
+                  const refusal = code => Object.assign(new Error('bounded observer refused'), { code });
+                  function list() {
+                    const dir = fs.opendirSync('/proc');
+                    const pids = [];
+                    let count = 0;
+                    try {
+                      for (let entry; (entry = dir.readSync()) !== null;) {
+                        if (++count > bound + 1024) throw refusal('BOUNDED');
+                        if (/^[1-9]\d*$/.test(entry.name)) pids.push(entry.name);
+                      }
+                    } finally { dir.closeSync(); }
+                    if (pids.length > bound) throw refusal('BOUNDED');
+                    return pids.sort();
+                  }
+                  function procStat(path, pid) {
+                    const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+                    const buf = Buffer.alloc(maxStat + 1);
+                    let size = 0;
+                    try {
+                      for (let n; size < buf.length && (n = fs.readSync(fd,buf,size,buf.length-size,null));) size += n;
+                    } finally { fs.closeSync(fd); }
+                    if (size > maxStat) throw refusal('BOUNDED');
+                    const value = buf.subarray(0,size).toString('utf8');
+                    const end = value.lastIndexOf(') ');
+                    const fields = value.slice(end + 2).trim().split(/\s+/);
+                    if (!value.startsWith(pid+' (') || end < 0 ||
+                        !/^[A-Za-z]$/.test(fields[0] ?? '') || !/^[1-9]\d{0,19}$/.test(fields[19] ?? ''))
+                      throw refusal('OTHER');
+                    return { state:fields[0], start:fields[19] };
+                  }
+                  function observe() {
+                    if (process.platform !== 'linux' || !process.getuid() || process.getuid() !== process.geteuid())
+                      return 'OTHER';
+                    try {
+                      const before = list();
+                      for (const pid of before) {
+                        const dir = '/proc/' + pid;
+                        let owner;
+                        try { owner = fs.lstatSync(dir,{bigint:true}); }
+                        catch(e) { return e?.code === 'ENOENT' ? 'CHURN' : 'OTHER'; }
+                        if (!owner.isDirectory()) return 'OTHER';
+                        if (owner.uid !== BigInt(process.getuid())) continue;
+                        const first = procStat(dir + '/stat',pid);
+                        if (first.state === 'Z') continue;
+                        let exe;
+                        try { exe = fs.readlinkSync(dir + '/exe'); }
+                        catch(e) { return classify(e); }
+                        if (!posix.isAbsolute(exe) || posix.normalize(exe) !== exe || /[\\\x00-\x1f\x7f]/.test(exe))
+                          return 'OTHER';
+                        const last = procStat(dir + '/stat',pid);
+                        const after = fs.lstatSync(dir,{bigint:true});
+                        if (first.start !== last.start || owner.dev !== after.dev ||
+                            owner.ino !== after.ino || owner.uid !== after.uid) return 'CHURN';
+                      }
+                      return JSON.stringify(before) === JSON.stringify(list()) ? 'CLEAR' : 'CHURN';
+                    } catch (e) {
+                      return e?.code === 'BOUNDED' ? 'BOUNDED' : e?.code === 'ENOENT' ? 'CHURN' : 'OTHER';
+                    }
+                  }
+                  const result = observe();
+                  if (!allowed.has(result) || !process.env.GITHUB_OUTPUT) process.exit(2);
+                  fs.appendFileSync(process.env.GITHUB_OUTPUT, 'class='+result+'\n', { encoding:'utf8' });
+                  HOST_OBSERVER
+            - name: Bounded read-only scan completed
+              if: ${{ steps.observe.outputs.class == 'CLEAR' }}
+              run: ':'
+            - name: Executable link was missing
+              if: ${{ steps.observe.outputs.class == 'ENOENT' }}
+              run: ':'
+            - name: Executable link could not be accessed
+              if: ${{ steps.observe.outputs.class == 'EACCES' }}
+              run: ':'
+            - name: Executable inspection was not permitted
+              if: ${{ steps.observe.outputs.class == 'EPERM' }}
+              run: ':'
+            - name: Process set changed during scan
+              if: ${{ steps.observe.outputs.class == 'CHURN' }}
+              run: ':'
+            - name: Observer stopped at its fixed bound
+              if: ${{ steps.observe.outputs.class == 'BOUNDED' }}
+              run: ':'
+            - name: Observer could not classify the prerequisite
+              if: ${{ steps.observe.outputs.class == 'OTHER' }}
+              run: ':'
