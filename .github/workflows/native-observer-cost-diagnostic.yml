@@ -1,0 +1,119 @@
+name: Apple Silicon Hub observer overhead diagnostic
+on:
+    push:
+        branches: [ci/v060-native-observer-cost-20261222]
+permissions:
+    contents: read
+jobs:
+    native-observer-cost:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15
+        timeout-minutes: 22
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Verify catalog source and exact diagnostic inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(node --version)/$(node -p process.arch)" = v24.22.0/arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  test "$(git rev-parse HEAD^^{tree})" = 3e3ccdc6759078d8d04d586fff6666fbce482698
+                  test -z "$(git status --porcelain)"
+                  test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object electron/capture-store.ts)" = 4a5415babfcf9c9834cfa961b1052ad362912484
+                  test "$(git hash-object electron/capture-catalog.ts)" = 303737b05c866016b928795a486e842b64f8cf5a
+                  test "$(git hash-object electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+                  test "$(git hash-object shared/quit-cleanup.ts)" = a82fc8988dc91680aa9e14a2bb42110c82455a36
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/native-observer-cost-diagnostic.yml \
+                    tests/fixtures/memory-product-native-save-main-fixture.ts \
+                    tests/fixtures/native-aggregate-catalog-witness.ts \
+                    tests/fixtures/native-aggregate-export-hold.ts \
+                    tests/fixtures/native-aggregate-export-observation.ts \
+                    tests/fixtures/native-aggregate-export-witness.ts \
+                    tests/fixtures/native-observer-cost-main.patch \
+                    tests/fixtures/native-observer-paired-cost.ts \
+                    tests/native-observer-cost-desktop.diagnostic.mts)
+                  cat <<'REVIEWED_FILES' | shasum -a 256 -c -
+                  142edc0ab88cdc5ef31a48bd48fdfffbffe412b0585dabec8e769ee823bf9336  tests/fixtures/memory-product-native-save-main-fixture.ts
+                  3632e18b325b255b34d73d1253e38f0f7b4cf7292b6dd05d8d4f630fce63a05b  tests/fixtures/native-aggregate-catalog-witness.ts
+                  f775cdd7d4ea1053a926ea4b02dbe5bf188047eef2b7e37a803222aff199a709  tests/fixtures/native-aggregate-export-hold.ts
+                  8ad0a94dbd48a1e952e3eb24dee0f06117e0bde65b67c694de8a695d4733744d  tests/fixtures/native-aggregate-export-observation.ts
+                  820b3132e749b040207d53273682d7471baaa45cfbb60ca97bd7382f1dd8d5b3  tests/fixtures/native-aggregate-export-witness.ts
+                  51aa3c7240bfdfaafa7c975a79b60e5d3f056ab7ec4e73d63ad7cb9af852f45c  tests/fixtures/native-observer-cost-main.patch
+                  ef8652d9b58ff6f042e709cabcd6d1b95a14dc6b2eaaa1c792aec28768c29c16  tests/fixtures/native-observer-paired-cost.ts
+                  459f5942c70a0b0d1a1aaa144cc039fc4b58b7fbe22bbedd127c7aae9eec67c2  tests/native-observer-cost-desktop.diagnostic.mts
+                  REVIEWED_FILES
+            - name: Install locked Electron and test the catalog custody controls
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-quit-npm-XXXXXXXX")"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
+                  node --import tsx --test tests/native-catalog-custody.test.ts
+            - name: Build isolated diagnostic main without changing renderer or preload
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  git apply --check --whitespace=error --unidiff-zero tests/fixtures/native-observer-cost-main.patch
+                  git apply --whitespace=error --unidiff-zero tests/fixtures/native-observer-cost-main.patch
+                  test "$(git diff --name-only)" = electron/main.ts
+                  test "$(git hash-object electron/main.ts)" = de70b598a96b77d1fe658a2455cc119e56e9af6f
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  npm run build
+                  test -s dist/index.html
+                  test -s dist-electron/preload.cjs
+                  node --check dist-electron/main.cjs
+            - name: Measure paired native readback overhead and verify ordinary quit
+              shell: bash
+              timeout-minutes: 4
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-results-save-XXXXXXXX")"
+                  scratch="$(cd "$scratch" && pwd -P)"
+                  chmod 700 "$scratch"
+                  mkdir -m 700 "$scratch/profile"
+                  export HUB_PRIVATE_RESULTS_SAVE_SMOKE="$scratch"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  node --import tsx tests/native-observer-cost-desktop.diagnostic.mts | tee "$scratch/run.log"
+                  grep -Fxq 'HUB_NATIVE_OBSERVER_COST_DIAGNOSTIC_PASSED' "$scratch/run.log"
+                  node - "$scratch/run.log" <<'SUMMARY'
+                  const assert=require('node:assert/strict');
+                  const fs=require('node:fs');
+                  const prefix='HUB_NATIVE_OBSERVER_COST_RESULT ';
+                  const lines=fs.readFileSync(process.argv[2],'utf8').split('\n').filter(line=>line.startsWith(prefix));
+                  assert.equal(lines.length,1);
+                  const r=JSON.parse(lines[0].slice(prefix.length));
+                  assert.deepEqual([r.scope,r.qualified,r.pairs,r.rows,r.pages],['hosted-electron-native-catalog-readback-ms',false,32,25,3]);
+                  const vals=[r.control.p50,r.control.p95,r.observed.p50,r.observed.p95,r.extra.p50,r.extra.p95];
+                  assert.ok(vals.every(Number.isFinite));
+                  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`## Hosted Electron catalog readback diagnostic
+                  32 paired observations; 25 captures, three pages. Timing only; not release or memory qualification.
+
+                  | Wall time | Median (ms) | p95 (ms) |
+                  |---|---:|---:|
+                  | One page | ${r.control.p50} | ${r.control.p95} |
+                  | One page plus two full readbacks | ${r.observed.p50} | ${r.observed.p95} |
+                  | Paired added time | ${r.extra.p50} | ${r.extra.p95} |
+                  `);
+                  SUMMARY
