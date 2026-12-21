@@ -87,4 +87,4 @@ jobs:
               run: |
                   set -euo pipefail
                   umask 022
-                  "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-menu-packaged-envelope.ts
+                  "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-menu-packaged-envelope.mts
