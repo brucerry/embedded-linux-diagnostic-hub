@@ -22,6 +22,7 @@ jobs:
                   test "$(uname -m)" = arm64
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test -z "$(git status --porcelain)"
+                  test "$(git hash-object src/features/automation/AutomationPage.tsx)" = 6c0f2cce099bfab7af1d79daee044e726ad8db83
                   test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
                   test "$(git hash-object src/features/automation/capture/StoredSerialResults.tsx)" = 6bc0905c91e30d71ac5c955f9f5f36aec706ab98
                   cat <<'REVIEWED_FILES' | shasum -a 256 -c -
@@ -30,7 +31,7 @@ jobs:
                   6a7d180f6b9fb19256a9b02ffde3df2cb449d8141ada30d3f4905166d5280271  tests/fixtures/native-save-ui-contract.ts
                   ee3e213f91b65455d31e23a34e9ef02ca0969625bee114423a66e28c57ba9c3d  tests/fixtures/native-save-ui-contract.test.ts
                   a2f0f9f6b6c5f2f62421151fdc9c5c00c4d37730e2439b504fc2302a9a836188  tests/fixtures/native-save-ui-exercise.ts
-                  5501ca37b7541931bfe539f170a5898b906135bea016134a143a4606e4433483  tests/memory-product-native-save-ui-diagnostic.mts
+                  88924dcdfd8aef50fa8e6e74af3243485fcf68bf9d05e07d91478328c1a18cf0  tests/memory-product-native-save-ui-diagnostic.mts
                   REVIEWED_FILES
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:

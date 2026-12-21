@@ -32,7 +32,18 @@ await expect.poll(() => app.evaluate(({ app }) => {
         && !process.env.ELECTRON_DISABLE_SANDBOX;
 }), { timeout: 10000 }).toBe(true);
 await browserReady.getByRole('button', { name: 'Automation', exact: true }).click();
-const view = browserReady.getByLabel('Stored Serial captures', { exact: true });
+const flow = browserReady.getByRole('region', { name: 'Automation', exact: true });
+await flow.getByRole('navigation', { name: 'Automation setup steps' })
+    .getByRole('button', { name: /Connection/ }).click();
+const transport = flow.getByLabel('Automation transport', { exact: true });
+await expect(transport).toHaveValue('ssh');
+await transport.selectOption('serial');
+await expect(transport).toHaveValue('serial');
+const view = flow.locator('[aria-label="Stored Serial captures"]');
+await expect(view).toBeVisible();
+const refresh = view.getByRole('button', { name: 'Refresh stored results', exact: true });
+await expect(refresh).toBeEnabled();
+await refresh.click();
 await view.getByRole('checkbox', { name: /^Select result Private Results Save fixture / }).check();
 const result = await exerciseNativeResultsSaveFailure(browserReady, view, {
     snapshot: () => app.evaluate(() => (globalThis as any).__hubPrivateResultsSave.snapshot()),
