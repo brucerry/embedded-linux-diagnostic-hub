@@ -1,0 +1,72 @@
+name: Stock Intel Mac package and installer diagnostic
+on:
+    push:
+        branches: [ci/v060-stock-intel-receipt-20261222]
+permissions:
+    contents: read
+jobs:
+    intel-package:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15-intel
+        timeout-minutes: 30
+        env:
+            HUB_FROZEN_SOURCE: ad8caa787d1118c8019c4aca44901b983d045e75
+            HUB_FROZEN_TREE: e936c936809da5ac85c51a9d77a30b1fda6a2ec7
+            CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ad8caa787d1118c8019c4aca44901b983d045e75
+                  fetch-depth: 1
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: x64
+                  package-manager-cache: false
+            - name: Verify clean reviewed successor and install locked dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = x86_64
+                  test "$(node -p process.arch)" = x64
+                  test "$(git rev-parse HEAD)" = "$HUB_FROZEN_SOURCE"
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_FROZEN_TREE"
+                  test -z "$(git status --porcelain)"
+                  test "$(git hash-object scripts/lib/macos-installer-observation.mjs)" = 978684dd9fb542d11ad4ddfef425f3290eea034c
+                  test "$(git hash-object tests/macos-installer-observation.test.mjs)" = 6f8478daf43d9dfa899bcfa563ca3382ea8d61d3
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/.hub-intel-npm-XXXXXXXX")"
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Provision locked Chromium for the Mac icon renderer
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  node -e 'const l=require("./package-lock.json");if(require("playwright/package.json").version!==l.packages["node_modules/playwright"].version)process.exit(1)'
+                  node node_modules/playwright/cli.js install chromium
+                  node -e 'const {chromium}=require("playwright");require("node:fs").accessSync(chromium.executablePath(),require("node:fs").constants.X_OK)'
+            - name: Build stock Intel desktop and verify the native ZIP roundtrip
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run build
+                  node scripts/generate-macos-icon.mjs
+                  node_modules/.bin/electron-builder --mac dir --x64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  GITHUB_SHA="$HUB_FROZEN_SOURCE" node scripts/package-macos.mjs "release/mac/Diagnostic Hub.app" x64
+                  test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Verify bounded receipt publication regression
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node --test tests/macos-installer-observation.test.mjs
+                  test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Verify Intel installation and launch using the staged successor package
+              shell: bash
+              timeout-minutes: 9
+              run: |
+                  set -euo pipefail
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  (cd release; shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256; shasum -a 256 -c download-run-macos.sh.sha256)
+                  GITHUB_SHA="$HUB_FROZEN_SOURCE" node tests/macos-installer-smoke.mjs
+                  test "$(git rev-parse HEAD^{tree})" = "$HUB_FROZEN_TREE"
