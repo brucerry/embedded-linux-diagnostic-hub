@@ -95,8 +95,11 @@ function commandVector(command, maxParts = 32) {
     for (const part of command)
         assert.ok(typeof part === 'string' && part.length > 0 && part.length <= 4096);
 }
-function boundedJSON(value, maximum) {
-    const bytes = Buffer.from(JSON.stringify(value, null, 2) + '\n', 'utf8');
+function boundedJSON(value, maximum, { compactIfNeeded = false } = {}) {
+    let bytes = Buffer.from(JSON.stringify(value, null, 2) + '\n', 'utf8');
+    // Presentation whitespace is optional; the complete payload and byte cap are not.
+    if (compactIfNeeded && bytes.length > maximum)
+        bytes = Buffer.from(JSON.stringify(value) + '\n', 'utf8');
     assert.ok(bytes.length <= maximum, 'Installer evidence exceeds its complete UTF-8 bound.');
     return bytes;
 }
@@ -431,7 +434,9 @@ export function createMacInstallerObservation({
                     };
                 }),
             };
-            const receiptBytes = boundedJSON(receipt, INSTALLER_RECEIPT_LIMIT);
+            const receiptBytes = boundedJSON(receipt, INSTALLER_RECEIPT_LIMIT, {
+                compactIfNeeded: true,
+            });
             return { stageBytes, receiptBytes };
         },
     });

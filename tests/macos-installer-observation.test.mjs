@@ -420,6 +420,42 @@ test('closed input copies and repeated serialization cannot mutate retained fact
     assert.equal(receipt.artifacts[0].bytes, 7);
 });
 
+test('whitespace-only receipt compaction preserves complete Intel evidence', async () => {
+    const command = [
+        '/synthetic/' + '試'.repeat(32) + '/node',
+        '/synthetic/' + '試'.repeat(32) + '/tests/macos-installer-smoke.mjs',
+    ];
+    const observation = completed({ ...inputs('x64'), command });
+    const io = memoryIO();
+    const published = await publishMacInstallerObservation(observation, '/synthetic/root', io);
+    const bytes = io.files.get(published.receiptPath);
+    const receipt = JSON.parse(bytes);
+    const stageBytes = io.files.get('/synthetic/root/stages.json');
+    const pretty = Buffer.from(JSON.stringify(receipt, null, 2) + '\n', 'utf8');
+    assert.ok(pretty.length > INSTALLER_RECEIPT_LIMIT);
+    assert.ok(bytes.length <= INSTALLER_RECEIPT_LIMIT);
+    assert.deepEqual(bytes, Buffer.from(JSON.stringify(receipt) + '\n', 'utf8'));
+    assert.equal(published.receiptSHA256, digest(bytes));
+    assert.deepEqual(receipt.command, command);
+    assert.deepEqual(JSON.parse(stageBytes).command, command);
+    assert.equal(receipt.status, 'blocked');
+    assert.equal(receipt.exitObserved, false);
+    assert.deepEqual(receipt.cases.map((item) => item.id), installerCases('darwin-x64'));
+    for (const item of receipt.cases) {
+        assert.equal(item.qualificationStatus, 'unverified');
+        assert.deepEqual(item.command, command);
+        assert.deepEqual(item.evidence, [
+            { path: 'stages.json', bytes: stageBytes.length, sha256: digest(stageBytes) },
+        ]);
+    }
+});
+
+test('a receipt that fits retains its original pretty encoding', () => {
+    const { receiptBytes } = completed().serialize();
+    const expected = Buffer.from(JSON.stringify(JSON.parse(receiptBytes), null, 2) + '\n', 'utf8');
+    assert.deepEqual(receiptBytes, expected);
+});
+
 test('complete UTF-8 receipt guard runs before any allocation', async () => {
     const io = memoryIO();
     const observation = completed({ command: ['synthetic', 'é'.repeat(1800)] });
