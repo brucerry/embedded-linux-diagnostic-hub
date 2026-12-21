@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { LinuxModelKernel, LinuxModelLease } from './linux-transaction-model.ts';
 import { bindMenuRecoveryReadLease } from './linux-menu-recovery-read-lease.ts';
 
@@ -35,4 +36,37 @@ export async function observeLinuxMenuRecovery(
         return 'retain';
     });
     return assessment.status === 'observed' ? assessment.value : 'retain';
+}
+
+
+type RecoveryReadPort = Readonly<{
+    readIntent: () => Promise<Buffer | null>;
+    readSlots: () => Promise<Readonly<{ original: Slot; staging: Slot }>>;
+}>;
+
+const MAX_INTENT_BYTES = 8192;
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+/** Accept bytes from a private, descriptor-checked intent reader. The reference
+ * digest must come from the independently reviewed intent, never from this port. */
+export async function observeLinuxMenuRecoveryFromIntent(
+    kernel: Pick<LinuxModelKernel, 'current'>,
+    lease: LinuxModelLease,
+    window: Readonly<{ startedMs: number; deadlineMs: number; now: () => number }>,
+    phase: Phase,
+    expectedIntentSHA256: string,
+    port: RecoveryReadPort,
+): Promise<Result> {
+    const matchingIntent = async () => {
+        const bytes = await port.readIntent();
+        return bytes !== null && bytes.length > 0 && bytes.length <= MAX_INTENT_BYTES &&
+            sha256(bytes) === expectedIntentSHA256;
+    };
+    const unavailable = { original: 'unknown', staging: 'unknown', intentSHA256: '' } as const;
+    return observeLinuxMenuRecovery(kernel, lease, window, phase, expectedIntentSHA256, async () => {
+        if (!(await matchingIntent())) return unavailable;
+        const slots = await port.readSlots();
+        if (!(await matchingIntent())) return unavailable;
+        return { ...slots, intentSHA256: expectedIntentSHA256 };
+    });
 }

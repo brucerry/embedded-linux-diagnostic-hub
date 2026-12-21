@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
-import { constants } from 'node:fs';
+import {
+    constants, mkdirSync, mkdtempSync, readFileSync, readlinkSync,
+    renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { createServer, type Server } from 'node:net';
 import { createHash } from 'node:crypto';
 import {
     createLinuxNativeBackend,
+    createLinuxNativePreparationBackend,
     linuxProcIdentity,
     type LinuxNativeOps,
 } from '../electron/linux-native-backend.ts';
@@ -26,6 +32,7 @@ import {
     createLinuxNativeLaunchProcessHost,
 } from '../electron/linux-owned-launch.ts';
 import type { ChildProcess } from 'node:child_process';
+import { physicalFS } from '../electron/physical-fs.ts';
 import { linuxReadbackPair } from './fixtures/linux-readback-port.ts';
 import { createLinuxMainReadback } from '../electron/linux-setup-readback.ts';
 import type { LinuxSetupReadiness } from '../shared/types.ts';
@@ -2270,6 +2277,65 @@ async function checkMenuRecoveryReservation(useNativeSocket: boolean) {
     assert.equal(calls, 2);
 }
 
+test('native menu recovery reads only its fixed private intent and exact shortcut slots', async () => {
+    for (const mode of [
+        'matching', 'stale', 'foreign', 'missing', 'shared-receipt', 'shared-stage', 'not-moved',
+    ] as const) {
+        const f = menuFixture(true, true);
+        const original = f.desired.record.path;
+        const work = f.plan.root.slice(0, f.plan.root.lastIndexOf('/')) +
+            '/.DiagnosticHub-maintenance-' + hash(f.plan.root).slice(0, 20);
+        const removal = work + '-menu-removal';
+        const expectedShortcut = f.plan.review.menu!.current!;
+        const staged = f.node(original);
+        if (mode !== 'not-moved') {
+            f.nodes.delete(original);
+            staged.path = removal + '/shortcut.desktop';
+            f.directory(removal, 1000, mode === 'shared-stage' ? 0o755 : 0o700);
+            f.nodes.set(staged.path, staged);
+        }
+        if (mode === 'foreign') f.file(staged.path, 'unrelated', 0o644);
+        const intent = '{"review":"fixture"}';
+        if (mode !== 'missing') {
+            f.file(
+                work + '-menu-removal-v2-intent.json',
+                mode === 'stale' ? '{}' : intent,
+                mode === 'shared-receipt' ? 0o644 : 0o600,
+            );
+        }
+        const backend = f.backend();
+        const held = await acquire(f, backend);
+        assert.ok(held);
+        const calls = f.calls.length;
+        assert.equal(await backend.observeMenuRemovalRecovery({
+            scope: backend.scope,
+            lease: held,
+            phase: 'move-issued',
+            expectedIntentSHA256: hash(intent),
+            expectedShortcut,
+        }), mode === 'matching' ? 'staged-observed' : mode === 'not-moved' ? 'not-observed' : 'retain');
+        assert.equal(f.calls.slice(calls).some((name) => /^(write|mkdir|move-noreplace)$/.test(name)), false);
+        assert.equal(await backend.kernel.release(held.handle, held.identity), true);
+        assert.equal(f.fds.size, 0);
+    }
+});
+
+test('menu observation binds identity and bytes to one pinned shortcut path', async () => {
+    const f = menuFixture(true, true);
+    const leaf = f.desired.record.path.split('/').at(-1)!;
+    const paths: { operation: string; path: string }[] = [];
+    f.setHook((operation, path) => {
+        if (path?.endsWith('/' + leaf) && (operation === 'open' || operation === 'lstat'))
+            paths.push({ operation, path });
+    });
+    const backend = f.backend();
+    const actual = await backend.effects.observe(backend.scope);
+    assert.deepEqual(actual.menu?.current, f.plan.review.menu?.current);
+    assert.equal(paths.filter((entry) => entry.operation === 'open').length, 1);
+    assert.equal(new Set(paths.map((entry) => entry.path)).size, 1);
+    assert.equal(f.fds.size, 0);
+});
+
 test('menu recovery observer uses the concrete backend reservation', async () => {
     await checkMenuRecoveryReservation(false);
 });
@@ -2279,4 +2345,83 @@ test('menu recovery observer uses the native Linux reservation socket', {
     timeout: 10_000,
 }, async () => {
     await checkMenuRecoveryReservation(true);
+});
+
+
+test('native menu recovery inspects physical files without changing them', {
+    skip: process.platform !== 'linux' || process.env.HUB_RUN_PHYSICAL_MENU_FILES !== '1',
+    timeout: 20_000,
+}, async () => {
+    const home = mkdtempSync(path.join(process.env.HUB_NATIVE_TEST_ROOT ?? homedir(), '.hub-lease-test-'));
+    try {
+        const uid = process.getuid!();
+        const owner = {
+            pid: process.pid,
+            startTicks: linuxProcIdentity(readFileSync('/proc/self/stat', 'utf8'), process.pid).startTicks,
+            executable: path.join(home, 'source/app/diagnostic-hub'),
+        };
+        const host = {
+            platform: 'linux', arch: 'x64', uid, euid: process.geteuid!(), home,
+            appData: path.join(home, 'appdata'), sourceRoot: path.join(home, 'source'), version: '0.6.0',
+        } as const;
+        const config = {
+            host, owner, root: path.join(home, 'installed'), action: 'install',
+            transactionId, installationId, menu: { dataHome: path.join(home, 'xdg'), selected: true },
+        } as const;
+        const desired = desiredLinuxMenu(config);
+        const work = path.join(home, '.DiagnosticHub-maintenance-' + hash(config.root).slice(0, 20));
+        const intent = work + '-menu-removal-v2-intent.json';
+        const stage = work + '-menu-removal';
+        mkdirSync(path.dirname(desired.record.path), { recursive: true, mode: 0o700 });
+        writeFileSync(desired.record.path, desired.text, { flag: 'wx', mode: 0o644 });
+        const heldShortcut = statSync(desired.record.path);
+        const expectedShortcut = {
+            identity: { dev: heldShortcut.dev, ino: heldShortcut.ino, uid: heldShortcut.uid },
+            bytes: heldShortcut.size, sha256: desired.record.sha256,
+        };
+        mkdirSync(stage, { mode: 0o700 });
+        const staged = path.join(stage, 'shortcut.desktop');
+        renameSync(desired.record.path, staged); // Fixture setup, never a backend call.
+        const saved = Buffer.from('{"review":"physical-fixture"}');
+        writeFileSync(intent, saved, { flag: 'wx', mode: 0o600 });
+        const stub = new FakeServer();
+        const nativeSocket = process.env.HUB_RUN_LIVE_MENU_LEASE === '1';
+        const start = performance.now();
+        const backend = createLinuxNativePreparationBackend(config, {
+            startedMs: start, deadlineMs: start + 15_000,
+        }, {
+            platform: 'linux', arch: 'x64', uid: () => uid, euid: () => process.geteuid!(),
+            pid: process.pid, executable: owner.executable, uuid: () => token, now: () => performance.now(),
+            fs: {
+                ...physicalFS,
+                // The test process is Node and not an installed Hub. Only that executable
+                // observation is injected. All directory, file and PID-stat reads are real.
+                readlinkSync: ((file: string) => file === '/proc/' + process.pid + '/exe'
+                    ? owner.executable : readlinkSync(file)) as typeof physicalFS.readlinkSync,
+            },
+            server: () => nativeSocket ? createServer() : stub as unknown as Server,
+            later: setTimeout, cancel: clearTimeout, moveNoReplace: null,
+        });
+        const held = await backend.kernel.acquire({
+            root: config.root, key: backend.scope.key, uid, owner,
+        });
+        assert.ok(held);
+        try {
+            const result = await backend.observeMenuRemovalRecovery({
+                scope: backend.scope, lease: held, phase: 'move-issued',
+                expectedIntentSHA256: hash(saved), expectedShortcut,
+            });
+            assert.equal(result, 'staged-observed', JSON.stringify(backend.diagnostics()));
+            assert.equal(statSync(staged).ino, heldShortcut.ino);
+            assert.equal(readFileSync(staged, 'utf8'), desired.text);
+            assert.deepEqual(readFileSync(intent), saved);
+            assert.throws(() => statSync(desired.record.path), { code: 'ENOENT' });
+            assert.equal(backend.diagnostics().allocations, 0);
+        } finally {
+            assert.equal(await backend.kernel.release(held.handle, held.identity), true);
+        }
+        assert.equal(backend.diagnostics().retainedFDs, 0);
+    } finally {
+        rmSync(home, { force: true, recursive: true });
+    }
 });

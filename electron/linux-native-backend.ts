@@ -37,6 +37,7 @@ import {
 } from '../shared/installation.ts';
 import { SETUP_OWNER, SETUP_PAYLOAD } from './installation-maintenance.ts';
 import { createLinuxInitialUninstall } from './linux-initial-uninstall.ts';
+import { observeLinuxMenuRecoveryFromIntent } from './linux-menu-recovery-observation.ts';
 import {
     createLinuxRetainedCleanup,
     checkedLinuxRetainedSealIntent,
@@ -57,6 +58,7 @@ export {
 } from './linux-retained-cleanup.ts';
 import {
     checkedLinuxMenuRecord,
+    checkedLinuxMenuFile,
     desiredLinuxMenu,
     linuxMenuPaths,
     prepareLinuxMenuJournal,
@@ -479,10 +481,13 @@ function createBackend(
         parent.finish();
         return result.sort();
     };
-    const read = (file: string, cap: number, privateFile = true, proc = false) => {
-        const parent = pin(path.posix.dirname(file)),
-            anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
-            before = stat(anchored);
+    const readAnchored = (
+        anchored: string,
+        before: Stats,
+        cap: number,
+        privateFile: boolean,
+        proc = false,
+    ) => {
         regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile);
         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
             active = fstat(fd);
@@ -504,8 +509,14 @@ function createBackend(
         )
             fail('NATIVE_READ_CHANGED');
         close(fd);
-        parent.finish();
         return buffer.subarray(0, total);
+    };
+    const read = (file: string, cap: number, privateFile = true, proc = false) => {
+        const parent = pin(path.posix.dirname(file)),
+            anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+            bytes = readAnchored(anchored, stat(anchored), cap, privateFile, proc);
+        parent.finish();
+        return bytes;
     };
     const json = (file: string, cap = 16384) => {
         try {
@@ -804,8 +815,8 @@ function createBackend(
             parent.finish();
             return null;
         }
-        regular(before, 8192, false);
-        const bytes = read(file, 8192, false);
+        // Bind the returned inode and digest to the same pinned parent and leaf.
+        const bytes = readAnchored(anchored, before, 8192, false);
         if (bytes.length === 0 || !stable(before, stat(anchored))) fail('NATIVE_MENU_CHANGED');
         parent.finish();
         return { identity: id(before), bytes: bytes.length, sha256: hash(bytes) };
@@ -2746,6 +2757,74 @@ function createBackend(
                     return fail('NATIVE_FINALIZE_RECOVERY_ACK');
                 return returned;
             }),
+        /** Read-only diagnostic; an independently reviewed intent and live lease are mandatory. */
+        observeMenuRemovalRecovery: async (
+            selection: Readonly<{
+                scope: LinuxModelScope;
+                lease: LinuxModelLease;
+                phase: Parameters<typeof observeLinuxMenuRecoveryFromIntent>[3];
+                expectedIntentSHA256: string;
+                expectedShortcut: LinuxMenuFile;
+            }>,
+        ) => {
+            if (!menuPaths) return 'retain' as const;
+            const valid = await protect(async () => {
+                scopeCheck(selection.scope);
+                return checkedLinuxMenuFile(selection.expectedShortcut, plan.host.uid);
+            });
+            const removal = work + '-menu-removal',
+                persistedIntent = work + '-menu-removal-v2-intent.json',
+                original = menuPaths.current,
+                slot = (file: string) => {
+                    const found = menuFile(file);
+                    if (found === null) return 'verified-absent' as const;
+                    return sameLinuxMenu(found, valid) ? ('exact-owned' as const) : ('foreign' as const);
+                };
+            return observeLinuxMenuRecoveryFromIntent(
+                backend.kernel, selection.lease, { ...window, now: ops.now },
+                selection.phase, selection.expectedIntentSHA256,
+                {
+                    readIntent: async () => {
+                        // The independently archived v2 receipt lives beside, not inside, staging.
+                        const parent = pin(path.posix.dirname(persistedIntent));
+                        const file = fdPath(parent.fd) + '/' + path.posix.basename(persistedIntent);
+                        const info = maybeStat(file);
+                        const bytes = info?.mode === 0o100600 && info.isFile() &&
+                            info.nlink === 1 && info.uid === fixed.uid
+                            ? readAnchored(file, info, 8192, true)
+                            : null;
+                        parent.finish();
+                        return bytes;
+                    },
+                    readSlots: async () => {
+                        const parent = pin(path.posix.dirname(removal));
+                        const anchored = fdPath(parent.fd) + '/' + path.posix.basename(removal);
+                        const directory = maybeStat(anchored);
+                        const unknown = { original: 'unknown', staging: 'unknown' } as const;
+                        let result: { original: ReturnType<typeof slot> | 'unknown';
+                            staging: ReturnType<typeof slot> | 'unknown' } = unknown;
+                        if (directory === null) {
+                            const current = slot(original);
+                            if (maybeStat(anchored) === null)
+                                result = { original: current, staging: 'verified-absent' };
+                        } else if (directory.isDirectory() && !directory.isSymbolicLink() &&
+                            directory.uid === fixed.uid && (directory.mode & 0o077) === 0) {
+                            const stage = pin(removal);
+                            if (sameInode(directory, fstat(stage.fd))) {
+                                const current = slot(original);
+                                const staged = slot(removal + '/shortcut.desktop');
+                                const after = maybeStat(anchored);
+                                if (after && sameInode(directory, after))
+                                    result = { original: current, staging: staged };
+                            }
+                            stage.finish();
+                        }
+                        parent.finish();
+                        return result;
+                    },
+                },
+            );
+        },
         /** A distinct, concrete initial-only remover; ordinary install/rollback effects stay unchanged. */
         initialUninstall(): ReturnType<typeof createLinuxInitialUninstall> {
             if (plan.menu || !['install', 'uninstall-current'].includes(plan.action))

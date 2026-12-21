@@ -36,3 +36,11 @@ jobs:
                   "$HUB_PRIVATE_NODE" --import tsx --test \
                     --test-name-pattern="menu recovery observer uses the native Linux reservation socket" \
                     tests/linux-native-backend.test.ts
+            - name: Verify the native recovery reader against physical Linux files
+              env:
+                  HUB_RUN_LIVE_MENU_LEASE: '1'
+                  HUB_RUN_PHYSICAL_MENU_FILES: '1'
+              run: |
+                  "$HUB_PRIVATE_NODE" --import tsx --test \
+                    --test-name-pattern="native menu recovery inspects physical files" \
+                    tests/linux-native-backend.test.ts
