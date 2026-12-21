@@ -14,7 +14,8 @@ import { observeNativeCapture } from './fixtures/memory-product-native-main-stat
 
 const dir = realpathSync(process.env.HUB_PRIVATE_ELECTRON_SMOKE ?? '');
 const venue = statSync(dir);
-assert.equal(process.platform, 'linux');
+assert.equal(process.platform, 'darwin');
+assert.equal(process.arch, 'arm64');
 assert.ok(process.versions.electron);
 assert.equal(path.dirname(dir), realpathSync(process.env.RUNNER_TEMP ?? ''));
 assert.match(path.basename(dir), /^\.hub-electron-shutdown-[A-Za-z0-9]+$/);

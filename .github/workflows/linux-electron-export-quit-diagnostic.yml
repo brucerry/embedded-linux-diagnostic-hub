@@ -1,4 +1,4 @@
-name: Electron export quit diagnostic
+name: Apple Silicon Electron export quit diagnostic
 on:
     push:
         branches: [ci/v060-native-export-quit-smoke-20261222]
@@ -7,7 +7,7 @@ permissions:
 jobs:
     quit-smoke:
         if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
-        runs-on: ubuntu-24.04
+        runs-on: macos-15
         timeout-minutes: 9
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -15,42 +15,45 @@ jobs:
                   ref: ${{ github.sha }}
                   fetch-depth: 1
                   persist-credentials: false
-            - name: Verify exact checkout and stock display tools
+            - name: Verify exact checkout and Apple Silicon runner
               shell: bash
               run: |
                   set -euo pipefail
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(id -u)" != 0
-                  command -v xvfb-run
-                  command -v Xvfb
-                  command -v xauth
-                  sha256sum -c <<'HASHES'
+                  test "$(uname -s)" = Darwin
+                  test "$(uname -m)" = arm64
+                  shasum -a 256 -c <<'HASHES'
                   8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d  package-lock.json
                   c124e62dacc26b4ab9ebb0bb8009e1db6c30dacc42783ac6f83f64955525f1b8  electron/capture-host.ts
                   cf7b613cf98cfd21d2c00bec7fcb103aff973746943df958fe30beb8578c06b6  electron/capture-store.ts
                   4f6d25721d6562d9000a726274347c5f05f3c4cede7b111fade63646ec07afd8  electron/capture-export-owner.ts
                   1f965688b2e8ac16bb6db7ce2880955fb0e4883582d2b9c6987e73e0dc4b268f  electron/native-export-router.ts
                   c63c8309864a5f60681bc5f4319703da5f69f600fc5175440ece54d58b5d3e80  electron/native-export-ingress.ts
-                  f459d83a93d02100bf835637ca501312e7a9b6b036052aa4eb02b2fa9633e193  tests/memory-product-electron-export-quit-diagnostic.ts
+                  b93167dae18ebed916b12a908d7f558811eb621a2605599dfbaedd26d1920154  tests/memory-product-electron-export-quit-diagnostic.ts
                   f97191799a3318be3b964860e2ac2559562d272e43b1d06177460eb292061ed6  tests/fixtures/memory-product-export-custody-diagnostic.ts
                   4c65d5136203ce5cc58bb440eb69e618b573d27105bdf2c4a529c246654ce426  tests/fixtures/memory-product-native-main-state.ts
                   HASHES
-            - name: Prepare the pinned Node SDK
-              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
             - name: Install pinned Electron without changing host settings
               shell: bash
               run: |
                   set -euo pipefail
                   umask 077
-                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  test "$(node --version)" = v24.22.0
                   export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/.hub-electron-cache-XXXXXXXX")"
                   export npm_config_cache="$XDG_CACHE_HOME/npm"
                   export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
                   unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD
-                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
-                  "$HUB_PRIVATE_NODE" node_modules/electron/install.js
-                  test "$(ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron -p 'process.versions.electron')" = 44.5.1
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
             - name: Verify sandboxed Electron cancels the export and completes ordinary quit
               shell: bash
               timeout-minutes: 2
@@ -59,9 +62,9 @@ jobs:
                   umask 077
                   scratch="$(mktemp -d "$RUNNER_TEMP/.hub-electron-shutdown-XXXXXXXX")"
                   export HUB_PRIVATE_ELECTRON_SMOKE="$scratch"
-                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
-                  "$HUB_PRIVATE_NODE" node_modules/esbuild/bin/esbuild tests/memory-product-electron-export-quit-diagnostic.ts --bundle --platform=node --format=cjs --external:electron --outfile="$scratch/smoke.cjs"
-                  "$HUB_PRIVATE_NODE" --check "$scratch/smoke.cjs"
-                  timeout --kill-after=10s 45s xvfb-run -a node_modules/electron/dist/electron "$scratch/smoke.cjs" --disable-background-networking | tee "$scratch/smoke.log"
+                  node node_modules/esbuild/bin/esbuild tests/memory-product-electron-export-quit-diagnostic.ts --bundle --platform=node --format=cjs --external:electron --outfile="$scratch/smoke.cjs"
+                  node --check "$scratch/smoke.cjs"
+                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$scratch/smoke.cjs" --disable-background-networking | tee "$scratch/smoke.log"
                   grep -Fxq HUB_NATIVE_EXPORT_QUIT_DIAGNOSTIC_PASSED "$scratch/smoke.log"
