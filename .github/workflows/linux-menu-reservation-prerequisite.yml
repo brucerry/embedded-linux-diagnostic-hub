@@ -81,3 +81,10 @@ jobs:
                       assert.equal(typeof native.unlinkOwned, "function");
                       process.stdout.write("PACKAGED_NATIVE_ABI2_READBACK_OK\n");
                   ' "$native"
+            - name: Install the verified Linux package with a menu shortcut in a disposable profile
+              shell: bash
+              timeout-minutes: 5
+              run: |
+                  set -euo pipefail
+                  umask 022
+                  "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-menu-packaged-envelope.ts

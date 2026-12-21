@@ -1,0 +1,77 @@
+"""Run the packaged menu install once in its runner-owned test home."""
+import errno
+import os
+import pathlib
+import pty
+import select
+import sys
+import time
+
+
+def run():
+    assert len(sys.argv) == 4
+    home = pathlib.Path(sys.argv[1]).resolve(strict=True)
+    target = pathlib.Path(sys.argv[2])
+    version = sys.argv[3]
+    assert home.name.startswith('.hub-package-') and home.stat().st_uid == os.getuid()
+    assert target == home / 'installed' and not target.exists()
+    source = home / 'envelope/app'
+    entry = source / 'resources/linux-setup-install.sh'
+    assert entry.is_file() and not entry.is_symlink()
+    assert (source.parent / 'diagnostic-hub-setup-payload.json').is_file()
+    env = {
+        'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': str(home),
+        'XDG_CONFIG_HOME': str(home / 'config'), 'XDG_DATA_HOME': str(home / 'data'),
+    }
+    argv = [str(entry), '--operation', 'install', '--menu', '--terminal',
+            '--no-launch', '--version', version, '--install-directory', str(target)]
+    pid, master = pty.fork()
+    if pid == 0:
+        try:
+            os.execve(str(entry), argv, env)
+        finally:
+            os._exit(125)
+    deadline = time.monotonic() + 100
+    prompt = b'Enter/cancel leaves everything unchanged: '
+    success = b'Linux setup operation completed; previous transaction artifacts remain retained.'
+    output = bytearray()
+    submitted = False
+    status = None
+    try:
+        while time.monotonic() < deadline:
+            if not select.select([master], [], [], 0.2)[0]:
+                continue
+            try:
+                part = os.read(master, 4096)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                part = b''
+            if not part:
+                break
+            output.extend(part)
+            assert len(output) <= 65536
+            if not submitted and prompt in output:
+                assert not target.exists()
+                submitted = True
+                assert os.write(master, b'apply menu\n') == 11
+        while time.monotonic() < deadline:
+            got, value = os.waitpid(pid, os.WNOHANG)
+            if got == pid:
+                status = os.waitstatus_to_exitcode(value)
+                break
+            time.sleep(0.05)
+    finally:
+        os.close(master)
+    if status != 0 or not submitted or success not in output:
+        # Report only fixed classifications, not private paths or raw terminal contents.
+        known = ('retained unresolved' if b'retained unresolved ownership' in output
+                 else 'refused' if b'refused this operation' in output
+                 else 'unsupported packaged entry' if b'entry unavailable' in output
+                 else 'no expected completion')
+        raise RuntimeError(f'PACKAGED_MENU_INSTALL_NONPASS: prompt={submitted}, status={status}, {known}')
+    print('PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK')
+
+
+if __name__ == '__main__':
+    run()
