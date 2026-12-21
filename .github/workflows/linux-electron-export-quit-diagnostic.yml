@@ -1,4 +1,4 @@
-name: Apple Silicon Hub desktop quit diagnostic
+name: Apple Silicon Hub blocked-quit diagnostic
 on:
     push:
         branches: [ci/v060-native-export-quit-smoke-20261222]
@@ -37,7 +37,7 @@ jobs:
                   00e61d84ff7364a40f9d7c598736f0c3f4820d0b821354d5c4ed1e05d912ba30  electron/main.ts
                   326f3a6f8844f885ac8f8a370f68c54243a9701c39c10269eacdc51ee5d4d103  electron/preload.ts
                   048e24451d7dc41735cc2883cbf18458ee467ce8d06c0f174c995eae013ae895  tests/fixtures/memory-product-main-quit-fixture.ts
-                  42fad518cb2ed26a9cfa193fac856eb6d4e79775cc830516fdc4836ec713d4e0  tests/fixtures/memory-product-main-quit-overlay.patch
+                  c96ee11d53955fd23dbd7ec350cbaeb65c6c240d60587df047ab0ad840f2f567  tests/fixtures/memory-product-main-quit-overlay.patch
                   HASHES
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:
@@ -66,13 +66,13 @@ jobs:
                   git apply --check tests/fixtures/memory-product-main-quit-overlay.patch
                   git apply tests/fixtures/memory-product-main-quit-overlay.patch
                   test "$(git diff --name-only)" = electron/main.ts
-                  printf '%s  %s\n' 632f0ddd9ac5750291256fedec3a530b4678106702de6f500900c90ffb6d16c7 electron/main.ts | shasum -a 256 -c
+                  printf '%s  %s\n' 09cbb5b4a0b7fa63aa5e86a280bd0bd635e2bf0d2ff064ca4a6c242014d3c901 electron/main.ts | shasum -a 256 -c
                   export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
                   npm run build
                   test -s dist/index.html
                   test -s dist-electron/preload.cjs
                   node --check dist-electron/main.cjs
-            - name: Verify Hub desktop cancels the in-flight export on ordinary sandboxed quit
+            - name: Verify Hub blocks ordinary sandboxed quit when export cleanup is unconfirmed
               shell: bash
               timeout-minutes: 3
               run: |
@@ -83,5 +83,8 @@ jobs:
                   profile="$(node -e 'console.log(require("node:fs").realpathSync(process.argv[1]))' "$scratch/profile")"
                   export HUB_PRIVATE_MAIN_QUIT_SMOKE="$scratch"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
-                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$PWD" --user-data-dir="$profile" --disable-background-networking | tee "$scratch/main.log"
-                  grep -Fxq HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED "$scratch/main.log"
+                  status=0
+                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$PWD" --user-data-dir="$profile" --disable-background-networking | tee "$scratch/main.log" || status=$?
+                  test "$status" -eq 42
+                  grep -Fxq HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_BLOCKED "$scratch/main.log"
+                  if grep -Fxq HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED "$scratch/main.log"; then exit 1; fi

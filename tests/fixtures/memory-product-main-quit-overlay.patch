@@ -1,12 +1,13 @@
 --- a/electron/main.ts
 +++ b/electron/main.ts
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++import { observeNativeCapture } from '../tests/fixtures/memory-product-native-main-state';
 +import { createMainQuitFixture } from '../tests/fixtures/memory-product-main-quit-fixture';
 +import { assertNativeExportCustodyRetired } from '../tests/fixtures/memory-product-export-custody-diagnostic';
  import { createNativeExportRouter } from './native-export-router';
  import { isCaptureExportCleanupFailure } from './capture-store';
  import { DesktopConnectionAttempts } from './connection-attempts';
-@@ -77,6 +79,11 @@
+@@ -77,6 +80,13 @@
      launchTiming.mark('main-module-body');
  }
  
@@ -14,11 +15,13 @@
 +const diagnosticFixture = createMainQuitFixture(diagnosticProfile);
 +let diagnosticPassed = false;
 +let diagnosticSaveEntered = false;
++let diagnosticWillQuit = false;
++let diagnosticActiveHost: NativeCaptureHost | undefined;
 +let diagnosticPending: Promise<'dismissed' | 'cancelled' | 'saved'> | undefined;
  if (process.argv.includes('--diagnostic-hub-setup-worker')) {
      void setupWorkerMain(app, shell, dialog)
          .then((code) => app.exit(code))
-@@ -105,6 +112,7 @@
+@@ -105,6 +115,7 @@
          });
          launchTiming?.mark('main-startup-selection-returned');
          const profile = canonicalProfilePath(startup.profilePath || app.getPath('userData'));
@@ -26,7 +29,7 @@
          app.setPath('userData', profile);
          app.setPath('sessionData', profile);
          ownsProfile = app.requestSingleInstanceLock();
-@@ -216,13 +224,39 @@
+@@ -216,13 +227,39 @@
                  joinSsh: () => ssh.joinCleanup(),
                  finishConsole: () => consoleService.finishShutdown(),
                  shutdownCapture: async () => {
@@ -68,7 +71,7 @@
                      if (failures.length)
                          throw new AggregateError(
                              [...new Set(failures)],
-@@ -257,16 +291,7 @@
+@@ -257,16 +294,7 @@
          return (captureHostPromise ??= NativeCaptureHost.open(
              app.getPath('userData'),
              { profileOwned: true },
@@ -86,7 +89,7 @@
          ).catch((error) => {
              captureHostPromise = undefined;
              throw error;
-@@ -924,8 +949,30 @@
+@@ -924,8 +952,46 @@
          launchTiming?.mark('main-load-url-start');
          await window.loadURL(appUrl);
          launchTiming?.mark('main-load-url-resolved');
@@ -94,6 +97,21 @@
 +            if (!nativeExportRouter) throw Error('HUB_DIAGNOSTIC_ROUTER_MISSING');
 +            const host = await captureHost();
 +            const captureId = await diagnosticFixture.seed(host);
++            diagnosticActiveHost = host;
++            const target = (host as unknown as {
++                store: { pin(): Promise<{ through: number; release(): Promise<void> }> };
++            }).store;
++            const originalPin = target.pin.bind(target);
++            target.pin = async () => {
++                const pin = await originalPin();
++                return {
++                    through: pin.through,
++                    async release() {
++                        await pin.release();
++                        throw Error('HUB_DIAGNOSTIC_SYNTHETIC_EXPORT_ACK_LOST');
++                    },
++                };
++            };
 +            diagnosticPending = nativeExportRouter.dispatch(
 +                { sender: window.webContents, senderFrame: window.webContents.mainFrame },
 +                { op: 'start', id: 1, format: 'json', scope: { ids: [captureId] } },
@@ -111,9 +129,51 @@
      });
  
 +    app.on('will-quit', () => {
++        diagnosticWillQuit = true;
 +        if (quit.phase === 'ready' && diagnosticPassed)
 +            console.log('HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED');
 +    });
      app.on('window-all-closed', () => app.quit());
      app.on('before-quit', (event) => {
          if (quit.phase === 'ready') return;
+@@ -941,8 +1007,38 @@
+                     console.warn('Connection attempt ended before quit:', quitConnectionFailure);
+                 } catch {}
+             }
+-            if (outcome.status === 'ready') app.quit();
+-            else reportBlockedQuit(outcome.error);
++            if (outcome.status === 'ready') {
++                app.quit(); // Workflow rejects a normal exit or positive quit marker.
++            } else {
++                // The production quit controller has already returned blocked. Avoid the
++                // modal only in this isolated test and verify preservation before teardown.
++                void (async () => {
++                    const host = diagnosticActiveHost;
++                    const rc = (host as unknown as {
++                        ownedResultsExport?: { status(): unknown };
++                    } | undefined)?.ownedResultsExport;
++                    const current = observeNativeCapture(host);
++                    const error = await diagnosticPending?.then(
++                        () => undefined,
++                        (failure: unknown) => failure,
++                    );
++                    if (
++                        quit.phase !== 'blocked' || diagnosticWillQuit || !window || window.isDestroyed() ||
++                        !diagnosticSaveEntered || !host || !current ||
++                        nativeExportRouter?.state() !== 'unresolved' || rc?.status() !== 'unresolved' ||
++                        current.owners.export !== 0 || current.services.storeOpen ||
++                        !isCaptureExportCleanupFailure(error)
++                    ) throw Error('HUB_DIAGNOSTIC_NEGATIVE_WITNESS_INCOMPLETE');
++                    await diagnosticFixture.assertOriginal();
++                    if (diagnosticWillQuit || window.isDestroyed())
++                        throw Error('HUB_DIAGNOSTIC_QUIT_NOT_RETAINED');
++                    console.log('HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_BLOCKED');
++                    app.exit(42); // This sandbox has only a synthetic acknowledgement failure.
++                })().catch((error) => {
++                    console.error(error);
++                    app.exit(1);
++                });
++            }
+         });
+     });
+ }
