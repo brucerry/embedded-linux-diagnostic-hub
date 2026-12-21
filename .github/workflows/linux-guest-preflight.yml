@@ -1,0 +1,45 @@
+name: Linux installer VM capability preflight
+on:
+    push:
+        branches: [ci/v060-linux-guest-preflight-20261222]
+permissions: {}
+jobs:
+    host-capability:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 2
+        steps:
+            - name: Check stock runner guest prerequisites without making changes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+                  python3 -I -B - <<'PY'
+                  import errno
+                  import fcntl
+                  import os
+                  import shutil
+                  import stat
+
+                  def kvm_status():
+                      try:
+                          if not stat.S_ISCHR(os.stat('/dev/kvm', follow_symlinks=False).st_mode):
+                              return 'not-device'
+                          fd = os.open('/dev/kvm', os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+                          try:
+                              # KVM_GET_API_VERSION; does not create a guest or alter device state.
+                              return 'api-12' if fcntl.ioctl(fd, 0xAE00, 0) == 12 else 'wrong-api'
+                          finally:
+                              os.close(fd)
+                      except OSError as exc:
+                          return {
+                              errno.ENOENT: 'not-present',
+                              errno.EACCES: 'not-permitted',
+                              errno.EPERM: 'not-permitted',
+                          }.get(exc.errno, 'unavailable')
+
+                  free = shutil.disk_usage(os.environ['RUNNER_TEMP']).free
+                  print('HUB_GUEST_KVM=' + kvm_status())
+                  print('HUB_GUEST_QEMU=' + ('present' if shutil.which('qemu-system-x86_64') else 'not-present'))
+                  print('HUB_GUEST_SCRATCH_6GIB=' + ('available' if free >= 6 * 1024**3 else 'insufficient'))
+                  PY
