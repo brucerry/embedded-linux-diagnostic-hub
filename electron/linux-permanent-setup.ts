@@ -532,10 +532,16 @@ export function linuxPermanentSetupCIRefusal(owner: object) {
     const state = owners.get(owner);
     if (!state || state.phase !== 'retained-unknown') return 'unavailable';
     const stage = state.failureFrom ?? 'transaction';
-    const primary = state.primary instanceof Error ? state.primary.message : '';
+    const message = state.primary instanceof Error ? state.primary.message : '';
+    // Known model messages are mapped to fixed codes; never print arbitrary Error text.
+    const primary = message === 'busy or uninspectable model slot' ? 'LINUX_MODEL_ACTIVITY_UNVERIFIED'
+        : message === 'complete parent identities required' ? 'LINUX_MODEL_PARENT_SET'
+        : message === 'aliased model parents' ? 'LINUX_MODEL_PARENT_ALIAS'
+        : message === 'source parent binding differs' ? 'LINUX_MODEL_SOURCE_BINDING'
+        : message === 'model unverified bytes' ? 'LINUX_MODEL_SOURCE_BYTES' : message;
     const backend = state.preparation?.diagnostics().backend.code ?? '';
     const allowed = (value: string) =>
         /^(?:NATIVE_|LINUX_|ERR_DH_)[A-Z0-9_]{1,64}$/.test(value) ? value : 'unclassified';
-    return (['source', 'preparing', 'review', 'transaction', 'uninstall-current'].includes(stage)
+    return (['source', 'preparing', 'prompt', 'fresh-review', 'launch', 'transaction', 'uninstall-current'].includes(stage)
         ? stage : 'other') + ':' + allowed(primary) + ':' + allowed(backend);
 }
