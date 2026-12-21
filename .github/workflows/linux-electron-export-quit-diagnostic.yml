@@ -1,4 +1,4 @@
-name: Apple Silicon Electron export quit diagnostic
+name: Apple Silicon Hub desktop quit diagnostic
 on:
     push:
         branches: [ci/v060-native-export-quit-smoke-20261222]
@@ -8,7 +8,7 @@ jobs:
     quit-smoke:
         if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
         runs-on: macos-15
-        timeout-minutes: 9
+        timeout-minutes: 14
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -34,6 +34,10 @@ jobs:
                   b93167dae18ebed916b12a908d7f558811eb621a2605599dfbaedd26d1920154  tests/memory-product-electron-export-quit-diagnostic.ts
                   f97191799a3318be3b964860e2ac2559562d272e43b1d06177460eb292061ed6  tests/fixtures/memory-product-export-custody-diagnostic.ts
                   4c65d5136203ce5cc58bb440eb69e618b573d27105bdf2c4a529c246654ce426  tests/fixtures/memory-product-native-main-state.ts
+                  00e61d84ff7364a40f9d7c598736f0c3f4820d0b821354d5c4ed1e05d912ba30  electron/main.ts
+                  326f3a6f8844f885ac8f8a370f68c54243a9701c39c10269eacdc51ee5d4d103  electron/preload.ts
+                  048e24451d7dc41735cc2883cbf18458ee467ce8d06c0f174c995eae013ae895  tests/fixtures/memory-product-main-quit-fixture.ts
+                  42fad518cb2ed26a9cfa193fac856eb6d4e79775cc830516fdc4836ec713d4e0  tests/fixtures/memory-product-main-quit-overlay.patch
                   HASHES
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:
@@ -54,17 +58,30 @@ jobs:
                   node node_modules/electron/install.js
                   exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
                   test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
-            - name: Verify sandboxed Electron cancels the export and completes ordinary quit
+            - name: Build the isolated desktop diagnostic with Hub renderer and preload
               shell: bash
-              timeout-minutes: 2
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  git apply --check tests/fixtures/memory-product-main-quit-overlay.patch
+                  git apply tests/fixtures/memory-product-main-quit-overlay.patch
+                  test "$(git diff --name-only)" = electron/main.ts
+                  printf '%s  %s\n' 632f0ddd9ac5750291256fedec3a530b4678106702de6f500900c90ffb6d16c7 electron/main.ts | shasum -a 256 -c
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  npm run build
+                  test -s dist/index.html
+                  test -s dist-electron/preload.cjs
+                  node --check dist-electron/main.cjs
+            - name: Verify Hub desktop cancels the in-flight export on ordinary sandboxed quit
+              shell: bash
+              timeout-minutes: 3
               run: |
                   set -euo pipefail
                   umask 077
-                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-electron-shutdown-XXXXXXXX")"
-                  export HUB_PRIVATE_ELECTRON_SMOKE="$scratch"
-                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-main-quit-XXXXXXXX")"
+                  mkdir -m 700 "$scratch/profile"
+                  profile="$(node -e 'console.log(require("node:fs").realpathSync(process.argv[1]))' "$scratch/profile")"
+                  export HUB_PRIVATE_MAIN_QUIT_SMOKE="$scratch"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
-                  node node_modules/esbuild/bin/esbuild tests/memory-product-electron-export-quit-diagnostic.ts --bundle --platform=node --format=cjs --external:electron --outfile="$scratch/smoke.cjs"
-                  node --check "$scratch/smoke.cjs"
-                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$scratch/smoke.cjs" --disable-background-networking | tee "$scratch/smoke.log"
-                  grep -Fxq HUB_NATIVE_EXPORT_QUIT_DIAGNOSTIC_PASSED "$scratch/smoke.log"
+                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$PWD" --user-data-dir="$profile" --disable-background-networking | tee "$scratch/main.log"
+                  grep -Fxq HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED "$scratch/main.log"

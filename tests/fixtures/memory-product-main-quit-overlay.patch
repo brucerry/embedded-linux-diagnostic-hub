@@ -1,0 +1,119 @@
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -1,3 +1,5 @@
++import { createMainQuitFixture } from '../tests/fixtures/memory-product-main-quit-fixture';
++import { assertNativeExportCustodyRetired } from '../tests/fixtures/memory-product-export-custody-diagnostic';
+ import { createNativeExportRouter } from './native-export-router';
+ import { isCaptureExportCleanupFailure } from './capture-store';
+ import { DesktopConnectionAttempts } from './connection-attempts';
+@@ -77,6 +79,11 @@
+     launchTiming.mark('main-module-body');
+ }
+ 
++const diagnosticProfile = app.commandLine.getSwitchValue('user-data-dir');
++const diagnosticFixture = createMainQuitFixture(diagnosticProfile);
++let diagnosticPassed = false;
++let diagnosticSaveEntered = false;
++let diagnosticPending: Promise<'dismissed' | 'cancelled' | 'saved'> | undefined;
+ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
+     void setupWorkerMain(app, shell, dialog)
+         .then((code) => app.exit(code))
+@@ -105,6 +112,7 @@
+         });
+         launchTiming?.mark('main-startup-selection-returned');
+         const profile = canonicalProfilePath(startup.profilePath || app.getPath('userData'));
++        if (profile !== diagnosticProfile) throw Error('HUB_DIAGNOSTIC_STARTUP_PROFILE_CHANGED');
+         app.setPath('userData', profile);
+         app.setPath('sessionData', profile);
+         ownsProfile = app.requestSingleInstanceLock();
+@@ -216,13 +224,39 @@
+                 joinSsh: () => ssh.joinCleanup(),
+                 finishConsole: () => consoleService.finishShutdown(),
+                 shutdownCapture: async () => {
+-                    const outcomes = await Promise.allSettled([
++                    let diagnosticCapture: NativeCaptureHost | undefined;
++                    const draining = Promise.allSettled([
+                         Promise.resolve().then(() => nativeExportRouter?.drain()),
+-                        Promise.resolve(snapshot.capture).then((host) => host?.shutdown()),
++                        Promise.resolve(snapshot.capture).then((host) => {
++                            diagnosticCapture = host;
++                            return host?.shutdown();
++                        }),
+                     ]);
++                    if (diagnosticSaveEntered) queueMicrotask(diagnosticFixture.releaseDestination);
++                    const outcomes = await draining;
+                     const failures = outcomes.flatMap((row) =>
+                         row.status === 'rejected' ? [row.reason] : [],
+                     );
++                    // Private compile-only diagnostic; not an attestation or production entrypoint.
++                    try {
++                        const current = diagnosticCapture as unknown as {
++                            ownedResultsExport?: { status(): unknown };
++                            exports?: ReadonlySet<unknown>;
++                        } | undefined;
++                        assertNativeExportCustodyRetired({
++                            // This diagnostic covers capture-opened runs only, not never-opened provenance.
++                            captureSeen: true,
++                            readRouter: () => nativeExportRouter?.state(),
++                            readHost: () => current?.ownedResultsExport?.status(),
++                            readPendingWrites: () => current?.exports?.size,
++                        });
++                        if ((await diagnosticPending) !== 'cancelled')
++                            throw Error('HUB_DIAGNOSTIC_EXPORT_NOT_CANCELLED');
++                        await diagnosticFixture.assertOriginal();
++                        diagnosticPassed = failures.length === 0;
++                    } catch (error) {
++                        failures.push(error);
++                    }
+                     if (failures.length)
+                         throw new AggregateError(
+                             [...new Set(failures)],
+@@ -257,16 +291,7 @@
+         return (captureHostPromise ??= NativeCaptureHost.open(
+             app.getPath('userData'),
+             { profileOwned: true },
+-            async (format) => {
+-                const extensions = { json: 'json', csv: 'csv', markdown: 'md', text: 'txt' };
+-                const result = await dialog.showSaveDialog(window, {
+-                    title: 'Export stored command captures',
+-                    defaultPath: 'automation-results.' + extensions[format],
+-                    filters: [{ name: format.toUpperCase(), extensions: [extensions[format]] }],
+-                    properties: ['showOverwriteConfirmation'],
+-                });
+-                return result.canceled ? null : (result.filePath ?? null);
+-            },
++            diagnosticFixture.destination,
+         ).catch((error) => {
+             captureHostPromise = undefined;
+             throw error;
+@@ -924,8 +949,30 @@
+         launchTiming?.mark('main-load-url-start');
+         await window.loadURL(appUrl);
+         launchTiming?.mark('main-load-url-resolved');
++        try {
++            if (!nativeExportRouter) throw Error('HUB_DIAGNOSTIC_ROUTER_MISSING');
++            const host = await captureHost();
++            const captureId = await diagnosticFixture.seed(host);
++            diagnosticPending = nativeExportRouter.dispatch(
++                { sender: window.webContents, senderFrame: window.webContents.mainFrame },
++                { op: 'start', id: 1, format: 'json', scope: { ids: [captureId] } },
++            );
++            void diagnosticPending.catch(() => {});
++            await diagnosticFixture.entered;
++            diagnosticSaveEntered = true;
++            if (nativeExportRouter.state() !== 'active')
++                throw Error('HUB_DIAGNOSTIC_ROUTER_NOT_ACTIVE');
++            app.quit();
++        } catch (error) {
++            console.error(error);
++            app.exit(1);
++        }
+     });
+ 
++    app.on('will-quit', () => {
++        if (quit.phase === 'ready' && diagnosticPassed)
++            console.log('HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED');
++    });
+     app.on('window-all-closed', () => app.quit());
+     app.on('before-quit', (event) => {
+         if (quit.phase === 'ready') return;
