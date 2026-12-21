@@ -5,6 +5,7 @@ import {
     linuxPermanentArguments,
     runLinuxPermanentSetup,
     linuxPermanentSetupDiagnostics,
+    linuxPermanentSetupCIRefusal,
 } from '../electron/linux-permanent-setup';
 import { linuxTerminalPrompt } from '../electron/linux-setup-prompts';
 import { isUnmanagedPortableUpdate } from '../electron/linux-portable-update-refusal';
@@ -79,6 +80,13 @@ export async function linuxSetupInstallEntry(args: string[]) {
             process.stdout.write(
                 'Linux setup stopped with retained unresolved ownership. Preserve this process and its artifacts.\n',
             );
+            if (
+                process.env.DIAGNOSTIC_HUB_CI_SETUP_CUSTODY === '1' &&
+                path.basename(home).startsWith('.hub-package-') &&
+                choices.root === path.join(home, 'installed') &&
+                sourceRoot === path.join(home, 'envelope')
+            )
+                process.stdout.write('HUB_CI_SETUP_REFUSAL=' + linuxPermanentSetupCIRefusal(result.owner) + '\n');
         } catch {
             // Preserve the existing operation failure and unresolved owners.
         }

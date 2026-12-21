@@ -3,6 +3,7 @@ import errno
 import os
 import pathlib
 import pty
+import re
 import select
 import sys
 import time
@@ -22,6 +23,7 @@ def run():
     env = {
         'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': str(home),
         'XDG_CONFIG_HOME': str(home / 'config'), 'XDG_DATA_HOME': str(home / 'data'),
+        'DIAGNOSTIC_HUB_CI_SETUP_CUSTODY': '1',
     }
     argv = [str(entry), '--operation', 'install', '--menu', '--terminal',
             '--no-launch', '--version', version, '--install-directory', str(target)]
@@ -69,6 +71,9 @@ def run():
                  else 'refused' if b'refused this operation' in output
                  else 'unsupported packaged entry' if b'entry unavailable' in output
                  else 'no expected completion')
+        details = re.search(rb'HUB_CI_SETUP_REFUSAL=[a-z-]+:[A-Z_a-z0-9]+:[A-Z_a-z0-9]+(?=\r?\n)', output)
+        if details:
+            print(details.group(0).decode('ascii'), file=sys.stderr)
         raise RuntimeError(f'PACKAGED_MENU_INSTALL_NONPASS: prompt={submitted}, status={status}, {known}')
     print('PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK')
 

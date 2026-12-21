@@ -112,6 +112,7 @@ const owners = new WeakMap<
         candidate?: unknown;
         primarySet: boolean;
         primary?: unknown;
+        failureFrom?: string;
     }
 >();
 
@@ -502,6 +503,7 @@ export async function runLinuxPermanentSetup(
                   : 'refused';
         return Object.freeze({ status: state.phase, owner, result });
     } catch (error) {
+        state.failureFrom = state.phase;
         state.primarySet = true;
         state.primary = error; // Preserve Error, undefined and any returned owner without a retry.
         state.candidate ??= linuxNativeHostFailureCustody(error);
@@ -522,4 +524,18 @@ export function linuxPermanentSetupDiagnostics(owner: object) {
         uninstall: state.uninstall?.diagnostics(),
         launch: state.launch?.summary(),
     });
+}
+
+
+/** Diagnostic branch only. Summarize the first refusal without paths, stack or payload. */
+export function linuxPermanentSetupCIRefusal(owner: object) {
+    const state = owners.get(owner);
+    if (!state || state.phase !== 'retained-unknown') return 'unavailable';
+    const stage = state.failureFrom ?? 'transaction';
+    const primary = state.primary instanceof Error ? state.primary.message : '';
+    const backend = state.preparation?.diagnostics().backend.code ?? '';
+    const allowed = (value: string) =>
+        /^(?:NATIVE_|LINUX_|ERR_DH_)[A-Z0-9_]{1,64}$/.test(value) ? value : 'unclassified';
+    return (['source', 'preparing', 'review', 'transaction', 'uninstall-current'].includes(stage)
+        ? stage : 'other') + ':' + allowed(primary) + ':' + allowed(backend);
 }
