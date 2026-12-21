@@ -1,4 +1,4 @@
-name: Apple Silicon Hub blocked-quit diagnostic
+name: Apple Silicon Hub SSH retirement diagnostic
 on:
     push:
         branches: [ci/v060-native-export-quit-smoke-20261222]
@@ -37,7 +37,14 @@ jobs:
                   00e61d84ff7364a40f9d7c598736f0c3f4820d0b821354d5c4ed1e05d912ba30  electron/main.ts
                   326f3a6f8844f885ac8f8a370f68c54243a9701c39c10269eacdc51ee5d4d103  electron/preload.ts
                   048e24451d7dc41735cc2883cbf18458ee467ce8d06c0f174c995eae013ae895  tests/fixtures/memory-product-main-quit-fixture.ts
-                  c96ee11d53955fd23dbd7ec350cbaeb65c6c240d60587df047ab0ad840f2f567  tests/fixtures/memory-product-main-quit-overlay.patch
+                  b2384dbf9f2ff5fd27beb074df0b9fdf2aa76eee73352bbcdd5dbb50312978ef  tests/fixtures/memory-product-main-quit-overlay.patch
+                  343e25b931f4e23ee5b2eeb7d47a6bad2197a60002d1b85286d90fa1cd58a36f  tests/fixtures/memory-product-ssh-custody-diagnostic.ts
+                  24309056c7defddb5bd865f074cf9d91e7cec480a01a196fd11d40ac9b1f7e48  tests/fixtures/memory-product-host-ownership.ts
+                  4f516cd89c9663c92b23a7323b2be88ed99d70ae2f79b80b228f9897b6246c6b  backend/ssh/monitor.ts
+                  f62f68a1e783820f37aa5d427d9951b7eaba3271053b5431180c741ce8023857  backend/ssh/session.ts
+                  cf597c9614f5199f088cb0a8ffa722aec53b160b0385962d1aaa8b8e8693f818  backend/ssh/stream-host.ts
+                  0756355f8d35f2984df22423d75706974d941242fca618ebd1d9fa730e6824a2  electron/connection-attempts.ts
+                  dbf1db597252f0cdea41a41ace50d7922180195bdd377e96e3ce6e7f2ee3b17d  shared/quit-cleanup.ts
                   HASHES
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
               with:
@@ -66,13 +73,13 @@ jobs:
                   git apply --check tests/fixtures/memory-product-main-quit-overlay.patch
                   git apply tests/fixtures/memory-product-main-quit-overlay.patch
                   test "$(git diff --name-only)" = electron/main.ts
-                  printf '%s  %s\n' 09cbb5b4a0b7fa63aa5e86a280bd0bd635e2bf0d2ff064ca4a6c242014d3c901 electron/main.ts | shasum -a 256 -c
+                  printf '%s  %s\n' eea577ab248fd343b9d703b60b60324e159cb77ddf02ed5a6b42615d2b732f59 electron/main.ts | shasum -a 256 -c
                   export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
                   npm run build
                   test -s dist/index.html
                   test -s dist-electron/preload.cjs
                   node --check dist-electron/main.cjs
-            - name: Verify Hub blocks ordinary sandboxed quit when export cleanup is unconfirmed
+            - name: Verify Hub waits for SSH cancellation before ordinary sandboxed quit
               shell: bash
               timeout-minutes: 3
               run: |
@@ -83,8 +90,5 @@ jobs:
                   profile="$(node -e 'console.log(require("node:fs").realpathSync(process.argv[1]))' "$scratch/profile")"
                   export HUB_PRIVATE_MAIN_QUIT_SMOKE="$scratch"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
-                  status=0
-                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$PWD" --user-data-dir="$profile" --disable-background-networking | tee "$scratch/main.log" || status=$?
-                  test "$status" -eq 42
-                  grep -Fxq HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_BLOCKED "$scratch/main.log"
-                  if grep -Fxq HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED "$scratch/main.log"; then exit 1; fi
+                  node_modules/electron/dist/Electron.app/Contents/MacOS/Electron "$PWD" --user-data-dir="$profile" --disable-background-networking | tee "$scratch/main.log"
+                  grep -Fxq HUB_PRODUCT_ENTRY_SSH_QUIT_DIAGNOSTIC_PASSED "$scratch/main.log"

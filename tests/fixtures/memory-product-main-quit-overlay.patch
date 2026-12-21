@@ -1,13 +1,13 @@
 --- a/electron/main.ts
 +++ b/electron/main.ts
 @@ -1,3 +1,6 @@
-+import { observeNativeCapture } from '../tests/fixtures/memory-product-native-main-state';
++import { assertNativeSshOwnersRetired } from '../tests/fixtures/memory-product-ssh-custody-diagnostic';
 +import { createMainQuitFixture } from '../tests/fixtures/memory-product-main-quit-fixture';
 +import { assertNativeExportCustodyRetired } from '../tests/fixtures/memory-product-export-custody-diagnostic';
  import { createNativeExportRouter } from './native-export-router';
  import { isCaptureExportCleanupFailure } from './capture-store';
  import { DesktopConnectionAttempts } from './connection-attempts';
-@@ -77,6 +80,13 @@
+@@ -77,6 +80,15 @@
      launchTiming.mark('main-module-body');
  }
  
@@ -15,13 +15,15 @@
 +const diagnosticFixture = createMainQuitFixture(diagnosticProfile);
 +let diagnosticPassed = false;
 +let diagnosticSaveEntered = false;
-+let diagnosticWillQuit = false;
-+let diagnosticActiveHost: NativeCaptureHost | undefined;
++let diagnosticSshSettled = false;
++let diagnosticSshWaited = false;
++let diagnosticSshRetired = false;
++let diagnosticReleaseSsh: (() => void) | undefined;
 +let diagnosticPending: Promise<'dismissed' | 'cancelled' | 'saved'> | undefined;
  if (process.argv.includes('--diagnostic-hub-setup-worker')) {
      void setupWorkerMain(app, shell, dialog)
          .then((code) => app.exit(code))
-@@ -105,6 +115,7 @@
+@@ -105,6 +117,7 @@
          });
          launchTiming?.mark('main-startup-selection-returned');
          const profile = canonicalProfilePath(startup.profilePath || app.getPath('userData'));
@@ -29,8 +31,36 @@
          app.setPath('userData', profile);
          app.setPath('sessionData', profile);
          ownsProfile = app.requestSingleInstanceLock();
-@@ -216,13 +227,39 @@
-                 joinSsh: () => ssh.joinCleanup(),
+@@ -204,7 +217,16 @@
+         }) =>
+             runQuitCleanup({
+                 joinUpdate: () => updateOwnership.shutdown(),
+-                cancelConnection: () => snapshot.connection?.controller.abort(),
++                cancelConnection: () => {
++                    snapshot.connection?.controller.abort();
++                    if (diagnosticReleaseSsh) setImmediate(() => {
++                        diagnosticSshWaited =
++                            quit.phase === 'waiting' &&
++                            snapshot.connection?.controller.signal.aborted === true &&
++                            connectionAttempts.busy && !diagnosticSshSettled;
++                        diagnosticReleaseSsh?.();
++                    });
++                },
+                 clearHostVerification: () => hostVerification.clear(),
+                 disconnect: () => ssh.clear(),
+                 prepareConsole: () => consoleService.prepareShutdown(),
+@@ -213,16 +235,48 @@
+                         snapshot.connection?.done,
+                     );
+                 },
+-                joinSsh: () => ssh.joinCleanup(),
++                joinSsh: async () => {
++                    await ssh.joinCleanup();
++                    if (!diagnosticSshWaited || !diagnosticSshSettled)
++                        throw Error('HUB_DIAGNOSTIC_SSH_JOIN_NOT_OBSERVED');
++                    assertNativeSshOwnersRetired(ssh, connectionAttempts);
++                    diagnosticSshRetired = true;
++                },
                  finishConsole: () => consoleService.finishShutdown(),
                  shutdownCapture: async () => {
 -                    const outcomes = await Promise.allSettled([
@@ -71,7 +101,7 @@
                      if (failures.length)
                          throw new AggregateError(
                              [...new Set(failures)],
-@@ -257,16 +294,7 @@
+@@ -257,16 +311,7 @@
          return (captureHostPromise ??= NativeCaptureHost.open(
              app.getPath('userData'),
              { profileOwned: true },
@@ -89,7 +119,7 @@
          ).catch((error) => {
              captureHostPromise = undefined;
              throw error;
-@@ -924,8 +952,46 @@
+@@ -924,8 +969,43 @@
          launchTiming?.mark('main-load-url-start');
          await window.loadURL(appUrl);
          launchTiming?.mark('main-load-url-resolved');
@@ -97,21 +127,6 @@
 +            if (!nativeExportRouter) throw Error('HUB_DIAGNOSTIC_ROUTER_MISSING');
 +            const host = await captureHost();
 +            const captureId = await diagnosticFixture.seed(host);
-+            diagnosticActiveHost = host;
-+            const target = (host as unknown as {
-+                store: { pin(): Promise<{ through: number; release(): Promise<void> }> };
-+            }).store;
-+            const originalPin = target.pin.bind(target);
-+            target.pin = async () => {
-+                const pin = await originalPin();
-+                return {
-+                    through: pin.through,
-+                    async release() {
-+                        await pin.release();
-+                        throw Error('HUB_DIAGNOSTIC_SYNTHETIC_EXPORT_ACK_LOST');
-+                    },
-+                };
-+            };
 +            diagnosticPending = nativeExportRouter.dispatch(
 +                { sender: window.webContents, senderFrame: window.webContents.mainFrame },
 +                { op: 'start', id: 1, format: 'json', scope: { ids: [captureId] } },
@@ -121,6 +136,19 @@
 +            diagnosticSaveEntered = true;
 +            if (nativeExportRouter.state() !== 'active')
 +                throw Error('HUB_DIAGNOSTIC_ROUTER_NOT_ACTIVE');
++            let entered!: () => void;
++            const enteredPromise = new Promise<void>((resolve) => { entered = resolve; });
++            const held = new Promise<void>((resolve) => { diagnosticReleaseSsh = resolve; });
++            void connectionAttempts.connect('d'.repeat(32), async () => {
++                entered();
++                await held;
++            }).then(
++                () => { diagnosticSshSettled = true; },
++                () => { diagnosticSshSettled = true; },
++            );
++            await enteredPromise;
++            if (!connectionAttempts.busy || ssh.hasResources)
++                throw Error('HUB_DIAGNOSTIC_SSH_TEST_PRECONDITION');
 +            app.quit();
 +        } catch (error) {
 +            console.error(error);
@@ -129,51 +157,9 @@
      });
  
 +    app.on('will-quit', () => {
-+        diagnosticWillQuit = true;
-+        if (quit.phase === 'ready' && diagnosticPassed)
-+            console.log('HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_PASSED');
++        if (quit.phase === 'ready' && diagnosticPassed && diagnosticSshRetired)
++            console.log('HUB_PRODUCT_ENTRY_SSH_QUIT_DIAGNOSTIC_PASSED');
 +    });
      app.on('window-all-closed', () => app.quit());
      app.on('before-quit', (event) => {
          if (quit.phase === 'ready') return;
-@@ -941,8 +1007,38 @@
-                     console.warn('Connection attempt ended before quit:', quitConnectionFailure);
-                 } catch {}
-             }
--            if (outcome.status === 'ready') app.quit();
--            else reportBlockedQuit(outcome.error);
-+            if (outcome.status === 'ready') {
-+                app.quit(); // Workflow rejects a normal exit or positive quit marker.
-+            } else {
-+                // The production quit controller has already returned blocked. Avoid the
-+                // modal only in this isolated test and verify preservation before teardown.
-+                void (async () => {
-+                    const host = diagnosticActiveHost;
-+                    const rc = (host as unknown as {
-+                        ownedResultsExport?: { status(): unknown };
-+                    } | undefined)?.ownedResultsExport;
-+                    const current = observeNativeCapture(host);
-+                    const error = await diagnosticPending?.then(
-+                        () => undefined,
-+                        (failure: unknown) => failure,
-+                    );
-+                    if (
-+                        quit.phase !== 'blocked' || diagnosticWillQuit || !window || window.isDestroyed() ||
-+                        !diagnosticSaveEntered || !host || !current ||
-+                        nativeExportRouter?.state() !== 'unresolved' || rc?.status() !== 'unresolved' ||
-+                        current.owners.export !== 0 || current.services.storeOpen ||
-+                        !isCaptureExportCleanupFailure(error)
-+                    ) throw Error('HUB_DIAGNOSTIC_NEGATIVE_WITNESS_INCOMPLETE');
-+                    await diagnosticFixture.assertOriginal();
-+                    if (diagnosticWillQuit || window.isDestroyed())
-+                        throw Error('HUB_DIAGNOSTIC_QUIT_NOT_RETAINED');
-+                    console.log('HUB_PRODUCT_ENTRY_QUIT_DIAGNOSTIC_BLOCKED');
-+                    app.exit(42); // This sandbox has only a synthetic acknowledgement failure.
-+                })().catch((error) => {
-+                    console.error(error);
-+                    app.exit(1);
-+                });
-+            }
-         });
-     });
- }
