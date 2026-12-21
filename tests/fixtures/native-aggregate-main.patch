@@ -1,0 +1,58 @@
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -0,0 +1 @@
++import { createPrivateNativeSaveFixture } from '../tests/fixtures/memory-product-native-save-main-fixture';
+@@ -90,0 +92,13 @@
++    const diagnosticProfile = app.commandLine.getSwitchValue('user-data-dir');
++    let diagnosticDownloads = 0;
++    const diagnosticFixture = createPrivateNativeSaveFixture(diagnosticProfile, {
++        frame: () => ({
++            url: window.webContents.mainFrame.url,
++            mainFrame: window.webContents.mainFrame.parent === null,
++        }),
++        router: () => {
++            if (!nativeExportRouter) throw Error('Private Results router unavailable.');
++            return nativeExportRouter.state();
++        },
++        downloadEvents: () => diagnosticDownloads,
++    });
+@@ -107,0 +122 @@
++        if (profile !== diagnosticProfile) throw Error('Private Results profile changed.');
+@@ -260,10 +275 @@
+-            async (format) => {
+-                const extensions = { json: 'json', csv: 'csv', markdown: 'md', text: 'txt' };
+-                const result = await dialog.showSaveDialog(window, {
+-                    title: 'Export stored command captures',
+-                    defaultPath: 'automation-results.' + extensions[format],
+-                    filters: [{ name: format.toUpperCase(), extensions: [extensions[format]] }],
+-                    properties: ['showOverwriteConfirmation'],
+-                });
+-                return result.canceled ? null : (result.filePath ?? null);
+-            },
++            diagnosticFixture.destination,
+@@ -926,0 +933,25 @@
++        const contents = window.webContents as typeof window.webContents & {
++            getLastWebPreferences?(): {
++                sandbox?: boolean;
++                contextIsolation?: boolean;
++                nodeIntegration?: boolean;
++            };
++        };
++        const preferences = contents.getLastWebPreferences?.();
++        if (!preferences?.sandbox || !preferences.contextIsolation || preferences.nodeIntegration)
++            throw Error('Private Results renderer sandbox prerequisites not met.');
++        window.webContents.session.on('will-download', () => { diagnosticDownloads++; });
++        await diagnosticFixture.seed(await captureHost());
++        // Hosted driver attaches to this private main process only; no IPC/preload is added.
++        Object.defineProperty(globalThis, '__hubPrivateResultsSave', {
++            configurable: false,
++            enumerable: false,
++            value: Object.freeze({
++                snapshot: diagnosticFixture.snapshot,
++                prepareHeldReadCancellation: diagnosticFixture.prepareHeldReadCancellation,
++                readReached: diagnosticFixture.readReached,
++                cancelReached: diagnosticFixture.cancelReached,
++                releaseAndResumeSyntheticRead: diagnosticFixture.releaseAndResumeSyntheticRead,
++                releaseIfStillHeld: diagnosticFixture.releaseIfStillHeld,
++            }),
++        });
