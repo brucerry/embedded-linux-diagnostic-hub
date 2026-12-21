@@ -8,7 +8,7 @@ jobs:
     linux-prerequisite:
         if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
         runs-on: ubuntu-24.04
-        timeout-minutes: 8
+        timeout-minutes: 15
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
               with:
@@ -44,3 +44,40 @@ jobs:
                   "$HUB_PRIVATE_NODE" --import tsx --test \
                     --test-name-pattern="native menu recovery inspects physical files" \
                     tests/linux-native-backend.test.ts
+            - name: Build and verify the private diagnostic Linux packages
+              shell: bash
+              timeout-minutes: 8
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  sha256sum release/Diagnostic-Hub-linux-x64.AppImage release/Diagnostic-Hub-linux-x64.tar.gz
+            - name: Verify the packaged Electron runtime can load the exact native component
+              shell: bash
+              timeout-minutes: 2
+              run: |
+                  set -euo pipefail
+                  app="$PWD/release/linux-unpacked"
+                  native="$app/resources/diagnostic_hub_rename_noreplace.node"
+                  cmp dist-electron/linux-setup-install.cjs "$app/resources/linux-setup-install.cjs"
+                  cmp dist-linux-native/diagnostic_hub_rename_noreplace.node "$native"
+                  timeout 15 env ELECTRON_RUN_AS_NODE=1 "$app/diagnostic-hub" -e '
+                      const assert = require("node:assert/strict");
+                      assert.ok(process.versions.electron);
+                      assert.equal(process.platform, "linux");
+                      assert.equal(process.arch, "x64");
+                      const native = require(process.argv[1]);
+                      assert.equal(native.abiVersion, 2);
+                      assert.equal(native.napiVersion, 8);
+                      assert.equal(native.statusVersion, 1);
+                      assert.equal(typeof native.renameNoReplace, "function");
+                      assert.equal(typeof native.unlinkOwned, "function");
+                      process.stdout.write("PACKAGED_NATIVE_ABI2_READBACK_OK\n");
+                  ' "$native"
