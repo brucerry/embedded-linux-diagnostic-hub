@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { constants } from 'node:fs';
-import type { Server } from 'node:net';
+import { createServer, type Server } from 'node:net';
 import { createHash } from 'node:crypto';
 import {
     createLinuxNativeBackend,
@@ -2238,4 +2238,45 @@ test('MN9 M1 journal metadata remains private even though retained desktop files
         original,
     );
     assert.equal(f.node(f.marker).bytes.toString(), 'retained-profile-marker');
+});
+
+async function checkMenuRecoveryReservation(useNativeSocket: boolean) {
+    const { observeLinuxMenuRecovery } = await import('../electron/linux-menu-recovery-observation.ts');
+    const f = fixture();
+    const window = { startedMs: 0, deadlineMs: 120000, now: () => 1 };
+    // The socket is real in hosted CI; process and file identity remain fixture inputs.
+    const backend = useNativeSocket
+        ? createLinuxNativeBackend(f.plan, window, { ...f.ops, server: () => createServer() })
+        : f.backend();
+    const held = await acquire(f, backend);
+    assert.ok(held);
+    const digest = 'a'.repeat(64);
+    let calls = 0;
+    const observe = async () => {
+        calls++;
+        return { intentSHA256: digest, original: 'verified-absent', staging: 'exact-owned' } as const;
+    };
+    try {
+        assert.equal(await observeLinuxMenuRecovery(
+            backend.kernel, held, window, 'move-issued', digest, observe,
+        ), 'staged-observed');
+        assert.equal(calls, 2);
+    } finally {
+        assert.equal(await backend.kernel.release(held.handle, held.identity), true);
+    }
+    assert.equal(await observeLinuxMenuRecovery(
+        backend.kernel, held, window, 'move-issued', digest, observe,
+    ), 'retain');
+    assert.equal(calls, 2);
+}
+
+test('menu recovery observer uses the concrete backend reservation', async () => {
+    await checkMenuRecoveryReservation(false);
+});
+
+test('menu recovery observer uses the native Linux reservation socket', {
+    skip: process.platform !== 'linux' || process.env.HUB_RUN_LIVE_MENU_LEASE !== '1',
+    timeout: 10_000,
+}, async () => {
+    await checkMenuRecoveryReservation(true);
 });
