@@ -52,6 +52,88 @@ jobs:
                   node_modules/.bin/electron-builder --mac dir --x64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
                   GITHUB_SHA="$HUB_FROZEN_SOURCE" node scripts/package-macos.mjs "release/mac/Diagnostic Hub.app" x64
                   test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Verify the receipt-only patch and bounded publication regression
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  receipt=scripts/lib/macos-installer-observation.mjs
+                  regression=tests/macos-installer-observation.test.mjs
+                  test "$(git hash-object "$receipt")" = b6becf1037bed58fd37840f028e6de20b2f70611
+                  test "$(git hash-object "$regression")" = d3567d537441fe2c50cdc2efb1ece191a1122b27
+                  patch="$(mktemp "$RUNNER_TEMP/hub-intel-evidence.XXXXXXXX")"
+                  # UTF-8 checked patch: no CLI, packaged app, evidence fields or bounds changes.
+                  node -e 'process.stdin.on("data", x => chunks.push(x)); const chunks=[]; process.stdin.on("end", () => process.stdout.write(Buffer.from(Buffer.concat(chunks).toString(),"base64")))' > "$patch" <<'PATCH_BASE64'
+                  LS0tIGEvc2NyaXB0cy9saWIvbWFjb3MtaW5zdGFsbGVyLW9ic2VydmF0aW9uLm1qcworKysgYi
+                  9zY3JpcHRzL2xpYi9tYWNvcy1pbnN0YWxsZXItb2JzZXJ2YXRpb24ubWpzCkBAIC05NSw4ICs5
+                  NSwxMSBAQAogICAgIGZvciAoY29uc3QgcGFydCBvZiBjb21tYW5kKQogICAgICAgICBhc3Nlcn
+                  Qub2sodHlwZW9mIHBhcnQgPT09ICdzdHJpbmcnICYmIHBhcnQubGVuZ3RoID4gMCAmJiBwYXJ0
+                  Lmxlbmd0aCA8PSA0MDk2KTsKIH0KLWZ1bmN0aW9uIGJvdW5kZWRKU09OKHZhbHVlLCBtYXhpbX
+                  VtKSB7Ci0gICAgY29uc3QgYnl0ZXMgPSBCdWZmZXIuZnJvbShKU09OLnN0cmluZ2lmeSh2YWx1
+                  ZSwgbnVsbCwgMikgKyAnXG4nLCAndXRmOCcpOworZnVuY3Rpb24gYm91bmRlZEpTT04odmFsdW
+                  UsIG1heGltdW0sIHsgY29tcGFjdElmTmVlZGVkID0gZmFsc2UgfSA9IHt9KSB7CisgICAgbGV0
+                  IGJ5dGVzID0gQnVmZmVyLmZyb20oSlNPTi5zdHJpbmdpZnkodmFsdWUsIG51bGwsIDIpICsgJ1
+                  xuJywgJ3V0ZjgnKTsKKyAgICAvLyBQcmVzZW50YXRpb24gd2hpdGVzcGFjZSBpcyBvcHRpb25h
+                  bDsgdGhlIGNvbXBsZXRlIHBheWxvYWQgYW5kIGJ5dGUgY2FwIGFyZSBub3QuCisgICAgaWYgKG
+                  NvbXBhY3RJZk5lZWRlZCAmJiBieXRlcy5sZW5ndGggPiBtYXhpbXVtKQorICAgICAgICBieXRl
+                  cyA9IEJ1ZmZlci5mcm9tKEpTT04uc3RyaW5naWZ5KHZhbHVlKSArICdcbicsICd1dGY4Jyk7Ci
+                  AgICAgYXNzZXJ0Lm9rKGJ5dGVzLmxlbmd0aCA8PSBtYXhpbXVtLCAnSW5zdGFsbGVyIGV2aWRl
+                  bmNlIGV4Y2VlZHMgaXRzIGNvbXBsZXRlIFVURi04IGJvdW5kLicpOwogICAgIHJldHVybiBieX
+                  RlczsKIH0KQEAgLTQzMSw3ICs0MzQsOSBAQAogICAgICAgICAgICAgICAgICAgICB9OwogICAg
+                  ICAgICAgICAgICAgIH0pLAogICAgICAgICAgICAgfTsKLSAgICAgICAgICAgIGNvbnN0IHJlY2
+                  VpcHRCeXRlcyA9IGJvdW5kZWRKU09OKHJlY2VpcHQsIElOU1RBTExFUl9SRUNFSVBUX0xJTUlU
+                  KTsKKyAgICAgICAgICAgIGNvbnN0IHJlY2VpcHRCeXRlcyA9IGJvdW5kZWRKU09OKHJlY2VpcH
+                  QsIElOU1RBTExFUl9SRUNFSVBUX0xJTUlULCB7CisgICAgICAgICAgICAgICAgY29tcGFjdElm
+                  TmVlZGVkOiB0cnVlLAorICAgICAgICAgICAgfSk7CiAgICAgICAgICAgICByZXR1cm4geyBzdG
+                  FnZUJ5dGVzLCByZWNlaXB0Qnl0ZXMgfTsKICAgICAgICAgfSwKICAgICB9KTsKLS0tIGEvdGVz
+                  dHMvbWFjb3MtaW5zdGFsbGVyLW9ic2VydmF0aW9uLnRlc3QubWpzCisrKyBiL3Rlc3RzL21hY2
+                  9zLWluc3RhbGxlci1vYnNlcnZhdGlvbi50ZXN0Lm1qcwpAQCAtNDIwLDYgKzQyMCw0MiBAQAog
+                  ICAgIGFzc2VydC5lcXVhbChyZWNlaXB0LmFydGlmYWN0c1swXS5ieXRlcywgNyk7CiB9KTsKIA
+                  ordGVzdCgnd2hpdGVzcGFjZS1vbmx5IHJlY2VpcHQgY29tcGFjdGlvbiBwcmVzZXJ2ZXMgY29t
+                  cGxldGUgSW50ZWwgZXZpZGVuY2UnLCBhc3luYyAoKSA9PiB7CisgICAgY29uc3QgY29tbWFuZC
+                  A9IFsKKyAgICAgICAgJy9zeW50aGV0aWMvJyArICfoqaYnLnJlcGVhdCgzMikgKyAnL25vZGUn
+                  LAorICAgICAgICAnL3N5bnRoZXRpYy8nICsgJ+ippicucmVwZWF0KDMyKSArICcvdGVzdHMvbW
+                  Fjb3MtaW5zdGFsbGVyLXNtb2tlLm1qcycsCisgICAgXTsKKyAgICBjb25zdCBvYnNlcnZhdGlv
+                  biA9IGNvbXBsZXRlZCh7IC4uLmlucHV0cygneDY0JyksIGNvbW1hbmQgfSk7CisgICAgY29uc3
+                  QgaW8gPSBtZW1vcnlJTygpOworICAgIGNvbnN0IHB1Ymxpc2hlZCA9IGF3YWl0IHB1Ymxpc2hN
+                  YWNJbnN0YWxsZXJPYnNlcnZhdGlvbihvYnNlcnZhdGlvbiwgJy9zeW50aGV0aWMvcm9vdCcsIG
+                  lvKTsKKyAgICBjb25zdCBieXRlcyA9IGlvLmZpbGVzLmdldChwdWJsaXNoZWQucmVjZWlwdFBh
+                  dGgpOworICAgIGNvbnN0IHJlY2VpcHQgPSBKU09OLnBhcnNlKGJ5dGVzKTsKKyAgICBjb25zdC
+                  BzdGFnZUJ5dGVzID0gaW8uZmlsZXMuZ2V0KCcvc3ludGhldGljL3Jvb3Qvc3RhZ2VzLmpzb24n
+                  KTsKKyAgICBjb25zdCBwcmV0dHkgPSBCdWZmZXIuZnJvbShKU09OLnN0cmluZ2lmeShyZWNlaX
+                  B0LCBudWxsLCAyKSArICdcbicsICd1dGY4Jyk7CisgICAgYXNzZXJ0Lm9rKHByZXR0eS5sZW5n
+                  dGggPiBJTlNUQUxMRVJfUkVDRUlQVF9MSU1JVCk7CisgICAgYXNzZXJ0Lm9rKGJ5dGVzLmxlbm
+                  d0aCA8PSBJTlNUQUxMRVJfUkVDRUlQVF9MSU1JVCk7CisgICAgYXNzZXJ0LmRlZXBFcXVhbChi
+                  eXRlcywgQnVmZmVyLmZyb20oSlNPTi5zdHJpbmdpZnkocmVjZWlwdCkgKyAnXG4nLCAndXRmOC
+                  cpKTsKKyAgICBhc3NlcnQuZXF1YWwocHVibGlzaGVkLnJlY2VpcHRTSEEyNTYsIGRpZ2VzdChi
+                  eXRlcykpOworICAgIGFzc2VydC5kZWVwRXF1YWwocmVjZWlwdC5jb21tYW5kLCBjb21tYW5kKT
+                  sKKyAgICBhc3NlcnQuZGVlcEVxdWFsKEpTT04ucGFyc2Uoc3RhZ2VCeXRlcykuY29tbWFuZCwg
+                  Y29tbWFuZCk7CisgICAgYXNzZXJ0LmVxdWFsKHJlY2VpcHQuc3RhdHVzLCAnYmxvY2tlZCcpOw
+                  orICAgIGFzc2VydC5lcXVhbChyZWNlaXB0LmV4aXRPYnNlcnZlZCwgZmFsc2UpOworICAgIGFz
+                  c2VydC5kZWVwRXF1YWwocmVjZWlwdC5jYXNlcy5tYXAoKGl0ZW0pID0+IGl0ZW0uaWQpLCBpbn
+                  N0YWxsZXJDYXNlcygnZGFyd2luLXg2NCcpKTsKKyAgICBmb3IgKGNvbnN0IGl0ZW0gb2YgcmVj
+                  ZWlwdC5jYXNlcykgeworICAgICAgICBhc3NlcnQuZXF1YWwoaXRlbS5xdWFsaWZpY2F0aW9uU3
+                  RhdHVzLCAndW52ZXJpZmllZCcpOworICAgICAgICBhc3NlcnQuZGVlcEVxdWFsKGl0ZW0uY29t
+                  bWFuZCwgY29tbWFuZCk7CisgICAgICAgIGFzc2VydC5kZWVwRXF1YWwoaXRlbS5ldmlkZW5jZS
+                  wgWworICAgICAgICAgICAgeyBwYXRoOiAnc3RhZ2VzLmpzb24nLCBieXRlczogc3RhZ2VCeXRl
+                  cy5sZW5ndGgsIHNoYTI1NjogZGlnZXN0KHN0YWdlQnl0ZXMpIH0sCisgICAgICAgIF0pOworIC
+                  AgIH0KK30pOworCit0ZXN0KCdhIHJlY2VpcHQgdGhhdCBmaXRzIHJldGFpbnMgaXRzIG9yaWdp
+                  bmFsIHByZXR0eSBlbmNvZGluZycsICgpID0+IHsKKyAgICBjb25zdCB7IHJlY2VpcHRCeXRlcy
+                  B9ID0gY29tcGxldGVkKCkuc2VyaWFsaXplKCk7CisgICAgY29uc3QgZXhwZWN0ZWQgPSBCdWZm
+                  ZXIuZnJvbShKU09OLnN0cmluZ2lmeShKU09OLnBhcnNlKHJlY2VpcHRCeXRlcyksIG51bGwsID
+                  IpICsgJ1xuJywgJ3V0ZjgnKTsKKyAgICBhc3NlcnQuZGVlcEVxdWFsKHJlY2VpcHRCeXRlcywg
+                  ZXhwZWN0ZWQpOworfSk7CisKIHRlc3QoJ2NvbXBsZXRlIFVURi04IHJlY2VpcHQgZ3VhcmQgcn
+                  VucyBiZWZvcmUgYW55IGFsbG9jYXRpb24nLCBhc3luYyAoKSA9PiB7CiAgICAgY29uc3QgaW8g
+                  PSBtZW1vcnlJTygpOwogICAgIGNvbnN0IG9ic2VydmF0aW9uID0gY29tcGxldGVkKHsgY29tbW
+                  FuZDogWydzeW50aGV0aWMnLCAnw6knLnJlcGVhdCgxODAwKV0gfSk7Cg==
+                  PATCH_BASE64
+                  printf '%s  %s\n' '0170019725024a766b40cb700234c86bc2eef913dc98913cd13e31c1affcff84' "$patch" | shasum -a 256 -c -
+                  git apply --check --whitespace=error "$patch"
+                  git apply --whitespace=error "$patch"
+                  test "$(git hash-object "$receipt")" = 978684dd9fb542d11ad4ddfef425f3290eea034c
+                  test "$(git hash-object "$regression")" = 6f8478daf43d9dfa899bcfa563ca3382ea8d61d3
+                  test "$(git diff --name-only)" = "$(printf '%s\n' "$receipt" "$regression")"
+                  node --test "$regression"
             - name: Verify stock Intel installation and launch using the exact staged local package
               shell: bash
               timeout-minutes: 9
