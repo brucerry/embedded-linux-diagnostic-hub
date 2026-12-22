@@ -279,9 +279,10 @@ export async function runLinuxPermanentSetup(
         gate();
         state.phase = 'preparing';
         if (choices.operation === 'uninstall-current') {
-            if (choices.menu && choices.menuExplicit !== true) throw Error('LINUX_UNINSTALL_MENU_EXPLICIT_REQUIRED');
+            if (choices.menu && choices.menuExplicit !== true)
+                throw Error('LINUX_UNINSTALL_MENU_EXPLICIT_REQUIRED');
             state.uninstall = prepareLinuxNativeUninstallDriver(
-                { host, root: choices.root, ...(choices.menu ? {menuDataHome:dataHome} : {}) },
+                { host, root: choices.root, ...(choices.menu ? { menuDataHome: dataHome } : {}) },
                 { startedMs, deadlineMs },
                 state.native.operations,
                 state.native.owner,

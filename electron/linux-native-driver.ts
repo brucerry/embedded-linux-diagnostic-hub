@@ -325,7 +325,11 @@ export function prepareLinuxNativeUninstallDriver(
         transactionId: ops.uuid(),
         installationId: ops.uuid(),
         owner: { ...actualOwner },
-        ...(selected.menuDataHome === undefined ? {} : { menu: {dataHome:selected.menuDataHome,selected:true} }),
+        ...(selected.menuDataHome === undefined
+            ? {}
+            : { menu: { dataHome: selected.menuDataHome, selected: true } }),
     });
-    return createLinuxNativePreparationBackend(configuration, window, ops).initialUninstall(selected.menuDataHome !== undefined);
+    return createLinuxNativePreparationBackend(configuration, window, ops).initialUninstall(
+        selected.menuDataHome !== undefined,
+    );
 }

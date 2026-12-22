@@ -316,7 +316,12 @@ export class NativeCaptureStore implements CaptureRepository {
         this.closeCatalogHandle();
         if (this.catalogFile) {
             try {
-                const handle = await regular(this.catalogFile, false, false, this.retainCatalogClose);
+                const handle = await regular(
+                    this.catalogFile,
+                    false,
+                    false,
+                    this.retainCatalogClose,
+                );
                 await closeFile(handle, this.retainCatalogClose);
                 await fs.unlink(this.catalogFile);
             } catch (error) {

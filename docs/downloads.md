@@ -81,10 +81,10 @@ that route explicitly or `--download-only` to save without launching.
 For a separately prepared, verified permanent setup envelope, the packaged setup entry supports an
 explicit initial-install removal. A menu-enabled installation requires the `uninstall-current`
 operation with `--menu` and matching confirmation; a no-menu installation uses the corresponding
-no-menu selection (`--no-menu`). The operation removes only the reviewed, inactive current payload and its owned
-shortcut, retains the profile and original transaction records, and refuses changed ownership or
-unresolved state. This is not an automatic update or an unrestricted removal of previous
-installation generations. The public portable helper does not expose this setup path.
+no-menu selection (`--no-menu`). The operation removes only the reviewed, inactive current payload
+and its owned shortcut, retains the profile and original transaction records, and refuses changed
+ownership or unresolved state. This is not an automatic update or an unrestricted removal of
+previous installation generations. The public portable helper does not expose this setup path.
 
 Linux packages include Electron but still need a compatible glibc graphical desktop and its system
 libraries. The packaged `AppRun` checks missing shared libraries before starting. On Ubuntu/Debian

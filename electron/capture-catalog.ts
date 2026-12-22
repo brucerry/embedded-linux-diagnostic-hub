@@ -23,7 +23,8 @@ export class NativeCaptureCatalog {
     }
     /** The store records ownership before any schema preparation can fail. */
     initialize() {
-        if (this.statements) throw new CaptureStorageError('integrity', 'Catalog already initialized.');
+        if (this.statements)
+            throw new CaptureStorageError('integrity', 'Catalog already initialized.');
         // Rebuilt from physical metadata on every open. Only this disposable cache uses
         // a memory journal; raw journals and capture/outcome commits keep their fsyncs.
         // Each transaction changes one short row, and the pager has a 1 MiB target.

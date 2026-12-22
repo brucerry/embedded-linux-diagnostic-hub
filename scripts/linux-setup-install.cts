@@ -102,7 +102,9 @@ export async function linuxSetupInstallEntry(args: string[]) {
                     : result.status === 'initial-already-completed'
                       ? 'Linux initial transaction already completed; no new app launch or boot confirmation was performed.\n'
                       : result.status === 'current-payload-removed'
-                        ? (choices.menu ? 'Linux current payload and reviewed menu shortcut removed. Settings, reports and original transaction records are retained.\n' : 'Linux current no-menu payload removed. Settings, reports, original transaction records and any completed Finalize ledger are retained.\n')
+                        ? choices.menu
+                            ? 'Linux current payload and reviewed menu shortcut removed. Settings, reports and original transaction records are retained.\n'
+                            : 'Linux current no-menu payload removed. Settings, reports, original transaction records and any completed Finalize ledger are retained.\n'
                         : 'Linux setup operation completed; previous transaction artifacts remain retained.\n',
     );
     return result.status === 'cancelled' ? 1 : 0;

@@ -182,11 +182,11 @@ previous release, the notes cover the history through the release tag.
 
 Use informative commit subjects such as `feat: add smart update recovery`,
 `fix: retain SSH after RAM reset`, or `docs: explain update modes`. Add concise user-facing
-highlights and validation limits in `docs/releases/<tag>.txt` when useful (legacy `.md` notes
-remain supported); the workflow combines them with package/signing information and the complete commit list. It fails if the published baseline is
-missing from the checkout or is not an ancestor of the new tag, rather than publishing an incomplete
-comparison. Publication is serialized so overlapping tag runs do not race when selecting the
-baseline.
+highlights and validation limits in `docs/releases/<tag>.txt` when useful (legacy `.md` notes remain
+supported); the workflow combines them with package/signing information and the complete commit
+list. It fails if the published baseline is missing from the checkout or is not an ancestor of the
+new tag, rather than publishing an incomplete comparison. Publication is serialized so overlapping
+tag runs do not race when selecting the baseline.
 
 A normal branch push runs verification and Pages deployment. A version-tag push also builds and
 publishes a Release with these notes. Commit the version and highlights before creating the tag. Do

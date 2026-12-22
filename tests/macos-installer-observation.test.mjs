@@ -440,7 +440,10 @@ test('whitespace-only receipt compaction preserves complete Intel evidence', asy
     assert.deepEqual(JSON.parse(stageBytes).command, command);
     assert.equal(receipt.status, 'blocked');
     assert.equal(receipt.exitObserved, false);
-    assert.deepEqual(receipt.cases.map((item) => item.id), installerCases('darwin-x64'));
+    assert.deepEqual(
+        receipt.cases.map((item) => item.id),
+        installerCases('darwin-x64'),
+    );
     for (const item of receipt.cases) {
         assert.equal(item.qualificationStatus, 'unverified');
         assert.deepEqual(item.command, command);
