@@ -1,7 +1,7 @@
-name: Windows stock portable two-process memory diagnostic
+name: Windows standard-user Node native memory probe canary
 on:
     push:
-        branches: [ci/v060-windows-stock-full-pinned-20261222]
+        branches: [ci/v060-windows-stock-node-capability-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,15 +26,16 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-full-pinned-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-node-capability-20261222
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = 4698cb2c42630bbd35fe80e48b5eb1a2928a47f7
-                  test "$(git rev-parse HEAD^^{tree})" = 7ebd45f257c57b4cf0d3500b29fc33ad3ed3fc8b
+                  test "$(git rev-parse HEAD^)" = a62bfc7991f5356349637fb92dd76b65d2b6b474
+                  test "$(git rev-parse HEAD^^{tree})" = ab4bba78b09824329ac82b6ed353dc12139b7316
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
-                    M .github/workflows/v060-windows-stock-memory.yml)
+                    M .github/workflows/v060-windows-stock-memory.yml \
+                    M tests/native-windows-stock-memory.diagnostic.mts)
                   node --test tests/windows-stock-memory.test.mjs
             - name: Use canonical runner scratch for packaging
               shell: pwsh
@@ -42,7 +43,7 @@ jobs:
                   $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
                   if ($LASTEXITCODE -ne 0 -or !$p) { throw 'Canonical scratch unavailable.' }
                   foreach($key in @('TEMP','TMP','TMPDIR')) { "$key=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
-            - name: Run one stock portable sample after verified staging and standard-user canary
+            - name: Prove three native Node probes under the verified desktop account
               shell: pwsh
               env:
                   HUB_SETUP_NODE_VERSION: ${{ steps.selected_node.outputs.node-version }}
@@ -173,7 +174,7 @@ jobs:
                     }
                     $childScript=Join-Path $root 'stock-child.ps1'
                     $driver=@'
-                  param([ValidateSet('canary','measure')][string]$Mode)
+                  param([ValidateSet('canary','node-capability')][string]$Mode)
                   $ErrorActionPreference='Stop'
                   try {
                     if ([Console]::ReadLine() -cne 'RUN_HUB_STOCK_MEMORY') { throw 'Controller token absent.' }
@@ -214,7 +215,7 @@ jobs:
                       [Console]::WriteLine('HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary')
                       exit 0
                     }
-                    & "$PSScriptRoot/node.exe" "$PSScriptRoot/tests/native-windows-stock-memory.diagnostic.mts"
+                    & "$PSScriptRoot/node.exe" "$PSScriptRoot/tests/native-windows-stock-memory.diagnostic.mts" --native-node-capability
                     exit $LASTEXITCODE
                   } catch {
                     [Console]::Error.WriteLine('HUB_WINDOWS_STOCK_MEMORY=child-refused')
@@ -233,15 +234,9 @@ jobs:
                       $start.RedirectStandardInput=$true; $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
                       $start.Environment.Clear()
                       foreach($n in @('SystemRoot','WINDIR','SystemDrive','COMSPEC','OS','GITHUB_REPOSITORY','GITHUB_SHA',
-                          'GITHUB_RUN_ATTEMPT','RUNNER_ENVIRONMENT')) { $start.Environment[$n]=[Environment]::GetEnvironmentVariable($n) }
+                          'GITHUB_RUN_ATTEMPT','GITHUB_REF','RUNNER_ENVIRONMENT')) { $start.Environment[$n]=[Environment]::GetEnvironmentVariable($n) }
                       $start.Environment['PATH']=(Join-Path $env:WINDIR 'System32')+';'+$env:WINDIR
                       foreach($n in @('TEMP','TMP','TMPDIR')) { $start.Environment[$n]=Join-Path $writable 'temp' }
-                      if ($mode -eq 'measure') {
-                        $start.Environment['HUB_TEST_EXECUTABLE']=$exe
-                        $start.Environment['HUB_TEST_EXECUTABLE_SHA256']=$exeSHA
-                        $start.Environment['HUB_TEST_ASAR_SHA256']=$asarSHA
-                        $start.Environment['HUB_STAGED_IDENTITY']=$result
-                      }
                       foreach($arg in @('-NoLogo','-NoProfile','-File',$childScript,'-Mode',$mode)) { $start.ArgumentList.Add($arg) }
                       $child=[Diagnostics.Process]::Start($start)
                       if ($null -eq $child -or $child.SafeHandle.IsInvalid -or $child.SafeHandle.IsClosed) { throw 'Standard child handle unavailable.' }
@@ -272,6 +267,10 @@ jobs:
                           Start-Sleep -Milliseconds 20
                         }
                         if (-not ($child.HasExited -and $done[0] -and $done[1])) { throw 'Child did not terminate ordinarily.' }
+                        $finite=$texts[1].ToString().TrimEnd([char]13,[char]10)
+                        if ($child.ExitCode -ne 0 -and $finite -cmatch '^HUB_WINDOWS_STOCK_NODE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused) STATUS=(timeout|not-found|access|assertion|child-exit|other)$') {
+                          Write-Output $finite
+                        }
                         if ($child.ExitCode -ne 0 -or $texts[0].ToString().TrimEnd([char]13,[char]10) -cne $stdoutExpected -or
                             $texts[1].Length -ne 0) { throw 'Exact diagnostic output not observed.' }
                         Write-Output $stdoutExpected
@@ -281,41 +280,8 @@ jobs:
                     }
                     $phase='standard-native-canary'
                     StandardChild 'canary' 'HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary'
-                    $phase='stock-package'
-                    $npmCli=Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npm-cli.js'
-                    $npmSource=Get-Item -LiteralPath $npmCli -Force
-                    if ($npmSource.PSIsContainer -or ($npmSource.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Pinned npm entry unavailable.' }
-                    & $node $npmCli ci --ignore-scripts
-                    if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
-                    & $node scripts/verify-shipping-ssh2.cjs
-                    if ($LASTEXITCODE -ne 0) { throw 'Shipping dependency verification failed.' }
-                    & $node $npmCli run build
-                    if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
-                    & $node $npmCli run build:web
-                    if ($LASTEXITCODE -ne 0) { throw 'Web build failed.' }
-                    & $node scripts/package-windows-portable.mjs
-                    if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed.' }
-                    & $node $npmCli run verify:package
-                    if ($LASTEXITCODE -ne 0) { throw 'Package verification failed.' }
-                    $phase='stock-immutable-stage'
-                    CopyTree "$repo/release/win-unpacked" (Join-Path $root 'stock')
-                    foreach($module in @('playwright','playwright-core','@playwright/test')) {
-                      CopyTree (Join-Path "$repo/node_modules" $module) (Join-Path "$root/node_modules" $module)
-                    }
-                    $exe=Join-Path $root 'stock/Diagnostic Hub.exe'
-                    $asar=Join-Path $root 'stock/resources/app.asar'
-                    $exeSHA=(Get-FileHash -LiteralPath "$repo/release/win-unpacked/Diagnostic Hub.exe").Hash.ToLowerInvariant()
-                    $asarSHA=(Get-FileHash -LiteralPath "$repo/release/win-unpacked/resources/app.asar").Hash.ToLowerInvariant()
-                    $result=Join-Path $writable 'stock-memory.json'
-                    $phase='stock-standard-observation'
-                    StandardChild 'measure' 'HUB_WINDOWS_STOCK_MEMORY=measured-two-instances-unqualified'
-                    $data=Get-Item -LiteralPath $result
-                    if ($data.Length -gt 65536 -or ($data.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid result file.' }
-                    $record=Get-Content -Raw -LiteralPath $result | ConvertFrom-Json
-                    if ($record.exeSHA -cne $exeSHA -or $record.asarSHA -cne $asarSHA -or
-                        $record.sourceCommit -cne $env:GITHUB_SHA -or $record.kind -cne 'windows-stock-two-process-memory-diagnostic' -or
-                        $record.releaseAcceptance -ne $false -or $record.termination.descendantRetirement -ne $null) { throw 'Result identity escaped diagnostic scope.' }
-                    Write-Output ('HUB_WINDOWS_STOCK_MEMORY_DIAGNOSTIC_SHA256='+((Get-FileHash -LiteralPath $result).Hash.ToLowerInvariant()))
+                    $phase='standard-node-native-capability'
+                    StandardChild 'node-capability' 'HUB_WINDOWS_STOCK_MEMORY=node-three-native-probes'
                   } catch {
                     Write-Output ('HUB_WINDOWS_STOCK_MEMORY_PHASE='+$phase)
                     Write-Output ('HUB_WINDOWS_STOCK_PREDICATE='+$predicate)

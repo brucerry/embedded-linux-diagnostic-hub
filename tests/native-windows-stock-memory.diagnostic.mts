@@ -7,7 +7,6 @@ import { mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect } from '@playwright/test';
 import { stockWindowsRow, stockWindowsExit } from './fixtures/windows-stock-memory.mjs';
 
 const script = fileURLToPath(new URL('./fixtures/windows-stock-memory.ps1', import.meta.url));
@@ -63,12 +62,49 @@ async function ordinary(close: Promise<Closed>) {
         clearTimeout(timer);
     }
 }
+let probePhase = 'preflight';
+function nativeNodeCapability() {
+    probePhase = 'sample-self';
+    const canary = probe('sample', process.pid);
+    assert.equal(canary.pid, process.pid);
+    assert.match(canary.created, /^[1-9][0-9]{0,18}$/);
+    assert.ok(canary.workingSetBytes > 0 && canary.privateCommitBytes > 0);
+    probePhase = 'created-retained';
+    assert.equal(probe('retired', process.pid, canary.created).state, 'still-running');
+    probePhase = 'reused-identity-refused';
+    assert.equal(
+        probe('retired', process.pid, String(BigInt(canary.created) + 1n)).state,
+        'different-instance',
+    );
+}
+function systemFailure(error: unknown) {
+    if (!error || typeof error !== 'object') return 'other';
+    const e = error as { code?: unknown; status?: unknown };
+    if (e.code === 'ETIMEDOUT') return 'timeout';
+    if (e.code === 'ENOENT') return 'not-found';
+    if (e.code === 'EACCES' || e.code === 'EPERM') return 'access';
+    if (e.code === 'ERR_ASSERTION') return 'assertion';
+    if (typeof e.status === 'number') return 'child-exit';
+    return 'other';
+}
 async function main() {
     assert.equal(process.platform, 'win32');
     assert.equal(process.arch, 'x64');
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
+    const args = process.argv.slice(2);
+    if (args.length) {
+        assert.deepEqual(args, ['--native-node-capability']);
+        assert.equal(
+            process.env.GITHUB_REF,
+            'refs/heads/ci/v060-windows-stock-node-capability-20261222',
+        );
+        nativeNodeCapability();
+        console.log('HUB_WINDOWS_STOCK_MEMORY=node-three-native-probes');
+        return;
+    }
+
     const executable = process.env.HUB_TEST_EXECUTABLE,
         output = process.env.HUB_STAGED_IDENTITY;
     const exeSHA = process.env.HUB_TEST_EXECUTABLE_SHA256,
@@ -80,15 +116,8 @@ async function main() {
     assert.equal(await realpath(asar), asar);
     assert.equal(await hash(executable), exeSHA);
     assert.equal(await hash(asar), asarSHA);
-    const canary = probe('sample', process.pid);
-    assert.equal(canary.pid, process.pid);
-    assert.match(canary.created, /^[1-9][0-9]{0,18}$/);
-    assert.ok(canary.workingSetBytes > 0 && canary.privateCommitBytes > 0);
-    assert.equal(probe('retired', process.pid, canary.created).state, 'still-running');
-    assert.equal(
-        probe('retired', process.pid, String(BigInt(canary.created) + 1n)).state,
-        'different-instance',
-    );
+    nativeNodeCapability();
+    const { _electron: electron, expect } = await import('@playwright/test');
     const profile = await realpath(
         await mkdtemp(path.join(os.tmpdir(), 'hub-stock-windows-memory-')),
     );
@@ -206,7 +235,13 @@ async function main() {
     );
     console.log('HUB_WINDOWS_STOCK_MEMORY=measured-two-instances-unqualified');
 }
-await main().catch(() => {
+await main().catch((error) => {
     process.exitCode = 1;
+    if (process.argv[2] === '--native-node-capability') {
+        console.error(
+            'HUB_WINDOWS_STOCK_NODE_PHASE=' + probePhase + ' STATUS=' + systemFailure(error),
+        );
+        return;
+    }
     console.error('HUB_WINDOWS_STOCK_MEMORY=unavailable-or-unproved-no-qualification');
 });
