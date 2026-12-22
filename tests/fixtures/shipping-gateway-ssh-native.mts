@@ -9,6 +9,7 @@ export function prepareNativeShippingGatewayTarget(
     loaded: unknown,
     allowNativeRefusedDiscoveryReadReset = false,
     mode: 'snapshot' | 'stock-browser-with-clock' = 'snapshot',
+    terminal: Parameters<typeof createShippingGatewaySshFixture>[4] = null,
 ) {
     if (process.platform !== 'linux' || !/^24\./.test(process.versions.node))
         throw Error('FIXTURE_RUNTIME_UNADMITTED');
@@ -43,5 +44,6 @@ export function prepareNativeShippingGatewayTarget(
         },
         allowNativeRefusedDiscoveryReadReset,
         mode,
+        terminal,
     );
 }

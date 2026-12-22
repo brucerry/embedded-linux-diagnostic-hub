@@ -28,6 +28,7 @@ import {
     type DeviceClockResponse,
 } from '../../shared/diagnostics/device-clock';
 import {
+    TERMINAL_STALL_MS,
     terminalId,
     terminalSize,
     type TerminalEvent,
@@ -95,6 +96,7 @@ export class SshSession {
     private ready = false;
     private terminal: SshTerminal | null = null;
     private terminals = new Set<SshTerminal>();
+    private gatewayTerminalRetiring = false;
     private cancelClock?: () => void;
     private slots = new ExecSlots();
     private network = new NetworkCollector();
@@ -396,6 +398,29 @@ export class SshSession {
         this.network.clear();
     }
 
+    // The authenticated Gateway holds the retirement reservation during this bounded drain.
+    // SSH2 sends the terminal channel close on the same transport that disconnect destroys.
+    async retireGatewayTerminals(): Promise<void> {
+        this.gatewayTerminalRetiring = true;
+        const terminals = [...this.terminals];
+        if (!terminals.length) return;
+        let deadline: ReturnType<typeof setTimeout> | undefined;
+        try {
+            for (const terminal of terminals) terminal.close();
+            await Promise.race([
+                Promise.all(terminals.map((terminal) => terminal.join())),
+                new Promise<never>((_, reject) => {
+                    deadline = setTimeout(
+                        () => reject(Error('Gateway terminal retirement was not acknowledged.')),
+                        TERMINAL_STALL_MS,
+                    );
+                }),
+            ]);
+        } finally {
+            clearTimeout(deadline);
+        }
+    }
+
     disconnect(): void {
         this.streams.clear();
         this.consoleHost?.invalidate();
@@ -617,6 +642,7 @@ export class SshSession {
     }
 
     async openTerminal(input: TerminalOpen, emit: (event: TerminalEvent) => void): Promise<void> {
+        if (this.gatewayTerminalRetiring) throw Error('The gateway is closing this terminal.');
         const id = terminalId(input?.id);
         const size = terminalSize(input);
         if (!this.isConnected || !this.client) throw Error('Connect to a device first.');

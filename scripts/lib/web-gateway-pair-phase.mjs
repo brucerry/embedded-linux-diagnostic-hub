@@ -17,6 +17,7 @@ const phases = Object.freeze([
     'browser-fingerprint-consent',
     'browser-session-and-work',
     'browser-check-collection',
+    'browser-automatic-terminal',
     'browser-export',
     'browser-disconnect',
     'gateway-ordinary-close',
@@ -141,6 +142,20 @@ export function createWebGatewayPairTrace(observeClose = () => {}) {
                 if (tlsFailure === 'none') tlsFailure = value;
                 progress('WEB_PAIR_TLS_NONPASS', value);
             }
+        },
+        nativeTerminal(value) {
+            if (
+                ![
+                    'terminal-native-child',
+                    'terminal-native-marker',
+                    'terminal-native-ssh-eof',
+                    'terminal-native-ssh-close',
+                    'terminal-native-joined',
+                    'terminal-native-nonpass',
+                ].includes(value)
+            )
+                throw Error('Unadmitted native terminal observation.');
+            progress('WEB_PAIR_NATIVE', value);
         },
         setGateway(value) {
             assert.equal(gateway, null);

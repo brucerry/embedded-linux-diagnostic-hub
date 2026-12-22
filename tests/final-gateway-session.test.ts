@@ -278,9 +278,9 @@ for (const phase of ['acquire', 'retire'])
 test('public route and default-collection source contract is bound to the reviewed shipping bytes', () => {
     const pins = {
         'gateway/main.ts': 'd43b253f1def86e05b6c40a243859f50dfb73ee313f63082156607ef576af86f',
-        'gateway/server.ts': 'f3115e20ba709d164c50ef01c2c2fca784d6b4577d568bcc0d8165b3d214e6c5',
+        'gateway/server.ts': '8bbabeef3e7b3edfa00bbfc554a4922c78356384f31c52072532f366b2ede116',
         'backend/ssh/session.ts':
-            'f62f68a1e783820f37aa5d427d9951b7eaba3271053b5431180c741ce8023857',
+            '3e64425cd7d3a52ce3abf78a2ff1b1b8e7f1710c8ea9d8f32002b9a3fad1ed2e',
         'shared/diagnostics/probes.ts':
             '45ee9fc12d98bcde7f2a4cedb3b64921399e71928f02eb6ce9331bac6cce156b',
     };

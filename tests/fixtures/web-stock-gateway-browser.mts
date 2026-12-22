@@ -59,6 +59,7 @@ export async function observeStockBrowserGatewaySession(
         typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace
     >,
     gatewayInput: string,
+    terminalReady: Promise<boolean>,
 ) {
     assertShippingGatewaySshFixture(fixture);
     const origin = exactWebGatewayLoopbackOrigin(new URL(page.url()).origin);
@@ -129,6 +130,16 @@ export async function observeStockBrowserGatewaySession(
                     .getByLabel('I verified this fingerprint with a trusted source.')
                     .check({ timeout: deadline });
                 trace.mark('browser-session-and-work');
+                const terminalHTTP = page.waitForResponse(
+                    (response) =>
+                        response.request().method() === 'POST' &&
+                        new URL(response.url()).origin === gateway &&
+                        /^\/api\/sessions\/[A-Za-z0-9_-]{32}\/terminal$/.test(
+                            new URL(response.url()).pathname,
+                        ),
+                    { timeout: deadline },
+                );
+                void terminalHTTP.catch(() => {});
                 const waits = [
                     { suffix: 'snapshot', method: 'POST' },
                     { suffix: 'clock', method: 'POST' },
@@ -157,6 +168,35 @@ export async function observeStockBrowserGatewaySession(
                 await expect(page.getByText('SSH SESSION', { exact: true })).toBeVisible({
                     timeout: deadline,
                 });
+                trace.mark('browser-automatic-terminal');
+                const terminal = await terminalHTTP;
+                assert.equal(terminal.status(), 200);
+                assert.equal(terminal.headers()['content-type'], 'application/x-ndjson');
+                await expect(page.locator('.terminal-panel .terminal-state')).toHaveText('Ready', {
+                    timeout: deadline,
+                });
+                let terminalDeadline: ReturnType<typeof setTimeout> | undefined;
+                try {
+                    assert.equal(
+                        await Promise.race([
+                            terminalReady,
+                            new Promise((_, reject) => {
+                                terminalDeadline = setTimeout(
+                                    () =>
+                                        reject(
+                                            Error(
+                                                'Exact stock terminal marker remains unobserved.',
+                                            ),
+                                        ),
+                                    deadline,
+                                );
+                            }),
+                        ]),
+                        true,
+                    );
+                } finally {
+                    clearTimeout(terminalDeadline);
+                }
                 trace.mark('browser-export');
                 const [download] = await Promise.all([
                     page.waitForEvent('download', { timeout: deadline }),
@@ -182,6 +222,7 @@ export async function observeStockBrowserGatewaySession(
                 assert.equal(await download.failure(), null);
                 await download.delete();
                 trace.mark('browser-disconnect');
+                fixture.authorizeTerminalDisconnect();
                 const [disconnect] = await Promise.all([
                     page.waitForResponse(
                         (response) =>
@@ -217,6 +258,10 @@ export async function observeStockBrowserGatewaySession(
         const peer = fixture.verifyComplete();
         trace.mark('pair-literal-checks');
         assert.equal(peer.counts.execs, 42);
+        assert.equal(peer.counts.sessions, 43);
+        assert.equal(peer.terminalPtyRequests, 1);
+        assert.equal(peer.terminalShells, 1);
+        assert.equal(peer.terminalRetired, true);
         assert.ok(exported);
         retained.delete(lease);
         return {

@@ -15,6 +15,7 @@ import { openGatewayArchiveBytes } from '../../scripts/lib/inner-archive-inspect
 import { readStableArtifactFile } from '../../scripts/lib/stable-artifact-file.mjs';
 import { cachedSshInitialization } from '../../scripts/lib/instrumented-gateway-ssh-readiness.mjs';
 import { openWebPairTlsBoundary } from '../../scripts/lib/web-pair-tls-boundary.mjs';
+import { createNativeGatewayPtyOwner } from './gateway-native-pty-channel.mjs';
 import { prepareNativeShippingGatewayTarget } from './shipping-gateway-ssh-native.mts';
 import { observeStockBrowserGatewaySession } from './web-stock-gateway-browser.mts';
 
@@ -162,10 +163,20 @@ export async function runCanonicalWebGatewayPair(
     await cachedSshInitialization(installed.cache, { path: crypto });
     // Match the canonical native Gateway fixture: only the already-reviewed,
     // exact first-connection refused host-key read reset can settle normally.
-    const fixture = prepareNativeShippingGatewayTarget(ssh2, true, 'stock-browser-with-clock');
+    const terminalOwner = createNativeGatewayPtyOwner(
+        path.join(await fs.realpath(process.cwd()), 'tests/fixtures/gateway-linux-pty-owner.py'),
+        (phase: string) => trace.nativeTerminal(phase),
+    );
+    const fixture = prepareNativeShippingGatewayTarget(
+        ssh2,
+        true,
+        'stock-browser-with-clock',
+        terminalOwner,
+    );
     const boundary = await openWebPairTlsBoundary({
         ...tlsProfile.tlsFiles(),
         origin: new URL(page.url()).origin,
+        enableExactTerminal: true,
         observeClose: (kind, value) => trace.tlsObservation(kind, value),
     });
     let runtime, tlsClosure;
@@ -185,6 +196,7 @@ export async function runCanonicalWebGatewayPair(
             fixture,
             trace,
             boundary.url,
+            boundary.terminalReady,
         );
     } catch (error) {
         trace.noteWorkFailure();
@@ -213,6 +225,14 @@ export async function runCanonicalWebGatewayPair(
         export: runtime.exported,
         observedPeerCounts: runtime.peer.counts,
         observedClockUnsupported: true,
+        terminalStockHiddenUiReady: true,
+        terminalMarkerForwardedBeforeOrdinarySessionDelete: true,
+        nativePtyRetired: runtime.peer.terminalRetired,
+        gatewayPtyPrerequisite: {
+            runId: '51185064500',
+            jobId: '158089300407',
+            sourceCommit: '7f0958d0a7e5952df255b0c32ee0c66659c74ec4',
+        },
         isolatedHttpsBoundary: tlsClosure,
         prerequisite: {
             runId: '51162054403',

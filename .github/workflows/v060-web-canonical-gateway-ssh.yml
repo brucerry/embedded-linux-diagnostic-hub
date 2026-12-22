@@ -1,7 +1,7 @@
 name: Observed canonical Web plus installed Gateway stock local SSH
 on:
     push:
-        branches: [ci/v060-web-gateway-refusal-20261222]
+        branches: [ci/v060-web-gateway-live-terminal-20261223]
 permissions:
     contents: read
 jobs:
@@ -25,20 +25,34 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 71295fa8938f11daa0ae9e801c549133bfe99145
-                  test "$(git rev-parse HEAD^^{tree})" = e496773dbaa96613ef73922d0df89cce326b4d57
+                  test "$(git rev-parse HEAD^)" = 0ff6a67d95b6f63f4011d402a1e64c2bd85763b7
+                  test "$(git rev-parse HEAD^^{tree})" = 682a22e6664a7100d6fef87d8a8d46087244a7ca
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
                     printf '%b' 'M\t.github/workflows/v060-web-canonical-gateway-ssh.yml\n' \
+                    'M\tbackend/ssh/session.ts\n' \
+                    'M\tgateway/server.ts\n' \
                     'M\tscripts/ci/build-current-web-retirement.mjs\n' \
                     'M\tscripts/ci/observe-final-web-linux-retirement.mjs\n' \
                     'M\tscripts/ci/observe-web-linux-pid1-reaper.py\n' \
+                    'M\tscripts/lib/web-gateway-pair-phase.mjs\n' \
                     'M\tscripts/lib/web-pair-tls-boundary.mjs\n' \
                     'M\tscripts/observe-gateway-current-install.mjs\n' \
+                    'M\ttests/final-gateway-session.test.ts\n' \
+                    'A\ttests/fixtures/gateway-linux-pty-owner-control.py\n' \
+                    'A\ttests/fixtures/gateway-linux-pty-owner.py\n' \
+                    'A\ttests/fixtures/gateway-linux-pty-rc.sh\n' \
+                    'A\ttests/fixtures/gateway-native-pty-channel.mjs\n' \
+                    'M\ttests/fixtures/shipping-gateway-ssh-native.mts\n' \
+                    'M\ttests/fixtures/shipping-gateway-ssh.ts\n' \
                     'M\ttests/fixtures/web-canonical-gateway-pair.mts\n' \
-                    'M\ttests/web-pair-tls-boundary.test.mjs\n'
+                    'M\ttests/fixtures/web-stock-gateway-browser.mts\n' \
+                    'A\ttests/gateway-native-pty-channel.test.mjs\n' \
+                    'M\ttests/shipping-gateway-ssh.test.ts\n' \
+                    'A\ttests/web-pair-gateway-native-terminal-source.test.mts\n' \
+                    'A\ttests/web-pair-tls-terminal-stream.test.mjs\n'
                   )
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-refusal-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-live-terminal-20261223
                   test "$(id -u)" -gt 0
                   test "$(uname -m)" = x86_64
             - name: Install exact build tools without package lifecycle scripts
@@ -53,6 +67,7 @@ jobs:
                     ['158009643155','51162054403','42a897ce13ad3a3f373e7ed3e5729eacc87356e3','tls'],
                     ['158033557565','51168972432','85c481bdde2cabaded523f826a4a40092d66d16e','tls'],
                     ['158043842689','51171953794','6bc9d98750e30133e9ac9ad1964ff7a0b5603959','gateway_build'],
+                    ['158089300407','51185064500','7f0958d0a7e5952df255b0c32ee0c66659c74ec4','gateway_build'],
                   ]) {
                     const response = await fetch('https://api.github.com/repos/brucerry/embedded-linux-diagnostic-hub/actions/jobs/' + job, {
                       signal: AbortSignal.timeout(12000), redirect:'error',
@@ -96,6 +111,9 @@ jobs:
                   tests/diagnostic-gateway-runtime.test.ts tests/shipping-gateway-ssh.test.ts
                   tests/linux-web-namespace-retirement.test.mjs tests/web-same-run-stage.test.mjs
                   tests/web-gateway-pair-phase.test.mjs tests/web-pair-tls-boundary.test.mjs
+                  tests/web-pair-tls-terminal-stream.test.mjs
+                  tests/gateway-native-pty-channel.test.mjs
+                  tests/web-pair-gateway-native-terminal-source.test.mts
             - name: Build canonical Web and Gateway artifacts in the same selected job
               shell: bash
               run: |
