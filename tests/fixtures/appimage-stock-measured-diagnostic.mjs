@@ -5,12 +5,12 @@ import {
     consumeAppImageMemoryObservation,
 } from './appimage-native-memory-observation.mjs';
 
-export const STOCK_WARMUP = 0;
-export const STOCK_MEASURED = 1;
+export const STOCK_WARMUP = 1;
+export const STOCK_MEASURED = 100;
 export const STOCK_ROUNDS = STOCK_WARMUP + STOCK_MEASURED;
-export const STOCK_SPACING_MS = 0;
-export const STOCK_MINIMUM_MS = 1;
-export const STOCK_MAXIMUM_MS = 480000;
+export const STOCK_SPACING_MS = 18250;
+export const STOCK_MINIMUM_MS = 1800000;
+export const STOCK_MAXIMUM_MS = 3600000;
 const sha = /^[a-f0-9]{64}$/;
 const keys = (a, b) => assert.deepEqual(Object.keys(a).sort(), b.slice().sort());
 export const stockLabel = (i) => 'Packaged native repeat ' + String(i).padStart(3, '0');
@@ -37,7 +37,7 @@ export function consumeStockMeasuredDiagnostic(bytes, expected) {
         'source','package','runtime','profileToken','catalog','loader','rounds','termination',
         'policy','startup']);
     assert.deepEqual([x.schemaVersion, x.kind, x.status, x.releaseAcceptance, x.measuredCoverage, x.mode],
-        [1, 'appimage-stock-linux-census-control', 'diagnostic-only', false, false, 'unforced']);
+        [1, 'appimage-stock-linux-pid1-measured', 'diagnostic-only', false, false, 'unforced']);
     assert.deepEqual(x.policy, {
         warmup: STOCK_WARMUP, measured: STOCK_MEASURED, minMeasuredMs: STOCK_MINIMUM_MS,
         fixedSpacingMs: STOCK_SPACING_MS, perProcessRSSOnly: true, outputDigestBeforeRetirement: true,

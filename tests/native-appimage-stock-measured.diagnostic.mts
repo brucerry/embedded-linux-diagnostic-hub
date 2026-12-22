@@ -1,6 +1,6 @@
-/** Stock AppImage on a hosted runner: one 33 MiB stock IPC capture/export control with Linux census.
+/** Stock AppImage on a hosted runner: one warmup and 100 stock 33 MiB IPC capture/export rounds with private PID1 census.
  * Real GUI, native storage, process RSS and normal shutdown. The dialog return/timing
- * fixture is unchanged. This is an unforced short native control, never a soak verdict. */
+ * fixture is unchanged. This is unforced measured diagnostic coverage, not a final soak verdict. */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -145,13 +145,13 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-custody-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-1-v1');
-    assert.equal(STOCK_ROUNDS, 1);
-    assert.equal(STOCK_WARMUP, 0);
-    assert.equal(STOCK_MEASURED, 1);
-    assert.equal(STOCK_SPACING_MS, 0);
-    assert.equal(STOCK_MINIMUM_MS, 1);
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-measured-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-101-v1');
+    assert.equal(STOCK_ROUNDS, 101);
+    assert.equal(STOCK_WARMUP, 1);
+    assert.equal(STOCK_MEASURED, 100);
+    assert.equal(STOCK_SPACING_MS, 18250);
+    assert.equal(STOCK_MINIMUM_MS, 1800000);
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
         assert.match(process.env[key] ?? '', /^[a-f0-9]{40}$/);
     assert.match(process.env.GITHUB_RUN_ID ?? '', /^[1-9][0-9]{0,31}$/);
@@ -270,6 +270,7 @@ async function main() {
             timer.abort();
         }
     };
+    let censusOutput: Awaited<ReturnType<typeof fs.open>> | undefined;
     try {
         phase = 'launch-evaluate';
         const live = await desktop.evaluate(({ app }) => ({
@@ -463,11 +464,11 @@ async function main() {
             rootPid: live.pid, launcherPid: child.pid!, executable,
             executableInode: String(executableBytes.ino), executableDevice: String(executableBytes.dev),
         });
-        const censusCheckpoints: {
-            stage: string; elapsedMs:number; rows:Awaited<ReturnType<typeof census.capture>>;
-            mainMemoryUsage:NodeJS.MemoryUsage; rendererV8:{usedSize:number;totalSize:number}|null;
-            rendererUnsupported:string[];
-        }[] = [];
+        const censusPath=path.join(root,'native-stock-linux-observed-census.jsonl');
+        const censusFile=await fs.open(censusPath,constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600);
+        censusOutput=censusFile;
+        let checkpointCount=0, checkpointBytes=0;
+        const checkpointHash=createHash('sha256');
         const cdp = await desktop.context().newCDPSession(page).catch(() => null);
         const fd = (name:string) => {
             const n = Number(process.env[name]);
@@ -536,9 +537,14 @@ async function main() {
             }
             const elapsedMs = Math.round(performance.now() - started);
             assert.ok(elapsedMs <= STOCK_MAXIMUM_MS);
-            censusCheckpoints.push({stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
-                rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
-                    ['heapUsed','heapTotal','arrayBuffers','external']});
+            const data=Buffer.from(JSON.stringify({stage,ordinal:checkpointCount,elapsedMs,rows,
+                mainMemoryUsage:liveMain.memory,rendererV8,rendererUnsupported:rendererV8 ?
+                    ['arrayBuffers','external'] : ['heapUsed','heapTotal','arrayBuffers','external']})+'\n');
+            assert.ok(data.length<=64*1024 && checkpointBytes+data.length<=32*1024**2);
+            assert.equal((await censusFile.write(data)).bytesWritten,data.length);
+            checkpointHash.update(data);
+            checkpointCount++;
+            checkpointBytes+=data.length;
             return { stage, elapsedMs, main, renderer };
         };
         const [catalogName] = await catalogNames();
@@ -758,7 +764,7 @@ async function main() {
                 saved,
                 samples,
             });
-            if (i % 10 === 0) console.log('HUB_APPIMAGE_STOCK_SHORT_CONTROL_JOINED=' + i);
+            if (i % 10 === 0) console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_JOINED=' + i);
         }
         phase = 'memory-custody';
         assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
@@ -822,7 +828,7 @@ async function main() {
         const memory = Buffer.from(
             JSON.stringify({
                 schemaVersion: 1,
-                kind: 'appimage-stock-linux-census-control',
+                kind: 'appimage-stock-linux-pid1-measured',
                 status: 'diagnostic-only',
                 releaseAcceptance: false,
                 measuredCoverage: false,
@@ -848,25 +854,38 @@ async function main() {
             flag: 'wx',
             mode: 0o600,
         });
+        assert.equal(checkpointCount,1+STOCK_ROUNDS*5);
+        await censusFile.sync();
+        censusOutput=undefined;
+        await censusFile.close();
+        const censusSHA=checkpointHash.digest('hex');
+        const physical=await identity(censusPath,32n*1024n**2n);
+        assert.equal(physical.sha256,censusSHA);
+        assert.equal(Number(physical.size),checkpointBytes);
         const censusReport = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind:'stock-linux-observed-census', status:'diagnostic-only',
             releaseAcceptance:false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
             membership:'observed-descendants-and-isolated-pgid-if-present',
             isolatedPgid:census.privatePgid, exactScope:'release-artifact-stock-AppImage-diagnostic',
-            captureReceiptSHA256:receipt.sha256, source:binding.source, package:binding.package,
-            runtime, checkpointCoverage:censusCheckpoints, retirement,
+            captureReceiptSHA256:receipt.sha256, observedMeasuredMs:receipt.observedMeasuredMs,
+            measuredCycles:receipt.measuredRounds, warmingCycles:STOCK_WARMUP,
+            source:binding.source, package:binding.package,
+            runtime, checkpointCount, checkpointBytes, checkpointSHA256:censusSHA, retirement,
         })+'\n');
         assert.ok(censusReport.length<=512*1024);
-        assert.deepEqual(censusCheckpoints.map(c=>c.stage),
-            ['startup','ready','capture-joined','cancel-joined','save-joined','retired']);
         await fs.writeFile(path.join(root,'native-stock-linux-observed-census.json'),censusReport,
             {flag:'wx',mode:0o600});
         console.log('HUB_APPIMAGE_STOCK_CENSUS_SHA256=' +
             createHash('sha256').update(censusReport).digest('hex'));
-        console.log('HUB_APPIMAGE_STOCK_CENSUS_CONTROL_MS=' + receipt.observedMeasuredMs);
-        console.log('HUB_APPIMAGE_STOCK_CENSUS_CONTROL_SHA256=' + receipt.sha256);
-        console.log('HUB_APPIMAGE_STOCK_CENSUS_CONTROL_PASSED');
+        console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_MS=' + receipt.observedMeasuredMs);
+        console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_SHA256=' + receipt.sha256);
+        console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_PASSED');
     } catch (problem) {
+        if(censusOutput) {
+            const known=censusOutput;
+            censusOutput=undefined;
+            try { await known.close(); } catch { /* never rewrite the primary failure */ }
+        }
         let closure = 'retained-unverified';
         if (ownershipVerified && !possiblyBusy && !quitSent) {
             try {

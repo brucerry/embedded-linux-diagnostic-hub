@@ -2,6 +2,7 @@
 """Independent bare PID1 custodian for the one-cycle stock AppImage diagnostic."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -13,8 +14,10 @@ import subprocess
 import sys
 import time
 
-REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "save-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-custody-20261222"
+CYCLE = ("ready", "capture-joined", "cancel-joined", "save-joined", "retired")
+REQUESTS = ("startup",) + CYCLE * 101
+MAX_RAW = 32 * 1024 ** 2
+BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-measured-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -61,6 +64,51 @@ def atomically_create(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
+def kernel_memory(row: dict) -> dict:
+    # No proc access changes and no imputation on sandbox-restricted processes.
+    empty = {"rssBytes":None, "pssBytes":None, "privateCleanBytes":None,
+             "privateDirtyBytes":None, "privateHugeTlbBytes":None}
+    if row["zombie"]:
+        return {**empty, "unavailable":"zombie-not-yet-reaped"}
+    try:
+        with Path(f"/proc/{row['pid']}/smaps_rollup").open("rb") as handle:
+            buf = handle.read(32769)
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            return {**empty, "unavailable":"ordinary-procfs-denied"}
+        raise
+    assert 0 < len(buf) <= 32768
+    fields = {}
+    for name,key in (
+        (b"Rss", "rssBytes"), (b"Pss", "pssBytes"), (b"Private_Clean", "privateCleanBytes"),
+        (b"Private_Dirty", "privateDirtyBytes"), (b"Private_Hugetlb", "privateHugeTlbBytes"),
+    ):
+        rows=[v.split() for v in buf.splitlines() if v.startswith(name+b":")]
+        assert len(rows)==1 and len(rows[0])==3 and rows[0][1].isdigit() and rows[0][2]==b"kB"
+        value=int(rows[0][1])*1024
+        assert 0 <= value <= 128 * 1024**3
+        fields[key]=value
+    return {**fields,"unavailable":None}
+
+
+def raw_state(path: Path) -> tuple[int,int,str]:
+    h=hashlib.sha256()
+    total=0
+    count=0
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),"rb") as handle:
+        assert 0 < os.fstat(handle.fileno()).st_size <= MAX_RAW
+        while line := handle.readline(64*1024+1):
+            assert 0 < len(line) <= 64*1024 and line.endswith(b"\n")
+            row=json.loads(line)
+            assert count < len(REQUESTS) and row["stage"] == REQUESTS[count]
+            assert row["ordinal"] == count
+            total+=len(line)
+            count+=1
+            assert total <= MAX_RAW
+            h.update(line)
+    return count,total,h.hexdigest()
+
+
 def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
     assert os.getpid() == 1 and os.getuid() > 0
     namespace = list(identity())
@@ -90,7 +138,11 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
     os.close(response_in)
     worker_exit = None
     children = []
-    samples = []
+    raw_file=custody / "native-pid1-census.jsonl"
+    journal=os.fdopen(os.open(raw_file,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600),"wb",buffering=0)
+    raw_count=0
+    raw_bytes=0
+    raw_hash=hashlib.sha256()
     pending = bytearray()
     open_request = True
     failed = False
@@ -122,9 +174,12 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 census = None
             if census is not None and len(census) == 1:
                 assert census[0]["pid"] == 1
-                if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
+                if (failed or worker_exit != 0 or raw_count != len(REQUESTS)
                         or any(row["exitCode"] != 0 for row in children)):
                     return 1
+                os.fsync(journal.fileno())
+                journal.close()
+                assert raw_state(raw_file)==(raw_count,raw_bytes,raw_hash.hexdigest())
                 capture_file = root / "native-stock-linux-observed-census.json"
                 assert not capture_file.is_symlink() and 0 < capture_file.stat().st_size <= 512*1024
                 capture_raw = capture_file.read_bytes()
@@ -133,22 +188,30 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["runtime"]["sandbox"] is True
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
-                assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
+                assert capture_report["checkpointCount"] == len(REQUESTS)
+                assert capture_report["measuredCycles"]==100 and capture_report["warmingCycles"]==1
+                assert 1800000 <= capture_report["observedMeasuredMs"] <= 3600000
+                actual=raw_state(root / "native-stock-linux-observed-census.jsonl")
+                assert actual==(capture_report["checkpointCount"],capture_report["checkpointBytes"],
+                               capture_report["checkpointSHA256"])
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
-                        "schema":"stock-appimage-private-pid1-observation/v1",
+                        "schema":"stock-appimage-private-pid1-measured-observation/v1","mode":"unforced",
+                        "measuredCycles":100,"warmingCycles":1,
+                        "observedMeasuredMs":capture_report["observedMeasuredMs"],
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
                         "archiveSHA256":os.getenv("HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"),
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
                         "workerExit":worker_exit,"adoptedWaits":children,
                         "captureCensusSHA256":hashlib.sha256(capture_raw).hexdigest(),
-                        "checkpoints":samples,"selfOnlyBeforeExit":True,
+                        "checkpointCount":raw_count,"checkpointBytes":raw_bytes,
+                        "checkpointSHA256":raw_hash.hexdigest(),"selfOnlyBeforeExit":True,
                         "wholeNamespaceCensus":True,"releaseAcceptance":False,
                     },separators=(",",":"))+"\n").encode("ascii"),
                 )
                 return 0
-        if time.monotonic() - start > 480 and not printed_held:
+        if time.monotonic() - start > 3720 and not printed_held:
             print(f"HUB_STOCK_PID1_DEADLINE_HELD={phase}", flush=True)
             printed_held = True
             failed = True
@@ -166,18 +229,25 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                     continue
                 raw, _, tail = pending.partition(b"\n")
                 pending = bytearray(tail)
-                assert not pending and len(samples) < len(REQUESTS)
+                assert not pending and raw_count < len(REQUESTS)
                 phase = raw.decode("ascii")
-                assert phase == REQUESTS[len(samples)]
+                assert phase == REQUESTS[raw_count]
                 first = snapshot()
+                metrics=[{**row, "kernelMemory":kernel_memory(row)} for row in first]
                 second = snapshot()
                 assert first == second and first[0]["pid"] == 1
                 assert any(row["pid"] == worker.pid and row["parent"] == 1 for row in first)
                 sample = {"stage":phase, "rows":first}
                 result = (json.dumps(sample,separators=(",",":"))+"\n").encode("ascii")
                 assert len(result) <= 16384
+                raw=(json.dumps({"stage":phase,"ordinal":raw_count,"rows":metrics},
+                                separators=(",",":"))+"\n").encode("ascii")
+                assert 0 < len(raw) <= 64*1024 and raw_bytes+len(raw)<=MAX_RAW
+                assert journal.write(raw)==len(raw)
+                raw_hash.update(raw)
+                raw_bytes+=len(raw)
+                raw_count+=1
                 assert os.write(response_out,result) == len(result)
-                samples.append(sample)
             except Exception:
                 failed = True
                 open_request = False
@@ -259,9 +329,16 @@ def main() -> int:
     assert report["source"] == os.environ["GITHUB_SHA"]
     assert report["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
-    assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
+    assert report["schema"]=="stock-appimage-private-pid1-measured-observation/v1"
+    assert report["mode"]=="unforced" and report["measuredCycles"]==100 and report["warmingCycles"]==1
+    assert 1800000 <= report["observedMeasuredMs"] <= 3600000
+    assert report["checkpointCount"] == len(REQUESTS)
+    assert raw_state(custody / "native-pid1-census.jsonl")==(
+        report["checkpointCount"], report["checkpointBytes"], report["checkpointSHA256"])
+    app=root / "native-stock-linux-observed-census.json"
+    assert hashlib.sha256(app.read_bytes()).hexdigest()==report["captureCensusSHA256"]
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
-    print("HUB_STOCK_APPIMAGE_PID1_CENSUS_DIAGNOSTIC_PASSED")
+    print("HUB_STOCK_APPIMAGE_PID1_MEASURED_DIAGNOSTIC_PASSED")
     return 0
 
 

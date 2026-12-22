@@ -1,7 +1,7 @@
-name: Stock AppImage private PID namespace census control
+name: Stock AppImage measured private PID namespace diagnostic
 on:
     push:
-        branches: [ci/v060-appimage-stock-pid1-custody-20261222]
+        branches: [ci/v060-appimage-stock-pid1-measured-20261222]
 permissions:
     contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
             == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 30
+        timeout-minutes: 80
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -30,9 +30,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 7c9af7d23bd9ed69ed83f2a5bd3266e6182c3f94
-                  test "$(git rev-parse HEAD^^{tree})" = 9cb5d3b5da5f5af6170cbe17522da673366be39d
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 07700e3c0b1a9cc1b53282bc511b6e36215b518f
+                  test "$(git rev-parse HEAD^^{tree})" = d923f57d099c7148b26a8ce8510fc89795d1cfd6
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-measured-diagnostic.mjs tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
@@ -66,14 +66,14 @@ jobs:
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
                   DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
             - name: Observe stock AppImage in independent private PID1 scope
-              timeout-minutes: 10
+              timeout-minutes: 65
               shell: bash
               run: |
                   set -euo pipefail
                   umask 077
                   export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
                   export HUB_TEST_PID1_CUSTODY_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
-                  export HUB_TEST_STOCK_REPEAT_PROFILE=appimage-33mib-stock-pid1-1-v1
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=appimage-33mib-stock-pid1-101-v1
                   export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
                   export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
