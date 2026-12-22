@@ -1,3 +1,4 @@
+import {bindMeasuredOutputRetirement} from './native-measured-output-retirement';
 /** Actual App UI only. This helper never creates a stored capture or supplies owner counts. */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -70,6 +71,14 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    retireNativeEvidence?: boolean;
+    nativeEmptyExport?(action:()=>Promise<void>):Promise<void>;
+    /** Private diagnostic only; receives the exact already-verified selected report IDs. */
+    observeVerifiedNativeSelection?(input: {
+        page: Page;
+        view: Locator;
+        selectedCaptureIds: readonly string[];
+    }): Promise<void>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -573,6 +582,7 @@ async function boundedDownload(
     limit: number,
     nativeDownload?: ProductViewerDownload,
     browserDownloads?: { count(): number },
+    retireNativeEvidence=false,
 ) {
     await view.getByLabel('Export format', { exact: true }).selectOption(format);
     if (nativeDownload) {
@@ -581,15 +591,24 @@ async function boundedDownload(
             view.getByRole('button', { name: 'Download QA results', exact: true }).click(),
         );
         assert.ok(bytes.length > 0 && bytes.length <= limit);
-        const destination = path.join(directory, randomUUID() + '.' + extension);
-        await fs.writeFile(destination, bytes, { flag: 'wx' });
+        const destination = path.join(directory, 'report-' + randomUUID() + '.' + extension);
+        await fs.writeFile(destination, bytes, { flag: 'wx', mode:0o600 });
         const result = inspectProductResultsReport(format, bytes, expected);
         await expect(
             view.getByRole('button', { name: 'Download QA results', exact: true }),
         ).toBeEnabled();
+        let retired=false;
+        if(retireNativeEvidence){
+            const removal=await bindMeasuredOutputRetirement({root:directory,file:destination,
+                bytes:bytes.length,sha256:sha(bytes)});
+            await removal.retire(async()=>{await expect(view.getByRole('button',{
+                name:'Download QA results', exact:true})).toBeEnabled();});
+            retired=true;
+        }
         return {
             ...result,
             path: destination,
+            retired,
             suggestedFilename: null,
             ...(browserDownloads
                 ? {
@@ -764,7 +783,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         await fs.realpath(input.evidenceDirectory),
         'results-' + randomUUID(),
     );
-    await fs.mkdir(directory);
+    await fs.mkdir(directory,{mode:0o700});
     let view = await resultsView(page, input.transport);
     await resetFilters(view);
     await waitFirstPage(
@@ -826,9 +845,20 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
                 input.maxDownloadBytes,
                 input.nativeDownload,
                 input.browserDownloads,
+                input.retireNativeEvidence,
             ),
         );
         covered.push('stored-results-' + format + '-download-semantics');
+    }
+    if (input.observeVerifiedNativeSelection) {
+        assert.ok(input.nativeDownload, 'The private observation requires trusted native Save.');
+        const ids = exports[0]?.captureIds;
+        assert.ok(ids && ids.length > 0, 'A verified selected JSON report is required.');
+        exactIds(ids, [...selected]);
+        await input.observeVerifiedNativeSelection({
+            page, view, selectedCaptureIds: Object.freeze([...ids]),
+        });
+        assertCatalog(await actualCatalog(page), all);
     }
     const searchExpected = input.search.expectedIds
         .map((id) => {
@@ -838,7 +868,14 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         })
         .sort((a, b) => a.sequence - b.sequence);
     await view.getByLabel('Search automation results', { exact: true }).fill(input.search.query);
-    await expect.poll(() => visibleIds(view)).toEqual(searchExpected.map((value) => value.id));
+    // The native raw-output query can scan a 33 MiB capture before returning.
+    // Wait for the actual exact filtered membership, not the previous page.
+    await expect.poll(async()=>{
+        const busy=await view.locator('.automation-results').getAttribute('aria-busy');
+        return {busy,ids:await visibleIds(view)};
+    },{timeout:120000}).toEqual({
+        busy:'false',ids:searchExpected.map((value)=>value.id),
+    });
     await ready(view);
     await view.getByLabel('Export scope', { exact: true }).selectOption('filtered');
     exports.push(
@@ -851,6 +888,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             input.maxDownloadBytes,
             input.nativeDownload,
             input.browserDownloads,
+            input.retireNativeEvidence,
         ),
     );
     covered.push('stored-results-search-filtered-export');
@@ -870,6 +908,7 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
             input.maxDownloadBytes,
             input.nativeDownload,
             input.browserDownloads,
+            input.retireNativeEvidence,
         ),
     );
     covered.push('stored-results-all-export-membership');
@@ -905,13 +944,20 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     page.on('download', refusalListener);
     const browserRefusalBaseline = input.browserDownloads?.count();
     try {
-        await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
-        await expect(view.getByRole('alert')).toContainText(
-            'No stored captures match this export.',
-        );
-        await expect(
-            view.getByRole('button', { name: 'Download QA results', exact: true }),
-        ).toBeEnabled();
+        const attempt=async()=>{
+            await view.getByLabel('Export format', { exact: true }).selectOption('json');
+            await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
+            await expect(view.getByRole('alert')).toContainText(
+                input.nativeEmptyExport
+                    ? 'Native Results export did not complete.'
+                    : 'No stored captures match this export.',
+            );
+            await expect(
+                view.getByRole('button', { name: 'Download QA results', exact: true }),
+            ).toBeEnabled();
+        };
+        if (input.nativeEmptyExport) await input.nativeEmptyExport(attempt);
+        else await attempt();
         await assertFailedDownloads(refusedDownloads);
         if (input.browserDownloads)
             assert.equal(
