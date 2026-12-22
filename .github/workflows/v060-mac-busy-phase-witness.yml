@@ -1,7 +1,7 @@
-name: Mac busy synchronous offline hook and owned normal quit
+name: Mac busy offline hook classification and owned normal quit
 on:
     push:
-        branches: [ci/v060-mac-busy-offline-hook-witness-20261222]
+        branches: [ci/v060-mac-busy-offline-classification-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,8 +26,8 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 44d6c3d885b9ae5ebe8ab375eb48010de93cf4d3
-                  test "$(git rev-parse 'HEAD^^{tree}')" = 232d1f4c459ce93d00eb4d0cdad8d430997e1f00
+                  test "$(git rev-parse HEAD^)" = b33cfd23c3d866d9aadf119f1ad1eb7d7dffb993
+                  test "$(git rev-parse 'HEAD^^{tree}')" = cdedafbad6db0be937f6c317c714fbeda0a59bcd
                   test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-mac-busy-phase-witness.yml \

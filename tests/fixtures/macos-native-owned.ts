@@ -124,6 +124,11 @@ export class LaunchCustody {
         browser: { open: false, close: false },
         enable: { sent: 0, replies: 0, errors: 0 },
         offlineHook: { sent: 0, replies: 0, errors: 0 },
+        offlineRegistrationFailure: null as {
+            phase: string;
+            errorClass: string;
+            requirePresent: boolean | null;
+        } | null,
         resume: { sent: 0, replies: 0, errors: 0 },
     };
     private endpoints: { node?: string; browser?: string } = {};
@@ -609,12 +614,33 @@ class MainInspector {
         await this.owner.wait(this.context.promise, 'main-context');
     }
     async installOfflineBeforeResume(
-        fn: (electron: typeof import('electron')) => { scheduled: true },
+        fn: (
+            electron: typeof import('electron'),
+            mark: (phase: string) => void,
+        ) => {
+            scheduled: true;
+        },
     ): Promise<void> {
         const contextId = await this.owner.wait(this.context.promise, 'main-context');
         // A paused target cannot settle an awaited inspector promise until it resumes.
         // This fixed callback registers the hook and returns a synchronous acknowledgement.
-        const expression = `(()=>{const __name=(v)=>v;const fn=(${fn.toString()});return fn(require('electron'));})()`;
+        const expression = `(()=>{
+            const __name=(v)=>v;
+            const fn=(${fn.toString()});
+            const requirePresent=typeof require==='function';
+            let phase='load-electron';
+            try {
+                const electron=require('electron');
+                phase='electron-api';
+                return fn(electron,(next)=>{phase=next});
+            } catch(error) {
+                const errorClass=error instanceof ReferenceError?'ReferenceError':
+                    error instanceof TypeError?'TypeError':
+                    error instanceof RangeError?'RangeError':
+                    error instanceof SyntaxError?'SyntaxError':error instanceof Error?'Error':'other';
+                return {scheduled:false,phase,errorClass,requirePresent};
+            }
+        })()`;
         const reply = await this.send('Runtime.evaluate', {
             contextId,
             expression,
@@ -622,12 +648,43 @@ class MainInspector {
             awaitPromise: false,
             returnByValue: true,
         });
+        const classify = (value: unknown) =>
+            ['ReferenceError', 'TypeError', 'RangeError', 'SyntaxError', 'Error'].includes(
+                String(value),
+            )
+                ? String(value)
+                : 'other';
         if (reply.exceptionDetails) {
+            this.owner.attachTraffic.offlineRegistrationFailure = {
+                phase: 'evaluation-envelope',
+                errorClass: classify(reply.exceptionDetails.exception?.className),
+                requirePresent: null,
+            };
             this.owner.freeze('offline-hook-evaluate-exception');
             throw Error('offline-hook-evaluate-exception');
         }
+        const value = reply.result?.value;
+        if (value?.scheduled === false) {
+            const phase = [
+                'load-electron',
+                'electron-api',
+                'inspect-app-readiness',
+                'apply-before-resume',
+                'register-ready-hook',
+            ].includes(value.phase)
+                ? (value.phase as string)
+                : 'unknown';
+            this.owner.attachTraffic.offlineRegistrationFailure = {
+                phase,
+                errorClass: classify(value.errorClass),
+                requirePresent:
+                    typeof value.requirePresent === 'boolean' ? value.requirePresent : null,
+            };
+            this.owner.freeze('offline-hook-registration-failed');
+            throw Error('offline-hook-registration-failed');
+        }
         assert.equal(reply.result?.type, 'object');
-        assert.deepEqual(reply.result?.value, { scheduled: true });
+        assert.deepEqual(value, { scheduled: true });
     }
     async evaluate<R, A>(
         fn: (electron: typeof import('electron'), arg: A) => R,
@@ -793,18 +850,26 @@ export class OwnedDesktop {
             this.main = new MainInspector(this.owner, this.mainLink);
             await this.owner.wait(this.main.initialize(), 'main-initialize', until);
             if (this.options.offline) {
-                await this.main.installOfflineBeforeResume(({ app, BrowserWindow, session }) => {
-                    const state = { applied: false, readyBeforeWindow: false };
-                    (globalThis as any).__hubInstallerOffline = state;
-                    const apply = () => {
-                        session.defaultSession.enableNetworkEmulation({ offline: true });
-                        state.applied = true;
-                        state.readyBeforeWindow = BrowserWindow.getAllWindows().length === 0;
-                    };
-                    if (app.isReady()) apply();
-                    else void app.whenReady().then(apply);
-                    return { scheduled: true };
-                });
+                await this.main.installOfflineBeforeResume(
+                    ({ app, BrowserWindow, session }, mark) => {
+                        const state = { applied: false, readyBeforeWindow: false };
+                        (globalThis as any).__hubInstallerOffline = state;
+                        const apply = () => {
+                            session.defaultSession.enableNetworkEmulation({ offline: true });
+                            state.applied = true;
+                            state.readyBeforeWindow = BrowserWindow.getAllWindows().length === 0;
+                        };
+                        mark('inspect-app-readiness');
+                        if (app.isReady()) {
+                            mark('apply-before-resume');
+                            apply();
+                        } else {
+                            mark('register-ready-hook');
+                            void app.whenReady().then(apply);
+                        }
+                        return { scheduled: true };
+                    },
+                );
                 await this.main.send('Runtime.runIfWaitingForDebugger', {});
             }
             const url = await this.owner.wait(
