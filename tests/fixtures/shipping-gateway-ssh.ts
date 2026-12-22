@@ -42,6 +42,10 @@ export function createShippingGatewaySshFixture(
     supplied: ShippingSshPorts,
     allowNativeRefusedDiscoveryReadReset = false,
     mode: 'snapshot' | 'stock-browser-with-clock' = 'snapshot',
+    terminal: null | {
+        authorizeDisconnect(): void;
+        start(channel: any): Promise<void>;
+    } = null,
 ) {
     assert.ok(Buffer.isBuffer(raw.privateKey) || typeof raw.privateKey === 'string');
     const privateKey = Buffer.from(raw.privateKey);
@@ -66,6 +70,10 @@ export function createShippingGatewaySshFixture(
             return [key, fn.bind(supplied)];
         }),
     ) as unknown as ShippingSshPorts;
+    assert.ok(!terminal || mode === 'stock-browser-with-clock');
+    let ptySession: any = null,
+        shellStarted = false,
+        shellSettled = false;
     const plan = shippingGatewayProbePlan(mode),
         ready = deferred<any>(),
         closed = deferred<any>(),
@@ -217,6 +225,12 @@ export function createShippingGatewaySshFixture(
             requestClose();
             return closed.promise;
         },
+        authorizeTerminalDisconnect() {
+            assert.ok(
+                terminal && ptySession && shellStarted && !shellSettled && !failed && !closing,
+            );
+            terminal.authorizeDisconnect();
+        },
         verifyComplete() {
             assert.equal(retired && !failed, true, 'Fixture is not cleanly retired.');
             assert.equal(counts.sockets, 2);
@@ -224,13 +238,17 @@ export function createShippingGatewaySshFixture(
             assert.equal(counts.passwordAccepted, 1);
             assert.equal(counts.passwordAttempts, 1);
             assert.equal(counts.execs, plan.commands.length);
-            assert.equal(counts.sessions, plan.commands.length);
+            assert.equal(counts.sessions, plan.commands.length + (terminal ? 1 : 0));
+            if (terminal) assert.ok(ptySession && shellStarted && shellSettled);
             assert.equal(counts.refusedRequests, 0);
             for (const row of plan.commands)
                 assert.equal(seen.get(row.id), 1, 'Missing or replayed fixture command.');
             return Object.freeze({
                 kind: 'shipping-gateway-owned-ssh-fixture/v1',
                 counts: { ...counts },
+                ...(terminal
+                    ? { terminalPtyRequests: 1, terminalShells: 1, terminalRetired: true }
+                    : {}),
                 planSHA256: plan.identity,
                 knownFixtureResourcesRetired: true,
                 ssh2InternalRetirement: null,
@@ -534,9 +552,57 @@ export function createShippingGatewaySshFixture(
                 sessions.add(entry);
                 counts.sessions++;
                 on(session, 'error', () => fail('FIXTURE_SESSION_ERROR'));
-                on(session, 'exec', (exec: any, _reject: any, request: any) =>
-                    acceptExec(entry, exec, request),
-                );
+                on(session, 'exec', (exec: any, reject: any, request: any) => {
+                    if (entry === ptySession || entry.channel) {
+                        counts.refusedRequests++;
+                        fail('FIXTURE_EXEC_REFUSED');
+                        if (typeof reject === 'function') sync(() => reject(), undefined);
+                    } else acceptExec(entry, exec, request);
+                });
+                if (terminal) {
+                    function refuse(reject: any) {
+                        counts.refusedRequests++;
+                        fail('FIXTURE_TERMINAL_REQUEST_REFUSED');
+                        if (typeof reject === 'function') sync(() => reject(), undefined);
+                    }
+                    on(session, 'pty', (accept: any, reject: any, request: any) => {
+                        if (
+                            ptySession ||
+                            entry.channel ||
+                            closing ||
+                            failed ||
+                            typeof accept !== 'function' ||
+                            request?.term !== 'xterm-256color' ||
+                            request.cols !== 80 ||
+                            request.rows !== 24
+                        )
+                            return refuse(reject);
+                        ptySession = entry;
+                        sync(() => accept(), undefined);
+                    });
+                    on(session, 'shell', (accept: any, reject: any) => {
+                        if (
+                            shellStarted ||
+                            ptySession !== entry ||
+                            closing ||
+                            failed ||
+                            typeof accept !== 'function'
+                        )
+                            return refuse(reject);
+                        shellStarted = true;
+                        const done = terminal.start(acquire(() => accept()));
+                        void done.then(
+                            () => {
+                                shellSettled = true;
+                                progress();
+                            },
+                            () => {
+                                fail('FIXTURE_TERMINAL_CUSTODY');
+                                progress();
+                            },
+                        );
+                    });
+                }
                 for (const event of [
                     'pty',
                     'shell',
@@ -548,11 +614,12 @@ export function createShippingGatewaySshFixture(
                     'window-change',
                     'auth-agent',
                 ])
-                    on(session, event, (_accept: any, refuse: any) => {
-                        counts.refusedRequests++;
-                        fail('FIXTURE_REQUEST_REFUSED');
-                        if (typeof refuse === 'function') sync(() => refuse(), undefined);
-                    });
+                    if (!terminal || (event !== 'pty' && event !== 'shell'))
+                        on(session, event, (_accept: any, refuse: any) => {
+                            counts.refusedRequests++;
+                            fail('FIXTURE_REQUEST_REFUSED');
+                            if (typeof refuse === 'function') sync(() => refuse(), undefined);
+                        });
             });
             for (const event of ['tcpip', 'openssh.streamlocal', 'request'])
                 on(value, event, (_accept: any, reject: any) => {
@@ -778,7 +845,8 @@ export function createShippingGatewaySshFixture(
                     !sockets.size &&
                     !clients.size &&
                     !sessions.size &&
-                    !channels.size
+                    !channels.size &&
+                    (!shellStarted || shellSettled)
                 ) {
                     if (!tcp) {
                         if (!ssh) retire();

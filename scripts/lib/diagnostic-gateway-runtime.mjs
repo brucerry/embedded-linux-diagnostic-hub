@@ -74,10 +74,11 @@ export function startGatewayPublicSessionRssDiagnostic(
     session,
     sample,
     stockClock = false,
+    stockTerminal = null,
 ) {
     assert.ok(session !== null && typeof session === 'object');
     assert.equal(typeof sample, 'function');
-    return startRuntime(input, ports, session, false, sample, null, stockClock);
+    return startRuntime(input, ports, session, false, sample, null, stockClock, stockTerminal);
 }
 
 /** Separate smoke-only contract. The unused target satisfies shipping configuration syntax;
@@ -115,6 +116,7 @@ function startRuntime(
     sample = null,
     browser = null,
     stockClock = false,
+    stockTerminal = null,
 ) {
     assert.deepEqual(
         Object.keys(input).sort(),
@@ -158,6 +160,7 @@ function startRuntime(
             { ...session, port: input.port, token: input.token, version: input.version },
             ports,
             stockClock,
+            stockTerminal,
         );
     }
     ports = Object.freeze({ ...ports });

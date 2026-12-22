@@ -5,6 +5,7 @@ import { request } from 'node:http';
 import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
 import path from 'node:path';
+import { createNativeGatewayPtyOwner } from './gateway-native-pty-channel.mjs';
 import { prepareNativeShippingGatewayTarget } from './shipping-gateway-ssh-native.mts';
 import { observeGatewayStockPublicSession } from './gateway-stock-public-session-rss.mts';
 import { createOwnedWebFiles } from '../../scripts/lib/owned-web-files.mjs';
@@ -68,7 +69,18 @@ export async function runCanonicalGatewaySessionRss(options: any) {
     assert.equal(installed.cache[entry]?.exports, loaded);
     assert.equal(installed.cache[crypto]?.exports?.bindingAvailable, false);
     await cachedSshInitialization(installed.cache, { path: crypto });
-    const fixture = prepareNativeShippingGatewayTarget(loaded, true, 'stock-browser-with-clock');
+    const terminal = createNativeGatewayPtyOwner(
+        path.join(
+            await filesystem.realpath(process.cwd()),
+            'tests/fixtures/gateway-linux-pty-owner.py',
+        ),
+    );
+    const fixture = prepareNativeShippingGatewayTarget(
+        loaded,
+        true,
+        'stock-browser-with-clock',
+        terminal,
+    );
     return await observeGatewayStockPublicSession(
         { installRoot, nodePath, sourceCommit, archiveSHA256 },
         { ...commandPorts, request, observer },

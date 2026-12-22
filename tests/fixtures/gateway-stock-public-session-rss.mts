@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { startGatewayPublicSessionRssDiagnostic } from '../../scripts/lib/diagnostic-gateway-runtime.mjs';
 import { createGatewayDirectRssProbe } from './gateway-direct-rss.mjs';
+import { startGatewayTerminalStreamOwner } from './gateway-terminal-stream-owner.mjs';
 import { assertShippingGatewaySshFixture } from './shipping-gateway-ssh.ts';
 
 const retained = new Set<object>();
@@ -39,6 +40,20 @@ export async function observeGatewayStockPublicSession(
                 await rss.probe(phase, child);
             },
             true,
+            (scope: any) => {
+                const stream = startGatewayTerminalStreamOwner({
+                    ...scope,
+                    request: ports.request,
+                    id: randomBytes(16).toString('hex'),
+                });
+                return {
+                    ...stream,
+                    authorizeDisconnect() {
+                        stream.authorizeDisconnect();
+                        fixture.authorizeTerminalDisconnect();
+                    },
+                };
+            },
         );
         const runtime = await Promise.race([lease.runtime.result, fixture.failure]);
         mark('runtime-join');
@@ -52,11 +67,19 @@ export async function observeGatewayStockPublicSession(
         mark('fixture-verify');
         const peer = fixture.verifyComplete();
         assert.equal(peer.counts.execs, 42);
+        assert.equal(peer.counts.sessions, 43);
+        assert.equal(peer.terminalPtyRequests, 1);
+        assert.equal(peer.terminalShells, 1);
+        assert.equal(peer.terminalRetired, true);
         assert.equal(runtime.receipt.publicSession.actualConcurrentClockUnsupported, true);
         const receipt = {
             ...rss.complete(runtime, peer),
             actualConcurrentClockUnsupported: true,
             peerExecs: 42,
+            terminalProof: runtime.receipt.publicSession.terminalProof,
+            terminalPtyRequests: peer.terminalPtyRequests,
+            terminalShells: peer.terminalShells,
+            terminalRetired: peer.terminalRetired,
         };
         retained.delete(lease); // Only known resources retired; not the SSH namespace/worker.
         return receipt;

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { lstat, readFile } from 'node:fs/promises';
 
-assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-clock-close-20261222');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-pty-clock-close-20261223');
 assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_JOB, 'gateway_build');
@@ -64,6 +64,14 @@ try {
     assert.equal(observation.releaseAcceptance, false);
     assert.equal(observation.actualConcurrentClockUnsupported, true);
     assert.equal(observation.peerExecs, 42);
+    assert.equal(observation.terminalPtyRequests, 1);
+    assert.equal(observation.terminalShells, 1);
+    assert.equal(observation.terminalRetired, true);
+    assert.deepEqual(observation.terminalProof, {
+        liveOutputBeforeEof: true,
+        terminalHttpEof: true,
+        ownedRequestClosed: true,
+    });
     assert.equal(observation.wholeProcessGroup, false);
     assert.equal(observation.realPublicSessionObserved, true);
     assert.deepEqual(

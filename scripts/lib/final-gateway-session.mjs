@@ -71,8 +71,9 @@ function requestPlan(input, role, id) {
 /** Prepare only; no socket, process, fixture factory or timer default. This exact public-API
  * workload is for an independently owned synthetic loopback target and unchanged shipping CLI.
  * The surrounding final-byte observer, service provenance and process custody remain mandatory. */
-export function prepareFinalGatewaySession(raw, ports, stockClock = false) {
+export function prepareFinalGatewaySession(raw, ports, stockClock = false, stockTerminal = null) {
     assert.equal(typeof stockClock, 'boolean');
+    assert.ok(stockTerminal === null || (stockClock && typeof stockTerminal === 'function'));
     const input = structuredClone(raw);
     closedKeys(input, ['port', 'token', 'version', 'attemptId', 'target', 'expectedProbes']);
     assert.ok(Number.isInteger(input.port) && input.port >= 1024 && input.port <= 65535);
@@ -126,13 +127,13 @@ export function prepareFinalGatewaySession(raw, ports, stockClock = false) {
         start() {
             assert.equal(used, false, 'Gateway session workload is one-use.');
             used = true;
-            return startSession(input, Object.freeze(selectedPorts), stockClock);
+            return startSession(input, Object.freeze(selectedPorts), stockClock, stockTerminal);
         },
     });
 }
 
 const workloads = new Set();
-function startSession(input, ports, stockClock) {
+function startSession(input, ports, stockClock, stockTerminal) {
     const result = deferred(),
         closed = deferred(),
         exchanges = new Set(),
@@ -163,6 +164,7 @@ function startSession(input, ports, stockClock) {
             wholeGroupRetirement: null,
             releaseAcceptance: false,
         });
+    let terminalStream, terminalProof;
     const owner = Object.freeze({ result: result.promise, closed: closed.promise, snapshot });
     workloads.add(owner);
     const fail = (reason) => {
@@ -222,10 +224,13 @@ function startSession(input, ports, stockClock) {
             sessionID(created.sessionId);
             session = created.sessionId;
             let collected;
+            if (stockTerminal)
+                terminalStream = stockTerminal({ session, token: input.token, port: input.port });
             if (stockClock) {
                 const [snapshot, clock] = await Promise.all([
                     exchange('snapshot', session),
                     exchange('clock', session),
+                    terminalStream?.ready,
                 ]);
                 assert.deepEqual(clock, { status: 'unavailable', reason: 'unsupported' });
                 collected = snapshot;
@@ -261,8 +266,18 @@ function startSession(input, ports, stockClock) {
                 'Shipping Gateway probe results differ from authored expectations.',
             );
             observedProjectionSHA256 = hash(JSON.stringify(rows) + '\n');
+            terminalStream?.authorizeDisconnect();
             assert.deepEqual(await exchange('disconnect', session), { disconnected: true });
             disconnected = true;
+            if (terminalStream) {
+                terminalProof = await terminalStream.result;
+                await terminalStream.closed;
+                assert.deepEqual(terminalProof, {
+                    liveOutputBeforeEof: true,
+                    terminalHttpEof: true,
+                    ownedRequestClosed: true,
+                });
+            }
             await exchange('gone', session);
             assert.deepEqual(await exchange('health'), {
                 version: input.version,
@@ -288,6 +303,7 @@ function startSession(input, ports, stockClock) {
                     await lease.owner.closed;
                     exchanges.delete(lease);
                 }
+                if (terminalStream) await terminalStream.closed;
                 assert.equal(timerUnknown, false);
                 timerUnknown = true; // A thrown clear cannot acknowledge timer retirement.
                 const cleared = ports.clearTimer(timer);
@@ -311,6 +327,7 @@ function startSession(input, ports, stockClock) {
                         checks,
                         probeRows: input.expectedProbes.length,
                         ...(stockClock ? { actualConcurrentClockUnsupported: true } : {}),
+                        ...(stockTerminal ? { terminalProof } : {}),
                         expectedProbeProjectionSHA256: hash(
                             JSON.stringify(input.expectedProbes) + '\n',
                         ),
