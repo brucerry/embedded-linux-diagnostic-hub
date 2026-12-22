@@ -309,7 +309,7 @@ export function prepareLinuxNativeDriver(
 
 /** Initial/no-menu current-payload uninstall; no implicit native load or generic cleanup fallback. */
 export function prepareLinuxNativeUninstallDriver(
-    input: { host: LinuxReviewHost; root: string },
+    input: { host: LinuxReviewHost; root: string; menuDataHome?: string },
     window: LinuxNativeWindow,
     operations: LinuxNativeOps,
     actualOwner: LinuxModelOwner,
@@ -325,6 +325,7 @@ export function prepareLinuxNativeUninstallDriver(
         transactionId: ops.uuid(),
         installationId: ops.uuid(),
         owner: { ...actualOwner },
+        ...(selected.menuDataHome === undefined ? {} : { menu: {dataHome:selected.menuDataHome,selected:true} }),
     });
-    return createLinuxNativePreparationBackend(configuration, window, ops).initialUninstall();
+    return createLinuxNativePreparationBackend(configuration, window, ops).initialUninstall(selected.menuDataHome !== undefined);
 }

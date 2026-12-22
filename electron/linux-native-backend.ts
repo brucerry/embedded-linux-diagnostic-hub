@@ -479,10 +479,13 @@ function createBackend(
         parent.finish();
         return result.sort();
     };
-    const read = (file: string, cap: number, privateFile = true, proc = false) => {
-        const parent = pin(path.posix.dirname(file)),
-            anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
-            before = stat(anchored);
+    const readAnchored = (
+        anchored: string,
+        before: Stats,
+        cap: number,
+        privateFile: boolean,
+        proc = false,
+    ) => {
         regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile);
         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
             active = fstat(fd);
@@ -504,8 +507,14 @@ function createBackend(
         )
             fail('NATIVE_READ_CHANGED');
         close(fd);
-        parent.finish();
         return buffer.subarray(0, total);
+    };
+    const read = (file: string, cap: number, privateFile = true, proc = false) => {
+        const parent = pin(path.posix.dirname(file)),
+            anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+            bytes = readAnchored(anchored, stat(anchored), cap, privateFile, proc);
+        parent.finish();
+        return bytes;
     };
     const json = (file: string, cap = 16384) => {
         try {
@@ -804,8 +813,7 @@ function createBackend(
             parent.finish();
             return null;
         }
-        regular(before, 8192, false);
-        const bytes = read(file, 8192, false);
+        const bytes = readAnchored(anchored, before, 8192, false);
         if (bytes.length === 0 || !stable(before, stat(anchored))) fail('NATIVE_MENU_CHANGED');
         parent.finish();
         return { identity: id(before), bytes: bytes.length, sha256: hash(bytes) };
@@ -2360,12 +2368,12 @@ function createBackend(
                 if (plan.action !== 'uninstall-current' && maybeStat(work + '-uninstall')) {
                     if (
                         plan.action !== 'install' ||
-                        plan.menu ||
+                        (plan.menu && !menuDataHome) ||
                         maybeStat(plan.root) ||
                         maybeStat(work)
                     )
                         return fail('NATIVE_REMOVAL_PENDING_OR_RETAINED');
-                    completedRemoval = backend.initialUninstall();
+                    completedRemoval = backend.initialUninstall(false, menuDataHome);
                     completedRemoval.completed();
                 }
                 let installationId = plan.installationId;
@@ -2747,8 +2755,11 @@ function createBackend(
                 return returned;
             }),
         /** A distinct, concrete initial-only remover; ordinary install/rollback effects stay unchanged. */
-        initialUninstall(): ReturnType<typeof createLinuxInitialUninstall> {
-            if (plan.menu || !['install', 'uninstall-current'].includes(plan.action))
+        initialUninstall(menuRemoval = false, archiveMenuDataHome?: string): ReturnType<typeof createLinuxInitialUninstall> {
+            if ((archiveMenuDataHome !== undefined && (plan.action !== 'install' || archiveMenuDataHome !== menuDataHome)) ||
+                (plan.menu && !(menuRemoval && plan.action === 'uninstall-current' && plan.menu.selected && menuPaths) &&
+                  !(plan.action === 'install' && archiveMenuDataHome !== undefined)) ||
+                (menuRemoval && !plan.menu) || !['install', 'uninstall-current'].includes(plan.action))
                 return fail('NATIVE_UNINSTALL_SELECTION');
             let prepared: ReturnType<typeof backend.prepare> | undefined;
             const removal = work + '-uninstall',
@@ -2774,6 +2785,8 @@ function createBackend(
                     ? value.isFile() && value.nlink === 1 && value.size === expected.bytes
                     : value.isDirectory() && value.nlink > 0);
             return createLinuxInitialUninstall({
+                ...(menuRemoval ? {menuRemoval: true as const} : {}),
+                ...(archiveMenuDataHome === undefined ? {} : {archiveMenuDataHome}),
                 configuration: () => copy(plan),
                 async initial() {
                     if (!prepared) {
@@ -2812,6 +2825,7 @@ function createBackend(
                     requireMutation();
                     if (!(
                         (from === fixed.root && to === payloadRoot) ||
+                        (menuRemoval && from === menuPaths?.current && to === removal + '/menu.desktop' && expected.kind === 'file') ||
                         (from === work && to === removal + '/original-maintenance') ||
                         (from === removal &&
                             to.startsWith(work + '-removed-') &&
@@ -2827,7 +2841,11 @@ function createBackend(
                         targetName = path.posix.basename(to),
                         sourceFile = fdPath(source.fd) + '/' + sourceName,
                         targetFile = fdPath(target.fd) + '/' + targetName;
-                    if (!match(stat(sourceFile), expected) || maybeStat(targetFile))
+                    const before = stat(sourceFile);
+                    if (!match(before, expected) || maybeStat(targetFile) ||
+                        (menuRemoval && from === menuPaths?.current &&
+                        (hash(readAnchored(sourceFile,before,8192,false)) !== expected.sha256 ||
+                         !stable(before,stat(sourceFile)) || fstat(source.fd).dev !== fstat(target.fd).dev)))
                         return fail('NATIVE_UNINSTALL_CHANGED');
                     source.check();
                     target.check();
@@ -2858,19 +2876,22 @@ function createBackend(
                         return fail('NATIVE_UNINSTALL_MOVED_FOREIGN');
                 },
                 remove(file, expected) {
-                    if (file !== disposalRoot + '/entry' || !ops.unlinkOwned)
+                    if ((file !== disposalRoot + '/entry' && !(menuRemoval &&
+                        file === removal + '/menu.desktop' && expected.kind === 'file')) || !ops.unlinkOwned)
                         return fail('NATIVE_UNINSTALL_PATH');
-                    const parent = pin(disposalRoot),
-                        anchored = fdPath(parent.fd) + '/entry';
+                    const parent = pin(path.posix.dirname(file)),
+                        name = path.posix.basename(file), anchored = fdPath(parent.fd) + '/' + name;
+                    const before = stat(anchored);
                     if (
                         (fstat(parent.fd).mode & 0o7777) !== 0o700 ||
-                        !match(stat(anchored), expected)
+                        !match(before, expected) ||
+                        (name === 'menu.desktop' && (hash(readAnchored(anchored,before,8192,false)) !== expected.sha256 || !stable(before,stat(anchored))))
                     )
                         return fail('NATIVE_UNINSTALL_DISPOSAL');
                     parent.check();
                     // The controller persisted unlink-issued before entering this single submission.
                     call('unlink-issued', () =>
-                        ops.unlinkOwned!(parent.fd, 'entry', expected.kind, {
+                        ops.unlinkOwned!(parent.fd, name, expected.kind, {
                             dev: expected.dev,
                             ino: expected.ino,
                         }),

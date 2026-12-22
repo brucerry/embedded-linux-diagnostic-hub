@@ -74,10 +74,17 @@ is available and explicitly selected, the helper extracts the AppImage for execu
 installation or mount permissions, then removes its temporary extraction after the application
 closes. The verified AppImage remains available for later offline use.
 
-Permanent folder setup remains unavailable: its packaged front door supports review only, and the
-download helper refuses permanent setup options before downloading or installing. The portable
-helper adds no shortcuts or installed identity. Use `--portable` to select that route explicitly or
-`--download-only` to save without launching.
+The public download helper remains portable-only: it refuses permanent setup options before
+downloading or installing and adds no shortcuts or installed identity. Use `--portable` to select
+that route explicitly or `--download-only` to save without launching.
+
+For a separately prepared, verified permanent setup envelope, the packaged setup entry supports an
+explicit initial-install removal. A menu-enabled installation requires the `uninstall-current`
+operation with `--menu` and matching confirmation; a no-menu installation uses the corresponding
+no-menu selection (`--no-menu`). The operation removes only the reviewed, inactive current payload and its owned
+shortcut, retains the profile and original transaction records, and refuses changed ownership or
+unresolved state. This is not an automatic update or an unrestricted removal of previous
+installation generations. The public portable helper does not expose this setup path.
 
 Linux packages include Electron but still need a compatible glibc graphical desktop and its system
 libraries. The packaged `AppRun` checks missing shared libraries before starting. On Ubuntu/Debian
