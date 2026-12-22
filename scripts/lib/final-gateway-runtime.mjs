@@ -3,7 +3,7 @@ import path from 'node:path';
 import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parseGatewayArchiveBuildRecord } from './gateway-build-record.mjs';
-import { validatePreparedGatewayLock } from './gateway-lock-plan.mjs';
+import { gatewayInstalledPackageName, validatePreparedGatewayLock } from './gateway-lock-plan.mjs';
 import { openGatewayArchiveBytes } from './inner-archive-inspection.mjs';
 import { inspectLockedDependencyBytes } from './gateway-dependency-bytes.mjs';
 
@@ -292,7 +292,7 @@ export function createFinalGatewayObserver(
         for (const name of required) {
             const observed = packageFiles.get(name + '/package.json');
             assert.ok(observed, 'Missing required installed package.');
-            assert.equal(observed.name, name.split('node_modules/').at(-1));
+            assert.equal(observed.name, gatewayInstalledPackageName(lock, name));
             assert.equal(observed.version, lock.packages[name].version);
         }
         for (const row of inventory.filter((r) => r.path.startsWith('node_modules/'))) {

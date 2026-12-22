@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
+import { gatewayInstalledPackageName } from './gateway-lock-plan.mjs';
 
 // Observer admission bounds, not install quotas or a shipping resource policy.
 export const DEPENDENCY_BYTE_LIMITS = Object.freeze({
@@ -223,7 +224,7 @@ export function inspectLockedDependencyBytes(lock, archives) {
             observed = packageBytes(provided.get(path), value.integrity);
         expanded += observed.expandedBytes;
         assert.ok(expanded <= L.expandedTotal);
-        assert.equal(observed.manifest.name, path.split('node_modules/').at(-1));
+        assert.equal(observed.manifest.name, gatewayInstalledPackageName(lock, path));
         assert.equal(observed.manifest.version, value.version);
         assert.ok(
             files.length + observed.files.length <= L.entries,

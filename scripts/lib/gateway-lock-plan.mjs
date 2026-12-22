@@ -44,6 +44,22 @@ function gatewayDependencyRange(from, name, range, selected, entry) {
     return range;
 }
 
+/** Resolve only the existing, reviewed SSH package alias, not arbitrary npm aliases. */
+export function gatewayInstalledPackageName(lock, installedPath) {
+    const entry = lock.packages[installedPath];
+    assert.ok(entry);
+    const folderName = installedPath.split('node_modules/').at(-1);
+    if (
+        installedPath === 'node_modules/ssh2' &&
+        lock.packages['']?.dependencies?.ssh2 === reviewedSshSelector
+    ) {
+        gatewayDependencyRange('', 'ssh2', reviewedSshSelector, installedPath, entry);
+        return entry.name;
+    }
+    assert.ok(entry.name === undefined || entry.name === folderName, 'Unreviewed package alias.');
+    return folderName;
+}
+
 const classifications = new Set(['dev', 'devOptional', 'optional']);
 const sorted = (value) => {
     if (Array.isArray(value)) return value.map(sorted);

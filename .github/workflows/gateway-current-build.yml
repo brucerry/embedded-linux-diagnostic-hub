@@ -2,7 +2,7 @@ name: Gateway canonical build and owned health runtime
 
 on:
     push:
-        branches: [ci/v060-gateway-runtime-phase-20261222]
+        branches: [ci/v060-gateway-reviewed-alias-20261222]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-gateway-runtime-phase-20261222' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-gateway-reviewed-alias-20261222' && github.run_attempt == 1 }}
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_EVENT_NAME" = push
-                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-runtime-phase-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-reviewed-alias-20261222
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
@@ -48,17 +48,16 @@ jobs:
                   node-version: '24.22.0'
                   cache: ''
                   package-manager-cache: false
-            - name: Verify exact observer diagnostic delta
+            - name: Verify exact reviewed alias delta
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 698ef01e2c5c857923af8fe8f5496d6e8b84efae
+                  test "$(git rev-parse HEAD^)" = b0463e0c450c6113b46b1c6a409eeedb95f5f792
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/gateway-current-build.yml \
-                    scripts/lib/current-gateway-health-runtime.mjs \
-                    scripts/lib/gateway-failure-phase.mjs \
-                    scripts/observe-gateway-current-install.mjs \
-                    tests/gateway-failure-phase.test.mjs)
-                  node --test tests/gateway-failure-phase.test.mjs
+                    scripts/lib/final-gateway-runtime.mjs \
+                    scripts/lib/gateway-dependency-bytes.mjs \
+                    scripts/lib/gateway-lock-plan.mjs \
+                    tests/final-gateway-runtime.test.ts)
             - name: Check actual source and fresh dependency inputs
               run: |
                   set -euo pipefail
@@ -100,6 +99,8 @@ jobs:
                   NODE
             - name: Install locked build tools without package lifecycle scripts
               run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+            - name: Verify reviewed runtime and dependency byte cases
+              run: node --import tsx --test tests/final-gateway-runtime.test.ts tests/gateway-dependency-bytes.test.ts
             - name: Produce and reread the canonical Gateway archive and build record
               run: |
                   set -euo pipefail
