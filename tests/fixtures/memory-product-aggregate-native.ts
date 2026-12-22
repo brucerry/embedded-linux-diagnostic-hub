@@ -3,7 +3,7 @@ import { shutdownHistory, rememberProcessRoles } from './memory-product-shutdown
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CDPSession } from '@playwright/test';
+import type { CDPSession, ElectronApplication, Locator, Page } from '@playwright/test';
 import { createProductNative } from './memory-product-native-host';
 import { createProductGateway } from './memory-product-gateway';
 import {
@@ -39,20 +39,48 @@ import { sourceFingerprint, nodeRuntimeIdentity } from './memory-resource-identi
 import { ownerKinds, viewerOwnerKinds, type QualificationDriver } from './memory-resource-core';
 import type { ProductViewerWorkers } from './memory-product-viewer-lifecycle';
 
+type NativeSelectedSaveWitness = Awaited<
+    ReturnType<Awaited<ReturnType<typeof createProductNative>>['reportWarmupSelectedJson']>
+>['witness'];
+
+type NativeExportWarmupObservation = Readonly<{
+    observations: readonly Readonly<{
+        scope: 'native aggregate export observation';
+        outcome: 'cancelled' | 'read-failure';
+        requestID: number;
+        qualified: false;
+    }>[];
+    qualified: false;
+}>;
+
 /** Actual native main/preload/renderer/IPC/capture workload; browser fixtures are never substituted. */
 export async function createNativeAggregateDriver(context: {
     lane: string;
+    sourceProfile: 'candidate-native-57450758';
     gcMode: string;
     profile: string;
     viewer?: boolean;
     component?: boolean;
     signal?: AbortSignal;
     workDeadlineMs?: number;
+    /** Diagnostic-only. A measured cycle is forbidden on a driver with this hook. */
+    observeNativeExportWarmup?(input: {
+        page: Page;
+        view: Locator;
+        application: ElectronApplication;
+        cycle: number;
+        selectedCaptureIds: readonly string[];
+        savedReport: NativeSelectedSaveWitness;
+    }): Promise<NativeExportWarmupObservation>;
     emit(stage: string, data: unknown): Promise<void>;
 }): Promise<QualificationDriver & { inspect(): Promise<unknown> }> {
     const admit = productStartup(context);
     admit();
     assert.equal(context.lane, 'desktop');
+    assert.equal(context.sourceProfile, 'candidate-native-57450758');
+    assert.equal(process.env.HUB_PRIVATE_CANDIDATE_NATIVE_RUN, '1');
+    assert.equal(process.platform, 'darwin');
+    assert.equal(process.arch, 'arm64');
     assert.equal(Boolean(context.component), false);
     assert.ok(['normal', 'forced'].includes(context.gcMode) && path.isAbsolute(context.profile));
     const sourceSHA256 = await sourceFingerprint(path.resolve(import.meta.dirname, '../..'));
@@ -172,6 +200,7 @@ export async function createNativeAggregateDriver(context: {
             signal: context.signal,
             workDeadlineMs: context.workDeadlineMs,
             profile: path.join(path.dirname(context.profile), 'target-profile'),
+            sourceProfile: context.sourceProfile,
             origin: 'http://127.0.0.1:9',
             gcMode: context.gcMode,
             emit: context.emit,
@@ -227,12 +256,14 @@ export async function createNativeAggregateDriver(context: {
             sourceSHA256,
             lane: 'desktop',
             version: host.version,
-            scope: 'actual native aggregate; mandatory backend gaps explicit',
+            scope: 'actual candidate native aggregate diagnostic; mandatory backend gaps explicit',
         },
         capabilities: { supported, unsupported },
         memoryScope,
         async cycle(input) {
             assert.ok(!closed && !busy && !failed);
+            assert.equal(input.phase, 'warmup',
+                'Candidate diagnostic cannot run measured cycles before mandatory native cases are admitted.');
             busy = true;
             try {
                 const page = host!.page,
@@ -289,6 +320,9 @@ export async function createNativeAggregateDriver(context: {
                             .map((row) => row.id),
                     };
                 assertDistinctAggregateScopes(scopes);
+                const warmupSave: {witness?: NativeSelectedSaveWitness; consumed: boolean} = {
+                    consumed: false,
+                };
                 const results = await exerciseProductResults(page, {
                     transport: 'serial',
                     catalog: catalog.map(
@@ -304,7 +338,49 @@ export async function createNativeAggregateDriver(context: {
                     requireCrossPage: cross,
                     clear: 'none',
                     reopen: 'none',
-                    nativeDownload: host!.reportDownload,
+                    nativeDownload: context.observeNativeExportWarmup && input.phase === 'warmup'
+                        ? async (extension, action) => {
+                            if (warmupSave.witness || warmupSave.consumed)
+                                return host!.reportDownload(extension,action);
+                            assert.equal(extension,'json');
+                            const report=await host!.reportWarmupSelectedJson(action);
+                            warmupSave.witness=report.witness;
+                            return report.bytes;
+                        }
+                        : host!.reportDownload,
+                    ...(context.observeNativeExportWarmup ? {
+                        observeVerifiedNativeSelection: async (selection) => {
+                            assert.equal(selection.page, host!.page);
+                            assert.equal(input.phase,'warmup');
+                            const savedReport=warmupSave.witness;
+                            assert.ok(savedReport && !warmupSave.consumed);
+                            assert.equal(savedReport.extension,'json');
+                            assert.match(savedReport.sha256,/^[a-f0-9]{64}$/);
+                            warmupSave.consumed=true;
+                            warmupSave.witness=undefined;
+                            await host!.recheckWarmupSelectedJson(savedReport);
+                            const native = await context.observeNativeExportWarmup!({
+                                ...selection, application: host!.application,
+                                cycle: input.ordinal, savedReport,
+                            });
+                            await host!.recheckWarmupSelectedJson(savedReport);
+                            assert.equal(native.qualified, false);
+                            assert.equal(native.observations.length, 2);
+                            const [cancelled, failure] = native.observations;
+                            for (const receipt of [cancelled, failure]) {
+                                assert.equal(receipt.scope, 'native aggregate export observation');
+                                assert.equal(receipt.qualified, false);
+                                assert.ok(Number.isSafeInteger(receipt.requestID) && receipt.requestID > 0);
+                            }
+                            assert.equal(cancelled.outcome, 'cancelled');
+                            assert.equal(failure.outcome, 'read-failure');
+                            assert.notEqual(cancelled.requestID, failure.requestID);
+                            await context.emit('aggregate-native-export-warmup-diagnostic', {
+                                cycle: input.ordinal, observations: native.observations,
+                                measuredCoverage: false,
+                            });
+                        },
+                    } : {}),
                 });
                 assertDistinctAggregateScopes(scopes, {
                     selected: results.exports[0].captureIds!,
