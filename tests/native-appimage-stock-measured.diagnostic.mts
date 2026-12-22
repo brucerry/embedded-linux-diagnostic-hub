@@ -17,6 +17,7 @@ import { collectStockQuiescentGc, exerciseStockMixedExports, exerciseStockSsh } 
 import { startDesktopStockSshPeer } from './fixtures/appimage-stock-direct-ssh-peer.mts';
 import { verifyPackagedSsh } from '../scripts/verify-shipping-ssh2.cjs';
 
+import { runStockLongAnchors, type AnchorStage } from './fixtures/appimage-stock-long-anchors.mts';
 import { createStockAppImageCensus } from './fixtures/appimage-stock-linux-census.mjs';
 const stamp = '2026-12-22T12:00:00.000Z';
 let phase = 'inputs';
@@ -103,14 +104,15 @@ async function ownedRss(pid: number, renderer: boolean) {
 }
 
 async function main() {
+    const modeStarted = performance.now();
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     assert.equal(process.env.GITHUB_ACTIONS, 'true');
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-mixed-v1');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-long-mixed-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-long-mixed-v1');
     const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
     assert.ok(mode === 'normal' || mode === 'selective-forced');
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
@@ -152,7 +154,7 @@ async function main() {
     const markerOffset = CAPTURE_STORAGE.frameBytes - 10;
     assert.ok(markerOffset > CAPTURE_STORAGE.previewBytes && markerOffset + needle.length > CAPTURE_STORAGE.frameBytes);
     hitBytes.write(needle, markerOffset, 'ascii');
-    type Stage = 'startup' | 'ssh-ready' | 'collection-joined' | 'ssh-closed' | 'catalog-joined' |
+    type Stage = AnchorStage | 'startup' | 'ssh-ready' | 'collection-joined' | 'ssh-closed' | 'catalog-joined' |
         'reader-held' | 'reload-retired' | 'catalog-restored' | 'export-denied' | 'exports-joined' | 'retired';
     phase = 'launch-spawn';
     const isolatedHome = path.join(root, 'home'),
@@ -335,7 +337,7 @@ async function main() {
             rendererUnsupported:string[];
             gc: Awaited<ReturnType<typeof collectStockQuiescentGc>> | null;
         }[] = [];
-        const cdp = await desktop.context().newCDPSession(page).catch(() => null);
+        let cdp = await desktop.context().newCDPSession(page).catch(() => null);
         const fd = (name:string) => {
             const n = Number(process.env[name]);
             assert.ok(Number.isSafeInteger(n) && n >= 3 && n <= 64);
@@ -365,6 +367,9 @@ async function main() {
                 assert.ok(check.rows.some(r=>r.pid===row.pid&&r.startTicks===row.startTicks&&!r.zombie));
         };
         const started = performance.now();
+        const anchorCensusPath = path.join(root, 'native-stock-anchor-census.jsonl');
+        const anchorHash = createHash('sha256');
+        let anchorBytes = 0, anchorRows = 0;
         let exactMain: unknown;
         let originalRenderer: unknown;
         let reloadedRenderer: unknown;
@@ -395,7 +400,7 @@ async function main() {
                 if (reloadedRenderer !== undefined) assert.deepEqual(role(renderer), reloadedRenderer);
                 reloadedRenderer = role(renderer);
             }
-            const gc = mode === 'selective-forced' && ['startup', 'reload-retired', 'retired'].includes(stage)
+            const gc = mode === 'selective-forced' && ['startup', 'reload-retired', 'retired', 'anchor-retired'].includes(stage)
                 ? await collectStockQuiescentGc(desktop, page, pids,
                     (state) => { possiblyBusy = state; }, (value) => { phase = value; })
                 : null;
@@ -419,14 +424,20 @@ async function main() {
                 }
             }
             const elapsedMs = Math.round(performance.now() - started);
-            assert.ok(elapsedMs <= 180000);
-            censusCheckpoints.push({stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
+            assert.ok(performance.now() - modeStarted <= 2340000);
+            const sample = {stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
                 gc,rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
-                    ['heapUsed','heapTotal','arrayBuffers','external']});
+                    ['heapUsed','heapTotal','arrayBuffers','external']};
+            if (stage.startsWith('anchor-')) {
+                const raw = Buffer.from(JSON.stringify({ordinal:anchorRows,...sample})+'\n');
+                assert.ok(raw.length > 0 && raw.length <= 65536 && anchorBytes + raw.length <= 32*1024**2);
+                await fs.appendFile(anchorCensusPath, raw, {flag:anchorRows === 0 ? 'wx' : 'a', mode:0o600});
+                anchorHash.update(raw); anchorBytes += raw.length; anchorRows++;
+            } else censusCheckpoints.push(sample);
             return { stage, elapsedMs, main, renderer };
         };
         const openNative = () => NativeCaptureRepository.open(async (request) => {
-            assert.ok(['info', 'begin', 'append', 'seal', 'fail', 'page', 'delete', 'read', 'pull', 'return'].includes(request.op));
+            assert.ok(['info', 'begin', 'append', 'seal', 'fail', 'page', 'delete', 'read', 'pull', 'return', 'pin', 'unpin'].includes(request.op));
             const message = request.op === 'append' ? {
                 ...request,
                 frames: (request.frames as { bytes: Uint8Array }[]).map(frame => ({
@@ -665,6 +676,25 @@ async function main() {
         possiblyBusy = false;
         await checkCatalog();
         await checkpoint('retired');
+        phase = 'prepare-post-reload-long-routes';
+        if (cdp) await cdp.detach().catch(() => {});
+        cdp = await desktop.context().newCDPSession(page).catch(() => null);
+        possiblyBusy = true;
+        const pin = await store.pin();
+        const initialHighWater = pin.through;
+        await pin.release();
+        possiblyBusy = false;
+        const anchors = await runStockLongAnchors({
+            desktop, view:reopened, root, store, initialHighWater, modeStarted, checkCatalog, identity,
+            checkpoint: (stage) => checkpoint(stage),
+            busy: (state) => { possiblyBusy = state; }, mark: (value) => { phase = value; },
+        });
+        assert.equal(anchorRows, 117*5+1);
+        const digest = anchorHash.digest('hex');
+        const physical = await identity(anchorCensusPath,32n*1024n**2n);
+        assert.equal(physical.sha256, digest);
+        assert.equal(physical.size, BigInt(anchorBytes));
+        assert.ok(performance.now() - modeStarted <= 2340000);
         phase = 'memory-custody';
         assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
         assert.deepEqual(await identity(executable, 512n * 1024n * 1024n), executableBytes);
@@ -706,8 +736,8 @@ async function main() {
         const report = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind: 'stock-linux-observed-census', status: 'diagnostic-only',
             releaseAcceptance: false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
-            exactScope: 'stock-AppImage-paired-short-mixed', mode, forcedQualification: false,
-            workloadIdentity: createHash('sha256').update('mixed-v1:direct-ssh+capture32KiB+catalog+reload+denied+json/csv/md/text').digest('hex'),
+            exactScope: 'stock-AppImage-paired-long-mixed-diagnostic', mode, forcedQualification: false,
+            workloadIdentity: createHash('sha256').update('mixed-long-v1:prewarm-direct-ssh+catalog+reload+4formats+117x33MiB+prewrite-cancel+measured-denial').digest('hex'),
             ssh, export: exported, captureInput: {
                 hitBytes: hit.committedBytes, decoyBytes: decoy.committedBytes,
                 hitSHA256: createHash('sha256').update(hitBytes).digest('hex'),
@@ -717,6 +747,16 @@ async function main() {
                 runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT },
             package: { name: 'Diagnostic-Hub-linux-x64.AppImage', bytes: Number(archive.size), sha256: archive.sha256 },
             runtime, loader, profileToken, checkpointCoverage: censusCheckpoints, retirement,
+            anchors: {
+                warmMs:anchors.warmMs, measuredMs:anchors.measuredMs, warmRounds:17, measuredRounds:100,
+                measuredDenialOrdinal:anchors.measuredDenialOrdinal,
+                rawRows:anchorRows, rawBytes:anchorBytes, rawSHA256:digest,
+                rounds:anchors.rounds.map(v=>({ordinal:v.ordinal,input:v.input,cancel:v.cancel,saved:v.saved,
+                    outputRetired:v.outputRetired,liveCaptureRetired:v.liveCaptureRetired,
+                    times:v.samples.map(s=>s.elapsedMs)})),
+                roles:mode === 'normal' ? 'normal-no-injected-gc' : 'main-and-current-window-renderer-only',
+                unsupportedForcedRoles:['other Chromium helpers','other V8 isolates','Gateway'],
+            },
             diagnostic: {
                 initialRows: 2, lateSearchRows: 1, noMatchRows: 0, restoredRows: 2,
                 beforeFdCount: inUse.length, afterFdCount: 0, beforeDelete: premature.error.code,
@@ -724,6 +764,7 @@ async function main() {
                 unchangedJournal: true, newSearchJoined: true,
             },
         }) + '\n');
+        assert.ok(performance.now() - modeStarted <= 2400000);
         assert.ok(report.length <= 512 * 1024);
         await fs.writeFile(path.join(root, 'native-stock-linux-observed-mixed.json'), report,
             { flag: 'wx', mode: 0o600 });

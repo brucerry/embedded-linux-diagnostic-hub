@@ -1,7 +1,7 @@
 name: Stock AppImage private PID paired normal/selective forced stock mixed workload
 on:
     push:
-        branches: [ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222]
+        branches: [ci/v060-appimage-stock-paired-long-mixed-20261222]
 permissions:
     contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
             == 1 }}
         runs-on: ubuntu-22.04
-        timeout-minutes: 30
+        timeout-minutes: 110
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -30,9 +30,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = d6009c7550c7060c22929767de688e4d80ce7144
-                  test "$(git rev-parse HEAD^^{tree})" = ed254c9fcfb8b5f75572ded3b551a822f92f2781
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 606cf0ce8b349da086315d67417d6c36003bcd9e
+                  test "$(git rev-parse HEAD^^{tree})" = 08f940d26953cb807c5d998c814f43bc5a2734c9
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-long-anchors.mts tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
@@ -73,12 +73,12 @@ jobs:
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
                   DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
             - name: Observe stock AppImage in independent private PID1 scope
-              timeout-minutes: 10
+              timeout-minutes: 82
               shell: bash
               run: |
                   set -euo pipefail
                   umask 077
-                  export HUB_TEST_STOCK_REPEAT_PROFILE=stock-appimage-paired-mixed-v1
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=stock-appimage-paired-long-mixed-v1
                   export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
                   export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
@@ -114,6 +114,14 @@ jobs:
                   assert left["outerNamespace"] == right["outerNamespace"]
                   assert left["namespace"] != right["namespace"]
                   assert left_sha != right_sha
+                  assert left["rawCheckpointCount"] == right["rawCheckpointCount"] == 597
+                  assert left["rawCheckpointSHA256"] != right["rawCheckpointSHA256"]
+                  assert base["anchors"]["roles"] == "normal-no-injected-gc"
+                  assert forced["anchors"]["roles"] == "main-and-current-window-renderer-only"
+                  assert base["anchors"]["measuredDenialOrdinal"] == forced["anchors"]["measuredDenialOrdinal"] == 66
+                  expected_inputs = lambda report: [(r["input"]["rawBytes"], r["input"]["rawSHA256"])
+                                                   for r in report["anchors"]["rounds"]]
+                  assert expected_inputs(base) == expected_inputs(forced) and len(expected_inputs(base)) == 117
                   assert base["releaseAcceptance"] is False and forced["releaseAcceptance"] is False
-                  print("HUB_STOCK_APPIMAGE_PAIRED_MIXED_DIAGNOSTIC_PASSED")
+                  print("HUB_STOCK_APPIMAGE_PAIRED_LONG_MIXED_DIAGNOSTIC_PASSED")
                   PY

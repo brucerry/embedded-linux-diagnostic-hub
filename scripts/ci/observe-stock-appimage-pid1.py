@@ -2,6 +2,7 @@
 """Independent bare PID1 custodian for the one-cycle stock AppImage diagnostic."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -13,9 +14,19 @@ import subprocess
 import sys
 import time
 
-REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
+MIXED_REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
             "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222"
+WARM = 17
+MEASURED = 100
+DENIED = WARM + 49
+ANCHOR_REQUESTS = tuple(stage for i in range(WARM + MEASURED) for stage in (
+    "anchor-ready", "anchor-capture-joined", "anchor-cancel-joined",
+    *(("anchor-denied-joined",) if i == DENIED else ()),
+    "anchor-save-joined", "anchor-retired",
+))
+REQUESTS = MIXED_REQUESTS + ANCHOR_REQUESTS
+MAX_RAW = 32 * 1024 ** 2
+BRANCH = "refs/heads/ci/v060-appimage-stock-paired-long-mixed-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -62,7 +73,115 @@ def atomically_create(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
+def kernel_memory(row: dict) -> dict:
+    # No proc access changes and no imputation on sandbox-restricted processes.
+    empty = {"rssBytes":None, "pssBytes":None, "privateCleanBytes":None,
+             "privateDirtyBytes":None, "privateHugeTlbBytes":None}
+    if row["zombie"]:
+        return {**empty, "unavailable":"zombie-not-yet-reaped"}
+    try:
+        with Path(f"/proc/{row['pid']}/smaps_rollup").open("rb") as handle:
+            buf = handle.read(32769)
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            return {**empty, "unavailable":"ordinary-procfs-denied"}
+        raise
+    assert 0 < len(buf) <= 32768
+    fields = {}
+    for name,key in (
+        (b"Rss", "rssBytes"), (b"Pss", "pssBytes"), (b"Private_Clean", "privateCleanBytes"),
+        (b"Private_Dirty", "privateDirtyBytes"), (b"Private_Hugetlb", "privateHugeTlbBytes"),
+    ):
+        rows=[v.split() for v in buf.splitlines() if v.startswith(name+b":")]
+        assert len(rows)==1 and len(rows[0])==3 and rows[0][1].isdigit() and rows[0][2]==b"kB"
+        value=int(rows[0][1])*1024
+        assert 0 <= value <= 128 * 1024**3
+        fields[key]=value
+    return {**fields,"unavailable":None}
+
+
+def stock_lines(path: Path, stages: tuple[str, ...]):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
+        info = os.fstat(f.fileno())
+        assert stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+        assert info.st_nlink == 1 and 0 < info.st_size <= MAX_RAW
+        for i, stage in enumerate(stages):
+            raw = f.readline(65537)
+            assert 0 < len(raw) <= 65536 and raw.endswith(b"\n")
+            item = json.loads(raw)
+            assert item["stage"] == stage and item["ordinal"] == i
+            yield raw, item
+        assert not f.read(1)
+
+
+def verify_long_journal(root: Path, custody: Path, report: dict) -> str:
+    a, b = hashlib.sha256(), hashlib.sha256()
+    size = 0
+    scan = stock_lines(custody / "native-pid1-census.jsonl", REQUESTS)
+    for _ in MIXED_REQUESTS:
+        raw, _ = next(scan)
+        b.update(raw)
+    times = []
+    identities = None
+    forced = report["mode"] == "selective-forced"
+    for (raw, app), (witness, kernel) in zip(
+        stock_lines(root / "native-stock-anchor-census.jsonl", ANCHOR_REQUESTS), scan, strict=True
+    ):
+        a.update(raw)
+        b.update(witness)
+        size += len(raw)
+        stamp = app["elapsedMs"]
+        assert type(stamp) is int and (not times or stamp > times[-1])
+        times.append(stamp)
+        current = []
+        for role in ("main", "window-renderer"):
+            matches = [v for v in app["rows"] if v["role"] == role]
+            assert len(matches) == 1
+            row = matches[0]
+            ident = (row["pid"], row["ppid"], row["startTicks"])
+            assert len([v for v in kernel["rows"] if
+                (v["pid"], v["parent"], v["startTicks"]) == ident and not v["zombie"]]) == 1
+            current.append(ident)
+        assert current[0] != current[1] and (identities is None or identities == current)
+        identities = current
+        gc = app["gc"]
+        if forced and app["stage"] == "anchor-retired":
+            assert gc["mode"] == "forced-observed-main-and-window-renderer"
+            assert gc["main"]["pid"] == current[0][0] and gc["renderer"]["pid"] == current[1][0]
+            for v in (gc["main"], gc["renderer"]):
+                assert v["acknowledged"] is True
+            assert gc["main"]["noListenerAdded"] is True and gc["main"]["noExposeGc"] is True
+        else:
+            assert gc is None
+    evidence = report["anchors"]
+    assert evidence["rawRows"] == len(times) == len(ANCHOR_REQUESTS)
+    assert evidence["rawBytes"] == size and evidence["rawSHA256"] == a.hexdigest()
+    assert evidence["warmRounds"] == WARM and evidence["measuredRounds"] == MEASURED
+    assert evidence["measuredDenialOrdinal"] == DENIED
+    warm = times[WARM*5-1] - times[0]
+    measured = times[-1] - times[WARM*5]
+    assert evidence["warmMs"] == warm and warm >= 300000
+    assert evidence["measuredMs"] == measured and 1800000 <= measured <= 1980000
+    assert len(evidence["rounds"]) == WARM + MEASURED
+    assert [x for row in evidence["rounds"] for x in row["times"]] == times
+    ids, raw_hashes, saved = set(), set(), set()
+    for i, row in enumerate(evidence["rounds"]):
+        assert row["ordinal"] == i and row["outputRetired"] is True and row["liveCaptureRetired"] is True
+        assert row["input"]["rawBytes"] == 33*1024**2
+        assert row["cancel"] == {"modalConfirmed": True, "stockCancelJoined": True,
+            "destinationUnchanged": True, "temporaryAbsent": True}
+        assert 33*1024**2 < row["saved"]["bytes"] <= 128*1024**2
+        for value in (row["input"]["rawSHA256"], row["saved"]["sha256"]):
+            assert re.fullmatch(r"[a-f0-9]{64}", value)
+        ids.add(row["input"]["captureId"])
+        raw_hashes.add(row["input"]["rawSHA256"])
+        saved.add(row["saved"]["sha256"])
+    assert len(ids) == len(raw_hashes) == len(saved) == WARM + MEASURED
+    return b.hexdigest()
+
+
 def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
+    start = time.monotonic()
     assert os.getpid() == 1 and os.getuid() > 0
     namespace = list(identity())
     assert namespace != host_scope
@@ -92,10 +211,13 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
     worker_exit = None
     children = []
     samples = []
+    raw_count = raw_bytes = 0
+    raw_hash = hashlib.sha256()
+    raw_file = custody / 'native-pid1-census.jsonl'
+    journal = os.fdopen(os.open(raw_file, os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW, 0o600), 'wb', buffering=0)
     pending = bytearray()
     open_request = True
     failed = False
-    start = time.monotonic()
     phase = "stock-worker"
     printed_held = False
     while True:
@@ -123,7 +245,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 census = None
             if census is not None and len(census) == 1:
                 assert census[0]["pid"] == 1
-                if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
+                if (failed or worker_exit != 0 or raw_count != len(REQUESTS)
                         or any(row["exitCode"] != 0 for row in children)):
                     return 1
                 capture_file = root / "native-stock-linux-observed-mixed.json"
@@ -135,7 +257,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
                 assert capture_report["source"]["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
-                assert capture_report["exactScope"] == "stock-AppImage-paired-short-mixed"
+                assert capture_report["exactScope"] == "stock-AppImage-paired-long-mixed-diagnostic"
                 assert capture_report["runtime"]["packageApp"] is True
                 evidence = capture_report["diagnostic"]
                 assert evidence["initialRows"] == 2 and evidence["lateSearchRows"] == 1
@@ -186,7 +308,13 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                             for key in ("rss", "heapUsed", "heapTotal", "external", "arrayBuffers"))
                         assert type(renderer["usedSize"]) is int and type(renderer["totalSize"]) is int
                         assert 0 < renderer["usedSize"] <= renderer["totalSize"]
-                assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
+                assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(MIXED_REQUESTS)
+                journal.flush()
+                os.fsync(journal.fileno())
+                journal.close()
+                custody_hash = verify_long_journal(root, custody, capture_report)
+                assert custody_hash == raw_hash.hexdigest()
+                assert time.monotonic() - start <= 2400
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
@@ -196,12 +324,13 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
                         "workerExit":worker_exit,"adoptedWaits":children,
                         "captureCensusSHA256":hashlib.sha256(capture_raw).hexdigest(),
-                        "checkpoints":samples,"selfOnlyBeforeExit":True,
+                        "checkpoints":samples,"rawCheckpointCount":raw_count,"rawCheckpointBytes":raw_bytes,
+                        "rawCheckpointSHA256":custody_hash,"selfOnlyBeforeExit":True,
                         "wholeNamespaceCensus":True,"releaseAcceptance":False,
                     },separators=(",",":"))+"\n").encode("ascii"),
                 )
                 return 0
-        if time.monotonic() - start > 480 and not printed_held:
+        if time.monotonic() - start > 2400 and not printed_held:
             print(f"HUB_STOCK_PID1_DEADLINE_HELD={phase}", flush=True)
             printed_held = True
             failed = True
@@ -219,10 +348,11 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                     continue
                 raw, _, tail = pending.partition(b"\n")
                 pending = bytearray(tail)
-                assert not pending and len(samples) < len(REQUESTS)
+                assert not pending and raw_count < len(REQUESTS)
                 phase = raw.decode("ascii")
-                assert phase == REQUESTS[len(samples)]
+                assert phase == REQUESTS[raw_count]
                 first = snapshot()
+                metrics = [{**row, 'kernelMemory': kernel_memory(row)} for row in first]
                 second = snapshot()
                 assert first == second and first[0]["pid"] == 1
                 assert any(row["pid"] == worker.pid and row["parent"] == 1 for row in first)
@@ -230,7 +360,15 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 result = (json.dumps(sample,separators=(",",":"))+"\n").encode("ascii")
                 assert len(result) <= 16384
                 assert os.write(response_out,result) == len(result)
-                samples.append(sample)
+                raw_sample = (json.dumps({"stage":phase,"ordinal":raw_count,"rows":metrics},
+                    separators=(",",":"))+"\n").encode("ascii")
+                assert 0 < len(raw_sample) <= 65536 and raw_bytes + len(raw_sample) <= MAX_RAW
+                assert journal.write(raw_sample) == len(raw_sample)
+                raw_bytes += len(raw_sample)
+                raw_count += 1
+                raw_hash.update(raw_sample)
+                if raw_count <= len(MIXED_REQUESTS):
+                    samples.append(sample)
             except Exception:
                 failed = True
                 open_request = False
@@ -361,7 +499,12 @@ def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = Non
     assert report["source"] == os.environ["GITHUB_SHA"]
     assert report["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
-    assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
+    assert [x["stage"] for x in report["checkpoints"]] == list(MIXED_REQUESTS)
+    census_raw = (root / "native-stock-linux-observed-mixed.json").read_bytes()
+    assert hashlib.sha256(census_raw).hexdigest() == report["captureCensusSHA256"]
+    assert report["rawCheckpointCount"] == len(REQUESTS)
+    assert report["rawCheckpointBytes"] == (custody / "native-pid1-census.jsonl").stat().st_size
+    assert verify_long_journal(root,custody,json.loads(census_raw)) == report["rawCheckpointSHA256"]
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
     print("HUB_STOCK_APPIMAGE_PID1_MIXED_MODE_DIAGNOSTIC_PASSED")
     return 0
