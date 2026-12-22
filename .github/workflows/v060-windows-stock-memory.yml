@@ -1,7 +1,7 @@
 name: Windows stock memory private-stage diagnostic
 on:
     push:
-        branches: [ci/v060-windows-stock-private-stage-20261222]
+        branches: [ci/v060-windows-stock-canonical-node-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,12 +25,12 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-private-stage-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-canonical-node-20261222
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = 40ed923947e476811c4f240c6e497992d0e40212
-                  test "$(git rev-parse HEAD^^{tree})" = 92576cb79c4161ad200308499c97536d42d37122
+                  test "$(git rev-parse HEAD^)" = 9c31ed38cb304442bcd3a0b3a9bacfaebbd0f729
+                  test "$(git rev-parse HEAD^^{tree})" = 68e86451b5a04b8d0bcb6b3383a54b4bc29647ae
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-windows-stock-memory.yml)
@@ -50,7 +50,7 @@ jobs:
                       $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
                       -not [Environment]::UserInteractive) { throw 'Require interactive hosted Windows x64.' }
                   $repo=(Get-Location).Path
-                  $node=(Get-Command node.exe -CommandType Application).Source
+                  $selectedNode=(Get-Command node.exe -CommandType Application).Source
                   $ps51=Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
                   function AssertSyntax($file) {
                     $tokens=$null; $errors=$null
@@ -71,8 +71,31 @@ jobs:
                   [Array]::Clear($random,0,$random.Length)
                   $password.MakeReadOnly()
                   $account=$null
-                  $phase='create-standard-account'
+                  $phase='resolve-selected-node'
+                  $predicate='none'
                   try {
+                    # The setup-node selected executable is the sole resolver. Both the original
+                    # command and reported running image must resolve to that very same toolcache file.
+                    if ($selectedNode -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($selectedNode)) { throw 'Expected one absolute setup-node command.' }
+                    $predicate='same-running-image'
+                    $reported=& $selectedNode -e "const fs=require('node:fs'),p=process.argv[1];console.log(JSON.stringify({selected:fs.realpathSync.native(p),image:fs.realpathSync.native(process.execPath),version:process.version,arch:process.arch}));" $selectedNode
+                    if ($LASTEXITCODE -ne 0 -or $reported -isnot [string] -or $reported.Length -gt 8192) { throw 'Node identity query refused.' }
+                    $nodeRecord=$reported | ConvertFrom-Json
+                    if ($nodeRecord.image -ine $nodeRecord.selected -or $nodeRecord.version -cnotmatch '^v24\.[0-9]+\.[0-9]+$' -or $nodeRecord.arch -cne 'x64') { throw 'Selected and running Node differ.' }
+                    $node=$nodeRecord.image
+                    $predicate='fixed-toolcache-node'
+                    $cache=[IO.Path]::GetFullPath($env:RUNNER_TOOL_CACHE)
+                    $relative=[IO.Path]::GetRelativePath($cache,$node)
+                    $lockedRelative='node\'+$nodeRecord.version.Substring(1)+'\x64\node.exe'
+                    if ($relative -ine $lockedRelative) { throw 'Canonical Node is not the selected setup-node toolcache image.' }
+                    $predicate='non-reparse-canonical-node'
+                    $source=Get-Item -LiteralPath $node -Force
+                    if ($source.PSIsContainer -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Canonical Node is not an ordinary file.' }
+                    $predicate='selected-canonical-node-digest'
+                    $nodeSHA=(Get-FileHash -LiteralPath $node).Hash
+                    if ($nodeSHA -cnotmatch '^[0-9A-F]{64}$' -or (Get-FileHash -LiteralPath $selectedNode).Hash -cne $nodeSHA) { throw 'Selected and canonical Node digest differ.' }
+                    $predicate='none'
+                    $phase='create-standard-account'
                     $account=New-LocalUser -Name $name -Password $password -Description 'Disposable Hub stock memory diagnostic' -AccountExpires ((Get-Date).AddMinutes(40))
                     if ($null -eq $account -or $account.Name -cne $name -or -not $account.SID) { throw 'Standard account unavailable.' }
                     $sid=$account.SID.Value
@@ -101,12 +124,18 @@ jobs:
                     $phase='apply-child-writable-acl'
                     Set-Acl -LiteralPath $writable -AclObject $wacl
                     function CopyExact($from,$to) {
+                      $script:copyPredicate='source-lookup'
                       $item=Get-Item -LiteralPath $from -Force
+                      $script:copyPredicate='ordinary-source'
                       if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe staged file.' }
+                      $script:copyPredicate='fresh-destination'
                       if (Test-Path -LiteralPath $to) { throw 'Staged file already exists.' }
+                      $script:copyPredicate='copy-operation'
                       Copy-Item -LiteralPath $item.FullName -Destination $to
+                      $script:copyPredicate='digest-match'
                       $sha=(Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant()
                       if ((Get-FileHash -LiteralPath $to).Hash.ToLowerInvariant() -cne $sha) { throw 'Staged file digest changed.' }
+                      $script:copyPredicate='none'
                       return $sha
                     }
                     function CopyTree($from,$to) {
@@ -124,7 +153,11 @@ jobs:
                       }
                     }
                     $phase='copy-selected-node'
-                    [void](CopyExact $node (Join-Path $root 'node.exe'))
+                    $script:copyPredicate='none'
+                    $nodeCopy=CopyExact $node (Join-Path $root 'node.exe')
+                    $predicate='original-node-still-exact'
+                    if ($nodeCopy -cne $nodeSHA.ToLowerInvariant() -or (Get-FileHash -LiteralPath $selectedNode).Hash -cne $nodeSHA) { throw 'Original Node changed while staging.' }
+                    $predicate='none'
                     $phase='copy-exact-diagnostic-files'
                     foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1')) {
                       [void](CopyExact (Join-Path $repo $file) (Join-Path $root $file))
@@ -186,6 +219,10 @@ jobs:
                     Write-Output 'HUB_WINDOWS_STOCK_MEMORY=private-stage-completed-no-native-launch'
                   } catch {
                     Write-Output ('HUB_WINDOWS_STOCK_MEMORY_PHASE='+$phase)
+                    Write-Output ('HUB_WINDOWS_STOCK_PREDICATE='+$predicate)
+                    if ($phase -in @('copy-selected-node','copy-exact-diagnostic-files')) {
+                      Write-Output ('HUB_WINDOWS_STOCK_COPY_PREDICATE='+$script:copyPredicate)
+                    }
                     $names=@('UnauthorizedAccessException','IOException','FileNotFoundException','DirectoryNotFoundException',
                       'ItemNotFoundException','MethodException','MethodInvocationException','ArgumentException','ArgumentNullException',
                       'ParameterBindingException','ParameterBindingValidationException','ParseException','Win32Exception',
