@@ -1,0 +1,254 @@
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -1,3 +1,9 @@
++import { bindMainSaveWitness } from '../tests/fixtures/main-save-witness.mjs';
++import * as privateFs from 'node:fs/promises';
++import { CaptureWriter as PrivateCaptureWriter } from '../shared/capture-writer';
++import type { CaptureRepository as PrivateCaptureRepository } from '../shared/capture-store';
++import { strict as privateAssert } from 'node:assert';
++import { createNativeSelectedMainSession } from '../tests/fixtures/native-selected-main-session';
+ import { createNativeExportRouter } from './native-export-router';
+ import { isCaptureExportCleanupFailure } from './capture-store';
+ import { DesktopConnectionAttempts } from './connection-attempts';
+@@ -502,13 +508,174 @@
+             },
+             () => update.active || updateOwnership.active,
+         );
++        const faultRoot = process.env.HUB_PRODUCT_NATIVE_DOWNLOADS;
++        const privateFaultEnabled = process.platform === 'darwin' && process.arch === 'arm64' &&
++            process.env.HUB_PRIVATE_SELECTED_EXPORT_WARMUP === '1' && !!faultRoot;
++        let privateFaultSession: Awaited<ReturnType<typeof createNativeSelectedMainSession>> | undefined;
++        const privatePair = privateFaultEnabled && process.env.HUB_PRIVATE_SELECTED_PAIR === '1';
++        const privateCrossPage = privatePair && process.env.HUB_PRIVATE_SELECTED_CROSSPAGE === "1";
+         nativeExportRouter = createNativeExportRouter({
+             window: () => window,
+             appUrl,
+             open: captureHost,
+             unresolved: isCaptureExportCleanupFailure,
+             running: () => quit.phase === 'idle',
++            ...(privateFaultEnabled ? {
++                observeAdmittedStart: (frame, owner, host, request) =>
++                    privateFaultSession?.observeAdmittedStart(frame, owner, host, request),
++            } : {}),
+         });
++        if (privateFaultEnabled) {
++            const router = nativeExportRouter;
++            let savedPositive: {finish(ids?: readonly string[]): Promise<void>} | undefined;
++            let positiveVerified = false;
++            let verifiedIds: readonly string[] | undefined;
++            type FaultSession = Awaited<ReturnType<typeof createNativeSelectedMainSession>>;
++            let readPair: Parameters<typeof createNativeSelectedMainSession>[1] | undefined;
++            let positiveWitness: Awaited<ReturnType<typeof bindMainSaveWitness>> | undefined;
++            async function liveSource() {
++                        const lease = captureHostPromise;
++                        privateAssert.ok(lease, 'Verified native Save must open the capture host first.');
++                        const host = await lease;
++                        const profilePath = app.getPath('userData');
++                        const profileToken = Object.freeze({ profilePath, lease });
++                        const readLive: Parameters<typeof createNativeSelectedMainSession>[1] = () => {
++                            privateAssert.ok(ownsProfile && captureHostPromise === lease &&
++                                app.getPath('userData') === profilePath &&
++                                nativeExportRouter === router && quit.phase === 'idle');
++                            const routerState = router.state();
++                            privateAssert.ok(routerState === 'idle' || routerState === 'active' ||
++                                routerState === 'unresolved');
++                            return {...router.readPrivateDiagnosticOwner(), host,
++                                profile: profileToken, router: routerState};
++                        };
++                        return readLive;
++            }
++            const retired: FaultSession[] = [];
++            let faultTransition = false;
++            let faultPoisoned = false;
++            async function faultStep<T>(work: () => Promise<T>): Promise<T> {
++                privateAssert.ok(!faultTransition && !faultPoisoned);
++                faultTransition = true;
++                try { return await work(); }
++                catch (error) { faultPoisoned = true; throw error; }
++                finally { faultTransition = false; }
++            }
++            Object.defineProperty(globalThis, '__hubPrivateSelectedWarmup', {
++                enumerable: false, configurable: false, value: Object.freeze({
++                    async preparePositive() {
++                        privateAssert.ok(!savedPositive && !positiveVerified && faultRoot && ownsProfile);
++                        privateAssert.equal(await privateFs.realpath(faultRoot), faultRoot);
++                        const root = await privateFs.lstat(faultRoot);
++                        privateAssert.ok(root.isDirectory() && !root.isSymbolicLink() &&
++                            root.uid === process.getuid?.() && (root.mode & 0o777) === 0o700);
++                        privateAssert.equal(app.getPath('userData'), path.join(path.dirname(faultRoot), 'profile'));
++                        const host = await captureHost();
++                        const native = host as unknown as {store: PrivateCaptureRepository;
++                            destination: (format: string) => Promise<string|null>};
++                        const stamp='2026-12-22T00:00:00.000Z';
++                        const seeded: string[] = [];
++                        for (let i=0;i<(privateCrossPage ? 25 : 1);i++) {
++                            const writer=await PrivateCaptureWriter.begin(native.store,{
++                                transport:'serial',receiveTimeSource:'local-client',runId:'selected-warmup',
++                                stepId:String(i),name:'Selected fault private capture',command:'fixture',
++                                startedAt:stamp,
++                            });
++                            await writer.append(Buffer.from('selected failure fixture'),stamp,'serial');
++                            seeded.push((await writer.finish('prompt-observed')).id);
++                        }
++                        const target=path.join(faultRoot,'positive.json');
++                        try { await privateFs.lstat(target); throw Error('Positive file already exists.'); }
++                        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
++                        const prior = native.destination;
++                        let invoked = false;
++                        const select = async (format: string) => {
++                            privateAssert.equal(format,'json');
++                            privateAssert.ok(!invoked && ownsProfile && quit.phase === 'idle');
++                            invoked = true;
++                            return target;
++                        };
++                        native.destination = select;
++                        savedPositive={async finish(ids) {
++                            const cohort=Object.freeze([...(ids ?? [seeded[0]])]);
++                            privateAssert.equal(cohort.length,privateCrossPage ? 2 : 1);
++                            privateAssert.equal(new Set(cohort).size,cohort.length);
++                            privateAssert.ok(cohort.every(id=>seeded.includes(id)));
++                            privateAssert.ok(invoked && native.destination === select);
++                            privateAssert.equal(router.state(),'idle');
++                            readPair = await liveSource();
++                            positiveWitness = await bindMainSaveWitness({
++                                root: faultRoot, expected: cohort, held: cohort[0], readLive: readPair,
++                            });
++                            await positiveWitness.verify();
++                            privateAssert.equal(native.destination, select);
++                            privateAssert.equal(router.state(),'idle');
++                            native.destination=prior;
++                            verifiedIds=cohort;
++                            positiveVerified=true;
++                        }};
++                        return seeded[0];
++                    },
++                    async finishPositive(ids?: readonly string[]) {
++                        privateAssert.ok(savedPositive);
++                        await savedPositive.finish(ids);
++                        savedPositive=undefined;
++                    },
++                    async arm(ids: readonly string[], heldId: string, mode: 'cancelled'|'read-failure') {
++                        return faultStep(async () => {
++                        privateAssert.ok(!privateFaultSession && positiveVerified && verifiedIds &&
++                            !savedPositive && faultRoot && ownsProfile);
++                        privateAssert.deepEqual(ids,verifiedIds);
++                        privateAssert.equal(heldId,verifiedIds[0]);
++                        privateAssert.ok(retired.length < (privatePair ? 2 : 1));
++                        if (privatePair) {
++                            privateAssert.equal(mode,retired.length ? 'read-failure' : 'cancelled');
++                            for (const previous of retired) await previous.readRetired();
++                        }
++                        privateAssert.ok(readPair && positiveWitness);
++                        privateAssert.deepEqual((await positiveWitness.verify()).ids, [...ids].sort());
++                        const candidate = await createNativeSelectedMainSession(faultRoot, readPair);
++                        if (privatePair) {
++                            for (const previous of retired) await previous.readRetired();
++                        }
++                        privateFaultSession = candidate;
++                        candidate.arm(ids, heldId, mode);
++                        });
++                    },
++                    readReached() { return privateFaultSession?.readReached() ?? false; },
++                    cancelReached() { return privateFaultSession?.cancelReached() ?? false; },
++                    release() { privateAssert.ok(privateFaultSession); privateFaultSession.release(); },
++                    async finish() {
++                        return faultStep(async () => {
++                            const settled = privateFaultSession;
++                            privateAssert.ok(settled);
++                            await settled.finish();
++                            const current = await settled.readRetired();
++                            for (const previous of retired) {
++                                const earlier = await previous.readRetired();
++                                privateAssert.notEqual(current.requestId,earlier.requestId);
++                            }
++                            await settled.readRetired();
++                            retired.push(settled);
++                            privateFaultSession = undefined;
++                        });
++                    },
++                    async completedPair() {
++                        return faultStep(async () => {
++                            privateAssert.ok(privatePair && !privateFaultSession && retired.length === 2);
++                            const first = await retired[0].readRetired();
++                            const second = await retired[1].readRetired();
++                            await retired[0].readRetired();
++                            privateAssert.ok(positiveWitness);
++                            await positiveWitness.verify();
++                            privateAssert.deepEqual([first.mode,second.mode],['cancelled','read-failure']);
++                            privateAssert.notEqual(first.requestId,second.requestId);
++                            return {diagnosticCases:2,measuredCoverage:false,qualified:false};
++                        });
++                    },
++                }),
++            });
++        }
+         ipcMain.handle('hub:native-results-export', async (event, request) => {
+             try {
+                 if (!nativeExportRouter) throw Error('Native Results export unavailable.');
+--- a/electron/native-export-ingress.ts
++++ b/electron/native-export-ingress.ts
+@@ -27,6 +27,8 @@
+     open(): Promise<Host>;
+     admissible(generation: object): boolean;
+     unresolved(error: unknown): boolean;
++    /** Present only in the private test overlay; must finish synchronously. */
++    observeAdmittedStart?(generation: object, host: Host, request: Readonly<Start>): undefined;
+ }) {
+     let current: Ticket | undefined;
+     const high = new WeakMap<object, number>();
+@@ -69,6 +71,16 @@
+                     const host = await ports.open();
+                     if (t.cancelRequested) return 'cancelled';
+                     check(generation);
++                    if (ports.observeAdmittedStart) {
++                        const clean = structuredClone(r);
++                        if (clean.scope.ids) Object.freeze(clean.scope.ids);
++                        if (clean.scope.filter) Object.freeze(clean.scope.filter);
++                        Object.freeze(clean.scope);
++                        if (ports.observeAdmittedStart(generation, host, Object.freeze(clean)) !== undefined)
++                            throw Error('The private export observer must be synchronous.');
++                        if (t.cancelRequested) return 'cancelled';
++                        check(generation);
++                    }
+                     const job = host.exportOwned(generation, r.id, r.format, r.scope);
+                     t.host = host;
+                     return await job;
+--- a/electron/native-export-router.ts
++++ b/electron/native-export-router.ts
+@@ -9,6 +9,8 @@
+     open: Ports['open'];
+     unresolved: Ports['unresolved'];
+     running(): boolean;
++    observeAdmittedStart?(frame: NonNullable<FrameEvent['senderFrame']>,
++        ...input: Parameters<NonNullable<Ports['observeAdmittedStart']>>): undefined;
+ }) {
+     const authorize = trustedFrameHandler(options.window, options.appUrl, () => {});
+     type Generation = { event?: FrameEvent };
+@@ -16,6 +18,14 @@
+     const ingress = createNativeExportIngress({
+         open: options.open,
+         unresolved: options.unresolved,
++        ...(options.observeAdmittedStart ? {
++            observeAdmittedStart(generation, host, request) {
++                if (generation !== epoch || !epoch.event?.senderFrame)
++                    throw Error('Private export observer lost its trusted main frame.');
++                authorize(epoch.event);
++                return options.observeAdmittedStart!(epoch.event.senderFrame, generation, host, request);
++            },
++        } satisfies Pick<Ports, 'observeAdmittedStart'> : {}),
+         admissible(g) {
+             if (g !== epoch || !options.running() || !epoch.event) return false;
+             try {
+@@ -40,6 +50,12 @@
+             epoch.event = event;
+             return ingress.dispatch(epoch, input);
+         },
++        readPrivateDiagnosticOwner() {
++            if (!options.observeAdmittedStart || !options.running() || !epoch.event?.senderFrame)
++                throw Error('Private native diagnostic has no admitted renderer.');
++            authorize(epoch.event);
++            return {owner: epoch as object, frame: epoch.event.senderFrame};
++        },
+         rotate,
+         drain: ingress.drain,
+         state: ingress.state,
