@@ -1,4 +1,4 @@
-/** Stock AppImage on a hosted runner: one 33 MiB stock IPC capture/export control with Linux census.
+/** Stock AppImage on a hosted runner: one 33 MiB stock IPC capture/CSV/Markdown/Text control with Linux census.
  * Real GUI, native storage, process RSS and normal shutdown. The dialog return/timing
  * fixture is unchanged. This is an unforced short native control, never a soak verdict. */
 import assert from 'node:assert/strict';
@@ -16,15 +16,18 @@ import type { BaseWindow, SaveDialogOptions, SaveDialogReturnValue } from 'elect
 import { NativeCaptureRepository } from '../src/features/automation/capture/native-repository';
 import type { CaptureRpcReply } from '../shared/capture-rpc';
 import { CAPTURE_STORAGE, frameCrc, type CaptureRepository, type StoredCapture } from '../shared/capture-store';
-import { consumeStockMeasuredDiagnostic, stockCaptureChunk, stockLabel, stockScheduleDelay,
-    STOCK_ROUNDS, STOCK_WARMUP, STOCK_MEASURED, STOCK_SPACING_MS, STOCK_MINIMUM_MS, STOCK_MAXIMUM_MS } from './fixtures/appimage-stock-measured-diagnostic.mjs';
+import { stockCaptureChunk, stockLabel, STOCK_ROUNDS, STOCK_WARMUP, STOCK_MEASURED,
+    STOCK_SPACING_MS, STOCK_MAXIMUM_MS } from './fixtures/appimage-stock-measured-diagnostic.mjs';
 import { CaptureWriter } from '../shared/capture-writer';
 import { streamCaptureReport } from '../shared/capture-report';
 import { verifyPackagedSsh } from '../scripts/verify-shipping-ssh2.cjs';
 
 import { createStockAppImageCensus } from './fixtures/appimage-stock-linux-census.mjs';
 const stamp = '2026-12-22T12:00:00.000Z';
-const old = Buffer.from('original destination must remain byte-for-byte\n');
+const formats = [
+    { name: 'csv', extension: 'csv' }, { name: 'markdown', extension: 'md' }, { name: 'text', extension: 'txt' },
+] as const;
+type Format = (typeof formats)[number]['name'];
 const statuses = [
     'inputs',
     'inputs-runner-root',
@@ -138,6 +141,97 @@ async function ownedRss(pid: number, renderer: boolean) {
     return observeAppImageProcess(pid, before, status, after);
 }
 
+async function verifyProjection(
+    file: string,
+    format: 'csv' | 'markdown' | 'text',
+    capture: StoredCapture,
+    observations: number,
+    rawSHA256: string,
+) {
+    const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const digest = createHash('sha256');
+    let bytes = 0;
+    try {
+        if (format === 'csv') {
+            const head = 'capture_id,sequence,name,command,capture_state,reason,committed_bytes,observed_bytes,completed_observations,partial_observation,receive_clock,record_started_utc,finalized_or_recovered_utc,observation,received_utc,stream,observation_offset,observation_bytes,raw_base64_prefixed,transformedFields,outcome_json_base64_prefixed,export_scope';
+            let carry = Buffer.alloc(0), line = 0;
+            const rowsPerObservation = (128 * 1024) / CAPTURE_STORAGE.frameBytes;
+            const block = Buffer.alloc(64 * 1024);
+            for (;;) {
+                const { bytesRead } = await handle.read(block, 0, block.length, null);
+                if (bytesRead === 0) break;
+                const data = Buffer.concat([carry, block.subarray(0, bytesRead)]);
+                let from = 0;
+                for (;;) {
+                    const at = data.indexOf(10, from);
+                    if (at < 0) break;
+                    assert.ok(at > from && at - from <= 32 * 1024 && data[at - 1] === 13);
+                    const source = data.subarray(from, at - 1).toString('utf8');
+                    from = at + 1;
+                    if (line++ === 0) {
+                        assert.equal(source, head);
+                        continue;
+                    }
+                    const fields = Array.from(source.matchAll(/"(?:[^"]|"")*"(?:,|$)/gy), (m) => m[0]);
+                    assert.equal(fields.length, 22);
+                    assert.equal(fields.join(''), source);
+                    const values = fields.map((part) => part.replace(/,$/, '').slice(1, -1).replace(/""/g, '"'));
+                    const frame = line - 2;
+                    assert.ok(frame < observations * rowsPerObservation);
+                    assert.deepEqual(
+                        [values[0], values[1], values[4], values[13], values[14], values[15], values[16], values[17], values[21]],
+                        [capture.id, String(capture.sequence), 'complete',
+                            String(Math.floor(frame / rowsPerObservation)), stamp, 'serial',
+                            String((frame % rowsPerObservation) * CAPTURE_STORAGE.frameBytes),
+                            String(128 * 1024), 'Selected captures (1)'],
+                    );
+                    assert.match(values[18], /^base64:[A-Za-z0-9+/]+={0,2}$/);
+                    const raw = Buffer.from(values[18].slice('base64:'.length), 'base64');
+                    assert.equal('base64:' + raw.toString('base64'), values[18]);
+                    assert.equal(raw.length, CAPTURE_STORAGE.frameBytes);
+                    digest.update(raw);
+                    bytes += raw.length;
+                }
+                carry = data.subarray(from);
+                assert.ok(carry.length <= 32 * 1024);
+            }
+            assert.ok(carry.length === 0 && line === 1 + observations * rowsPerObservation);
+        } else {
+            const first = Buffer.alloc(8192);
+            const prefixRead = await handle.read(first, 0, first.length, 0);
+            const prefix = first.subarray(0, prefixRead.bytesRead);
+            const marker = Buffer.from(format === 'markdown' ? '~~~text\n' : 'Received output (UTF-8 projection):\n');
+            const markerIndex = prefix.indexOf(marker);
+            assert.ok(markerIndex > 0);
+            const header = prefix.subarray(0, markerIndex).toString('utf8');
+            assert.match(header, /Selected Serial captures/);
+            assert.ok(header.includes(capture.header.name) && header.includes(String(capture.committedBytes)));
+            if (format === 'markdown') assert.ok(header.includes('**Capture ID:** ' + capture.id));
+            const begin = markerIndex + marker.length;
+            const block = Buffer.alloc(64 * 1024);
+            while (bytes < capture.committedBytes) {
+                const wanted = Math.min(block.length, capture.committedBytes - bytes);
+                const { bytesRead } = await handle.read(block, 0, wanted, begin + bytes);
+                assert.ok(bytesRead > 0);
+                assert.ok(!block.subarray(0, bytesRead).some((v) => v > 127 || v === 126));
+                digest.update(block.subarray(0, bytesRead));
+                bytes += bytesRead;
+            }
+            const tail = Buffer.alloc(4096);
+            const { bytesRead } = await handle.read(tail, 0, tail.length, begin + bytes);
+            const ending = tail.subarray(0, bytesRead).toString('utf8');
+            if (format === 'markdown')
+                assert.equal(ending, '\n~~~\n\n---\n\n**Export integrity:** all 1 captures read through their pinned committed high-water marks. **Incomplete captures:** 0.\n');
+            else assert.equal(ending, '\n');
+            assert.equal((await handle.read(tail, 0, 1, begin + bytes + bytesRead)).bytesRead, 0);
+        }
+        assert.equal(bytes, capture.committedBytes);
+        assert.equal(digest.digest('hex'), rawSHA256);
+    } finally {
+        await handle.close();
+    }
+}
+
 async function main() {
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
@@ -145,13 +239,12 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-custody-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-1-v1');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-csv-md-text-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-csv-md-text-v1');
     assert.equal(STOCK_ROUNDS, 1);
     assert.equal(STOCK_WARMUP, 0);
     assert.equal(STOCK_MEASURED, 1);
     assert.equal(STOCK_SPACING_MS, 0);
-    assert.equal(STOCK_MINIMUM_MS, 1);
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
         assert.match(process.env[key] ?? '', /^[a-f0-9]{40}$/);
     assert.match(process.env.GITHUB_RUN_ID ?? '', /^[1-9][0-9]{0,31}$/);
@@ -185,29 +278,13 @@ async function main() {
         assert.ok(available.bsize * available.bavail >= 512n * 1024n ** 2n);
     };
     await disk();
-    const inputs = [];
-    const captureRecords: {
-        input: { captureId: string; rawBytes: number; rawSHA256: string };
-        saved: { bytes: number; sha256: string };
-    }[] = [];
-    for (let i = 0; i < STOCK_ROUNDS; i++) {
-        const cancelledPath = path.join(output, 'cancelled-' + i + '.json');
-        const savedPath = path.join(output, 'saved-' + i + '.json');
-        await fs.writeFile(cancelledPath, old, { flag: 'wx', mode: 0o600 });
-        inputs.push({ cancelledPath, savedPath, original: await identity(cancelledPath,1024n) });
-    }
-    const sentinelNames = inputs.map(v => path.basename(v.cancelledPath)).sort();
+    const destinationFiles = formats.map(({ extension }) => path.join(output, 'selected.' + extension));
     const catalogDirectory = path.join(profile, 'captures-v1');
     const catalogNames = async () =>
         (await fs.readdir(catalogDirectory)).filter((n) =>
             /^\.catalog-[a-f0-9-]{36}\.sqlite$/.test(n),
         );
     assert.deepEqual(await fs.readdir(profile), [], 'Live profile has no seeded captures.');
-    const destinationFiles = inputs.flatMap(({ cancelledPath, savedPath }) => [
-        cancelledPath,
-        savedPath,
-    ]);
-
     phase = 'launch-spawn';
     const isolatedHome = path.join(root, 'home'),
         isolatedConfig = path.join(root, 'config');
@@ -324,7 +401,7 @@ async function main() {
         const bridge = '__hubPackagedCancelBeforeWrite';
         type Observer = { count(): number; settle(n: number): void; restore(): void };
         await desktop.evaluate(
-            ({ dialog }, { bridge, destinationFiles: files }) => {
+            ({ dialog }, { bridge, destinationFiles: files, formats: expected }) => {
                 const realm = globalThis as typeof globalThis &
                     Record<string, Observer | undefined>;
                 if (realm[bridge]) throw Error('Observer already installed.');
@@ -338,7 +415,11 @@ async function main() {
                     ): Promise<SaveDialogReturnValue> {
                         if (
                             options?.title !== 'Export stored command captures' ||
-                            options.defaultPath !== 'automation-results.json' ||
+                            options.defaultPath !== 'automation-results.' + expected[ordinal]?.extension ||
+                            options.filters?.length !== 1 ||
+                            options.filters[0].name !== expected[ordinal]?.name.toUpperCase() ||
+                            options.filters[0].extensions.length !== 1 ||
+                            options.filters[0].extensions[0] !== expected[ordinal]?.extension ||
                             pending ||
                             ordinal >= files.length
                         )
@@ -369,7 +450,7 @@ async function main() {
                     },
                 };
             },
-            { bridge, destinationFiles },
+            { bridge, destinationFiles, formats },
         );
 
         phase = 'navigation';
@@ -388,7 +469,7 @@ async function main() {
         await expect(view).toBeVisible();
         await view.getByRole('button', { name: 'Refresh stored results', exact: true }).click();
         await view.getByLabel('Export scope', { exact: true }).selectOption('selected');
-        await view.getByLabel('Export format', { exact: true }).selectOption('json');
+        const formatControl = view.getByLabel('Export format', { exact: true });
         const save = view.getByRole('button', { name: 'Download QA results', exact: true });
         const cancel = view.getByRole('button', { name: 'Cancel export', exact: true });
         const count = () =>
@@ -498,7 +579,9 @@ async function main() {
                 assert.ok(check.rows.some(r=>r.pid===row.pid&&r.startTicks===row.startTicks&&!r.zombie));
         };
         const started = performance.now();
-        const checkpoint = async (stage: 'startup' | 'ready' | 'capture-joined' | 'cancel-joined' | 'save-joined' | 'retired') => {
+        let exactRoles: unknown;
+        let previousElapsed = -1;
+        const checkpoint = async (stage: 'startup' | 'ready' | 'capture-joined' | 'csv-joined' | 'markdown-joined' | 'text-joined' | 'retired') => {
             const pids = await desktop.evaluate(({ app, BrowserWindow }) => {
                 const windows = BrowserWindow.getAllWindows();
                 if (
@@ -515,6 +598,9 @@ async function main() {
             const main = await ownedRss(pids.main, false);
             assert.equal(main.ppid, live.ppid);
             const renderer = await ownedRss(pids.renderer, true);
+            const roles = [main, renderer].map((proc) => [proc.pid, proc.ppid, proc.startTicks]);
+            if (exactRoles !== undefined) assert.deepEqual(roles, exactRoles);
+            exactRoles = roles;
             phase = 'linux-procfs-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
@@ -535,7 +621,8 @@ async function main() {
                 }
             }
             const elapsedMs = Math.round(performance.now() - started);
-            assert.ok(elapsedMs <= STOCK_MAXIMUM_MS);
+            assert.ok(elapsedMs >= previousElapsed && elapsedMs <= STOCK_MAXIMUM_MS);
+            previousElapsed = elapsedMs;
             censusCheckpoints.push({stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
                 rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
                     ['heapUsed','heapTotal','arrayBuffers','external']});
@@ -597,20 +684,12 @@ async function main() {
         assert.equal(store.recoveryFailure, undefined);
         assert.deepEqual((await store.page()).records, []);
         await checkCatalog();
-        const startup = await checkpoint('startup');
-        const rounds = [];
-        let measuredBase = 0;
-        for (const [i, input] of inputs.entries()) {
-            round = i;
-            await disk();
-            if (i > STOCK_WARMUP) {
-                // Absolute clock targets, not post-test padding. Real work across the
-                // paced interval must still complete; no idle bonus after the last save.
-                const wait = stockScheduleDelay(measuredBase, i, performance.now());
-                if (wait) await sleep(wait);
-            }
-            const samples = [await checkpoint('ready')];
-            if (i === STOCK_WARMUP) measuredBase = started + samples[0].elapsedMs;
+        await checkpoint('startup');
+        const exports = [];
+        const i = 0;
+        round = i;
+        await disk();
+        await checkpoint('ready');
             phase = 'live-capture-storage';
             possiblyBusy = true;
             const writer = await CaptureWriter.begin(store, {
@@ -637,7 +716,7 @@ async function main() {
             assert.equal(capture.pendingObservation, null);
             assert.deepEqual((await store.page()).records, [capture]);
             await checkCatalog();
-            samples.push(await checkpoint('capture-joined'));
+            await checkpoint('capture-joined');
             phase = 'live-reference-encoder';
             // Reference reads the known input chunks and the *actual* sealed capture metadata.
             // It never reads the saved report or opens a competing production store.
@@ -657,109 +736,81 @@ async function main() {
                         }
                 },
             } as unknown as CaptureRepository;
-            const digest = createHash('sha256');
-            let refBytes = 0;
-            for await (const bytes of streamCaptureReport(reference,'json',{
-                ids:[capture.id], title:'Selected Serial captures',
-            })) {
-                refBytes += bytes.length;
-                assert.ok(refBytes <= 128 * 1024 ** 2);
-                digest.update(bytes);
-            }
-            const record = {
-                input:{ captureId: capture.id, rawBytes:capture.committedBytes, rawSHA256:raw.digest('hex') },
-                saved:{bytes:refBytes,sha256:digest.digest('hex')},
-            };
-            captureRecords.push(record);
-            const row = view.locator('tr[data-capture-id="' + record.input.captureId + '"]');
+            const rawSHA256 = raw.digest('hex');
+            const selectedCapture = { captureId: capture.id, rawBytes: capture.committedBytes, rawSHA256 };
+            const row = view.locator('tr[data-capture-id="' + capture.id + '"]');
             await view.getByRole('button', { name: 'Refresh stored results', exact: true }).click();
             await expect(row).toHaveCount(1);
             await row.getByRole('checkbox').check();
-            await expect(save).toBeEnabled();
-            phase = 'cancel';
-            await expect(view.getByText('Export cancelled.', { exact: true })).toHaveCount(0);
-            possiblyBusy = true;
-            await save.click();
-            await expect.poll(count, { timeout: 10000 }).toBe(2 * i + 1);
-            await expect(save).toBeDisabled();
-            await cancel.click();
-            await expect(cancel).toBeDisabled();
-            await settle(2 * i + 1);
-            await expect(view.getByText('Export cancelled.', { exact: true })).toBeVisible();
-            await expect(save).toBeEnabled();
-            await expect(cancel).toHaveCount(0);
-            possiblyBusy = false;
-            assert.deepEqual(await identity(input.cancelledPath, 1024n), input.original);
-            assert.deepEqual(await fs.readFile(input.cancelledPath), old);
-            const names = sentinelNames;
-            assert.deepEqual((await fs.readdir(output)).sort(), names);
-            phase = 'memory-cancel-joined';
-            await checkCatalog();
-            samples.push(await checkpoint('cancel-joined'));
-
-            phase = 'positive-destination-fresh';
-            await assert.rejects(fs.lstat(input.savedPath), { code: 'ENOENT' });
-            phase = 'positive-trigger';
-            possiblyBusy = true;
-            await save.click();
-            await expect.poll(count, { timeout: 10000 }).toBe(2 * i + 2);
-            phase = 'positive-dialog-join';
-            await settle(2 * i + 2);
-            phase = 'positive-saved-notice';
-            await expect(view.getByText('Export saved.', { exact: true })).toBeVisible({
-                timeout: 45000,
-            });
-            await expect(save).toBeEnabled();
-            await expect(cancel).toHaveCount(0);
-            possiblyBusy = false;
-            phase = 'positive-output-digest';
-            const observed = await identity(input.savedPath, 128n * 1024n * 1024n);
-            const saved = { bytes: Number(observed.size), sha256: observed.sha256 };
-            assert.deepEqual(saved, record.saved);
-            phase = 'positive-output-custody';
-            assert.deepEqual(
-                (await fs.readdir(output)).sort(),
-                [...names, path.basename(input.savedPath)].sort(),
-            );
-            assert.deepEqual(await identity(input.cancelledPath, 1024n), input.original);
-            phase = 'memory-save-joined';
-            await checkCatalog();
-            samples.push(await checkpoint('save-joined'));
+            for (const [ordinal, { name }] of formats.entries()) {
+                phase = 'live-reference-encoder';
+                const digest = createHash('sha256');
+                let referenceBytes = 0;
+                for await (const b of streamCaptureReport(reference, name, {
+                    ids: [capture.id], title: 'Selected Serial captures',
+                })) {
+                    referenceBytes += b.length;
+                    assert.ok(referenceBytes <= 128 * 1024 ** 2);
+                    digest.update(b);
+                }
+                assert.ok(referenceBytes > capture.committedBytes);
+                const referenceSHA256 = digest.digest('hex');
+                phase = 'positive-destination-fresh';
+                const destination = destinationFiles[ordinal];
+                assert.deepEqual(await fs.readdir(output), []);
+                await assert.rejects(fs.lstat(destination), { code: 'ENOENT' });
+                await formatControl.selectOption(name);
+                await expect(formatControl).toHaveValue(name);
+                await expect(formatControl.locator('option:checked')).toHaveText({
+                    csv: 'CSV', markdown: 'Markdown', text: 'Text',
+                }[name]);
+                await expect(save).toBeEnabled();
+                phase = 'positive-trigger';
+                possiblyBusy = true;
+                await save.click();
+                await expect.poll(count, { timeout: 10000 }).toBe(ordinal + 1);
+                await expect(save).toBeDisabled();
+                phase = 'positive-dialog-join';
+                await settle(ordinal + 1);
+                phase = 'positive-saved-notice';
+                await expect(view.getByText('Export saved.', { exact: true })).toBeVisible({ timeout: 45000 });
+                await expect(save).toBeEnabled();
+                await expect(cancel).toHaveCount(0);
+                possiblyBusy = false;
+                phase = 'positive-output-digest';
+                const observed = await identity(destination, 128n * 1024n * 1024n);
+                assert.equal(Number(observed.size), referenceBytes);
+                assert.equal(observed.sha256, referenceSHA256);
+                await verifyProjection(destination, name, capture, observations, rawSHA256);
+                assert.deepEqual(await identity(destination, 128n * 1024n * 1024n), observed);
+                phase = 'positive-output-custody';
+                assert.deepEqual(await fs.readdir(output), [path.basename(destination)]);
+                assert.deepEqual((await store.page()).records, [capture]);
+                await checkCatalog();
+                await checkpoint((name + '-joined') as 'csv-joined' | 'markdown-joined' | 'text-joined');
+                phase = 'retire-isolated-cycle';
+                const sameOutput = await fs.lstat(output, { bigint: true });
+                assert.equal(sameOutput.dev, outputOwner.dev);
+                assert.equal(sameOutput.ino, outputOwner.ino);
+                const link = await fs.lstat(destination, { bigint: true });
+                assert.ok(link.isFile() && link.nlink === 1n && link.dev === observed.dev &&
+                    link.ino === observed.ino && link.uid === observed.uid && link.size === observed.size &&
+                    link.ctimeNs === observed.ctimeNs && link.mtimeNs === observed.mtimeNs &&
+                    link.mode === observed.mode);
+                await fs.unlink(destination);
+                assert.deepEqual(await fs.readdir(output), []);
+                exports.push({ format: name satisfies Format, bytes: referenceBytes, sha256: observed.sha256,
+                    reconstructedContentSHA256: rawSHA256, retired: true });
+            }
+            assert.equal(new Set(exports.map((entry) => entry.sha256)).size, 3);
             await row.getByRole('checkbox').uncheck();
             await expect(save).toBeDisabled();
-            phase = 'retire-isolated-cycle';
-            const sameOutput = await fs.lstat(output,{bigint:true});
-            assert.equal(sameOutput.dev, outputOwner.dev);
-            assert.equal(sameOutput.ino, outputOwner.ino);
-            const savedLink = await fs.lstat(input.savedPath,{bigint:true});
-            assert.ok(savedLink.isFile() && savedLink.nlink === 1n && savedLink.dev === observed.dev &&
-                savedLink.ino === observed.ino && savedLink.uid === observed.uid && savedLink.size === observed.size &&
-                savedLink.ctimeNs === observed.ctimeNs && savedLink.mtimeNs === observed.mtimeNs &&
-                savedLink.mode === observed.mode);
-            await fs.unlink(input.savedPath);
-            assert.deepEqual((await fs.readdir(output)).sort(), names);
             possiblyBusy = true;
             await store.delete(capture.id);
             assert.deepEqual((await store.page()).records, []);
             possiblyBusy = false;
             await checkCatalog();
-            samples.push(await checkpoint('retired'));
-            rounds.push({
-                ordinal: i,
-                outputRetired: true,
-                liveCaptureRetired: true,
-                input: record.input,
-                cancel: {
-                    modalConfirmed: true,
-                    stockCancelJoined: true,
-                    destinationUnchanged: true,
-                    temporaryAbsent: true,
-                },
-                saved,
-                samples,
-            });
-            if (i % 10 === 0) console.log('HUB_APPIMAGE_STOCK_SHORT_CONTROL_JOINED=' + i);
-        }
+            await checkpoint('retired');
         phase = 'memory-custody';
         assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
         assert.deepEqual(await identity(executable, 512n * 1024n * 1024n), executableBytes);
@@ -819,53 +870,22 @@ async function main() {
             runtime,
             profileToken,
         };
-        const memory = Buffer.from(
-            JSON.stringify({
-                schemaVersion: 1,
-                kind: 'appimage-stock-linux-census-control',
-                status: 'diagnostic-only',
-                releaseAcceptance: false,
-                measuredCoverage: false,
-                mode: 'unforced',
-                ...binding,
-                loader,
-                catalog: {
-                    samePhysicalSQLite: true,
-                    retiredOnNormalClose: true,
-                    identitySHA256: createHash('sha256')
-                        .update(String(physicalCatalog.dev) + ':' + String(physicalCatalog.ino))
-                        .digest('hex'),
-                },
-                startup,
-                rounds,
-                policy: {warmup:STOCK_WARMUP, measured:STOCK_MEASURED, minMeasuredMs:STOCK_MINIMUM_MS,
-                    fixedSpacingMs:STOCK_SPACING_MS, perProcessRSSOnly:true, outputDigestBeforeRetirement:true},
-                termination: { scope: 'direct-child-only', code: 0, signal: null },
-            }) + '\n',
-        );
-        const receipt = consumeStockMeasuredDiagnostic(memory, { ...binding, captureRecords });
-        await fs.writeFile(path.join(root, 'native-stock-live-short-control.json'), memory, {
-            flag: 'wx',
-            mode: 0o600,
-        });
         const censusReport = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind:'stock-linux-observed-census', status:'diagnostic-only',
             releaseAcceptance:false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
             membership:'observed-descendants-and-isolated-pgid-if-present',
-            isolatedPgid:census.privatePgid, exactScope:'release-artifact-stock-AppImage-diagnostic',
-            captureReceiptSHA256:receipt.sha256, source:binding.source, package:binding.package,
+            isolatedPgid:census.privatePgid, exactScope:'stock-AppImage-native-selected-csv-markdown-text',
+            selectedCapture, exports, loader, source:binding.source, package:binding.package,
             runtime, checkpointCoverage:censusCheckpoints, retirement,
         })+'\n');
         assert.ok(censusReport.length<=512*1024);
         assert.deepEqual(censusCheckpoints.map(c=>c.stage),
-            ['startup','ready','capture-joined','cancel-joined','save-joined','retired']);
+            ['startup','ready','capture-joined','csv-joined','markdown-joined','text-joined','retired']);
         await fs.writeFile(path.join(root,'native-stock-linux-observed-census.json'),censusReport,
             {flag:'wx',mode:0o600});
         console.log('HUB_APPIMAGE_STOCK_CENSUS_SHA256=' +
             createHash('sha256').update(censusReport).digest('hex'));
-        console.log('HUB_APPIMAGE_STOCK_CENSUS_CONTROL_MS=' + receipt.observedMeasuredMs);
-        console.log('HUB_APPIMAGE_STOCK_CENSUS_CONTROL_SHA256=' + receipt.sha256);
-        console.log('HUB_APPIMAGE_STOCK_CENSUS_CONTROL_PASSED');
+
     } catch (problem) {
         let closure = 'retained-unverified';
         if (ownershipVerified && !possiblyBusy && !quitSent) {
