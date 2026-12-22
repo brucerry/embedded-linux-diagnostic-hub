@@ -53,6 +53,54 @@ export function inspectPairRequest(method, pathname, headers, origin) {
     );
 }
 
+// This diagnostic classification never participates in admission or forwarding.
+export function pairRefusalClass(method, pathname, headers, origin, closing) {
+    const session =
+        typeof pathname === 'string' && pathname.length <= 128
+            ? /^\/api\/sessions\/[A-Za-z0-9_-]{32}(?:\/(.*))?$/.exec(pathname)
+            : null;
+    const route =
+        pathname === '/api/health'
+            ? 'health'
+            : pathname === '/api/fingerprint'
+              ? 'fingerprint'
+              : pathname === '/api/sessions'
+                ? 'session-create'
+                : pathname === '/api/connection-attempts/cancel'
+                  ? 'connection-cancel'
+                  : !session
+                    ? 'unknown'
+                    : session[1] === undefined
+                      ? 'session-delete'
+                      : ['clock', 'snapshot', 'heartbeat', 'network-cache'].includes(session[1])
+                        ? session[1]
+                        : /^terminal(?:\/[A-Za-z0-9_-]+(?:\/(?:resize|input))?)?$/.test(session[1])
+                          ? 'terminal'
+                          : /^automation(?:\/[A-Za-z0-9_-]+){0,2}$/.test(session[1])
+                            ? 'automation'
+                            : 'unknown';
+    const finiteMethod = (value) =>
+        ['GET', 'POST', 'DELETE', 'OPTIONS', 'HEAD'].includes(value) ? value : 'other';
+    const demanded = headers['access-control-request-method'];
+    const preflight =
+        method !== 'OPTIONS'
+            ? 'not-options'
+            : demanded === undefined
+              ? 'absent'
+              : ['GET', 'POST', 'DELETE'].includes(demanded)
+                ? demanded
+                : 'invalid';
+    const originClass =
+        headers.origin === undefined ? 'absent' : headers.origin === origin ? 'exact' : 'different';
+    return [
+        route,
+        finiteMethod(method),
+        preflight,
+        originClass,
+        closing === true ? 'closing' : 'open',
+    ].join(':');
+}
+
 async function read(message, limit) {
     let n = 0;
     const raw = [];
@@ -133,6 +181,14 @@ export async function openWebPairTlsBoundary({
         closes = 0,
         requests = 0,
         rejected = 0;
+    const refusalBuckets = new Map();
+    let refusalOther = 0;
+    const observeRefusal = (method, url, headers) => {
+        const key = pairRefusalClass(method, url, headers, origin, closing);
+        if (!refusalBuckets.has(key) && refusalBuckets.size >= 16)
+            refusalOther = Math.min(65535, refusalOther + 1);
+        else refusalBuckets.set(key, Math.min(65535, (refusalBuckets.get(key) ?? 0) + 1));
+    };
     const successTopology = () => ({
         requests,
         rejected,
@@ -153,6 +209,7 @@ export async function openWebPairTlsBoundary({
                     assert.equal(req.socket.remoteAddress, '127.0.0.1');
                     if (closing || !inspectPairRequest(method, url, headers, origin)) {
                         rejected++;
+                        observeRefusal(method, url, headers);
                         req.resume();
                         res.writeHead(403, { Connection: 'close' }).end();
                         return;
@@ -211,6 +268,10 @@ export async function openWebPairTlsBoundary({
     let close;
     return Object.freeze({
         url: 'https://127.0.0.1:' + address.port,
+        refusalSummary: () => ({
+            counts: Object.fromEntries([...refusalBuckets].sort(([a], [b]) => a.localeCompare(b))),
+            other: refusalOther,
+        }),
         close() {
             if (close) return close;
             closing = true;

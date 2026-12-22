@@ -194,6 +194,8 @@ export async function runCanonicalWebGatewayPair(
         tlsClosure = await boundary.close();
     }
     trace.mark('tls-literal-checks');
+    if (tlsClosure.rejected !== 0)
+        console.error('WEB_PAIR_REFUSED=' + JSON.stringify(boundary.refusalSummary()));
     assert.equal(tlsClosure.rejected, 0);
     assert.ok(tlsClosure.requests > 0);
     trace.mark('pair-output-custody');

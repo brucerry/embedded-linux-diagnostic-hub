@@ -10,6 +10,7 @@ import {
 import {
     inspectPairRequest,
     openWebPairTlsBoundary,
+    pairRefusalClass,
 } from '../scripts/lib/web-pair-tls-boundary.mjs';
 
 const origin = 'http://127.0.0.1:32100',
@@ -145,6 +146,10 @@ test('real HTTPS-to-HTTP transport preserves exact bounded stock-shaped bytes an
                     ['phase', 'retirement-predicates'],
                     ['phase', 'settled'],
                 ]);
+                assert.deepEqual(boundary.refusalSummary(), {
+                    counts: { 'fingerprint:POST:not-options:different:open': 1 },
+                    other: 0,
+                });
                 assert.deepEqual(closed, {
                     requests: 2,
                     rejected: 1,
@@ -224,4 +229,74 @@ test('Linux stock Chromium singleton budget permits the short owned leaf only wi
         requireStockChromiumSocketPath(runner + 'hub-tls-capability-XXXXXX/trusted/tmπ'),
     );
     assert.throws(() => requireStockChromiumSocketPath(runner + 'a/../t'));
+});
+
+test('refusal taxonomy reports only fixed buckets and never admits a denied request', () => {
+    const session = '/api/sessions/' + 'a'.repeat(32);
+    const arbitrary = 'private-raw-value';
+    for (const [method, path, headers, closing, expected, permitted] of [
+        [
+            'OPTIONS',
+            session + '/heartbeat',
+            { origin, 'access-control-request-method': 'POST' },
+            false,
+            'heartbeat:OPTIONS:POST:exact:open',
+            false,
+        ],
+        [
+            'OPTIONS',
+            session + '/snapshot',
+            { origin, 'access-control-request-method': 'DELETE' },
+            false,
+            'snapshot:OPTIONS:DELETE:exact:open',
+            false,
+        ],
+        ['OPTIONS', '/api/health', { origin }, false, 'health:OPTIONS:absent:exact:open', false],
+        [
+            'OPTIONS',
+            '/api/health',
+            { origin, 'access-control-request-method': arbitrary },
+            false,
+            'health:OPTIONS:invalid:exact:open',
+            false,
+        ],
+        [
+            'POST',
+            '/api/connection-attempts/cancel',
+            {},
+            false,
+            'connection-cancel:POST:not-options:absent:open',
+            false,
+        ],
+        [
+            'GET',
+            session + '/terminal',
+            { origin: arbitrary },
+            false,
+            'terminal:GET:not-options:different:open',
+            false,
+        ],
+        [
+            arbitrary,
+            '/api/' + arbitrary,
+            {},
+            true,
+            'unknown:other:not-options:absent:closing',
+            false,
+        ],
+        [
+            'DELETE',
+            session,
+            { origin },
+            true,
+            'session-delete:DELETE:not-options:exact:closing',
+            true,
+        ],
+        ['POST', session + '/clock', { origin }, false, 'clock:POST:not-options:exact:open', true],
+    ]) {
+        const classification = pairRefusalClass(method, path, headers, origin, closing);
+        assert.equal(classification, expected);
+        assert.equal(inspectPairRequest(method, path, headers, origin), permitted);
+        assert.ok(!classification.includes(arbitrary) && !classification.includes(session));
+    }
 });

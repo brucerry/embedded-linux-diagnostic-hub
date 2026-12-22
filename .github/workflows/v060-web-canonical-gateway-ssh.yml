@@ -1,7 +1,7 @@
 name: Observed canonical Web plus installed Gateway stock local SSH
 on:
     push:
-        branches: [ci/v060-web-gateway-composed-close-20261222]
+        branches: [ci/v060-web-gateway-refusal-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,23 +25,20 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = acb925b5678312889f3635ce440bdebda0597223
-                  test "$(git rev-parse HEAD^^{tree})" = 3a495bf9611e59a9d371e63ce4af1d3a527e6144
+                  test "$(git rev-parse HEAD^)" = 71295fa8938f11daa0ae9e801c549133bfe99145
+                  test "$(git rev-parse HEAD^^{tree})" = e496773dbaa96613ef73922d0df89cce326b4d57
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
                     printf '%b' 'M\t.github/workflows/v060-web-canonical-gateway-ssh.yml\n' \
                     'M\tscripts/ci/build-current-web-retirement.mjs\n' \
                     'M\tscripts/ci/observe-final-web-linux-retirement.mjs\n' \
                     'M\tscripts/ci/observe-web-linux-pid1-reaper.py\n' \
-                    'M\tscripts/lib/web-gateway-pair-phase.mjs\n' \
                     'M\tscripts/lib/web-pair-tls-boundary.mjs\n' \
                     'M\tscripts/observe-gateway-current-install.mjs\n' \
                     'M\ttests/fixtures/web-canonical-gateway-pair.mts\n' \
-                    'M\ttests/fixtures/web-stock-gateway-browser.mts\n' \
-                    'M\ttests/web-gateway-pair-phase.test.mjs\n' \
                     'M\ttests/web-pair-tls-boundary.test.mjs\n'
                   )
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-composed-close-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-refusal-20261222
                   test "$(id -u)" -gt 0
                   test "$(uname -m)" = x86_64
             - name: Install exact build tools without package lifecycle scripts
