@@ -119,6 +119,13 @@ export class LaunchCustody {
 
     attachStarted = false;
     attachReturned = false;
+    readonly attachTraffic = {
+        node: { open: false, close: false },
+        browser: { open: false, close: false },
+        enable: { sent: 0, replies: 0, errors: 0 },
+        offlineHook: { sent: 0, replies: 0, errors: 0 },
+        resume: { sent: 0, replies: 0, errors: 0 },
+    };
     private endpoints: { node?: string; browser?: string } = {};
     private decoder = new StringDecoder('utf8');
     private partial = '';
@@ -488,12 +495,16 @@ class LocalSocket {
         factory: (url: string) => SocketLike,
     ) {
         this.socket = factory(url);
-        this.socket.addEventListener('open', () => this.opened.resolve());
+        this.socket.addEventListener('open', () => {
+            owner.attachTraffic[kind].open = true;
+            this.opened.resolve();
+        });
         this.socket.addEventListener('error', () => {
             owner.socketError(kind);
             this.opened.reject(Error('socket-error'));
         });
         this.socket.addEventListener('close', () => {
+            owner.attachTraffic[kind].close = true;
             this.closedObserved = true;
             this.closed.resolve();
             if (!this.allowClose && !owner.quitIntent && !owner.closeObserved)
@@ -535,6 +546,7 @@ class LocalSocket {
 class MainInspector {
     private sequence = 0;
     private pending = new Map<number, Deferred<any>>();
+    private diagnosticCommands = new Map<number, 'enable' | 'offlineHook' | 'resume'>();
     readonly context = deferred<number>();
     constructor(
         readonly owner: LaunchCustody,
@@ -549,6 +561,13 @@ class MainInspector {
             if (Number.isInteger(v.id)) {
                 const d = this.pending.get(v.id);
                 if (!d) return;
+                const command = this.diagnosticCommands.get(v.id);
+                if (command) {
+                    const record = owner.attachTraffic[command];
+                    record.replies++;
+                    if (v.error) record.errors++;
+                    this.diagnosticCommands.delete(v.id);
+                }
                 if (v.error) {
                     owner.freeze('main-inspector-response-error');
                     d.reject(Error('main-inspector-response-error'));
@@ -571,7 +590,18 @@ class MainInspector {
             d = deferred<any>();
         this.pending.set(id, d);
         this.owner.mainPendingCount = this.pending.size;
+        const diagnosticCommand = this.owner.attachReturned
+            ? undefined
+            : method === 'Runtime.enable'
+              ? 'enable'
+              : method === 'Runtime.evaluate'
+                ? 'offlineHook'
+                : method === 'Runtime.runIfWaitingForDebugger'
+                  ? 'resume'
+                  : undefined;
+        if (diagnosticCommand) this.diagnosticCommands.set(id, diagnosticCommand);
         this.link.send({ id, method, params });
+        if (diagnosticCommand) this.owner.attachTraffic[diagnosticCommand].sent++;
         return this.owner.wait(d.promise, 'main-response');
     }
     async initialize() {

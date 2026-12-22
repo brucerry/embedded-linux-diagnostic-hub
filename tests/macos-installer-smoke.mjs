@@ -721,6 +721,7 @@ export async function runMacInstallerSmoke() {
                         phase,
                         reason: s.reason,
                         pendingPhases: desktop.owner.diagnosticPendingPhases(),
+                        attachTraffic: desktop.owner.attachTraffic,
                         nodeEndpointObserved: s.nodeEndpointObserved,
                         browserEndpointObserved: s.browserEndpointObserved,
                         attachReturned: s.attachReturned,

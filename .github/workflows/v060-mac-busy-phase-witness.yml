@@ -1,7 +1,7 @@
-name: Mac busy phase diagnostic and owned normal quit
+name: Mac busy inspector diagnostic and owned normal quit
 on:
     push:
-        branches: [ci/v060-mac-busy-phase-witness-20261222]
+        branches: [ci/v060-mac-busy-inspector-witness-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,8 +26,8 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 828bf2041ef40397882abb15286f11af73453b5b
-                  test "$(git rev-parse 'HEAD^^{tree}')" = 29ebed87011cdb498be85598f1cfff74374d8270
+                  test "$(git rev-parse HEAD^)" = 636ad288cd535135965dece456ea885034e265ba
+                  test "$(git rev-parse 'HEAD^^{tree}')" = a3f70ad2491d1f7e11a0b91eeca526f3b476e35d
                   test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-mac-busy-phase-witness.yml \
