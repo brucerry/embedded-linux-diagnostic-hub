@@ -1,0 +1,64 @@
+name: Unified current candidate source and package verification
+on:
+    push:
+        branches: [ci/v060-linux-repeat-integrated-verify-20261222]
+permissions:
+    contents: read
+jobs:
+    verify:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check exact integrated source and workflow-only delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = b113d5fd0513c043a1ecb7928aab750805080d97
+                  test "$(git rev-parse HEAD^^{tree})" = ee752fc6b02c770d8b5e488d6130eb1ef582b858
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-consolidated-source-verify.yml)
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Run full source checks on integrated candidate
+              run: npm run verify
+    package:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check exact integrated source and workflow-only delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = b113d5fd0513c043a1ecb7928aab750805080d97
+                  test "$(git rev-parse HEAD^^{tree})" = ee752fc6b02c770d8b5e488d6130eb1ef582b858
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-consolidated-source-verify.yml)
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Build current web and Gateway packages without publication
+              run: |
+                  npm run build:web
+                  npm run package:web
+                  npm run package:launchers
+                  npm run package:gateway
+                  npm run checksums
