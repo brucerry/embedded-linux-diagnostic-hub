@@ -65,6 +65,7 @@ struct Owner {
   // Issued only by prepareSetup; the separate type tag prevents app operations
   // from consuming a Setup capability or interpreting its package pin as app pins.
   bool setupOnly = false;
+  const char* setupLaunchPhase = "precheck";
   size_t setupControlSamples = 0, setupNextReserved = 0;
   File setupFile;
   bool setupInstallPlan = false;
@@ -880,6 +881,7 @@ void launchSetup(Owner* o) {
   const auto command = L"\"" + executable + L"\" /NOLAUNCH" + (o->setupInstallPlan ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
   need(command.size() < 1024 && o->rootGuid.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
   o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = o->rootGuid;
+  o->setupLaunchPhase = "environment";
   o->launchEnvironment.clear();
   // Fixed inherited profile/system entries only; no Node/Electron mode or caller environment port.
   for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
@@ -889,12 +891,15 @@ void launchSetup(Owner* o) {
     o->launchEnvironment.insert(o->launchEnvironment.end(), value.data(), value.data() + size); o->launchEnvironment.push_back(0);
   }
   o->launchEnvironment.push_back(0); need(o->launchEnvironment.size() <= 8192, "SETUP_ENVIRONMENT_BOUND");
+  o->setupLaunchPhase = "token";
   need(o->handleSlots + 10 <= o->handles.size(), "HANDLE_SLOT_LIMIT"); fitToken(o);
+  o->setupLaunchPhase = "stdio";
   o->createdProcess = &o->slot(); o->createdThread = &o->slot(); prepareStdio(o);
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
   STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup); startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
   startup.StartupInfo.hStdInput = o->stdinReader->handle; startup.StartupInfo.hStdOutput = o->standardOutput.writer->handle; startup.StartupInfo.hStdError = o->standardError.writer->handle; startup.lpAttributeList = o->attributes;
   o->check(); need(o->hostReferenceAcknowledged && !o->hostEnvironmentClosing.load(), "HOST_LIFETIME_REFERENCE_REQUIRED");
+  o->setupLaunchPhase = "win32-create";
   o->creationAttempted = true;
   const BOOL ok = CreateProcessW(executable.c_str(), o->launchCommand.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, o->launchEnvironment.data(), o->launchCwd.c_str(), &startup.StartupInfo, &o->launched);
   const auto error = ok ? 0 : GetLastError();
@@ -903,9 +908,11 @@ void launchSetup(Owner* o) {
   o->createdThread->acquired = ok && o->launched.hThread && o->launched.hThread != INVALID_HANDLE_VALUE;
   o->creationReturned = true; o->creationSucceeded = ok != FALSE;
   if (!ok) o->note({"CREATE_PROCESS_FAILED_RETAINED", error});
+  if (ok) o->setupLaunchPhase = "handle-adoption";
   deleteAttributes(o); const bool in = closeLease(o, o->stdinReader), out = closeLease(o, o->standardOutput.writer), err = closeLease(o, o->standardError.writer);
   need(in && out && err, "STDIO_CHILD_COPY_CLOSE_UNCONFIRMED"); if (!ok) fail("CREATE_PROCESS_FAILED_RETAINED", error);
   need(o->createdProcess->acquired && o->createdThread->acquired, "CREATION_OUTPUT_UNCONFIRMED"); o->check();
+  o->setupLaunchPhase = "root-sample";
 }
 struct OwnedWindowScan {
   Owner* o; DWORD pid; std::vector<OwnedWindow>* rows;
@@ -1138,7 +1145,16 @@ void complete(napi_env e, napi_status status, void* raw) {
       !w->o->hostLifetimeUnknown.load() && !w->o->hostFinalizerObserved.load() && !w->o->hostReleaseSubmitted.load();
     napi_value settlement = nullptr;
     if (resolve && !joinHost) settlement = text(e, w->result);
-    else if (!resolve) { auto message = text(e, std::string("WINDOWS_NATIVE_") + (w->o->failure ? w->o->failure : "CANCELLED_RETAINED")); api(e, napi_create_error(e, nullptr, message, &settlement)); }
+    else if (!resolve) {
+      auto message = text(e, std::string("WINDOWS_NATIVE_") + (w->o->failure ? w->o->failure : "CANCELLED_RETAINED"));
+      api(e, napi_create_error(e, nullptr, message, &settlement));
+      if (w->operation == Operation::SetupLaunch) {
+        // Only scalar diagnostics from this observer's own bounded native operation.
+        api(e, napi_set_named_property(e, settlement, "setupLaunchPhase", text(e, w->o->setupLaunchPhase)));
+        napi_value code; api(e, napi_create_uint32(e, w->o->systemError, &code));
+        api(e, napi_set_named_property(e, settlement, "setupSystemError", code));
+      }
+    }
     // A successful release must not escape while async bookkeeping is unknown.
     // Mark only acknowledged deletes, and never repeat them after a later error.
     api(e, napi_delete_async_work(e, w->work));

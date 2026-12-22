@@ -131,9 +131,42 @@ async function main() {
     enter('native-pin');
     await invoke('pinSetup'); await invoke('acquireSetupLifetime');
     enter('native-launch');
-    const root = await invoke('launchSetupProcess');
-    assert.ok(root.createdByThisOwner && root.processHandleRetained && !root.processExitObserved);
-    assert.match(root.creationTime100ns, /^[1-9]\d+$/); assert.ok(Number.isSafeInteger(root.pid) && root.pid > 0);
+    let root;
+    try {
+        root = await invoke('launchSetupProcess');
+        assert.ok(root.createdByThisOwner && root.processHandleRetained && !root.processExitObserved);
+        assert.match(root.creationTime100ns, /^[1-9]\d+$/);
+        assert.ok(Number.isSafeInteger(root.pid) && root.pid > 0);
+    } catch (problem) {
+        const stage = /^(?:precheck|environment|token|stdio|win32-create|handle-adoption|root-sample)$/.test(problem?.setupLaunchPhase)
+            ? problem.setupLaunchPhase : 'unknown';
+        const system = [0,2,3,5,6,50,87,123,126,193,206,267,577,740,1314,1326,1385,1450,1816].includes(problem?.setupSystemError)
+            ? problem.setupSystemError : 'OTHER';
+        console.error('HUB_ASSISTED_SETUP_LAUNCH_NATIVE stage='+stage+' win32='+system);
+        let custody='unverified';
+        try {
+            const terminal = await invoke('sampleSetupProcess');
+            if (terminal.unconfirmedHandleOutput || (terminal.creationAttempted && !terminal.creationReturned))
+                custody='creation-unknown';
+            else if (!terminal.createdByThisOwner && terminal.pid === null && !terminal.processHandleRetained && !terminal.threadHandleRetained) {
+                custody='not-created';
+                // Native release independently verifies terminal authority and never closes a live process.
+                const released = await invoke('releaseSetupHandles');
+                if (released.ownedHandlesClosed && !released.retainedUnknown) custody='never-created-observer-released';
+            } else if (terminal.processExitObserved) {
+                custody='early-exit';
+                const observed = await invoke('observeSetupCallbacks');
+                if (observed.stdoutEOF && observed.stderrEOF) {
+                    const released = await invoke('releaseSetupHandles');
+                    if (released.ownedHandlesClosed && !released.retainedUnknown) custody='early-exit-observer-released';
+                }
+            } else if (terminal.createdByThisOwner) custody='live-retained';
+        } catch {
+            // No force, fallback, close retry, or unknown lifecycle claim.
+        }
+        console.error('HUB_ASSISTED_SETUP_LAUNCH_CUSTODY '+custody);
+        throw problem;
+    }
     const bound = (candidate, live = true) => {
         assert.equal(candidate.pid, root.pid); assert.equal(candidate.creationTime100ns, root.creationTime100ns);
         assert.ok(candidate.createdByThisOwner && candidate.processHandleRetained);
@@ -226,7 +259,9 @@ async function main() {
 }
 main().catch((problem)=>{
     // Only existing finite native reason codes; never print the Error message or values.
-    const code = typeof problem?.code === 'string' && /^(?:CAP|SETUP|NATIVE|HOST|CREATED|STDIO|WINDOWS_NATIVE)_[A-Z0-9_]{1,80}$/.test(problem.code) ? problem.code : 'OTHER';
+    const nativeCode = /^(?:WINDOWS_NATIVE_)?(?:CAP|SETUP|NATIVE|HOST|CREATE|CREATED|STDIO|HANDLE|CANCELLED|ASYNC|TOKEN|PIPE|DRIVE|LAUNCH|PROCESS|VOLUME|ATTR|WAIT)_[A-Z0-9_]{1,80}$/;
+    const code = [problem?.code,problem?.message].find(value => typeof value === 'string' && nativeCode.test(value))
+        ?? (problem?.code === 'ERR_ASSERTION' ? 'ERR_ASSERTION' : 'OTHER');
     console.error('HUB_ASSISTED_SETUP_FAILURE phase='+phase+' code='+code);
     process.exitCode=1;
 });

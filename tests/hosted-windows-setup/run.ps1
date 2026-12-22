@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-binding-20261222' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-launch-custody-20261222' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -229,6 +229,9 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
             $lines++; $seenChars+=$line.Length
             if ($lines -gt 100 -or $seenChars -gt 8192) { throw 'Bounded child observation exceeded.' }
             if ($i -eq 1) { $unexpectedError=$true }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_LAUNCH_(?:NATIVE stage=(?:precheck|environment|token|stdio|win32-create|handle-adoption|root-sample|unknown) win32=(?:0|2|3|5|6|50|87|123|126|193|206|267|577|740|1314|1326|1385|1450|1816|OTHER)|CUSTODY (?:unverified|creation-unknown|not-created|never-created-observer-released|early-exit|early-exit-observer-released|live-retained))$') {
+                Write-Output $line
+            }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_(?:CHILD_PHASE (?:entered|standard-profile|desktop|desktop-verified|node-start)|NODE_PHASE (?:preflight|native-pin|native-launch|welcome-body|application-location|options-maintenance|review|finish|normal-exit|callback-retirement|handle-release|postimage|integrations)|FAILURE phase=[a-z-]{1,32} code=[A-Z0-9_]{1,88})$') {
                 Write-Output $line
             }
