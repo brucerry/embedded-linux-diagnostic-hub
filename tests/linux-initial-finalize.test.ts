@@ -88,7 +88,7 @@ function definitions(source: string, bindings: Record<string, unknown>) {
 const helperSource = read(new URL('tests/linux-retained-generations.test.ts', root));
 assert.equal(
     hash(helperSource),
-    'da47d3cfe414083dae00500ab34fa54a17a479744756f9be4a63e6d4a7b278de',
+    '38bb16d0881045045209c49d39c1cf582d521122d29b279ad35864ac16ac5902',
 );
 const helperTree = ts.createSourceFile(
     'fixed-loader.ts',
