@@ -1,7 +1,7 @@
-name: Stock AppImage private PID namespace catalog search and ordinary reload
+name: Stock AppImage private PID paired normal/selective forced stock mixed workload
 on:
     push:
-        branches: [ci/v060-appimage-stock-search-reload-20261222]
+        branches: [ci/v060-appimage-stock-paired-mixed-20261222]
 permissions:
     contents: read
 jobs:
@@ -30,9 +30,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 07700e3c0b1a9cc1b53282bc511b6e36215b518f
-                  test "$(git rev-parse HEAD^^{tree})" = d923f57d099c7148b26a8ce8510fc89795d1cfd6
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 74fcd2b88d82362b4b3a7b2619510639daf442e4
+                  test "$(git rev-parse HEAD^^{tree})" = 14b914f20257d3e88d0c39f3c277afa1530d75b3
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-direct-ssh-peer.mts tests/fixtures/appimage-stock-mixed-workload.mts tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
@@ -50,6 +50,9 @@ jobs:
                   test "$(git rev-parse HEAD:shared/capture-search.ts)" = 36f1790a8c052171ce37f11cc1b1303f75706016
                   test "$(git rev-parse HEAD:src/features/automation/AutomationPage.tsx)" = 6c0f2cce099bfab7af1d79daee044e726ad8db83
                   test "$(git rev-parse HEAD:shared/capture-store.ts)" = 32c16aa7a8eadaf3c3129880a3163878e8268199
+                  test "$(git rev-parse HEAD:backend/ssh/session.ts)" = daa7cb0d4665f9fe2a4f5b8b36e781506e7a75c9
+                  test "$(git rev-parse HEAD:backend/ssh/monitor.ts)" = a69d7f121f7aa8ac0106914dbdb038d07ccc6ddd
+                  test "$(git rev-parse HEAD:tests/fixtures/shipping-gateway-probes.ts)" = a73834dec57d75e160a02933145d90910943bd66
                   test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
@@ -75,10 +78,43 @@ jobs:
               run: |
                   set -euo pipefail
                   umask 077
-                  export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
-                  export HUB_TEST_PID1_CUSTODY_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
-                  export HUB_TEST_STOCK_REPEAT_PROFILE=appimage-stock-search-reload-native-reader-v1
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=stock-appimage-paired-mixed-v1
                   export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
                   export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
-                  xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py
+                  pair=()
+                  for mode in normal selective-forced; do
+                      export HUB_TEST_STOCK_MIXED_MODE="$mode"
+                      export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
+                      export HUB_TEST_PID1_CUSTODY_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
+                      xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py
+                      pair+=("$HUB_TEST_NATIVE_CANCEL_ROOT" "$HUB_TEST_PID1_CUSTODY_ROOT")
+                  done
+                  python3 -B -I - "${pair[@]}" <<'PY'
+                  import hashlib, json, os, sys
+                  from pathlib import Path
+                  if not __debug__:
+                      raise RuntimeError("Independent pair verification requires assertions.")
+                  pair = []
+                  for i, mode in enumerate(("normal", "selective-forced")):
+                      root, custody = map(Path, sys.argv[1+i*2:3+i*2])
+                      raw = (root / "native-stock-linux-observed-mixed.json").read_bytes()
+                      assert 0 < len(raw) <= 512 * 1024
+                      audit = json.loads(raw)
+                      receipt = (custody / "native-stock-census-pid1.json").read_bytes()
+                      assert 0 < len(receipt) <= 256 * 1024
+                      witness = json.loads(receipt)
+                      assert witness["captureCensusSHA256"] == hashlib.sha256(raw).hexdigest()
+                      assert witness["mode"] == audit["mode"] == mode
+                      assert witness["selfOnlyBeforeExit"] is True and witness["workerExit"] == 0
+                      assert audit["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
+                      pair.append((audit, witness, hashlib.sha256(receipt).hexdigest()))
+                  (base, left, left_sha), (forced, right, right_sha) = pair
+                  for field in ("package", "source", "runtime", "loader", "workloadIdentity", "captureInput"):
+                      assert base[field] == forced[field]
+                  assert base["profileToken"] != forced["profileToken"]
+                  assert left["namespace"] != right["namespace"]
+                  assert left_sha != right_sha
+                  assert base["releaseAcceptance"] is False and forced["releaseAcceptance"] is False
+                  print("HUB_STOCK_APPIMAGE_PAIRED_MIXED_DIAGNOSTIC_PASSED")
+                  PY

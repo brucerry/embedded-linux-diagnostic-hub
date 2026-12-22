@@ -13,8 +13,9 @@ import subprocess
 import sys
 import time
 
-REQUESTS = ("startup", "catalog-joined", "reader-held", "reload-retired", "catalog-restored")
-BRANCH = "refs/heads/ci/v060-appimage-stock-search-reload-20261222"
+REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
+            "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
+BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -125,7 +126,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
                         or any(row["exitCode"] != 0 for row in children)):
                     return 1
-                capture_file = root / "native-stock-linux-observed-search-reload.json"
+                capture_file = root / "native-stock-linux-observed-mixed.json"
                 assert not capture_file.is_symlink() and 0 < capture_file.stat().st_size <= 512*1024
                 capture_raw = capture_file.read_bytes()
                 capture_report = json.loads(capture_raw)
@@ -134,7 +135,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
                 assert capture_report["source"]["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
-                assert capture_report["exactScope"] == "stock-AppImage-native-catalog-search-reload-reader"
+                assert capture_report["exactScope"] == "stock-AppImage-paired-short-mixed"
                 assert capture_report["runtime"]["packageApp"] is True
                 evidence = capture_report["diagnostic"]
                 assert evidence["initialRows"] == 2 and evidence["lateSearchRows"] == 1
@@ -144,11 +145,52 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert evidence["sameMain"] is True and evidence["newDocument"] is True
                 assert evidence["unchangedJournal"] is True and evidence["newSearchJoined"] is True
                 assert capture_report["retirement"]["knownRetired"] is True
+                mode = os.environ["HUB_TEST_STOCK_MIXED_MODE"]
+                assert mode in ("normal", "selective-forced") and capture_report["mode"] == mode
+                assert capture_report["forcedQualification"] is False
+                ssh = capture_report["ssh"]
+                assert ssh["collection"] == {
+                    "probeCount":36, "commandCount":41,
+                    "planSHA256":"d0c39701fdf80336dac9afa9359067812fb62a6322924d5682fffb85236b74a3",
+                    "resultsSHA256":"3e8a331e8f109e8fbac149f344593d4e812a219b3af421ad174f5ab4fdc4f987",
+                }
+                assert ssh["target"] == {"closed":True,"activeClients":0,"activeChannels":0,
+                    "activeSockets":0,"accepted":1,"clients":1}
+                input_bytes = capture_report["captureInput"]
+                assert input_bytes["hitBytes"] == 32768 and input_bytes["decoyBytes"] == 16384
+                assert re.fullmatch(r"[a-f0-9]{64}", input_bytes["hitSHA256"])
+                assert re.fullmatch(r"[a-f0-9]{64}", input_bytes["decoySHA256"])
+                assert input_bytes["hitSHA256"] != input_bytes["decoySHA256"]
+                exports = capture_report["export"]
+                assert exports["kernelCanary"] == "EACCES"
+                assert exports["destinationPreserved"] is True and exports["noPartialOutput"] is True
+                assert [v["format"] for v in exports["exports"]] == ["json", "csv", "markdown", "text"]
+                assert all(v["retired"] is True and 0 < v["bytes"] <= 128*1024**2
+                           and re.fullmatch(r"[a-f0-9]{64}", v["sha256"]) for v in exports["exports"])
+                assert len({v["sha256"] for v in exports["exports"]}) == 4
+                for sample in capture_report["checkpointCoverage"]:
+                    gc = sample["gc"]
+                    if mode == "normal" or sample["stage"] not in ("startup", "reload-retired", "retired"):
+                        assert gc is None
+                        continue
+                    assert gc["mode"] == "forced-observed-main-and-window-renderer"
+                    for role, target in (("main", "main"), ("window-renderer", "renderer")):
+                        item = gc[target]
+                        assert item["acknowledged"] is True
+                        assert [r["pid"] for r in sample["rows"] if r["role"] == role] == [item["pid"]]
+                    assert gc["main"]["noExposeGc"] is True and gc["main"]["noListenerAdded"] is True
+                    assert gc["main"]["pid"] != gc["renderer"]["pid"]
+                    for label in ("before", "after"):
+                        main, renderer = gc["main"][label], gc["renderer"][label]
+                        assert all(type(main[key]) is int and main[key] >= 0
+                            for key in ("rss", "heapUsed", "heapTotal", "external", "arrayBuffers"))
+                        assert type(renderer["usedSize"]) is int and type(renderer["totalSize"]) is int
+                        assert 0 < renderer["usedSize"] <= renderer["totalSize"]
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
-                        "schema":"stock-appimage-private-pid1-search-reload/v1",
+                        "schema":"stock-appimage-private-pid1-mixed/v1", "mode":capture_report["mode"],
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
                         "archiveSHA256":os.getenv("HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"),
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
@@ -272,7 +314,7 @@ def main() -> int:
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
     assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
-    print("HUB_STOCK_APPIMAGE_PID1_SEARCH_RELOAD_DIAGNOSTIC_PASSED")
+    print("HUB_STOCK_APPIMAGE_PID1_MIXED_MODE_DIAGNOSTIC_PASSED")
     return 0
 
 

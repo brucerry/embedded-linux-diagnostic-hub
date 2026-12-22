@@ -1,4 +1,4 @@
-/** Stock AppImage real native Results catalog search and held-reader retirement on reload. */
+/** Stock AppImage paired short mixed workload, one fixed process-lifecycle mode per invocation. */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -13,6 +13,8 @@ import { NativeCaptureRepository } from '../src/features/automation/capture/nati
 import type { CaptureRpcReply } from '../shared/capture-rpc';
 import { CAPTURE_STORAGE, type CaptureRead, type StoredCapture } from '../shared/capture-store';
 import { CaptureWriter } from '../shared/capture-writer';
+import { collectStockQuiescentGc, exerciseStockMixedExports, exerciseStockSsh } from './fixtures/appimage-stock-mixed-workload.mts';
+import { startDesktopStockSshPeer } from './fixtures/appimage-stock-direct-ssh-peer.mts';
 import { verifyPackagedSsh } from '../scripts/verify-shipping-ssh2.cjs';
 
 import { createStockAppImageCensus } from './fixtures/appimage-stock-linux-census.mjs';
@@ -107,8 +109,10 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-search-reload-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-stock-search-reload-native-reader-v1');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-mixed-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-mixed-v1');
+    const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
+    assert.ok(mode === 'normal' || mode === 'selective-forced');
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
         assert.match(process.env[key] ?? '', /^[a-f0-9]{40}$/);
     assert.match(process.env.GITHUB_RUN_ID ?? '', /^[1-9][0-9]{0,31}$/);
@@ -148,7 +152,8 @@ async function main() {
     const markerOffset = CAPTURE_STORAGE.frameBytes - 10;
     assert.ok(markerOffset > CAPTURE_STORAGE.previewBytes && markerOffset + needle.length > CAPTURE_STORAGE.frameBytes);
     hitBytes.write(needle, markerOffset, 'ascii');
-    type Stage = 'startup' | 'catalog-joined' | 'reader-held' | 'reload-retired' | 'catalog-restored';
+    type Stage = 'startup' | 'ssh-ready' | 'collection-joined' | 'ssh-closed' | 'catalog-joined' |
+        'reader-held' | 'reload-retired' | 'catalog-restored' | 'export-denied' | 'exports-joined' | 'retired';
     phase = 'launch-spawn';
     const isolatedHome = path.join(root, 'home'),
         isolatedConfig = path.join(root, 'config');
@@ -211,6 +216,8 @@ async function main() {
             timer.abort();
         }
     };
+    let ownedPeer: Awaited<ReturnType<typeof startDesktopStockSshPeer>> | undefined;
+    let peerCloseSubmitted = false;
     try {
         phase = 'launch-evaluate';
         const live = await desktop.evaluate(({ app }) => ({
@@ -326,6 +333,7 @@ async function main() {
             stage: string; elapsedMs:number; rows:Awaited<ReturnType<typeof census.capture>>;
             mainMemoryUsage:NodeJS.MemoryUsage; rendererV8:{usedSize:number;totalSize:number}|null;
             rendererUnsupported:string[];
+            gc: Awaited<ReturnType<typeof collectStockQuiescentGc>> | null;
         }[] = [];
         const cdp = await desktop.context().newCDPSession(page).catch(() => null);
         const fd = (name:string) => {
@@ -380,13 +388,17 @@ async function main() {
             const role = (proc: typeof main) => [proc.pid, proc.ppid, proc.startTicks];
             if (exactMain !== undefined) assert.deepEqual(role(main), exactMain);
             exactMain = role(main);
-            if (stage === 'startup' || stage === 'catalog-joined' || stage === 'reader-held') {
+            if (['startup', 'ssh-ready', 'collection-joined', 'ssh-closed', 'catalog-joined', 'reader-held'].includes(stage)) {
                 if (originalRenderer !== undefined) assert.deepEqual(role(renderer), originalRenderer);
                 originalRenderer = role(renderer);
             } else {
                 if (reloadedRenderer !== undefined) assert.deepEqual(role(renderer), reloadedRenderer);
                 reloadedRenderer = role(renderer);
             }
+            const gc = mode === 'selective-forced' && ['startup', 'reload-retired', 'retired'].includes(stage)
+                ? await collectStockQuiescentGc(desktop, page, pids,
+                    (state) => { possiblyBusy = state; }, (value) => { phase = value; })
+                : null;
             phase = 'linux-procfs-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
@@ -409,7 +421,7 @@ async function main() {
             const elapsedMs = Math.round(performance.now() - started);
             assert.ok(elapsedMs <= 180000);
             censusCheckpoints.push({stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
-                rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
+                gc,rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
                     ['heapUsed','heapTotal','arrayBuffers','external']});
             return { stage, elapsedMs, main, renderer };
         };
@@ -542,6 +554,9 @@ async function main() {
         await checkCatalog();
         assert.deepEqual((await store.page()).records, []);
         await checkpoint('startup');
+        const ssh = await exerciseStockSsh(page, profile, (state) => { possiblyBusy = state; },
+            (value) => { phase = value; }, checkpoint, identity,
+            (peer) => { ownedPeer = peer; }, () => { peerCloseSubmitted = true; });
         phase = 'complete-stock-search-fixtures';
         possiblyBusy = true;
         const hit = await fixture('matching fixture', hitBytes);
@@ -636,6 +651,11 @@ async function main() {
         await checkCatalog();
         await checkpoint('catalog-restored');
 
+        const exported = await exerciseStockMixedExports(desktop, reopened, root, hit, hitBytes, Math.max(hit.sequence, decoy.sequence),
+            (state) => { possiblyBusy = state; }, (value) => { phase = value; }, checkpoint, identity);
+        assert.deepEqual((await store.page()).records, [hit, decoy]);
+        await readExact(hit, hitBytes);
+        await readExact(decoy, decoyBytes);
         phase = 'verified-fixture-retirement';
         await expect.poll(async () => (await exactFd()).length, { timeout: 5000 }).toBe(0);
         possiblyBusy = true;
@@ -643,6 +663,8 @@ async function main() {
         await store.delete(decoy.id);
         assert.deepEqual((await store.page()).records, []);
         possiblyBusy = false;
+        await checkCatalog();
+        await checkpoint('retired');
         phase = 'memory-custody';
         assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
         assert.deepEqual(await identity(executable, 512n * 1024n * 1024n), executableBytes);
@@ -684,7 +706,13 @@ async function main() {
         const report = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind: 'stock-linux-observed-census', status: 'diagnostic-only',
             releaseAcceptance: false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
-            exactScope: 'stock-AppImage-native-catalog-search-reload-reader',
+            exactScope: 'stock-AppImage-paired-short-mixed', mode, forcedQualification: false,
+            workloadIdentity: createHash('sha256').update('mixed-v1:direct-ssh+capture32KiB+catalog+reload+denied+json/csv/md/text').digest('hex'),
+            ssh, export: exported, captureInput: {
+                hitBytes: hit.committedBytes, decoyBytes: decoy.committedBytes,
+                hitSHA256: createHash('sha256').update(hitBytes).digest('hex'),
+                decoySHA256: createHash('sha256').update(decoyBytes).digest('hex'),
+            },
             source: { version: live.version, commit: process.env.GITHUB_SHA, tree: process.env.HUB_TEST_SOURCE_TREE,
                 runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT },
             package: { name: 'Diagnostic-Hub-linux-x64.AppImage', bytes: Number(archive.size), sha256: archive.sha256 },
@@ -697,23 +725,27 @@ async function main() {
             },
         }) + '\n');
         assert.ok(report.length <= 512 * 1024);
-        await fs.writeFile(path.join(root, 'native-stock-linux-observed-search-reload.json'), report,
+        await fs.writeFile(path.join(root, 'native-stock-linux-observed-mixed.json'), report,
             { flag: 'wx', mode: 0o600 });
     } catch (problem) {
         let closure = 'retained-unverified';
         if (ownershipVerified && !possiblyBusy && !quitSent) {
             try {
                 await normalClose();
+                if (ownedPeer && !peerCloseSubmitted) {
+                    peerCloseSubmitted = true;
+                    await ownedPeer.close(false);
+                }
                 closure = 'verified-normal-close';
             } catch {
                 // Never perform a force kill, wrapper replacement, or second quit.
             }
         }
-        console.error('HUB_APPIMAGE_STOCK_SEARCH_RELOAD_FAILURE_CUSTODY=' + closure);
+        console.error('HUB_APPIMAGE_STOCK_MIXED_FAILURE_CUSTODY=' + closure);
         throw problem;
     }
 }
 void main().catch(() => {
-    console.error('HUB_APPIMAGE_STOCK_SEARCH_RELOAD_NONPASS=' + phase);
+    console.error('HUB_APPIMAGE_STOCK_MIXED_NONPASS=' + phase);
     process.exitCode = 1;
 });
