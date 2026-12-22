@@ -793,7 +793,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (clock) {
             assert.equal(
                 process.env.GITHUB_REF,
-                'refs/heads/ci/v060-gateway-stock-pty-clock-close-20261223',
+                'refs/heads/ci/v060-gateway-stock-pty-origin-20261223',
             );
             assert.equal(
                 process.env.GITHUB_WORKFLOW_REF,

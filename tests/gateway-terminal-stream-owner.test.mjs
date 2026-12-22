@@ -26,12 +26,14 @@ for (const mode of [
                 assert.equal(req.method, 'POST');
                 assert.equal(req.url, '/api/sessions/' + session + '/terminal');
                 assert.equal(req.headers.authorization, 'Bearer ' + token);
+                assert.equal(req.headers.origin, 'http://127.0.0.1');
                 const chunks = [];
                 for await (const bytes of req) chunks.push(bytes);
                 assert.deepEqual(JSON.parse(Buffer.concat(chunks)), { id, cols: 80, rows: 24 });
                 res.writeHead(200, {
                     'Content-Type':
                         mode === 'bad-type' ? 'application/json' : 'application/x-ndjson',
+                    'Access-Control-Allow-Origin': 'http://127.0.0.1',
                 });
                 res.flushHeaders();
                 response = res;
@@ -85,7 +87,10 @@ for (const mode of [
                     owner.authorizeDisconnect();
                     assert.throws(() => owner.authorizeDisconnect());
                     response.end(JSON.stringify({ type: 'state', state: 'closed', id }) + '\n');
-                    await owner.closed;
+                    assert.deepEqual(await owner.closed, {
+                        physicalCloseObserved: true,
+                        semanticPass: true,
+                    });
                     assert.deepEqual(await owner.result, {
                         liveOutputBeforeEof: true,
                         terminalHttpEof: true,

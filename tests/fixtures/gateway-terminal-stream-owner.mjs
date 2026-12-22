@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+const gatewayOrigin = 'http://127.0.0.1'; // Exact stock private diagnostic origin.
 const marker = Buffer.from('HUB_OWNED_PTY_READY\r\n');
 const retained = new Set();
 const deferred = () => {
@@ -27,7 +28,8 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
         response = deferred();
     let readySeen = false,
         deleteIntent = false,
-        socketRetired = false;
+        socketRetired = false,
+        failed = false;
     const owner = Object.freeze({
         ready: ready.promise,
         result: result.promise,
@@ -39,6 +41,8 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
     });
     retained.add(owner);
     const fail = () => {
+        if (failed) return;
+        failed = true;
         const error = Error('Gateway terminal stream proof refused; uncertain custody retained.');
         ready.reject(error);
         result.reject(error);
@@ -55,6 +59,7 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
                 agent: false,
                 path: '/api/sessions/' + session + '/terminal',
                 headers: {
+                    Origin: gatewayOrigin,
                     Authorization: 'Bearer ' + token,
                     'Content-Type': 'application/json',
                     'Content-Length': bytes.length,
@@ -63,16 +68,28 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
             },
             response.resolve,
         );
-        const socketClose = new Promise((resolve) => req.once('close', resolve));
+        const requestClose = new Promise((resolve) => req.once('close', resolve));
+        let socket;
+        const wireClose = deferred();
+        req.once('socket', (observed) => {
+            try {
+                assert.ok(!socket && observed && !observed.destroyed);
+                socket = observed;
+                observed.once('close', () => wireClose.resolve(true));
+            } catch {
+                fail();
+            }
+        });
         req.once('error', () => {
             fail();
             response.reject(Error('Terminal transport failed.'));
         });
         req.end(bytes);
         void (async () => {
+            let responseClose, res;
             try {
-                const res = await response.promise;
-                const responseClose = new Promise((resolve) => res.once('close', resolve));
+                res = await response.promise;
+                responseClose = new Promise((resolve) => res.once('close', resolve));
                 let opened = false,
                     finished = false,
                     count = 0,
@@ -86,6 +103,7 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
                     assert.equal(res.socket.remoteAddress, '127.0.0.1');
                     assert.equal(res.socket.remotePort, port);
                     assert.equal(res.headers['content-type'], 'application/x-ndjson');
+                    assert.equal(res.headers['access-control-allow-origin'], gatewayOrigin);
                 } catch {
                     semanticError = true;
                     fail();
@@ -151,22 +169,40 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
                         fail();
                     }
                 }
-                await responseClose;
-                await socketClose;
                 assert.equal(res.complete, true);
-                assert.ok(req.destroyed && tail.length === 0 && finished && !semanticError);
-                socketRetired = true;
-                retained.delete(owner);
-                closed.resolve(true);
-                result.resolve(
-                    Object.freeze({
-                        liveOutputBeforeEof: true,
-                        terminalHttpEof: true,
-                        ownedRequestClosed: true,
-                    }),
-                );
+                assert.ok(tail.length === 0 && finished && !semanticError);
             } catch {
                 fail();
+            } finally {
+                // A wrong status/origin/frame is still a nonpass; independently join any
+                // actually returned HTTP response, request and separately observed TCP socket.
+                try {
+                    if (res) {
+                        assert.ok(responseClose);
+                        await responseClose;
+                        assert.equal(res.destroyed, true);
+                    }
+                    await requestClose;
+                    assert.ok(socket);
+                    await wireClose.promise;
+                    assert.equal(socket.destroyed, true);
+                    assert.equal(req.destroyed, true);
+                    socketRetired = true;
+                    retained.delete(owner);
+                    closed.resolve(
+                        Object.freeze({ physicalCloseObserved: true, semanticPass: !failed }),
+                    );
+                    if (!failed)
+                        result.resolve(
+                            Object.freeze({
+                                liveOutputBeforeEof: true,
+                                terminalHttpEof: true,
+                                ownedRequestClosed: true,
+                            }),
+                        );
+                } catch {
+                    fail(); // Unknown acquisition or close remains held.
+                }
             }
         })();
     } catch {

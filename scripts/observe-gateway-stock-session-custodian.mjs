@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { lstat, readFile } from 'node:fs/promises';
 
-assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-pty-clock-close-20261223');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-pty-origin-20261223');
 assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_JOB, 'gateway_build');
