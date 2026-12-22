@@ -126,6 +126,7 @@ const removal = subject(
         ['./linux-transaction-model.ts', model],
         ['../shared/installation.ts', installation],
         ['./installation-maintenance.ts', maintenance],
+        ['./linux-menu-ownership.ts', menu],
     ]),
 );
 const backend = subject(
