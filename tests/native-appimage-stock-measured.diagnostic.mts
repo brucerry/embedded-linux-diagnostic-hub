@@ -1,4 +1,4 @@
-/** Stock AppImage on a hosted runner: one 33 MiB stock IPC capture/export control with Linux census.
+/** Stock AppImage on a hosted runner: one 33 MiB stock IPC capture/denied Save/recovery control with Linux census.
  * Real GUI, native storage, process RSS and normal shutdown. The dialog return/timing
  * fixture is unchanged. This is an unforced short native control, never a soak verdict. */
 import assert from 'node:assert/strict';
@@ -50,6 +50,10 @@ const statuses = [
     'launch-dialog-hook',
     'navigation',
     'cancel',
+    'denied-directory-custody',
+    'denied-kernel-canary',
+    'denied-save-trigger',
+    'denied-save-join',
     'positive-destination-fresh',
     'positive-trigger',
     'positive-dialog-join',
@@ -145,8 +149,8 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-custody-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-1-v1');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-save-denied-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-save-denied-v1');
     assert.equal(STOCK_ROUNDS, 1);
     assert.equal(STOCK_WARMUP, 0);
     assert.equal(STOCK_MEASURED, 1);
@@ -203,9 +207,26 @@ async function main() {
             /^\.catalog-[a-f0-9-]{36}\.sqlite$/.test(n),
         );
     assert.deepEqual(await fs.readdir(profile), [], 'Live profile has no seeded captures.');
+    phase = 'denied-directory-custody';
+    const deniedDirectory = path.join(root, 'denied-native-save');
+    const deniedFile = path.join(deniedDirectory, 'original.json');
+    const deniedCanary = path.join(deniedDirectory, '.independent-denied-open');
+    await fs.mkdir(deniedDirectory, { mode: 0o700 });
+    await fs.writeFile(deniedFile, old, { flag: 'wx', mode: 0o600 });
+    await fs.chmod(deniedDirectory, 0o500);
+    const dir = await fs.lstat(deniedDirectory, { bigint: true });
+    assert.ok(dir.isDirectory() && !dir.isSymbolicLink() && dir.uid === BigInt(process.getuid!()) &&
+        dir.uid > 0n && (dir.mode & 0o777n) === 0o500n);
+    const priorDenied = await identity(deniedFile, 1024n);
+    const checkDenied = async () => {
+        const current = await fs.lstat(deniedDirectory, { bigint: true });
+        assert.ok(current.isDirectory() && !current.isSymbolicLink() && current.dev === dir.dev &&
+            current.ino === dir.ino && current.uid === dir.uid && current.mode === dir.mode);
+        assert.deepEqual(await fs.readdir(deniedDirectory), ['original.json']);
+        assert.deepEqual(await identity(deniedFile, 1024n), priorDenied);
+    };
     const destinationFiles = inputs.flatMap(({ cancelledPath, savedPath }) => [
-        cancelledPath,
-        savedPath,
+        cancelledPath, deniedFile, savedPath,
     ]);
 
     phase = 'launch-spawn';
@@ -320,6 +341,25 @@ async function main() {
         assert.ok((await fs.realpath(live.image)) === artifact);
         phase = 'launch-owned-child';
         assert.ok(ownershipVerified);
+        phase = 'denied-kernel-canary';
+        // Same packaged main, same parent directory and exact shipping open flags.
+        // This independently proves EACCES without patching fs or the exporter.
+        const deniedErrno = await desktop.evaluate(async (_electron, { directory, leaf, uid }) => {
+            if (process.getuid?.() !== uid || uid <= 0) throw Error('Unexpected native uid.');
+            const fs = process.getBuiltinModule('node:fs');
+            if (!fs) throw Error('Native file API unavailable.');
+            const c = fs.constants;
+            try {
+                const unexpected = await fs.promises.open(directory + '/' + leaf,
+                    c.O_RDWR | c.O_CREAT | c.O_EXCL | c.O_NOFOLLOW | c.O_NONBLOCK, 0o600);
+                await unexpected.close();
+                return 'unexpected-write';
+            } catch (error) {
+                return (error as NodeJS.ErrnoException).code;
+            }
+        }, { directory: deniedDirectory, leaf: path.basename(deniedCanary), uid: process.getuid!() });
+        assert.equal(deniedErrno, 'EACCES');
+        await checkDenied();
         phase = 'launch-dialog-hook';
         const bridge = '__hubPackagedCancelBeforeWrite';
         type Observer = { count(): number; settle(n: number): void; restore(): void };
@@ -498,7 +538,7 @@ async function main() {
                 assert.ok(check.rows.some(r=>r.pid===row.pid&&r.startTicks===row.startTicks&&!r.zombie));
         };
         const started = performance.now();
-        const checkpoint = async (stage: 'startup' | 'ready' | 'capture-joined' | 'cancel-joined' | 'save-joined' | 'retired') => {
+        const checkpoint = async (stage: 'startup' | 'ready' | 'capture-joined' | 'cancel-joined' | 'failure-joined' | 'save-joined' | 'retired') => {
             const pids = await desktop.evaluate(({ app, BrowserWindow }) => {
                 const windows = BrowserWindow.getAllWindows();
                 if (
@@ -680,11 +720,11 @@ async function main() {
             await expect(view.getByText('Export cancelled.', { exact: true })).toHaveCount(0);
             possiblyBusy = true;
             await save.click();
-            await expect.poll(count, { timeout: 10000 }).toBe(2 * i + 1);
+            await expect.poll(count, { timeout: 10000 }).toBe(3 * i + 1);
             await expect(save).toBeDisabled();
             await cancel.click();
             await expect(cancel).toBeDisabled();
-            await settle(2 * i + 1);
+            await settle(3 * i + 1);
             await expect(view.getByText('Export cancelled.', { exact: true })).toBeVisible();
             await expect(save).toBeEnabled();
             await expect(cancel).toHaveCount(0);
@@ -697,14 +737,41 @@ async function main() {
             await checkCatalog();
             samples.push(await checkpoint('cancel-joined'));
 
+            phase = 'denied-save-trigger';
+            await checkDenied();
+            const safeReason = view.getByText('Native Results export did not complete.', { exact: true });
+            const safeNotice = view.getByText(
+                'Export did not complete; stored captures are retained.', { exact: true },
+            );
+            await expect(safeReason).toHaveCount(0);
+            await expect(safeNotice).toHaveCount(0);
+            possiblyBusy = true;
+            await save.click();
+            await expect.poll(count, { timeout: 10000 }).toBe(3 * i + 2);
+            await expect(save).toBeDisabled();
+            await settle(3 * i + 2);
+            phase = 'denied-save-join';
+            await expect(safeReason).toBeVisible();
+            await expect(safeNotice).toBeVisible();
+            await expect(save).toBeEnabled();
+            await expect(cancel).toHaveCount(0);
+            await expect(view.getByText('Export saved.', { exact: true })).toHaveCount(0);
+            await expect(view.getByText(/EACCES|denied-native-save|\.diagnostic-hub-export-/)).toHaveCount(0);
+            possiblyBusy = false;
+            await checkDenied();
+            assert.deepEqual((await fs.readdir(output)).sort(), names);
+            assert.deepEqual((await store.page()).records, [capture]);
+            await checkCatalog();
+            await checkpoint('failure-joined'); // extra raw census, not counted by old success consumer
+
             phase = 'positive-destination-fresh';
             await assert.rejects(fs.lstat(input.savedPath), { code: 'ENOENT' });
             phase = 'positive-trigger';
             possiblyBusy = true;
             await save.click();
-            await expect.poll(count, { timeout: 10000 }).toBe(2 * i + 2);
+            await expect.poll(count, { timeout: 10000 }).toBe(3 * i + 3);
             phase = 'positive-dialog-join';
-            await settle(2 * i + 2);
+            await settle(3 * i + 3);
             phase = 'positive-saved-notice';
             await expect(view.getByText('Export saved.', { exact: true })).toBeVisible({
                 timeout: 45000,
@@ -782,6 +849,7 @@ async function main() {
         );
         if(cdp) await cdp.detach();
         await normalClose();
+        await checkDenied();
         phase = 'linux-procfs-retire';
         let retirement = await census.retired();
         const until = performance.now()+5000;
@@ -852,13 +920,15 @@ async function main() {
             schemaVersion: 1, kind:'stock-linux-observed-census', status:'diagnostic-only',
             releaseAcceptance:false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
             membership:'observed-descendants-and-isolated-pgid-if-present',
-            isolatedPgid:census.privatePgid, exactScope:'release-artifact-stock-AppImage-diagnostic',
+            isolatedPgid:census.privatePgid, exactScope:'stock-AppImage-native-save-destination-denied',
+            exportFailure: { kernelCanary: deniedErrno, sanitizedUI: true, destinationPreserved: true,
+                noPartialOutput: true, capturePreserved: true, retryVerified: true },
             captureReceiptSHA256:receipt.sha256, source:binding.source, package:binding.package,
             runtime, checkpointCoverage:censusCheckpoints, retirement,
         })+'\n');
         assert.ok(censusReport.length<=512*1024);
         assert.deepEqual(censusCheckpoints.map(c=>c.stage),
-            ['startup','ready','capture-joined','cancel-joined','save-joined','retired']);
+            ['startup','ready','capture-joined','cancel-joined','failure-joined','save-joined','retired']);
         await fs.writeFile(path.join(root,'native-stock-linux-observed-census.json'),censusReport,
             {flag:'wx',mode:0o600});
         console.log('HUB_APPIMAGE_STOCK_CENSUS_SHA256=' +

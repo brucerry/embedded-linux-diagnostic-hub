@@ -13,8 +13,8 @@ import subprocess
 import sys
 import time
 
-REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "save-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-custody-20261222"
+REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "failure-joined", "save-joined", "retired")
+BRANCH = "refs/heads/ci/v060-appimage-stock-save-denied-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -133,11 +133,16 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["runtime"]["sandbox"] is True
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
+                assert capture_report["exportFailure"] == {
+                    "kernelCanary": "EACCES", "sanitizedUI": True, "destinationPreserved": True,
+                    "noPartialOutput": True, "capturePreserved": True, "retryVerified": True,
+                }
+                assert capture_report["exactScope"] == "stock-AppImage-native-save-destination-denied"
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
-                        "schema":"stock-appimage-private-pid1-observation/v1",
+                        "schema":"stock-appimage-private-pid1-export-denied/v1",
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
                         "archiveSHA256":os.getenv("HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"),
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
@@ -261,7 +266,7 @@ def main() -> int:
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
     assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
-    print("HUB_STOCK_APPIMAGE_PID1_CENSUS_DIAGNOSTIC_PASSED")
+    print("HUB_STOCK_APPIMAGE_PID1_EXPORT_DENIED_DIAGNOSTIC_PASSED")
     return 0
 
 
