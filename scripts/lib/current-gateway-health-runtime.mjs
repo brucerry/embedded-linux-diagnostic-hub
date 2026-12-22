@@ -49,6 +49,7 @@ export function startCurrentGatewayHealthRuntime(selection, supplied) {
         timers = new Set();
     const state = {
         phase: 'installed-module-load',
+        failurePhase: null,
         failed: false,
         first: undefined,
         pending: 0,
@@ -75,6 +76,7 @@ export function startCurrentGatewayHealthRuntime(selection, supplied) {
         snapshot: () =>
             Object.freeze({
                 phase: state.phase,
+                failurePhase: state.failurePhase,
                 failed: state.failed,
                 pending: state.pending,
                 runtime: state.runtime?.snapshot() ?? null,
@@ -101,6 +103,7 @@ export function startCurrentGatewayHealthRuntime(selection, supplied) {
         state.failures++;
         if (!state.failed) {
             state.failed = true;
+            state.failurePhase = state.phase;
             state.first = value;
         }
         result.reject(

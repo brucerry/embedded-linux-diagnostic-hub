@@ -2,7 +2,7 @@ name: Gateway canonical build and owned health runtime
 
 on:
     push:
-        branches: [ci/v060-gateway-candidate-runtime-20261222]
+        branches: [ci/v060-gateway-runtime-phase-20261222]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-gateway-candidate-runtime-20261222' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-gateway-runtime-phase-20261222' && github.run_attempt == 1 }}
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_EVENT_NAME" = push
-                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-candidate-runtime-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-runtime-phase-20261222
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
@@ -37,7 +37,7 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
               with:
                   ref: ${{ github.sha }}
-                  fetch-depth: 1
+                  fetch-depth: 2
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -48,6 +48,17 @@ jobs:
                   node-version: '24.22.0'
                   cache: ''
                   package-manager-cache: false
+            - name: Verify exact observer diagnostic delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 698ef01e2c5c857923af8fe8f5496d6e8b84efae
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/gateway-current-build.yml \
+                    scripts/lib/current-gateway-health-runtime.mjs \
+                    scripts/lib/gateway-failure-phase.mjs \
+                    scripts/observe-gateway-current-install.mjs \
+                    tests/gateway-failure-phase.test.mjs)
+                  node --test tests/gateway-failure-phase.test.mjs
             - name: Check actual source and fresh dependency inputs
               run: |
                   set -euo pipefail

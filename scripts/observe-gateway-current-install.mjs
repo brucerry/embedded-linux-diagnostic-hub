@@ -1,5 +1,6 @@
 // Same-job built-byte observation only. Importing this CLI starts no operation.
 import assert from 'node:assert/strict';
+import { gatewayFailurePhaseLine } from './lib/gateway-failure-phase.mjs';
 import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -82,6 +83,7 @@ function withoutTrustValues(bytes, environment) {
 function fail(state, value) {
     if (!state.failed) {
         state.failed = true;
+        state.failurePhase = state.phase;
         state.first = value; // A separate bit preserves a first raw undefined.
     } else if (state.secondary.length < 16) state.secondary.push(value);
 }
@@ -119,6 +121,7 @@ function cacheContentPath(directory, integrity) {
 // Private, fixed composition used by the real entry below. No caller-supplied census,
 // permission receipt, runtime factory, process signal or namespace retirement is accepted.
 async function installAndObserve(state, input, filesystem, writeExclusive, commandPorts) {
+    state.phase = 'archive-inputs';
     gate(state);
     const record = parseGatewayArchiveBuildRecord(input.recordBytes, input.expected);
     assert.equal(input.root, record.build.cwd);
@@ -245,6 +248,7 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
     assert.equal(state.origin.loadedCodeObserved, false);
     assert.equal(state.origin.packages.length, 5);
     // These are the EXISTING returned structures, not a new qualification/receipt schema.
+    state.phase = 'installation-records';
     await writeExclusive(
         directory + '/observations/installation.json',
         Buffer.from(JSON.stringify(state.installation) + '\n'),
@@ -261,6 +265,7 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
         state.phase = 'canonical-runtime';
         const lease = { owner: null, closed: false };
         state.runtime = lease; // Before module/key/listener/child acquisition can become uncertain.
+        state.phase = 'runtime-toolchain-binding';
         const installedRequire = createRequire(state.prepared.installRoot + '/package.json');
         lease.owner = startCurrentGatewayHealthRuntime(
             {
@@ -309,9 +314,11 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
             },
             (error) => fail(state, error),
         );
+        state.phase = 'canonical-runtime';
         runtime = await lease.owner.result;
         await lease.owner.closed;
         gate(state);
+        state.phase = 'runtime-records';
         for (const [name, value] of [
             ['runtime.json', runtime.receipt],
             ['direct-child.json', runtime.observation.record],
@@ -346,6 +353,7 @@ async function observeGatewayCurrentJob(runtime) {
     activated = true;
     const state = {
         phase: 'current-job-inputs',
+        failurePhase: null,
         failed: false,
         first: undefined,
         secondary: [],
@@ -367,6 +375,7 @@ async function observeGatewayCurrentJob(runtime) {
         snapshot: () =>
             Object.freeze({
                 phase: state.phase,
+                failurePhase: state.failurePhase,
                 failed: state.failed,
                 pending: state.pending,
                 commandOwners: state.commands.filter((x) => !x.closed).length,
@@ -455,11 +464,13 @@ async function observeGatewayCurrentJob(runtime) {
         files = createOwnedWebFiles(nativeFiles);
         state.files = files.owner;
         const io = files.filesystem;
+        state.phase = 'checkout-identity';
         const root = await io.realpath(
             path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
         );
         gate(state);
         assert.equal(await io.realpath(env.GITHUB_WORKSPACE), root);
+        state.phase = 'service-event';
         const eventBytes = await read(env.GITHUB_EVENT_PATH, 4 * 1024 ** 2, io);
         const event = JSON.parse(decoder.decode(eventBytes));
         const context = validateCurrentGatewayBuildContext({
@@ -485,6 +496,7 @@ async function observeGatewayCurrentJob(runtime) {
         if (runtime) {
             // Build tools include optional packages; a child installation under the checkout
             // would inherit their Node lookup paths. Use a NEW job-temp namespace instead.
+            state.phase = 'runtime-temp-identity';
             const temporary = await io.realpath(env.RUNNER_TEMP);
             assert.equal(temporary, env.RUNNER_TEMP);
             assert.ok(temporary !== root && !temporary.startsWith(root + '/'));
@@ -501,12 +513,14 @@ async function observeGatewayCurrentJob(runtime) {
                 context.runId +
                 '-attempt-' +
                 context.runAttempt;
+            state.phase = 'runtime-namespace-create';
             await io.mkdir(namespace);
             gate(state); // EEXIST refuses old data; no adoption or retry.
             await io.mkdir(namespace + '/validation');
             gate(state);
             runtimeDirectory = namespace + '/validation/gateway-runtime';
         }
+        state.phase = 'toolchain-location';
         const nodePath = await io.realpath(process.execPath);
         assert.equal(nodePath, process.execPath);
         const gitPath = await io.realpath('/usr/bin/git');
@@ -514,14 +528,18 @@ async function observeGatewayCurrentJob(runtime) {
         const npmPath =
             path.dirname(path.dirname(nodePath)) + '/lib/node_modules/npm/bin/npm-cli.js';
         const esbuildPath = root + '/node_modules/esbuild/bin/esbuild';
+        state.phase = 'node-tool-bytes';
         const nodeBytes = await read(nodePath, 128 * 1024 ** 2, io);
+        state.phase = 'git-tool-bytes';
         const gitBytes = await read(gitPath, 16 * 1024 ** 2, io);
+        state.phase = 'npm-tool-bytes';
         const npmBytes = await read(npmPath, 1024 ** 2, io);
         const npmPackage = await read(
             path.dirname(path.dirname(npmPath)) + '/package.json',
             1024 ** 2,
             io,
         );
+        state.phase = 'esbuild-tool-bytes';
         const esbuildBytes = await read(esbuildPath, 64 * 1024, io);
         const environment = {
             PATH: path.dirname(nodePath) + ':/usr/bin:/bin',
@@ -544,6 +562,7 @@ async function observeGatewayCurrentJob(runtime) {
             { gitPath, gitSHA256: digest(gitBytes), environment },
             { ...commandPorts, filesystem: nativeFiles },
         );
+        state.phase = 'git-source-provider';
         const provider = await localSourceProvider(root, {
             filesystem: capabilities.filesystem,
             execute: capabilities.executeGit,
@@ -554,11 +573,13 @@ async function observeGatewayCurrentJob(runtime) {
         const source = await provider.state();
         gate(state);
         assert.equal(source.sourceCommit, context.sha);
+        state.phase = 'source-bridge';
         const bridge = await observeSourceBridge(
             { sourceCommit: source.sourceCommit, sourceTree: source.sourceTree },
             provider,
         );
         gate(state);
+        state.phase = 'source-package-lock';
         const sourcePackage = JSON.parse(
             decoder.decode((await provider.file('package.json')).bytes),
         );
@@ -578,6 +599,7 @@ async function observeGatewayCurrentJob(runtime) {
             bytes: Buffer.from(sourceLockBytes),
         });
         const artifacts = root + '/validation/' + CURRENT_GATEWAY_BUILD_LEAF + '/artifacts';
+        state.phase = 'built-archive-readback';
         const recordBytes = await read(
             artifacts + '/gateway-build.json',
             16 * 1024 ** 2,
@@ -645,6 +667,7 @@ async function observeGatewayCurrentJob(runtime) {
             commandPorts,
         );
         gate(state);
+        state.phase = 'post-install-tool-recheck';
         for (const [file, original, maximum] of [
             [nodePath, nodeBytes, 128 * 1024 ** 2],
             [gitPath, gitBytes, 16 * 1024 ** 2],
@@ -656,6 +679,7 @@ async function observeGatewayCurrentJob(runtime) {
                 (await read(file, maximum, capabilities.filesystem)).equals(original),
                 'Selected tool bytes changed during installation/census.',
             );
+        state.phase = 'final-owner-closure';
         assert.ok(known(), 'Known file/command closure is required before a built-only result.');
         state.result = result;
         return { owner, ...result };
@@ -744,7 +768,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
                     : 'Gateway canonical install census and original dependency bytes compared; built-only, no runtime/GC/release acceptance.\n',
             ),
         );
-    } catch {
+    } catch (error) {
         process.exitCode = 1;
         if (!attempted) {
             attempted = true;
@@ -752,7 +776,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
                 await report(
                     process.stderr,
                     Buffer.from(
-                        'Gateway install/census failed or remains held; original inputs and uncertain owners retained, no retry or cleanup.\n',
+                        'Gateway install/census failed or remains held; original inputs and uncertain owners retained, no retry or cleanup.\n' +
+                            gatewayFailurePhaseLine(error?.owner?.snapshot()),
                     ),
                 );
             } catch {
