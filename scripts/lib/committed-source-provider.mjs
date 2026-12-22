@@ -35,7 +35,11 @@ export async function readStableSourceFile(
                 .split('/')
                 .some((part) => !part || part === '.' || part === '..' || part.includes('\\')),
     );
-    const file = path.join(root, ...relative.split('/'));
+    const paths =
+        root.startsWith('/') && !(process.platform === 'win32' && root.startsWith('//'))
+            ? path.posix
+            : path;
+    const file = paths.join(root, ...relative.split('/'));
     assert.equal(await filesystem.realpath(file), file, 'Source file path is not canonical.');
     const before = await filesystem.lstat(file);
     same(before, before);
@@ -91,7 +95,8 @@ export async function localSourceProvider(
         asynchronous = false,
     } = {},
 ) {
-    assert.ok(path.isAbsolute(directory));
+    // Native executable-mode evidence is POSIX; memory ports must use the same domain.
+    assert.ok(path.posix.isAbsolute(directory));
     assert.equal(await filesystem.realpath(directory), directory);
     assert.notEqual(
         platform,
@@ -272,7 +277,7 @@ export async function localSourceProvider(
             return result;
         },
         async entries(relative) {
-            const full = relative ? path.join(directory, ...relative.split('/')) : directory;
+            const full = relative ? path.posix.join(directory, ...relative.split('/')) : directory;
             assert.equal(
                 await filesystem.realpath(full),
                 full,
@@ -322,16 +327,20 @@ export async function localSourceProvider(
 }
 /** @param {{realpath: Function, lstat: Function, open: Function, mkdir: Function}} filesystem */
 export async function writeSourceBridge(root, relative, record, filesystem = fs) {
-    const destination = path.resolve(root, relative),
-        base = path.join(root, 'validation'),
-        pathFromBase = path.relative(base, destination);
+    const paths =
+        root.startsWith('/') && !(process.platform === 'win32' && root.startsWith('//'))
+            ? path.posix
+            : path;
+    const destination = paths.resolve(root, relative),
+        base = paths.join(root, 'validation'),
+        pathFromBase = paths.relative(base, destination);
     assert.ok(
-        pathFromBase && !pathFromBase.startsWith('..') && !path.isAbsolute(pathFromBase),
+        pathFromBase && !pathFromBase.startsWith('..') && !paths.isAbsolute(pathFromBase),
         'Source bridge output must stay under validation/.',
     );
     let current = root;
-    for (const part of path.relative(root, path.dirname(destination)).split(path.sep)) {
-        current = path.join(current, part);
+    for (const part of paths.relative(root, paths.dirname(destination)).split(paths.sep)) {
+        current = paths.join(current, part);
         try {
             await filesystem.mkdir(current);
         } catch (error) {
