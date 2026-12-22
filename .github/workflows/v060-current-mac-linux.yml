@@ -1,0 +1,73 @@
+name: Exact consolidated candidate Mac and Linux verification
+on:
+    push:
+        branches: [ci/v060-current-mac-linux-20261222]
+permissions:
+    contents: read
+jobs:
+    mac:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      appDir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      appDir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 5eb65ea1465117819fb1bf9a47dd91c36c193035
+                  path: release-source
+                  persist-credentials: false
+            - name: Verify immutable app source and identical composite tooling
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git -C release-source rev-parse HEAD)" = 5eb65ea1465117819fb1bf9a47dd91c36c193035
+                  test "$(git -C release-source rev-parse HEAD^{tree})" = f55cc5f61a7b50c185691e3450f216d4a48ae51f
+                  cmp .github/actions/macos-build/action.yml release-source/.github/actions/macos-build/action.yml
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.appDir }}
+                  source-dir: release-source
+                  source-sha: 5eb65ea1465117819fb1bf9a47dd91c36c193035
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 5eb65ea1465117819fb1bf9a47dd91c36c193035
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify immutable app source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = 5eb65ea1465117819fb1bf9a47dd91c36c193035
+                  test "$(git rev-parse HEAD^{tree})" = f55cc5f61a7b50c185691e3450f216d4a48ae51f
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Verify restored complete npm test contract
+              run: npm run verify
