@@ -135,3 +135,106 @@ export function inspectMacRepairPayload(observation, item, expected) {
     assert.deepEqual(externalProfile.before, externalProfile.after);
     return 'shipping-payload-and-fixture-repair-consistent-unqualified';
 }
+
+export const busyCaseId = 'macos-bundle:busy-refusal';
+export const busyError = 'Diagnostic Hub: Quit Diagnostic Hub before installing or updating.\n';
+
+export function inspectMacBusyPayload(o, item, expected) {
+    keys(o, [
+        'kind',
+        'installMode',
+        'helper',
+        'archiveInput',
+        'helperReturn',
+        'shippingBuildInfo',
+        'installedPayload',
+        'busyReturn',
+        'held',
+        'afterRefusal',
+        'closed',
+        'bundle',
+        'externalProfile',
+        'releaseAcceptance',
+    ]);
+    assert.equal(item.id, busyCaseId);
+    assert.equal(o.kind, 'macos-helper-busy-owned-payload/v1');
+    assert.equal(o.releaseAcceptance, false);
+    inspectMacFixturePayload(o, busyCaseId, expected);
+    assert.deepEqual(o.busyReturn, {
+        exitCode: 1,
+        signal: null,
+        error: null,
+        stderr: busyError,
+        stdout: '',
+    });
+    const stock = o.shippingBuildInfo.payloadIdentity;
+    for (const held of [o.held, o.afterRefusal]) {
+        keys(held, [
+            'pid',
+            'kernelHandlePids',
+            'exitObserved',
+            'closeObserved',
+            'quitIntent',
+            'packagedAppIdentity',
+            'profileBound',
+        ]);
+        assert.ok(Number.isSafeInteger(held.pid) && held.pid > 1);
+        assert.deepEqual(held.kernelHandlePids, [held.pid]);
+        assert.equal(held.exitObserved, false);
+        assert.equal(held.closeObserved, false);
+        assert.equal(held.quitIntent, false);
+        assert.equal(held.packagedAppIdentity, true);
+        assert.equal(held.profileBound, true);
+    }
+    assert.deepEqual(o.held, o.afterRefusal);
+    keys(o.closed, [
+        'pid',
+        'exitObserved',
+        'closeObserved',
+        'exitCode',
+        'signal',
+        'quitIntent',
+        'quitScheduledAck',
+        'quitComplete',
+        'stdoutComplete',
+        'stderrComplete',
+        'mainTransportClosed',
+        'rendererTransportClosed',
+        'remainingRelatedPids',
+    ]);
+    assert.deepEqual(o.closed, {
+        pid: o.held.pid,
+        exitObserved: true,
+        closeObserved: true,
+        exitCode: 0,
+        signal: null,
+        quitIntent: true,
+        quitScheduledAck: true,
+        quitComplete: true,
+        stdoutComplete: true,
+        stderrComplete: true,
+        mainTransportClosed: true,
+        rendererTransportClosed: true,
+        remainingRelatedPids: [],
+    });
+    for (const key of ['before', 'refused', 'closed']) {
+        const value = o.bundle[key];
+        keys(value, ['token', 'payloadIdentity']);
+        validToken(value.token);
+        validateMacPayloadIdentity(value.payloadIdentity, stock);
+        assert.deepEqual(value, o.bundle.before);
+    }
+    keys(o.bundle, ['before', 'refused', 'closed']);
+    keys(o.externalProfile, ['before', 'refused', 'closed']);
+    for (const value of Object.values(o.externalProfile)) {
+        keys(value, ['path', 'token', 'bytes', 'sha256']);
+        validToken(value.token);
+        assert.deepEqual(value, {
+            path: 'user-data/preserved.txt',
+            token: o.externalProfile.before.token,
+            bytes: Buffer.byteLength(repairProfileText),
+            sha256: hash(repairProfileText),
+        });
+    }
+    return 'shipping-payload-and-owned-busy-refusal-consistent-unqualified';
+}

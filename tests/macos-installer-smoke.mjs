@@ -25,6 +25,9 @@ import {
 } from '../scripts/lib/macos-installer-observation.mjs';
 import {
     inspectMacInstallPayload,
+    inspectMacBusyPayload,
+    busyCaseId,
+    busyError,
     inspectMacRepairPayload,
     repairCaseId,
     repairMarker,
@@ -66,10 +69,14 @@ export async function runMacInstallerSmoke() {
     const context = { version, sourceCommit, sourceTree };
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
     const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
-    assert.ok(!(repairWitness && witnessEnabled), 'Select exactly one focused Mac witness.');
+    const busyWitness = process.env.HUB_MAC_BUSY_WITNESS === '1';
+    assert.ok(
+        [repairWitness, witnessEnabled, busyWitness].filter(Boolean).length <= 1,
+        'Select at most one focused Mac witness.',
+    );
     const runId = process.env.GITHUB_RUN_ID;
     const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
-    if (witnessEnabled || repairWitness) {
+    if (witnessEnabled || repairWitness || busyWitness) {
         assert.match(runId ?? '', /^[1-9][0-9]{0,31}$/);
         assert.match(runAttempt ?? '', /^[1-9][0-9]{0,31}$/);
     }
@@ -311,7 +318,8 @@ export async function runMacInstallerSmoke() {
             );
             return { archiveInput, helper: helperInput };
         };
-        const inputs = witnessEnabled || repairWitness ? await observeInputs() : null;
+        const inputs =
+            witnessEnabled || repairWitness || busyWitness ? await observeInputs() : null;
         if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
         result = run();
         assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -387,6 +395,255 @@ export async function runMacInstallerSmoke() {
         const userData = path.join(root, 'user-data');
         await mkdir(userData);
         await writeFile(path.join(userData, 'preserved.txt'), 'user data');
+
+        if (busyWitness) {
+            verified(); // Verify only the initial-install stage actually run.
+            const { OwnedDesktop } = await import('./fixtures/macos-native-owned.ts');
+            const exe = path.join(target, 'Contents/MacOS/Diagnostic Hub');
+            const profile = path.join(root, 'owned-busy-profile');
+            const home = path.join(root, 'owned-busy-home');
+            const temp = path.join(root, 'owned-busy-temp');
+            const captures = path.join(root, 'owned-busy-captures');
+            for (const dir of [profile, home, temp, captures]) await mkdir(dir, { mode: 0o700 });
+            const token = (s) => s.dev + ':' + s.ino;
+            const bundle = async () => {
+                assert.equal(await realpath(target), target);
+                const s = await lstat(target, { bigint: true });
+                assert.ok(s.isDirectory() && !s.isSymbolicLink());
+                const payloadIdentity = macPayloadIdentity(await inventoryMacPayload(target));
+                assert.deepEqual(payloadIdentity, original.payloadIdentity);
+                assert.equal(token(await lstat(target, { bigint: true })), token(s));
+                return { token: token(s), payloadIdentity };
+            };
+            const sampleProfile = async () => {
+                const file = path.join(userData, 'preserved.txt');
+                assert.equal(await realpath(file), file);
+                assert.ok(!file.startsWith(target + path.sep));
+                const before = await lstat(file, { bigint: true });
+                assert.ok(before.isFile() && before.nlink === 1n);
+                const bytes = await readFile(file);
+                const after = await lstat(file, { bigint: true });
+                for (const key of ['dev', 'ino', 'mode', 'size', 'mtimeNs', 'ctimeNs'])
+                    assert.equal(after[key], before[key]);
+                assert.equal(bytes.toString('utf8'), repairProfileText);
+                return {
+                    path: 'user-data/preserved.txt',
+                    token: token(before),
+                    bytes: bytes.length,
+                    sha256: digest(bytes),
+                };
+            };
+            const beforeBundle = await bundle();
+            const beforeProfile = await sampleProfile();
+            assert.deepEqual(await observeInputs(), inputs);
+            const installed = {
+                exitCode: result.status,
+                signal: result.signal,
+                error: result.error ? 'spawn-error' : null,
+            };
+            const desktop = new OwnedDesktop({
+                executable: exe,
+                profile,
+                artifactsDir: captures,
+                offline: true,
+                env: {
+                    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+                    HOME: home,
+                    TMPDIR: temp,
+                    LANG: 'en_US.UTF-8',
+                },
+                deadline: performance.now() + 180000,
+            });
+            const child = desktop.launch();
+            const pid = child.pid;
+            assert.ok(Number.isSafeInteger(pid) && pid > 1);
+            await desktop.attach();
+            const page = await desktop.firstWindow();
+            await page.waitForURL('app://bundle/index.html', { timeout: 10000 });
+            await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible({
+                timeout: 10000,
+            });
+            const holding = async () => {
+                const state = desktop.snapshot();
+                const found = execFileSync('/usr/sbin/lsof', ['-t', exe], {
+                    encoding: 'utf8',
+                    timeout: 5000,
+                    maxBuffer: 4096,
+                })
+                    .trim()
+                    .split('\n');
+                assert.deepEqual([...new Set(found)].map(Number), [pid]);
+                const info = await desktop.evaluate(({ app }) => ({
+                    pid: process.pid,
+                    packaged: app.isPackaged,
+                    executable: process.execPath,
+                    profile: app.getPath('userData'),
+                    asar: app.getAppPath(),
+                    version: app.getVersion(),
+                }));
+                assert.deepEqual(info, {
+                    pid,
+                    packaged: true,
+                    executable: exe,
+                    profile,
+                    version,
+                    asar: path.join(target, 'Contents/Resources/app.asar'),
+                });
+                assert.equal(state.pid, pid);
+                assert.equal(state.reason, null);
+                return {
+                    pid,
+                    kernelHandlePids: [pid],
+                    exitObserved: state.exitObserved,
+                    closeObserved: state.closeObserved,
+                    quitIntent: state.quitIntent,
+                    packagedAppIdentity: true,
+                    profileBound: true,
+                };
+            };
+            let held, afterRefusal, whileRefusedBundle, whileRefusedProfile, busyReturn;
+            try {
+                held = await holding();
+                const refused = run({}, ['--no-launch'], 'refusal', false);
+                busyReturn = {
+                    exitCode: refused.status,
+                    signal: refused.signal,
+                    error: refused.error ? 'spawn-error' : null,
+                    stderr: refused.stderr,
+                    stdout: refused.stdout,
+                };
+                assert.deepEqual(busyReturn, {
+                    exitCode: 1,
+                    signal: null,
+                    error: null,
+                    stderr: busyError,
+                    stdout: '',
+                });
+                afterRefusal = await holding();
+                assert.deepEqual(afterRefusal, held);
+                whileRefusedBundle = await bundle();
+                whileRefusedProfile = await sampleProfile();
+            } finally {
+                await desktop.normalQuit(); // Real app.quit; no process-signal fallback.
+            }
+            const state = desktop.snapshot();
+            assert.equal(state.reason, null);
+            assert.equal(state.pid, pid);
+            const matchingProcesses = () => {
+                const rows = execFileSync('/bin/ps', ['-ww', '-axo', 'pid=,command='], {
+                    encoding: 'utf8',
+                    timeout: 5000,
+                    maxBuffer: 4 * 1024 * 1024,
+                })
+                    .trim()
+                    .split('\n');
+                assert.ok(rows.length > 0);
+                const related = [];
+                for (const row of rows) {
+                    const match = /^\s*(\d+)\s+(\S.*)$/.exec(row);
+                    if (!match) {
+                        assert.match(row, /^\s*\d+\s*$/);
+                        if (Number(row.trim()) === pid) related.push(pid);
+                        continue;
+                    }
+                    if (
+                        Number(match[1]) === pid ||
+                        match[2].startsWith(target + '/') ||
+                        match[2].includes('--user-data-dir=' + profile)
+                    )
+                        related.push(Number(match[1]));
+                }
+                return related;
+            };
+            await expect.poll(matchingProcesses, { timeout: 10000 }).toEqual([]);
+            const closed = {
+                pid: state.pid,
+                exitObserved: state.exitObserved,
+                closeObserved: state.closeObserved,
+                exitCode: state.exitCode,
+                signal: state.signal,
+                quitIntent: state.quitIntent,
+                quitScheduledAck: state.quitScheduledAck,
+                quitComplete: state.quitComplete,
+                stdoutComplete: state.streams.stdoutComplete,
+                stderrComplete: state.streams.stderrComplete,
+                mainTransportClosed: state.mainTransportClosed,
+                rendererTransportClosed: state.rendererTransportClosed,
+                remainingRelatedPids: matchingProcesses(),
+            };
+            const closedBundle = await bundle();
+            assert.deepEqual(await observeInputs(), inputs);
+            const lane = 'darwin-' + arch;
+            const busy = {
+                kind: 'macos-helper-busy-owned-payload/v1',
+                installMode: 'fixture-mediated-no-launch',
+                ...inputs,
+                helperReturn: installed,
+                shippingBuildInfo: original,
+                installedPayload: {
+                    schemaVersion: 1,
+                    kind: 'macos-installed-payload-sample',
+                    caseId: busyCaseId,
+                    ...context,
+                    archive,
+                    payloadIdentity: closedBundle.payloadIdentity,
+                    qualification: false,
+                },
+                busyReturn,
+                held,
+                afterRefusal,
+                closed,
+                bundle: { before: beforeBundle, refused: whileRefusedBundle, closed: closedBundle },
+                externalProfile: {
+                    before: beforeProfile,
+                    refused: whileRefusedProfile,
+                    closed: await sampleProfile(),
+                },
+                releaseAcceptance: false,
+            };
+            const verdict = inspectMacBusyPayload(
+                busy,
+                { id: busyCaseId },
+                {
+                    ...context,
+                    lane,
+                    artifacts,
+                },
+            );
+            const bytes = Buffer.from(
+                JSON.stringify({
+                    schemaVersion: 1,
+                    kind: 'installer-case-observation',
+                    ...context,
+                    runId,
+                    runAttempt,
+                    lane,
+                    caseId: busyCaseId,
+                    package: archive,
+                    observation: busy,
+                }) + '\n',
+            );
+            assert.ok(bytes.length <= 128 * 1024);
+            assert.ok(process.env.GITHUB_ENV);
+            const evidence = path.join(root, 'busy-witness', 'cases', 'macos-bundle');
+            await mkdir(evidence, { recursive: true, mode: 0o700 });
+            const witness = path.join(evidence, 'busy-refusal.json');
+            await writeFile(witness, bytes, { flag: 'wx', mode: 0o600 });
+            assert.deepEqual(await readFile(witness), bytes);
+            assert.ok(!/[\r\n]/.test(witness));
+            await writeFile(process.env.GITHUB_ENV, 'HUB_MAC_BUSY_WITNESS_PATH=' + witness + '\n', {
+                flag: 'a',
+            });
+            console.log(
+                JSON.stringify({
+                    macBusyWitness: verdict,
+                    bytes: bytes.length,
+                    sha256: digest(bytes),
+                    releaseAcceptance: false,
+                }),
+            );
+            return;
+        }
         if (repairWitness) {
             const token = (s) => s.dev.toString() + ':' + s.ino.toString();
             const bundleToken = async () => {

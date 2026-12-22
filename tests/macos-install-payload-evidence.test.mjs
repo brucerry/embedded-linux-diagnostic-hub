@@ -3,6 +3,8 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { consumeInstallerLifecycleEvidence } from '../scripts/lib/installer-lifecycle-evidence.mjs';
 import {
+    busyCaseId,
+    busyError,
     repairCaseId,
     repairMarker,
     repairMarkerText,
@@ -248,6 +250,137 @@ test('Mac repair rejects suspect inputs, no replacement, and corrupted scope', a
     ]) {
         const f = repairFixture();
         f.change(repairCaseId, (v) => mutate(v.observation));
+        await assert.rejects(read(f));
+    }
+});
+
+const busyFixture = () => {
+    const f = fixture();
+    let original;
+    f.change(id, (v) => {
+        original = structuredClone(v.observation);
+    });
+    f.change(busyCaseId, (v) => {
+        const { initialBundleAbsent, ...common } = original;
+        const payloadIdentity = common.shippingBuildInfo.payloadIdentity;
+        const file = {
+            path: 'user-data/preserved.txt',
+            token: '1:42',
+            bytes: Buffer.byteLength(repairProfileText),
+            sha256: sha(repairProfileText),
+        };
+        const held = {
+            pid: 71,
+            kernelHandlePids: [71],
+            exitObserved: false,
+            closeObserved: false,
+            quitIntent: false,
+            packagedAppIdentity: true,
+            profileBound: true,
+        };
+        v.observation = {
+            ...common,
+            kind: 'macos-helper-busy-owned-payload/v1',
+            installedPayload: { ...common.installedPayload, caseId: busyCaseId },
+            busyReturn: { exitCode: 1, signal: null, error: null, stderr: busyError, stdout: '' },
+            held,
+            afterRefusal: structuredClone(held),
+            closed: {
+                pid: 71,
+                exitObserved: true,
+                closeObserved: true,
+                exitCode: 0,
+                signal: null,
+                quitIntent: true,
+                quitScheduledAck: true,
+                quitComplete: true,
+                stdoutComplete: true,
+                stderrComplete: true,
+                mainTransportClosed: true,
+                rendererTransportClosed: true,
+                remainingRelatedPids: [],
+            },
+            bundle: Object.fromEntries(
+                ['before', 'refused', 'closed'].map((k) => [
+                    k,
+                    { token: '1:31', payloadIdentity: structuredClone(payloadIdentity) },
+                ]),
+            ),
+            externalProfile: Object.fromEntries(
+                ['before', 'refused', 'closed'].map((k) => [k, structuredClone(file)]),
+            ),
+            releaseAcceptance: false,
+        };
+    });
+    return f;
+};
+test('Mac busy witness confirms unchanged stock install and clean owned quit', async () => {
+    const result = await read(busyFixture());
+    assert.equal(result.releaseAcceptance, false);
+    assert.deepEqual(
+        result.observations.find((o) => o.caseId === busyCaseId),
+        {
+            caseId: busyCaseId,
+            status: 'shipping-payload-and-owned-busy-refusal-consistent-unqualified',
+        },
+    );
+});
+test('Mac busy witness refuses unrelated or premature exit, forced retirement and input drift', async () => {
+    for (const mutate of [
+        (o) => {
+            o.helper.sha256 = sha('different helper');
+        },
+        (o) => {
+            o.archiveInput.sha256 = sha('different ZIP');
+        },
+        (o) => {
+            o.busyReturn.exitCode = 0;
+        },
+        (o) => {
+            o.busyReturn.stderr = 'some failing installer';
+        },
+        (o) => {
+            o.afterRefusal.kernelHandlePids.push(72);
+        },
+        (o) => {
+            o.afterRefusal.pid = 72;
+        },
+        (o) => {
+            o.afterRefusal.exitObserved = true;
+        },
+        (o) => {
+            o.held.profileBound = false;
+        },
+        (o) => {
+            o.closed.signal = 'SIGTERM';
+        },
+        (o) => {
+            o.closed.exitCode = 1;
+        },
+        (o) => {
+            o.closed.quitScheduledAck = false;
+        },
+        (o) => {
+            o.closed.rendererTransportClosed = false;
+        },
+        (o) => {
+            o.closed.remainingRelatedPids.push(72);
+        },
+        (o) => {
+            o.bundle.refused.token = '1:99';
+        },
+        (o) => {
+            o.bundle.closed.payloadIdentity.inventorySHA256 = sha('mutated payload');
+        },
+        (o) => {
+            o.externalProfile.refused.sha256 = sha('mutated profile sentinel');
+        },
+        (o) => {
+            o.releaseAcceptance = true;
+        },
+    ]) {
+        const f = busyFixture();
+        f.change(busyCaseId, (v) => mutate(v.observation));
         await assert.rejects(read(f));
     }
 });
