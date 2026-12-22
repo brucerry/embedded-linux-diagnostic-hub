@@ -51,7 +51,7 @@ async function run() {
     if (paired) {
         assert.equal(
             process.env.GITHUB_REF,
-            'refs/heads/ci/v060-web-canonical-gateway-ssh-20261222',
+            'refs/heads/ci/v060-web-gateway-build-order-20261222',
         );
         assert.equal(
             process.env.GITHUB_WORKFLOW_REF,
