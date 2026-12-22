@@ -145,7 +145,7 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
         .sort();
     assert.equal(required.length, 5, 'The current Gateway has five required original archives.');
     const directory =
-        input.runtime === true
+        input.runtime === true || input.pairInstall === true
             ? input.runtimeDirectory
             : input.root + '/validation/gateway-runtime';
     state.phase = 'prepare-installation';
@@ -341,7 +341,7 @@ export async function observeGatewayInstallFromCurrentJob() {
 export async function observeGatewayRuntimeFromCurrentJob() {
     return observeGatewayCurrentJob(true);
 }
-async function observeGatewayCurrentJob(runtime) {
+async function observeGatewayCurrentJob(runtime, pairInstall = false) {
     assert.equal(activated, false, 'Current-job install entry is one-use.');
     activated = true;
     const state = {
@@ -445,7 +445,17 @@ async function observeGatewayCurrentJob(runtime) {
         assert.equal(process.arch, 'x64');
         assert.equal(process.version, 'v24.22.0');
         assert.deepEqual(process.execArgv, []);
-        assert.equal(process.argv.length, runtime ? 3 : 2);
+        assert.equal(process.argv.length, runtime || pairInstall ? 3 : 2);
+        if (pairInstall) {
+            assert.equal(process.argv[2], '--private-web-pair-install');
+            assert.equal(env.GITHUB_REF, 'refs/heads/ci/v060-web-canonical-gateway-ssh-20261222');
+            assert.equal(
+                env.GITHUB_WORKFLOW_REF,
+                env.GITHUB_REPOSITORY +
+                    '/.github/workflows/v060-web-canonical-gateway-ssh.yml@' +
+                    env.GITHUB_REF,
+            );
+        }
         if (runtime) assert.equal(process.argv[2], '--runtime');
         const uid = process.getuid();
         assert.ok(Number.isSafeInteger(uid) && uid > 0);
@@ -482,7 +492,7 @@ async function observeGatewayCurrentJob(runtime) {
         assert.equal(event.after, context.sha);
         assert.equal(event.ref, context.ref);
         let runtimeDirectory;
-        if (runtime) {
+        if (runtime || pairInstall) {
             // Build tools include optional packages; a child installation under the checkout
             // would inherit their Node lookup paths. Use a NEW job-temp namespace instead.
             const temporary = await io.realpath(env.RUNNER_TEMP);
@@ -638,6 +648,7 @@ async function observeGatewayCurrentJob(runtime) {
                 toolchainOriginals,
                 environment: npmEnvironment(environment, env),
                 runtime,
+                pairInstall,
                 runtimeDirectory,
             },
             capabilities.filesystem,
@@ -732,9 +743,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     try {
         const runtime = process.argv[2] === '--runtime';
+        const paired = process.argv[2] === '--private-web-pair-install';
         await (runtime
             ? observeGatewayRuntimeFromCurrentJob()
-            : observeGatewayInstallFromCurrentJob());
+            : paired
+              ? observeGatewayCurrentJob(false, true)
+              : observeGatewayInstallFromCurrentJob());
         attempted = true;
         await report(
             process.stdout,

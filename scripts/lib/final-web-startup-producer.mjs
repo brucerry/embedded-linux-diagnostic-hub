@@ -163,8 +163,9 @@ export async function produceFinalWebStartupCase(
     page,
     hostPorts,
     expectedEngine = 'chromium',
+    pairedStockObservation = null,
 ) {
-    return produceStartupCase(raw, page, hostPorts, expectedEngine, false);
+    return produceStartupCase(raw, page, hostPorts, expectedEngine, false, pairedStockObservation);
 }
 export async function produceLocalWebStartupCase(
     raw,
@@ -174,7 +175,17 @@ export async function produceLocalWebStartupCase(
 ) {
     return produceStartupCase(raw, page, hostPorts, expectedEngine, true);
 }
-async function produceStartupCase(raw, page, hostPorts, expectedEngine, local) {
+async function produceStartupCase(
+    raw,
+    page,
+    hostPorts,
+    expectedEngine,
+    local,
+    pairedStockObservation = null,
+) {
+    assert.ok(
+        pairedStockObservation === null || (!local && typeof pairedStockObservation === 'function'),
+    );
     selectedEngine(expectedEngine);
     const checked = inspectInput(raw, local);
     const input = {
@@ -234,6 +245,7 @@ async function produceStartupCase(raw, page, hostPorts, expectedEngine, local) {
             page,
             input.observer,
         );
+        if (pairedStockObservation) await pairedStockObservation(page);
     } catch (error) {
         errors.push(error);
     }

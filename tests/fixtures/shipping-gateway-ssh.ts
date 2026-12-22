@@ -41,6 +41,7 @@ export function createShippingGatewaySshFixture(
     raw: { privateKey: Buffer | string; fingerprint: string; username: string; password: string },
     supplied: ShippingSshPorts,
     allowNativeRefusedDiscoveryReadReset = false,
+    mode: 'snapshot' | 'stock-browser-with-clock' = 'snapshot',
 ) {
     assert.ok(Buffer.isBuffer(raw.privateKey) || typeof raw.privateKey === 'string');
     const privateKey = Buffer.from(raw.privateKey);
@@ -65,7 +66,7 @@ export function createShippingGatewaySshFixture(
             return [key, fn.bind(supplied)];
         }),
     ) as unknown as ShippingSshPorts;
-    const plan = shippingGatewayProbePlan(),
+    const plan = shippingGatewayProbePlan(mode),
         ready = deferred<any>(),
         closed = deferred<any>(),
         failure = deferred<never>();

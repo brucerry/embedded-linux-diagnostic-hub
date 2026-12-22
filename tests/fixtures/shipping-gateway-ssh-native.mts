@@ -8,6 +8,7 @@ import { createShippingGatewaySshFixture } from './shipping-gateway-ssh.ts';
 export function prepareNativeShippingGatewayTarget(
     loaded: unknown,
     allowNativeRefusedDiscoveryReadReset = false,
+    mode: 'snapshot' | 'stock-browser-with-clock' = 'snapshot',
 ) {
     if (process.platform !== 'linux' || !/^24\./.test(process.versions.node))
         throw Error('FIXTURE_RUNTIME_UNADMITTED');
@@ -41,5 +42,6 @@ export function prepareNativeShippingGatewayTarget(
             clearTimer: clearTimeout,
         },
         allowNativeRefusedDiscoveryReadReset,
+        mode,
     );
 }

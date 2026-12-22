@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { request } from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { createOwnedWebFiles } from '../../scripts/lib/owned-web-files.mjs';
+import { createFinalGatewayObserver } from '../../scripts/lib/final-gateway-runtime.mjs';
+import { parseGatewayArchiveBuildRecord } from '../../scripts/lib/gateway-build-record.mjs';
+import { readCurrentGatewayBuildFile } from '../../scripts/lib/current-gateway-build.mjs';
+import { openGatewayArchiveBytes } from '../../scripts/lib/inner-archive-inspection.mjs';
+import { readStableArtifactFile } from '../../scripts/lib/stable-artifact-file.mjs';
+import { cachedSshInitialization } from '../../scripts/lib/instrumented-gateway-ssh-readiness.mjs';
+import { prepareNativeShippingGatewayTarget } from './shipping-gateway-ssh-native.mts';
+import { observeStockBrowserGatewaySession } from './web-stock-gateway-browser.mts';
+
+const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const bytesOf = (value: any) => Buffer.from(JSON.stringify(value) + '\n');
+let started = false;
+
+/** Re-admit the exact online-installed archive and locked dependency bytes anew
+ * inside the private network namespace; do not trust outer install reports alone. */
+export async function runCanonicalWebGatewayPair(input: any, page: Page) {
+    assert.equal(started, false);
+    started = true;
+    const env = process.env;
+    assert.equal(process.platform + ':' + process.arch, 'linux:x64');
+    assert.equal(process.version, 'v24.22.0');
+    assert.equal(await fs.readlink('/proc/self/ns/net'), env.CONFIGURED_NET_NS);
+    assert.notEqual(env.CONFIGURED_NET_NS, env.HOST_NET_NS);
+    assert.equal(process.getuid?.(), Number(env.RUNNER_UID));
+    const uid = process.getuid!();
+    assert.ok(uid > 0);
+    const tool = createOwnedWebFiles(fs);
+    const workspace = await tool.filesystem.realpath(process.cwd());
+    assert.equal(workspace, env.GITHUB_WORKSPACE);
+    const temp = await tool.filesystem.realpath(env.RUNNER_TEMP!);
+    assert.equal(temp, env.RUNNER_TEMP);
+    assert.match(input.context.runId, /^[1-9][0-9]{0,31}$/);
+    assert.equal(input.context.runAttempt, '1');
+    assert.equal(input.context.jobKey, 'archive');
+    const location =
+        temp +
+        '/diagnostic-hub-gateway-' +
+        input.context.runId +
+        '-attempt-1/validation/gateway-runtime';
+    assert.equal(await tool.filesystem.realpath(location), location);
+    const installRoot = location + '/install';
+    const { open, ...rest } = tool.filesystem;
+    const census = {
+        ...rest,
+        open(file: string, flags: number) {
+            assert.equal(flags, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+            return open(file, 'r');
+        },
+    };
+    const read = (leaf: string, maximum: number) =>
+        readCurrentGatewayBuildFile(location + '/' + leaf, maximum, uid, tool.filesystem);
+    const expected = { ...input.context, scope: 'gateway' };
+    const recordBytes = await read('inputs/gateway-build.json', 16 * 1024 ** 2);
+    const record = parseGatewayArchiveBuildRecord(recordBytes, expected);
+    assert.equal(record.build.cwd, workspace);
+    assert.equal(record.builder.runtime.executablePath, process.execPath);
+    const archive = await read('inputs/' + record.archive.name, 128 * 1024 ** 2);
+    const checksum = await read('inputs/' + record.checksum.name, 1024);
+    assert.equal(
+        checksum.toString('ascii'),
+        record.archive.sha256 + '  ' + record.archive.name + '\n',
+    );
+    const sourceLock = await read('inputs/source-package-lock.json', 16 * 1024 ** 2);
+    const observer = createFinalGatewayObserver(
+        archive,
+        recordBytes,
+        expected,
+        sourceLock,
+        {
+            root: installRoot,
+            node: { path: process.execPath, sha256: record.builder.runtime.executableSHA256 },
+            uid,
+        },
+        census,
+    );
+    const installation = await observer.observeInstallation();
+    assert.ok(
+        bytesOf(installation).equals(await read('observations/installation.json', 16 * 1024 ** 2)),
+    );
+    const contents = openGatewayArchiveBytes(archive, record);
+    let packageNames: string[];
+    try {
+        const lock = JSON.parse(contents.read('package-lock.json').toString('utf8'));
+        packageNames = Object.keys(lock.packages)
+            .filter((name) => name && !lock.packages[name].optional)
+            .sort();
+    } finally {
+        contents.releaseBytes();
+    }
+    assert.equal(packageNames.length, 5);
+    const archives = [];
+    for (const [index, name] of packageNames.entries())
+        archives.push({
+            path: name,
+            bytes: await read(
+                'inputs/dependency-' + String(index + 1).padStart(2, '0') + '.tgz',
+                16 * 1024 ** 2,
+            ),
+        });
+    const origin = observer.observeDependencyOrigin(archives);
+    assert.ok(
+        bytesOf(origin).equals(await read('observations/dependency-origin.json', 16 * 1024 ** 2)),
+    );
+    const installed = createRequire(installRoot + '/dist-gateway/main.cjs');
+    const depRoot = installRoot + '/node_modules';
+    const resolution = installed.resolve.paths('ssh2');
+    assert.ok(resolution && resolution.length <= 64 && resolution.includes(depRoot));
+    for (const directory of resolution)
+        if (directory !== depRoot) await assert.rejects(fs.lstat(directory), { code: 'ENOENT' });
+    const entry = depRoot + '/ssh2/lib/index.js';
+    const crypto = depRoot + '/ssh2/lib/protocol/crypto.js';
+    assert.equal(installed.resolve('ssh2'), entry);
+    for (const [parent, specifier] of [
+        ['lib/protocol/constants.js', 'cpu-features'],
+        ['lib/protocol/crypto.js', './crypto/build/Release/sshcrypto.node'],
+    ])
+        assert.throws(() => createRequire(depRoot + '/ssh2/' + parent).resolve(specifier), {
+            code: 'MODULE_NOT_FOUND',
+        });
+    for (const file of [entry, crypto]) {
+        const relative = path.relative(installRoot, file);
+        const found = origin.files.find((row: any) => row.path === relative);
+        assert.ok(found);
+        assert.equal(Object.getOwnPropertyDescriptor(installed.cache, file), undefined);
+        const { bytes } = await readStableArtifactFile(
+            installRoot,
+            relative,
+            1024 ** 2,
+            tool.filesystem,
+        );
+        assert.equal(found.bytes, bytes.length);
+        assert.equal(found.sha256, hash(bytes));
+    }
+    tool.owner.assertSettled();
+    const ssh2 = installed('ssh2');
+    assert.equal(installed.cache[entry]?.exports, ssh2);
+    assert.equal(installed.cache[crypto]?.exports?.bindingAvailable, false);
+    await cachedSshInitialization(installed.cache, { path: crypto });
+    const fixture = prepareNativeShippingGatewayTarget(ssh2, false, 'stock-browser-with-clock');
+    const runtime = await observeStockBrowserGatewaySession(
+        page,
+        { installRoot, nodePath: process.execPath },
+        {
+            observer,
+            request,
+            launch: spawn,
+            setTimer: setTimeout,
+            clearTimer: clearTimeout,
+            now: () => performance.now(),
+        },
+        fixture,
+    );
+    tool.owner.assertSettled();
+    // Do not include either local origin, credentials, user, session ID or filesystem locations.
+    return {
+        kind: 'canonical-web-gateway-stock-local-ssh-single-browser-diagnostic/v1',
+        source: input.context,
+        observer: input.observer,
+        webArchiveSHA256: hash(input.archiveBytes),
+        gatewayArchiveSHA256: record.archive.sha256,
+        gatewayRecordSHA256: hash(recordBytes),
+        peerDependencyOriginSHA256: hash(bytesOf(origin)),
+        export: runtime.exported,
+        observedPeerCounts: runtime.peer.counts,
+        observedClockUnsupported: true,
+        gatewayNormalDirectClose: runtime.gateway.directChildClosed,
+        gatewayObservedStatus: runtime.gateway.checks.map((row: any) => row.status),
+        releaseAcceptance: false,
+    };
+}

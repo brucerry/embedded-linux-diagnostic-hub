@@ -5,6 +5,7 @@ import { startDiagnosticGatewayCommand } from '../scripts/lib/diagnostic-gateway
 import {
     gatewayInstallPlan,
     startDiagnosticGatewayRuntime,
+    startGatewayBrowserSessionDiagnostic,
 } from '../scripts/lib/diagnostic-gateway-runtime.mjs';
 import { prepareDiagnosticGatewayInstall } from '../scripts/lib/diagnostic-gateway-install.mjs';
 import {
@@ -13,6 +14,10 @@ import {
     DIAGNOSTIC_GATEWAY_RUNTIME_BRANCH,
 } from '../scripts/lib/diagnostic-gateway-execution.mjs';
 import { readbackFixture } from './fixtures/archive-readback-memory';
+import { shippingGatewayProbePlan } from './fixtures/shipping-gateway-probes.ts';
+import { exactWebGatewayLoopbackOrigin } from '../scripts/lib/diagnostic-gateway-http.mjs';
+import { verifyBrowserGatewayExport } from './fixtures/web-stock-gateway-browser.mts';
+import { createHash } from 'node:crypto';
 import { memoryFilesystem } from './fixtures/gateway-producer-memory';
 
 const pulse = async () => {
@@ -108,7 +113,7 @@ function fixture() {
                 response: any = new EventEmitter(),
                 socket: any = new EventEmitter();
             const role = http.length;
-            const h = { request, response, socket, closed: false };
+            const h = { request, response, socket, closed: false, headers: options.headers };
             http.push(h);
             Object.assign(socket, {
                 connecting: true,
@@ -123,7 +128,9 @@ function fixture() {
                     'content-type': 'application/json',
                     'cache-control': 'no-store',
                     'x-content-type-options': 'nosniff',
-                    ...(role === 2 ? {} : { 'access-control-allow-origin': 'http://127.0.0.1' }),
+                    ...(role === 2
+                        ? {}
+                        : { 'access-control-allow-origin': options.headers.Origin }),
                 },
             });
             request.end = () => {
@@ -436,4 +443,95 @@ test('health-only runtime requires an explicit loopback fixture target before an
         assert.equal(f.calls.length, 0);
         assert.equal(f.timers.length, 0);
     }
+});
+
+test('exact-origin browser session starts only after same-port accept and wrong-port refusal', async () => {
+    const f = fixture();
+    const origin = 'http://127.0.0.1:32100';
+    const done = deferred();
+    let calls = 0;
+    const runtime = startGatewayBrowserSessionDiagnostic(input(), f.ports, origin, async () => {
+        calls++;
+        assert.deepEqual(
+            f.http.map((row) => row.headers.Origin),
+            [origin, origin, 'http://127.0.0.1:32101'],
+        );
+        await done.promise;
+    });
+    assert.equal(f.calls[0].options.env.HUB_ALLOWED_ORIGINS, origin);
+    f.ready();
+    await pulse();
+    assert.equal(calls, 1);
+    assert.equal(f.signals, 0);
+    done.resolve();
+    assert.equal((await runtime.result).receipt.releaseAcceptance, false);
+    await runtime.closed;
+    assert.equal(f.signals, 1);
+    for (const wrong of [
+        '*',
+        'http://127.0.0.1',
+        'http://127.0.0.1:032100',
+        'http://127.0.0.1:32100/',
+        'http://localhost:32100',
+        'http://127.0.0.1:32100?x',
+        'http://127.0.0.1:99999',
+        'http://u@127.0.0.1:32100',
+        'https://127.0.0.1:32100',
+    ])
+        assert.throws(() => exactWebGatewayLoopbackOrigin(wrong));
+});
+test('stock browser fixture adds exactly one clock command, not a fabricated clock result', () => {
+    const old = shippingGatewayProbePlan();
+    const browser = shippingGatewayProbePlan('stock-browser-with-clock');
+    assert.equal(old.commands.length, 41);
+    assert.deepEqual(browser.commands.slice(0, 41), old.commands);
+    assert.deepEqual(browser.expectedProbes, old.expectedProbes);
+    const clock = browser.commands[41];
+    assert.equal(clock.id, 'stock-browser-device-clock');
+    assert.equal(clock.exitCode, 127);
+    assert.equal(clock.stdout, '');
+    assert.equal(browser.reply(clock.command), clock);
+    assert.equal(old.reply(clock.command), null);
+    assert.equal(browser.reply(clock.command + '; true'), null);
+});
+test('stock archive export requires all independent probe digests and excludes credentials', () => {
+    const target = {
+        host: '127.0.0.1',
+        port: 4444,
+        username: 'engineer',
+        password: 'ephemeral-password',
+    };
+    const token = 'ephemeral-token';
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    const probe = {
+        id: 'identity',
+        status: 'collected',
+        exitCode: 0,
+        stdout: 'test',
+        stderr: '',
+        truncated: false,
+    };
+    const expected = [
+        {
+            id: 'identity',
+            status: 'collected',
+            exitCode: 0,
+            stdoutSHA256: hash(probe.stdout),
+            stderrSHA256: hash(probe.stderr),
+        },
+    ];
+    const report = {
+        application: 'Diagnostic Hub',
+        mode: 'ssh',
+        endpoint: '127.0.0.1:4444',
+        username: 'engineer',
+        results: [probe],
+        diagnostics: [probe],
+    };
+    const verify = (row: any) =>
+        verifyBrowserGatewayExport(Buffer.from(JSON.stringify(row)), target, token, expected);
+    assert.equal(verify(report).verifiedProbes, 1);
+    assert.throws(() => verify({ ...report, cachedCredential: token }));
+    assert.throws(() => verify({ ...report, diagnostics: [{ ...probe, stdout: 'bad' }] }));
+    assert.throws(() => verify({ ...report, results: [] }));
 });

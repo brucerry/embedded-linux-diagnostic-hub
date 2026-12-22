@@ -1,0 +1,86 @@
+name: Observed canonical Web plus installed Gateway stock local SSH
+on:
+    push:
+        branches: [ci/v060-web-canonical-gateway-ssh-20261222]
+permissions:
+    contents: read
+jobs:
+    archive:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub'
+            && github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Admit the exact single-parent diagnostic source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = b0258451538cbd121194d39366dd189e4c88a9c2
+                  test "$(git rev-parse HEAD^^{tree})" = 848bddbc5b96327491da5587a0206570e16d2e32
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
+                    printf '%b' 'A\t.github/workflows/v060-web-canonical-gateway-ssh.yml\n' \
+                    'A\tscripts/ci/build-current-web-retirement.mjs\n' \
+                    'M\tscripts/ci/observe-final-web-linux-retirement.mjs\n' \
+                    'M\tscripts/ci/observe-web-linux-pid1-reaper.py\n' \
+                    'M\tscripts/lib/diagnostic-gateway-http.mjs\n' \
+                    'M\tscripts/lib/diagnostic-gateway-runtime.mjs\n' \
+                    'M\tscripts/lib/final-web-startup-producer.mjs\n' \
+                    'M\tscripts/observe-gateway-current-install.mjs\n' \
+                    'M\ttests/diagnostic-gateway-runtime.test.ts\n' \
+                    'M\ttests/fixtures/shipping-gateway-probes.ts\n' \
+                    'M\ttests/fixtures/shipping-gateway-ssh-native.mts\n' \
+                    'M\ttests/fixtures/shipping-gateway-ssh.ts\n' \
+                    'A\ttests/fixtures/web-canonical-gateway-pair.mts\n' \
+                    'A\ttests/fixtures/web-stock-gateway-browser.mts\n'
+                  )
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-canonical-gateway-ssh-20261222
+                  test "$(id -u)" -gt 0
+                  test "$(uname -m)" = x86_64
+            - name: Install exact build tools without package lifecycle scripts
+              run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+            - name: Validate Gateway and namespace evidence controls
+              run: >-
+                  node --import tsx --test tests/diagnostic-gateway-http.test.ts
+                  tests/diagnostic-gateway-runtime.test.ts tests/shipping-gateway-ssh.test.ts
+                  tests/linux-web-namespace-retirement.test.mjs tests/web-same-run-stage.test.mjs
+            - name: Build canonical Web and Gateway artifacts in the same selected job
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p validation
+                  node scripts/ci/build-current-web-retirement.mjs "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+                  node scripts/build-gateway-archive.mjs
+            - name: Verify locked Gateway dependencies and install the same-job archive before isolation
+              run: node scripts/observe-gateway-current-install.mjs --private-web-pair-install
+            - name: Install locked Chromium and system dependencies before isolation
+              run: npx playwright install --with-deps chromium
+            - name: Observe stock product traffic only inside verified nonroot private loopback
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HOST_NET_NS="$(readlink /proc/self/ns/net)"
+                  export RUNNER_UID="$(id -u)" RUNNER_GID="$(id -g)"
+                  export HUB_WEB_GATEWAY_PAIR=1
+                  node="$(realpath "$(command -v node)")"
+                  /usr/bin/timeout 90s /usr/bin/unshare --user --map-current-user \
+                    --keep-caps --net /bin/bash -euc '
+                      test "$(id -u)" = "$RUNNER_UID"
+                      test "$(readlink /proc/self/ns/net)" != "$HOST_NET_NS"
+                      /usr/sbin/ip link set dev lo up
+                      export CONFIGURED_NET_NS="$(readlink /proc/self/ns/net)"
+                      exec /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all \
+                        --bounding-set=-all /usr/bin/unshare --user --map-current-user \
+                        --pid --fork --mount-proc /usr/bin/python3 -I -B \
+                        scripts/ci/observe-web-linux-pid1-reaper.py "$1" chromium validation/web-startup-selection.json
+                    ' bash "$node"

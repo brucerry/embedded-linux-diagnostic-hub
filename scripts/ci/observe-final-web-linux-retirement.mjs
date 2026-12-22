@@ -47,6 +47,21 @@ async function run() {
     phase = 'output-directory';
     const out = path.join(root, path.dirname(selection));
     assert.equal(await fs.realpath(out), out);
+    const paired = process.env.HUB_WEB_GATEWAY_PAIR === '1';
+    if (paired) {
+        assert.equal(
+            process.env.GITHUB_REF,
+            'refs/heads/ci/v060-web-canonical-gateway-ssh-20261222',
+        );
+        assert.equal(
+            process.env.GITHUB_WORKFLOW_REF,
+            process.env.GITHUB_REPOSITORY +
+                '/.github/workflows/v060-web-canonical-gateway-ssh.yml@' +
+                process.env.GITHUB_REF,
+        );
+        assert.ok(provisional && engine === 'chromium');
+    }
+    let pair;
     const { startup, retirement } = await observeLinuxWebRetirement({
         engine,
         type: engines[engine],
@@ -58,7 +73,19 @@ async function run() {
             phase = value;
         },
         observe: async (page, browserVersion) => {
-            const result = await produceFinalWebStartupCase(input, page, undefined, engine);
+            const result = await produceFinalWebStartupCase(
+                input,
+                page,
+                undefined,
+                engine,
+                paired
+                    ? async (stockPage) => {
+                          const { runCanonicalWebGatewayPair } =
+                              await import('../../tests/fixtures/web-canonical-gateway-pair.mts');
+                          pair = await runCanonicalWebGatewayPair(input, stockPage);
+                      }
+                    : null,
+            );
             const checked = verifyFinalWebStartupCase(result.bytes, input, browserVersion, engine);
             assert.equal(checked.releaseAcceptance, false);
             return result.bytes;
@@ -74,6 +101,16 @@ async function run() {
         Buffer.from(JSON.stringify(retirement) + '\n'),
         { flag: 'wx' },
     );
+    if (paired) {
+        assert.ok(pair);
+        await files.filesystem.writeFile(
+            path.join(out, 'chromium-web-gateway-pair.json'),
+            Buffer.from(
+                JSON.stringify({ ...pair, startupSHA256: retirement.startupSHA256 }) + '\n',
+            ),
+            { flag: 'wx' },
+        );
+    }
     phase = 'output-custody';
     files.owner.assertSettled();
     console.log(

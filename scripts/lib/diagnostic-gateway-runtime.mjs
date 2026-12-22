@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { startDiagnosticGatewayHealth } from './diagnostic-gateway-http.mjs';
+import {
+    startDiagnosticGatewayHealth,
+    exactWebGatewayLoopbackOrigin,
+} from './diagnostic-gateway-http.mjs';
 import { prepareFinalGatewaySession } from './final-gateway-session.mjs';
 
 const retained = new Set();
@@ -89,7 +92,16 @@ export function startGatewayHealthOnlySmoke(input, ports) {
     );
 }
 
-function startRuntime(input, ports, session, healthOnly, sample = null) {
+/** One admitted exact-origin browser workload while the installed child is live. */
+export function startGatewayBrowserSessionDiagnostic(input, ports, webOrigin, observe) {
+    assert.equal(typeof observe, 'function');
+    return startRuntime(input, ports, null, false, null, {
+        origin: exactWebGatewayLoopbackOrigin(webOrigin),
+        observe,
+    });
+}
+
+function startRuntime(input, ports, session, healthOnly, sample = null, browser = null) {
     assert.deepEqual(
         Object.keys(input).sort(),
         session === null
@@ -351,7 +363,7 @@ function startRuntime(input, ports, session, healthOnly, sample = null) {
             HUB_GATEWAY_HOST: '127.0.0.1',
             HUB_GATEWAY_PORT: String(selected.port),
             HUB_GATEWAY_TOKEN: selected.token,
-            HUB_ALLOWED_ORIGINS: 'http://127.0.0.1',
+            HUB_ALLOWED_ORIGINS: browser?.origin ?? 'http://127.0.0.1',
             HUB_TARGETS_JSON: JSON.stringify([preparedSession?.target ?? selected.target]),
         };
         child = ports.launch(selected.nodePath, [selected.root + '/dist-gateway/main.cjs'], {
@@ -460,6 +472,7 @@ function startRuntime(input, ports, session, healthOnly, sample = null) {
                             token: selected.token,
                             version: selected.version,
                             role,
+                            ...(browser ? { webOrigin: browser.origin } : {}),
                         },
                         ports,
                     );
@@ -468,6 +481,11 @@ function startRuntime(input, ports, session, healthOnly, sample = null) {
                     await request.closed;
                     requests.delete(lease);
                     rows.push(row);
+                }
+                if (browser) {
+                    if (primary) throw primary;
+                    await browser.observe();
+                    if (primary) throw primary;
                 }
                 if (preparedSession) {
                     if (sample) await sample('pre-public-session', child);

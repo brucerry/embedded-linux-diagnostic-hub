@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { DEVICE_CLOCK_COMMAND } from '../../shared/diagnostics/device-clock.ts';
 import { probes } from '../../shared/diagnostics/probes.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -82,7 +83,10 @@ const supplementary = [
         command: `if command -v ip >/dev/null 2>&1; then ip -j neigh show; else printf "ip is not installed.\\n" >&2; exit 127; fi`,
     },
 ];
-export function shippingGatewayProbePlan() {
+export function shippingGatewayProbePlan(
+    mode: 'snapshot' | 'stock-browser-with-clock' = 'snapshot',
+) {
+    assert.ok(mode === 'snapshot' || mode === 'stock-browser-with-clock');
     assert.deepEqual(
         probes.map((p) => p.id),
         authored.map((p) => p.id),
@@ -99,7 +103,15 @@ export function shippingGatewayProbePlan() {
             exitCode: 127,
         })),
     ];
-    assert.equal(commands.length, 41);
+    if (mode === 'stock-browser-with-clock')
+        commands.push({
+            id: 'stock-browser-device-clock',
+            command: prefix + DEVICE_CLOCK_COMMAND,
+            stdout: '',
+            stderr: 'Fixture device clock unavailable.\n',
+            exitCode: 127,
+        });
+    assert.equal(commands.length, mode === 'snapshot' ? 41 : 42);
     assert.equal(new Set(commands.map((r) => r.command)).size, commands.length);
     assert.ok(
         commands.every(

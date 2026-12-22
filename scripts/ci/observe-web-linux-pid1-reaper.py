@@ -134,6 +134,34 @@ def retained(file):
     return raw, {'name': file.name, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
 
 
+def check_private_loopback():
+    import ipaddress
+    import subprocess
+    require(os.getpid() == 1 and os.getuid() == os.geteuid() == int(os.environ['RUNNER_UID']) > 0
+            and os.getgid() == os.getegid() == int(os.environ['RUNNER_GID']) > 0)
+    net = os.readlink('/proc/self/ns/net')
+    require(net == os.environ['CONFIGURED_NET_NS'] and net != os.environ['HOST_NET_NS'])
+    with open('/proc/self/status', encoding='ascii') as status:
+        observed = dict(row.split(':', 1) for row in status if ':' in row)
+    for cap in ('CapInh', 'CapPrm', 'CapEff', 'CapAmb'):
+        require(int(observed[cap].strip(), 16) == 0)
+
+    def ip(*args):
+        return json.loads(subprocess.check_output(['/usr/sbin/ip', *args], timeout=2,
+                                                  stderr=subprocess.DEVNULL))
+
+    interfaces = ip('-j', 'address', 'show')
+    require(len(interfaces) == 1)
+    lo, = interfaces
+    require(lo['ifname'] == 'lo' and 'LOOPBACK' in lo['flags'] and 'UP' in lo['flags'])
+    addresses = [ipaddress.ip_address(row['local']) for row in lo['addr_info']]
+    require(all(addr.is_loopback for addr in addresses) and ipaddress.ip_address('127.0.0.1') in addresses)
+    for family in ('-4', '-6'):
+        for route in ip('-j', family, 'route', 'show', 'table', 'all'):
+            require(route.get('dev') == 'lo' and 'gateway' not in route
+                    and ipaddress.ip_network(route['dst'], strict=False).is_loopback)
+
+
 def main():
     require(len(sys.argv) == 4)
     node, engine, selection = sys.argv[1:]
@@ -142,7 +170,15 @@ def main():
     require(engine in ENGINES)
     require(re.fullmatch(r'validation/(?:[A-Za-z0-9][A-Za-z0-9_-]{0,99}/)?web-startup-selection\.json', selection))
     child_script = str(root / 'scripts/ci/observe-final-web-linux-retirement.mjs')
-    witness = observe_namespace([node, child_script, engine, selection, '--pid1-reaper-child'])
+    paired = os.environ.get('HUB_WEB_GATEWAY_PAIR') == '1'
+    if paired:
+        require(engine == 'chromium' and os.environ.get('GITHUB_REF') ==
+                'refs/heads/ci/v060-web-canonical-gateway-ssh-20261222')
+        check_private_loopback()
+    args = [node, '--import', 'tsx'] if paired else [node]
+    witness = observe_namespace([*args, child_script, engine, selection, '--pid1-reaper-child'])
+    if paired:
+        check_private_loopback()
     output = root / Path(selection).parent
     require(output.resolve(strict=True) == output)
     _, startup = retained(output / (engine + '-startup.json'))
@@ -161,7 +197,17 @@ def main():
     result = {'schemaVersion': 1, 'kind': 'web-linux-pid1-wait-only-retirement/v1',
               'engine': engine, 'startup': startup, 'directBrowser': direct,
               **witness, 'releaseAcceptance': False}
-    dest = output / (engine + '-namespace-retirement.json')
+    if paired:
+        pair_raw, pair_record = retained(output / 'chromium-web-gateway-pair.json')
+        pair = json.loads(pair_raw)
+        require(pair['kind'] == 'canonical-web-gateway-stock-local-ssh-single-browser-diagnostic/v1'
+                and pair['releaseAcceptance'] is False and pair['startupSHA256'] == startup['sha256']
+                and pair['gatewayNormalDirectClose'] is True
+                and pair['gatewayObservedStatus'] == [200, 401, 403])
+        result['pairedGatewayDiagnostic'] = pair_record
+        result['privateLoopbackBeforeAfter'] = True
+    dest = output / (engine + ('-paired-namespace-retirement.json' if paired
+                               else '-namespace-retirement.json'))
     with open(dest, 'x', encoding='utf8') as f:
         f.write(json.dumps(result, separators=(',', ':'), ensure_ascii=False) + '\n')
         f.flush()
