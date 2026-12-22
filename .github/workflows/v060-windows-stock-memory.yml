@@ -1,7 +1,7 @@
 name: Windows stock memory private-stage diagnostic
 on:
     push:
-        branches: [ci/v060-windows-stock-canonical-node-20261222]
+        branches: [ci/v060-windows-stock-pinned-toolcache-20261222]
 permissions:
     contents: read
 jobs:
@@ -18,6 +18,7 @@ jobs:
                   fetch-depth: 2
                   persist-credentials: false
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              id: selected_node
               with:
                   node-version: '24'
                   package-manager-cache: false
@@ -25,12 +26,12 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-canonical-node-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-pinned-toolcache-20261222
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = 9c31ed38cb304442bcd3a0b3a9bacfaebbd0f729
-                  test "$(git rev-parse HEAD^^{tree})" = 68e86451b5a04b8d0bcb6b3383a54b4bc29647ae
+                  test "$(git rev-parse HEAD^)" = 7fad3e95db52bb36854cf65c9485294cd6ef3762
+                  test "$(git rev-parse HEAD^^{tree})" = 49da34e5f5b39387c105e11cb329180fb63cd6c4
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-windows-stock-memory.yml)
@@ -43,6 +44,8 @@ jobs:
                   foreach($key in @('TEMP','TMP','TMPDIR')) { "$key=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
             - name: Isolate standard-account private staging before any package
               shell: pwsh
+              env:
+                  HUB_SETUP_NODE_VERSION: ${{ steps.selected_node.outputs.node-version }}
               run: |
                   $ErrorActionPreference='Stop'
                   if ($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
@@ -50,7 +53,6 @@ jobs:
                       $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
                       -not [Environment]::UserInteractive) { throw 'Require interactive hosted Windows x64.' }
                   $repo=(Get-Location).Path
-                  $selectedNode=(Get-Command node.exe -CommandType Application).Source
                   $ps51=Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
                   function AssertSyntax($file) {
                     $tokens=$null; $errors=$null
@@ -76,15 +78,22 @@ jobs:
                   try {
                     # The setup-node selected executable is the sole resolver. Both the original
                     # command and reported running image must resolve to that very same toolcache file.
-                    if ($selectedNode -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($selectedNode)) { throw 'Expected one absolute setup-node command.' }
+                    $predicate='pinned-setup-node-output'
+                    $selectedVersion=$env:HUB_SETUP_NODE_VERSION
+                    if ($selectedVersion -cnotmatch '^v?24\.[0-9]+\.[0-9]+$' -or
+                        -not $env:RUNNER_TOOL_CACHE -or -not [IO.Path]::IsPathFullyQualified($env:RUNNER_TOOL_CACHE)) { throw 'Exact setup-node image selection unavailable.' }
+                    $selectedVersion=$selectedVersion.TrimStart('v')
+                    $cache=[IO.Path]::GetFullPath($env:RUNNER_TOOL_CACHE)
+                    $selectedNode=Join-Path $cache ('node\'+$selectedVersion+'\x64\node.exe')
+                    if (-not [IO.Path]::IsPathFullyQualified($selectedNode) -or
+                        -not (Test-Path -LiteralPath $selectedNode -PathType Leaf)) { throw 'Missing exact selected setup-node image.' }
                     $predicate='same-running-image'
                     $reported=& $selectedNode -e "const fs=require('node:fs'),p=process.argv[1];console.log(JSON.stringify({selected:fs.realpathSync.native(p),image:fs.realpathSync.native(process.execPath),version:process.version,arch:process.arch}));" $selectedNode
                     if ($LASTEXITCODE -ne 0 -or $reported -isnot [string] -or $reported.Length -gt 8192) { throw 'Node identity query refused.' }
                     $nodeRecord=$reported | ConvertFrom-Json
-                    if ($nodeRecord.image -ine $nodeRecord.selected -or $nodeRecord.version -cnotmatch '^v24\.[0-9]+\.[0-9]+$' -or $nodeRecord.arch -cne 'x64') { throw 'Selected and running Node differ.' }
+                    if ($nodeRecord.image -ine $nodeRecord.selected -or $nodeRecord.version -cne ('v'+$selectedVersion) -or $nodeRecord.arch -cne 'x64') { throw 'Selected and running Node differ.' }
                     $node=$nodeRecord.image
                     $predicate='fixed-toolcache-node'
-                    $cache=[IO.Path]::GetFullPath($env:RUNNER_TOOL_CACHE)
                     $relative=[IO.Path]::GetRelativePath($cache,$node)
                     $lockedRelative='node\'+$nodeRecord.version.Substring(1)+'\x64\node.exe'
                     if ($relative -ine $lockedRelative) { throw 'Canonical Node is not the selected setup-node toolcache image.' }
