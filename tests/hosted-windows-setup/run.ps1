@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-short-command-20261222' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-binding-20261222' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -10,7 +10,9 @@ $name='Diagnostic-Hub-Windows-x64-Setup.exe'
 $version=(Get-Content -LiteralPath "$PWD/package.json" -Raw | ConvertFrom-Json).version
 $tree=(& git rev-parse 'HEAD^{tree}').Trim()
 if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Source tree unavailable.' }
-$setupSha='-'; $size='0'; $addonSha='-'
+# Probe uses package-shaped sentinels and never stages or invokes Setup.
+$setupSha='0'*64; $size='1'; $addonSha='1'*64
+$mode=if($ProbeOnly){'probe'}else{'setup'}
 if (-not $ProbeOnly) {
     $archive=Get-Item -LiteralPath "$PWD/release/$name"
     $setupSha=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -95,18 +97,23 @@ try {
     $start.RedirectStandardOutput=$true
     $start.RedirectStandardError=$true
     $start.RedirectStandardInput=$true
-    $phase='literal-bindings'
-    if ($sid -cnotmatch '^S-1-5-21-[0-9-]+$' -or $file -notmatch '^[A-Za-z]:\\[^\x00-\x1f''"]+\\driver\.ps1$') { throw 'Unexpected literal binding.' }
-    $phase='stage-bootstrap'
+    $phase='literal-sid'
+    if ($sid -cnotmatch '^S-1-5-21-[0-9-]+$') { throw 'Unexpected standard token identity.' }
+    $phase='literal-driver'
+    $file=Join-Path $root 'driver.ps1'
+    if ($file -cnotmatch '^[A-Za-z]:\\[^\x00-\x1f''"]+\\driver\.ps1$') { throw 'Unexpected staged driver path.' }
+    $driver=Get-Item -LiteralPath $file -Force
+    if ($driver.FullName -ine $file -or $driver.PSIsContainer -or
+        ($driver.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $driver.Length -le 0 -or $driver.Length -gt 16384) { throw 'Invalid staged driver identity.' }
     $phase='stage-config'
-    if ($ProbeOnly) { throw 'Use the stock-free startup preflight before packaging.' }
     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $tree -cnotmatch '^[a-f0-9]{40}$' -or
         $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or $setupSha -cnotmatch '^[a-f0-9]{64}$' -or
         $addonSha -cnotmatch '^[a-f0-9]{64}$' -or $size -cnotmatch '^[1-9][0-9]{0,10}$' -or
         $version -cnotmatch '^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$') { throw 'Invalid staged setup config.' }
     $configPath=Join-Path $root 'setup-input.json'
     $configJSON=([ordered]@{Commit=$env:GITHUB_SHA;Tree=$tree;Run=$env:GITHUB_RUN_ID;
-        SetupSha=$setupSha;SetupBytes=$size;AddonSha=$addonSha;Version=$version} | ConvertTo-Json -Compress)
+        SetupSha=$setupSha;SetupBytes=$size;AddonSha=$addonSha;Version=$version;Mode=$mode} | ConvertTo-Json -Compress)
     $configBytes=[Text.Encoding]::ASCII.GetBytes($configJSON)
     $configHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($configBytes))
     $cfg=[IO.FileStream]::new($configPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -138,9 +145,10 @@ try {
     finally { $sha.Dispose() }
     if ($raw.Length -ne $cfg.Length -or $digest -cne '__CONFIG_DIGEST__') { throw 'Staged setup config changed.' }
     $setupInput=ConvertFrom-Json -InputObject ([Text.Encoding]::ASCII.GetString($raw))
+    if ($setupInput.Mode -cne '__EXPECTED_MODE__') { throw 'Unexpected staged setup mode.' }
     [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified')
     & $source.FullName -Commit $setupInput.Commit -Tree $setupInput.Tree -Run $setupInput.Run -Sid $ExpectedSid `
-        -SetupSha $setupInput.SetupSha -SetupBytes $setupInput.SetupBytes -AddonSha $setupInput.AddonSha -Version $setupInput.Version -Mode setup
+        -SetupSha $setupInput.SetupSha -SetupBytes $setupInput.SetupBytes -AddonSha $setupInput.AddonSha -Version $setupInput.Version -Mode $setupInput.Mode
     exit $LASTEXITCODE
 } catch {
     $n=$_.Exception.GetType().Name
@@ -150,7 +158,7 @@ try {
 }
 '@
     $bootstrapPath=Join-Path $root 'bootstrap.ps1'
-    $bootstrapCode=$bootstrapCode.Replace('__CONFIG_DIGEST__',$configHash)
+    $bootstrapCode=$bootstrapCode.Replace('__CONFIG_DIGEST__',$configHash).Replace('__EXPECTED_MODE__',$mode)
     $bytes=[Text.Encoding]::ASCII.GetBytes($bootstrapCode)
     $expectedHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
     $owned=[IO.FileStream]::new($bootstrapPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -195,7 +203,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
     $phase='process-adoption'
     if ($null -eq $child -or $child.SafeHandle.IsInvalid -or $child.SafeHandle.IsClosed) { throw 'Owned child unavailable.' }
     $watch=[Diagnostics.Stopwatch]::StartNew()
-    $boundMs=115000
+    $boundMs=if($ProbeOnly){15000}else{115000}
     $phase='inspect-child'
     $birth=$child.StartTime.ToUniversalTime().Ticks
     $pidObserved=$child.Id
@@ -231,7 +239,8 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP child-parser-passed') { $bootParsed=$true }
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified') { $configVerified=$true }
             }
-            if ($i -eq 0 -and $line -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\}$') {
+            if ($i -eq 0 -and (($ProbeOnly -and $line -ceq 'HUB_ASSISTED_SETUP_DESKTOP_PREFLIGHT_VERIFIED') -or
+                (-not $ProbeOnly -and $line -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\}$'))) {
                 $outcome++; Write-Output $line
             }
             $tasks[$i]=$channels[$i].ReadLineAsync()
@@ -251,6 +260,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
         -not $bootEntered -or -not $scriptEntered -or -not $bootParsed -or -not $configVerified) {
         throw 'No successful observation.'
     }
+    if ($ProbeOnly) { Write-Output 'HUB_ASSISTED_SETUP_CONFIG_HANDSHAKE_PREFLIGHT_VERIFIED_NO_PACKAGE' }
 } catch {
     Write-Output ('HUB_ASSISTED_SETUP_HOST_FAILURE stage='+$phase)
     throw 'Assisted setup diagnostic did not pass.'
