@@ -383,7 +383,9 @@ export async function exerciseStockMixedExports(
                 };
                 dialog.showSaveDialog = hook;
                 realm[key] = {
-                    count: () => n,
+                    count() {
+                        return n;
+                    },
                     settle(ordinal) {
                         if (
                             n !== ordinal ||
