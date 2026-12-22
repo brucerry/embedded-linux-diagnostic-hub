@@ -78,6 +78,11 @@ export async function runMacInstallerSmoke() {
     const offlineBusy = process.env.HUB_MAC_BUSY_WITNESS === '1';
     const ordinaryBusy = process.env.HUB_MAC_ORDINARY_BUSY_WITNESS === '1';
     const memoryWitness = process.env.HUB_MAC_STOCK_MEMORY_WITNESS === '1';
+    const catalogMemory = process.env.HUB_MAC_CATALOG_MEMORY_WITNESS === '1';
+    assert.ok(
+        !catalogMemory || memoryWitness,
+        'Catalog measurement requires ordinary memory mode.',
+    );
     const busyWitness = offlineBusy || ordinaryBusy;
     assert.ok(
         [
@@ -678,6 +683,12 @@ export async function runMacInstallerSmoke() {
                 },
                 deadline: performance.now() + 180000,
             });
+            const catalogDriver = catalogMemory
+                ? await import('./fixtures/macos-stock-catalog-memory.mjs')
+                : null;
+            const catalogFixture = catalogDriver
+                ? await catalogDriver.seedCatalogMemoryFixture(profile)
+                : null;
             let phase = 'spawn';
             try {
                 console.log(JSON.stringify({ macBusyPhase: phase }));
@@ -733,6 +744,7 @@ export async function runMacInstallerSmoke() {
                     };
                 };
                 let held, afterRefusal, whileRefusedBundle, whileRefusedProfile, busyReturn, memory;
+                let catalogReading = null;
                 try {
                     phase = 'owned-identity-before-refusal';
                     held = await holding();
@@ -740,13 +752,30 @@ export async function runMacInstallerSmoke() {
                         phase = 'owned-memory-one-checkpoint';
                         const { sampleOwnedMacMemory } =
                             await import('./fixtures/macos-stock-memory.mjs');
-                        memory = await sampleOwnedMacMemory({
-                            desktop,
-                            probe: process.env.HUB_MAC_NATIVE_MEMORY_PROBE,
-                            pid,
-                            exe,
-                            page,
-                        });
+                        const sample = () =>
+                            sampleOwnedMacMemory({
+                                desktop,
+                                probe: process.env.HUB_MAC_NATIVE_MEMORY_PROBE,
+                                pid,
+                                exe,
+                                page,
+                            });
+                        if (catalogDriver && catalogFixture) {
+                            phase = 'catalog-memory-baseline';
+                            const baseline = await sample();
+                            phase = 'catalog-refresh-and-read';
+                            const workload = await desktop.owner.wait(
+                                catalogDriver.runStockCatalogRead(page, catalogFixture),
+                                'catalog-refresh-and-read',
+                            );
+                            phase = 'catalog-memory-after-reader-return';
+                            memory = await sample();
+                            for (const key of ['pid', 'startedEpochSeconds', 'startedMicroseconds'])
+                                assert.equal(memory.nativeMain[key], baseline.nativeMain[key]);
+                            catalogReading = { baseline, workload, settled: memory };
+                        } else {
+                            memory = await sample();
+                        }
                         assert.deepEqual(await holding(), held);
                     } else {
                         phase = 'helper-busy-refusal';
@@ -892,8 +921,15 @@ export async function runMacInstallerSmoke() {
                     assert.equal(closed.signal, null);
                     assert.ok(closed.quitComplete && closed.closeObserved && closed.exitObserved);
                     assert.deepEqual(closed.remainingRelatedPids, []);
+                    if (catalogMemory) {
+                        assert.ok(catalogReading && catalogFixture);
+                        assert.deepEqual(await catalogFixture.indexes(), []);
+                        assert.deepEqual(await catalogFixture.files(), catalogFixture.initialFiles);
+                    }
                     const diagnostic = {
-                        kind: 'macos-stock-memory-capability/v1',
+                        kind: catalogMemory
+                            ? 'macos-stock-catalog-read-memory/v1'
+                            : 'macos-stock-memory-capability/v1',
                         ...context,
                         runId,
                         runAttempt,
@@ -901,7 +937,7 @@ export async function runMacInstallerSmoke() {
                         inputs,
                         installed,
                         payloadIdentity: closedBundle.payloadIdentity,
-                        memory,
+                        ...(catalogMemory ? { catalogReading } : { memory }),
                         held,
                         closed,
                         offlineQualified: false,
@@ -920,7 +956,9 @@ export async function runMacInstallerSmoke() {
                     );
                     console.log(
                         JSON.stringify({
-                            macStockMemoryCheckpoint: 'one-sample-unqualified',
+                            macStockMemoryCheckpoint: catalogMemory
+                                ? 'catalog-read-baseline-and-settled-unqualified'
+                                : 'one-sample-unqualified',
                             lane,
                             nativeResidentAvailable: memory.nativeMain.residentBytes !== null,
                             rendererHeapAvailable: memory.ownedPageRendererHeap !== null,
