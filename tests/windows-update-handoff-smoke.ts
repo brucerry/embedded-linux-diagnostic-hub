@@ -1,11 +1,60 @@
 import assert from 'node:assert/strict';
-import { _electron as electron, chromium, expect } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import {
+    portableInspectorEvaluate,
+    reservePortableDebugPort,
+    waitPortableDebugger,
+} from './windows-portable-inspector';
+
+interface PortableIdentity {
+    pid: number;
+    parent: number;
+    packaged: boolean;
+    version: string;
+    wrapper: string | undefined;
+}
+const identityExpression =
+    '(() => { const { app } = require("electron"); return {' +
+    'pid: process.pid, parent: process.ppid, packaged: app.isPackaged,' +
+    'version: app.getVersion(), wrapper: process.env.PORTABLE_EXECUTABLE_FILE }; })()';
+const normalQuitExpression =
+    '(() => { setTimeout(() => require("electron").app.quit(), 50); return true; })()';
+
+async function portableIdentity(url: string, version: string, wrapper: string, parent?: number) {
+    const facts = await portableInspectorEvaluate<PortableIdentity>(url, identityExpression);
+    assert.equal(facts.packaged, true);
+    assert.equal(facts.version, version);
+    assert.ok(Number.isSafeInteger(facts.pid) && facts.pid > 0);
+    assert.ok(Number.isSafeInteger(facts.parent) && facts.parent > 0 && facts.parent !== facts.pid);
+    if (parent !== undefined) assert.equal(facts.parent, parent, 'Inspector is not wrapper child.');
+    assert.ok(facts.wrapper && path.isAbsolute(facts.wrapper));
+    assert.equal((await realpath(facts.wrapper)).toLowerCase(), wrapper.toLowerCase());
+    return facts;
+}
+
+async function waitDirectProcessExit(pid: number) {
+    await expect
+        .poll(
+            () => {
+                try {
+                    process.kill(pid, 0);
+                    return false;
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+                    return true;
+                }
+            },
+            { timeout: 15000 },
+        )
+        .toBe(true);
+}
 async function main() {
     if (process.platform !== 'win32')
         throw Error('Windows packaged handoff test requires Windows.');
@@ -44,75 +93,139 @@ async function main() {
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const endpoint = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
-    const reserve = http.createServer();
-    await new Promise<void>((resolve) => reserve.listen(0, '127.0.0.1', resolve));
-    const debugPort = (reserve.address() as { port: number }).port;
-    await new Promise<void>((resolve) => reserve.close(() => resolve()));
-    let app: Awaited<ReturnType<typeof electron.launch>> | undefined,
-        receiver: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
+    const slots: Awaited<ReturnType<typeof reservePortableDebugPort>>[] = [];
+    const reserve = async () => {
+        const slot = await reservePortableDebugPort();
+        slots.push(slot);
+        return slot;
+    };
+    let wrapper: ChildProcess | undefined;
+    let wrapperFailed = false;
+    let wrapperClosed: { code: number | null; signal: NodeJS.Signals | null } | null = null;
+    let baseInspector: string | undefined, futureInspector: string | undefined;
+    let baseOwned: PortableIdentity | undefined, futureOwned: PortableIdentity | undefined;
+    let baseBrowser: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
+    let receiver: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
+    let phase = 'reserve endpoints';
     try {
+        const baseDebug = await reserve(),
+            baseInspect = await reserve();
+        const nextDebug = await reserve(),
+            nextInspect = await reserve();
         const env = Object.fromEntries(
             Object.entries(process.env).filter(
-                ([k, v]) =>
-                    !/^(?:ELECTRON_RUN_AS_NODE|PORTABLE_EXECUTABLE_(?:FILE|DIR|APP_FILENAME))$/i.test(
-                        k,
-                    ) && v !== undefined,
+                ([key, value]) =>
+                    !/^(?:ELECTRON_RUN_AS_NODE|NODE_OPTIONS|PORTABLE_EXECUTABLE_(?:FILE|DIR|APP_FILENAME))$/i.test(
+                        key,
+                    ) && value !== undefined,
             ),
         ) as Record<string, string>;
-        app = await electron.launch({
-            executablePath: currentPath,
-            timeout: 60000,
-            args: ['--user-data-dir=' + profile],
-            env,
-            chromiumSandbox: true,
-        });
-        assert.equal(await app.evaluate(({ app }) => app.getVersion()), baseVersion);
-        assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
-        const wrapperPath = await app.evaluate(() => process.env.PORTABLE_EXECUTABLE_FILE);
-        assert.ok(wrapperPath && path.isAbsolute(wrapperPath));
-        assert.equal((await realpath(wrapperPath)).toLowerCase(), currentPath.toLowerCase());
-        await app.evaluate(
-            ({ app }, data) => {
-                const request = globalThis.fetch;
-                const base =
-                    'https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/download/v' +
-                    data.nextVersion +
-                    '/';
-                globalThis.fetch = async (url, init) =>
-                    String(url).includes('/repos/')
-                        ? Response.json([
-                              {
-                                  tag_name: 'v' + data.nextVersion,
-                                  draft: false,
-                                  prerelease: false,
-                                  assets: [
-                                      {
-                                          name: 'Diagnostic-Hub.exe',
-                                          size: data.size,
-                                          browser_download_url: base + 'Diagnostic-Hub.exe',
-                                      },
-                                      {
-                                          name: 'Diagnostic-Hub.exe.sha256',
-                                          size: 100,
-                                          browser_download_url: base + 'Diagnostic-Hub.exe.sha256',
-                                      },
-                                  ],
-                              },
-                          ])
-                        : request(data.endpoint + '/' + String(url).split('/').at(-1), init);
-                const relaunch = app.relaunch.bind(app);
-                app.relaunch = (options) =>
-                    relaunch({
-                        ...options,
-                        args: [
-                            ...(options?.args ?? []),
-                            '--remote-debugging-port=' + data.debugPort,
-                        ],
-                    });
-            },
-            { size, endpoint, debugPort, nextVersion },
+        await Promise.all([baseDebug.release(), baseInspect.release()]);
+        phase = 'launch stock NSIS wrapper';
+        wrapper = spawn(
+            currentPath,
+            [
+                '--user-data-dir=' + profile,
+                '--remote-debugging-address=127.0.0.1',
+                '--remote-debugging-port=' + baseDebug.port,
+                '--inspect=127.0.0.1:' + baseInspect.port,
+            ],
+            { env, shell: false, stdio: 'ignore' },
         );
-        const page = await app.firstWindow();
+        wrapper.once('error', () => {
+            wrapperFailed = true;
+        });
+        wrapper.once('close', (code, signal) => {
+            wrapperClosed = { code, signal };
+        });
+        assert.ok(wrapper.pid);
+        const premature = () => wrapperFailed || wrapperClosed !== null;
+        phase = 'identify NSIS-reported base and child';
+        baseInspector = await waitPortableDebugger(
+            'base inspector',
+            baseInspect.port,
+            'inspector',
+            premature,
+        );
+        baseOwned = await portableIdentity(baseInspector, baseVersion, currentPath, wrapper.pid);
+        const installFixture = (
+            { app }: typeof import('electron'),
+            data: {
+                nextVersion: string;
+                endpoint: string;
+                size: number;
+                debugPort: number;
+                inspectPort: number;
+            },
+        ) => {
+            const request = globalThis.fetch;
+            const base =
+                'https://github.com/brucerry/embedded-linux-diagnostic-hub/releases/download/v' +
+                data.nextVersion +
+                '/';
+            globalThis.fetch = async (url, init) =>
+                String(url).includes('/repos/')
+                    ? Response.json([
+                          {
+                              tag_name: 'v' + data.nextVersion,
+                              draft: false,
+                              prerelease: false,
+                              assets: [
+                                  {
+                                      name: 'Diagnostic-Hub.exe',
+                                      size: data.size,
+                                      browser_download_url: base + 'Diagnostic-Hub.exe',
+                                  },
+                                  {
+                                      name: 'Diagnostic-Hub.exe.sha256',
+                                      size: 100,
+                                      browser_download_url: base + 'Diagnostic-Hub.exe.sha256',
+                                  },
+                              ],
+                          },
+                      ])
+                    : request(data.endpoint + '/' + String(url).split('/').at(-1), init);
+            const relaunch = app.relaunch.bind(app);
+            app.relaunch = (options) =>
+                relaunch({
+                    ...options,
+                    args: [
+                        ...(options?.args ?? []),
+                        '--remote-debugging-address=127.0.0.1',
+                        '--remote-debugging-port=' + data.debugPort,
+                        '--inspect=127.0.0.1:' + data.inspectPort,
+                    ],
+                });
+        };
+        const fixture = {
+            size,
+            endpoint,
+            debugPort: nextDebug.port,
+            inspectPort: nextInspect.port,
+            nextVersion,
+        };
+        phase = 'install loopback updater fixture';
+        await portableInspectorEvaluate(
+            baseInspector,
+            '(' +
+                installFixture.toString() +
+                ')(require("electron"),' +
+                JSON.stringify(fixture) +
+                ')',
+        );
+        phase = 'connect base Chromium';
+        const baseURL = await waitPortableDebugger(
+            'base renderer',
+            baseDebug.port,
+            'browser',
+            premature,
+        );
+        baseBrowser = await chromium.connectOverCDP(baseURL, { timeout: 15000 });
+        const baseContext = baseBrowser.contexts()[0];
+        const page =
+            baseContext.pages()[0] ?? (await baseContext.waitForEvent('page', { timeout: 15000 }));
+        await page.waitForURL('app://bundle/index.html');
+        phase = 'assert base identity, offer and download progress';
         await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible();
         const initial = await page.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
         assert.equal(initial.currentVersion, baseVersion);
@@ -149,29 +262,37 @@ async function main() {
                 path: path.join(process.env.HUB_FEATURE_EVIDENCE, 'updater-native-download.png'),
                 fullPage: true,
             });
+        await Promise.all([nextDebug.release(), nextInspect.release()]);
+        phase = 'restart and retire original wrapper';
         releaseDownload!();
         await expect
-            .poll(
-                async () => {
-                    try {
-                        return (await fetch('http://127.0.0.1:' + debugPort + '/json/version')).ok;
-                    } catch {
-                        return false;
-                    }
-                },
-                { timeout: 60000 },
-            )
-            .toBe(true);
-        receiver = await chromium.connectOverCDP('http://127.0.0.1:' + debugPort);
+            .poll(() => wrapperClosed, { timeout: 60000 })
+            .toEqual({ code: 0, signal: null });
+        const expected = path.join(profile, 'updates', nextVersion, 'Diagnostic-Hub.exe');
+        phase = 'identify resulting portable executable';
+        futureInspector = await waitPortableDebugger(
+            'future inspector',
+            nextInspect.port,
+            'inspector',
+        );
+        futureOwned = await portableIdentity(
+            futureInspector,
+            nextVersion,
+            await realpath(expected),
+        );
+        assert.notEqual(futureOwned.pid, baseOwned.pid);
+        phase = 'connect future Chromium and verify native receipt';
+        const futureURL = await waitPortableDebugger('future renderer', nextDebug.port, 'browser');
+        receiver = await chromium.connectOverCDP(futureURL, { timeout: 15000 });
         const context = receiver.contexts()[0];
-        const relaunched = context.pages()[0] ?? (await context.waitForEvent('page'));
+        const relaunched =
+            context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 15000 }));
         await relaunched.waitForURL('app://bundle/index.html');
         await expect(relaunched.getByRole('heading', { name: 'Device overview' })).toBeVisible();
         await expect(relaunched.locator('.update-receipt-notice')).toContainText(
             'New version confirmed running',
         );
         const info = await relaunched.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
-        const expected = path.join(profile, 'updates', nextVersion, 'Diagnostic-Hub.exe');
         assert.equal(info.currentVersion, nextVersion);
         assert.equal(info.currentPath, expected);
         assert.equal(info.receipt?.executable, expected);
@@ -218,6 +339,8 @@ async function main() {
             cleanModeReceipt: true,
             nativeCopyPath: true,
             arbitraryFolderRejected: true,
+            genuineNsisBaseAndFuturePath: true,
+            initialWrapperClosedNormally: true,
             physicalPortsOpened: 0,
         };
         if (process.env.HUB_FEATURE_EVIDENCE) {
@@ -232,11 +355,24 @@ async function main() {
                 fullPage: true,
             });
         }
-        console.log(JSON.stringify(proof, null, 2));
-        await relaunched.evaluate(() => window.close()).catch(() => {});
+        phase = 'normal future shutdown';
+        assert.equal(await portableInspectorEvaluate(futureInspector, normalQuitExpression), true);
+        await waitDirectProcessExit(futureOwned.pid);
+        futureOwned = undefined;
+        console.log(JSON.stringify({ ...proof, futureMainExitedAfterNormalQuit: true }, null, 2));
+    } catch (error) {
+        console.error('WINDOWS_PORTABLE_HANDOFF_NONPASS phase=' + phase);
+        throw error;
     } finally {
+        // Only quit processes this harness independently matched. Never kill, delete, or retry.
+        if (futureInspector && futureOwned)
+            await portableInspectorEvaluate(futureInspector, normalQuitExpression).catch(() => {});
+        if (baseInspector && baseOwned && wrapperClosed === null)
+            await portableInspectorEvaluate(baseInspector, normalQuitExpression).catch(() => {});
         await receiver?.close().catch(() => {});
-        await app?.close().catch(() => {});
+        await baseBrowser?.close().catch(() => {});
+        await Promise.allSettled(slots.map((slot) => slot.release()));
+        wrapper?.unref();
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));
         // Preserve the isolated profile and executable for review; do not delete a running wrapper's files.

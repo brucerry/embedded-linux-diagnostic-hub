@@ -1,7 +1,7 @@
-name: Windows actual portable wrapper update and setup checks
+name: Windows stock wrapper with owned loopback inspector and native receipt
 on:
     push:
-        branches: [ci/v060-windows-actual-wrapper-20261222]
+        branches: [ci/v060-windows-owned-inspector-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,8 +25,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = a25e7d4f6976e6c6e8a68ac46375d2bfb4478e0e
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml scripts/build-update-fixture.mjs tests/windows-update-handoff-smoke.ts)
+                  test "$(git rev-parse HEAD^)" = b53d374bd43cdc0d0944949f47f5fafd564e7ac9
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/windows-portable-inspector.ts tests/windows-update-handoff-smoke.ts)
             - name: Establish physical temporary directory for native tests
               shell: pwsh
               run: |
@@ -37,6 +37,12 @@ jobs:
                   "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             - run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Verify exact hosted transport types
+              run:
+                  npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler
+                  --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule
+                  --jsx react-jsx --types node shared/types.ts tests/windows-portable-inspector.ts
+                  tests/windows-update-handoff-smoke.ts
             - run: npm run build
             - run: npm run build:web
             - name: Build real current portable executable
