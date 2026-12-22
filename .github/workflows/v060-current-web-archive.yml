@@ -1,0 +1,76 @@
+name: Same-run canonical Web archive and native namespace evidence
+on:
+    push:
+        branches: [ci/v060-web-same-run-stage-20261222]
+permissions:
+    contents: read
+jobs:
+    archive:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact source and that only diagnostic runner files differ
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = b113d5fd0513c043a1ecb7928aab750805080d97
+                  test "$(git rev-parse HEAD^^{tree})" = ee752fc6b02c770d8b5e488d6130eb1ef582b858
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
+                    A .github/workflows/v060-current-web-archive.yml \
+                    A scripts/ci/build-current-web-retirement.mjs \
+                    A scripts/ci/stage-current-web-native-evidence.mjs \
+                    A scripts/lib/web-same-run-stage.mjs \
+                    M tests/fixtures/final-web-startup-memory.mjs \
+                    A tests/web-same-run-stage.test.mjs)
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-same-run-stage-20261222
+                  grep -Fx "assert.equal(process.env.GITHUB_REF, '$GITHUB_REF');" scripts/ci/build-current-web-retirement.mjs >/dev/null
+                  test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
+                  test "$(id -u)" -gt 0
+                  /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Verify retirement semantic controls
+              run: node --import tsx --test tests/linux-web-namespace-retirement.test.mjs tests/web-same-run-stage.test.mjs
+            - name: Verify physical wait-only reaper controls
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node="$(realpath "$(command -v node)")"
+                  for mode in adopted-zombie live-overdue; do
+                    /usr/bin/timeout 10s /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
+                      /usr/bin/python3 -I -B tests/linux-web-pid1-reaper-physical.py "$node" "$mode"
+                  done
+            - name: Build current final-scope archive using actual service job identity
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  mkdir -p validation
+                  tree="$(git rev-parse HEAD^{tree})"
+                  node scripts/ci/build-current-web-retirement.mjs "$GITHUB_SHA" "$tree"
+            - name: Install locked Playwright browser engines
+              run: npx playwright install --with-deps chromium firefox webkit
+            - name: Observe each actual archive in an independent ordinary private PID namespace
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node="$(realpath "$(command -v node)")"
+                  for engine in chromium firefox webkit; do
+                    /usr/bin/timeout 90s /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
+                      /usr/bin/python3 -I -B scripts/ci/observe-web-linux-pid1-reaper.py "$node" "$engine" validation/web-startup-selection.json
+                  done
+            - name: Reconcile and stage exact same-run canonical bytes without qualification
+              run: node scripts/ci/stage-current-web-native-evidence.mjs

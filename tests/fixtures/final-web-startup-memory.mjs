@@ -242,6 +242,8 @@ export async function startupEvidenceFixture({ repeat = false } = {}) {
     }
     return {
         record,
+        archiveBytes,
+        checksumBytes,
         receipt,
         expected,
         files,
