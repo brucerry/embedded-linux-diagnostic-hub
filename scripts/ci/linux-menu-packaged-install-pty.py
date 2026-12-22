@@ -16,7 +16,7 @@ def run():
     version = sys.argv[3]
     assert home.name.startswith('.hub-package-') and home.stat().st_uid == os.getuid()
     operation = sys.argv[4] if len(sys.argv) == 5 else 'install'
-    assert operation in ('install','uninstall-current','busy-refuse')
+    assert operation in ('install','repair','uninstall-current','busy-refuse')
     assert target == home / 'installed' and target.exists() == (operation != 'install')
     source = home / 'envelope/app'
     entry = source / 'resources/linux-setup-install.sh'
@@ -37,7 +37,7 @@ def run():
             os._exit(125)
     deadline = time.monotonic() + 100
     prompt = b'Enter/cancel leaves everything unchanged: '
-    success = (b'Linux setup operation completed; previous transaction artifacts remain retained.' if operation == 'install' else b'Linux current payload and reviewed menu shortcut removed.')
+    success = (b'Linux setup operation completed; previous transaction artifacts remain retained.' if operation in ('install', 'repair') else b'Linux current payload and reviewed menu shortcut removed.')
     output = bytearray()
     submitted = False
     status = None
@@ -56,6 +56,15 @@ def run():
             output.extend(part)
             assert len(output) <= 65536
             if not submitted and prompt in output:
+                if operation == 'repair':
+                    want = ('\nDiagnostic Hub Linux setup\nOperation: repair\nApplication: ' + str(target)
+                            + '\nCandidate version: ' + version + '\nInstalled version: ' + version
+                            + '\nSettings/reports: ' + str(home / 'config' / 'DiagnosticHub' / 'profiles') + '/')
+                    review = output.decode('utf-8', 'strict').replace('\r\n', '\n')
+                    assert review.startswith(want) and re.fullmatch(r'[a-f0-9-]{36}', review[len(want):len(want)+36])
+                    assert review[len(want)+36:] == ('\nPrevious payloads are retained. No Finalize or removal is performed.'
+                        '\nType "apply menu" or "apply no-menu" to apply this operation;'
+                        ' Enter/cancel leaves everything unchanged: ')
                 assert target.exists() == (operation != 'install')
                 submitted = True
                 if operation == 'busy-refuse':
@@ -97,7 +106,10 @@ def run():
         if details:
             print(details.group(0).decode('ascii'), file=sys.stderr)
         raise RuntimeError(f'PACKAGED_MENU_INSTALL_NONPASS: prompt={submitted}, status={status}, {known}')
-    assert target.exists() == (operation == 'install')
+    assert target.exists() == (operation in ('install', 'repair'))
+    if operation == 'repair':
+        print(f'PACKAGED_REPAIR_STATUS exit={status} submitted={int(submitted)}')
+        return
     print('PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK' if operation == 'install' else 'PACKAGED_MENU_UNINSTALL_EXPLICIT_CONFIRMATION_OK')
 
 
