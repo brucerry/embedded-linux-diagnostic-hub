@@ -1,7 +1,7 @@
 name: Linux installed offline launch and busy refusal diagnostic
 on:
     push:
-        branches: [ci/v060-menu-proc-owner-20261222]
+        branches: [ci/v060-menu-proc-owner-pins-20261222]
 permissions:
     contents: read
 jobs:
@@ -34,16 +34,18 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 8b0e0a6073b8c3ab97486b9a525be8d51e18c368
-                  test "$(git rev-parse HEAD^^{tree})" = 29e4f234c2edf78b6b13730c0af4794e96a486a4
+                  test "$(git rev-parse HEAD^)" = e0d21b69faf858e3d4a463fd7b383751cafb899a
+                  test "$(git rev-parse HEAD^^{tree})" = e113839fa45aa672514e9647babc72d577c76b7e
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/linux-menu-offline-busy-diagnostic.yml \
-                    electron/linux-native-backend.ts \
-                    tests/linux-native-backend.test.ts)
+                    tests/linux-initial-finalize.test.ts \
+                    tests/linux-initial-uninstall.test.ts \
+                    tests/linux-launch-retirement.test.ts \
+                    tests/linux-permanent-setup.test.ts)
                   test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
-                  "$HUB_PRIVATE_NODE" --import tsx --test tests/linux-initial-uninstall.test.ts tests/linux-native-backend.test.ts tests/linux-permanent-setup.test.ts tests/linux-menu-diagnostic-record.test.mjs
+                  "$HUB_PRIVATE_NODE" --import tsx --test tests/linux-initial-finalize.test.ts tests/linux-initial-uninstall.test.ts tests/linux-launch-retirement.test.ts tests/linux-native-backend.test.ts tests/linux-permanent-setup.test.ts tests/linux-menu-diagnostic-record.test.mjs
             - name: Build and verify private packaged Linux candidate
               shell: bash
               timeout-minutes: 12

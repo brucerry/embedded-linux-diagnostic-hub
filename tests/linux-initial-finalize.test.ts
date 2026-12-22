@@ -230,7 +230,7 @@ const owned = subject(
 const fixtureSource = read(new URL('tests/linux-native-backend.test.ts', root));
 assert.equal(
     hash(fixtureSource),
-    '9527906f2ea594248f8d3d342052127e5ebb3d784a16e522f0f19822e1000183',
+    'ecf4216c352ac1893018013223a4c514be084f270b1c755c7853eafda21723e6',
 );
 const tree = ts.createSourceFile(
         'fixed-memory-fixture.ts',
