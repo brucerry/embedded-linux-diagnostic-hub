@@ -113,13 +113,16 @@ test('portable production website works at a nested URL on desktop and mobile', 
         ).toBe(true);
         expect(errors).toEqual([]);
         const gateway = await gatewayFixture(undefined, { origin: `http://127.0.0.1:${port}` });
+        const requests: { path: string; method: string; status: number }[] = [];
         try {
             // The production CSP requires HTTPS. Bridge a mocked HTTPS origin to the loopback
             // fixture rather than relaxing the shipped policy for this test.
             await page.route('https://clock-gateway.test/**', async (route) => {
                 const request = route.request();
                 const pathname = new URL(request.url()).pathname;
+                const safePath = pathname.replace(/[0-9a-f-]{24,}/gi, '<id>');
                 if (pathname.endsWith('/clock') || pathname.endsWith('/terminal')) {
+                    requests.push({ path: safePath, method: request.method(), status: 404 });
                     await route.fulfill({
                         status: 404,
                         headers: { 'Access-Control-Allow-Origin': `http://127.0.0.1:${port}` },
@@ -133,6 +136,11 @@ test('portable production website works at a nested URL on desktop and mobile', 
                     request.method(),
                     request.postData() ? request.postDataJSON() : undefined,
                 );
+                requests.push({
+                    path: safePath,
+                    method: request.method(),
+                    status: response.status,
+                });
                 await route.fulfill({
                     status: response.status,
                     headers: Object.fromEntries(response.headers),
@@ -151,7 +159,41 @@ test('portable production website works at a nested URL on desktop and mobile', 
             await expect(modal.locator('.fingerprint-panel code')).toHaveText(gateway.pinned);
             await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
             await modal.getByRole('button', { name: 'Connect via SSH' }).click();
-            await expect(modal).not.toBeVisible();
+            try {
+                await expect(modal).not.toBeVisible();
+            } catch (error) {
+                const formError = (await modal.locator('.form-error').allTextContents()).join(' ');
+                const safe = [
+                    gateway.token,
+                    gateway.options.password,
+                    gateway.options.username,
+                    gateway.options.host,
+                ]
+                    .filter((value): value is string => Boolean(value))
+                    .reduce(
+                        (value, credential) => value.split(credential).join('<redacted>'),
+                        formError,
+                    )
+                    .slice(0, 300);
+                console.log(
+                    'PORTABILITY_CONNECTION_OBSERVED',
+                    JSON.stringify({
+                        requests: requests.slice(-40),
+                        formError: safe,
+                        connectDisabled: await modal
+                            .locator('button')
+                            .evaluateAll((buttons) =>
+                                buttons
+                                    .filter((button) =>
+                                        /Connect via SSH|Connecting/.test(button.textContent ?? ''),
+                                    )
+                                    .map((button) => (button as HTMLButtonElement).disabled),
+                            ),
+                        fingerprintVisible: await modal.locator('.fingerprint-panel').isVisible(),
+                    }),
+                );
+                throw error;
+            }
             await expect(
                 page.getByRole('region', { name: 'Device time', exact: true }),
             ).toContainText('Device time unavailable');

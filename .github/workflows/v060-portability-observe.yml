@@ -1,0 +1,37 @@
+name: Hub production portability connection diagnostic
+on:
+    push:
+        branches: [ci/v060-portability-observe-20261222]
+permissions:
+    contents: read
+jobs:
+    portability:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact frozen base and diagnostic-only changes
+              run: |
+                  test "$(git rev-parse HEAD^)" = 4fa98f4048f1904506b3c3882b98064336b4077b
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-portability-observe.yml tests/portability/website.spec.ts)
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: npx playwright install --with-deps chromium firefox webkit
+            - run: npm run test:portability
+            - run: npm run build:web
+            - run: npm run package:web
+            - run: npm run package:launchers
+            - run: npm run package:gateway
+            - run: npm run checksums
