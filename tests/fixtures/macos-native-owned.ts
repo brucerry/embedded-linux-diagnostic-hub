@@ -608,6 +608,27 @@ class MainInspector {
         await this.send('Runtime.enable', {});
         await this.owner.wait(this.context.promise, 'main-context');
     }
+    async installOfflineBeforeResume(
+        fn: (electron: typeof import('electron')) => { scheduled: true },
+    ): Promise<void> {
+        const contextId = await this.owner.wait(this.context.promise, 'main-context');
+        // A paused target cannot settle an awaited inspector promise until it resumes.
+        // This fixed callback registers the hook and returns a synchronous acknowledgement.
+        const expression = `(()=>{const __name=(v)=>v;const fn=(${fn.toString()});return fn(require('electron'));})()`;
+        const reply = await this.send('Runtime.evaluate', {
+            contextId,
+            expression,
+            includeCommandLineAPI: true,
+            awaitPromise: false,
+            returnByValue: true,
+        });
+        if (reply.exceptionDetails) {
+            this.owner.freeze('offline-hook-evaluate-exception');
+            throw Error('offline-hook-evaluate-exception');
+        }
+        assert.equal(reply.result?.type, 'object');
+        assert.deepEqual(reply.result?.value, { scheduled: true });
+    }
     async evaluate<R, A>(
         fn: (electron: typeof import('electron'), arg: A) => R,
         arg?: A,
@@ -772,20 +793,18 @@ export class OwnedDesktop {
             this.main = new MainInspector(this.owner, this.mainLink);
             await this.owner.wait(this.main.initialize(), 'main-initialize', until);
             if (this.options.offline) {
-                const scheduled = await this.main.evaluate(({ app, session }) => {
+                await this.main.installOfflineBeforeResume(({ app, BrowserWindow, session }) => {
                     const state = { applied: false, readyBeforeWindow: false };
                     (globalThis as any).__hubInstallerOffline = state;
                     const apply = () => {
                         session.defaultSession.enableNetworkEmulation({ offline: true });
                         state.applied = true;
-                        state.readyBeforeWindow =
-                            require('electron').BrowserWindow.getAllWindows().length === 0;
+                        state.readyBeforeWindow = BrowserWindow.getAllWindows().length === 0;
                     };
                     if (app.isReady()) apply();
                     else void app.whenReady().then(apply);
                     return { scheduled: true };
                 });
-                assert.equal(scheduled.scheduled, true);
                 await this.main.send('Runtime.runIfWaitingForDebugger', {});
             }
             const url = await this.owner.wait(

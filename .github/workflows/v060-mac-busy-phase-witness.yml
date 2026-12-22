@@ -1,7 +1,7 @@
-name: Mac busy inspector diagnostic and owned normal quit
+name: Mac busy synchronous offline hook and owned normal quit
 on:
     push:
-        branches: [ci/v060-mac-busy-inspector-witness-20261222]
+        branches: [ci/v060-mac-busy-offline-hook-witness-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,13 +26,12 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 636ad288cd535135965dece456ea885034e265ba
-                  test "$(git rev-parse 'HEAD^^{tree}')" = a3f70ad2491d1f7e11a0b91eeca526f3b476e35d
+                  test "$(git rev-parse HEAD^)" = 44d6c3d885b9ae5ebe8ab375eb48010de93cf4d3
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 232d1f4c459ce93d00eb4d0cdad8d430997e1f00
                   test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-mac-busy-phase-witness.yml \
-                    tests/fixtures/macos-native-owned.ts \
-                    tests/macos-installer-smoke.mjs)
+                    tests/fixtures/macos-native-owned.ts)
             - run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
             - run: node --test tests/macos-install-payload-evidence.test.mjs
