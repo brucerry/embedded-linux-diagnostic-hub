@@ -372,12 +372,18 @@ function createBackend(
         )
             fail('NATIVE_DIRECTORY_IDENTITY');
     };
-    const regular = (value: Stats, cap: number, privateFile: boolean) => {
+    const regular = (value: Stats, cap: number, privateFile: boolean, procStat = false) => {
+        // Linux can expose a non-dumpable process's kernel stat inode as root-owned,
+        // or overflowuid-owned inside a user namespace, while its PID directory is
+        // still owned by that process. Only the read-only kernel stat path admits
+        // that ownership shape; ordinary payload, journal and menu files never do.
+        const kernelProcOwner =
+            procStat && (value.uid === 0 || value.uid === 65534) && (value.mode & 0o7777) === 0o444;
         if (
             !value.isFile() ||
             value.isSymbolicLink() ||
             value.nlink !== 1 ||
-            value.uid !== plan.host.uid ||
+            (value.uid !== plan.host.uid && !kernelProcOwner) ||
             !Number.isSafeInteger(value.ino) ||
             value.ino <= 0 ||
             !Number.isSafeInteger(value.dev) ||
@@ -486,7 +492,7 @@ function createBackend(
         privateFile: boolean,
         proc = false,
     ) => {
-        regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile);
+        regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile, proc);
         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
             active = fstat(fd);
         if (!sameInode(before, active)) fail('NATIVE_READ_CHANGED');
@@ -510,6 +516,8 @@ function createBackend(
         return buffer.subarray(0, total);
     };
     const read = (file: string, cap: number, privateFile = true, proc = false) => {
+        if (proc && (!/^\/proc\/[1-9][0-9]*\/stat$/.test(file) || privateFile || cap !== PROC_TEXT))
+            fail('NATIVE_PROC_PATH');
         const parent = pin(path.posix.dirname(file)),
             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
             bytes = readAnchored(anchored, stat(anchored), cap, privateFile, proc);

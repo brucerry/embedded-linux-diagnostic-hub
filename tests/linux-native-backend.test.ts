@@ -610,6 +610,51 @@ test('activity implementation marks owned active executable or inaccessible proc
         assert.equal(result.activity.stage, inaccessible ? 'unknown' : 'inactive');
     }
 });
+test('read-only non-dumpable kernel stat permits root or overflow owner without weakening payload identity', async () => {
+    for (const uid of [0, 65534]) {
+        const f = fixture(),
+            b = f.backend();
+        f.node('/proc/777/stat').uid = uid;
+        f.node('/proc/777/stat').mode = 0o100444;
+        const observed = await b.effects.observe(b.scope);
+        assert.equal(observed.activity.root, 'inactive');
+        assert.equal(b.diagnostics().failed, false);
+    }
+    for (const problem of ['foreign-uid', 'writable-stat', 'foreign-payload'] as const) {
+        const f = fixture(),
+            b = f.backend();
+        if (problem === 'foreign-uid') f.node('/proc/777/stat').uid = 1234;
+        if (problem === 'writable-stat') {
+            f.node('/proc/777/stat').uid = 0;
+            f.node('/proc/777/stat').mode = 0o100644;
+        }
+        if (problem === 'foreign-payload') {
+            f.node(f.plan.host.sourceRoot + '/app/diagnostic-hub').uid = 0;
+            f.node(f.plan.host.sourceRoot + '/app/diagnostic-hub').mode = 0o100444;
+        }
+        await assert.rejects(b.effects.observe(b.scope), /NATIVE_REGULAR_IDENTITY/);
+        assert.equal(
+            f.calls.some((call) => ['write', 'mkdir', 'move-noreplace'].includes(call)),
+            false,
+        );
+    }
+});
+test('foreign non-dumpable process with inaccessible executable never admits inactivity', async () => {
+    const f = fixture(),
+        b = f.backend();
+    f.file('/proc/888/stat', procStat(888), 0o444, 0).proc = true;
+    f.node('/proc/888').uid = 1000;
+    const executable = f.file('/proc/888/exe', '', 0o777);
+    executable.kind = 'link';
+    executable.target = f.plan.root + '/app/diagnostic-hub';
+    f.setHook((name, file) => {
+        if (name === 'readlink' && file === '/proc/888/exe')
+            throw Object.assign(Error('private'), { code: 'EACCES' });
+    });
+    const observed = await b.effects.observe(b.scope);
+    assert.deepEqual(observed.activity, { root: 'unknown', stage: 'unknown', previous: 'unknown' });
+});
+
 test('kernel deadline retains server and late event cannot fabricate a lease or trigger cleanup', async () => {
     const f = fixture(),
         b = f.backend();
