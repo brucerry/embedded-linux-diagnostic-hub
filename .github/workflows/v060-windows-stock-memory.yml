@@ -1,7 +1,7 @@
-name: Windows standard-user Node execution boundary precursor
+name: Windows standard-user nested PowerShell boundary trace
 on:
     push:
-        branches: [ci/v060-windows-stock-node-execution-20261223]
+        branches: [ci/v060-windows-stock-node-nested-trace-20261223]
 permissions:
     contents: read
 jobs:
@@ -26,19 +26,20 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-node-execution-20261223
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-node-nested-trace-20261223
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = 4a553115cb7aaaf0106c018565717596179824e3
-                  test "$(git rev-parse HEAD^^{tree})" = d6a09ec0a3203259d47eaf1eec7cfb0c9c3177a1
+                  test "$(git rev-parse HEAD^)" = f964cde319eb6ba2a07dd1facc4b357622962d37
+                  test "$(git rev-parse HEAD^^{tree})" = e2da9941d730c8c09ba9e2fa2e7d5f3dca923ea7
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-windows-stock-memory.yml \
-                    A tests/fixtures/windows-stock-node-precursor.mts \
-                    A tests/fixtures/windows-stock-node-precursor.ps1 \
+                    A tests/fixtures/windows-stock-node-nested-status.mjs \
+                    M tests/fixtures/windows-stock-node-precursor.mts \
+                    M tests/fixtures/windows-stock-node-precursor.ps1 \
                     M tests/native-windows-stock-memory.diagnostic.mts \
-                    A tests/windows-stock-node-precursor.test.mjs)
+                    M tests/windows-stock-node-precursor.test.mjs)
                   node --test tests/windows-stock-memory.test.mjs tests/windows-stock-node-precursor.test.mjs
             - name: Use canonical runner scratch for packaging
               shell: pwsh
@@ -46,7 +47,7 @@ jobs:
                   $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
                   if ($LASTEXITCODE -ne 0 -or !$p) { throw 'Canonical scratch unavailable.' }
                   foreach($key in @('TEMP','TMP','TMPDIR')) { "$key=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
-            - name: Observe distinct staged Node execution boundaries under standard account
+            - name: Identify nested PowerShell refusal under proven standard Node route
               shell: pwsh
               env:
                   HUB_SETUP_NODE_VERSION: ${{ steps.selected_node.outputs.node-version }}
@@ -173,7 +174,7 @@ jobs:
                     if ($nodeCopy -cne $nodeSHA.ToLowerInvariant() -or (Get-FileHash -LiteralPath $selectedNode).Hash -cne $nodeSHA) { throw 'Original Node changed while staging.' }
                     $predicate='none'
                     $phase='copy-exact-diagnostic-files'
-                    foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1','tests/fixtures/windows-stock-node-precursor.mts','tests/fixtures/windows-stock-node-precursor.ps1')) {
+                    foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1','tests/fixtures/windows-stock-node-precursor.mts','tests/fixtures/windows-stock-node-precursor.ps1','tests/fixtures/windows-stock-node-nested-status.mjs')) {
                       [void](CopyExact (Join-Path $repo $file) (Join-Path $root $file))
                     }
                     $childScript=Join-Path $root 'stock-child.ps1'
@@ -264,7 +265,7 @@ jobs:
                   a.equal(fs.readFileSync(0,'utf8'),'RUN_HUB_STOCK_MEMORY\r\n');
                   a.equal(process.platform,'win32'); a.equal(process.arch,'x64');
                   a.equal(process.env.GITHUB_REPOSITORY,'brucerry/embedded-linux-diagnostic-hub');
-                  a.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-windows-stock-node-execution-20261223');
+                  a.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-windows-stock-node-nested-trace-20261223');
                   a.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted'); a.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
                   a.equal(fs.realpathSync.native(process.execPath).toLowerCase(),fs.realpathSync.native(process.env.HUB_TEST_NODE_IMAGE).toLowerCase());
                   a.ok(fs.statSync(process.execPath).size>0&&fs.statSync(process.execPath).size<=512*1024*1024);
@@ -313,7 +314,7 @@ jobs:
                         }
                         if (-not ($child.HasExited -and $done[0] -and $done[1])) { throw 'Child did not terminate ordinarily.' }
                         if ($child.ExitCode -ne 0 -or $texts[1].Length -ne 0) {
-                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NODE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|module|nested-ps) STATUS=(timeout|not-found|access|assertion|child-exit|other)$' })
+                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NODE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|module|nested-node-image|nested-ps-path|nested-spawn|nested-passive-deadline|nested-output-cap|nested-child-exit|nested-child-scope|nested-child-sid|nested-child-admin|nested-child-session|nested-child-image|nested-child-profile-registry|nested-child-profile-path|nested-child-output|nested-stdout|nested-stderr) STATUS=(timeout|not-found|access|assertion|child-exit|other)$' })
                           if ($finite.Count -eq 1) { Write-Output $finite[0] }
                           else { Write-Output 'HUB_WINDOWS_STOCK_NODE_PHASE=unclassified STATUS=other' }
                         }
@@ -330,10 +331,6 @@ jobs:
                     }
                     $phase='standard-native-canary'
                     StandardChild 'canary' 'HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary'
-                    $phase='standard-node-bootstrap'
-                    StandardChild 'node-bootstrap' 'HUB_WINDOWS_STOCK_MEMORY=node-bootstrap'
-                    $phase='standard-node-module'
-                    StandardChild 'node-module' 'HUB_WINDOWS_STOCK_MEMORY=node-module'
                     $phase='standard-node-nested-ps'
                     StandardChild 'node-nested-ps' 'HUB_WINDOWS_STOCK_MEMORY=node-nested-ps'
                     $phase='standard-node-native-capability'

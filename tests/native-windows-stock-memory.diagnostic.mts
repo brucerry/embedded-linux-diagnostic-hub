@@ -98,7 +98,7 @@ async function main() {
         assert.deepEqual(args, ['--native-node-capability']);
         assert.equal(
             process.env.GITHUB_REF,
-            'refs/heads/ci/v060-windows-stock-node-execution-20261223',
+            'refs/heads/ci/v060-windows-stock-node-nested-trace-20261223',
         );
         assert.equal(readFileSync(0, 'utf8'), 'RUN_HUB_STOCK_MEMORY\r\n');
         const ownImage = process.env.HUB_TEST_NODE_IMAGE;
