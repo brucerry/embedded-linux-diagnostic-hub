@@ -9,7 +9,7 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../gateway/server.ts', import.meta.url), 'utf8');
 assert.equal(
     createHash('sha256').update(source).digest('hex'),
-    'f3115e20ba709d164c50ef01c2c2fca784d6b4577d568bcc0d8165b3d214e6c5',
+    '8bbabeef3e7b3edfa00bbfc554a4922c78356384f31c52072532f366b2ede116',
 );
 const tree = ts.createSourceFile(
     'actual-gateway-server.ts',
@@ -149,6 +149,7 @@ function fixture(options: { autoHttpClose?: boolean } = {}) {
         name: string,
         control: {
             disconnectFailure?: { value: unknown };
+            terminal?: ReturnType<typeof deferred>;
             join?: ReturnType<typeof deferred>;
             console?: ReturnType<typeof deferred>;
             onDisconnect?: () => void;
@@ -160,6 +161,10 @@ function fixture(options: { autoHttpClose?: boolean } = {}) {
             consoleCalls = 0;
         const value = {
             consoleBusy: Boolean(control.consoleBusy),
+            retireGatewayTerminals() {
+                events.push(name + ':terminal');
+                return control.terminal?.promise ?? Promise.resolve();
+            },
             disconnect() {
                 disconnects++;
                 events.push(name + ':disconnect');
@@ -209,17 +214,24 @@ function fixture(options: { autoHttpClose?: boolean } = {}) {
     };
 }
 
-test('retirement is registered before disconnect and preserves disconnect-then-join pending/success ownership', async () => {
+test('retirement is registered before disconnect and preserves terminal-then-disconnect-then-join pending/success ownership', async () => {
     const f = fixture(),
+        terminal = deferred(),
         joined = deferred(),
-        ssh = f.ssh('owned', { join: joined });
+        ssh = f.ssh('owned', { terminal, join: joined });
     const task = f.retireSession(ssh.value),
         observed = outcome(task);
     assert.equal(f.retiringSessions.get(ssh.value), task);
     assert.equal(f.retireSession(ssh.value), task);
     assert.equal(ssh.counts().disconnects, 0);
     await turns();
-    assert.deepEqual(f.events, ['owned:disconnect', 'owned:join']);
+    assert.deepEqual(f.events, ['owned:terminal']);
+    assert.equal(f.retireSession(ssh.value), task);
+    assert.equal(f.ownedSessions.has(ssh.value), true);
+    assert.equal(ssh.counts().disconnects, 0);
+    terminal.resolve();
+    await turns();
+    assert.deepEqual(f.events, ['owned:terminal', 'owned:disconnect', 'owned:join']);
     assert.equal(f.ownedSessions.has(ssh.value), true);
     assert.equal(f.retiringSessions.size, 1);
     joined.resolve();
@@ -429,4 +441,39 @@ test('normal successful close retains existing zero-owner and map-clear behavior
         clearCalls: 1,
         unrefCalls: 1,
     });
+});
+
+test('terminal failure joins normal cleanup but retains ownership and the exact reason without retry', async () => {
+    for (const raw of [undefined, Error('authored terminal failure')]) {
+        const f = fixture(),
+            terminal = deferred(),
+            joined = deferred(),
+            ssh = f.ssh('terminal-failed', { terminal, join: joined }),
+            task = f.retireSession(ssh.value),
+            observed = outcome(task);
+        let completed = false;
+        void observed.then(() => {
+            completed = true;
+        });
+        await turns();
+        assert.deepEqual(f.events, ['terminal-failed:terminal']);
+        terminal.reject(raw);
+        await turns();
+        assert.deepEqual(f.events, [
+            'terminal-failed:terminal',
+            'terminal-failed:disconnect',
+            'terminal-failed:join',
+        ]);
+        assert.equal(completed, false);
+        assert.equal(f.ownedSessions.has(ssh.value), true);
+        assert.equal(f.retireSession(ssh.value), task);
+        joined.resolve();
+        const result = await observed;
+        assert.equal(result.rejected, true);
+        if ('error' in result) assert.equal(result.error, raw);
+        assert.equal(f.retiringSessions.get(ssh.value), task);
+        assert.equal(f.ownedSessions.has(ssh.value), true);
+        assert.equal(f.retireSession(ssh.value), task);
+        assert.deepEqual(ssh.counts(), { disconnects: 1, joins: 1, consoleCalls: 0 });
+    }
 });
