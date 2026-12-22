@@ -15,6 +15,12 @@ import {
     readMacOfflineRecords,
 } from './macos-offline-lifecycle.mjs';
 
+import {
+    LINUX_FOLDER_CASES,
+    inspectLinuxFolderInstaller,
+} from './linux-folder-installer-lifecycle.mjs';
+import { inspectMacInstallPayload } from './macos-install-payload-evidence.mjs';
+
 export const INSTALLER_CASE_LIMIT = 128 * 1024;
 const hashPattern = /^[a-f0-9]{64}$/;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -97,6 +103,18 @@ export function inspectInstallerCaseObservation(value, item, expected) {
     assert.equal(packages.length, 1, 'Missing exact installer package binding.');
     assert.deepEqual(value.package, packages[0], 'Installer case belongs to a different package.');
     assert.match(value.package.sha256, hashPattern);
+    if (
+        expected.lane === 'linux-x64' &&
+        Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&
+        value.observation?.kind === LINUX_FOLDER_CASES[item.id]
+    )
+        return inspectLinuxFolderInstaller(value.observation, item, expected);
+    if (
+        expected.lane.startsWith('darwin-') &&
+        item.id === 'macos-bundle:install' &&
+        value.observation?.kind === 'macos-helper-install-payload/v1'
+    )
+        return inspectMacInstallPayload(value.observation, item, expected);
     if (expected.lane.startsWith('darwin-') && item.id === 'macos-bundle:offline-launch')
         return value.observation?.kind === 'macos-owned-offline-launch/v2'
             ? inspectMacOfflinePayload(value.observation, item, expected)
@@ -132,6 +150,7 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
     validateInstallerRun(receipt, expected);
     validateInstallerReferences(receipt);
     const observations = [];
+    const linuxFolderLineages = new Map();
     for (const item of receipt.cases) {
         const ref = item.lifecycleEvidence;
         const bytes = await readBytes(ref.path, INSTALLER_CASE_LIMIT);
@@ -158,7 +177,24 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             await readWindowsNativeOwnedRecords(value.observation, readBytes);
         if (value.observation?.kind === 'windows-native-owned-runtime/v2')
             await readWindowsNativeOwnedSiblingRecords(value.observation, readBytes);
+        if (
+            expected.lane === 'linux-x64' &&
+            Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&
+            value.observation?.kind === LINUX_FOLDER_CASES[item.id]
+        )
+            linuxFolderLineages.set(item.id, value.observation.lineage);
         observations.push({ caseId: item.id, status });
+    }
+    if (linuxFolderLineages.has('linux-folder:remove')) {
+        assert.ok(
+            linuxFolderLineages.has('linux-folder:install'),
+            'Missing Linux install lineage.',
+        );
+        assert.deepEqual(
+            linuxFolderLineages.get('linux-folder:remove'),
+            linuxFolderLineages.get('linux-folder:install'),
+            'Linux remove case does not match same-run install lineage.',
+        );
     }
     return { status: 'installer-lifecycle-unqualified', releaseAcceptance: false, observations };
 }

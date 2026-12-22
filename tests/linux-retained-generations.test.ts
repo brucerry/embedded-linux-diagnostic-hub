@@ -168,7 +168,7 @@ const fixtureUrl = new URL('tests/linux-permanent-setup.test.ts', root);
 const fixtureSource = read(fixtureUrl);
 assert.equal(
     createHash('sha256').update(fixtureSource).digest('hex'),
-    '658fa1ef92f99469e61a7b10152a7918e6b7d14fd54e422d310a4a149846bd64',
+    'a8556665fdfe1dbb085faf21eb815d64d7b8561fec63bae687598411737684f3',
 );
 const fixtureTree = ts.createSourceFile(
     'fixed-permanent-fixture.ts',

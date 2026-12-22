@@ -24,7 +24,7 @@ import type { LinuxSetupReadiness } from '../shared/types.ts';
 const pins = {
     'electron/main.ts': '00e61d84ff7364a40f9d7c598736f0c3f4820d0b821354d5c4ed1e05d912ba30',
     'electron/linux-native-backend.ts':
-        'd4314a64a81755cfc249db7a6ea48f053c33e9d9191c2b2c4c70b8406d092c76',
+        '636f829c642804ddb6420aae3579d29286cb5579a170af0df4189257be210b49',
     'electron/linux-transaction-model.ts':
         '28b174204047d2132a35e13414f7dfeb3ea4391151382d0d1626a358112d872a',
 };

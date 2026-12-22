@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+export const LINUX_FOLDER_CASES = Object.freeze({
+    'linux-folder:install': 'linux-native-folder-install/v1',
+    'linux-folder:remove': 'linux-native-folder-remove/v1',
+});
+const SHA = /^[a-f0-9]{64}$/;
+const PKG = 'Diagnostic-Hub-linux-x64.tar.gz';
+const limit = 2 * 1024 ** 3;
+function keys(value, list) {
+    assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+    assert.deepEqual(Object.keys(value).sort(), [...list].sort());
+}
+function digest(value, maximum) {
+    keys(value, ['bytes', 'sha256']);
+    assert.ok(Number.isSafeInteger(value.bytes) && value.bytes > 0 && value.bytes <= maximum);
+    assert.match(value.sha256, SHA);
+}
+function inventory(value) {
+    keys(value, ['files', 'bytes', 'sha256']);
+    digest({ bytes: value.bytes, sha256: value.sha256 }, limit);
+    assert.ok(Number.isSafeInteger(value.files) && value.files >= 2 && value.files <= 20000);
+}
+/** Closed semantics for one real native-folder test projection. Does not authenticate
+ * producer, finalize active journal, cover AppImage or qualify the final release. */
+export function inspectLinuxFolderInstaller(observation, item, expected) {
+    assert.equal(expected.lane, 'linux-x64');
+    assert.ok(Object.hasOwn(LINUX_FOLDER_CASES, item.id));
+    assert.equal(observation.kind, LINUX_FOLDER_CASES[item.id]);
+    const installing = item.id === 'linux-folder:install';
+    keys(observation, ['kind', 'archiveInput', 'lineage', 'effect']);
+    const archives = expected.artifacts.filter((record) => record.name === PKG);
+    assert.equal(archives.length, 1, 'Require independently selected Linux archive.');
+    keys(observation.archiveInput, ['name', 'bytes', 'sha256']);
+    assert.deepEqual(observation.archiveInput, archives[0]);
+    digest({ bytes: archives[0].bytes, sha256: archives[0].sha256 }, limit);
+    const { lineage, effect } = observation;
+    keys(lineage, [
+        'manifest',
+        'envelopeDescriptor',
+        'normalizedEnvelopeManifest',
+        'record',
+        'owner',
+        'journal',
+        'menu',
+        'inventory',
+    ]);
+    for (const [key, size] of [
+        ['manifest', 4 * 1024 ** 2],
+        ['envelopeDescriptor', 4 * 1024 ** 2],
+        ['normalizedEnvelopeManifest', 4 * 1024 ** 2],
+        ['record', 16384],
+        ['owner', 16384],
+        ['journal', 8192],
+        ['menu', 8192],
+    ])
+        digest(lineage[key], size);
+    assert.deepEqual(lineage.manifest, lineage.normalizedEnvelopeManifest);
+    inventory(lineage.inventory);
+    assert.equal(effect.exitCode, 0);
+    assert.equal(effect.signal, null);
+    if (installing) {
+        keys(effect, [
+            'exitCode',
+            'signal',
+            'explicitConfirmation',
+            'initialTargetAbsent',
+            'phase',
+            'declaredMenu',
+            'installedInventory',
+        ]);
+        assert.equal(effect.explicitConfirmation, true);
+        assert.equal(effect.initialTargetAbsent, true);
+        assert.equal(effect.phase, 'candidate-active');
+        assert.deepEqual(effect.declaredMenu, lineage.menu);
+        inventory(effect.installedInventory);
+        assert.deepEqual(effect.installedInventory, lineage.inventory);
+        return 'archive-envelope-and-complete-installed-inventory-consistent-unqualified';
+    }
+    keys(effect, [
+        'exitCode',
+        'signal',
+        'explicitConfirmation',
+        'payloadAbsent',
+        'shortcutAbsent',
+        'archivedJournal',
+        'retainedMenuAbsent',
+        'unrelatedBefore',
+        'unrelatedAfter',
+        'profileSentinelBefore',
+        'profileSentinelAfter',
+    ]);
+    assert.equal(effect.explicitConfirmation, true);
+    assert.equal(effect.payloadAbsent, true);
+    assert.equal(effect.shortcutAbsent, true);
+    assert.equal(effect.retainedMenuAbsent, true);
+    for (const key of [
+        'archivedJournal',
+        'unrelatedBefore',
+        'unrelatedAfter',
+        'profileSentinelBefore',
+        'profileSentinelAfter',
+    ])
+        digest(effect[key], 8192);
+    assert.deepEqual(effect.archivedJournal, lineage.journal);
+    assert.deepEqual(effect.unrelatedAfter, effect.unrelatedBefore);
+    assert.deepEqual(effect.profileSentinelAfter, effect.profileSentinelBefore);
+    return 'owned-removal-and-profile-sentinel-consistent-unqualified';
+}

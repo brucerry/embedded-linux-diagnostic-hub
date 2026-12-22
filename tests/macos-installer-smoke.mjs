@@ -10,6 +10,7 @@ import {
     rm,
     realpath,
     open,
+    lstat,
 } from 'node:fs/promises';
 import { tmpdir, release as osRelease } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,15 @@ import {
     macInstallerPublishRoot,
     macInstallerAllocationDiagnostic,
 } from '../scripts/lib/macos-installer-observation.mjs';
+import {
+    inspectMacInstallPayload,
+    caseId as initialInstallCase,
+} from '../scripts/lib/macos-install-payload-evidence.mjs';
+import {
+    sampleMacArchive,
+    macPayloadIdentity,
+    inventoryMacPayload,
+} from '../scripts/lib/macos-payload-identity.mjs';
 import path from 'node:path';
 import http from 'node:http';
 import { chromium, expect } from '@playwright/test';
@@ -49,6 +59,13 @@ export async function runMacInstallerSmoke() {
     assert.equal(original.version, version);
     if (process.env.GITHUB_SHA) assert.equal(process.env.GITHUB_SHA, sourceCommit);
     const context = { version, sourceCommit, sourceTree };
+    const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
+    const runId = process.env.GITHUB_RUN_ID;
+    const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
+    if (witnessEnabled) {
+        assert.match(runId ?? '', /^[1-9][0-9]{0,31}$/);
+        assert.match(runAttempt ?? '', /^[1-9][0-9]{0,31}$/);
+    }
     const runtime = {
         platform: process.platform,
         arch,
@@ -258,9 +275,102 @@ export async function runMacInstallerSmoke() {
         await assert.rejects(readFile(path.join(target, 'Contents/Resources/app.asar')));
         verified();
         start('initial-install');
+        const fixtureArchive = path.join(fixture, payload);
+        const archive = artifact(payload);
+        const helperArtifact = artifact('download-run-macos.sh');
+        const observeInputs = async () => {
+            const archiveInput = { name: payload, ...(await sampleMacArchive(fixtureArchive)) };
+            const helperInput = await hashFile(helper, 'download-run-macos.sh');
+            const fixtureManifest = JSON.parse(
+                await readFile(path.join(fixture, 'macos-build-info-' + arch + '.json'), 'utf8'),
+            );
+            assert.deepEqual(fixtureManifest, original, 'Consumed fixture manifest differs.');
+            assert.equal(
+                await readFile(path.join(fixture, payload + '.sha256'), 'utf8'),
+                archive.sha256 + '  ' + payload + '\n',
+                'Fixture checksum differs from selected package.',
+            );
+            assert.deepEqual(archiveInput, archive, 'Fixture ZIP differs from selected package.');
+            assert.deepEqual(
+                helperInput,
+                helperArtifact,
+                'Executed helper differs from selected helper.',
+            );
+            return { archiveInput, helper: helperInput };
+        };
+        const inputs = witnessEnabled ? await observeInputs() : null;
+        if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
         result = run();
         assert.equal(result.status, 0, result.stderr + result.stdout);
         const previous = await readFile(path.join(target, 'Contents/Resources/app.asar'));
+        if (inputs) {
+            assert.deepEqual(
+                await observeInputs(),
+                inputs,
+                'Installer inputs changed during execution.',
+            );
+            const lane = 'darwin-' + arch;
+            const payloadIdentity = macPayloadIdentity(await inventoryMacPayload(target));
+            const observation = {
+                kind: 'macos-helper-install-payload/v1',
+                initialBundleAbsent: true,
+                installMode: 'fixture-mediated-no-launch',
+                ...inputs,
+                helperReturn: {
+                    exitCode: result.status,
+                    signal: result.signal,
+                    error: result.error ? 'spawn-error' : null,
+                },
+                shippingBuildInfo: original,
+                installedPayload: {
+                    schemaVersion: 1,
+                    kind: 'macos-installed-payload-sample',
+                    caseId: initialInstallCase,
+                    ...context,
+                    archive,
+                    payloadIdentity,
+                    qualification: false,
+                },
+            };
+            const verdict = inspectMacInstallPayload(
+                observation,
+                { id: initialInstallCase },
+                { ...context, lane, artifacts },
+            );
+            const bytes = Buffer.from(
+                JSON.stringify({
+                    schemaVersion: 1,
+                    kind: 'installer-case-observation',
+                    ...context,
+                    runId,
+                    runAttempt,
+                    lane,
+                    caseId: initialInstallCase,
+                    package: archive,
+                    observation,
+                }) + '\n',
+            );
+            assert.ok(bytes.length <= 128 * 1024);
+            const evidence = path.join(root, 'initial-install-witness', 'cases', 'macos-bundle');
+            await mkdir(evidence, { recursive: true, mode: 0o700 });
+            const witness = path.join(evidence, 'install.json');
+            await writeFile(witness, bytes, { flag: 'wx', mode: 0o600 });
+            assert.ok(!/[\r\n]/.test(witness));
+            if (process.env.GITHUB_ENV)
+                await writeFile(
+                    process.env.GITHUB_ENV,
+                    'HUB_MAC_INITIAL_INSTALL_WITNESS_PATH=' + witness + '\n',
+                    { flag: 'a' },
+                );
+            console.log(
+                JSON.stringify({
+                    macInitialInstallWitness: verdict,
+                    bytes: bytes.length,
+                    sha256: digest(bytes),
+                    releaseAcceptance: false,
+                }),
+            );
+        }
         const userData = path.join(root, 'user-data');
         await mkdir(userData);
         await writeFile(path.join(userData, 'preserved.txt'), 'user data');

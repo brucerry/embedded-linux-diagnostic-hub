@@ -20,7 +20,7 @@ const root = new URL('../', import.meta.url),
     hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex'),
     baseURL = new URL('tests/linux-initial-finalize.test.ts', root),
     raw = readFileSync(baseURL, 'utf8');
-assert.equal(hash(raw), 'd7a6b14a5580017fac1e11c7876269eaf180e5531fbbe83dfaf82f1d4c0a7a25');
+assert.equal(hash(raw), 'e41ade39284650349e65aab43977a0c6c3da0b82be22f832f28b49ef69267e80');
 const tree = ts.createSourceFile('fixed-finalize-prefix.ts', raw, ts.ScriptTarget.ES2022, true),
     first = tree.statements.find(
         (node) =>
