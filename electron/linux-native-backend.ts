@@ -372,23 +372,31 @@ function createBackend(
         )
             fail('NATIVE_DIRECTORY_IDENTITY');
     };
-    const regular = (value: Stats, cap: number, privateFile: boolean, context = 'OTHER') => {
-        const failed = [
-            ['TYPE', !value.isFile() || value.isSymbolicLink()],
-            ['LINK', value.nlink !== 1],
-            ['OWNER', value.uid !== plan.host.uid],
-            ['INODE', !Number.isSafeInteger(value.ino) || value.ino <= 0],
-            ['DEVICE', !Number.isSafeInteger(value.dev) || value.dev < 0],
-            ['TIME', !Number.isFinite(value.mtimeMs) || !Number.isFinite(value.ctimeMs)],
-            ['SIZE', !Number.isSafeInteger(value.size) || value.size < 0 || value.size > cap],
-            ['MODE', (value.mode & 0o7022) !== 0],
-            ['PRIVATE', privateFile && (value.mode & 0o077) !== 0],
-        ] as const;
-        const categories = failed.filter(([, bad]) => bad).map(([name]) => name);
-        if (categories.length) {
-            // Temporary diagnostic branch: fixed predicates only, no private paths or values.
-            fail('NATIVE_REGULAR_IDENTITY_' + context + '_' + categories.join('_'));
-        }
+    const regular = (value: Stats, cap: number, privateFile: boolean, procStat = false) => {
+        // Linux can expose a non-dumpable process's kernel stat inode as root-owned,
+        // or overflowuid-owned inside a user namespace, while its PID directory is
+        // still owned by that process. Only the read-only kernel stat path admits
+        // that ownership shape; ordinary payload, journal and menu files never do.
+        const kernelProcOwner =
+            procStat && (value.uid === 0 || value.uid === 65534) && (value.mode & 0o7777) === 0o444;
+        if (
+            !value.isFile() ||
+            value.isSymbolicLink() ||
+            value.nlink !== 1 ||
+            (value.uid !== plan.host.uid && !kernelProcOwner) ||
+            !Number.isSafeInteger(value.ino) ||
+            value.ino <= 0 ||
+            !Number.isSafeInteger(value.dev) ||
+            value.dev < 0 ||
+            !Number.isFinite(value.mtimeMs) ||
+            !Number.isFinite(value.ctimeMs) ||
+            !Number.isSafeInteger(value.size) ||
+            value.size < 0 ||
+            value.size > cap ||
+            (value.mode & 0o7022) !== 0 ||
+            (privateFile && (value.mode & 0o077) !== 0)
+        )
+            fail('NATIVE_REGULAR_IDENTITY');
     };
     // Pinned ancestors prevent an alias/replacement from redirecting an operation into a foreign parent.
     const pin = (directory: string) => {
@@ -484,12 +492,7 @@ function createBackend(
         privateFile: boolean,
         proc = false,
     ) => {
-        regular(
-            before,
-            proc ? Number.MAX_SAFE_INTEGER : cap,
-            privateFile,
-            proc ? 'PROC' : privateFile ? 'METADATA' : 'MENU',
-        );
+        regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile, proc);
         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
             active = fstat(fd);
         if (!sameInode(before, active)) fail('NATIVE_READ_CHANGED');
@@ -513,6 +516,8 @@ function createBackend(
         return buffer.subarray(0, total);
     };
     const read = (file: string, cap: number, privateFile = true, proc = false) => {
+        if (proc && (!/^\/proc\/[1-9][0-9]*\/stat$/.test(file) || privateFile || cap !== PROC_TEXT))
+            fail('NATIVE_PROC_PATH');
         const parent = pin(path.posix.dirname(file)),
             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
             bytes = readAnchored(anchored, stat(anchored), cap, privateFile, proc);
@@ -542,7 +547,7 @@ function createBackend(
         const parent = pin(path.posix.dirname(file)),
             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
             before = stat(anchored);
-        regular(before, expectedBytes, false, 'PAYLOAD_HASH');
+        regular(before, expectedBytes, false);
         if (before.size !== expectedBytes) fail('NATIVE_PAYLOAD_SIZE');
         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
             active = fstat(fd),
@@ -603,7 +608,7 @@ function createBackend(
                     plainDirectory(currentStat, file);
                     visit(file);
                 } else if (!files.has(relative)) fail('NATIVE_FOREIGN_CONTENT');
-                else regular(currentStat, 2 * 1024 ** 3, false, 'TREE');
+                else regular(currentStat, 2 * 1024 ** 3, false);
             }
         };
         visit(directory);
