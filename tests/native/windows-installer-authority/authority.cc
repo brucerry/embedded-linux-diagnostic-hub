@@ -65,7 +65,9 @@ struct Owner {
   // Issued only by prepareSetup; the separate type tag prevents app operations
   // from consuming a Setup capability or interpreting its package pin as app pins.
   bool setupOnly = false;
-  size_t setupControlSamples = 0;
+  unsigned setupCanaryMode = 0; // Test-only inert path matrix, never a Setup install.
+  const char* setupLaunchPhase = "precheck";
+  size_t setupControlSamples = 0, setupNextReserved = 0;
   File setupFile;
   bool setupInstallPlan = false;
   std::wstring setupInstallRoot;
@@ -264,7 +266,7 @@ void pinSetup(Owner* o) {
 }
 std::string setupPinFacts(Owner* o) {
   need(o->setupOnly && o->pins, "SETUP_PIN_REQUIRED");
-  std::ostringstream s; s << "{\"name\":\"Diagnostic-Hub-Windows-x64-Setup.exe\",\"bytes\":" << o->setupFile.size
+  std::ostringstream s; s << "{\"name\":\"" << (o->setupCanaryMode ? "where.exe" : "Diagnostic-Hub-Windows-x64-Setup.exe") << "\",\"bytes\":" << o->setupFile.size
     << ",\"sha256\":\"" << o->setupFile.digest << "\",\"fileId\":\"" << hex(o->setupFile.id.FileId.Identifier, 16)
     << "\",\"volumeSerial\":\"" << hex64(o->setupFile.id.VolumeSerialNumber) << "\",\"fileLeaseRetained\":true}";
   return s.str();
@@ -601,6 +603,16 @@ BOOL CALLBACK findSetupDialog(HWND h, LPARAM raw) noexcept {
   } catch (const Fault& f) { scan->failure = f.code; scan->o->note(f); return FALSE; }
   catch (...) { scan->exception = std::current_exception(); scan->failure = "SETUP_CALLBACK_UNCONFIRMED"; return FALSE; }
 }
+bool setupProgressLabel(const wchar_t* value, const wchar_t* prefix) {
+  const size_t prefixLength = wcslen(prefix);
+  if (wcsncmp(value, prefix, prefixLength) != 0) return false;
+  const wchar_t* digits = value + prefixLength;
+  size_t count = 0; unsigned percent = 0;
+  while (count < 3 && digits[count] >= L'0' && digits[count] <= L'9')
+    percent = percent * 10 + unsigned(digits[count++] - L'0');
+  return count > 0 && percent <= 100 && (count == 1 || digits[0] != L'0')
+    && digits[count] == L'%' && digits[count + 1] == 0;
+}
 const char* setupLabel(const wchar_t* value) {
   // Only exact public shipping labels survive. User paths/version/result text
   // and all other content are discarded rather than retained in this owner.
@@ -608,6 +620,7 @@ const char* setupLabel(const wchar_t* value) {
     {L"&Next >", "next"}, {L"Next >", "next"}, {L"< &Back", "back"}, {L"< Back", "back"},
     {L"Cancel", "cancel"}, {L"&Cancel", "cancel"}, {L"&Install", "install"}, {L"Install", "install"},
     {L"&Finish", "finish"}, {L"Finish", "finish"}, {L"Close", "close"}, {L"&Close", "close"},
+    {L"Install Diagnostic Hub for your current user.\r\n\r\nReview the application folder and shortcuts before any install change. Your settings and reports stay separate and are retained during repair or removal.\r\n\r\nThis build is unsigned; normal Windows publisher policies still apply.", "welcome-body"},
     {L"Application location", "application-location"}, {L"Options and maintenance", "options-maintenance"},
     {L"Review", "review"}, {L"Choose an action", "choose-action"},
     {L"Create a Start menu shortcut (recommended)", "start-menu-shortcut"},
@@ -654,10 +667,18 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
     // SS_ICON and other nontext statics can return image-handle bytes for
     // WM_GETTEXT. They are deliberately not treated as string controls.
     if (button || textStatic) {
-      std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
+      std::array<wchar_t, 384> value{}; DWORD_PTR returned = 0;
       need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), timeoutFlags, 30, &returned) != 0, "SETUP_CONTROL_TEXT_UNCONFIRMED");
       need(returned < value.size() && value[returned] == 0, "SETUP_CONTROL_TEXT_BOUND");
       label = returned == value.size() - 1 ? "other" : setupLabel(value.data()); // Never classify a possibly truncated prefix.
+      if (textStatic && returned > 0 && returned < value.size() - 1 && wcslen(value.data()) == returned) {
+        if (id == 1030 && setupProgressLabel(value.data(), L"verifying installer: ")) label = "nsis-verifying";
+        else if (id == 1030 && setupProgressLabel(value.data(), L"unpacking data: ")) label = "nsis-unpacking";
+        else if (wcscmp(value.data(), L"This setup requires Windows x64.") == 0) label = "stock-refused-architecture";
+        else if (wcscmp(value.data(), L"Windows 10 or later is required.") == 0) label = "stock-refused-windows-version";
+        else if (wcscmp(value.data(), L"Only current-user installation is available. Run without /allusers.") == 0) label = "stock-refused-allusers";
+        else if (wcscmp(value.data(), L"Error writing temporary file. Make sure your temp folder is valid.") == 0) label = "nsis-temp-error";
+      }
     }
     if (button) {
       const auto type = style & BS_TYPEMASK;
@@ -710,6 +731,74 @@ const SetupControl& setupControlById(const std::vector<SetupControl>& controls, 
   const SetupControl* selected = nullptr;
   for (const auto& control : controls) if (control.id == id && control.visible) { need(!selected, "SETUP_ACTION_CONTROL_AMBIGUOUS"); selected = &control; }
   need(selected != nullptr, "SETUP_ACTION_CONTROL_MISSING"); return *selected;
+}
+const SetupControl& setupNextShape(const std::vector<SetupControl>& controls, size_t phase) {
+  constexpr std::array<const char*, 3> pages{{"welcome-body", "application-location", "options-maintenance"}};
+  need(phase < pages.size(), "SETUP_NEXT_LIMIT");
+  size_t matches = 0, markers = 0;
+  for (const auto& row : controls) {
+    if (!row.visible || strcmp(row.className, "static") != 0) continue;
+    if (strcmp(row.label, pages[phase]) == 0) ++matches;
+    for (const auto* marker : pages) if (strcmp(row.label, marker) == 0) ++markers;
+    if (strcmp(row.label, "review") == 0) ++markers;
+  }
+  need(matches == 1 && markers == 1, "SETUP_NEXT_WRONG_PAGE");
+  const auto& button = setupControlById(controls, 1);
+  need(strcmp(button.className, "button") == 0 && strcmp(button.label, "next") == 0
+    && button.enabled, "SETUP_NEXT_BUTTON_NOT_READY");
+  return button;
+}
+std::string setupNextFacts(Owner* o, std::vector<SetupControl>& controls, size_t phase) {
+  o->check();
+  (void)setupControlFacts(o, controls);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  const auto& button = setupNextShape(controls, phase);
+  HWND buttonWindow = reinterpret_cast<HWND>(button.handle), dialog = GetAncestor(buttonWindow, GA_ROOT);
+  SetupScan scan{o, dialog, 0, 1, &controls}; DWORD pid = 0; scan.thread = GetWindowThreadProcessId(dialog, &pid);
+  need(scan.thread && pid == o->launched.dwProcessId, "SETUP_ACTION_ROOT_CHANGED");
+  setupWindowIdentity(&scan, dialog, scan.thread);
+  if (phase == 1) {
+    const SetupControl* folder = nullptr;
+    for (const auto& row : controls) if (row.visible && row.enabled && strcmp(row.className, "edit") == 0) {
+      need(!folder, "SETUP_NEXT_LOCATION_AMBIGUOUS"); folder = &row;
+    }
+    need(folder != nullptr, "SETUP_NEXT_LOCATION_MISSING");
+    auto h = reinterpret_cast<HWND>(folder->handle); setupWindowIdentity(&scan, h, folder->thread);
+    std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
+    need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()),
+      SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 30, &returned) != 0, "SETUP_NEXT_LOCATION_UNCONFIRMED");
+    need(returned > 0 && returned < value.size() - 1 && value[returned] == 0
+      && std::wstring(value.data(), size_t(returned)) == o->setupInstallRoot, "SETUP_NEXT_LOCATION_CHANGED");
+    setupWindowIdentity(&scan, h, folder->thread);
+  }
+  if (phase == 2) {
+    for (const auto& expected : std::initializer_list<std::pair<const char*, const char*>>{
+      {"start-menu-shortcut", "checked"}, {"desktop-shortcut", "unchecked"}, {"launch-choice", "unchecked"}}) {
+      size_t matches = 0;
+      for (const auto& row : controls)
+        if (row.visible && strcmp(row.className, "button") == 0 && strcmp(row.label, expected.first) == 0) {
+          need(strcmp(row.checkState, expected.second) == 0, "SETUP_NEXT_NONDEFAULT_OPTIONS"); ++matches;
+        }
+      need(matches == 1, "SETUP_NEXT_NONDEFAULT_OPTIONS");
+    }
+  }
+  o->check(); (void)setupRootFacts(o);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  setupWindowIdentity(&scan, dialog, scan.thread);
+  setupWindowIdentity(&scan, buttonWindow, button.thread);
+  need(IsWindowVisible(buttonWindow) && IsWindowEnabled(buttonWindow) &&
+    GetDlgCtrlID(buttonWindow) == 1, "SETUP_NEXT_BUTTON_NOT_READY");
+  std::array<wchar_t, 32> caption{}; DWORD_PTR returned = 0;
+  constexpr UINT flags = SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT;
+  need(SendMessageTimeoutW(buttonWindow, WM_GETTEXT, caption.size(), reinterpret_cast<LPARAM>(caption.data()),
+    flags, 30, &returned) != 0 && returned > 0 && returned < caption.size() - 1 &&
+    caption[returned] == 0 && strcmp(setupLabel(caption.data()), "next") == 0, "SETUP_NEXT_BUTTON_CHANGED");
+  setupWindowIdentity(&scan, buttonWindow, button.thread);
+  need(SendMessageTimeoutW(buttonWindow, BM_CLICK, 0, 0, flags, 1000, &returned) != 0,
+    "SETUP_NEXT_MESSAGE_UNCONFIRMED");
+  o->check();
+  return "{\"action\":\"next\",\"phase\":" + std::to_string(phase) +
+    ",\"messageReturned\":true,\"root\":" + setupRootFacts(o) + "}";
 }
 std::wstring setupPrivateControlText(SetupScan& scan, const SetupControl& control, bool readonlyEdit) {
   HWND h = reinterpret_cast<HWND>(control.handle); setupWindowIdentity(&scan, h, control.thread);
@@ -807,25 +896,58 @@ void launchSetup(Owner* o) {
   std::array<wchar_t, 64> volume{}; if (!GetVolumeNameForVolumeMountPointW(o->root.substr(0, 3).c_str(), volume.data(), DWORD(volume.size()))) fail("SETUP_DRIVE_MAPPING");
   need(eq(volume.data(), o->volumeRoot), "SETUP_DRIVE_MAPPING_CHANGED");
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
-  const auto executable = o->rootGuid + L"\\Diagnostic-Hub-Windows-x64-Setup.exe";
-  const auto command = L"\"" + executable + L"\" /NOLAUNCH" + (o->setupInstallPlan ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
-  need(command.size() < 1024 && o->rootGuid.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
-  o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = o->rootGuid;
+  const auto guidExecutable = o->rootGuid + L"\\" + o->setupFile.relative;
+  const auto dosExecutable = o->root + L"\\" + o->setupFile.relative;
+  auto executable = guidExecutable;
+  auto cwd = o->rootGuid;
+  {
+    if (o->setupCanaryMode)
+      need(!o->setupInstallPlan && o->setupFile.relative == L"where.exe", "SETUP_CANARY_FIXED_IMAGE");
+    else
+      need(o->setupFile.relative == L"Diagnostic-Hub-Windows-x64-Setup.exe", "SETUP_FIXED_IMAGE");
+    // CreateProcessW rejected the volume-GUID image spelling with 87 in both
+    // observed cwd modes. Use the independently pinned DOS name for actual Setup.
+    need(o->rootGuid.size() > o->volumeRoot.size() && eq(o->rootGuid.substr(0, o->volumeRoot.size()), o->volumeRoot)
+      && o->rootGuid.substr(o->volumeRoot.size()) == o->root.substr(3), "SETUP_LAUNCH_PATH_ALIAS");
+    const auto dosRootHandle = openPinned(o, o->root, true);
+    const auto dosFileHandle = openPinned(o, dosExecutable, false);
+    need(eq(finalPath(dosRootHandle), o->rootGuid) && sameId(fileId(dosRootHandle, true), o->rootId)
+      && eq(finalPath(dosFileHandle), guidExecutable) && sameId(fileId(dosFileHandle, false), o->setupFile.id),
+      "SETUP_LAUNCH_DOS_IDENTITY");
+    if (!o->setupCanaryMode || o->setupCanaryMode == 3 || o->setupCanaryMode == 4) executable = dosExecutable;
+    if (o->setupCanaryMode == 2 || o->setupCanaryMode == 4) cwd = o->root;
+  }
+  const auto command = L"\"" + executable + L"\" /NOLAUNCH" +
+    (o->setupInstallPlan || o->setupCanaryMode ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
+  need(command.size() < 1024 && cwd.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
+  o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = cwd;
+  o->setupLaunchPhase = "environment";
   o->launchEnvironment.clear();
+  // The stock NSIS x64 check reads PROCESSOR_ARCHITEW6432, then
+  // PROCESSOR_ARCHITECTURE. This explicit environment has no automatic
+  // inheritance; include the actual checked x64 host architecture.
+  SYSTEM_INFO nativeSystem{};
+  GetNativeSystemInfo(&nativeSystem);
+  need(nativeSystem.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64, "SETUP_NATIVE_ARCHITECTURE_UNCONFIRMED");
   // Fixed inherited profile/system entries only; no Node/Electron mode or caller environment port.
-  for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
+  for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"PROCESSOR_ARCHITECTURE", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
     std::array<wchar_t, 1024> value{}; const auto size = GetEnvironmentVariableW(name, value.data(), DWORD(value.size()));
     need(size > 0 && size < value.size(), "SETUP_ENVIRONMENT_UNAVAILABLE");
+    if (wcscmp(name, L"PROCESSOR_ARCHITECTURE") == 0)
+      need(size == 5 && wcscmp(value.data(), L"AMD64") == 0, "SETUP_PARENT_ARCHITECTURE_UNCONFIRMED");
     o->launchEnvironment.insert(o->launchEnvironment.end(), name, name + wcslen(name)); o->launchEnvironment.push_back(L'=');
     o->launchEnvironment.insert(o->launchEnvironment.end(), value.data(), value.data() + size); o->launchEnvironment.push_back(0);
   }
   o->launchEnvironment.push_back(0); need(o->launchEnvironment.size() <= 8192, "SETUP_ENVIRONMENT_BOUND");
+  o->setupLaunchPhase = "token";
   need(o->handleSlots + 10 <= o->handles.size(), "HANDLE_SLOT_LIMIT"); fitToken(o);
+  o->setupLaunchPhase = "stdio";
   o->createdProcess = &o->slot(); o->createdThread = &o->slot(); prepareStdio(o);
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
   STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup); startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
   startup.StartupInfo.hStdInput = o->stdinReader->handle; startup.StartupInfo.hStdOutput = o->standardOutput.writer->handle; startup.StartupInfo.hStdError = o->standardError.writer->handle; startup.lpAttributeList = o->attributes;
   o->check(); need(o->hostReferenceAcknowledged && !o->hostEnvironmentClosing.load(), "HOST_LIFETIME_REFERENCE_REQUIRED");
+  o->setupLaunchPhase = "win32-create";
   o->creationAttempted = true;
   const BOOL ok = CreateProcessW(executable.c_str(), o->launchCommand.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, o->launchEnvironment.data(), o->launchCwd.c_str(), &startup.StartupInfo, &o->launched);
   const auto error = ok ? 0 : GetLastError();
@@ -834,9 +956,23 @@ void launchSetup(Owner* o) {
   o->createdThread->acquired = ok && o->launched.hThread && o->launched.hThread != INVALID_HANDLE_VALUE;
   o->creationReturned = true; o->creationSucceeded = ok != FALSE;
   if (!ok) o->note({"CREATE_PROCESS_FAILED_RETAINED", error});
+  if (ok) o->setupLaunchPhase = "handle-adoption";
   deleteAttributes(o); const bool in = closeLease(o, o->stdinReader), out = closeLease(o, o->standardOutput.writer), err = closeLease(o, o->standardError.writer);
   need(in && out && err, "STDIO_CHILD_COPY_CLOSE_UNCONFIRMED"); if (!ok) fail("CREATE_PROCESS_FAILED_RETAINED", error);
   need(o->createdProcess->acquired && o->createdThread->acquired, "CREATION_OUTPUT_UNCONFIRMED"); o->check();
+  if (!o->setupCanaryMode) {
+    // Verify the returned process's named image before driving any UI. This
+    // checks its current path and retained file identity, not loaded page bytes.
+    std::array<wchar_t, 1024> liveName{}; DWORD liveCapacity = DWORD(liveName.size());
+    if (!QueryFullProcessImageNameW(o->launched.hProcess, 0, liveName.data(), &liveCapacity))
+      fail("SETUP_CREATED_IMAGE_QUERY");
+    need(liveCapacity > 0 && liveCapacity < liveName.size()
+      && eq(std::wstring(liveName.data(), liveCapacity), dosExecutable), "SETUP_CREATED_IMAGE_PATH");
+    const auto liveNamedHandle = openPinned(o, dosExecutable, false);
+    need(eq(finalPath(liveNamedHandle), guidExecutable) && sameId(fileId(liveNamedHandle, false), o->setupFile.id),
+      "SETUP_CREATED_IMAGE_IDENTITY");
+  }
+  o->setupLaunchPhase = "root-sample";
 }
 struct OwnedWindowScan {
   Owner* o; DWORD pid; std::vector<OwnedWindow>* rows;
@@ -993,8 +1129,8 @@ std::string releaseHandles(Owner* o, bool owned = false) {
   o->releaseClosedCount = closed; o->releaseTotalCount = total;
   return releaseFacts(o, owned);
 }
-enum class Operation { Pin, Observe, ObserveInterfaceStatus, ReleaseRead, Launch, SampleOwned, ObserveOwnedWindows, DrainStdio, ReleaseOwned, SetupPin, SetupLaunch, SetupSample, SetupControls, SetupReviewApply, SetupFinish, SetupCallbacks };
-struct Work { Owner* o; napi_env env; napi_async_work work{}; napi_deferred deferred{}; napi_ref cap{}; bool referenceCreated = false, workCreated = false, queueSubmitted = false; Operation operation = Operation::Pin; const char* failure = nullptr; DWORD pid = 0; uint64_t creation = 0; std::wstring profile; std::string result; std::vector<OwnedWindow> ownedWindows; std::vector<SetupControl> setupControls; };
+enum class Operation { Pin, Observe, ObserveInterfaceStatus, ReleaseRead, Launch, SampleOwned, ObserveOwnedWindows, DrainStdio, ReleaseOwned, SetupPin, SetupLaunch, SetupSample, SetupControls, SetupReviewApply, SetupFinish, SetupCallbacks, SetupNext };
+struct Work { Owner* o; napi_env env; napi_async_work work{}; napi_deferred deferred{}; napi_ref cap{}; bool referenceCreated = false, workCreated = false, queueSubmitted = false; Operation operation = Operation::Pin; const char* failure = nullptr; DWORD pid = 0; uint64_t creation = 0; size_t setupPhase = 0; std::wstring profile; std::string result; std::vector<OwnedWindow> ownedWindows; std::vector<SetupControl> setupControls; };
 void hostCleanupMarker(void* data) noexcept {
   auto* o = static_cast<Owner*>(data); o->hostHookFired.store(true); o->hostEnvironmentClosing.store(true);
   // No close, release, process control, or successful retirement is inferred.
@@ -1048,6 +1184,7 @@ void execute(napi_env, void* raw) {
       case Operation::SetupReviewApply: w->result = setupActionFacts(w->o, w->setupControls, false); break;
       case Operation::SetupFinish: w->result = setupActionFacts(w->o, w->setupControls, true); break;
       case Operation::SetupCallbacks: w->result = setupCallbackFacts(w->o); break;
+      case Operation::SetupNext: w->result = setupNextFacts(w->o, w->setupControls, w->setupPhase); break;
     }
   } catch (const Fault& f) { w->failure = f.code; w->o->note(f); }
   catch (...) { w->failure = "NATIVE_EXCEPTION_RETAINED"; if (!w->o->primaryException) w->o->primaryException = std::current_exception(); w->o->note({w->failure, 0}); }
@@ -1068,7 +1205,16 @@ void complete(napi_env e, napi_status status, void* raw) {
       !w->o->hostLifetimeUnknown.load() && !w->o->hostFinalizerObserved.load() && !w->o->hostReleaseSubmitted.load();
     napi_value settlement = nullptr;
     if (resolve && !joinHost) settlement = text(e, w->result);
-    else if (!resolve) { auto message = text(e, std::string("WINDOWS_NATIVE_") + (w->o->failure ? w->o->failure : "CANCELLED_RETAINED")); api(e, napi_create_error(e, nullptr, message, &settlement)); }
+    else if (!resolve) {
+      auto message = text(e, std::string("WINDOWS_NATIVE_") + (w->o->failure ? w->o->failure : "CANCELLED_RETAINED"));
+      api(e, napi_create_error(e, nullptr, message, &settlement));
+      if (w->operation == Operation::SetupLaunch) {
+        // Only scalar diagnostics from this observer's own bounded native operation.
+        api(e, napi_set_named_property(e, settlement, "setupLaunchPhase", text(e, w->o->setupLaunchPhase)));
+        napi_value code; api(e, napi_create_uint32(e, w->o->systemError, &code));
+        api(e, napi_set_named_property(e, settlement, "setupSystemError", code));
+      }
+    }
     // A successful release must not escape while async bookkeeping is unknown.
     // Mark only acknowledged deletes, and never repeat them after a later error.
     api(e, napi_delete_async_work(e, w->work));
@@ -1110,7 +1256,7 @@ napi_value prepare(napi_env e, napi_callback_info info) {
     return cap;
   } catch (const Fault& f) { napi_throw_error(e, f.code, f.code); return nullptr; } catch (...) { napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
 }
-napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPlan) {
+napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPlan, bool canary = false) {
   try {
     size_t n = 1; napi_value a[1]; api(e, napi_get_cb_info(e, info, &n, a, nullptr, nullptr)); need(n == 1, "SETUP_PREPARE_ARGUMENTS");
     Owner* o = nullptr; { std::lock_guard<std::mutex> lock(ownersMutex); need(owners.size() < 32, "OWNER_LIMIT"); auto provisional = std::make_unique<Owner>(); provisional->env = e; provisional->setupOnly = true; owners.insert(provisional.get()); o = provisional.release(); }
@@ -1120,11 +1266,21 @@ napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPla
     auto& file = o->setupFile; file.relative = L"Diagnostic-Hub-Windows-x64-Setup.exe";
     double size; api(e, napi_get_value_double(e, prop(e, a[0], "bytes"), &size)); need(size > 0 && size <= 2147483648.0 && size == uint64_t(size), "SETUP_FILE_SIZE_BOUND"); file.size = uint64_t(size);
     file.expected = utf8(e, prop(e, a[0], "sha256"), 64); need(file.expected.size() == 64 && file.expected.find_first_not_of("0123456789abcdef") == std::string::npos, "DIGEST_INVALID");
+    if (canary) {
+      double value = 0;
+      api(e, napi_get_value_double(e, prop(e, a[0], "variant"), &value));
+      need(value >= 1 && value <= 4 && value == unsigned(value), "SETUP_CANARY_VARIANT");
+      o->setupCanaryMode = unsigned(value); file.relative = L"where.exe";
+      o->setupInstallRoot = wide(e, prop(e, a[0], "expectedInstallRoot"), 220);
+      rootSyntax(o->setupInstallRoot);
+      need(!eq(o->setupInstallRoot, o->root), "SETUP_INSTALL_TARGET_IS_STAGE");
+    }
     if (installPlan) { o->setupInstallRoot = wide(e, prop(e, a[0], "expectedInstallRoot"), 220); rootSyntax(o->setupInstallRoot); need(!eq(o->setupInstallRoot, o->root), "SETUP_INSTALL_TARGET_IS_STAGE"); o->setupInstallPlan = true; }
     return cap;
   } catch (const Fault& f) { napi_throw_error(e, f.code, f.code); return nullptr; } catch (...) { napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
 }
 napi_value prepareSetup(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, false); }
+napi_value prepareSetupCanary(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, false, true); }
 napi_value prepareSetupInstall(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, true); }
 napi_value acquireHostLifetimeKind(napi_env e, napi_callback_info info, bool setup) {
   Owner* o = nullptr;
@@ -1166,6 +1322,7 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     const bool observe = operation == Operation::Observe, launch = operation == Operation::Launch;
     const bool setupLaunch = operation == Operation::SetupLaunch;
     const bool setupAction = operation == Operation::SetupReviewApply || operation == Operation::SetupFinish;
+    const bool next = operation == Operation::SetupNext;
     const bool release = operation == Operation::ReleaseRead || operation == Operation::ReleaseOwned;
     const bool terminal = operation == Operation::SampleOwned || operation == Operation::SetupSample || operation == Operation::SetupCallbacks || operation == Operation::DrainStdio || operation == Operation::ReleaseOwned;
     size_t n = 3; napi_value a[3]; api(e, napi_get_cb_info(e, info, &n, a, nullptr, nullptr));
@@ -1182,7 +1339,9 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     if (operation == Operation::SampleOwned || operation == Operation::SetupSample || operation == Operation::SetupCallbacks || operation == Operation::DrainStdio) need(o->pins, "FILE_PINS_REQUIRED");
     if (operation == Operation::SetupCallbacks) need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED");
     if (setupAction) { need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED"); need(!(operation == Operation::SetupFinish ? o->setupFinishReserved : o->setupReviewReserved), "SETUP_ACTION_ALREADY_SUBMITTED"); }
-    if (operation == Operation::SetupControls || setupAction) {
+    if (next) need(o->setupInstallPlan && o->setupNextReserved < 3 &&
+      !o->setupReviewReserved && !o->setupFinishReserved, "SETUP_NEXT_NOT_ADMITTED");
+    if (operation == Operation::SetupControls || setupAction || next) {
       need(o->creationSucceeded && o->createdTime, "SETUP_CREATED_PROCESS_REQUIRED"); need(o->setupControlSamples < 32, "SETUP_CONTROL_SAMPLE_LIMIT"); ++o->setupControlSamples;
       if (setupAction) (operation == Operation::SetupFinish ? o->setupFinishReserved : o->setupReviewReserved) = true;
     }
@@ -1195,7 +1354,8 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     if (setupLaunch) o->launchReserved = true;
     w = new Work{o, e}; w->operation = operation; w->profile = std::move(profile);
     if (operation == Operation::ObserveOwnedWindows) w->ownedWindows.reserve(128); // Before queueing or any window API.
-    if (operation == Operation::SetupControls || setupAction) w->setupControls.reserve(64);
+    if (operation == Operation::SetupControls || setupAction || next) w->setupControls.reserve(64);
+    if (next) w->setupPhase = o->setupNextReserved++; // Reserve before queue; never retry an uncertain click.
     if (observe) { double rawPid; api(e, napi_get_value_double(e, a[1], &rawPid)); need(rawPid > 0 && rawPid <= 4294967295.0 && rawPid == uint32_t(rawPid), "PID_INVALID"); w->pid = uint32_t(rawPid); auto s = utf8(e, a[2], 20); need(s[0] != '0' && s.find_first_not_of("0123456789") == std::string::npos, "CREATION_INVALID"); w->creation = 0; for (char digit : s) { auto value = uint64_t(digit - '0'); need(w->creation <= (std::numeric_limits<uint64_t>::max() - value) / 10, "CREATION_OVERFLOW"); w->creation = w->creation * 10 + value; } }
     o->pendingWork = w; o->busy.store(true); if (release) o->releaseSubmitted = true;
     api(e, napi_create_reference(e, a[0], 1, &w->cap)); w->referenceCreated = true;
@@ -1228,6 +1388,7 @@ napi_value setupSampleCall(napi_env e, napi_callback_info i) { return start(e, i
 napi_value setupControlsCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupControls, true); }
 napi_value setupReviewApplyCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupReviewApply, true); }
 napi_value setupFinishCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupFinish, true); }
+napi_value setupNextCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupNext, true); }
 napi_value setupCallbacksCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupCallbacks, true); }
 napi_value setupDrainCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::DrainStdio, true); }
 napi_value setupReleaseCall(napi_env e, napi_callback_info i) {
@@ -1266,10 +1427,12 @@ napi_value init(napi_env e, napi_value exports) {
     {"releaseSetupHandles", nullptr, setupReleaseCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancelSetup", nullptr, cancelSetup, nullptr, nullptr, nullptr, napi_default, nullptr}};
   napi_property_descriptor setupActions[] = {
+    {"prepareSetupCreatePathCanary", nullptr, prepareSetupCanary, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"prepareSetupInstall", nullptr, prepareSetupInstall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupReviewApply", nullptr, setupReviewApplyCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupFinish", nullptr, setupFinishCall, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"observeSetupCallbacks", nullptr, setupCallbacksCall, nullptr, nullptr, nullptr, napi_default, nullptr}};
+    {"observeSetupCallbacks", nullptr, setupCallbacksCall, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"requestSetupNext", nullptr, setupNextCall, nullptr, nullptr, nullptr, napi_default, nullptr}};
   if (napi_define_properties(e, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok || napi_define_properties(e, exports, 1, &ownedWindows) != napi_ok || napi_define_properties(e, exports, 1, &interfaceStatus) != napi_ok || napi_define_properties(e, exports, sizeof(setupProps) / sizeof(setupProps[0]), setupProps) != napi_ok || napi_define_properties(e, exports, sizeof(setupActions) / sizeof(setupActions[0]), setupActions) != napi_ok) { napi_throw_error(e, "WINDOWS_NATIVE_EXPORTS", "WINDOWS_NATIVE_EXPORTS"); return nullptr; } return exports;
 }
 } // namespace
