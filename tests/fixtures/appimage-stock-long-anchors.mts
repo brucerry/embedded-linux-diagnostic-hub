@@ -18,7 +18,7 @@ const APPIMAGE_STOCK_REPEAT_BYTES = 33 * 1024 ** 2;
 const STOCK_ANCHOR_WARM_SPACING = 18800;
 const STOCK_ANCHOR_MEASURED_SPACING = 18250;
 const stamp = '2026-12-22T12:00:00.000Z';
-const old = 'owned original anchor destination\n';
+const old = Buffer.from('owned original anchor destination\n');
 export type AnchorStage = 'anchor-ready' | 'anchor-capture-joined' | 'anchor-cancel-joined' |
     'anchor-denied-joined' | 'anchor-save-joined' | 'anchor-retired';
 
@@ -74,7 +74,7 @@ export async function runStockLongAnchors<T extends AnchorSample>(context: {
             [deniedOwner.dev, deniedOwner.ino, deniedOwner.mode, deniedOwner.uid]);
         assert.deepEqual(await fs.readdir(deniedDirectory), ['original.json']);
         assert.deepEqual(await identity(deniedPath, 1024n), deniedIdentity);
-        assert.deepEqual(await fs.readFile(deniedPath), Buffer.from(old));
+        assert.deepEqual(await fs.readFile(deniedPath), old);
     };
     // A real stock-main exclusive create must be denied before attributing the measured Save error.
     const errno = await desktop.evaluate(async (_electron, directory) => {

@@ -26,7 +26,7 @@ ANCHOR_REQUESTS = tuple(stage for i in range(WARM + MEASURED) for stage in (
 ))
 REQUESTS = MIXED_REQUESTS + ANCHOR_REQUESTS
 MAX_RAW = 32 * 1024 ** 2
-BRANCH = "refs/heads/ci/v060-appimage-stock-paired-long-mixed-20261222"
+BRANCH = "refs/heads/ci/v060-appimage-stock-paired-long-cancel-bytes-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
