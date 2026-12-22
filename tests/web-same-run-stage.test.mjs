@@ -1,3 +1,4 @@
+import { verifyStagedWebHistoricalReport } from '../scripts/lib/web-historical-report-evidence.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { startupEvidenceFixture, canonical, sha } from './fixtures/final-web-startup-memory.mjs';
@@ -312,5 +313,120 @@ test('post-run consumer rejects stale or local-only service, wrong asset pins, a
         await assert.rejects(
             verifyStagedWebNativeEvidence(f.required, canonical(f.terminal), f.read),
         );
+    }
+});
+
+test('historical receipt extension joins all three engines to exact terminal native evidence only', async () => {
+    const f = await consumerFixture();
+    const historicalArtifacts = {};
+    const names = ['chromium', 'firefox', 'webkit'];
+    const prepare = (name, row) => {
+        const bytes = canonical(row);
+        historicalArtifacts[name] = record(name, bytes).sha256;
+        f.files.set('web/' + name + '-historical-report-io.json', bytes);
+    };
+    for (const name of names) {
+        const direct = JSON.parse(f.files.get('web/' + name + '-direct-browser.json'));
+        prepare(name, {
+            kind: 'stock-web-historical-report-io',
+            exports: [
+                { bytes: 128, sha256: 'a'.repeat(64) },
+                { bytes: 129, sha256: 'b'.repeat(64) },
+            ],
+            checkpoints: [
+                'initial-observation',
+                'after-rejected-replacement-export',
+                'after-valid-replacement-export',
+                'after-ordinary-reload',
+            ].map((phase) => ({
+                phase,
+                role: 'direct-browser-process-only',
+                pid: direct.directBrowser.pid,
+                startTicks: direct.directBrowser.startTicks,
+                rssBytes: 65536,
+            })),
+            acceptedReports: 2,
+            rejectedReplacementPreserved: true,
+            reloadObserved: true,
+            transport: null,
+            captureCatalog: null,
+            indexedDBVersionchange: null,
+            rendererAndWorkerMemory: null,
+            gcMode: 'unforced-no-gc-command',
+            fullMemorySoak: null,
+            releaseAcceptance: false,
+            engine: name,
+            observer: {
+                runId: f.required.runId,
+                runAttempt: f.required.runAttempt,
+                jobId: f.required.jobId,
+                toolingCommit: f.required.sourceCommit,
+            },
+            selectedSource: {
+                scope: 'web',
+                version: f.required.version,
+                runId: f.required.runId,
+                runAttempt: f.required.runAttempt,
+                jobKey: f.required.jobKey,
+                sourceCommit: f.required.sourceCommit,
+                sourceTree: f.required.sourceTree,
+            },
+            archiveSHA256: f.required.artifacts.find((x) => x.name.endsWith('.zip')).sha256,
+            startupSHA256: direct.startupSHA256,
+        });
+    }
+    const verify = (terminal = f.terminal) =>
+        verifyStagedWebHistoricalReport(
+            { ...f.required, historicalArtifacts },
+            canonical(terminal),
+            f.read,
+        );
+    const passed = await verify();
+    assert.deepEqual(Object.keys(passed.engines), names);
+    assert.equal(passed.releaseAcceptance, false);
+    await assert.rejects(verify({ ...f.terminal, status: 'in_progress', conclusion: null }));
+    const path = 'web/chromium-historical-report-io.json';
+    const original = f.files.get(path);
+    f.files.set(path, Buffer.from(original + ' '));
+    await assert.rejects(verify());
+    for (const mutate of [
+        (row) => {
+            row.releaseAcceptance = true;
+        },
+        (row) => {
+            row.engine = 'firefox';
+        },
+        (row) => {
+            row.fullMemorySoak = {};
+        },
+        (row) => {
+            row.archiveSHA256 = '0'.repeat(64);
+        },
+        (row) => {
+            row.startupSHA256 = '0'.repeat(64);
+        },
+        (row) => {
+            row.observer.jobId = '123';
+        },
+        (row) => {
+            row.selectedSource.sourceTree = '0'.repeat(40);
+        },
+        (row) => {
+            row.checkpoints[1].startTicks = '123456789';
+        },
+        (row) => {
+            row.checkpoints[1].rssBytes = 1;
+        },
+        (row) => {
+            row.checkpoints.reverse();
+        },
+        (row) => {
+            row.exports[1].sha256 = row.exports[0].sha256;
+        },
+    ]) {
+        const row = JSON.parse(original);
+        mutate(row);
+        prepare('chromium', row);
+        await assert.rejects(verify());
     }
 });
