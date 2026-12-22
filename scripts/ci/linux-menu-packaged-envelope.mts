@@ -249,7 +249,12 @@ async function main() {
     await chmod(home, 0o700);
     const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
     async function prepareInput(original: string, version: string, label: 'initial' | 'successor') {
-        const archivePath = path.join(home, label + '-' + asset);
+        const archiveDirectory = path.join(home, label + '-package-input');
+        await mkdir(archiveDirectory, { mode: 0o700 });
+        assert.equal(await realpath(archiveDirectory), archiveDirectory);
+        const archivePath = path.join(archiveDirectory, asset);
+        assert.equal(path.basename(original), asset);
+        assert.equal(await realpath(original), original);
         const archiveStat = await lstat(original);
         assert.ok(
             archiveStat.isFile() &&
@@ -260,6 +265,7 @@ async function main() {
         process.stdout.write('PACKAGED_OFFLINE_ARCHIVE_DIGEST_START\n');
         const originalDigest = await artifactDigest(original);
         await copyFile(original, archivePath, constants.COPYFILE_EXCL);
+        assert.equal(await realpath(archivePath), archivePath);
         const owned = await open(archivePath, constants.O_RDONLY | constants.O_NOFOLLOW);
         let archive;
         let files;
