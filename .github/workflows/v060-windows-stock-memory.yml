@@ -1,7 +1,7 @@
-name: Windows standard-user Node native memory probe canary
+name: Windows standard-user Node execution boundary precursor
 on:
     push:
-        branches: [ci/v060-windows-stock-node-capability-20261222]
+        branches: [ci/v060-windows-stock-node-execution-20261223]
 permissions:
     contents: read
 jobs:
@@ -26,24 +26,27 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-node-capability-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-node-execution-20261223
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = a62bfc7991f5356349637fb92dd76b65d2b6b474
-                  test "$(git rev-parse HEAD^^{tree})" = ab4bba78b09824329ac82b6ed353dc12139b7316
+                  test "$(git rev-parse HEAD^)" = 4a553115cb7aaaf0106c018565717596179824e3
+                  test "$(git rev-parse HEAD^^{tree})" = d6a09ec0a3203259d47eaf1eec7cfb0c9c3177a1
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-windows-stock-memory.yml \
-                    M tests/native-windows-stock-memory.diagnostic.mts)
-                  node --test tests/windows-stock-memory.test.mjs
+                    A tests/fixtures/windows-stock-node-precursor.mts \
+                    A tests/fixtures/windows-stock-node-precursor.ps1 \
+                    M tests/native-windows-stock-memory.diagnostic.mts \
+                    A tests/windows-stock-node-precursor.test.mjs)
+                  node --test tests/windows-stock-memory.test.mjs tests/windows-stock-node-precursor.test.mjs
             - name: Use canonical runner scratch for packaging
               shell: pwsh
               run: |
                   $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
                   if ($LASTEXITCODE -ne 0 -or !$p) { throw 'Canonical scratch unavailable.' }
                   foreach($key in @('TEMP','TMP','TMPDIR')) { "$key=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
-            - name: Prove three native Node probes under the verified desktop account
+            - name: Observe distinct staged Node execution boundaries under standard account
               shell: pwsh
               env:
                   HUB_SETUP_NODE_VERSION: ${{ steps.selected_node.outputs.node-version }}
@@ -67,6 +70,7 @@ jobs:
                   }
                   Add-Type -LiteralPath "$repo/tests/hosted-windows-standard-downloader/TargetToken.cs"
                   AssertSyntax "$repo/tests/fixtures/windows-stock-memory.ps1"
+                  AssertSyntax "$repo/tests/fixtures/windows-stock-node-precursor.ps1"
                   $name='hubm'+[Guid]::NewGuid().ToString('N').Substring(0,12)
                   $password=[Security.SecureString]::new()
                   $random=[Security.Cryptography.RandomNumberGenerator]::GetBytes(24)
@@ -169,12 +173,12 @@ jobs:
                     if ($nodeCopy -cne $nodeSHA.ToLowerInvariant() -or (Get-FileHash -LiteralPath $selectedNode).Hash -cne $nodeSHA) { throw 'Original Node changed while staging.' }
                     $predicate='none'
                     $phase='copy-exact-diagnostic-files'
-                    foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1')) {
+                    foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1','tests/fixtures/windows-stock-node-precursor.mts','tests/fixtures/windows-stock-node-precursor.ps1')) {
                       [void](CopyExact (Join-Path $repo $file) (Join-Path $root $file))
                     }
                     $childScript=Join-Path $root 'stock-child.ps1'
                     $driver=@'
-                  param([ValidateSet('canary','node-capability')][string]$Mode)
+                  param([ValidateSet('canary')][string]$Mode)
                   $ErrorActionPreference='Stop'
                   try {
                     if ([Console]::ReadLine() -cne 'RUN_HUB_STOCK_MEMORY') { throw 'Controller token absent.' }
@@ -215,8 +219,7 @@ jobs:
                       [Console]::WriteLine('HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary')
                       exit 0
                     }
-                    & "$PSScriptRoot/node.exe" "$PSScriptRoot/tests/native-windows-stock-memory.diagnostic.mts" --native-node-capability
-                    exit $LASTEXITCODE
+                    throw "Unsupported child mode."
                   } catch {
                     [Console]::Error.WriteLine('HUB_WINDOWS_STOCK_MEMORY=child-refused')
                     exit 1
@@ -229,7 +232,10 @@ jobs:
                     Write-Output 'HUB_WINDOWS_STOCK_MEMORY=private-stage-completed'
                     function StandardChild($mode,$stdoutExpected) {
                       $start=[Diagnostics.ProcessStartInfo]::new()
-                      $start.FileName=$ps51; $start.WorkingDirectory=$root; $start.UseShellExecute=$false
+                      $direct=$mode -cne 'canary'
+                      $stagedNode=Join-Path $root 'node.exe'
+                      $expectedImage=if ($direct) { $stagedNode } else { $ps51 }
+                      $start.FileName=$expectedImage; $start.WorkingDirectory=$root; $start.UseShellExecute=$false
                       $start.UserName=$name; $start.Domain=$env:COMPUTERNAME; $start.Password=$password; $start.LoadUserProfile=$true
                       $start.RedirectStandardInput=$true; $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
                       $start.Environment.Clear()
@@ -237,16 +243,56 @@ jobs:
                           'GITHUB_RUN_ATTEMPT','GITHUB_REF','RUNNER_ENVIRONMENT')) { $start.Environment[$n]=[Environment]::GetEnvironmentVariable($n) }
                       $start.Environment['PATH']=(Join-Path $env:WINDIR 'System32')+';'+$env:WINDIR
                       foreach($n in @('TEMP','TMP','TMPDIR')) { $start.Environment[$n]=Join-Path $writable 'temp' }
-                      foreach($arg in @('-NoLogo','-NoProfile','-File',$childScript,'-Mode',$mode)) { $start.ArgumentList.Add($arg) }
+                      if ($direct) {
+                        # Reuse only the actual loaded disposable user's profile, never fabricate a path.
+                        $profileKey='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\'+$sid
+                        $actualProfile=(Get-ItemProperty -LiteralPath $profileKey -Name ProfileImagePath).ProfileImagePath
+                        $actualProfile=[Environment]::ExpandEnvironmentVariables($actualProfile)
+                        if (-not [IO.Path]::IsPathRooted($actualProfile) -or -not (Test-Path -LiteralPath $actualProfile -PathType Container)) { throw 'Loaded account profile unavailable.' }
+                        $start.Environment['USERPROFILE']=$actualProfile
+                        $start.Environment['LOCALAPPDATA']=Join-Path $actualProfile 'AppData/Local'
+                        $start.Environment['APPDATA']=Join-Path $actualProfile 'AppData/Roaming'
+                        $start.Environment['HUB_TEST_NODE_IMAGE']=$stagedNode
+                        $start.Environment['HUB_TEST_NODE_SHA']=$nodeCopy
+                        $start.Environment['HUB_TEST_NODE_STANDARD_SID']=$sid
+                        $start.Environment['HUB_TEST_NODE_SESSION']=[string][Diagnostics.Process]::GetCurrentProcess().SessionId
+                        $start.Environment['HUB_TEST_NODE_PS51']=$ps51
+                        switch -CaseSensitive ($mode) {
+                          'node-bootstrap' {
+                            $bootstrap=@'
+                  const fs=require('node:fs'),a=require('node:assert/strict'),crypto=require('node:crypto');
+                  a.equal(fs.readFileSync(0,'utf8'),'RUN_HUB_STOCK_MEMORY\r\n');
+                  a.equal(process.platform,'win32'); a.equal(process.arch,'x64');
+                  a.equal(process.env.GITHUB_REPOSITORY,'brucerry/embedded-linux-diagnostic-hub');
+                  a.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-windows-stock-node-execution-20261223');
+                  a.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted'); a.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
+                  a.equal(fs.realpathSync.native(process.execPath).toLowerCase(),fs.realpathSync.native(process.env.HUB_TEST_NODE_IMAGE).toLowerCase());
+                  a.ok(fs.statSync(process.execPath).size>0&&fs.statSync(process.execPath).size<=512*1024*1024);
+                  a.equal(crypto.createHash('sha256').update(fs.readFileSync(process.execPath)).digest('hex'),process.env.HUB_TEST_NODE_SHA);
+                  console.log('HUB_WINDOWS_STOCK_MEMORY=node-bootstrap');
+                  '@
+                            $argsForNode=@('-e',$bootstrap)
+                          }
+                          'node-module' { $argsForNode=@((Join-Path $root 'tests/fixtures/windows-stock-node-precursor.mts'),'module') }
+                          'node-nested-ps' { $argsForNode=@((Join-Path $root 'tests/fixtures/windows-stock-node-precursor.mts'),'nested-ps') }
+                          'node-capability' { $argsForNode=@((Join-Path $root 'tests/native-windows-stock-memory.diagnostic.mts'),'--native-node-capability') }
+                          default { throw 'Unknown direct Node mode.' }
+                        }
+                        foreach($arg in $argsForNode) { $start.ArgumentList.Add($arg) }
+                      } else {
+                        foreach($arg in @('-NoLogo','-NoProfile','-File',$childScript,'-Mode',$mode)) { $start.ArgumentList.Add($arg) }
+                      }
                       $child=[Diagnostics.Process]::Start($start)
                       if ($null -eq $child -or $child.SafeHandle.IsInvalid -or $child.SafeHandle.IsClosed) { throw 'Standard child handle unavailable.' }
+                      $watch=[Diagnostics.Stopwatch]::StartNew()
                       try {
                         $observed=[HubHostedTargetToken]::Observe($child)
-                        if ($observed.image -ine $ps51 -or $observed.pid -ne $child.Id -or $observed.token.userSid -cne $sid -or
+                        if ($observed.image -ine $expectedImage -or $observed.pid -ne $child.Id -or $observed.token.userSid -cne $sid -or
                             $observed.token.isElevated -or $observed.token.hasAdministratorsSid -or $observed.token.elevationType -ne 1 -or
                             $observed.token.integrityRid -ne 8192 -or $child.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
                           throw 'Child token/session mismatch.'
                         }
+                        if ($direct -and (Get-FileHash -LiteralPath $stagedNode).Hash.ToLowerInvariant() -cne $nodeCopy) { throw 'Staged Node digest changed.' }
                         $child.StandardInput.WriteLine('RUN_HUB_STOCK_MEMORY')
                         $child.StandardInput.Close()
                         $readers=@($child.StandardOutput,$child.StandardError)
@@ -254,7 +300,6 @@ jobs:
                         $texts=@([Text.StringBuilder]::new(),[Text.StringBuilder]::new())
                         $done=@($false,$false)
                         $pending=@($readers[0].ReadAsync($buffers[0],0,256),$readers[1].ReadAsync($buffers[1],0,256))
-                        $watch=[Diagnostics.Stopwatch]::StartNew()
                         while ($watch.ElapsedMilliseconds -lt 130000 -and -not ($child.HasExited -and $done[0] -and $done[1])) {
                           for($k=0;$k -lt 2;$k++) {
                             if ($done[$k] -or -not $pending[$k].IsCompleted) { continue }
@@ -267,19 +312,30 @@ jobs:
                           Start-Sleep -Milliseconds 20
                         }
                         if (-not ($child.HasExited -and $done[0] -and $done[1])) { throw 'Child did not terminate ordinarily.' }
-                        $finite=$texts[1].ToString().TrimEnd([char]13,[char]10)
-                        if ($child.ExitCode -ne 0 -and $finite -cmatch '^HUB_WINDOWS_STOCK_NODE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused) STATUS=(timeout|not-found|access|assertion|child-exit|other)$') {
-                          Write-Output $finite
+                        if ($child.ExitCode -ne 0 -or $texts[1].Length -ne 0) {
+                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NODE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|module|nested-ps) STATUS=(timeout|not-found|access|assertion|child-exit|other)$' })
+                          if ($finite.Count -eq 1) { Write-Output $finite[0] }
+                          else { Write-Output 'HUB_WINDOWS_STOCK_NODE_PHASE=unclassified STATUS=other' }
                         }
                         if ($child.ExitCode -ne 0 -or $texts[0].ToString().TrimEnd([char]13,[char]10) -cne $stdoutExpected -or
                             $texts[1].Length -ne 0) { throw 'Exact diagnostic output not observed.' }
                         Write-Output $stdoutExpected
                       } finally {
+                        # On refusal close ONLY our input. Never force exit, signal or relaunch.
+                        $child.StandardInput.Close()
+                        $remaining=[Math]::Max(0,130000-$watch.ElapsedMilliseconds)
+                        if (-not $child.HasExited -and -not $child.WaitForExit([int]$remaining)) { throw 'Owned child ordinary closure unavailable.' }
                         $child.Dispose()
                       }
                     }
                     $phase='standard-native-canary'
                     StandardChild 'canary' 'HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary'
+                    $phase='standard-node-bootstrap'
+                    StandardChild 'node-bootstrap' 'HUB_WINDOWS_STOCK_MEMORY=node-bootstrap'
+                    $phase='standard-node-module'
+                    StandardChild 'node-module' 'HUB_WINDOWS_STOCK_MEMORY=node-module'
+                    $phase='standard-node-nested-ps'
+                    StandardChild 'node-nested-ps' 'HUB_WINDOWS_STOCK_MEMORY=node-nested-ps'
                     $phase='standard-node-native-capability'
                     StandardChild 'node-capability' 'HUB_WINDOWS_STOCK_MEMORY=node-three-native-probes'
                   } catch {

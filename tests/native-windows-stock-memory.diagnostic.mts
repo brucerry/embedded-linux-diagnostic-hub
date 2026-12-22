@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync, realpathSync } from 'node:fs';
 import { mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,8 +98,13 @@ async function main() {
         assert.deepEqual(args, ['--native-node-capability']);
         assert.equal(
             process.env.GITHUB_REF,
-            'refs/heads/ci/v060-windows-stock-node-capability-20261222',
+            'refs/heads/ci/v060-windows-stock-node-execution-20261223',
         );
+        assert.equal(readFileSync(0, 'utf8'), 'RUN_HUB_STOCK_MEMORY\r\n');
+        const ownImage = process.env.HUB_TEST_NODE_IMAGE;
+        assert.ok(ownImage && process.env.HUB_TEST_NODE_SHA && hex.test(process.env.HUB_TEST_NODE_SHA));
+        assert.equal(realpathSync.native(process.execPath).toLowerCase(), realpathSync.native(ownImage).toLowerCase());
+        assert.equal(await hash(process.execPath), process.env.HUB_TEST_NODE_SHA);
         nativeNodeCapability();
         console.log('HUB_WINDOWS_STOCK_MEMORY=node-three-native-probes');
         return;
