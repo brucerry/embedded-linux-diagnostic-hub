@@ -225,8 +225,21 @@ async function installedProcessIdentity(pid: number | undefined, uid: number, in
 /** One fresh disposable hosted fixture; never publishes or marks release acceptance. */
 async function main() {
     process.stdout.write('PACKAGED_OFFLINE_ENVELOPE_ENTRY\n');
-    const repairOnly = process.argv[2] === '--repair-only';
-    assert.equal(process.argv.length, repairOnly ? 3 : 2);
+    const mode = process.argv[2];
+    assert.ok(
+        (mode === undefined && process.argv.length === 2) ||
+            (process.argv.length === 3 &&
+                (mode === '--repair-only' ||
+                    mode === '--same-run-lifecycle' ||
+                    mode === '--same-run-repair')),
+    );
+    const repairOnly = mode === '--repair-only' || mode === '--same-run-repair';
+    const batchRole =
+        mode === '--same-run-lifecycle'
+            ? '-lifecycle'
+            : mode === '--same-run-repair'
+              ? '-repair'
+              : '';
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     const uid = process.getuid!();
@@ -451,7 +464,7 @@ async function main() {
     };
     const evidenceRoot = path.resolve(
         'validation',
-        'linux-folder-witness-' + runId + '-' + runAttempt,
+        'linux-folder-witness-' + runId + '-' + runAttempt + batchRole,
     );
     await mkdir(path.dirname(evidenceRoot), { recursive: true });
     await mkdir(evidenceRoot, { mode: 0o700 });
