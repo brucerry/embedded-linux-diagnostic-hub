@@ -1,0 +1,59 @@
+name: Hub Windows memory namespace and downloader ownership diagnostic
+on:
+    push:
+        branches: [ci/v060-windows-memory-paths-20261222]
+permissions:
+    contents: read
+jobs:
+    memory-and-owner:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact frozen parent and narrow file set
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 9933b8917aaf5b4873f2131e5a90aa5803eea7ff
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-windows-memory-paths.yml scripts/lib/diagnostic-gateway-execution.mjs tests/diagnostic-gateway-execution.test.ts tests/fixtures/memory-case-loader.ts tests/owned-web-native.test.ts tests/report-export-owned.test.ts)
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Verify real Windows host memory namespace and report paths
+              shell: pwsh
+              run: |
+                  node --import tsx --test --test-concurrency=1 tests/owned-web-native.test.ts tests/diagnostic-gateway-execution.test.ts tests/report-export-owned.test.ts tests/updater-owned-lifetime-memory.test.ts tests/updater-owned-marker-memory.test.ts tests/updater-cache-failure-memory.test.ts tests/updater-coordinator-memory.test.ts tests/update-acquisition-retirement-memory.test.ts
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Observe actual downloader directory owner without changing ACL
+              shell: powershell
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+                  $user=$identity.User.Value
+                  $admin=([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+                  $root=Join-Path ([IO.Path]::GetTempPath()) ('hub-owner-observation-'+[Guid]::NewGuid().ToString('N'))
+                  [IO.Directory]::CreateDirectory($root)|Out-Null
+                  try {
+                    $owner=(Get-Acl -LiteralPath $root).GetOwner([Security.Principal.SecurityIdentifier]).Value
+                    Write-Output ('HUB_WINDOWS_OWNER_OBSERVATION userMatches={0} ownerAdministrators={1} tokenAdministrator={2}' -f ($owner -ceq $user),($owner -ceq 'S-1-5-32-544'),$admin)
+                    if ($owner -ceq $user) {
+                      & node --import tsx --test tests/windows-downloader.test.ts
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    } else {
+                      Write-Output 'HUB_WINDOWS_DOWNLOADER_DIAGNOSTIC_ONLY owner does not match; standard-user real test remains required.'
+                    }
+                  } finally {
+                    if ((Get-ChildItem -LiteralPath $root -Force | Measure-Object).Count -ne 0) { throw 'Unexpected fixture directory contents.' }
+                    [IO.Directory]::Delete($root,$false)
+                  }

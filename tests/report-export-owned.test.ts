@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { NativeReportExports, type ReportExportIO } from '../electron/report-export';
 import { UpdateCoordinator } from '../electron/update-coordinator';
 import { ReportExportAction } from '../src/services/report-export-action';
@@ -16,8 +17,10 @@ const snapshot: Snapshot = {
     results: [],
 };
 const token = '00000000-0000-4000-8000-000000000001';
-const directory = '/safe/.diagnostic-hub-report-' + token;
-const temporary = directory + '/report.tmp';
+const safeRoot = path.resolve('/safe');
+const reportPath = path.join(safeRoot, 'report.json');
+const directory = path.join(safeRoot, '.diagnostic-hub-report-' + token);
+const temporary = path.join(directory, 'report.tmp');
 const err = (code: string) => Object.assign(Error(code), { code });
 function gate() {
     let resolve!: () => void;
@@ -39,7 +42,7 @@ function watched<T>(promise: Promise<T>) {
 function fixture() {
     type Node = { kind: 'directory' | 'file' | 'link'; bytes: Uint8Array; ino: number };
     const nodes = new Map<string, Node>([
-        ['/safe', { kind: 'directory', bytes: new Uint8Array(), ino: 1 }],
+        [safeRoot, { kind: 'directory', bytes: new Uint8Array(), ino: 1 }],
     ]);
     const hooks: Record<string, (() => unknown | Promise<unknown>) | undefined> = {};
     const log: string[] = [],
@@ -122,7 +125,8 @@ function fixture() {
         },
         async rmdir(name: string) {
             await call('rmdir');
-            if ([...nodes.keys()].some((k) => k.startsWith(name + '/'))) throw err('ENOTEMPTY');
+            if ([...nodes.keys()].some((k) => k.startsWith(name + path.sep)))
+                throw err('ENOTEMPTY');
             nodes.delete(name);
         },
     };
@@ -133,7 +137,7 @@ function fixture() {
             log.push('dialog');
             assert.equal(filename, 'diagnostic-demo-2028-02-29T00-00-00-000Z.json');
             await hooks.dialog?.();
-            return { canceled: false, filePath: '/safe/report.json' };
+            return { canceled: false, filePath: reportPath };
         },
         notify: (s) => {
             states.push(s);
@@ -197,7 +201,7 @@ test('new report preserves exact UTF8 serialization, partial-write acknowledgeme
         assert.equal(result.outcome, 'saved');
         assert.equal(result.retirement, 'acknowledged');
         assert.deepEqual(
-            f.nodes.get('/safe/report.json')!.bytes,
+            f.nodes.get(reportPath)!.bytes,
             new TextEncoder().encode(JSON.stringify(createReport(s), null, 2)),
         );
         assert.ok(f.chunks.every((n) => n <= 65536));
@@ -218,14 +222,14 @@ test('existing regular file or link survives collision unchanged, including late
                 original = { kind, ino: 99, bytes: new TextEncoder().encode('existing') };
             if (late)
                 f.hooks.link = () => {
-                    f.nodes.set('/safe/report.json', original);
+                    f.nodes.set(reportPath, original);
                 };
-            else f.nodes.set('/safe/report.json', original);
+            else f.nodes.set(reportPath, original);
             const result = await f.service.start('a', snapshot);
             assert.equal(result.outcome, 'failed');
             assert.equal(result.publication, 'unpublished');
             assert.equal(result.primary, 'EEXIST');
-            assert.equal(f.nodes.get('/safe/report.json'), original);
+            assert.equal(f.nodes.get(reportPath), original);
             assert.ok(!f.nodes.has(temporary) && !f.nodes.has(directory));
         }
 });
@@ -260,7 +264,7 @@ test('partial write failure keeps primary error through successful cleanup and p
     assert.equal(result.primary, 'original write');
     assert.equal(owner.originalErrors().primary, original);
     assert.equal(result.outcome, 'failed');
-    assert.ok(!f.nodes.has('/safe/report.json'));
+    assert.ok(!f.nodes.has(reportPath));
     f.hooks.write = undefined;
     assert.equal((await f.service.start('b', snapshot)).outcome, 'saved');
 });
@@ -308,7 +312,7 @@ for (const stage of ['unlink', 'rmdir'] as const)
         assert.equal(done(), false);
         assert.equal(f.service.status()!.publication, 'published');
         assert.equal(f.service.status()!.retirement, 'blocked');
-        assert.ok(f.nodes.has('/safe/report.json'));
+        assert.ok(f.nodes.has(reportPath));
         assert.deepEqual(f.service.retainedAttempt!.retainedResources(), {
             directory,
             temporary: stage === 'unlink' ? temporary : undefined,
@@ -357,7 +361,7 @@ test('cancel after link dispatch cannot undo publication; completion waits for c
     close.resolve();
     await pump();
     assert.equal(done(), false);
-    assert.ok(f.nodes.has('/safe/report.json'));
+    assert.ok(f.nodes.has(reportPath));
     remove.resolve();
     const result = await promise;
     assert.equal(result.outcome, 'saved');
@@ -392,7 +396,7 @@ test('exclusive staging collision never adopts/removes a foreign directory and a
         const result = await g.service.start('a', snapshot);
         assert.equal(result.primary, stage + ' failed');
         assert.equal(result.retirement, 'acknowledged');
-        assert.ok(!g.nodes.has(directory) && !g.nodes.has('/safe/report.json'));
+        assert.ok(!g.nodes.has(directory) && !g.nodes.has(reportPath));
     }
 });
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
-import { dirname, resolve as resolvePath } from 'node:path';
+import { dirname, posix, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const groups = {
@@ -55,6 +55,11 @@ export function loadMemoryCases(casesURL: URL, group: keyof typeof groups) {
         resolvePath(dirname(fileURLToPath(import.meta.url)), selected.target),
     );
     const targetURL = pathToFileURL(target).href;
+    const pathTarget =
+        group === 'ssh'
+            ? null
+            : realpathSync(resolvePath(root, 'scripts/lib/updater-memory-path.mjs'));
+    const pathTargetURL = pathTarget ? pathToFileURL(pathTarget).href : null;
     const self = pathToFileURL(realpathSync(fileURLToPath(import.meta.url))).href;
     const rootURL = pathToFileURL(root + '/').href;
     const aliases = new Set<string>(selected.aliases);
@@ -69,6 +74,7 @@ export function loadMemoryCases(casesURL: URL, group: keyof typeof groups) {
                 'Real SSH2 was already loaded.',
             );
     const canary = 'diagnostic-hub-scoped-memory-case-canary';
+    const pathCanary = 'diagnostic-hub-scoped-memory-path-canary';
     const caseAliases = new Set<string>();
     const caseParent = pathToFileURL(cases).href;
     const filesystemSpecifiers = new Set(['node:fs/promises', 'fs/promises', 'node:fs', 'fs']);
@@ -77,6 +83,21 @@ export function loadMemoryCases(casesURL: URL, group: keyof typeof groups) {
             if (specifier === canary) {
                 assert.equal(context.parentURL, self);
                 return { url: targetURL, shortCircuit: true };
+            }
+            if (specifier === pathCanary) {
+                assert.equal(context.parentURL, self);
+                assert.ok(pathTargetURL);
+                return { url: pathTargetURL, shortCircuit: true };
+            }
+            // Only fixed updater production importers receive the same POSIX
+            // path adapter used by the audited esbuild memory-test lane.
+            if (
+                pathTargetURL &&
+                specifier === 'node:path' &&
+                context.parentURL &&
+                parents.has(context.parentURL)
+            ) {
+                return { url: pathTargetURL, shortCircuit: true };
             }
             if (aliases.has(specifier)) {
                 if (context.parentURL && parents.has(context.parentURL)) {
@@ -114,6 +135,12 @@ export function loadMemoryCases(casesURL: URL, group: keyof typeof groups) {
     });
     try {
         assert.strictEqual(load(canary), load(target), 'The memory loader hook was ignored.');
+        if (pathTarget)
+            assert.strictEqual(
+                load(pathCanary).default,
+                posix,
+                'The memory path hook was ignored.',
+            );
         load(cases);
         const required =
             group === 'ssh'

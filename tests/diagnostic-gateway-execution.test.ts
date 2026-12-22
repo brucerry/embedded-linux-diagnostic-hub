@@ -25,10 +25,18 @@ function filesFixture(f = memoryFilesystem()) {
     const native: any = {
         ...f.fs,
         async open(p: string, flags: number) {
-            assert.ok(flags & constants.O_NOFOLLOW);
+            // This in-memory POSIX namespace must still refuse links on Windows,
+            // whose native fs constants omit POSIX-only open flags.
+            if (typeof constants.O_NOFOLLOW === 'number') assert.ok(flags & constants.O_NOFOLLOW);
+            const entry = f.records.get(p);
+            if (entry?.kind === 'link') throw Object.assign(Error('ELOOP'), { code: 'ELOOP' });
             if (controls.openHold) await controls.openHold.promise;
             if (controls.openError) throw controls.openError;
-            if (flags & constants.O_DIRECTORY) {
+            if (
+                typeof constants.O_DIRECTORY === 'number'
+                    ? Boolean(flags & constants.O_DIRECTORY)
+                    : entry?.kind === 'directory'
+            ) {
                 const h: any = {
                     async stat() {
                         return f.fs.lstat(p);

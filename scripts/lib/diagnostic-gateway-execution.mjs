@@ -63,10 +63,11 @@ function createExecution(selection, ports, validate) {
     assert.equal(selected.esbuildPath, selected.root + '/node_modules/esbuild/bin/esbuild');
     assert.equal(
         selected.npmPath,
-        path.dirname(path.dirname(selected.nodePath)) + '/lib/node_modules/npm/bin/npm-cli.js',
+        path.posix.dirname(path.posix.dirname(selected.nodePath)) +
+            '/lib/node_modules/npm/bin/npm-cli.js',
     );
     const profile = webChildEnvironments(selected.environment);
-    assert.equal(profile.git.PATH, path.dirname(selected.nodePath) + ':/usr/bin:/bin');
+    assert.equal(profile.git.PATH, path.posix.dirname(selected.nodePath) + ':/usr/bin:/bin');
     const environment = Object.freeze({ ...selected.environment, NODE_ENV: 'production' });
     const cap = createOwnedWebCapabilities(
         {
