@@ -2,7 +2,7 @@ name: Gateway canonical build and owned health runtime
 
 on:
     push:
-        branches: [ci/v060-gateway-canonical-runtime-20261110]
+        branches: [ci/v060-gateway-candidate-runtime-20261222]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-gateway-canonical-runtime-20261110' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-gateway-candidate-runtime-20261222' && github.run_attempt == 1 }}
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_EVENT_NAME" = push
-                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-canonical-runtime-20261110
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-candidate-runtime-20261222
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
