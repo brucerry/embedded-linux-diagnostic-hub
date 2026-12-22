@@ -65,6 +65,7 @@ struct Owner {
   // Issued only by prepareSetup; the separate type tag prevents app operations
   // from consuming a Setup capability or interpreting its package pin as app pins.
   bool setupOnly = false;
+  unsigned setupCanaryMode = 0; // Test-only inert path matrix, never a Setup install.
   const char* setupLaunchPhase = "precheck";
   size_t setupControlSamples = 0, setupNextReserved = 0;
   File setupFile;
@@ -265,7 +266,7 @@ void pinSetup(Owner* o) {
 }
 std::string setupPinFacts(Owner* o) {
   need(o->setupOnly && o->pins, "SETUP_PIN_REQUIRED");
-  std::ostringstream s; s << "{\"name\":\"Diagnostic-Hub-Windows-x64-Setup.exe\",\"bytes\":" << o->setupFile.size
+  std::ostringstream s; s << "{\"name\":\"" << (o->setupCanaryMode ? "where.exe" : "Diagnostic-Hub-Windows-x64-Setup.exe") << "\",\"bytes\":" << o->setupFile.size
     << ",\"sha256\":\"" << o->setupFile.digest << "\",\"fileId\":\"" << hex(o->setupFile.id.FileId.Identifier, 16)
     << "\",\"volumeSerial\":\"" << hex64(o->setupFile.id.VolumeSerialNumber) << "\",\"fileLeaseRetained\":true}";
   return s.str();
@@ -877,10 +878,25 @@ void launchSetup(Owner* o) {
   std::array<wchar_t, 64> volume{}; if (!GetVolumeNameForVolumeMountPointW(o->root.substr(0, 3).c_str(), volume.data(), DWORD(volume.size()))) fail("SETUP_DRIVE_MAPPING");
   need(eq(volume.data(), o->volumeRoot), "SETUP_DRIVE_MAPPING_CHANGED");
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
-  const auto executable = o->rootGuid + L"\\Diagnostic-Hub-Windows-x64-Setup.exe";
-  const auto command = L"\"" + executable + L"\" /NOLAUNCH" + (o->setupInstallPlan ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
-  need(command.size() < 1024 && o->rootGuid.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
-  o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = o->rootGuid;
+  auto executable = o->rootGuid + L"\\" + o->setupFile.relative;
+  auto cwd = o->rootGuid;
+  if (o->setupCanaryMode) {
+    need(!o->setupInstallPlan && o->setupFile.relative == L"where.exe", "SETUP_CANARY_FIXED_IMAGE");
+    need(o->rootGuid.size() > o->volumeRoot.size() && eq(o->rootGuid.substr(0, o->volumeRoot.size()), o->volumeRoot)
+      && o->rootGuid.substr(o->volumeRoot.size()) == o->root.substr(3), "SETUP_CANARY_PATH_ALIAS");
+    const auto dosFile = o->root + L"\\where.exe";
+    const auto dosRootHandle = openPinned(o, o->root, true);
+    const auto dosFileHandle = openPinned(o, dosFile, false);
+    need(eq(finalPath(dosRootHandle), o->rootGuid) && sameId(fileId(dosRootHandle, true), o->rootId)
+      && eq(finalPath(dosFileHandle), executable) && sameId(fileId(dosFileHandle, false), o->setupFile.id),
+      "SETUP_CANARY_DOS_IDENTITY");
+    if (o->setupCanaryMode == 3 || o->setupCanaryMode == 4) executable = dosFile;
+    if (o->setupCanaryMode == 2 || o->setupCanaryMode == 4) cwd = o->root;
+  }
+  const auto command = L"\"" + executable + L"\" /NOLAUNCH" +
+    (o->setupInstallPlan || o->setupCanaryMode ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
+  need(command.size() < 1024 && cwd.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
+  o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = cwd;
   o->setupLaunchPhase = "environment";
   o->launchEnvironment.clear();
   // Fixed inherited profile/system entries only; no Node/Electron mode or caller environment port.
@@ -1196,7 +1212,7 @@ napi_value prepare(napi_env e, napi_callback_info info) {
     return cap;
   } catch (const Fault& f) { napi_throw_error(e, f.code, f.code); return nullptr; } catch (...) { napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
 }
-napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPlan) {
+napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPlan, bool canary = false) {
   try {
     size_t n = 1; napi_value a[1]; api(e, napi_get_cb_info(e, info, &n, a, nullptr, nullptr)); need(n == 1, "SETUP_PREPARE_ARGUMENTS");
     Owner* o = nullptr; { std::lock_guard<std::mutex> lock(ownersMutex); need(owners.size() < 32, "OWNER_LIMIT"); auto provisional = std::make_unique<Owner>(); provisional->env = e; provisional->setupOnly = true; owners.insert(provisional.get()); o = provisional.release(); }
@@ -1206,11 +1222,21 @@ napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPla
     auto& file = o->setupFile; file.relative = L"Diagnostic-Hub-Windows-x64-Setup.exe";
     double size; api(e, napi_get_value_double(e, prop(e, a[0], "bytes"), &size)); need(size > 0 && size <= 2147483648.0 && size == uint64_t(size), "SETUP_FILE_SIZE_BOUND"); file.size = uint64_t(size);
     file.expected = utf8(e, prop(e, a[0], "sha256"), 64); need(file.expected.size() == 64 && file.expected.find_first_not_of("0123456789abcdef") == std::string::npos, "DIGEST_INVALID");
+    if (canary) {
+      double value = 0;
+      api(e, napi_get_value_double(e, prop(e, a[0], "variant"), &value));
+      need(value >= 1 && value <= 4 && value == unsigned(value), "SETUP_CANARY_VARIANT");
+      o->setupCanaryMode = unsigned(value); file.relative = L"where.exe";
+      o->setupInstallRoot = wide(e, prop(e, a[0], "expectedInstallRoot"), 220);
+      rootSyntax(o->setupInstallRoot);
+      need(!eq(o->setupInstallRoot, o->root), "SETUP_INSTALL_TARGET_IS_STAGE");
+    }
     if (installPlan) { o->setupInstallRoot = wide(e, prop(e, a[0], "expectedInstallRoot"), 220); rootSyntax(o->setupInstallRoot); need(!eq(o->setupInstallRoot, o->root), "SETUP_INSTALL_TARGET_IS_STAGE"); o->setupInstallPlan = true; }
     return cap;
   } catch (const Fault& f) { napi_throw_error(e, f.code, f.code); return nullptr; } catch (...) { napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
 }
 napi_value prepareSetup(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, false); }
+napi_value prepareSetupCanary(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, false, true); }
 napi_value prepareSetupInstall(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, true); }
 napi_value acquireHostLifetimeKind(napi_env e, napi_callback_info info, bool setup) {
   Owner* o = nullptr;
@@ -1357,6 +1383,7 @@ napi_value init(napi_env e, napi_value exports) {
     {"releaseSetupHandles", nullptr, setupReleaseCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancelSetup", nullptr, cancelSetup, nullptr, nullptr, nullptr, napi_default, nullptr}};
   napi_property_descriptor setupActions[] = {
+    {"prepareSetupCreatePathCanary", nullptr, prepareSetupCanary, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"prepareSetupInstall", nullptr, prepareSetupInstall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupReviewApply", nullptr, setupReviewApplyCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupFinish", nullptr, setupFinishCall, nullptr, nullptr, nullptr, napi_default, nullptr},

@@ -1,9 +1,9 @@
-name: Windows assisted Setup initial install diagnostic
+name: Windows no-Setup native path canary
 
 # Diagnostic only. Fresh hosted standard user and the actual committed assisted installer.
 on:
     push:
-        branches: [ci/v060-windows-assisted-setup-launch-custody-20261222]
+        branches: [ci/v060-windows-setup-path-canary-20261222]
 
 permissions:
     contents: read
@@ -17,7 +17,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-assisted-setup-launch-custody-20261222' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-setup-path-canary-20261222' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         defaults:
@@ -35,7 +35,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-assisted-setup-launch-custody-20261222' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-setup-path-canary-20261222' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -65,12 +65,12 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 7561caf86e283b0cd9973ada8cce81aeb3dec5ec
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = fc937055394f2f089a1a14ee847de74066c0a004
-                  test "$(git hash-object tests/native/windows-installer-authority/authority.cc)" = 88c67e3f5a8718d5c9ead799ca1e98b864b51360
+                  test "$(git rev-parse HEAD^)" = 52e8fdc52374d4f1cade806a80ab67eef78508e2
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 8c086712f78c41af12709136e7e5f8184de39f41
+                  test "$(git hash-object tests/native/windows-installer-authority/authority.cc)" = e1e5561ff34f29a4e57b6108d75c8079b5514ec1
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-windows-assisted-setup-diagnostic.yml \
-                    tests/hosted-windows-setup/install.cjs \
+                    tests/hosted-windows-setup/create-path-canary.cjs \
                     tests/hosted-windows-setup/run.ps1 \
                     tests/native/windows-installer-authority/authority.cc)
             - name: Parse all reviewed Setup scripts before compiling or building
@@ -378,15 +378,5 @@ jobs:
                     Write-Output '::notice title=Windows authority compile scope::Compilation, linking and data-only PE/hash inspection only. No addon import, export invocation, native observation, app/installer, security or account change, artifact upload, cache save or release acceptance.'
                   } catch { Write-Output '::error title=Windows authority compile::Data-only output verification failed; no addon was loaded.'; exit 1 }
 
-            - name: Build exact unpacked payload and actual assisted Setup
-              run: |
-                  npm ci --ignore-scripts
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  npm run build
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node scripts/package-windows-portable.mjs --dir
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node scripts/staged-artifact-gate.mjs build-setup
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-            - name: Observe real reviewed Setup install, Finish and independent postimage
+            - name: Diagnose native CreateProcess path forms using the signed inert Windows executable only
               run: ./tests/hosted-windows-setup/run.ps1

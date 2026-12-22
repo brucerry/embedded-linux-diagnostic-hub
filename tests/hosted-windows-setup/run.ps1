@@ -1,12 +1,11 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-launch-custody-20261222' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-setup-path-canary-20261222' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
     -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath "$PWD/tests/hosted-windows-standard-downloader/TargetToken.cs"
-$name='Diagnostic-Hub-Windows-x64-Setup.exe'
 $version=(Get-Content -LiteralPath "$PWD/package.json" -Raw | ConvertFrom-Json).version
 $tree=(& git rev-parse 'HEAD^{tree}').Trim()
 if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Source tree unavailable.' }
@@ -14,12 +13,12 @@ if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Source t
 $setupSha='0'*64; $size='1'; $addonSha='1'*64
 $mode=if($ProbeOnly){'probe'}else{'setup'}
 if (-not $ProbeOnly) {
-    $archive=Get-Item -LiteralPath "$PWD/release/$name"
-    $setupSha=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    $size=[string]$archive.Length
-    $info=Get-Content -LiteralPath "$($archive.FullName).info.json" -Raw | ConvertFrom-Json
-    if ($info.sha256 -cne $setupSha -or $info.bytes -ne $archive.Length -or
-        $info.commit -cne $env:GITHUB_SHA -or $info.version -cne $version) { throw 'Exact source/package mismatch.' }
+    $inert=Get-Item -LiteralPath (Join-Path $env:WINDIR 'System32/where.exe') -Force
+    if ($inert.PSIsContainer -or ($inert.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $inert.Length -le 0 -or $inert.Length -gt 16777216 -or
+        (Get-AuthenticodeSignature -LiteralPath $inert.FullName).Status -ne 'Valid') { throw 'Inert Windows image not verified.' }
+    $setupSha=(Get-FileHash -LiteralPath $inert.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $size=[string]$inert.Length
     $addon="$env:HUB_COMPILE_ROOT/build/windows_installer_authority.node"
     $addonSha=(Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant()
 }
@@ -72,11 +71,9 @@ try {
         'driver.ps1'="$PSScriptRoot/driver.ps1"
     }
     if (-not $ProbeOnly) {
-        $sources.Add('install.cjs',"$PSScriptRoot/install.cjs")
-        $sources.Add('integrations.ps1',"$PSScriptRoot/integrations.ps1")
+        $sources.Add('install.cjs',"$PSScriptRoot/create-path-canary.cjs")
         $sources.Add('windows_installer_authority.node',$addon)
-        $sources.Add($name,$archive.FullName)
-        $sources.Add($name+'.info.json',$archive.FullName+'.info.json')
+        $sources.Add('where.exe',$inert.FullName)
     }
     foreach($relative in $sources.Keys) {
         $item=Get-Item -LiteralPath $sources[$relative]
@@ -242,8 +239,11 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP child-parser-passed') { $bootParsed=$true }
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified') { $configVerified=$true }
             }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_PATH_CANARY(?:_PHASE variant=[1-4]| variant=[1-4] created=[01] win32=[0-9]{1,4}|_NONPASS)$') {
+                Write-Output $line
+            }
             if ($i -eq 0 -and (($ProbeOnly -and $line -ceq 'HUB_ASSISTED_SETUP_DESKTOP_PREFLIGHT_VERIFIED') -or
-                (-not $ProbeOnly -and $line -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\}$'))) {
+                (-not $ProbeOnly -and $line -ceq 'HUB_ASSISTED_SETUP_PATH_CANARY_COMPLETE_NO_INSTALLER'))) {
                 $outcome++; Write-Output $line
             }
             $tasks[$i]=$channels[$i].ReadLineAsync()
