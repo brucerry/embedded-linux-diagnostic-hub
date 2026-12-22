@@ -131,7 +131,17 @@ function setupMetadataIdentity(stat: import('node:fs').Stats, bound: number) {
         !Number.isFinite(stat.mtimeMs) ||
         !Number.isFinite(stat.ctimeMs)
     )
-        throw Error('Unsafe or oversized setup metadata.');
+        throw Error('Unsafe or oversized setup metadata. ' + JSON.stringify({
+            regular: stat.isFile(),
+            symbolic: stat.isSymbolicLink(),
+            singleLink: stat.nlink === 1,
+            safeSize: Number.isSafeInteger(stat.size) && stat.size >= 0 && stat.size <= bound,
+            safeDevice: Number.isSafeInteger(stat.dev) && stat.dev >= 0,
+            safeInode: Number.isSafeInteger(stat.ino) && stat.ino > 0,
+            inodePositive: stat.ino > 0,
+            modeInteger: Number.isInteger(stat.mode),
+            finiteTimes: Number.isFinite(stat.mtimeMs) && Number.isFinite(stat.ctimeMs),
+        }));
     return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink, stat.mode];
 }
 type MetadataSyncIO = Pick<

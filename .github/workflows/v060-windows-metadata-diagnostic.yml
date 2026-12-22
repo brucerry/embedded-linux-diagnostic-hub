@@ -1,0 +1,41 @@
+name: Windows setup metadata rejection diagnosis
+on:
+    push:
+        branches: [ci/v060-windows-setup-metadata-full-20261222]
+permissions:
+    contents: read
+jobs:
+    metadata:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 25
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact frozen product and diagnostic-only changes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 47f4e6c79df112eed47980b845209a004f9a5ace
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-windows-metadata-diagnostic.yml electron/installation-maintenance.ts)
+            - name: Establish physical Windows temporary directory
+              shell: pwsh
+              run: |
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Reproduce the broad Windows failure with classified metadata rejection
+              run: node scripts/test-platform-suite.mjs
