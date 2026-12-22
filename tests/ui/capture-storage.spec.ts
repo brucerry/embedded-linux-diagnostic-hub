@@ -560,8 +560,8 @@ test('client-bound helper downloads all four formats with truthful complete and 
 
 test('a missing pinned block fails verification before any native browser download starts', async ({
     page,
-}) => {
-    await page.evaluate(async () => {
+}, testInfo) => {
+    const corruptId = await page.evaluate(async () => {
         const { IndexedDbCaptureStore, CaptureWriter } = window.captureQA,
             store = await IndexedDbCaptureStore.open();
         const writer = await CaptureWriter.begin(store, {
@@ -588,24 +588,66 @@ test('a missing pinned block fails verification before any native browser downlo
             tx.onabort = () => reject(tx.error);
         });
         db.close();
+        return writer.id;
     });
     let downloads = 0;
     page.on('download', () => downloads++);
     await page.locator('#export-json').click();
-    await page.waitForFunction(
-        () => window.captureExportAttempt?.diagnostic?.retirement === 'blocked',
-    );
+    // An integrity failure with acknowledged cleanup rejects completed. It is
+    // not the blocked/uncertain retirement case tested by worker interruption.
+    await page.waitForFunction(() => window.captureExportOutcome?.state === 'failed');
     expect(await page.evaluate(() => window.captureExportAttempt)).toMatchObject({
         sequence: 1,
         startup: 'admitted',
-        completion: 'pending',
-        diagnostic: { retirement: 'blocked' },
+        completion: 'rejected',
     });
-    expect(await page.evaluate(() => window.captureExportAttempt?.diagnostic?.message)).toContain(
-        'missing',
+    expect(await page.evaluate(() => window.captureExportOutcome?.error)).toContain(
+        'A committed raw capture block is missing',
     );
-    expect(await page.evaluate(() => window.captureExportOutcome?.state)).toBe('preparing');
     expect(downloads).toBe(0);
+
+    // Exclusive deletion through the actual repository proves the export pin
+    // and record lease have been retired, not just the UI's promise.
+    await page.evaluate(async (id) => {
+        const { IndexedDbCaptureStore, CaptureWriter } = window.captureQA;
+        const store = await IndexedDbCaptureStore.open();
+        try {
+            await store.delete(id);
+            const writer = await CaptureWriter.begin(store, {
+                transport: 'serial',
+                receiveTimeSource: 'local-client',
+                runId: 'valid-after-missing',
+                stepId: 'one',
+                command: 'fixture',
+                name: 'Valid after missing',
+                startedAt: '2026-10-15T00:00:00.000Z',
+            });
+            await writer.append(new Uint8Array([7, 8, 9]), '2026-10-15T00:00:00.000Z', 'serial');
+            await writer.finish('prompt-observed');
+        } finally {
+            await store.close();
+        }
+    }, corruptId);
+
+    const downloadEvent = page.waitForEvent('download');
+    await page.locator('#export-json').click();
+    const download = await downloadEvent;
+    expect(download.suggestedFilename()).toBe('automation-results.json');
+    expect(await download.failure()).toBeNull();
+    await page.waitForFunction(() => window.captureExportOutcome?.state === 'stream-sent');
+    expect(await page.evaluate(() => window.captureExportAttempt)).toMatchObject({
+        sequence: 2,
+        startup: 'admitted',
+        completion: 'resolved',
+    });
+    const file = testInfo.outputPath('after-missing.json');
+    await download.saveAs(file);
+    const report = JSON.parse(await fs.readFile(file, 'utf8'));
+    expect(report.summary.complete).toBe(1);
+    expect(report.summary.incomplete).toBe(0);
+    expect(report.captures).toHaveLength(1);
+    expect(report.captures[0].captureComplete).toBe(true);
+    expect(downloads).toBe(1);
 });
 
 test('browser capture and authenticated streaming download exceed 32 MiB with bounded chunks', async ({

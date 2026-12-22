@@ -4,7 +4,11 @@ import path from 'node:path';
 import { observeOwnedChild } from '../../scripts/lib/owned-child.mjs';
 import { gitObjectID, sourceDigest } from '../../scripts/lib/committed-source-bridge.mjs';
 
-export function memoryFilesystem() {
+export function memoryFilesystem(windowsPaths = process.platform === 'win32') {
+    // Keep the synthetic inventory and hooks in their stable POSIX namespace.
+    // The production stage uses the host path module, including Windows separators.
+    // Do not normalize dot segments, aliases or POSIX backslash filenames.
+    const key = (file: string) => (windowsPaths ? file.replaceAll('\\', '/') : file);
     const records = new Map<string, any>(),
         handles = new Set<any>(),
         events: string[] = [];
@@ -12,6 +16,7 @@ export function memoryFilesystem() {
     let serial = 1,
         clock = 1;
     function directory(file: string) {
+        file = key(file);
         if (records.has(file)) return;
         const parent = path.posix.dirname(file);
         if (parent !== file) directory(parent);
@@ -23,6 +28,7 @@ export function memoryFilesystem() {
         });
     }
     function write(file: string, bytes: Buffer, replace = false) {
+        file = key(file);
         directory(path.posix.dirname(file));
         let entry = records.get(file);
         if (!entry || replace) {
@@ -51,14 +57,15 @@ export function memoryFilesystem() {
     directory('/project/validation');
     const fs = {
         async realpath(file: string) {
-            const entry = records.get(file);
+            const entry = records.get(key(file));
             if (!entry) throw Object.assign(Error('ENOENT'), { code: 'ENOENT' });
             return entry.target ?? file;
         },
         async lstat(file: string) {
-            return stat(records.get(file));
+            return stat(records.get(key(file)));
         },
         async mkdir(file: string) {
+            file = key(file);
             events.push('mkdir:' + file);
             if (records.has(file)) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
             assert.equal(records.get(path.posix.dirname(file))?.kind, 'directory');
@@ -70,6 +77,7 @@ export function memoryFilesystem() {
             });
         },
         async readdir(file: string) {
+            file = key(file);
             assert.equal(records.get(file)?.kind, 'directory');
             return [...records]
                 .filter(([name]) => path.posix.dirname(name) === file && name !== file)
@@ -81,6 +89,7 @@ export function memoryFilesystem() {
                 }));
         },
         async open(file: string, flags: string) {
+            file = key(file);
             events.push('open:' + flags + ':' + file);
             if (hooks.open) await hooks.open(file, flags);
             if (flags === 'wx') {
@@ -132,7 +141,7 @@ export function memoryFilesystem() {
         hooks,
         directory,
         write,
-        bytes: (file: string) => Buffer.from(records.get(file).bytes),
+        bytes: (file: string) => Buffer.from(records.get(key(file)).bytes),
     };
 }
 export async function observedLifecycle(mode = 'normal') {

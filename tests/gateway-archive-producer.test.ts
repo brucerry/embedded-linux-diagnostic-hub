@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { sourceDigest } from '../scripts/lib/committed-source-bridge.mjs';
 import { gunzipSync } from 'fflate';
@@ -107,6 +108,24 @@ for (const kind of ['peer', 'tag', 'missing', 'credentials'])
         },
     );
 
+test('synthetic gateway inventory accepts host Windows separators without erasing alias faults', async () => {
+    const fs = memoryFilesystem(true);
+    const root = path.win32.join('/project', 'validation');
+    assert.equal(await fs.fs.realpath(root), root);
+    const folder = path.win32.join(root, 'windows');
+    await fs.fs.mkdir(folder);
+    const file = path.win32.join(folder, 'record');
+    const handle = await fs.fs.open(file, 'wx');
+    await handle.writeFile(Buffer.from('bytes'));
+    await handle.close();
+    assert.equal(fs.bytes('/project/validation/windows/record').toString(), 'bytes');
+    assert.equal((await fs.fs.readdir(folder))[0].name, 'record');
+    fs.records.get('/project/validation/windows').target = '/outside';
+    assert.equal(await fs.fs.realpath(folder), '/outside');
+    await assert.rejects(fs.fs.realpath(path.win32.join(root, 'missing')), /ENOENT/);
+    assert.equal(fs.handles.size, 0);
+});
+
 test('owner refuses existing directories, uninitialized work and replayed/forged plans', async () => {
     const fs = memoryFilesystem(),
         stage = new OwnedGatewayStage(fs.fs, '/project', 'new');
@@ -147,7 +166,9 @@ test('offline lock plan confines config/cache/prefix to the new owner without HO
     ])
         assert.ok(plan.command.includes(flag));
     for (const flag of ['--prefix=', '--cache=', '--userconfig=', '--globalconfig='])
-        assert.ok(plan.command.some((value) => value.startsWith(flag + stage.directory + '/')));
+        assert.ok(
+            plan.command.some((value) => value.startsWith(flag + stage.directory + path.sep)),
+        );
     assert.equal(plan.cwd, stage.stageDirectory);
     assert.equal(Object.isFrozen(plan.command), true);
     assert.ok(!plan.command.some((value) => /HOME=|hooksPath|chmod|chown|no-sandbox/.test(value)));
