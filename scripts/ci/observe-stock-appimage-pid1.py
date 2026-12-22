@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import errno
 import json
 import os
 import re
@@ -15,9 +16,105 @@ import time
 
 REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
             "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222"
+BRANCH = "refs/heads/ci/v060-appimage-stock-role-observation-20261223"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
+
+
+ROLE_STAGES = {"startup", "ssh-ready", "ssh-closed", "reader-held", "catalog-restored", "retired"}
+APP_TYPES = {"Browser":"main", "Tab":"renderer", "Utility":"utility", "GPU":"gpu-process",
+             "Zygote":"zygote", "Sandbox helper":"sandbox-helper",
+             "Pepper Plugin":"ppapi", "Pepper Plugin Broker":"ppapi-broker"}
+PROC_TYPES = set(APP_TYPES.values()) - {"main", "sandbox-helper"}
+PROC_ENUM = PROC_TYPES | {"no-type", "unknown", "unavailable"}
+CDP_TYPES = {"page","iframe","worker","shared_worker","service_worker","browser","other","unknown"}
+
+
+def command_type(raw: bytes) -> str:
+    # Retain only an allowlisted role, never cmdline bytes/arguments.
+    if not raw or len(raw) > 65536 or not raw.endswith(b"\0"):
+        return "unknown"
+    args = [v[7:] for v in raw.split(b"\0") if v.startswith(b"--type=")]
+    if not args:
+        return "no-type"
+    if len(args) != 1:
+        return "unknown"
+    return next((v for v in PROC_TYPES if args[0] == v.encode("ascii")), "unknown")
+
+
+def read_command_type(pid: int) -> str:
+    try:
+        fd = os.open(f"/proc/{pid}/cmdline", os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as f:
+            return command_type(f.read(65537))
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM, errno.ESRCH, errno.ENOENT):
+            return "unavailable"
+        raise
+
+
+def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
+    assert app["stage"] == kernel["stage"]
+    observation = app["roleObservation"]
+    if app["stage"] not in ROLE_STAGES:
+        assert observation is None
+        return []
+    assert isinstance(observation, dict)
+    ck = {r["pid"]:r for r in kernel["rows"]}
+    assert len(ck) == len(kernel["rows"])
+    proc = {r["pid"]:r for r in app["rows"]}
+    assert len(proc) == len(app["rows"]) <= 64
+    metrics = observation["appMetrics"]
+    assert isinstance(metrics, list) and 0 < len(metrics) <= 64
+    metric = {r["pid"]:r["type"] for r in metrics}
+    assert len(metric) == len(metrics) and set(metric) <= set(proc)
+    assert all(v in APP_TYPES or v == "unknown" for v in metric.values())
+    targets = observation["cdpTargets"]
+    if targets is not None:
+        assert isinstance(targets, dict) and set(targets) <= CDP_TYPES
+        assert all(type(v) is int and 0 < v <= 64 for v in targets.values())
+        assert sum(targets.values()) <= 64
+    result = []
+    assert sum(r["role"] == "main" for r in proc.values()) == 1
+    assert sum(r["role"] == "window-renderer" for r in proc.values()) == 1
+    for pid, row in proc.items():
+        k = ck[pid]
+        assert (row["ppid"], row["startTicks"]) == (k["parent"], k["startTicks"]) and not k["zombie"]
+        kind = k["commandType"]
+        assert kind in PROC_ENUM
+        m = metric.get(pid, "not-reported")
+        if row["role"] == "main":
+            assert m == "Browser" and kind in ("no-type","unavailable")
+        elif row["role"] == "window-renderer":
+            assert m == "Tab" and kind in ("renderer","unavailable")
+        else:
+            assert row["role"] == "other-observed"
+            if m in APP_TYPES and APP_TYPES[m] not in ("main","sandbox-helper"):
+                assert kind in (APP_TYPES[m],"unavailable","unknown","no-type")
+            assert m != "Browser"
+        # Unavailable/unknown is never upgraded to a classified role or applicability.
+        classified = APP_TYPES.get(m)
+        corroborated = classified is not None and (
+            classified == kind or (classified == "main" and kind == "no-type"))
+        # This is availability of observations, not calibrated budgets or loader qualification.
+        availability = {}
+        for field in ("smaps","maps"):
+            observed = row[field]
+            assert isinstance(observed,dict)
+            if observed["value"] is None:
+                assert observed["reason"] == "procfs-permission-denied"
+                availability[field] = "unavailable"
+            else:
+                assert observed["reason"] is None and isinstance(observed["value"],dict)
+                availability[field] = "observed"
+        availability["managed"] = ("main-node-memory" if row["role"] == "main" else
+             "current-window-v8-heap-only" if row["role"] == "window-renderer" and
+             app["rendererV8"] is not None else "unavailable")
+        result.append({"pid":pid,"startTicks":row["startTicks"],"appType":m,
+                       "procType":kind,"classification":classified if corroborated else "unconfirmed",
+                       "availability":availability,"loaderQualification":False,
+                       "forcedApplicability":"unproven","isolateCoverage":"unproven"})
+    return result
 
 
 def identity() -> tuple[int, int]:
@@ -135,7 +232,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
                 assert capture_report["source"]["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
-                assert capture_report["exactScope"] == "stock-AppImage-paired-short-mixed"
+                assert capture_report["exactScope"] == "stock-AppImage-role-observation-diagnostic"
                 assert capture_report["runtime"]["packageApp"] is True
                 evidence = capture_report["diagnostic"]
                 assert evidence["initialRows"] == 2 and evidence["lateSearchRows"] == 1
@@ -146,8 +243,9 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert evidence["unchangedJournal"] is True and evidence["newSearchJoined"] is True
                 assert capture_report["retirement"]["knownRetired"] is True
                 mode = os.environ["HUB_TEST_STOCK_MIXED_MODE"]
-                assert mode in ("normal", "selective-forced") and capture_report["mode"] == mode
+                assert mode == capture_report["mode"] == "normal"
                 assert capture_report["forcedQualification"] is False
+                assert capture_report["roleQualification"] is False and capture_report["isolateCoverage"] == "unproven"
                 ssh = capture_report["ssh"]
                 assert ssh["collection"] == {
                     "probeCount":36, "commandCount":41,
@@ -187,6 +285,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                         assert type(renderer["usedSize"]) is int and type(renderer["totalSize"]) is int
                         assert 0 < renderer["usedSize"] <= renderer["totalSize"]
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
+                roles = [verify_role_observation(a,k) for a,k in zip(capture_report["checkpointCoverage"],samples,strict=True)]
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
@@ -196,7 +295,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
                         "workerExit":worker_exit,"adoptedWaits":children,
                         "captureCensusSHA256":hashlib.sha256(capture_raw).hexdigest(),
-                        "checkpoints":samples,"selfOnlyBeforeExit":True,
+                        "checkpoints":samples,"roleInventory":roles,"roleQualification":False,"selfOnlyBeforeExit":True,
                         "wholeNamespaceCensus":True,"releaseAcceptance":False,
                     },separators=(",",":"))+"\n").encode("ascii"),
                 )
@@ -226,6 +325,11 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 second = snapshot()
                 assert first == second and first[0]["pid"] == 1
                 assert any(row["pid"] == worker.pid and row["parent"] == 1 for row in first)
+                if phase in ROLE_STAGES:
+                    types = {r["pid"]:read_command_type(r["pid"]) for r in first if r["pid"] not in (1,worker.pid)}
+                    assert snapshot() == first
+                    for r in first:
+                        r["commandType"] = types.get(r["pid"], "unavailable")
                 sample = {"stage":phase, "rows":first}
                 result = (json.dumps(sample,separators=(",",":"))+"\n").encode("ascii")
                 assert len(result) <= 16384
@@ -270,35 +374,21 @@ def pin_namespace(host_root: Path, wanted: list[int], pinned: list[tuple[int, tu
     return fd, key
 
 
-def paired(args: list[str]) -> int:
-    assert len(args) == 4 and len(set(args)) == 4
-    pinned: list[tuple[int, tuple[int, int]]] = []
-    try:
-        for i, mode in enumerate(("normal", "selective-forced")):
-            print(f"HUB_STOCK_APPIMAGE_MIXED_MODE={mode}", flush=True)
-            os.environ["HUB_TEST_STOCK_MIXED_MODE"] = mode
-            os.environ["HUB_TEST_NATIVE_CANCEL_ROOT"] = args[2 * i]
-            os.environ["HUB_TEST_PID1_CUSTODY_ROOT"] = args[2 * i + 1]
-            assert len(pinned) == i
-            assert all(namespace_fd_identity(fd) == key for fd, key in pinned)
-            if main([], pinned) != 0:
-                return 1
-        assert len(pinned) == 2
-        assert all(namespace_fd_identity(fd) == key for fd, key in pinned)
-        assert pinned[0][1] != pinned[1][1]
-        return 0
-    finally:
-        for fd, _ in pinned:
-            os.close(fd)
-
-
 def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = None) -> int:
     assert os.environ.get("GITHUB_REF") == BRANCH
     assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
     assert os.getuid() != 0
-    if len(args) == 5 and args[0] == "--pair":
-        assert pinned is None
-        return paired(args[1:])
+    if len(args) == 3 and args[0] == "--role-preflight":
+        assert pinned is None and args[1] != args[2]
+        os.environ["HUB_TEST_STOCK_MIXED_MODE"] = "normal"
+        os.environ["HUB_TEST_NATIVE_CANCEL_ROOT"] = args[1]
+        os.environ["HUB_TEST_PID1_CUSTODY_ROOT"] = args[2]
+        keep: list[tuple[int, tuple[int,int]]] = []
+        try:
+            return main([], keep)
+        finally:
+            for fd,_ in keep:
+                os.close(fd)
     runner = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     root = owned_scratch(runner, "HUB_TEST_NATIVE_CANCEL_ROOT", r"[.]hub-native-cancel-[A-Za-z0-9]+")
     custody = owned_scratch(runner, "HUB_TEST_PID1_CUSTODY_ROOT", r"[.]hub-pid1-custody-[A-Za-z0-9]+")
@@ -362,6 +452,11 @@ def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = Non
     assert report["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
     assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
+    capture_raw = (root / "native-stock-linux-observed-mixed.json").read_bytes()
+    assert hashlib.sha256(capture_raw).hexdigest() == report["captureCensusSHA256"]
+    audit = json.loads(capture_raw)
+    assert report["roleQualification"] is False
+    assert [verify_role_observation(a,k) for a,k in zip(audit["checkpointCoverage"],report["checkpoints"],strict=True)] == report["roleInventory"]
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
     print("HUB_STOCK_APPIMAGE_PID1_MIXED_MODE_DIAGNOSTIC_PASSED")
     return 0

@@ -1,0 +1,79 @@
+"""Local source-only role observation controls; no product launch."""
+import copy
+import runpy
+import unittest
+from pathlib import Path
+
+fixture = runpy.run_path(str(Path(__file__).with_name("observe-stock-appimage-pid1.py")))
+verify = fixture["verify_role_observation"]
+command_type = fixture["command_type"]
+
+
+class RoleObservationControls(unittest.TestCase):
+    def setUp(self):
+        self.app = {"stage":"startup","roleObservation":{
+            "appMetrics":[{"pid":3,"type":"Browser"},{"pid":4,"type":"Tab"},{"pid":5,"type":"Utility"}],
+            "cdpTargets":{"page":1,"worker":1}},
+            "rows":[{"pid":3,"ppid":2,"startTicks":"123","role":"main"},
+                    {"pid":4,"ppid":3,"startTicks":"124","role":"window-renderer"},
+                    {"pid":5,"ppid":3,"startTicks":"125","role":"other-observed"},
+                    {"pid":6,"ppid":3,"startTicks":"126","role":"other-observed"}]}
+        self.app["rendererV8"] = {"usedSize":12,"totalSize":20}
+        for row in self.app["rows"]:
+            row["smaps"] = {"reason":None,"value":{"rssBytes":1}}
+            row["maps"] = {"reason":"procfs-permission-denied","value":None}
+        self.kernel = {"stage":"startup","rows":[
+            {"pid":3,"parent":2,"startTicks":"123","zombie":False,"commandType":"no-type"},
+            {"pid":4,"parent":3,"startTicks":"124","zombie":False,"commandType":"renderer"},
+            {"pid":5,"parent":3,"startTicks":"125","zombie":False,"commandType":"utility"},
+            {"pid":6,"parent":3,"startTicks":"126","zombie":False,"commandType":"zygote"}]}
+    def test_join(self):
+        rows = verify(self.app,self.kernel)
+        self.assertEqual([r["classification"] for r in rows],["main","renderer","utility","unconfirmed"])
+        self.assertTrue(all(r["isolateCoverage"] == "unproven" and r["forcedApplicability"] == "unproven" for r in rows))
+    def test_availability_not_qualification(self):
+        rows = verify(self.app,self.kernel)
+        self.assertEqual(rows[1]["availability"],{"smaps":"observed","maps":"unavailable","managed":"current-window-v8-heap-only"})
+        self.assertEqual(rows[2]["availability"]["managed"],"unavailable")
+        self.assertTrue(all(r["loaderQualification"] is False for r in rows))
+        self.app["rows"][2]["maps"]["reason"] = "unknown"
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_unknown_not_promoted(self):
+        self.app["roleObservation"]["appMetrics"][2]["type"] = "unknown"
+        self.assertEqual(verify(self.app,self.kernel)[2]["classification"],"unconfirmed")
+    def test_unavailable_not_promoted(self):
+        self.kernel["rows"][2]["commandType"] = "unavailable"
+        self.assertEqual(verify(self.app,self.kernel)[2]["classification"],"unconfirmed")
+    def test_stale(self):
+        self.kernel["rows"][2]["startTicks"] = "999"
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_wrong_pid(self):
+        self.app["roleObservation"]["appMetrics"][2]["pid"] = 77
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_zombie(self):
+        self.kernel["rows"][2]["zombie"] = True
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_wrong_role(self):
+        self.kernel["rows"][2]["commandType"] = "renderer"
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_bad_type(self):
+        self.app["roleObservation"]["appMetrics"][2]["type"] = "injected-value"
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_duplicate(self):
+        self.app["roleObservation"]["appMetrics"].append(copy.deepcopy(self.app["roleObservation"]["appMetrics"][2]))
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_target_inventory_is_not_isolate_inventory(self):
+        self.app["roleObservation"]["cdpTargets"] = None
+        rows = verify(self.app,self.kernel)
+        self.assertTrue(all(r["isolateCoverage"] == "unproven" for r in rows))
+    def test_classification_no_raw_values(self):
+        self.assertEqual(command_type(b"program\0--type=utility\0private argument\0"),"utility")
+        self.assertEqual(command_type(b"program\0--type=not-approved\0"),"unknown")
+        self.assertEqual(command_type(b"program\0--type=utility\0--type=renderer\0"),"unknown")
+        self.assertEqual(command_type(b"program"),"unknown")
+    def test_duplicate_kernel_pid(self):
+        self.kernel["rows"].append(copy.deepcopy(self.kernel["rows"][2]))
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,7 @@
-name: Stock AppImage private PID paired normal/selective forced stock mixed workload
+name: Stock AppImage private PID role observation preflight
 on:
     push:
-        branches: [ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222]
+        branches: [ci/v060-appimage-stock-role-observation-20261223]
 permissions:
     contents: read
 jobs:
@@ -30,9 +30,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = d6009c7550c7060c22929767de688e4d80ce7144
-                  test "$(git rev-parse HEAD^^{tree})" = ed254c9fcfb8b5f75572ded3b551a822f92f2781
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 606cf0ce8b349da086315d67417d6c36003bcd9e
+                  test "$(git rev-parse HEAD^^{tree})" = 08f940d26953cb807c5d998c814f43bc5a2734c9
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py scripts/ci/test-stock-role-observation.py tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
@@ -57,6 +57,8 @@ jobs:
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
                   "$HUB_PRIVATE_NODE" scripts/verify-shipping-ssh2.cjs
+            - name: Verify role identity and unknown refusal controls
+              run: python3 -B -I scripts/ci/test-stock-role-observation.py
             - name: Verify exact diagnostic type checking
               run: |
                   "$HUB_PRIVATE_NODE" ./node_modules/typescript/bin/tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule --jsx react-jsx --types node tests/native-appimage-stock-measured.diagnostic.mts
@@ -78,42 +80,11 @@ jobs:
               run: |
                   set -euo pipefail
                   umask 077
-                  export HUB_TEST_STOCK_REPEAT_PROFILE=stock-appimage-paired-mixed-v1
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=stock-appimage-role-observation-v1
                   export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
                   export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
-                  pair=()
-                  for mode in normal selective-forced; do
-                      pair+=("$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")" \
-                             "$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")")
-                  done
-                  xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py --pair "${pair[@]}"
-                  python3 -B -I - "${pair[@]}" <<'PY'
-                  import hashlib, json, os, sys
-                  from pathlib import Path
-                  if not __debug__:
-                      raise RuntimeError("Independent pair verification requires assertions.")
-                  pair = []
-                  for i, mode in enumerate(("normal", "selective-forced")):
-                      root, custody = map(Path, sys.argv[1+i*2:3+i*2])
-                      raw = (root / "native-stock-linux-observed-mixed.json").read_bytes()
-                      assert 0 < len(raw) <= 512 * 1024
-                      audit = json.loads(raw)
-                      receipt = (custody / "native-stock-census-pid1.json").read_bytes()
-                      assert 0 < len(receipt) <= 256 * 1024
-                      witness = json.loads(receipt)
-                      assert witness["captureCensusSHA256"] == hashlib.sha256(raw).hexdigest()
-                      assert witness["mode"] == audit["mode"] == mode
-                      assert witness["selfOnlyBeforeExit"] is True and witness["workerExit"] == 0
-                      assert audit["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
-                      pair.append((audit, witness, hashlib.sha256(receipt).hexdigest()))
-                  (base, left, left_sha), (forced, right, right_sha) = pair
-                  for field in ("package", "source", "runtime", "loader", "workloadIdentity", "captureInput"):
-                      assert base[field] == forced[field]
-                  assert base["profileToken"] != forced["profileToken"]
-                  assert left["outerNamespace"] == right["outerNamespace"]
-                  assert left["namespace"] != right["namespace"]
-                  assert left_sha != right_sha
-                  assert base["releaseAcceptance"] is False and forced["releaseAcceptance"] is False
-                  print("HUB_STOCK_APPIMAGE_PAIRED_MIXED_DIAGNOSTIC_PASSED")
-                  PY
+                  root="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
+                  custody="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
+                  xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py --role-preflight "$root" "$custody"
+                  printf '%s\n' HUB_STOCK_APPIMAGE_ROLE_OBSERVATION_DIAGNOSTIC_PASSED

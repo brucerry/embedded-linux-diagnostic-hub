@@ -13,7 +13,7 @@ import { NativeCaptureRepository } from '../src/features/automation/capture/nati
 import type { CaptureRpcReply } from '../shared/capture-rpc';
 import { CAPTURE_STORAGE, type CaptureRead, type StoredCapture } from '../shared/capture-store';
 import { CaptureWriter } from '../shared/capture-writer';
-import { collectStockQuiescentGc, exerciseStockMixedExports, exerciseStockSsh } from './fixtures/appimage-stock-mixed-workload.mts';
+import { exerciseStockMixedExports, exerciseStockSsh } from './fixtures/appimage-stock-mixed-workload.mts';
 import { startDesktopStockSshPeer } from './fixtures/appimage-stock-direct-ssh-peer.mts';
 import { verifyPackagedSsh } from '../scripts/verify-shipping-ssh2.cjs';
 
@@ -109,10 +109,10 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-mixed-v1');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-role-observation-20261223');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-role-observation-v1');
     const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
-    assert.ok(mode === 'normal' || mode === 'selective-forced');
+    assert.equal(mode, 'normal');
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
         assert.match(process.env[key] ?? '', /^[a-f0-9]{40}$/);
     assert.match(process.env.GITHUB_RUN_ID ?? '', /^[1-9][0-9]{0,31}$/);
@@ -333,7 +333,8 @@ async function main() {
             stage: string; elapsedMs:number; rows:Awaited<ReturnType<typeof census.capture>>;
             mainMemoryUsage:NodeJS.MemoryUsage; rendererV8:{usedSize:number;totalSize:number}|null;
             rendererUnsupported:string[];
-            gc: Awaited<ReturnType<typeof collectStockQuiescentGc>> | null;
+            gc: null;
+            roleObservation: null | { appMetrics: { pid: number; type: string }[]; cdpTargets: null | Record<string, number> };
         }[] = [];
         const cdp = await desktop.context().newCDPSession(page).catch(() => null);
         const fd = (name:string) => {
@@ -395,13 +396,43 @@ async function main() {
                 if (reloadedRenderer !== undefined) assert.deepEqual(role(renderer), reloadedRenderer);
                 reloadedRenderer = role(renderer);
             }
-            const gc = mode === 'selective-forced' && ['startup', 'reload-retired', 'retired'].includes(stage)
-                ? await collectStockQuiescentGc(desktop, page, pids,
-                    (state) => { possiblyBusy = state; }, (value) => { phase = value; })
-                : null;
+            const roleStages: Stage[] = ['startup', 'ssh-ready', 'ssh-closed', 'reader-held', 'catalog-restored', 'retired'];
+            const appRoleMetrics = () => desktop.evaluate(({ app }) => {
+                const known = new Set(['Browser','Tab','Utility','GPU','Zygote','Sandbox helper','Pepper Plugin','Pepper Plugin Broker']);
+                const values = app.getAppMetrics();
+                if (values.length > 64) throw Error('App metrics bound exceeded.');
+                return values.map(({ pid, type }) => ({
+                    pid, type: known.has(type) ? type : 'unknown',
+                })).sort((a, b) => a.pid - b.pid);
+            });
+            const observeRoles = roleStages.includes(stage);
+            const beforeMetrics = observeRoles ? await appRoleMetrics() : null;
+            const gc = null;
             phase = 'linux-procfs-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
+            let roleObservation: null | { appMetrics: { pid: number; type: string }[]; cdpTargets: null | Record<string, number> } = null;
+            if (beforeMetrics) {
+                const afterMetrics = await appRoleMetrics();
+                assert.deepEqual(afterMetrics, beforeMetrics, 'App metric membership changed during census.');
+                assert.equal(new Set(afterMetrics.map(v=>v.pid)).size, afterMetrics.length);
+                for (const item of afterMetrics)
+                    assert.ok(rows.some(v=>v.pid===item.pid), 'Unjoined AppMetrics PID.');
+                let cdpTargets: null | Record<string, number> = null;
+                if (cdp) {
+                    const response = await cdp.send('Target.getTargets').catch(() => null);
+                    if (response) {
+                        assert.ok(response.targetInfos.length <= 64);
+                        const known = new Set(['page','iframe','worker','shared_worker','service_worker','browser','other']);
+                        cdpTargets = {};
+                        for (const { type } of response.targetInfos) {
+                            const key = known.has(type) ? type : 'unknown';
+                            cdpTargets[key] = (cdpTargets[key] ?? 0) + 1;
+                        }
+                    }
+                }
+                roleObservation = { appMetrics: afterMetrics, cdpTargets };
+            }
             const liveMain = await desktop.evaluate(() => ({
                 pid:process.pid, memory:process.memoryUsage(),
             }));
@@ -421,7 +452,7 @@ async function main() {
             const elapsedMs = Math.round(performance.now() - started);
             assert.ok(elapsedMs <= 180000);
             censusCheckpoints.push({stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
-                gc,rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
+                gc,roleObservation,rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
                     ['heapUsed','heapTotal','arrayBuffers','external']});
             return { stage, elapsedMs, main, renderer };
         };
@@ -706,7 +737,8 @@ async function main() {
         const report = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind: 'stock-linux-observed-census', status: 'diagnostic-only',
             releaseAcceptance: false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
-            exactScope: 'stock-AppImage-paired-short-mixed', mode, forcedQualification: false,
+            exactScope: 'stock-AppImage-role-observation-diagnostic', mode, forcedQualification: false,
+            roleQualification: false, isolateCoverage: 'unproven',
             workloadIdentity: createHash('sha256').update('mixed-v1:direct-ssh+capture32KiB+catalog+reload+denied+json/csv/md/text').digest('hex'),
             ssh, export: exported, captureInput: {
                 hitBytes: hit.committedBytes, decoyBytes: decoy.committedBytes,
