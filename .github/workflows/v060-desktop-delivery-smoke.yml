@@ -1,7 +1,7 @@
 name: Stock AppImage native export cancellation before first write
 on:
     push:
-        branches: [ci/v060-appimage-dialog-callback-20261222]
+        branches: [ci/v060-appimage-dialog-verified-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,9 +25,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 1eea2aafd77dc4d7a4a85b810f2882e9889ede7c
-                  test "$(git rev-parse HEAD^^{tree})" = b21510b74d2d3ec16b86efa70455c149414cd999
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/native-appimage-cancel-before-write.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 1c6631cfbe26f14284601f1d35c3c7c71657829c
+                  test "$(git rev-parse HEAD^^{tree})" = 2ea172248057ffed36dcada0994a7ebc50ace61d
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml)
                   test "$(git rev-parse HEAD:electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
                   test "$(git rev-parse HEAD:electron/native-export-ingress.ts)" = c7dc7fb3fe59f711e11f1e1cbb6512f29d28e7b1
                   test "$(git rev-parse HEAD:electron/native-export-router.ts)" = dfead4a530d5a05fbc0d00f1759210de579ca3b2
