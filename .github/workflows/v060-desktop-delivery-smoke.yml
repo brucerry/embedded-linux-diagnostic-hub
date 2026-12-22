@@ -1,7 +1,7 @@
 name: Linux delivery-aware packaged smoke with pinned SDK
 on:
     push:
-        branches: [ci/v060-linux-delivery-sdk-20261222]
+        branches: [ci/v060-linux-delivery-sdk-depth-20261222]
 permissions:
     contents: read
 jobs:
@@ -15,6 +15,7 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ github.sha }}
+                  fetch-depth: 2
                   persist-credentials: false
             - name: Require ordinary unprivileged user namespace
               run: /usr/bin/unshare --user --map-root-user /usr/bin/true
@@ -24,7 +25,7 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = a25e7d4f6976e6c6e8a68ac46375d2bfb4478e0e
+                  test "$(git rev-parse HEAD^)" = 18dc8a152af250a9b8f0488ccb45c30d4206cf53
                   test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
