@@ -10,13 +10,14 @@ from pathlib import Path
 fixture = runpy.run_path(str(Path(__file__).with_name("observe-stock-appimage-pid1.py")))
 verify = fixture["verify_role_observation"]
 command_type = fixture["command_type"]
+command_observation = fixture["command_observation"]
 
 
 class RoleObservationControls(unittest.TestCase):
     def setUp(self):
         self.app = {"stage":"startup","roleObservation":{
             "appMetrics":[{"pid":3,"type":"Browser"},{"pid":4,"type":"Tab"},{"pid":5,"type":"Utility"}],
-            "cdpTargets":{"page":1,"worker":1}},
+            "cdpTargets":{"page":1,"worker":1},"stockExecutableIdentity":"a"*64},
             "rows":[{"pid":3,"ppid":2,"startTicks":"123","role":"main"},
                     {"pid":4,"ppid":3,"startTicks":"124","role":"window-renderer"},
                     {"pid":5,"ppid":3,"startTicks":"125","role":"other-observed"},
@@ -30,6 +31,9 @@ class RoleObservationControls(unittest.TestCase):
             {"pid":4,"parent":3,"startTicks":"124","zombie":False,"commandType":"renderer"},
             {"pid":5,"parent":3,"startTicks":"125","zombie":False,"commandType":"utility"},
             {"pid":6,"parent":3,"startTicks":"126","zombie":False,"commandType":"zygote"}]}
+        for row in self.kernel["rows"]:
+            row["commandShape"]="nul-argv"
+            row["executableIdentity"]="a"*64
     def test_join(self):
         rows = verify(self.app,self.kernel)
         self.assertEqual([r["classification"] for r in rows],["main","renderer","utility","unconfirmed"])
@@ -86,7 +90,7 @@ class RoleObservationControls(unittest.TestCase):
         data = json.loads(out.getvalue().split("=",1)[1])
         self.assertEqual(data, {"phase":"role-other-type","stage":"startup",
                               "role":"other-observed","appType":"Utility",
-                              "procType":"renderer","kind":"AssertionError"})
+                              "procType":"renderer","commandShape":"none","kind":"AssertionError"})
         # Untrusted strings, identifiers and arbitrary exceptions cannot appear.
         fixture["mark"]("untrusted-phase", "/secret-path", "some-secret",
                         {"private":"secret"}, "private-command")
@@ -118,6 +122,43 @@ class RoleObservationControls(unittest.TestCase):
         self.assertEqual(len(inventory),11)
         self.assertEqual(sum(bool(v) for v in inventory),6)
         self.assertLess(len(json.dumps({"checkpoints":checkpoints,"roleInventory":inventory},separators=(",",":")).encode()),256*1024)
+    def test_exact_flattened_stock_title(self):
+        exe=b"/owned stock path/Diagnostic Hub"
+        self.assertEqual(command_observation(exe+b" --type=renderer --other\0",exe),("renderer","flattened-title"))
+        self.assertEqual(command_observation(exe+b" --type=renderer --other\0\0\0",exe),("renderer","flattened-title"))
+        self.kernel["rows"][1]["commandShape"]="flattened-title"
+        rows=verify(self.app,self.kernel)
+        self.assertEqual(rows[1]["classification"],"renderer")
+        self.assertTrue(rows[1]["stockExecutableMatch"])
+        self.assertTrue(all(row["forcedApplicability"] == "unproven" for row in rows))
+    def test_flattened_requires_specific_stock_executable(self):
+        self.kernel["rows"][1]["commandShape"]="flattened-title"
+        self.kernel["rows"][1]["executableIdentity"]="b"*64
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+        self.assertEqual(fixture["TRACE"]["phase"],"role-title-executable-binding")
+        self.kernel["rows"][1]["executableIdentity"]=None
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+    def test_flattened_forged_prefix_and_whitespace(self):
+        exe=b"/owned stock path/Diagnostic Hub"
+        for raw in [b"/forged --type=renderer\0",exe+b"x --type=renderer\0",exe+b" --foo=--type=renderer\0"]:
+            self.assertNotEqual(command_observation(raw,exe)[0],"renderer")
+        self.assertEqual(command_observation(exe+b" --type=renderer\0"),("unknown","flattened-unbound"))
+        for raw in [exe+b"  --type=renderer\0",exe+b"\t--type=renderer\0",exe+b" --foo=x --type=renderer\0",
+                    exe+b" --type=renderer --type=gpu-process\0",exe+b" --type renderer\0",exe+b" --type=rendererx\0",
+                    exe+b" --type=renderer --type=renderer\0"]:
+            self.assertEqual(command_observation(raw,exe),("unknown","malformed"))
+    def test_normal_nul_no_type_and_malformed_refused(self):
+        exe=b"/owned/Diagnostic Hub"
+        self.assertEqual(command_observation(exe+b"\0--type=renderer\0",exe),("renderer","nul-argv"))
+        self.assertEqual(command_observation(exe+b" --unrelated\0",exe),("no-type","flattened-no-type"))
+        self.assertEqual(command_observation(exe+b"\0--other\0",exe),("no-type","nul-argv-no-type"))
+        for raw in [exe+b"\0--type\0renderer\0",exe+b"\0--type=renderer\0--type=renderer\0",
+                    exe+b"\0--type=renderer\0--type=gpu-process\0"]:
+            self.assertEqual(command_observation(raw,exe),("unknown","malformed"))
+        self.kernel["rows"][1].update(commandType="no-type",commandShape="flattened-no-type")
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+        self.kernel["rows"][1].update(commandType="unavailable",commandShape="unavailable",executableIdentity=None)
+        self.assertEqual(verify(self.app,self.kernel)[1]["classification"],"unconfirmed")
     def test_duplicate_kernel_pid(self):
         self.kernel["rows"].append(copy.deepcopy(self.kernel["rows"][2]))
         with self.assertRaises(AssertionError): verify(self.app,self.kernel)

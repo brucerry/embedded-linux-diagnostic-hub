@@ -16,7 +16,7 @@ import time
 
 REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
             "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-role-failure-trace-20261223"
+BRANCH = "refs/heads/ci/v060-appimage-stock-role-flattened-title-20261223"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -31,9 +31,9 @@ CDP_TYPES = {"page","iframe","worker","shared_worker","service_worker","browser"
 
 
 # Fixed, fail-only diagnostics. Never print exception messages, IDs, argv, paths or metrics.
-TRACE_PHASES = set(["entry","role-stage-order","role-presence","role-kernel-membership","role-app-membership","role-appmetrics-shape","role-appmetrics-join","role-appmetrics-type","role-target-shape","role-target-count","role-required-count","role-pid-start-parent","role-proc-type","role-main-type","role-window-type","role-other-type","role-conflicting-browser","role-smaps-availability","role-maps-availability","role-managed-availability","inner-admission","inner-terminal-status","inner-capture-receipt","inner-source-package","inner-diagnostic-retirement","inner-mode-scope","inner-ssh","inner-capture-input","inner-export","inner-gc","inner-checkpoint-order","inner-role-verification","inner-receipt-write","inner-protocol-order","inner-protocol-census","inner-protocol-role-cmdline","inner-protocol-reply","outer-admission","outer-namespace-retirement","outer-receipt-read","outer-receipt-identity","outer-checkpoint-order","outer-capture-digest","outer-role-replay","complete"])
-TRACE = {"phase":"entry","stage":"none","role":"none","appType":"none","procType":"none"}
-def mark(phase: str, stage: str = "none", role: str = "none", app: str = "none", proc: str = "none") -> None:
+TRACE_PHASES = set(["entry","role-stage-order","role-presence","role-kernel-membership","role-app-membership","role-appmetrics-shape","role-appmetrics-join","role-appmetrics-type","role-target-shape","role-target-count","role-required-count","role-pid-start-parent","role-proc-type","role-main-type","role-window-type","role-other-type","role-conflicting-browser","role-smaps-availability","role-maps-availability","role-managed-availability","role-title-executable-binding","inner-admission","inner-terminal-status","inner-capture-receipt","inner-source-package","inner-diagnostic-retirement","inner-mode-scope","inner-ssh","inner-capture-input","inner-export","inner-gc","inner-checkpoint-order","inner-role-verification","inner-receipt-write","inner-protocol-order","inner-protocol-census","inner-protocol-role-cmdline","inner-protocol-reply","outer-admission","outer-namespace-retirement","outer-receipt-read","outer-receipt-identity","outer-checkpoint-order","outer-capture-digest","outer-role-replay","complete"])
+TRACE = {"phase":"entry","stage":"none","role":"none","appType":"none","procType":"none","commandShape":"none"}
+def mark(phase: str, stage: str = "none", role: str = "none", app: str = "none", proc: str = "none", shape: str = "none") -> None:
     # No caller-controlled field is retained verbatim unless in the fixed vocabulary.
     TRACE.update({
         "phase":phase if phase in TRACE_PHASES else "unknown",
@@ -41,6 +41,7 @@ def mark(phase: str, stage: str = "none", role: str = "none", app: str = "none",
         "role":role if role in ("none","main","window-renderer","other-observed") else "unknown",
         "appType":app if isinstance(app,str) and (app in APP_TYPES or app in ("none","unknown","not-reported")) else "unknown",
         "procType":proc if isinstance(proc,str) and (proc in PROC_ENUM or proc == "none") else "unknown",
+        "commandShape":shape if isinstance(shape,str) and (shape in CMD_SHAPES or shape == "none") else "unknown",
     })
 def report_failure(error: BaseException | None = None) -> None:
     kind = type(error).__name__ if error is not None else "nonzero"
@@ -50,27 +51,80 @@ def report_failure(error: BaseException | None = None) -> None:
     print("HUB_STOCK_ROLE_FAILURE="+json.dumps({**TRACE,"kind":kind},separators=(",",":")), file=sys.stderr, flush=True)
 
 
-def command_type(raw: bytes) -> str:
-    # Retain only an allowlisted role, never cmdline bytes/arguments.
+CMD_SHAPES = {"nul-argv","nul-argv-no-type","flattened-title","flattened-no-type",
+              "single-field-no-type","flattened-unbound","malformed","unavailable"}
+def command_observation(raw: bytes, executable: bytes | None = None) -> tuple[str,str]:
+    # Chromium 152.0.7977.130 set_process_title.cc builds one space-separated
+    # display string, and zygote_linux.cc calls it after forking. It is not argv.
+    # Retain only an allowlisted enum; never return raw title/argv/path.
     if not raw or len(raw) > 65536 or not raw.endswith(b"\0"):
-        return "unknown"
-    args = [v[7:] for v in raw.split(b"\0") if v.startswith(b"--type=")]
-    if not args:
-        return "no-type"
-    if len(args) != 1:
-        return "unknown"
-    return next((v for v in PROC_TYPES if args[0] == v.encode("ascii")), "unknown")
+        return "unknown","malformed"
+    fields = raw.rstrip(b"\0").split(b"\0")
+    if len(fields) > 1:
+        if any(not field for field in fields):
+            return "unknown","malformed"
+        types = [field for field in fields[1:] if field.startswith(b"--type=") or field == b"--type"]
+        if not types:
+            return "no-type","nul-argv-no-type"
+        if len(types) != 1 or not types[0].startswith(b"--type="):
+            return "unknown","malformed"
+        value = next((v for v in PROC_TYPES if types[0][7:] == v.encode("ascii")),None)
+        return (value,"nul-argv") if value else ("unknown","malformed")
+    field = fields[0]
+    if not field or any(c < 32 or c == 127 for c in field):
+        return "unknown","malformed"
+    # Without independent /proc/PID/exe binding, a title containing a type
+    # cannot be interpreted as an authenticated process role.
+    if executable is None or not (field == executable or field.startswith(executable + b" ")):
+        if re.search(rb"(?:^| )--type(?:=| |$)",field):
+            return "unknown","flattened-unbound"
+        return "no-type","single-field-no-type"
+    rest = field[len(executable):]
+    matches = re.findall(rb"(?:^| )--type(?:=| |$)",rest)
+    if not matches:
+        return "no-type","flattened-no-type"
+    if len(matches) != 1 or not rest.startswith(b" --type="):
+        return "unknown","malformed"
+    first = rest[8:].split(b" ",1)[0]
+    value = next((v for v in PROC_TYPES if first == v.encode("ascii")),None)
+    return (value,"flattened-title") if value else ("unknown","malformed")
+
+def command_type(raw: bytes) -> str:
+    return command_observation(raw)[0]
 
 
-def read_command_type(pid: int) -> str:
+def executable_witness(pid: int) -> tuple[bytes,str] | None:
+    target = os.fsencode(f"/proc/{pid}/exe")
+    try:
+        exe = os.readlink(target)
+        info = os.stat(target)
+        if (not exe.startswith(b"/") or exe.endswith(b" (deleted)") or
+                not stat.S_ISREG(info.st_mode) or len(exe) > 4096):
+            return None
+        # The title itself does not establish this identity; the kernel does.
+        path_hash = hashlib.sha256(exe).hexdigest()
+        identity_hash = hashlib.sha256(f"{info.st_dev}:{info.st_ino}:{path_hash}".encode("ascii")).hexdigest()
+        return exe,identity_hash
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM, errno.ESRCH, errno.ENOENT):
+            return None
+        raise
+
+
+def read_command_type(pid: int) -> dict:
+    before = executable_witness(pid)
     try:
         fd = os.open(f"/proc/{pid}/cmdline", os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as f:
-            return command_type(f.read(65537))
+            raw = f.read(65537)
     except OSError as exc:
         if exc.errno in (errno.EACCES, errno.EPERM, errno.ESRCH, errno.ENOENT):
-            return "unavailable"
+            return {"commandType":"unavailable","commandShape":"unavailable","executableIdentity":None}
         raise
+    after = executable_witness(pid)
+    assert before == after, "Executable identity changed during command observation."
+    kind, shape = command_observation(raw, before[0] if before is not None else None)
+    return {"commandType":kind,"commandShape":shape,"executableIdentity":before[1] if before is not None else None}
 
 
 def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
@@ -82,6 +136,8 @@ def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
         assert observation is None
         return []
     assert isinstance(observation, dict)
+    expected_exe = observation["stockExecutableIdentity"]
+    assert isinstance(expected_exe,str) and re.fullmatch(r"[a-f0-9]{64}",expected_exe)
     mark("role-kernel-membership", app["stage"])
     ck = {r["pid"]:r for r in kernel["rows"]}
     assert len(ck) == len(kernel["rows"])
@@ -113,13 +169,20 @@ def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
         assert (row["ppid"], row["startTicks"]) == (k["parent"], k["startTicks"]) and not k["zombie"]
         mark("role-proc-type", app["stage"], row["role"])
         kind = k["commandType"]
-        assert kind in PROC_ENUM
+        shape = k["commandShape"]
+        assert kind in PROC_ENUM and shape in CMD_SHAPES
+        exe_match = k["executableIdentity"] == expected_exe
+        if shape == "flattened-title":
+            mark("role-title-executable-binding", app["stage"], row["role"], metric.get(pid,"not-reported"), kind, shape)
+            assert exe_match, "Flattened title is not bound to the exact stock executable."
         m = metric.get(pid, "not-reported")
         if row["role"] == "main":
+            mark("role-title-executable-binding", app["stage"], row["role"], m, kind, shape)
+            assert exe_match, "Main kernel executable identity differs from hashed stock executable."
             mark("role-main-type", app["stage"], row["role"], m, kind)
             assert m == "Browser" and kind in ("no-type","unavailable")
         elif row["role"] == "window-renderer":
-            mark("role-window-type", app["stage"], row["role"], m, kind)
+            mark("role-window-type", app["stage"], row["role"], m, kind, shape)
             assert m == "Tab" and kind in ("renderer","unavailable")
         else:
             mark("role-other-type", app["stage"], row["role"], m, kind)
@@ -150,6 +213,7 @@ def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
              app["rendererV8"] is not None else "unavailable")
         result.append({"pid":pid,"startTicks":row["startTicks"],"appType":m,
                        "procType":kind,"classification":classified if corroborated else "unconfirmed",
+                       "commandShape":shape, "stockExecutableMatch":exe_match,
                        "availability":availability,"loaderQualification":False,
                        "forcedApplicability":"unproven","isolateCoverage":"unproven"})
     return result
@@ -384,7 +448,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                     types = {r["pid"]:read_command_type(r["pid"]) for r in first if r["pid"] not in (1,worker.pid)}
                     assert snapshot() == first
                     for r in first:
-                        r["commandType"] = types.get(r["pid"], "unavailable")
+                        r.update(types.get(r["pid"], {"commandType":"unavailable","commandShape":"unavailable","executableIdentity":None}))
                 mark("inner-protocol-reply", phase)
                 sample = {"stage":phase, "rows":first}
                 result = (json.dumps(sample,separators=(",",":"))+"\n").encode("ascii")

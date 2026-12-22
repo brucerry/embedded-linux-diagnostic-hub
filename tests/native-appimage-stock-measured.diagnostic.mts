@@ -109,7 +109,7 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-role-failure-trace-20261223');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-role-flattened-title-20261223');
     assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-role-observation-v1');
     const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
     assert.equal(mode, 'normal');
@@ -296,6 +296,7 @@ async function main() {
         assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
         const executableBytes = await identity(executable, 512n * 1024n * 1024n);
         const asarBytes = await identity(asar, 512n * 1024n * 1024n);
+        const stockExecutableIdentity = createHash('sha256').update(executableBytes.dev.toString()+':'+executableBytes.ino.toString()+':'+createHash('sha256').update(executable).digest('hex')).digest('hex');
         verifyPackagedSsh(asar);
         const readRuntimeLoader = () =>
             desktop.evaluate(({ app }) => {
@@ -334,7 +335,7 @@ async function main() {
             mainMemoryUsage:NodeJS.MemoryUsage; rendererV8:{usedSize:number;totalSize:number}|null;
             rendererUnsupported:string[];
             gc: null;
-            roleObservation: null | { appMetrics: { pid: number; type: string }[]; cdpTargets: null | Record<string, number> };
+            roleObservation: null | { appMetrics: { pid: number; type: string }[]; cdpTargets: null | Record<string, number>; stockExecutableIdentity: string };
         }[] = [];
         const cdp = await desktop.context().newCDPSession(page).catch(() => null);
         const fd = (name:string) => {
@@ -411,7 +412,7 @@ async function main() {
             phase = 'linux-procfs-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
-            let roleObservation: null | { appMetrics: { pid: number; type: string }[]; cdpTargets: null | Record<string, number> } = null;
+            let roleObservation: null | { appMetrics: { pid: number; type: string }[]; cdpTargets: null | Record<string, number>; stockExecutableIdentity: string } = null;
             if (beforeMetrics) {
                 const afterMetrics = await appRoleMetrics();
                 assert.deepEqual(afterMetrics, beforeMetrics, 'App metric membership changed during census.');
@@ -431,7 +432,7 @@ async function main() {
                         }
                     }
                 }
-                roleObservation = { appMetrics: afterMetrics, cdpTargets };
+                roleObservation = { appMetrics: afterMetrics, cdpTargets, stockExecutableIdentity };
             }
             const liveMain = await desktop.evaluate(() => ({
                 pid:process.pid, memory:process.memoryUsage(),
