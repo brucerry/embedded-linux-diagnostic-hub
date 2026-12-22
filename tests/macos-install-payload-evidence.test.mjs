@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { consumeInstallerLifecycleEvidence } from '../scripts/lib/installer-lifecycle-evidence.mjs';
 import {
+    updateCaseId,
     repairCaseId,
     repairMarker,
     repairMarkerText,
@@ -248,6 +249,142 @@ test('Mac repair rejects suspect inputs, no replacement, and corrupted scope', a
     ]) {
         const f = repairFixture();
         f.change(repairCaseId, (v) => mutate(v.observation));
+        await assert.rejects(read(f));
+    }
+});
+
+const fixtureUpdate = () => {
+    const f = fixture();
+    let init;
+    f.change(id, (v) => {
+        init = structuredClone(v.observation);
+    });
+    const futureVersion = '0.6.1';
+    const archive = { ...init.archiveInput, sha256: sha('independently selected future ZIP') };
+    const payloadIdentity = {
+        ...init.installedPayload.payloadIdentity,
+        inventorySHA256: sha('future app tree'),
+        asarSHA256: sha('future ASAR'),
+    };
+    const futureInfo = {
+        ...init.shippingBuildInfo,
+        version: futureVersion,
+        sha256: archive.sha256,
+        asarSHA256: payloadIdentity.asarSHA256,
+        payloadIdentity,
+    };
+    const manifestBytes = JSON.stringify(futureInfo, null, 2) + '\n';
+    f.expected.futureMacSelection = {
+        sourceCommit: f.expected.sourceCommit,
+        sourceTree: f.expected.sourceTree,
+        baseVersion: f.expected.version,
+        futureVersion,
+        sourceMode: 'same-source-version-only-diagnostic',
+        archive: structuredClone(archive),
+        manifest: {
+            name: 'macos-build-info-arm64.json',
+            bytes: Buffer.byteLength(manifestBytes),
+            sha256: sha(manifestBytes),
+        },
+    };
+    f.change(updateCaseId, (v) => {
+        const { initialBundleAbsent, ...base } = init;
+        const sentinel = {
+            token: '1:42',
+            bytes: Buffer.byteLength(repairProfileText),
+            sha256: sha(repairProfileText),
+        };
+        v.observation = {
+            ...base,
+            kind: 'macos-helper-update-distinct-version/v1',
+            installedPayload: { ...base.installedPayload, caseId: updateCaseId },
+            future: {
+                installMode: base.installMode,
+                helper: structuredClone(base.helper),
+                archiveInput: archive,
+                helperReturn: structuredClone(base.helperReturn),
+                shippingBuildInfo: futureInfo,
+                installedPayload: {
+                    ...base.installedPayload,
+                    caseId: updateCaseId,
+                    version: futureVersion,
+                    archive: structuredClone(archive),
+                    payloadIdentity: structuredClone(payloadIdentity),
+                },
+            },
+            bundle: {
+                before: {
+                    token: '1:10',
+                    asarVersion: f.expected.version,
+                    plistVersion: f.expected.version,
+                },
+                after: { token: '1:11', asarVersion: futureVersion, plistVersion: futureVersion },
+                localRetainedStages: [],
+            },
+            externalProfile: { before: sentinel, after: structuredClone(sentinel) },
+            releaseAcceptance: false,
+        };
+    });
+    return f;
+};
+test('Mac distinct-version dispatcher joins independently selected diagnostic stock and future packages', async () => {
+    const out = await read(fixtureUpdate());
+    assert.equal(out.releaseAcceptance, false);
+    assert.deepEqual(
+        out.observations.find((x) => x.caseId === updateCaseId),
+        {
+            caseId: updateCaseId,
+            status: 'shipping-baseline-and-diagnostic-distinct-version-update-consistent-unqualified',
+        },
+    );
+});
+test('Mac distinct-version rejects source drift, wrong archives, stale bundle and profile changes', async () => {
+    for (const mutation of [
+        (o) => {
+            o.future.archiveInput.sha256 = o.archiveInput.sha256;
+        },
+        (o) => {
+            o.future.shippingBuildInfo.commit = 'c'.repeat(40);
+        },
+        (o) => {
+            o.future.helper.sha256 = sha('different helper');
+        },
+        (o) => {
+            o.future.helperReturn.exitCode = 1;
+        },
+        (o) => {
+            o.bundle.after.token = o.bundle.before.token;
+        },
+        (o) => {
+            o.bundle.after.asarVersion = o.bundle.before.asarVersion;
+        },
+        (o) => {
+            o.bundle.localRetainedStages.push('.DiagnosticHub-stage.foreign');
+        },
+        (o) => {
+            o.externalProfile.after.sha256 = sha('modified');
+        },
+        (o) => {
+            o.releaseAcceptance = true;
+        },
+    ]) {
+        const f = fixtureUpdate();
+        f.change(updateCaseId, (v) => mutation(v.observation));
+        await assert.rejects(read(f));
+    }
+    for (const mutation of [
+        (f) => {
+            delete f.expected.futureMacSelection;
+        },
+        (f) => {
+            f.expected.futureMacSelection.sourceTree = 'c'.repeat(40);
+        },
+        (f) => {
+            f.expected.futureMacSelection.futureVersion = f.expected.version;
+        },
+    ]) {
+        const f = fixtureUpdate();
+        mutation(f);
         await assert.rejects(read(f));
     }
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { inc } from 'semver';
 import {
     mkdtemp,
     mkdir,
@@ -11,6 +12,7 @@ import {
     realpath,
     open,
     lstat,
+    readdir,
 } from 'node:fs/promises';
 import { tmpdir, release as osRelease } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +27,8 @@ import {
 } from '../scripts/lib/macos-installer-observation.mjs';
 import {
     inspectMacInstallPayload,
+    inspectMacDistinctUpdate,
+    updateCaseId,
     inspectMacRepairPayload,
     repairCaseId,
     repairMarker,
@@ -66,10 +70,14 @@ export async function runMacInstallerSmoke() {
     const context = { version, sourceCommit, sourceTree };
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
     const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
-    assert.ok(!(repairWitness && witnessEnabled), 'Select exactly one focused Mac witness.');
+    const updateWitness = process.env.HUB_MAC_UPDATE_WITNESS === '1';
+    assert.ok(
+        [repairWitness, witnessEnabled, updateWitness].filter(Boolean).length <= 1,
+        'Select at most one focused Mac witness.',
+    );
     const runId = process.env.GITHUB_RUN_ID;
     const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
-    if (witnessEnabled || repairWitness) {
+    if (witnessEnabled || repairWitness || updateWitness) {
         assert.match(runId ?? '', /^[1-9][0-9]{0,31}$/);
         assert.match(runAttempt ?? '', /^[1-9][0-9]{0,31}$/);
     }
@@ -201,10 +209,11 @@ export async function runMacInstallerSmoke() {
             args = ['--no-launch'],
             expectedReturn = 'success',
             record = true,
+            requestedVersion = version,
         ) {
             const result = spawnSync(
                 '/bin/bash',
-                [helper, '--version', 'v' + version, '--directory', directory, ...args],
+                [helper, '--version', 'v' + requestedVersion, '--directory', directory, ...args],
                 {
                     env: { ...env, ...extraEnv },
                     encoding: 'utf8',
@@ -311,7 +320,8 @@ export async function runMacInstallerSmoke() {
             );
             return { archiveInput, helper: helperInput };
         };
-        const inputs = witnessEnabled || repairWitness ? await observeInputs() : null;
+        const inputs =
+            witnessEnabled || repairWitness || updateWitness ? await observeInputs() : null;
         if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
         result = run();
         assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -387,6 +397,200 @@ export async function runMacInstallerSmoke() {
         const userData = path.join(root, 'user-data');
         await mkdir(userData);
         await writeFile(path.join(userData, 'preserved.txt'), 'user data');
+
+        if (updateWitness) {
+            verified(); // Only the full-smoke initial-install stage was run.
+            const { extractFile } = await import('@electron/asar');
+            const catalogFile = path.resolve('release/update-fixture/selection.json');
+            const catalogBytes = await readFile(catalogFile);
+            assert.ok(catalogBytes.length <= 8192);
+            const selected = JSON.parse(catalogBytes.toString('utf8'));
+            assert.equal(selected.sourceCommit, sourceCommit);
+            assert.equal(selected.sourceTree, sourceTree);
+            assert.equal(selected.baseVersion, version);
+            assert.equal(selected.futureVersion, inc(version, 'patch'));
+            assert.equal(selected.archive.name, payload);
+            assert.equal(selected.manifest.name, 'macos-build-info-' + arch + '.json');
+            const futureFile = (name) => path.join('release/update-fixture', name);
+            const archiveFile = futureFile(payload);
+            const futureManifest = futureFile(selected.manifest.name);
+            const tag = 'v' + selected.futureVersion;
+            const status = (r) => ({
+                exitCode: r.status,
+                signal: r.signal,
+                error: r.error ? 'spawn-error' : null,
+            });
+            const initialStatus = status(result);
+            const sample = (version, archive, rows) => ({
+                schemaVersion: 1,
+                kind: 'macos-installed-payload-sample',
+                caseId: updateCaseId,
+                version,
+                sourceCommit,
+                sourceTree,
+                archive,
+                payloadIdentity: macPayloadIdentity(rows),
+                qualification: false,
+            });
+            const token = (s) => s.dev + ':' + s.ino;
+            const snapshotBundle = async () => {
+                assert.equal(await realpath(target), target);
+                const st = await lstat(target, { bigint: true });
+                assert.ok(st.isDirectory() && !st.isSymbolicLink());
+                const plistVersion = execFileSync(
+                    '/usr/bin/plutil',
+                    [
+                        '-extract',
+                        'CFBundleShortVersionString',
+                        'raw',
+                        '-o',
+                        '-',
+                        path.join(target, 'Contents/Info.plist'),
+                    ],
+                    { encoding: 'utf8', timeout: 5000 },
+                ).trim();
+                const asarVersion = JSON.parse(
+                    extractFile(
+                        path.join(target, 'Contents/Resources/app.asar'),
+                        'package.json',
+                    ).toString('utf8'),
+                ).version;
+                const rows = await inventoryMacPayload(target);
+                assert.equal(token(await lstat(target, { bigint: true })), token(st));
+                return { identity: { token: token(st), plistVersion, asarVersion }, rows };
+            };
+            const sampleProfile = async () => {
+                const file = path.join(userData, 'preserved.txt');
+                assert.equal(await realpath(file), file);
+                const st = await lstat(file, { bigint: true });
+                assert.ok(st.isFile() && st.nlink === 1n);
+                const bytes = await readFile(file);
+                const end = await lstat(file, { bigint: true });
+                for (const key of ['dev', 'ino', 'mode', 'size', 'mtimeNs', 'ctimeNs'])
+                    assert.equal(st[key], end[key]);
+                return { token: token(st), bytes: bytes.length, sha256: digest(bytes) };
+            };
+            const first = await snapshotBundle();
+            assert.deepEqual(macPayloadIdentity(first.rows), original.payloadIdentity);
+            const beforeProfile = await sampleProfile();
+            assert.deepEqual(await observeInputs(), inputs);
+            assert.deepEqual(
+                { name: payload, ...(await sampleMacArchive(archiveFile)) },
+                selected.archive,
+            );
+            assert.deepEqual(
+                await hashFile(futureManifest, selected.manifest.name),
+                selected.manifest,
+            );
+            await copyFile(archiveFile, fixtureArchive);
+            await copyFile(futureManifest, path.join(fixture, selected.manifest.name));
+            await copyFile(
+                futureFile(payload + '.sha256'),
+                path.join(fixture, payload + '.sha256'),
+            );
+            await writeFile(
+                path.join(fixture, 'release.json'),
+                JSON.stringify({
+                    tag_name: tag,
+                    draft: false,
+                    target_commitish: sourceCommit,
+                }),
+            );
+            const observeFuture = async () => {
+                assert.deepEqual(await readFile(catalogFile), catalogBytes);
+                assert.equal(
+                    await readFile(path.join(fixture, payload + '.sha256'), 'utf8'),
+                    selected.archive.sha256 + '  ' + payload + '\n',
+                );
+                const archiveInput = { name: payload, ...(await sampleMacArchive(fixtureArchive)) };
+                assert.deepEqual(archiveInput, selected.archive);
+                const manifest = path.join(fixture, selected.manifest.name);
+                assert.deepEqual(
+                    await hashFile(manifest, selected.manifest.name),
+                    selected.manifest,
+                );
+                const helperInput = await hashFile(helper, 'download-run-macos.sh');
+                assert.deepEqual(helperInput, inputs.helper);
+                return {
+                    archiveInput,
+                    helper: helperInput,
+                    shippingBuildInfo: JSON.parse(await readFile(manifest, 'utf8')),
+                };
+            };
+            const futureInputs = await observeFuture();
+            assert.equal(futureInputs.shippingBuildInfo.version, selected.futureVersion);
+            const upgraded = run({}, ['--no-launch'], 'success', false, selected.futureVersion);
+            assert.deepEqual(status(upgraded), { exitCode: 0, signal: null, error: null });
+            assert.match(upgraded.stdout, /^No launch requested\.$/m);
+            assert.deepEqual(await observeFuture(), futureInputs);
+            const second = await snapshotBundle();
+            const localRetainedStages = (await readdir(directory)).filter(
+                (name) => name.startsWith('.DiagnosticHub-stage.') || name === 'previous.app',
+            );
+            const update = {
+                kind: 'macos-helper-update-distinct-version/v1',
+                installMode: 'fixture-mediated-no-launch',
+                ...inputs,
+                helperReturn: initialStatus,
+                shippingBuildInfo: original,
+                installedPayload: sample(version, archive, first.rows),
+                future: {
+                    installMode: 'fixture-mediated-no-launch',
+                    ...futureInputs,
+                    helperReturn: status(upgraded),
+                    installedPayload: sample(selected.futureVersion, selected.archive, second.rows),
+                },
+                bundle: { before: first.identity, after: second.identity, localRetainedStages },
+                externalProfile: { before: beforeProfile, after: await sampleProfile() },
+                releaseAcceptance: false,
+            };
+            const lane = 'darwin-' + arch;
+            const verdict = inspectMacDistinctUpdate(
+                update,
+                { id: updateCaseId },
+                {
+                    ...context,
+                    lane,
+                    artifacts,
+                    futureMacSelection: selected,
+                },
+            );
+            const bytes = Buffer.from(
+                JSON.stringify({
+                    schemaVersion: 1,
+                    kind: 'installer-case-observation',
+                    ...context,
+                    runId,
+                    runAttempt,
+                    lane,
+                    caseId: updateCaseId,
+                    package: archive,
+                    observation: update,
+                }) + '\n',
+            );
+            assert.ok(bytes.length <= 128 * 1024);
+            assert.ok(process.env.GITHUB_ENV);
+            const evidence = path.join(root, 'update-witness', 'cases', 'macos-bundle');
+            await mkdir(evidence, { recursive: true, mode: 0o700 });
+            const witness = path.join(evidence, 'update-distinct-version.json');
+            await writeFile(witness, bytes, { flag: 'wx', mode: 0o600 });
+            assert.deepEqual(await readFile(witness), bytes);
+            assert.ok(!/[\r\n]/.test(witness));
+            await writeFile(
+                process.env.GITHUB_ENV,
+                'HUB_MAC_UPDATE_WITNESS_PATH=' + witness + '\n',
+                { flag: 'a' },
+            );
+            console.log(
+                JSON.stringify({
+                    macDistinctUpdateWitness: verdict,
+                    sha256: digest(bytes),
+                    bytes: bytes.length,
+                    releaseAcceptance: false,
+                }),
+            );
+            return;
+        }
         if (repairWitness) {
             const token = (s) => s.dev.toString() + ':' + s.ino.toString();
             const bundleToken = async () => {

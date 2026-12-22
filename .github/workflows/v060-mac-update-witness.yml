@@ -1,0 +1,136 @@
+name: Mac distinct-version fixture update witness
+on:
+    push:
+        branches: [ci/v060-mac-update-witness-20261222]
+permissions:
+    contents: read
+jobs:
+    mac-x64:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: macos-15-intel
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify immutable source and observer-only delta
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 78fa2ceb778a19d9573963740df2f889505698e3
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 587f67f9987619dd54387978f11615eb54608f26
+                  test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/v060-mac-update-witness.yml \
+                    scripts/lib/installer-lifecycle-evidence.mjs \
+                    scripts/lib/macos-install-payload-evidence.mjs \
+                    tests/macos-install-payload-evidence.test.mjs \
+                    tests/macos-installer-smoke.mjs)
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: node --test tests/macos-install-payload-evidence.test.mjs
+            - run: npm run build
+            - run: npx playwright install chromium
+            - run: node scripts/generate-macos-icon.mjs
+            - name: Build and validate complete native package
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+              run: |
+                  set -euo pipefail
+                  npx electron-builder --mac dir --x64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/package-macos.mjs 'release/mac/Diagnostic Hub.app' x64
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  cd release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+                  shasum -a 256 -c download-run-macos.sh.sha256
+
+            - name: Build and separately select version-only future fixture
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+              run: |
+                  set -euo pipefail
+                  future_dir="$(mktemp -d "$RUNNER_TEMP/hub-mac-future.XXXXXXXX")"
+                  git worktree add --detach "$future_dir" "$GITHUB_SHA"
+                  (
+                    cd "$future_dir"
+                    test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                    npm ci --ignore-scripts
+                    node scripts/verify-shipping-ssh2.cjs
+                    node --input-type=module <<'NODE'
+                  import { readFileSync, writeFileSync } from 'node:fs';
+                  import assert from 'node:assert/strict';
+                  import { inc } from 'semver';
+                  const file = 'package.json', before = readFileSync(file, 'utf8');
+                  const old = JSON.parse(before);
+                  assert.match(old.version, /^\d+\.\d+\.\d+$/);
+                  const next = inc(old.version, 'patch');
+                  const pattern = new RegExp('"version"\\s*:\\s*"' + old.version.replaceAll('.', '\\.') + '"', 'g');
+                  assert.equal([...before.matchAll(pattern)].length, 1);
+                  const changed = before.replace(pattern, (row) => row.replace(old.version, next));
+                  assert.deepEqual(JSON.parse(changed), { ...old, version: next });
+                  writeFileSync(file, changed);
+                  NODE
+                    test "$(git diff --name-only)" = package.json
+                    npm run build
+                    node scripts/generate-macos-icon.mjs
+                    npx electron-builder --mac dir --x64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                    node scripts/package-macos.mjs 'release/mac/Diagnostic Hub.app' x64
+                    test "$(git diff --name-only)" = package.json
+                  )
+                  mkdir release/update-fixture
+                  cp "$future_dir/release/Diagnostic-Hub-macos-x64.zip" "$future_dir/release/Diagnostic-Hub-macos-x64.zip.sha256" "$future_dir/release/macos-build-info-x64.json" release/update-fixture/
+                  cmp package.json <(git show HEAD:package.json)
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  node --input-type=module <<'NODE'
+                  import { execFileSync } from 'node:child_process';
+                  import { readFile, writeFile } from 'node:fs/promises';
+                  import { hashFile } from './scripts/lib/staged-artifact-gate.mjs';
+                  import { inc } from 'semver';
+                  import assert from 'node:assert/strict';
+                  const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+                  const dir = 'release/update-fixture/';
+                  const sourceCommit = git('rev-parse', 'HEAD');
+                  const sourceTree = git('rev-parse', 'HEAD^{tree}');
+                  const baseVersion = JSON.parse(await readFile('package.json')).version;
+                  const futureVersion = inc(baseVersion, 'patch');
+                  const archive = await hashFile(dir + 'Diagnostic-Hub-macos-x64.zip', 'Diagnostic-Hub-macos-x64.zip');
+                  const manifest = await hashFile(dir + 'macos-build-info-x64.json', 'macos-build-info-x64.json');
+                  const original = JSON.parse(await readFile('release/macos-build-info-x64.json'));
+                  const future = JSON.parse(await readFile(dir + manifest.name));
+                  assert.equal(original.commit, sourceCommit);
+                  assert.equal(original.version, baseVersion);
+                  assert.equal(future.commit, sourceCommit);
+                  assert.equal(future.version, futureVersion);
+                  assert.equal(future.sha256, archive.sha256);
+                  assert.notEqual(future.sha256, original.sha256);
+                  assert.equal(await readFile(dir + archive.name + '.sha256', 'utf8'),
+                    archive.sha256 + '  ' + archive.name + '\n');
+                  await writeFile(dir + 'selection.json', JSON.stringify({
+                    sourceCommit, sourceTree, baseVersion, futureVersion,
+                    sourceMode: 'same-source-version-only-diagnostic', archive, manifest,
+                  }) + '\n', { flag: 'wx' });
+                  NODE
+            - name: Observe native initial install and distinct-version update only
+              env:
+                  HUB_MAC_UPDATE_WITNESS: '1'
+              run: node tests/macos-installer-smoke.mjs
+            - name: Retain only the diagnostic distinct-version update JSON
+              if: ${{ !cancelled() && env.HUB_MAC_UPDATE_WITNESS_PATH != '' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: mac-x64-update-unqualified-${{ github.run_id }}-${{ github.run_attempt }}
+                  path: ${{ env.HUB_MAC_UPDATE_WITNESS_PATH }}
+                  if-no-files-found: error
+                  retention-days: 3
