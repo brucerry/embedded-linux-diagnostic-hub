@@ -70,6 +70,13 @@ export interface ProductResultsOptions {
     evolution?: ResultsCatalogEvolution;
     exportReadFault?: ResultsExportReadFault;
     nativeDownload?: ProductViewerDownload;
+    nativeEmptyExport?(action:()=>Promise<void>):Promise<void>;
+    /** Private diagnostic only; receives the exact already-verified selected report IDs. */
+    observeVerifiedNativeSelection?(input: {
+        page: Page;
+        view: Locator;
+        selectedCaptureIds: readonly string[];
+    }): Promise<void>;
     browserDownloads?: { count(): number };
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -830,6 +837,16 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
         );
         covered.push('stored-results-' + format + '-download-semantics');
     }
+    if (input.observeVerifiedNativeSelection) {
+        assert.ok(input.nativeDownload, 'The private observation requires trusted native Save.');
+        const ids = exports[0]?.captureIds;
+        assert.ok(ids && ids.length > 0, 'A verified selected JSON report is required.');
+        exactIds(ids, [...selected]);
+        await input.observeVerifiedNativeSelection({
+            page, view, selectedCaptureIds: Object.freeze([...ids]),
+        });
+        assertCatalog(await actualCatalog(page), all);
+    }
     const searchExpected = input.search.expectedIds
         .map((id) => {
             const value = byId.get(id);
@@ -905,13 +922,20 @@ export async function exerciseProductResults(page: Page, input: ProductResultsOp
     page.on('download', refusalListener);
     const browserRefusalBaseline = input.browserDownloads?.count();
     try {
-        await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
-        await expect(view.getByRole('alert')).toContainText(
-            'No stored captures match this export.',
-        );
-        await expect(
-            view.getByRole('button', { name: 'Download QA results', exact: true }),
-        ).toBeEnabled();
+        const attempt=async()=>{
+            await view.getByLabel('Export format', { exact: true }).selectOption('json');
+            await view.getByRole('button', { name: 'Download QA results', exact: true }).click();
+            await expect(view.getByRole('alert')).toContainText(
+                input.nativeEmptyExport
+                    ? 'Native Results export did not complete.'
+                    : 'No stored captures match this export.',
+            );
+            await expect(
+                view.getByRole('button', { name: 'Download QA results', exact: true }),
+            ).toBeEnabled();
+        };
+        if (input.nativeEmptyExport) await input.nativeEmptyExport(attempt);
+        else await attempt();
         await assertFailedDownloads(refusedDownloads);
         if (input.browserDownloads)
             assert.equal(
