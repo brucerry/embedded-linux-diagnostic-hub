@@ -1,0 +1,74 @@
+name: Stock AppImage live capture IPC short native control
+on:
+    push:
+        branches: [ci/v060-appimage-stock-live-control-20261222]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Require ordinary unprivileged user namespace
+              run: /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - name: Prepare pinned private Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify exact parent and install dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = fceb05f6ae1ade92a2d44cc194168cbd370a180a
+                  test "$(git rev-parse HEAD^^{tree})" = 36a8c8bef9972081baf6e3889e69a43a29d52295
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml tests/fixtures/appimage-stock-measured-diagnostic.mjs tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
+                  test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+                  test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
+                  test "$(git rev-parse HEAD:electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git rev-parse HEAD:electron/native-export-ingress.ts)" = c7dc7fb3fe59f711e11f1e1cbb6512f29d28e7b1
+                  test "$(git rev-parse HEAD:electron/native-export-router.ts)" = dfead4a530d5a05fbc0d00f1759210de579ca3b2
+                  test "$(git rev-parse HEAD:electron/preload.ts)" = 50315e31d1b2d2d18f0c58d434ed02dfaf2916f9
+                  test "$(git rev-parse HEAD:scripts/verify-linux-package.mjs)" = 6c93da42a1761c6fdc20a6bb5e3bf5c11d9a1dbe
+                  test "$(git rev-parse HEAD:shared/capture-report.ts)" = 6520cc325d352349485fe7fd9bd048772e4dd4f8
+                  test "$(git rev-parse HEAD:shared/capture-rpc.ts)" = e3854da2f19a74733bdf9acaa78dc6a871d04f4c
+                  test "$(git rev-parse HEAD:shared/capture-writer.ts)" = 11e904048e3c1f6cfa92521fc20663beb2d5020a
+                  test "$(git rev-parse HEAD:src/features/automation/capture/StoredSerialResults.tsx)" = 6bc0905c91e30d71ac5c955f9f5f36aec706ab98
+                  test "$(git rev-parse HEAD:src/features/automation/capture/native-repository.ts)" = 218c86d6ec080337ad6b7cbc1085e8b363c26122
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" scripts/verify-shipping-ssh2.cjs
+            - name: Verify exact diagnostic type checking
+              run: |
+                  "$HUB_PRIVATE_NODE" ./node_modules/typescript/bin/tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule --jsx react-jsx --types node tests/native-appimage-stock-measured.diagnostic.mts
+            - name: Build and verify exact Linux delivery
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+            - name: Observe one warmup and two stock AppImage capture/cancel/save/retire controls
+              timeout-minutes: 10
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=appimage-33mib-stock-live-rpc-short-3-v1
+                  export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
+                  export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  xvfb-run -a "$HUB_PRIVATE_NODE" --import tsx tests/native-appimage-stock-measured.diagnostic.mts
