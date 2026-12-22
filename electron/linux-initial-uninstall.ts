@@ -84,6 +84,7 @@ export interface LinuxInitialUninstallIO {
     move(source: string, destination: string, expected: Entry): void;
     remove(disposal: string, expected: Entry): void;
     available(): boolean;
+    knownActiveRoot(): boolean;
     diagnostics(): unknown;
     healthy(): void;
     knownRelease(): boolean;
@@ -261,6 +262,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         lease: LinuxModelLease | null = null,
         primarySet = false,
         primary: unknown;
+    let knownBusy: Error | null = null;
     let pending: string | null = null,
         lastReturn: unknown;
     const owner = Object.freeze({});
@@ -823,6 +825,13 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
     };
     const makeSnapshot = async (): Promise<Snapshot> => {
         const prepared = await io.initial();
+        // The backend completed the read-only structural observation and sampled
+        // a stable installed process. No transaction or reservation has started.
+        // A retained/unknown companion slot is never admitted for removal.
+        if (io.knownActiveRoot() && prepared.view.root && !used && !lease) {
+            knownBusy = Error('LINUX_UNINSTALL_KNOWN_ACTIVE');
+            throw knownBusy;
+        }
         const confirmed = initial(prepared.view, prepared.configuration, io.menuRemoval === true);
         const files = prepared.view.root!.manifest.files.map((file) => file.path);
         const originals = metadata.map((name) => {
@@ -1088,6 +1097,29 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             return target;
         },
         inspect: () => adopt('inspect', () => inspect()),
+        canRefuseKnownActive() {
+            // A locally generated sentinel, never a message or a remote claim.
+            // No read, release, retry, or cleanup may occur on this path.
+            const state = io.diagnostics() as Record<string, unknown>;
+            return Boolean(
+                knownBusy &&
+                primary === knownBusy &&
+                primarySet &&
+                pending === 'inspect' &&
+                !used &&
+                !lease &&
+                state.failed === false &&
+                state.primarySet === false &&
+                state.pending === null &&
+                state.retainedFDs === 0 &&
+                state.retainedDirs === 0 &&
+                state.retainedServers === 0 &&
+                state.retainedSockets === 0 &&
+                state.retainedTimers === 0 &&
+                state.allocations === 0 &&
+                state.lateEvents === 0,
+            );
+        },
         reviewHash,
         describe(review: Awaited<ReturnType<typeof inspect>>) {
             return (

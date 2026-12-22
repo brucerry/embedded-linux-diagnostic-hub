@@ -287,7 +287,28 @@ export async function runLinuxPermanentSetup(
                 state.native.operations,
                 state.native.owner,
             );
-            const review = await state.uninstall.inspect();
+            let review: Awaited<ReturnType<typeof state.uninstall.inspect>>;
+            try {
+                review = await state.uninstall.inspect();
+            } catch (error) {
+                const native = state.native.diagnostics();
+                if (
+                    state.uninstall.canRefuseKnownActive() &&
+                    native.stage === 'ready' &&
+                    native.loadAttempted &&
+                    native.loaded &&
+                    native.retainedModule &&
+                    native.retainedOriginalBytes > 0 &&
+                    native.retainedFDs === 1 &&
+                    !native.failed &&
+                    !native.firstFailureRetained
+                ) {
+                    gate();
+                    state.phase = 'refused';
+                    return Object.freeze({ status: 'refused' as const, owner });
+                }
+                throw error;
+            }
             gate();
             state.phase = 'prompt';
             const request = {
@@ -507,6 +528,29 @@ export async function runLinuxPermanentSetup(
         state.primary = error; // Preserve Error, undefined and any returned owner without a retry.
         state.candidate ??= linuxNativeHostFailureCustody(error);
         state.phase = 'retained-unknown';
+        if (
+            typeof process !== 'undefined' &&
+            process.env?.DIAGNOSTIC_HUB_CI_SETUP_CUSTODY === '1'
+        ) {
+            try {
+                const message = error instanceof Error ? error.message : '';
+                const code =
+                    message === 'busy or uninspectable model slot'
+                        ? 'MODEL_BUSY_OR_UNKNOWN'
+                        : /^[A-Z_0-9]{1,100}$/.test(message)
+                          ? message
+                          : 'UNCLASSIFIED';
+                const view = state.uninstall?.diagnostics();
+                const backend = view?.backend as Record<string, unknown> | undefined;
+                const backendCode =
+                    typeof backend?.code === 'string' && /^[A-Z_0-9]{1,100}$/.test(backend.code)
+                        ? backend.code
+                        : 'UNKNOWN';
+                process.stderr.write('HUB_BUSY_CUSTODY_CODE=' + code + ':' + backendCode + '\n');
+            } catch {
+                // Diagnostic output must not alter retained ownership.
+            }
+        }
         return Object.freeze({ status: 'retained-unknown', owner });
     }
 }
