@@ -1,0 +1,39 @@
+name: Verify independent retained memory evidence replay
+on:
+    push:
+        branches: [ci/v060-memory-replay-20261222]
+permissions:
+    contents: read
+jobs:
+    replay:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Verify exact parent and changed files
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 4e09aea04ec56141b44cd4d13b932f68bdae4ec3
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/v060-memory-replay-verification.yml \
+                    scripts/lib/memory-assessment.mjs \
+                    scripts/lib/product-soak-contract.mjs \
+                    tests/fixtures/memory-resource-verdict.ts \
+                    tests/fixtures/staged-gc-evidence-memory.mjs \
+                    tests/product-soak-contract.test.ts)
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+            - name: Verify memory harness type checking
+              run: |
+                  npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule --jsx react-jsx --types node tests/fixtures/memory-resource-soak.ts tests/fixtures/memory-resource-verdict.ts tests/product-soak-contract.test.ts
+            - name: Verify all release evidence consumers and memory policy regressions
+              run: |
+                  node --import tsx --test tests/product-soak-contract.test.ts tests/staged-producer-evidence.test.ts tests/staged-artifact-gate.test.ts tests/release-publication-notes.test.ts tests/final-web-startup-evidence.test.ts

@@ -63,7 +63,7 @@ export function stagedGCFixture(scope = 'gateway') {
             adapterHash: context.adapterHash,
             assessmentIdentity,
             policySHA256,
-            warmupCycles: 1,
+            warmupCycles: 6,
             cycles: 100,
             achievedWarmupMs: 300000,
             achievedMeasuredMs: 1800000,
@@ -71,7 +71,29 @@ export function stagedGCFixture(scope = 'gateway') {
             measurementWindow: window,
             missing: [],
             coverage: ['synthetic-only'],
-            memory: { status: 'passed-reviewed-metrics', assessmentIdentity, policySHA256 },
+            memory: {
+                status: 'passed-reviewed-metrics',
+                assessmentIdentity,
+                policySHA256,
+                metrics: ['constant/1', 'growing/1'].map((state) => ({
+                    key: JSON.stringify([state, 1, 'fixture-only', 'synthetic', 'heapUsedBytes']),
+                    role: 'synthetic',
+                    metric: 'heapUsedBytes',
+                    samples: 50,
+                    baseline: 100,
+                    maxDelta: 0,
+                    firstMedian: 100,
+                    lastMedian: 100,
+                    bytesPerCycle: 0,
+                })),
+                unqualifiedMetrics: ['arrayBuffersBytes', 'externalBytes', 'rssBytes'].map(
+                    (metric) => ({
+                        role: 'synthetic',
+                        metric,
+                        reason: 'fixture-only',
+                    }),
+                ),
+            },
         };
         const rows = [],
             emit = (stage, data) => rows.push({ time: 1000000 + rows.length, stage, data });
@@ -80,11 +102,34 @@ export function stagedGCFixture(scope = 'gateway') {
             context,
             mode: 'reviewed-policy-enforcement',
         });
-        emit('quiescent-checkpoint', { phase: 'warmup', ordinal: 0 });
-        emit('warmup-cycle', {});
-        for (let i = 0; i < 100; i++) {
-            emit('quiescent-checkpoint', { phase: 'measured', ordinal: i });
-            emit('measured-cycle', { ordinal: i });
+        for (const [phase, count] of [
+            ['warmup', 6],
+            ['measured', 100],
+        ]) {
+            for (let i = 0; i < count; i++) {
+                const cycle = { diskBytes: 0, diskRecords: 1, cache: {} };
+                emit('quiescent-checkpoint', {
+                    phase,
+                    ordinal: i,
+                    stateKey: (i % 2 ? 'growing' : 'constant') + '/1',
+                    diskBytes: cycle.diskBytes,
+                    cache: cycle.cache,
+                    processes: [
+                        {
+                            pid: 1,
+                            created: 'fixture-only',
+                            role: 'synthetic',
+                            state: 'running',
+                            heapUsedBytes: 100,
+                            arrayBuffersBytes: null,
+                            externalBytes: null,
+                            rssBytes: null,
+                            unsupported: ['fixture-only'],
+                        },
+                    ],
+                });
+                emit(phase + '-cycle', phase === 'warmup' ? cycle : { ordinal: i, ...cycle });
+            }
         }
         emit('measurement-window', window);
         emit('receipt', receipt);
