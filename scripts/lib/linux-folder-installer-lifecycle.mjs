@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:install': 'linux-native-folder-install/v1',
     'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
+    'linux-folder:repair': 'linux-native-folder-pristine-repair/v1',
     'linux-folder:remove': 'linux-native-folder-remove/v1',
 });
 const SHA = /^[a-f0-9]{64}$/;
@@ -123,6 +124,66 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
             assert.deepEqual(effect[label + 'After'], effect[label + 'Before']);
         }
         return 'busy-refusal-and-owned-state-consistent-unqualified';
+    }
+    if (item.id === 'linux-folder:repair') {
+        keys(effect, [
+            'exitCode',
+            'signal',
+            'explicitConfirmation',
+            'scope',
+            'installedVersion',
+            'replacementVersion',
+            'beforeRoot',
+            'retainedRoot',
+            'repairedRoot',
+            'repairedInventory',
+            'retainedInventory',
+            'activeManifest',
+            'activeRecord',
+            'activeOwner',
+            'activeJournal',
+            'activeMenu',
+            'archivedJournal',
+            'priorManifestSHA256',
+            'actualManifestSHA256',
+            'journalPhase',
+            'unrelatedBefore',
+            'unrelatedAfter',
+            'profileSentinelBefore',
+            'profileSentinelAfter',
+        ]);
+        assert.equal(effect.scope, 'pristine-same-version-replacement');
+        assert.equal(effect.explicitConfirmation, true);
+        assert.equal(effect.installedVersion, expected.version);
+        assert.equal(effect.replacementVersion, expected.version);
+        for (const root of [effect.beforeRoot, effect.retainedRoot, effect.repairedRoot]) {
+            keys(root, ['device', 'inode']);
+            assert.match(root.device, /^(0|[1-9][0-9]{0,19})$/);
+            assert.match(root.inode, /^[1-9][0-9]{0,19}$/);
+        }
+        assert.deepEqual(effect.retainedRoot, effect.beforeRoot);
+        assert.notDeepEqual(effect.repairedRoot, effect.beforeRoot);
+        for (const current of [effect.repairedInventory, effect.retainedInventory]) {
+            inventory(current);
+            assert.deepEqual(current, lineage.inventory);
+        }
+        assert.deepEqual(effect.activeManifest, lineage.manifest);
+        assert.deepEqual(effect.activeRecord, lineage.record);
+        assert.deepEqual(effect.activeMenu, lineage.menu);
+        assert.deepEqual(effect.archivedJournal, lineage.journal);
+        digest(effect.activeOwner, 16384);
+        digest(effect.activeJournal, 8192);
+        assert.notEqual(effect.activeOwner.sha256, lineage.owner.sha256);
+        assert.notEqual(effect.activeJournal.sha256, lineage.journal.sha256);
+        assert.equal(effect.priorManifestSHA256, lineage.normalizedEnvelopeManifest.sha256);
+        assert.equal(effect.actualManifestSHA256, lineage.normalizedEnvelopeManifest.sha256);
+        assert.equal(effect.journalPhase, 'candidate-active');
+        for (const label of ['profileSentinel', 'unrelated']) {
+            digest(effect[label + 'Before'], 8192);
+            digest(effect[label + 'After'], 8192);
+            assert.deepEqual(effect[label + 'Before'], effect[label + 'After']);
+        }
+        return 'pristine-native-replacement-and-retained-predecessor-unqualified';
     }
     keys(effect, [
         'exitCode',

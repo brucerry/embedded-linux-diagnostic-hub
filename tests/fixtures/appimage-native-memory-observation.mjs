@@ -168,3 +168,114 @@ export function consumeAppImageMemoryObservation(bytes, expected) {
         sha256: createHash('sha256').update(bytes).digest('hex'),
     });
 }
+
+export const APPIMAGE_STOCK_REPEAT_BYTES = 33 * 1024 ** 2;
+export const APPIMAGE_STOCK_REPEAT_ROUNDS = 2;
+
+export function consumeAppImageRepeatedOperations(bytes, expected) {
+    assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= 32768);
+    const x = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    assert.ok(Buffer.from(JSON.stringify(x) + '\n').equals(bytes));
+    exact(x, [
+        'schemaVersion',
+        'kind',
+        'status',
+        'releaseAcceptance',
+        'measuredCoverage',
+        'mode',
+        'source',
+        'package',
+        'runtime',
+        'profileToken',
+        'catalog',
+        'loader',
+        'rounds',
+        'termination',
+    ]);
+    assert.deepEqual(
+        [x.schemaVersion, x.kind, x.status, x.releaseAcceptance, x.measuredCoverage, x.mode],
+        [1, 'appimage-stock-repeat-observation', 'diagnostic-only', false, false, 'unforced'],
+    );
+    exact(x.loader, ['ssh2Entry', 'optionalSshCacheAbsent', 'asarSHA256', 'packedSshPinsVerified']);
+    assert.deepEqual(x.loader, {
+        ssh2Entry: 'node_modules/ssh2/lib/index.js',
+        optionalSshCacheAbsent: true,
+        asarSHA256: expected.runtime.asarSHA256,
+        packedSshPinsVerified: true,
+    });
+    exact(x.catalog, ['samePhysicalSQLite', 'retiredOnNormalClose', 'identitySHA256']);
+    assert.equal(x.catalog.samePhysicalSQLite, true);
+    assert.equal(x.catalog.retiredOnNormalClose, true);
+    assert.match(x.catalog.identitySHA256, hex64);
+    assert.ok(Array.isArray(x.rounds) && Array.isArray(expected.captureRecords));
+    assert.equal(x.rounds.length, APPIMAGE_STOCK_REPEAT_ROUNDS);
+    assert.equal(expected.captureRecords.length, APPIMAGE_STOCK_REPEAT_ROUNDS);
+    const ids = new Set(),
+        saved = new Set(),
+        digests = new Set();
+    let previousTime = -1,
+        processes;
+    for (const [i, row] of x.rounds.entries()) {
+        exact(row, ['ordinal', 'input', 'cancel', 'saved', 'samples']);
+        assert.equal(row.ordinal, i);
+        exact(row.input, ['captureId', 'rawBytes', 'rawSHA256']);
+        assert.match(row.input.captureId, /^[a-f0-9-]{36}$/);
+        assert.equal(row.input.rawBytes, APPIMAGE_STOCK_REPEAT_BYTES);
+        assert.match(row.input.rawSHA256, hex64);
+        assert.ok(!ids.has(row.input.captureId) && !digests.has(row.input.rawSHA256));
+        ids.add(row.input.captureId);
+        digests.add(row.input.rawSHA256);
+        assert.deepEqual(row.input, expected.captureRecords[i].input);
+        exact(row.cancel, [
+            'modalConfirmed',
+            'stockCancelJoined',
+            'destinationUnchanged',
+            'temporaryAbsent',
+        ]);
+        assert.deepEqual(Object.values(row.cancel), [true, true, true, true]);
+        exact(row.saved, ['bytes', 'sha256']);
+        assert.deepEqual(row.saved, expected.captureRecords[i].saved);
+        assert.ok(
+            positive(row.saved.bytes) &&
+                row.saved.bytes > APPIMAGE_STOCK_REPEAT_BYTES &&
+                row.saved.bytes <= 128 * 1024 ** 2 &&
+                hex64.test(row.saved.sha256) &&
+                !saved.has(row.saved.sha256),
+        );
+        saved.add(row.saved.sha256);
+        const projection = Buffer.from(
+            JSON.stringify({
+                schemaVersion: 1,
+                kind: 'appimage-native-process-memory-observation',
+                status: 'diagnostic-only',
+                releaseAcceptance: false,
+                measuredCoverage: false,
+                source: x.source,
+                package: x.package,
+                runtime: x.runtime,
+                profileToken: x.profileToken,
+                samples: row.samples,
+                termination: x.termination,
+            }) + '\n',
+        );
+        consumeAppImageMemoryObservation(projection, expected);
+        for (const sample of row.samples) {
+            assert.ok(sample.elapsedMs > previousTime, 'Nonmonotonic work/checkpoint order.');
+            previousTime = sample.elapsedMs;
+            const identities = [sample.main, sample.renderer].map((v) => [
+                v.pid,
+                v.ppid,
+                v.startTicks,
+            ]);
+            if (processes)
+                assert.deepEqual(identities, processes, 'Processes changed between rounds.');
+            else processes = identities;
+        }
+    }
+    return Object.freeze({
+        status: 'diagnostic-only',
+        releaseAcceptance: false,
+        measuredCoverage: false,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+}

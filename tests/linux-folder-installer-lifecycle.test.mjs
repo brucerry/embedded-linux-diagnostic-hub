@@ -185,3 +185,94 @@ test('busy witness requires real refusal semantics and exact intact lineage', as
     });
     await assert.rejects(read(f), /Missing Linux install lineage/);
 });
+
+function repairFixture() {
+    const f = fixture();
+    const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');
+    const lineage = JSON.parse(f.files.get(install.lifecycleEvidence.path).toString()).observation
+        .lineage;
+    f.change('linux-folder:repair', (v) => {
+        v.observation = {
+            kind: 'linux-native-folder-pristine-repair/v1',
+            archiveInput: v.package,
+            lineage,
+            effect: {
+                exitCode: 0,
+                signal: null,
+                explicitConfirmation: true,
+                scope: 'pristine-same-version-replacement',
+                installedVersion: f.expected.version,
+                replacementVersion: f.expected.version,
+                beforeRoot: { device: '1', inode: '10' },
+                retainedRoot: { device: '1', inode: '10' },
+                repairedRoot: { device: '1', inode: '11' },
+                repairedInventory: { ...lineage.inventory },
+                retainedInventory: { ...lineage.inventory },
+                activeManifest: { ...lineage.manifest },
+                activeRecord: { ...lineage.record },
+                activeMenu: { ...lineage.menu },
+                activeOwner: digest('8'),
+                activeJournal: digest('9'),
+                archivedJournal: { ...lineage.journal },
+                priorManifestSHA256: lineage.normalizedEnvelopeManifest.sha256,
+                actualManifestSHA256: lineage.normalizedEnvelopeManifest.sha256,
+                journalPhase: 'candidate-active',
+                unrelatedBefore: digest('a'),
+                unrelatedAfter: digest('a'),
+                profileSentinelBefore: digest('b'),
+                profileSentinelAfter: digest('b'),
+            },
+        };
+    });
+    return f;
+}
+test('native pristine same-version repair is a separate unqualified witness', async () => {
+    const result = await read(repairFixture());
+    assert.equal(
+        result.observations.find((v) => v.caseId === 'linux-folder:repair').status,
+        'pristine-native-replacement-and-retained-predecessor-unqualified',
+    );
+    assert.equal(result.releaseAcceptance, false);
+    for (const change of [
+        (v) => {
+            v.observation.effect.scope = 'damaged-payload-repair';
+        },
+        (v) => {
+            v.observation.effect.replacementVersion = '0.6.1';
+        },
+        (v) => {
+            v.observation.effect.repairedRoot = v.observation.effect.beforeRoot;
+        },
+        (v) => {
+            v.observation.effect.retainedRoot.inode = '12';
+        },
+        (v) => {
+            v.observation.effect.activeOwner = v.observation.lineage.owner;
+        },
+        (v) => {
+            v.observation.effect.repairedInventory.files--;
+        },
+        (v) => {
+            v.observation.effect.retainedInventory.sha256 = 'c'.repeat(64);
+        },
+        (v) => {
+            v.observation.effect.archivedJournal.sha256 = 'c'.repeat(64);
+        },
+        (v) => {
+            v.observation.effect.activeMenu.sha256 = 'c'.repeat(64);
+        },
+        (v) => {
+            v.observation.effect.profileSentinelAfter.sha256 = 'c'.repeat(64);
+        },
+        (v) => {
+            v.observation.effect.journalPhase = 'candidate-confirmed';
+        },
+        (v) => {
+            v.observation.effect.explicitConfirmation = false;
+        },
+    ]) {
+        const altered = repairFixture();
+        altered.change('linux-folder:repair', change);
+        await assert.rejects(read(altered));
+    }
+});

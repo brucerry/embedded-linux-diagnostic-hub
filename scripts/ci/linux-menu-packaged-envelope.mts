@@ -174,7 +174,7 @@ async function mainCase(
         lane: string;
         artifacts: { name: string; bytes: number; sha256: string }[];
     },
-    name: 'install' | 'busy-refusal' | 'remove',
+    name: 'install' | 'busy-refusal' | 'repair' | 'remove',
     observation: unknown,
 ) {
     const caseId = 'linux-folder:' + name;
@@ -225,7 +225,8 @@ async function installedProcessIdentity(pid: number | undefined, uid: number, in
 /** One fresh disposable hosted fixture; never publishes or marks release acceptance. */
 async function main() {
     process.stdout.write('PACKAGED_OFFLINE_ENVELOPE_ENTRY\n');
-    assert.equal(process.argv.length, 2);
+    const repairOnly = process.argv[2] === '--repair-only';
+    assert.equal(process.argv.length, repairOnly ? 3 : 2);
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     const uid = process.getuid!();
@@ -478,6 +479,113 @@ async function main() {
     await writeFile(marker, 'profile sentinel', { flag: 'wx', mode: 0o600 });
     const unrelatedBefore = digest(await readFile(other));
     const profileBefore = digest(await readFile(marker));
+    if (repairOnly) {
+        // The native product admits a verified pristine predecessor, not damaged bytes.
+        const work = maintenancePaths(installed).work;
+        assert.equal(journal.previousSHA256, null);
+        async function rootIdentity(root: string) {
+            const row = await lstat(root, { bigint: true });
+            assert.ok(
+                row.isDirectory() && row.uid === BigInt(uid) && (row.mode & 0o7777n) === 0o700n,
+            );
+            return {
+                device: BigInt.asUintN(64, row.dev).toString(),
+                inode: BigInt.asUintN(64, row.ino).toString(),
+            };
+        }
+        const beforeRoot = await rootIdentity(installed);
+        const repair = spawnSync(
+            '/usr/bin/python3',
+            [
+                '-I',
+                '-B',
+                path.resolve('scripts/ci/linux-menu-packaged-install-pty.py'),
+                home,
+                installed,
+                version,
+                'repair',
+            ],
+            { timeout: 115000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+        );
+        if (repair.stderr) process.stderr.write(repair.stderr);
+        assert.equal(repair.status, 0);
+        assert.equal(repair.signal, null);
+        assert.match(repair.stdout, /^PACKAGED_REPAIR_STATUS exit=0 submitted=1$/m);
+        const newRawManifest = await readFile(path.join(installed, INSTALLATION_MANIFEST));
+        const newManifest = validateInstallationManifest(
+            JSON.parse(newRawManifest.toString('utf8')),
+        );
+        assert.deepEqual(newRawManifest, rawManifest);
+        const newJournal = JSON.parse(await readFile(activePath, 'utf8'));
+        const newOwner = JSON.parse(await readFile(path.join(installed, SETUP_OWNER), 'utf8'));
+        const newRecord = validateInstallationRecord(
+            JSON.parse(await readFile(path.join(installed, INSTALLATION_RECORD), 'utf8')),
+        );
+        assert.deepEqual(newRecord, record);
+        assert.equal(newOwner.transactionId, newJournal.transactionId);
+        assert.match(newOwner.transactionId, /^[a-f0-9-]{36}$/);
+        assert.notEqual(newOwner.transactionId, owner.transactionId);
+        assert.deepEqual({ ...newOwner, transactionId: owner.transactionId }, owner);
+        assert.equal(newJournal.root, installed);
+        assert.equal(newJournal.installationId, owner.installationId);
+        assert.equal(newJournal.profile, profile);
+        assert.equal(newJournal.phase, 'candidate-active');
+        assert.equal(newJournal.candidateSHA256, journal.candidateSHA256);
+        assert.equal(newJournal.previousSHA256, journal.candidateSHA256);
+        assert.equal(newJournal.menu.phase, 'applied');
+        assert.deepEqual(newJournal.menu.after, menu);
+        const retained = path.join(work, 'previous-' + newOwner.transactionId);
+        const retainedRoot = await rootIdentity(retained);
+        const repairedRoot = await rootIdentity(installed);
+        assert.deepEqual(retainedRoot, beforeRoot);
+        assert.notDeepEqual(repairedRoot, beforeRoot);
+        for (const [file, original] of [
+            [SETUP_OWNER, rawOwner],
+            [INSTALLATION_RECORD, rawRecord],
+            [INSTALLATION_MANIFEST, rawManifest],
+        ] as const)
+            assert.deepEqual(await artifactDigest(path.join(retained, file)), digest(original));
+        const archivedJournal = await artifactDigest(path.join(work, 'completed-journal.json'));
+        assert.deepEqual(archivedJournal, digest(rawJournal));
+        const repairedInventory = await inspectInstalledCensus(installed, newManifest, uid);
+        const retainedInventory = await inspectInstalledCensus(retained, manifest, uid);
+        assert.deepEqual(repairedInventory, knownInventory);
+        assert.deepEqual(retainedInventory, knownInventory);
+        assert.deepEqual(await artifactDigest(menu.path), lineage.menu);
+        assert.deepEqual(await artifactDigest(original), originalDigest);
+        await mainCase(evidenceRoot, expected, 'repair', {
+            kind: 'linux-native-folder-pristine-repair/v1',
+            archiveInput,
+            lineage,
+            effect: {
+                exitCode: repair.status,
+                signal: repair.signal,
+                explicitConfirmation: true,
+                scope: 'pristine-same-version-replacement',
+                installedVersion: manifest.version,
+                replacementVersion: newManifest.version,
+                beforeRoot,
+                retainedRoot,
+                repairedRoot,
+                repairedInventory,
+                retainedInventory,
+                activeManifest: digest(newRawManifest),
+                activeRecord: await artifactDigest(path.join(installed, INSTALLATION_RECORD)),
+                activeOwner: await artifactDigest(path.join(installed, SETUP_OWNER)),
+                activeJournal: await artifactDigest(activePath),
+                activeMenu: await artifactDigest(menu.path),
+                archivedJournal,
+                priorManifestSHA256: newJournal.previousSHA256,
+                actualManifestSHA256: newJournal.candidateSHA256,
+                journalPhase: newJournal.phase,
+                unrelatedBefore,
+                unrelatedAfter: await artifactDigest(other),
+                profileSentinelBefore: profileBefore,
+                profileSentinelAfter: await artifactDigest(marker),
+            },
+        });
+        return; // Distinct fixture: no damage, cleanup, Finalize, or app launch is claimed.
+    }
     // Real installed launch with only loopback in the runner-owned network namespace.
     const devices = (await readFile('/proc/net/dev', 'utf8'))
         .split('\n')
