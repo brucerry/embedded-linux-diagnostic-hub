@@ -1,0 +1,612 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { constants, createReadStream } from 'node:fs';
+import {
+    chmod,
+    copyFile,
+    lstat,
+    mkdir,
+    mkdtemp,
+    open,
+    readFile,
+    realpath,
+    readdir,
+    writeFile,
+} from 'node:fs/promises';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { linuxObservationWindow, observeLinuxGzipTar } from '../lib/linux-archive-members.mjs';
+import { normalizeLinuxPackagerCensus } from '../lib/linux-release-observation.mts';
+import { readLinuxTarPermanentMembers } from '../lib/linux-permanent-member-modes.mjs';
+import {
+    maintenancePaths,
+    SETUP_OWNER,
+    SETUP_PAYLOAD,
+} from '../../electron/installation-maintenance.ts';
+import {
+    INSTALLATION_MANIFEST,
+    INSTALLATION_RECORD,
+    MAX_INSTALLATION_FILES,
+    MAX_INSTALLATION_PAYLOAD_BYTES,
+    type InstallationManifest,
+    validateInstallationManifest,
+    validateInstallationRecord,
+} from '../../shared/installation.ts';
+import { prepareLinuxPermanentEnvelope } from '../lib/linux-setup-envelope.ts';
+import { inspectLinuxFolderInstaller } from '../lib/linux-folder-installer-lifecycle.mjs';
+import { _electron, expect } from '@playwright/test';
+import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
+import type {} from '../../shared/types.ts';
+
+const digest = (bytes: Buffer) => ({
+    bytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+});
+async function artifactDigest(file: string, allowEmpty = false) {
+    assert.equal(await realpath(file), file);
+    const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+        const before = await fd.stat({ bigint: true });
+        assert.ok(
+            before.isFile() &&
+                before.nlink === 1n &&
+                before.size >= (allowEmpty ? 0n : 1n) &&
+                before.size <= BigInt(MAX_INSTALLATION_PAYLOAD_BYTES),
+        );
+        const size = Number(before.size);
+        const sha = createHash('sha256');
+        let count = 0;
+        const stable = (value: typeof before) => [
+            value.dev,
+            value.ino,
+            value.size,
+            value.ctimeNs,
+            value.mtimeNs,
+            value.uid,
+            value.mode,
+            value.nlink,
+        ];
+        for await (const bytes of createReadStream(file, {
+            fd: fd.fd,
+            autoClose: false,
+            start: 0,
+        })) {
+            count += bytes.length;
+            assert.ok(count <= size);
+            sha.update(bytes);
+        }
+        assert.equal(count, size);
+        assert.deepEqual(stable(await fd.stat({ bigint: true })), stable(before));
+        assert.deepEqual(stable(await lstat(file, { bigint: true })), stable(before));
+        return { bytes: count, sha256: sha.digest('hex') };
+    } finally {
+        await fd.close();
+    }
+}
+
+function inventorySummary(files: { path: string; bytes: number; sha256: string }[]) {
+    assert.ok(files.length <= MAX_INSTALLATION_FILES);
+    let total = 0;
+    const ordered = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    for (const file of ordered) {
+        total += file.bytes;
+        assert.ok(total <= MAX_INSTALLATION_PAYLOAD_BYTES);
+    }
+    return {
+        files: ordered.length,
+        bytes: total,
+        sha256: createHash('sha256').update(JSON.stringify(ordered)).digest('hex'),
+    };
+}
+
+/** Extra/missing files and links are nonpass; scratch owner and canonical paths verified. */
+async function inspectInstalledCensus(root: string, manifest: InstallationManifest, uid: number) {
+    const found: { path: string; bytes: number; sha256: string }[] = [];
+    const files = new Map(manifest.files.map((file) => [file.path, file]));
+    const metadata = new Set([INSTALLATION_RECORD, INSTALLATION_MANIFEST, SETUP_OWNER]);
+    const directories = new Set<string>();
+    for (const file of files.keys()) {
+        for (
+            let parent = path.posix.dirname(file);
+            parent !== '.';
+            parent = path.posix.dirname(parent)
+        )
+            directories.add(parent);
+    }
+    let visited = 0;
+    const visit = async (absolute: string, relative: string) => {
+        const guarded = await lstat(absolute, { bigint: true });
+        assert.ok(guarded.isDirectory() && guarded.uid === BigInt(uid));
+        assert.equal(await realpath(absolute), absolute);
+        const names = (await readdir(absolute)).sort();
+        for (const name of names) {
+            visited++;
+            assert.ok(visited <= maximum);
+            const logical = relative ? relative + '/' + name : name;
+            const entry = path.join(absolute, name);
+            if (directories.delete(logical)) {
+                await visit(entry, logical);
+                continue;
+            }
+            const stat = await lstat(entry);
+            assert.ok(
+                stat.isFile() && stat.uid === uid && stat.nlink === 1 && !stat.isSymbolicLink(),
+            );
+            assert.equal(await realpath(entry), entry);
+            if (metadata.delete(logical)) continue;
+            const expected = files.get(logical);
+            assert.ok(expected && expected.kind === 'file', 'Undeclared installed payload member.');
+            const observed = await artifactDigest(entry, true);
+            assert.deepEqual(observed, { bytes: expected.bytes, sha256: expected.sha256 });
+            files.delete(logical);
+            found.push({ path: logical, ...observed });
+        }
+        assert.deepEqual((await readdir(absolute)).sort(), names);
+        const after = await lstat(absolute, { bigint: true });
+        assert.deepEqual(
+            [after.dev, after.ino, after.ctimeNs, after.mtimeNs, after.uid],
+            [guarded.dev, guarded.ino, guarded.ctimeNs, guarded.mtimeNs, guarded.uid],
+        );
+    };
+    const maximum = files.size + directories.size + metadata.size;
+    // Use the immutable cap, not the distinct remaining counts as entries retire.
+    assert.ok(maximum <= MAX_INSTALLATION_FILES * 8 + 3);
+    await visit(root, '');
+    assert.equal(
+        files.size + directories.size + metadata.size,
+        0,
+        'Missing known installed members.',
+    );
+    return inventorySummary(found);
+}
+
+async function mainCase(
+    root: string,
+    expected: {
+        version: string;
+        sourceCommit: string;
+        sourceTree: string;
+        runId: string;
+        runAttempt: string;
+        lane: string;
+        artifacts: { name: string; bytes: number; sha256: string }[];
+    },
+    name: 'install' | 'remove',
+    observation: unknown,
+) {
+    const caseId = 'linux-folder:' + name;
+    const { artifacts, ...context } = expected;
+    const verdict = inspectLinuxFolderInstaller(observation, { id: caseId }, expected);
+    const bytes = Buffer.from(
+        JSON.stringify({
+            schemaVersion: 1,
+            kind: 'installer-case-observation',
+            ...context,
+            caseId,
+            package: artifacts[0],
+            observation,
+        }) + '\n',
+    );
+    assert.ok(bytes.length > 0 && bytes.length <= 128 * 1024);
+    await writeFile(path.join(root, 'cases', 'linux-folder', name + '.json'), bytes, {
+        flag: 'wx',
+        mode: 0o600,
+    });
+    console.log(
+        'LINUX_FOLDER_INSTALLER_CASE_DIAGNOSTIC',
+        JSON.stringify({
+            caseId,
+            verdict,
+            ...digest(bytes),
+            releaseAcceptance: false,
+        }),
+    );
+}
+
+/** One fresh disposable hosted fixture; never publishes or marks release acceptance. */
+async function main() {
+    process.stdout.write('PACKAGED_OFFLINE_ENVELOPE_ENTRY\n');
+    assert.equal(process.argv.length, 2);
+    assert.equal(process.platform, 'linux');
+    assert.equal(process.arch, 'x64');
+    const uid = process.getuid!();
+    assert.ok(uid > 0 && uid === process.geteuid!());
+    const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.match(sourceCommit, /^[a-f0-9]{40}$/);
+    assert.equal(sourceCommit, process.env.GITHUB_SHA);
+    const sourceTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
+        encoding: 'utf8',
+    }).trim();
+    const runId = process.env.GITHUB_RUN_ID!,
+        runAttempt = process.env.GITHUB_RUN_ATTEMPT!;
+    assert.match(runId, /^[1-9][0-9]*$/);
+    assert.equal(runAttempt, '1');
+    const version = JSON.parse(await readFile('package.json', 'utf8')).version;
+    const home = await mkdtemp(path.join(await realpath(homedir()), '.hub-package-'));
+    await chmod(home, 0o700);
+    const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
+    const archivePath = path.join(home, asset);
+    const original = path.resolve('release', asset);
+    const archiveStat = await lstat(original);
+    assert.ok(
+        archiveStat.isFile() &&
+            archiveStat.nlink === 1 &&
+            archiveStat.size > 0 &&
+            archiveStat.size <= 2 * 1024 ** 3,
+    );
+    process.stdout.write('PACKAGED_OFFLINE_ARCHIVE_DIGEST_START\n');
+    const originalDigest = await artifactDigest(original);
+    await copyFile(original, archivePath, constants.COPYFILE_EXCL);
+    const owned = await open(archivePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    let archive;
+    let files;
+    try {
+        const before = await owned.stat();
+        assert.ok(before.isFile() && before.nlink === 1 && before.size === archiveStat.size);
+        const stream = () =>
+            createReadStream(archivePath, { fd: owned.fd, autoClose: false, start: 0 });
+        const digest = createHash('sha256');
+        for await (const bytes of stream()) digest.update(bytes);
+        archive = { bytes: before.size, sha256: digest.digest('hex') };
+        assert.deepEqual(archive, originalDigest);
+        const start = performance.now();
+        const window = linuxObservationWindow({
+            requestId: randomBytes(16).toString('hex'),
+            startedMs: start,
+            deadlineMs: start + 120_000,
+            now: () => performance.now(),
+        });
+        process.stdout.write('PACKAGED_OFFLINE_CENSUS_START\n');
+        const census = await observeLinuxGzipTar(stream(), archive, window);
+        const originalAfter = await owned.stat();
+        assert.deepEqual(
+            [originalAfter.dev, originalAfter.ino, originalAfter.size, originalAfter.ctimeMs],
+            [before.dev, before.ino, before.size, before.ctimeMs],
+        );
+        files = normalizeLinuxPackagerCensus(census, asset)
+            .payloadEntries.filter((entry) => entry.kind === 'file')
+            .map(({ path, bytes, sha256, mode }) => ({ path, bytes, sha256, mode }))
+            .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    } finally {
+        await owned.close();
+    }
+    const unpacked = path.join(home, 'archive');
+    await mkdir(unpacked, { mode: 0o700 });
+    const outputRoot = path.join(home, 'envelope');
+    const prepared: { descriptor?: { bytes: number; sha256: string } } = {};
+    process.stdout.write('PACKAGED_OFFLINE_ENVELOPE_PREPARE_START\n');
+    await readLinuxTarPermanentMembers(archivePath, {
+        expected: archive,
+        async consume(fd, root) {
+            const extraction = spawnSync(
+                '/usr/bin/tar',
+                ['--no-same-owner', '--no-same-permissions', '-xzf', '-', '-C', unpacked],
+                { stdio: [fd, 'pipe', 'pipe'], timeout: 60_000 },
+            );
+            assert.equal(extraction.status, 0, 'original archive extraction failed');
+            const sourceRoot = path.join(unpacked, root);
+            const result = await prepareLinuxPermanentEnvelope({
+                platform: 'linux',
+                arch: 'x64',
+                uid,
+                euid: uid,
+                home,
+                sourceRoot,
+                outputRoot,
+                archivePath,
+                archive: { asset, ...archive },
+                layout: 'flat-linux-portable',
+                version,
+                sourceCommit,
+                files,
+                inventorySHA256: createHash('sha256').update(JSON.stringify(files)).digest('hex'),
+            });
+            assert.equal(result.status, 'prepared-install-envelope');
+            assert.ok(
+                'descriptorBytes' in result &&
+                    'descriptorSHA256' in result &&
+                    typeof result.descriptorBytes === 'number' &&
+                    typeof result.descriptorSHA256 === 'string',
+            );
+            prepared.descriptor = {
+                bytes: result.descriptorBytes,
+                sha256: result.descriptorSHA256,
+            };
+            const installedEntry = path.join(outputRoot, 'app/resources/linux-setup-install.cjs');
+            assert.deepEqual(
+                await readFile(installedEntry),
+                await readFile(path.join(sourceRoot, 'resources/linux-setup-install.cjs')),
+            );
+        },
+    });
+    process.stdout.write('PACKAGED_PERMANENT_ENVELOPE_MATCHED_ORIGINAL\n');
+    // Explicit runner-only fresh scratch profile. Precreate XDG applications;
+    // first-use discovery and automatic launch are separate checks.
+    await mkdir(path.join(home, 'config'), { mode: 0o700 });
+    await mkdir(path.join(home, 'data', 'applications'), { recursive: true, mode: 0o700 });
+    const installed = path.join(home, 'installed');
+    await assert.rejects(lstat(installed), { code: 'ENOENT' });
+    const setup = spawnSync(
+        '/usr/bin/python3',
+        [
+            '-I',
+            '-B',
+            path.resolve('scripts/ci/linux-menu-packaged-install-pty.py'),
+            home,
+            installed,
+            version,
+        ],
+        { timeout: 115_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    if (setup.stderr) process.stderr.write(setup.stderr);
+    assert.equal(setup.status, 0, 'isolated packaged menu installation did not complete');
+    assert.match(setup.stdout, /PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK/);
+    const rawOwner = await readFile(path.join(installed, SETUP_OWNER));
+    const owner = JSON.parse(rawOwner.toString('utf8'));
+    assert.equal(owner.root, installed);
+    assert.equal(owner.options.startMenu, true);
+    assert.equal(owner.options.launch, false);
+    assert.equal(owner.integrations.length, 1);
+    const menu = owner.integrations[0];
+    const menuDir = path.join(home, 'data', 'applications');
+    assert.equal(path.dirname(menu.path), menuDir);
+    assert.equal(menu.installationId, owner.installationId);
+    const menuFile = await lstat(menu.path);
+    assert.ok(menuFile.isFile() && menuFile.nlink === 1 && menuFile.uid === uid);
+    const bytes = await readFile(menu.path);
+    assert.equal(bytes.length, menu.bytes);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), menu.sha256);
+    const installedPayload = await artifactDigest(path.join(installed, 'app/resources/app.asar'));
+    const envelopePayload = await artifactDigest(path.join(outputRoot, 'app/resources/app.asar'));
+    assert.deepEqual(installedPayload, envelopePayload);
+    process.stdout.write('PACKAGED_MENU_INSTALLED_OWNER_SHORTCUT_AND_PAYLOAD_MATCHED\n');
+    // Fresh installation, not Finalize. Authenticate the observed install record
+    // against this scratch install, never convert it into a completed archive.
+    const rawManifest = await readFile(path.join(installed, INSTALLATION_MANIFEST));
+    const manifest = validateInstallationManifest(JSON.parse(rawManifest.toString('utf8')));
+    const rawRecord = await readFile(path.join(installed, INSTALLATION_RECORD));
+    const record = validateInstallationRecord(JSON.parse(rawRecord.toString('utf8')));
+    assert.equal(manifest.sourceCommit, sourceCommit);
+    assert.equal(record.installationId, owner.installationId);
+    assert.equal(record.manifestSHA256, createHash('sha256').update(rawManifest).digest('hex'));
+    const activePath = maintenancePaths(installed).journal;
+    const active = await lstat(activePath);
+    assert.ok(
+        active.isFile() &&
+            active.uid === uid &&
+            active.nlink === 1 &&
+            (active.mode & 0o7777) === 0o600 &&
+            active.size > 0 &&
+            active.size <= 8192,
+    );
+    const rawJournal = await readFile(activePath);
+    const journal = JSON.parse(rawJournal.toString('utf8'));
+    assert.equal(journal.root, installed);
+    assert.equal(journal.installationId, owner.installationId);
+    assert.equal(journal.transactionId, owner.transactionId);
+    assert.equal(journal.phase, 'candidate-active');
+    assert.equal(journal.menu.phase, 'applied');
+    assert.deepEqual(journal.menu.after, menu);
+    assert.equal(
+        journal.candidateSHA256,
+        createHash('sha256').update(JSON.stringify(manifest)).digest('hex'),
+    );
+
+    assert.ok(prepared.descriptor);
+    const rawDescriptor = await readFile(path.join(outputRoot, SETUP_PAYLOAD));
+    assert.deepEqual(digest(rawDescriptor), prepared.descriptor);
+    const normalized = validateInstallationManifest(JSON.parse(rawDescriptor.toString('utf8')));
+    assert.deepEqual(
+        manifest,
+        normalized,
+        'Installed manifest differs from archive-derived envelope.',
+    );
+    const knownInventory = inventorySummary(
+        normalized.files.map((file) => {
+            assert.equal(file.kind, 'file');
+            return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
+        }),
+    );
+    const installedInventory = await inspectInstalledCensus(installed, manifest, uid);
+    assert.deepEqual(installedInventory, knownInventory);
+    const archiveInput = { name: asset, ...archive };
+    const lineage = {
+        manifest: digest(rawManifest),
+        envelopeDescriptor: digest(rawDescriptor),
+        normalizedEnvelopeManifest: digest(Buffer.from(JSON.stringify(normalized))),
+        record: digest(rawRecord),
+        owner: digest(rawOwner),
+        journal: digest(rawJournal),
+        menu: digest(bytes),
+        inventory: knownInventory,
+    };
+    const expected = {
+        version,
+        sourceCommit,
+        sourceTree,
+        runId,
+        runAttempt,
+        lane: 'linux-x64',
+        artifacts: [{ name: asset, ...originalDigest }],
+    };
+    const evidenceRoot = path.resolve(
+        'validation',
+        'linux-folder-witness-' + runId + '-' + runAttempt,
+    );
+    await mkdir(path.dirname(evidenceRoot), { recursive: true });
+    await mkdir(evidenceRoot, { mode: 0o700 });
+    await mkdir(path.join(evidenceRoot, 'cases', 'linux-folder'), { recursive: true, mode: 0o700 });
+    await mainCase(evidenceRoot, expected, 'install', {
+        kind: 'linux-native-folder-install/v1',
+        archiveInput,
+        lineage,
+        effect: {
+            exitCode: setup.status,
+            signal: setup.signal,
+            explicitConfirmation: true,
+            initialTargetAbsent: true,
+            phase: journal.phase,
+            declaredMenu: { bytes: menu.bytes, sha256: menu.sha256 },
+            installedInventory,
+        },
+    });
+    process.stdout.write('PACKAGED_ACTIVE_INSTALL_JOURNAL_MATCHED_NOT_FINALIZED\n');
+    const other = path.join(menuDir, 'unrelated.desktop');
+    await writeFile(other, 'unrelated sentinel', { flag: 'wx', mode: 0o644 });
+    const profile = path.join(home, 'config', 'DiagnosticHub', 'profiles', owner.installationId);
+    await mkdir(profile, { recursive: true, mode: 0o700 });
+    const marker = path.join(profile, 'keep');
+    await writeFile(marker, 'profile sentinel', { flag: 'wx', mode: 0o600 });
+    const unrelatedBefore = digest(await readFile(other));
+    const profileBefore = digest(await readFile(marker));
+    // Real installed launch with only loopback in the runner-owned network namespace.
+    const devices = (await readFile('/proc/net/dev', 'utf8'))
+        .split('\n')
+        .slice(2)
+        .filter((line) => line.includes(':'))
+        .map((line) => line.split(':')[0].trim());
+    assert.deepEqual(devices, ['lo']);
+    const launcher = path.join(installed, 'app/AppRun');
+    assert.equal(await realpath(launcher), launcher);
+    process.stdout.write('PACKAGED_OFFLINE_SANDBOX_LAUNCH_START\n');
+    const desktop = await _electron.launch({
+        executablePath: launcher,
+        chromiumSandbox: true,
+        args: [],
+        env: {
+            PATH: '/usr/bin:/bin',
+            LANG: 'C.UTF-8',
+            HOME: home,
+            XDG_CONFIG_HOME: path.join(home, 'config'),
+            XDG_DATA_HOME: path.join(home, 'data'),
+            DISPLAY: process.env.DISPLAY!,
+            ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+        },
+        timeout: 45000,
+    });
+    const child = desktop.process();
+    try {
+        process.stdout.write('PACKAGED_OFFLINE_LAUNCHED_WAITING_WINDOW\n');
+        const page = await desktop.firstWindow({ timeout: 30_000 });
+        await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible({
+            timeout: 30000,
+        });
+        await expect(page.getByText('NOT CONNECTED', { exact: true })).toBeVisible();
+        assert.equal(new URL(page.url()).protocol, 'app:');
+        const info = await page.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
+        assert.equal(info.currentVersion, version);
+        assert.equal(info.installation?.id, owner.installationId);
+        assert.equal(info.installation?.profilePath, profile);
+        const readiness = checkedLinuxSetupReadiness(info.installation?.linuxSetupReadiness);
+        assert.equal(readiness.installationId, owner.installationId);
+        assert.equal(readiness.transactionId, owner.transactionId);
+        assert.equal(readiness.manifestSHA256, record.manifestSHA256);
+        assert.equal(readiness.process.pid, child.pid);
+        assert.equal(readiness.finalizationAuthority, false);
+        assert.equal(readiness.window.visible, true);
+        // Actual separate setup must refuse a running installed application, before approval.
+        process.stdout.write('PACKAGED_OFFLINE_BUSY_REFUSAL_START\n');
+        const refusal = spawnSync(
+            '/usr/bin/python3',
+            [
+                '-I',
+                '-B',
+                path.resolve('scripts/ci/linux-menu-packaged-install-pty.py'),
+                home,
+                installed,
+                version,
+                'busy-refuse',
+            ],
+            { timeout: 115000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+        );
+        if (refusal.stderr) process.stderr.write(refusal.stderr);
+        assert.equal(refusal.status, 0, 'Busy installed payload was not refused safely.');
+        assert.match(refusal.stdout, /PACKAGED_BUSY_UNINSTALL_REFUSED_BEFORE_CONFIRMATION/);
+        assert.deepEqual(await readFile(path.join(installed, SETUP_OWNER)), rawOwner);
+        assert.deepEqual(await readFile(path.join(installed, INSTALLATION_MANIFEST)), rawManifest);
+        assert.deepEqual(await readFile(activePath), rawJournal);
+        assert.deepEqual(await readFile(menu.path), bytes);
+        assert.deepEqual(
+            await artifactDigest(path.join(installed, 'app/resources/app.asar')),
+            installedPayload,
+        );
+    } finally {
+        process.stdout.write('PACKAGED_OFFLINE_CLOSE_START\n');
+        await desktop.close();
+    }
+    assert.equal(child.exitCode, 0);
+    assert.equal(child.signalCode, null);
+    process.stdout.write('PACKAGED_OFFLINE_LAUNCH_BUSY_REFUSAL_OBSERVED\n');
+    // Observe independent process retirement before the single ordinary uninstall.
+    // The product still performs its own complete activity and ownership checks.
+    const retired = spawnSync(
+        '/usr/bin/python3',
+        ['-I', '-B', path.resolve('scripts/ci/linux-post-close-inventory.py'), installed],
+        {
+            timeout: 30_000,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+        },
+    );
+    if (retired.stdout) process.stdout.write(retired.stdout);
+    if (retired.stderr) process.stderr.write(retired.stderr);
+    assert.equal(
+        retired.status,
+        0,
+        'Installed processes or inaccessible inventory remained after close.',
+    );
+    assert.match(retired.stdout, /PACKAGED_POST_CLOSE_INVENTORY_CLEAR/);
+    const removed = spawnSync(
+        '/usr/bin/python3',
+        [
+            '-I',
+            '-B',
+            path.resolve('scripts/ci/linux-menu-packaged-install-pty.py'),
+            home,
+            installed,
+            version,
+            'uninstall-current',
+        ],
+        { timeout: 115_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    if (removed.stderr) process.stderr.write(removed.stderr);
+    assert.equal(removed.status, 0, 'isolated packaged menu uninstall did not complete');
+    assert.match(removed.stdout, /PACKAGED_MENU_UNINSTALL_EXPLICIT_CONFIRMATION_OK/);
+    for (const gone of [installed, menu.path])
+        await assert.rejects(lstat(gone), { code: 'ENOENT' });
+    assert.equal(await readFile(other, 'utf8'), 'unrelated sentinel');
+    assert.equal(await readFile(marker, 'utf8'), 'profile sentinel');
+    const originalWork = maintenancePaths(installed).work,
+        removal = originalWork + '-uninstall';
+    const archivedJournal = await readFile(
+        path.join(removal, 'original-maintenance', 'journal.json'),
+    );
+    assert.deepEqual(archivedJournal, rawJournal);
+    assert.equal(
+        JSON.parse(await readFile(path.join(removal, 'state.json'), 'utf8')).menu,
+        'removed',
+    );
+    await assert.rejects(lstat(path.join(removal, 'menu.desktop')), { code: 'ENOENT' });
+    process.stdout.write('PACKAGED_MENU_UNINSTALL_OWNED_PAYLOAD_AND_SHORTCUT_ONLY_OK\n');
+    assert.deepEqual(await artifactDigest(original), originalDigest);
+    await mainCase(evidenceRoot, expected, 'remove', {
+        kind: 'linux-native-folder-remove/v1',
+        archiveInput,
+        lineage,
+        effect: {
+            exitCode: removed.status,
+            signal: removed.signal,
+            explicitConfirmation: true,
+            payloadAbsent: true,
+            shortcutAbsent: true,
+            retainedMenuAbsent: true,
+            unrelatedBefore,
+            unrelatedAfter: digest(await readFile(other)),
+            profileSentinelBefore: profileBefore,
+            profileSentinelAfter: digest(await readFile(marker)),
+            archivedJournal: digest(archivedJournal),
+        },
+    });
+}
+await main();
