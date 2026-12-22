@@ -2,7 +2,7 @@ name: Gateway stock public SSH and direct RSS diagnostic
 
 on:
     push:
-        branches: [ci/v060-gateway-stock-session-rss-20261222]
+        branches: [ci/v060-gateway-stock-session-reset-20261222]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-gateway-stock-session-rss-20261222' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-gateway-stock-session-reset-20261222' && github.run_attempt == 1 }}
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_EVENT_NAME" = push
-                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-stock-session-rss-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-stock-session-reset-20261222
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
@@ -51,9 +51,9 @@ jobs:
             - name: Check actual source and fresh dependency inputs
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 78fa2ceb778a19d9573963740df2f889505698e3
-                  test "$(git rev-parse HEAD^^{tree})" = 587f67f9987619dd54387978f11615eb54608f26
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/gateway-stock-session-rss.yml scripts/lib/diagnostic-gateway-runtime.mjs scripts/observe-gateway-current-install.mjs scripts/observe-gateway-stock-session-custodian.mjs tests/fixtures/gateway-canonical-session-rss-job.mts tests/fixtures/gateway-direct-rss.mjs tests/fixtures/gateway-stock-public-session-rss.mts)
+                  test "$(git rev-parse HEAD^)" = e8ee8b53479940b6a66bd704813e49109cd4c8b0
+                  test "$(git rev-parse HEAD^^{tree})" = cda76d0532e36ca3e046831c14a88be7b9b6eacd
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/gateway-stock-session-rss.yml scripts/observe-gateway-current-install.mjs scripts/observe-gateway-stock-session-custodian.mjs tests/fixtures/gateway-canonical-session-rss-job.mts tests/fixtures/gateway-stock-public-session-rss.mts tests/fixtures/shipping-gateway-ssh-native.mts tests/fixtures/shipping-gateway-ssh.ts)
                   node --input-type=module <<'NODE'
                   import assert from 'node:assert/strict';
                   import { readFileSync, lstatSync, realpathSync } from 'node:fs';

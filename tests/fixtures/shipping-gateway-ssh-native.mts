@@ -5,7 +5,7 @@ import { createShippingGatewaySshFixture } from './shipping-gateway-ssh.ts';
 /** Definition-only on import. The caller must supply its already-admitted, owned SSH2 namespace;
  * this fixture never loads the package or resolves ancestor dependencies itself. Calling it creates
  * in-memory credentials and prepares unbound native ports, and remains held separately. */
-export function prepareNativeShippingGatewayTarget(loaded: unknown) {
+export function prepareNativeShippingGatewayTarget(loaded: unknown, allowNativeRefusedDiscoveryReadReset = false) {
     if (process.platform !== 'linux' || !/^24\./.test(process.versions.node))
         throw Error('FIXTURE_RUNTIME_UNADMITTED');
     // SSH2 is CommonJS. Native Node guarantees the default namespace bridge; do not rely
@@ -37,5 +37,6 @@ export function prepareNativeShippingGatewayTarget(loaded: unknown) {
             setTimer: setTimeout,
             clearTimer: clearTimeout,
         },
+        allowNativeRefusedDiscoveryReadReset,
     );
 }

@@ -12,6 +12,7 @@ export async function observeGatewayStockPublicSession(
     inputs: { installRoot: string; nodePath: string; sourceCommit: string; archiveSHA256: string },
     ports: any,
     fixture: any,
+    mark: (phase: string) => void,
 ) {
     assertShippingGatewaySshFixture(fixture);
     const { installRoot, nodePath } = inputs;
@@ -19,17 +20,25 @@ export async function observeGatewayStockPublicSession(
     const lease = { fixture, runtime: null as any, closeSubmitted: false };
     retained.add(lease);
     try {
+        mark('fixture-bind');
         await fixture.start();
+        mark('stock-runtime');
         const attemptId = randomBytes(16).toString('hex');
         lease.runtime = startGatewayPublicSessionRssDiagnostic(
             { root: installRoot, nodePath, version: '0.6.0', port: 58731,
               token: randomBytes(32).toString('hex') },
-            ports, fixture.sessionInput(attemptId), rss.probe,
+            ports, fixture.sessionInput(attemptId),
+            async (phase: string, child: any) => {
+                mark(phase);
+                await rss.probe(phase, child);
+            },
         );
         const runtime = await Promise.race([lease.runtime.result, fixture.failure]);
+        mark('runtime-join');
         await lease.runtime.closed;
         const ownership = ports.observer.snapshot();
         assert.equal(ownership.pendingIO + ownership.descriptors + ownership.listenersHeld, 0);
+        mark('fixture-close');
         lease.closeSubmitted = true;
         await fixture.close();
         await fixture.closed;
@@ -38,10 +47,12 @@ export async function observeGatewayStockPublicSession(
         return receipt;
     } catch (error) {
         if (lease.runtime && !lease.closeSubmitted) {
-            await lease.runtime.closed; // Unacknowledged lifetime stays held; never force or retry.
+            mark('failed-normal-joins');
             lease.closeSubmitted = true;
-            await fixture.close();
-            await fixture.closed;
+            // Begin the owned fixture's existing normal close before joining the
+            // stock CLI; an in-flight SSH request otherwise holds that join.
+            void fixture.close();
+            await Promise.all([lease.runtime.closed, fixture.closed]);
         }
         throw error;
     }

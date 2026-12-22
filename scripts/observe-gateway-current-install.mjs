@@ -270,7 +270,13 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
         const { runCanonicalGatewaySessionRss } = await import(
             'data:text/javascript;base64,' + workerBytes.toString('base64')
         );
+        const mark = (phase) => {
+            assert.ok(["canonical-session-admission","fixture-bind","stock-runtime","ready","pre-public-session","post-public-session","runtime-join","fixture-close","failed-normal-joins"].includes(phase));
+            process.stderr.write('HUB_GATEWAY_SESSION_PROGRESS=' + phase + '\n');
+        };
+        mark('canonical-session-admission');
         const task = runCanonicalGatewaySessionRss({
+            mark,
             installRoot: state.prepared.installRoot,
             nodePath: input.nodePath,
             sourceCommit: record.context.sourceCommit,
@@ -766,7 +772,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         const sessionDiagnostic = process.argv[2] === '--private-session-rss-worker';
         const runtime = process.argv[2] === '--runtime';
         if (sessionDiagnostic) {
-            assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-session-rss-20261222');
+            assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-session-reset-20261222');
             assert.equal(process.env.GITHUB_WORKFLOW_REF,
                 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/gateway-stock-session-rss.yml@' +
                     process.env.GITHUB_REF);

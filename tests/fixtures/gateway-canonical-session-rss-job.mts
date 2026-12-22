@@ -65,10 +65,11 @@ export async function runCanonicalGatewaySessionRss(options: any) {
     assert.equal(installed.cache[entry]?.exports, loaded);
     assert.equal(installed.cache[crypto]?.exports?.bindingAvailable, false);
     await cachedSshInitialization(installed.cache, { path: crypto });
-    const fixture = prepareNativeShippingGatewayTarget(loaded);
+    const fixture = prepareNativeShippingGatewayTarget(loaded, true);
     return await observeGatewayStockPublicSession(
         { installRoot, nodePath, sourceCommit, archiveSHA256 },
         { ...commandPorts, request, observer },
         fixture,
+        options.mark,
     );
 }

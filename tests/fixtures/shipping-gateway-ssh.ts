@@ -40,6 +40,7 @@ function deferred<T>() {
 export function createShippingGatewaySshFixture(
     raw: { privateKey: Buffer | string; fingerprint: string; username: string; password: string },
     supplied: ShippingSshPorts,
+    allowNativeRefusedDiscoveryReadReset = false,
 ) {
     assert.ok(Buffer.isBuffer(raw.privateKey) || typeof raw.privateKey === 'string');
     const privateKey = Buffer.from(raw.privateKey);
@@ -383,10 +384,27 @@ export function createShippingGatewaySshFixture(
         sockets.add(row);
         counts.sockets++;
         try {
-            on(value, 'error', () => fail('FIXTURE_SOCKET_ERROR'));
+            on(value, 'error', (error: any) => {
+                const client = row.client;
+                // The discovery peer has deliberately rejected the read host key. A
+                // Linux read reset belongs only to that recorded unauthenticated socket.
+                if (
+                    allowNativeRefusedDiscoveryReadReset &&
+                    !failed && !closing && client?.ordinal === 1 &&
+                    client.discoveryRefused === true && !client.accepted && !client.ready &&
+                    counts.discoveryRefusals === 1 && error?.code === 'ECONNRESET' &&
+                    error?.syscall === 'read' && row.discoveryReadReset === undefined
+                ) {
+                    row.discoveryReadReset = error;
+                    return;
+                }
+                fail('FIXTURE_SOCKET_ERROR');
+            });
             on(value, 'close', () => {
                 assert.equal(row.closed, false);
                 row.closed = true;
+                if (row.discoveryReadReset !== undefined && !row.client?.discoveryResetForwarded)
+                    fail('FIXTURE_DISCOVERY_RESET_UNPAIRED');
                 sockets.delete(row);
             });
             withinLifetime();
@@ -428,8 +446,18 @@ export function createShippingGatewaySshFixture(
                     error?.code === 3 &&
                     counts.discoveryRefusals === 0
                 )
+                {
+                    row.discoveryRefused = true;
                     counts.discoveryRefusals++;
-                else fail('FIXTURE_SSH_CLIENT_ERROR');
+                } else if (
+                    allowNativeRefusedDiscoveryReadReset &&
+                    !failed && !closing && row.ordinal === 1 &&
+                    row.discoveryRefused === true && !row.accepted && !row.ready &&
+                    !row.discoveryResetForwarded && row.socket?.discoveryReadReset !== undefined &&
+                    error === row.socket.discoveryReadReset
+                ) {
+                    row.discoveryResetForwarded = true;
+                } else fail('FIXTURE_SSH_CLIENT_ERROR');
             });
             on(value, 'close', () => {
                 assert.equal(row.closed, false);
