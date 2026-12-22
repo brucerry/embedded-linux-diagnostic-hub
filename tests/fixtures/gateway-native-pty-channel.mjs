@@ -7,7 +7,7 @@ const marker = Buffer.from('HUB_OWNED_PTY_READY\r\n');
 const retained = new Set();
 
 /** Native capability for exactly one already-owned SSH2 channel, never arbitrary exec/input. */
-export function createNativeGatewayPtyOwner(helper) {
+export function createNativeGatewayPtyOwner(helper, observe = () => {}) {
     assert.equal(process.platform, 'linux');
     assert.equal(path.normalize(helper), helper);
     assert.equal(realpathSync(helper), helper);
@@ -43,6 +43,7 @@ export function createNativeGatewayPtyOwner(helper) {
                 const fail = () => {
                     if (!failed) {
                         failed = true;
+                        observe('terminal-native-nonpass');
                         reject(Error('Native terminal helper or peer custody is uncertain.'));
                     }
                 };
@@ -70,6 +71,7 @@ export function createNativeGatewayPtyOwner(helper) {
                         fail();
                     if (!failed) {
                         retained.delete(held);
+                        observe('terminal-native-joined');
                         resolve();
                     }
                 };
@@ -98,11 +100,13 @@ export function createNativeGatewayPtyOwner(helper) {
                 watch(channel, 'end', () => {
                     if (peerEof || !authorized || !delivered) fail();
                     peerEof = true;
+                    observe('terminal-native-ssh-eof');
                     requestOrdinaryEof();
                 });
                 watch(channel, 'close', () => {
                     if (peerClose || !authorized || !delivered) fail();
                     peerClose = true;
+                    observe('terminal-native-ssh-close');
                     requestOrdinaryEof();
                 });
                 try {
@@ -121,6 +125,7 @@ export function createNativeGatewayPtyOwner(helper) {
                     assert.equal(fields[1], String(process.pid));
                     assert.match(fields[19], /^[1-9][0-9]*$/);
                     start = fields[19];
+                    observe('terminal-native-child');
                     watch(child, 'error', fail);
                     watch(child, 'exit', (code, signal) => {
                         if (exited || !authorized || !sentEof) fail();
@@ -160,6 +165,7 @@ export function createNativeGatewayPtyOwner(helper) {
                             channel.write(marker, (error) => {
                                 if (error || delivered || peerClose) return fail();
                                 delivered = true;
+                                observe('terminal-native-marker');
                             });
                     });
                     channel.resume();

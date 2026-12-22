@@ -14,6 +14,8 @@ for (const mode of [
     'bad-type',
     'wrong-data',
     'duplicate-open',
+    'skip-opening',
+    'duplicate-opening',
 ]) {
     test(mode + ' live-stream custody control (not product)', { timeout: 2000 }, async () => {
         let response;
@@ -43,6 +45,9 @@ for (const mode of [
                     state: 'open',
                     id: mode === 'wrong-owner' ? 'r'.repeat(32) : id,
                 };
+                const opening = { ...opened, state: 'opening' };
+                if (mode !== 'skip-opening') send(opening);
+                if (mode === 'duplicate-opening') send(opening);
                 send(opened);
                 if (mode === 'duplicate-open') send(opened);
                 send({

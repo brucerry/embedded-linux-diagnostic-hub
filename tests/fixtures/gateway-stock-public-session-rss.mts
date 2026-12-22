@@ -45,6 +45,7 @@ export async function observeGatewayStockPublicSession(
                     ...scope,
                     request: ports.request,
                     id: randomBytes(16).toString('hex'),
+                    observe: mark,
                 });
                 return {
                     ...stream,

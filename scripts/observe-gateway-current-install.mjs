@@ -1,3 +1,4 @@
+import { gatewayPtyClosurePhase } from './lib/gateway-pty-closure-phases.mjs';
 // Same-job built-byte observation only. Importing this CLI starts no operation.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -286,6 +287,8 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
             commandPorts,
             mark(phase) {
                 state.phase = 'clock-peer-' + phase;
+                const progress = gatewayPtyClosurePhase(phase);
+                if (progress) process.stderr.write(progress + '\n');
             },
         });
         runtime = await task;
@@ -793,7 +796,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (clock) {
             assert.equal(
                 process.env.GITHUB_REF,
-                'refs/heads/ci/v060-gateway-stock-pty-origin-20261223',
+                'refs/heads/ci/v060-gateway-stock-pty-order-20261223',
             );
             assert.equal(
                 process.env.GITHUB_WORKFLOW_REF,

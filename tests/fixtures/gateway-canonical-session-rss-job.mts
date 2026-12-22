@@ -74,6 +74,7 @@ export async function runCanonicalGatewaySessionRss(options: any) {
             await filesystem.realpath(process.cwd()),
             'tests/fixtures/gateway-linux-pty-owner.py',
         ),
+        options.mark,
     );
     const fixture = prepareNativeShippingGatewayTarget(
         loaded,

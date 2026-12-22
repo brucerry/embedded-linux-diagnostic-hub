@@ -267,8 +267,11 @@ function startSession(input, ports, stockClock, stockTerminal) {
             );
             observedProjectionSHA256 = hash(JSON.stringify(rows) + '\n');
             terminalStream?.authorizeDisconnect();
+            await terminalStream?.retireBeforeSession?.();
+            terminalStream?.observe?.('session-delete');
             assert.deepEqual(await exchange('disconnect', session), { disconnected: true });
             disconnected = true;
+            terminalStream?.observe?.('session-delete-ack');
             if (terminalStream) {
                 terminalProof = await terminalStream.result;
                 await terminalStream.closed;

@@ -107,9 +107,11 @@ export function createGateway(config: GatewayConfig) {
         if (existing) return existing;
         // Publish the owner before disconnect can throw or reenter retirement. Its raw
         // failure becomes a rejection for idle expiry and the independent shutdown joins.
-        const task = Promise.resolve().then(() => {
+        const task = Promise.resolve().then(async () => {
+            const terminal = await Promise.allSettled([ssh.retireGatewayTerminals()]);
             ssh.disconnect();
-            return ssh.joinAutomationCleanup();
+            await ssh.joinAutomationCleanup();
+            if (terminal[0].status === 'rejected') throw terminal[0].reason;
         });
         retiringSessions.set(ssh, task);
         void task
@@ -517,6 +519,8 @@ export function createGateway(config: GatewayConfig) {
                     404,
                     'Session expired or the device disconnected. Reconnect to collect.',
                 );
+            if (retiringSessions.has(active.ssh) && !(req.method === 'DELETE' && !match[2]))
+                throw new ApiError(409, 'This device session is already disconnecting.');
             if (
                 active.drainingStreamConnection &&
                 !(

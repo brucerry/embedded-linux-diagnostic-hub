@@ -1,9 +1,10 @@
+import { knownGatewayPtyProgress } from './lib/gateway-pty-closure-phases.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { lstat, readFile } from 'node:fs/promises';
 
-assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-pty-origin-20261223');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-pty-order-20261223');
 assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.GITHUB_JOB, 'gateway_build');
@@ -22,6 +23,8 @@ const closed = once(child, 'close');
 void closed.catch(() => {});
 let stdout = '',
     stderrBytes = 0,
+    remaining = '',
+    markers = new Set(),
     stderr = '',
     failed = false,
     naturalExit;
@@ -39,8 +42,24 @@ child.stdout.on('data', (value) => {
     else stdout += value.toString('latin1');
 });
 child.stderr.on('data', (value) => {
-    stderrBytes += value.length;
-    if (stderrBytes <= 1024) stderr += value.toString('latin1');
+    if (remaining.length + value.length > 4096) {
+        failed = true;
+        return;
+    }
+    remaining += value.toString('latin1');
+    for (;;) {
+        const newline = remaining.indexOf('\n');
+        if (newline < 0) break;
+        const line = remaining.slice(0, newline);
+        remaining = remaining.slice(newline + 1);
+        if (knownGatewayPtyProgress(line) && !markers.has(line)) {
+            markers.add(line);
+            process.stdout.write(line + '\n');
+        } else {
+            stderrBytes += line.length + 1;
+            if (stderrBytes <= 1024) stderr += line + '\n';
+        }
+    }
 });
 try {
     const pid = child.pid;
@@ -48,7 +67,7 @@ try {
     assert.deepEqual(await closed, [0, null]);
     assert.deepEqual(naturalExit, [0, null]);
     assert.equal(failed, false);
-    assert.equal(stderrBytes, 0);
+    assert.equal(stderrBytes + remaining.length, 0);
     assert.equal(stdout, exactMarker);
     await assert.rejects(lstat('/proc/' + pid), { code: 'ENOENT' });
     const leaf =

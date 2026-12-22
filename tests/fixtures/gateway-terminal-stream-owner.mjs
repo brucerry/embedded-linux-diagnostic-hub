@@ -16,7 +16,14 @@ const keys = (value, names) => assert.deepEqual(Object.keys(value).sort(), names
 
 /** One diagnostic-only live stream. Caller controls real session DELETE separately.
  * No terminal input, stream cancellation, forced timeout, or route substitution. */
-export function startGatewayTerminalStreamOwner({ request, token, session, id, port }) {
+export function startGatewayTerminalStreamOwner({
+    request,
+    token,
+    session,
+    id,
+    port,
+    observe = () => {},
+}) {
     assert.equal(typeof request, 'function');
     assert.match(token, /^[a-f0-9]{64}$/);
     assert.match(session, /^[A-Za-z0-9_-]{32}$/);
@@ -32,6 +39,7 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
         failed = false;
     const owner = Object.freeze({
         ready: ready.promise,
+        observe,
         result: result.promise,
         closed: closed.promise,
         authorizeDisconnect() {
@@ -43,6 +51,7 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
     const fail = () => {
         if (failed) return;
         failed = true;
+        observe('terminal-http-nonpass');
         const error = Error('Gateway terminal stream proof refused; uncertain custody retained.');
         ready.reject(error);
         result.reject(error);
@@ -84,13 +93,16 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
             fail();
             response.reject(Error('Terminal transport failed.'));
         });
+        observe('terminal-http-request');
         req.end(bytes);
         void (async () => {
             let responseClose, res;
             try {
                 res = await response.promise;
+                observe('terminal-http-response');
                 responseClose = new Promise((resolve) => res.once('close', resolve));
-                let opened = false,
+                let opening = false,
+                    opened = false,
                     finished = false,
                     count = 0,
                     sequence = 0,
@@ -137,9 +149,14 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
                             assert.equal(frame.id, id);
                             if (frame.type === 'state') {
                                 keys(frame, ['id', 'type', 'state']);
-                                if (frame.state === 'open') {
-                                    assert.equal(opened, false);
+                                if (frame.state === 'opening') {
+                                    assert.ok(!opening && !opened);
+                                    opening = true;
+                                    observe('terminal-http-opening');
+                                } else if (frame.state === 'open') {
+                                    assert.ok(opening && !opened);
                                     opened = true;
+                                    observe('terminal-http-open');
                                 } else {
                                     assert.equal(frame.state, 'closed');
                                     assert.ok(deleteIntent && readySeen);
@@ -161,6 +178,7 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
                                 if (decoded.equals(marker)) {
                                     readySeen = true;
                                     ready.resolve(true);
+                                    observe('terminal-http-ready');
                                 }
                             }
                         }
@@ -188,6 +206,7 @@ export function startGatewayTerminalStreamOwner({ request, token, session, id, p
                     assert.equal(socket.destroyed, true);
                     assert.equal(req.destroyed, true);
                     socketRetired = true;
+                    observe('terminal-http-physical-close');
                     retained.delete(owner);
                     closed.resolve(
                         Object.freeze({ physicalCloseObserved: true, semanticPass: !failed }),

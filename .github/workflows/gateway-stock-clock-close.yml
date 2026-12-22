@@ -2,7 +2,7 @@ name: Gateway stock concurrent clock and native PTY closure diagnostic
 
 on:
     push:
-        branches: [ci/v060-gateway-stock-pty-origin-20261223]
+        branches: [ci/v060-gateway-stock-pty-order-20261223]
 
 permissions:
     contents: read
@@ -16,7 +16,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-gateway-stock-pty-origin-20261223' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-gateway-stock-pty-order-20261223' && github.run_attempt == 1 }}
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_EVENT_NAME" = push
-                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-stock-pty-origin-20261223
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-stock-pty-order-20261223
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
@@ -51,9 +51,9 @@ jobs:
             - name: Check actual source and fresh dependency inputs
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 6a29f6651c5710b08c462490ed3cb7f5a591ac38
-                  test "$(git rev-parse HEAD^^{tree})" = 1ac88567a6375fa096ebc5a6d989662b3bee4160
-                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'M\t.github/workflows/gateway-stock-clock-close.yml\n' 'M\tscripts/observe-gateway-current-install.mjs\n' 'M\tscripts/observe-gateway-stock-session-custodian.mjs\n' 'M\ttests/fixtures/gateway-terminal-stream-owner.mjs\n' 'A\ttests/gateway-terminal-stock-origin.test.ts\n' 'M\ttests/gateway-terminal-stream-owner.test.mjs\n')
+                  test "$(git rev-parse HEAD^)" = 531757e5d2500c50610e884078d31d3776604827
+                  test "$(git rev-parse HEAD^^{tree})" = 662765c776736fee01a677bc6d49f931a7f8046c
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'M\t.github/workflows/gateway-stock-clock-close.yml\n' 'M\tbackend/ssh/session.ts\n' 'M\tgateway/server.ts\n' 'M\tscripts/lib/final-gateway-session.mjs\n' 'A\tscripts/lib/gateway-pty-closure-phases.mjs\n' 'M\tscripts/observe-gateway-current-install.mjs\n' 'M\tscripts/observe-gateway-stock-session-custodian.mjs\n' 'M\ttests/final-gateway-session.test.ts\n' 'M\ttests/fixtures/gateway-canonical-session-rss-job.mts\n' 'M\ttests/fixtures/gateway-native-pty-channel.mjs\n' 'M\ttests/fixtures/gateway-stock-public-session-rss.mts\n' 'M\ttests/fixtures/gateway-terminal-stream-owner.mjs\n' 'A\ttests/gateway-stock-native-terminal-control.test.mts\n' 'M\ttests/gateway-terminal-stream-owner.test.mjs\n' 'M\ttests/shipping-gateway-ssh.test.ts\n')
                   node --input-type=module <<'NODE'
                   import assert from 'node:assert/strict';
                   import { readFileSync, lstatSync, realpathSync } from 'node:fs';
@@ -97,7 +97,7 @@ jobs:
                   set -euo pipefail
                   /usr/bin/python3 -I -B tests/fixtures/gateway-linux-pty-owner-control.py
                   node --test tests/gateway-native-pty-channel.test.mjs tests/gateway-terminal-stream-owner.test.mjs
-                  node --import tsx --test tests/gateway-terminal-stock-origin.test.ts tests/gateway-terminal-peer-admission.test.ts tests/final-gateway-session.test.ts tests/final-gateway-runtime-session.test.ts
+                  node --import tsx --test tests/gateway-stock-native-terminal-control.test.mts tests/gateway-terminal-stock-origin.test.ts tests/gateway-terminal-peer-admission.test.ts tests/final-gateway-session.test.ts tests/final-gateway-runtime-session.test.ts
             - name: Produce and reread the canonical Gateway archive and build record
               run: |
                   set -euo pipefail
