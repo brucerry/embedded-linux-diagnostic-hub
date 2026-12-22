@@ -1,0 +1,88 @@
+name: Unified current candidate source and package verification
+on:
+    push:
+        branches: [ci/v060-gateway-retirement-integrated-verify-20261223]
+permissions:
+    contents: read
+jobs:
+    verify:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check exact integrated source and workflow-only delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 137f88ed20c0c1eac1c79676329566ae4361db8d
+                  test "$(git rev-parse HEAD^^{tree})" = f9a60d0100b077cea45ade31b00f1c934ed7e238
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-retirement-integrated-verify-20261223
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-consolidated-source-verify.yml\n')
+                  test "$(git rev-parse HEAD:backend/ssh/session.ts)" = 3cb5b163c1d690979713bc72eda6d73c2c5b6da3
+                  test "$(git rev-parse HEAD:gateway/server.ts)" = 1bcbb04834eb3b49a2f8b78112e5a4e2c69313cd
+                  test "$(git rev-parse HEAD:tests/final-gateway-session.test.ts)" = fdd0228ec17d7bba656e184cd2ed753f4e582077
+                  test "$(git rev-parse HEAD:tests/shipping-gateway-ssh.test.ts)" = e8a6c0df246d79144fd7a6a8be97a87ee36efccc
+                  test "$(git rev-parse HEAD:tests/gateway-retirement-memory.test.ts)" = 749f3797f0f7b5f8accc118e39957217c756d92e
+                  test "$(git rev-parse HEAD:tests/fixtures/gateway-ownership-production.json)" = 81b2a220a1119e1fa5f054eb3a3e724437c94bea
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Run consolidated stock diagnostic receipt regression checks
+              run: |
+                  set -euo pipefail
+                  node --test tests/appimage-stock-{save-denied,alternate-formats,direct-ssh,capture-permission-loss,search-reload,ssh-cancel,paired-mixed}-receipt.test.mjs
+                  node --import tsx --test tests/web-same-run-stage.test.mjs
+                  python3 -B -m unittest discover -s scripts/ci -p test_appimage_stock_forced_gc_journal.py
+            - name: Run full source checks on integrated candidate
+              run: npm run verify
+    package:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check exact integrated source and workflow-only delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 137f88ed20c0c1eac1c79676329566ae4361db8d
+                  test "$(git rev-parse HEAD^^{tree})" = f9a60d0100b077cea45ade31b00f1c934ed7e238
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-retirement-integrated-verify-20261223
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-consolidated-source-verify.yml\n')
+                  test "$(git rev-parse HEAD:backend/ssh/session.ts)" = 3cb5b163c1d690979713bc72eda6d73c2c5b6da3
+                  test "$(git rev-parse HEAD:gateway/server.ts)" = 1bcbb04834eb3b49a2f8b78112e5a4e2c69313cd
+                  test "$(git rev-parse HEAD:tests/final-gateway-session.test.ts)" = fdd0228ec17d7bba656e184cd2ed753f4e582077
+                  test "$(git rev-parse HEAD:tests/shipping-gateway-ssh.test.ts)" = e8a6c0df246d79144fd7a6a8be97a87ee36efccc
+                  test "$(git rev-parse HEAD:tests/gateway-retirement-memory.test.ts)" = 749f3797f0f7b5f8accc118e39957217c756d92e
+                  test "$(git rev-parse HEAD:tests/fixtures/gateway-ownership-production.json)" = 81b2a220a1119e1fa5f054eb3a3e724437c94bea
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Build current web and Gateway packages without publication
+              run: |
+                  npm run build:web
+                  npm run package:web
+                  npm run package:launchers
+                  npm run package:gateway
+                  npm run checksums
