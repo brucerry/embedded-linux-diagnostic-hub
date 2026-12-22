@@ -15,6 +15,8 @@ import {
     readMacOfflineRecords,
 } from './macos-offline-lifecycle.mjs';
 
+import { inspectMacInstallPayload } from './macos-install-payload-evidence.mjs';
+
 export const INSTALLER_CASE_LIMIT = 128 * 1024;
 const hashPattern = /^[a-f0-9]{64}$/;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -97,6 +99,12 @@ export function inspectInstallerCaseObservation(value, item, expected) {
     assert.equal(packages.length, 1, 'Missing exact installer package binding.');
     assert.deepEqual(value.package, packages[0], 'Installer case belongs to a different package.');
     assert.match(value.package.sha256, hashPattern);
+    if (
+        expected.lane.startsWith('darwin-') &&
+        item.id === 'macos-bundle:install' &&
+        value.observation?.kind === 'macos-helper-install-payload/v1'
+    )
+        return inspectMacInstallPayload(value.observation, item, expected);
     if (expected.lane.startsWith('darwin-') && item.id === 'macos-bundle:offline-launch')
         return value.observation?.kind === 'macos-owned-offline-launch/v2'
             ? inspectMacOfflinePayload(value.observation, item, expected)
