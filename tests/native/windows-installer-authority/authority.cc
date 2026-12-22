@@ -878,19 +878,25 @@ void launchSetup(Owner* o) {
   std::array<wchar_t, 64> volume{}; if (!GetVolumeNameForVolumeMountPointW(o->root.substr(0, 3).c_str(), volume.data(), DWORD(volume.size()))) fail("SETUP_DRIVE_MAPPING");
   need(eq(volume.data(), o->volumeRoot), "SETUP_DRIVE_MAPPING_CHANGED");
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
-  auto executable = o->rootGuid + L"\\" + o->setupFile.relative;
+  const auto guidExecutable = o->rootGuid + L"\\" + o->setupFile.relative;
+  const auto dosExecutable = o->root + L"\\" + o->setupFile.relative;
+  auto executable = guidExecutable;
   auto cwd = o->rootGuid;
-  if (o->setupCanaryMode) {
-    need(!o->setupInstallPlan && o->setupFile.relative == L"where.exe", "SETUP_CANARY_FIXED_IMAGE");
+  {
+    if (o->setupCanaryMode)
+      need(!o->setupInstallPlan && o->setupFile.relative == L"where.exe", "SETUP_CANARY_FIXED_IMAGE");
+    else
+      need(o->setupFile.relative == L"Diagnostic-Hub-Windows-x64-Setup.exe", "SETUP_FIXED_IMAGE");
+    // CreateProcessW rejected the volume-GUID image spelling with 87 in both
+    // observed cwd modes. Use the independently pinned DOS name for actual Setup.
     need(o->rootGuid.size() > o->volumeRoot.size() && eq(o->rootGuid.substr(0, o->volumeRoot.size()), o->volumeRoot)
-      && o->rootGuid.substr(o->volumeRoot.size()) == o->root.substr(3), "SETUP_CANARY_PATH_ALIAS");
-    const auto dosFile = o->root + L"\\where.exe";
+      && o->rootGuid.substr(o->volumeRoot.size()) == o->root.substr(3), "SETUP_LAUNCH_PATH_ALIAS");
     const auto dosRootHandle = openPinned(o, o->root, true);
-    const auto dosFileHandle = openPinned(o, dosFile, false);
+    const auto dosFileHandle = openPinned(o, dosExecutable, false);
     need(eq(finalPath(dosRootHandle), o->rootGuid) && sameId(fileId(dosRootHandle, true), o->rootId)
-      && eq(finalPath(dosFileHandle), executable) && sameId(fileId(dosFileHandle, false), o->setupFile.id),
-      "SETUP_CANARY_DOS_IDENTITY");
-    if (o->setupCanaryMode == 3 || o->setupCanaryMode == 4) executable = dosFile;
+      && eq(finalPath(dosFileHandle), guidExecutable) && sameId(fileId(dosFileHandle, false), o->setupFile.id),
+      "SETUP_LAUNCH_DOS_IDENTITY");
+    if (!o->setupCanaryMode || o->setupCanaryMode == 3 || o->setupCanaryMode == 4) executable = dosExecutable;
     if (o->setupCanaryMode == 2 || o->setupCanaryMode == 4) cwd = o->root;
   }
   const auto command = L"\"" + executable + L"\" /NOLAUNCH" +
@@ -928,6 +934,18 @@ void launchSetup(Owner* o) {
   deleteAttributes(o); const bool in = closeLease(o, o->stdinReader), out = closeLease(o, o->standardOutput.writer), err = closeLease(o, o->standardError.writer);
   need(in && out && err, "STDIO_CHILD_COPY_CLOSE_UNCONFIRMED"); if (!ok) fail("CREATE_PROCESS_FAILED_RETAINED", error);
   need(o->createdProcess->acquired && o->createdThread->acquired, "CREATION_OUTPUT_UNCONFIRMED"); o->check();
+  if (!o->setupCanaryMode) {
+    // Verify the returned process's named image before driving any UI. This
+    // checks its current path and retained file identity, not loaded page bytes.
+    std::array<wchar_t, 1024> liveName{}; DWORD liveCapacity = DWORD(liveName.size());
+    if (!QueryFullProcessImageNameW(o->launched.hProcess, 0, liveName.data(), &liveCapacity))
+      fail("SETUP_CREATED_IMAGE_QUERY");
+    need(liveCapacity > 0 && liveCapacity < liveName.size()
+      && eq(std::wstring(liveName.data(), liveCapacity), dosExecutable), "SETUP_CREATED_IMAGE_PATH");
+    const auto liveNamedHandle = openPinned(o, dosExecutable, false);
+    need(eq(finalPath(liveNamedHandle), guidExecutable) && sameId(fileId(liveNamedHandle, false), o->setupFile.id),
+      "SETUP_CREATED_IMAGE_IDENTITY");
+  }
   o->setupLaunchPhase = "root-sample";
 }
 struct OwnedWindowScan {
