@@ -1,0 +1,33 @@
+name: Combined desktop candidate hosted verification
+on:
+    push:
+        branches: [ci/v060-combined-hosted-verification-20261222]
+permissions:
+    contents: read
+jobs:
+    windows:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        uses: ./.github/workflows/windows-portable.yml
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Require all Linux and portable contracts on combined candidate
+              run: npm run verify
