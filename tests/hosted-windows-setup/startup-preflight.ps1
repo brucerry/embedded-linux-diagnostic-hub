@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-setup-startup-preflight-20261222' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-setup-short-command-20261222' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -47,38 +47,73 @@ try {
     $start.RedirectStandardOutput=$true
     $start.RedirectStandardError=$true
     $start.RedirectStandardInput=$true
+    $phase='literal-bindings'
     if ($sid -cnotmatch '^S-1-5-21-[0-9-]+$' -or $file -notmatch '^[A-Za-z]:\\[^\x00-\x1f''"]+\\driver\.ps1$') { throw 'Unexpected literal binding.' }
-    $bootstrap=@'
+    $phase='stage-bootstrap'
+    $bootstrapCode=@'
+param([string]$DriverPath,[string]$ExpectedSid)
 $ErrorActionPreference='Stop'
 try {
-    [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP entered')
-    $source=Get-Item -LiteralPath '__DRIVER_PATH__' -Force
+    [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP script-entered')
+    $source=Get-Item -LiteralPath $DriverPath -Force
     if ($source.PSIsContainer -or $source.Length -gt 16384 -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid staged driver.' }
     [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP staged-source-visible')
     $tokens=$null; $errors=$null
     [void][System.Management.Automation.Language.Parser]::ParseFile($source.FullName,[ref]$tokens,[ref]$errors)
     if (@($errors).Count -gt 0) { [Console]::Error.WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP child-parser-refused'); exit 1 }
     [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP child-parser-passed')
-    & $source.FullName -Sid '__EXPECTED_SID__' -Mode probe
-    exit 1
+    & $source.FullName -Sid $ExpectedSid -Mode probe
+    exit $LASTEXITCODE
 } catch {
-    $kind=switch ($_.Exception.GetType().Name) {
-        'PSSecurityException' { 'policy-refused' }
-        'UnauthorizedAccessException' { 'access-refused' }
-        'ParseException' { 'parse-refused' }
-        'ParameterBindingException' { 'parameters-refused' }
-        'ItemNotFoundException' { 'source-unavailable' }
-        default { 'other-refused' }
-    }
-    [Console]::Error.WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP '+$kind)
+    $n=$_.Exception.GetType().Name
+    if ($n -notin @('PSSecurityException','UnauthorizedAccessException','ParseException','ParameterBindingException','ItemNotFoundException')) { $n='Other' }
+    [Console]::Error.WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP '+$n)
     exit 1
 }
 '@
-    $bootstrap=$bootstrap.Replace('__DRIVER_PATH__',$file).Replace('__EXPECTED_SID__',$sid)
+    $bootstrapPath=Join-Path $root 'bootstrap.ps1'
+    $bytes=[Text.Encoding]::ASCII.GetBytes($bootstrapCode)
+    $expectedHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    $owned=[IO.FileStream]::new($bootstrapPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try { $owned.Write($bytes,0,$bytes.Length) } finally { $owned.Dispose() }
+    $raw=Get-Item -LiteralPath $bootstrapPath -Force
+    if ($raw.PSIsContainer -or ($raw.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $raw.Length -ne $bytes.Length -or (Get-FileHash -LiteralPath $bootstrapPath).Hash -cne $expectedHash) {
+        throw 'Staged bootstrap identity changed.'
+    }
+    $tokens=$null; $errors=$null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($bootstrapPath,[ref]$tokens,[ref]$errors)
+    if (@($errors).Count -gt 0) { throw 'Staged bootstrap syntax refused.' }
+    $entryCommand=@'
+$ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP entered');try{& '__BOOT__' -DriverPath '__DRIVER__' -ExpectedSid '__SID__';exit $LASTEXITCODE}catch{$n=$_.Exception.GetType().Name;if($n -notin @('PSSecurityException','UnauthorizedAccessException','ParseException','ParameterBindingException','ItemNotFoundException')){$n='Other'};[Console]::Error.WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP '+$n);exit 1}
+'@
+    $bootstrap=$entryCommand.Replace('__BOOT__',$bootstrapPath).Replace('__DRIVER__',$file).Replace('__SID__',$sid)
+    $phase='command-length'
+    # U+0022 is absent from command contents; 120 includes quoting and all fixed arguments.
+    if (($start.FileName.Length+$bootstrap.Length+120) -ge 900 -or $bootstrap.Contains([char]34)) {
+        throw 'Credentialed child command exceeds verified bound.'
+    }
+    Write-Output 'HUB_ASSISTED_SETUP_HOST_PHASE command-length-under-900'
     foreach($arg in @('-NoLogo','-NoProfile','-Command',$bootstrap)) {
         $start.ArgumentList.Add($arg)
     }
-    $child=[Diagnostics.Process]::Start($start)
+    $phase='process-start'
+    try { $child=[Diagnostics.Process]::Start($start) }
+    catch {
+        $failure=$_.Exception
+        for ($depth=0;$depth -lt 4 -and $null -ne $failure;$depth++) {
+            if ($failure -is [ComponentModel.Win32Exception]) {
+                $native=[int]$failure.NativeErrorCode
+                if ($native -in @(2,3,5,87,206,267,740,1314,1326,1349,1385,1450,1816)) {
+                    Write-Output ('HUB_ASSISTED_SETUP_HOST_START_WIN32 code='+$native)
+                } else { Write-Output 'HUB_ASSISTED_SETUP_HOST_START_WIN32 code=OTHER' }
+                break
+            }
+            $failure=$failure.InnerException
+        }
+        throw 'Owned credentialed process creation failed.'
+    }
+    $phase='process-adoption'
     if ($null -eq $child -or $child.SafeHandle.IsInvalid -or $child.SafeHandle.IsClosed) { throw 'Owned child unavailable.' }
     $watch=[Diagnostics.Stopwatch]::StartNew()
     $boundMs=15000
@@ -96,7 +131,7 @@ try {
     $child.StandardInput.Close()
     $phase='observe-child'
     $done=@($false,$false)
-    $outcome=0; $bootEntered=$false; $bootParsed=$false; $unexpectedError=$false; $lines=0; $seenChars=0
+    $outcome=0; $bootEntered=$false; $bootParsed=$false; $scriptEntered=$false; $unexpectedError=$false; $lines=0; $seenChars=0
     $channels=@($child.StandardOutput,$child.StandardError)
     $tasks=@($channels[0].ReadLineAsync(),$channels[1].ReadLineAsync())
     while ($watch.ElapsedMilliseconds -lt $boundMs) {
@@ -110,9 +145,10 @@ try {
             if ($line -cmatch '^HUB_ASSISTED_SETUP_(?:CHILD_PHASE (?:entered|standard-profile|desktop|desktop-verified|node-start)|NODE_PHASE (?:preflight|native-pin|native-launch|welcome-body|application-location|options-maintenance|review|finish|normal-exit|callback-retirement|handle-release|postimage|integrations)|FAILURE phase=[a-z-]{1,32} code=[A-Z0-9_]{1,88})$') {
                 Write-Output $line
             }
-            if ($line -cmatch '^HUB_ASSISTED_SETUP_BOOTSTRAP (?:entered|staged-source-visible|child-parser-refused|child-parser-passed|policy-refused|access-refused|parse-refused|parameters-refused|source-unavailable|other-refused)$') {
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_BOOTSTRAP (?:entered|script-entered|staged-source-visible|child-parser-refused|child-parser-passed|PSSecurityException|UnauthorizedAccessException|ParseException|ParameterBindingException|ItemNotFoundException|source-unavailable|Other)$') {
                 Write-Output $line
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP entered') { $bootEntered=$true }
+                if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP script-entered') { $scriptEntered=$true }
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP child-parser-passed') { $bootParsed=$true }
             }
             if ($i -eq 1 -and $line -cmatch '(?:^|: )(?:PSSecurityException|UnauthorizedAccess|ParserError|ParameterBindingException)(?:$|[,\s])') {
@@ -135,7 +171,7 @@ try {
     $cleanExit=$done[0] -and $done[1]
     Write-Output ('HUB_ASSISTED_SETUP_HOST_EXIT code='+$child.ExitCode+' streamsClosed='+[int]$cleanExit)
     if ($unexpectedError) { Write-Output 'HUB_ASSISTED_SETUP_HOST_PHASE child-stderr-observed' }
-    if (-not $cleanExit -or $child.ExitCode -ne 0 -or $unexpectedError -or $outcome -ne 1 -or -not $bootEntered -or -not $bootParsed) {
+    if (-not $cleanExit -or $child.ExitCode -ne 0 -or $unexpectedError -or $outcome -ne 1 -or -not $bootEntered -or -not $scriptEntered -or -not $bootParsed) {
         throw 'No successful observation.'
     }
 } catch {

@@ -2,7 +2,7 @@ name: Windows standard-user assisted Setup startup preflight
 
 on:
     push:
-        branches: [ci/v060-windows-setup-startup-preflight-20261222]
+        branches: [ci/v060-windows-setup-short-command-20261222]
 
 permissions:
     contents: read
@@ -12,7 +12,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' &&
-            github.ref == 'refs/heads/ci/v060-windows-setup-startup-preflight-20261222' &&
+            github.ref == 'refs/heads/ci/v060-windows-setup-short-command-20261222' &&
             github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 5
@@ -27,8 +27,8 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 7fbee0baf0ce68af58d87b37b7c955baefdf3887
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = 0349e96132f7c7553fa65bac47180cf6e5c1880e
+                  test "$(git rev-parse HEAD^)" = 1b736c6443e64d1760bd7dc6f81e795a3e7d7433
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 5b2aebd2f67ee9f7e40dbbec9579fbd8f2fc2bf5
                   test "$(git hash-object tests/hosted-windows-setup/driver.ps1)" = c7d2e3eab79d006297fc5b99887d46176b97cac3
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-windows-setup-startup-preflight.yml \
