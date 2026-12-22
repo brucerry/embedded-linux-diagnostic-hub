@@ -1,6 +1,7 @@
 import {
     observerSourceIdentity,
     currentNativePinChanges,
+    candidateNativePinChanges,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 /** Private qualification only. Reads existing local snapshots; never acknowledges or cleans work. */
@@ -52,6 +53,19 @@ export function hostPins(realm: HostRealm, profile: ObserverSourceProfile = 'his
     observerSourceIdentity(profile);
     if (realm !== 'gateway' && realm !== 'native')
         throw Error('Unsupported host observation realm.');
+    if(profile==='candidate-native-57450758'){
+        // This exact server retains actual transport owners until cleanup joins.
+        // Public admission maps alone do not describe retiring stream owners.
+        const pins = Object.fromEntries(
+            ['backend/ssh/stream-host.ts', 'backend/ssh/session.ts'].map(
+                (file) => [file, candidateNativePinChanges[file]],
+            ),
+        );
+        if (realm === 'gateway')
+            pins['gateway/server.ts'] =
+                'f3115e20ba709d164c50ef01c2c2fca784d6b4577d568bcc0d8165b3d214e6c5';
+        return pins;
+    }
     return Object.fromEntries(
         Object.entries(
             profile === 'current-e9bb9bc'
