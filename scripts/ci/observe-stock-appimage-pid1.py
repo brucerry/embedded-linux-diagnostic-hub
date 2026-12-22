@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Independent bare PID1 custodian for the one-cycle stock AppImage diagnostic."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import time
+
+REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "save-joined", "retired")
+BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-20261222"
+DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
+LEAF = "native-stock-census-pid1.json"
+
+
+def identity() -> tuple[int, int]:
+    value = os.stat("/proc/self/ns/pid")
+    return value.st_dev, value.st_ino
+
+
+def snapshot(maximum: int = 96, strict: bool = True) -> list[dict]:
+    values = []
+    names = sorted((int(p) for p in os.listdir("/proc") if p.isascii() and p.isdecimal()))
+    assert 1 <= len(names) <= maximum
+    for pid in names:
+        try:
+            with Path(f"/proc/{pid}/stat").open("rb") as handle:
+                raw = handle.read(8193)
+        except FileNotFoundError:
+            if strict:
+                raise RuntimeError("unstable membership") from None
+            continue
+        assert 0 < len(raw) <= 8192 and raw.startswith(f"{pid} (".encode())
+        tail = raw[raw.rfind(b") ") + 2 :].split()
+        assert len(tail) >= 22 and tail[19].isdigit()
+        values.append(
+            {
+                "pid": pid,
+                "parent": int(tail[1]),
+                "pgid": int(tail[2]),
+                "sid": int(tail[3]),
+                "startTicks": tail[19].decode("ascii"),
+                "zombie": tail[0] == b"Z",
+            }
+        )
+    return values
+
+
+def atomically_create(path: Path, data: bytes) -> None:
+    assert len(data) <= 256 * 1024
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def inside(root: Path, node: str, host_scope: list[int]) -> int:
+    assert os.getpid() == 1 and os.getuid() > 0
+    namespace = list(identity())
+    assert namespace != host_scope
+    original = snapshot()
+    assert len(original) == 1 and original[0]["pid"] == 1
+    atomically_create(root / "pid1-standby.json", json.dumps({"namespace":namespace}).encode("ascii"))
+    admission = root / "pid1-admitted.json"
+    until = time.monotonic() + 5
+    while not admission.exists() and time.monotonic() < until:
+        time.sleep(0.02)
+    receipt = json.loads(admission.read_bytes())
+    assert receipt["namespace"] == namespace and receipt["outerNamespace"] == host_scope
+    assert receipt["hostPid"] > 1 and receipt["innerPid"] == 1
+    request_in, request_out = os.pipe()
+    response_in, response_out = os.pipe()
+    env = os.environ.copy()
+    env["HUB_TEST_PID1_REQUEST_FD"] = str(request_out)
+    env["HUB_TEST_PID1_RESPONSE_FD"] = str(response_in)
+    worker = subprocess.Popen(
+        [node, "--import", "tsx", DRIVER],
+        env=env,
+        pass_fds=(request_out, response_in),
+        stdin=subprocess.DEVNULL,
+    )
+    os.close(request_out)
+    os.close(response_in)
+    worker_exit = None
+    children = []
+    samples = []
+    pending = bytearray()
+    open_request = True
+    failed = False
+    start = time.monotonic()
+    phase = "stock-worker"
+    printed_held = False
+    while True:
+        while True:
+            try:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if not pid:
+                break
+            status = os.waitstatus_to_exitcode(status)
+            if pid == worker.pid:
+                assert worker_exit is None
+                worker_exit = status
+                worker.returncode = status
+            else:
+                if len(children) >= 96:
+                    failed = True
+                else:
+                    children.append({"pid": pid, "exitCode": status})
+        if worker_exit is not None:
+            try:
+                census = snapshot()
+            except RuntimeError:
+                census = None
+            if census is not None and len(census) == 1:
+                assert census[0]["pid"] == 1
+                if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
+                        or any(row["exitCode"] != 0 for row in children)):
+                    return 1
+                capture_file = root / "native-stock-linux-observed-census.json"
+                assert not capture_file.is_symlink() and 0 < capture_file.stat().st_size <= 512*1024
+                capture_raw = capture_file.read_bytes()
+                capture_report = json.loads(capture_raw)
+                assert capture_report["source"]["commit"] == os.environ["GITHUB_SHA"]
+                assert capture_report["runtime"]["sandbox"] is True
+                assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
+                assert capture_report["releaseAcceptance"] is False
+                assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
+                atomically_create(
+                    root / LEAF,
+                    (json.dumps({
+                        "schema":"stock-appimage-private-pid1-observation/v1",
+                        "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
+                        "archiveSHA256":os.getenv("HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"),
+                        "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
+                        "workerExit":worker_exit,"adoptedWaits":children,
+                        "captureCensusSHA256":hashlib.sha256(capture_raw).hexdigest(),
+                        "checkpoints":samples,"selfOnlyBeforeExit":True,
+                        "wholeNamespaceCensus":True,"releaseAcceptance":False,
+                    },separators=(",",":"))+"\n").encode("ascii"),
+                )
+                return 0
+        if time.monotonic() - start > 480 and not printed_held:
+            print(f"HUB_STOCK_PID1_DEADLINE_HELD={phase}", flush=True)
+            printed_held = True
+            failed = True
+            # Keep joining known children; never signal, force exit/PID namespace tear-down,
+            # retry, or publish evidence on deadline. Hosted safety timeout is a nonpass.
+        if open_request and select.select([request_in], [], [], 0.05)[0]:
+            try:
+                read = os.read(request_in, 256)
+                if not read:
+                    open_request = False
+                    continue
+                pending.extend(read)
+                assert len(pending) <= 256
+                if b"\n" not in pending:
+                    continue
+                raw, _, tail = pending.partition(b"\n")
+                pending = bytearray(tail)
+                assert not pending and len(samples) < len(REQUESTS)
+                phase = raw.decode("ascii")
+                assert phase == REQUESTS[len(samples)]
+                first = snapshot()
+                second = snapshot()
+                assert first == second and first[0]["pid"] == 1
+                assert any(row["pid"] == worker.pid and row["parent"] == 1 for row in first)
+                sample = {"stage":phase, "rows":first}
+                result = (json.dumps(sample,separators=(",",":"))+"\n").encode("ascii")
+                assert len(result) <= 16384
+                assert os.write(response_out,result) == len(result)
+                samples.append(sample)
+            except Exception:
+                failed = True
+                open_request = False
+                os.close(response_out) # Unblock the worker for its ordinary known idle close.
+                print("HUB_STOCK_PID1_CENSUS_PROTOCOL_NONPASS",flush=True)
+        elif not open_request:
+            time.sleep(0.05)
+
+
+def main() -> int:
+    assert os.environ.get("GITHUB_REF") == BRANCH
+    assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+    assert os.getuid() != 0
+    root = Path(os.environ["HUB_TEST_NATIVE_CANCEL_ROOT"]).resolve(strict=True)
+    assert root.parent == Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    assert root.name.startswith(".hub-native-cancel-")
+    node = str(Path(os.environ["HUB_PRIVATE_NODE"]).resolve(strict=True))
+    if len(sys.argv) == 3 and sys.argv[1] == "--inside":
+        return inside(root, node, json.loads(sys.argv[2]))
+    assert len(sys.argv) == 1
+    host = list(identity())
+    child = subprocess.Popen(
+        [
+            "/usr/bin/unshare","--user","--map-current-user","--pid","--fork","--mount-proc",
+            sys.executable,"-B","-I",str(Path(__file__).resolve()),"--inside",json.dumps(host),
+        ],
+        stdin=subprocess.DEVNULL,
+    )
+    wait_marker = root / "pid1-standby.json"
+    until = time.monotonic() + 5
+    while not wait_marker.exists() and child.poll() is None and time.monotonic() < until:
+        time.sleep(0.02)
+    try:
+        assert wait_marker.exists() and not wait_marker.is_symlink()
+        wanted = json.loads(wait_marker.read_bytes())["namespace"]
+        children = [row["pid"] for row in snapshot(8192, False) if row["parent"] == child.pid]
+        assert len(children) == 1
+        host_pid = children[0]
+        host_root = Path(f"/proc/{host_pid}")
+        wrapped = (host_root / "ns/pid").stat()
+        assert [wrapped.st_dev, wrapped.st_ino] == wanted and wanted != host
+        status = (host_root / "status").read_text().splitlines()
+        nspid = [r.split()[1:] for r in status if r.startswith("NSpid:")]
+        assert nspid == [[str(host_pid), "1"]]
+        raw_stat = (host_root / "stat").read_text()
+        assert int(raw_stat[raw_stat.rfind(") ")+2:].split()[1]) == child.pid
+        atomically_create(root / "pid1-admitted.json", json.dumps({
+            "outerNamespace":host,"namespace":wanted,"hostPid":host_pid,"innerPid":1
+        }).encode("ascii"))
+    except Exception:
+        # The inside wrapper will reach its own bounded pre-spawn deadline; never signal it.
+        child.wait()
+        return 1
+    if child.wait() != 0:
+        return 1
+    assert not host_root.exists()
+    receipt = root / LEAF
+    info = receipt.lstat()
+    assert 0 < info.st_size <= 256 * 1024 and not receipt.is_symlink()
+    raw = receipt.read_bytes()
+    report = json.loads(raw)
+    assert report["outerNamespace"] == host and report["namespace"] != host
+    assert report["selfOnlyBeforeExit"] and report["workerExit"] == 0
+    assert report["wholeNamespaceCensus"] and report["releaseAcceptance"] is False
+    assert report["source"] == os.environ["GITHUB_SHA"]
+    assert report["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
+    assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
+    assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
+    print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
+    print("HUB_STOCK_APPIMAGE_PID1_CENSUS_DIAGNOSTIC_PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception:
+        print("HUB_STOCK_PID1_DIAGNOSTIC_NONPASS",file=sys.stderr)
+        raise SystemExit(1)
