@@ -1,77 +1,10 @@
-name: Desktop delivery-aware packaged smoke and remaining Windows checks
+name: Linux delivery-aware packaged smoke with pinned SDK
 on:
     push:
-        branches: [ci/v060-desktop-delivery-smoke-20261222]
+        branches: [ci/v060-linux-delivery-sdk-20261222]
 permissions:
     contents: read
 jobs:
-    windows:
-        if:
-            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
-            == 1 }}
-        runs-on: windows-latest
-        timeout-minutes: 80
-        steps:
-            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-              with:
-                  ref: ${{ github.sha }}
-                  fetch-depth: 2
-                  persist-credentials: false
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-              with:
-                  node-version: '24'
-                  package-manager-cache: false
-            - name: Verify immutable parent and test-only delta
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 4e09aea04ec56141b44cd4d13b932f68bdae4ec3
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/desktop-smoke.ts)
-            - name: Establish physical temporary directory for native tests
-              shell: pwsh
-              run: |
-                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
-                  if (!$p) { throw 'Canonical path missing' }
-                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-            - run: npm ci --ignore-scripts
-            - run: node scripts/verify-shipping-ssh2.cjs
-            - run: npm run build
-            - run: npm run build:web
-            - run: npx tsx tests/desktop-smoke.ts
-            - name: Build portable executable
-              run: node scripts/package-windows-portable.mjs
-            - run: npm run verify:package
-            - name: Verify unpacked SSH, RAM reset and explicit update refusal
-              run: npx tsx tests/desktop-smoke.ts
-              env:
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/win-unpacked/Diagnostic Hub.exe
-            - name: Verify native windows and device continuity
-              run: npx tsx tests/native-window-smoke.ts
-              env:
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/win-unpacked/Diagnostic Hub.exe
-            - name: Verify portable cold launch and host behavior
-              shell: pwsh
-              run: |
-                  ./tests/windows-launch.ps1 -Executable "$PWD/release/Diagnostic-Hub.exe"
-                  ./tests/windows-host-verification.ps1 -Executable "$PWD/release/Diagnostic-Hub.exe"
-            - name: Stress packaged native windows and in-place terminal
-              run: npx tsx tests/native-window-smoke.ts
-              env:
-                  HUB_NATIVE_CYCLES: '100'
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/win-unpacked/Diagnostic Hub.exe
-            - name: Build distinct future-version portable handoff fixture
-              run: node scripts/build-update-fixture.mjs
-            - name: Verify actual portable version, checksum, destination and relaunch
-              run: npx tsx tests/windows-update-handoff-smoke.ts
-              env:
-                  HUB_FEATURE_EVIDENCE: validation/update-handoff
-            - name: Build assisted setup and descriptor without publication
-              run: node scripts/staged-artifact-gate.mjs build-setup
     linux:
         if:
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
@@ -83,22 +16,38 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   persist-credentials: false
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-              with:
-                  node-version: '24'
-                  package-manager-cache: false
-            - run: /usr/bin/unshare --user --map-root-user /usr/bin/true
-            - run: npm ci --ignore-scripts
-            - run: node scripts/verify-shipping-ssh2.cjs
-            - run: npm run package:linux
-            - run: npm run verify:linux
+            - name: Require ordinary unprivileged user namespace
+              run: /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - name: Prepare pinned private Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify exact parent and install dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = a25e7d4f6976e6c6e8a68ac46375d2bfb4478e0e
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" scripts/verify-shipping-ssh2.cjs
+            - name: Build and verify exact Linux delivery
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
             - name: Verify unpacked Linux delivery over loopback SSH
-              run: xvfb-run -a npx tsx tests/desktop-smoke.ts
+              run: xvfb-run -a "$HUB_PRIVATE_NODE" --import tsx tests/desktop-smoke.ts
               env:
                   HUB_TEST_SANDBOX: '1'
                   HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/linux-unpacked/AppRun
             - name: Verify actual AppImage delivery retains positive update path
-              run: xvfb-run -a npx tsx tests/desktop-smoke.ts
+              run: xvfb-run -a "$HUB_PRIVATE_NODE" --import tsx tests/desktop-smoke.ts
               env:
                   HUB_TEST_SANDBOX: '1'
                   HUB_TEST_EXECUTABLE:
