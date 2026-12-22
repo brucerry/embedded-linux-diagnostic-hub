@@ -13,8 +13,8 @@ import subprocess
 import sys
 import time
 
-REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "save-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-custody-20261222"
+REQUESTS = ("startup", "catalog-joined", "reader-held", "reload-retired", "catalog-restored")
+BRANCH = "refs/heads/ci/v060-appimage-stock-search-reload-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -125,7 +125,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
                         or any(row["exitCode"] != 0 for row in children)):
                     return 1
-                capture_file = root / "native-stock-linux-observed-census.json"
+                capture_file = root / "native-stock-linux-observed-search-reload.json"
                 assert not capture_file.is_symlink() and 0 < capture_file.stat().st_size <= 512*1024
                 capture_raw = capture_file.read_bytes()
                 capture_report = json.loads(capture_raw)
@@ -133,11 +133,22 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["runtime"]["sandbox"] is True
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
+                assert capture_report["source"]["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
+                assert capture_report["exactScope"] == "stock-AppImage-native-catalog-search-reload-reader"
+                assert capture_report["runtime"]["packageApp"] is True
+                evidence = capture_report["diagnostic"]
+                assert evidence["initialRows"] == 2 and evidence["lateSearchRows"] == 1
+                assert evidence["noMatchRows"] == 0 and evidence["restoredRows"] == 2
+                assert evidence["beforeFdCount"] == 1 and evidence["afterFdCount"] == 0
+                assert evidence["beforeDelete"] == "busy" and evidence["stalePull"] == "busy"
+                assert evidence["sameMain"] is True and evidence["newDocument"] is True
+                assert evidence["unchangedJournal"] is True and evidence["newSearchJoined"] is True
+                assert capture_report["retirement"]["knownRetired"] is True
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
-                        "schema":"stock-appimage-private-pid1-observation/v1",
+                        "schema":"stock-appimage-private-pid1-search-reload/v1",
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
                         "archiveSHA256":os.getenv("HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"),
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
@@ -261,7 +272,7 @@ def main() -> int:
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
     assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
-    print("HUB_STOCK_APPIMAGE_PID1_CENSUS_DIAGNOSTIC_PASSED")
+    print("HUB_STOCK_APPIMAGE_PID1_SEARCH_RELOAD_DIAGNOSTIC_PASSED")
     return 0
 
 
