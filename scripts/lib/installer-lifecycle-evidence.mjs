@@ -19,7 +19,11 @@ import {
     LINUX_FOLDER_CASES,
     inspectLinuxFolderInstaller,
 } from './linux-folder-installer-lifecycle.mjs';
-import { inspectMacInstallPayload } from './macos-install-payload-evidence.mjs';
+import {
+    inspectMacInstallPayload,
+    inspectMacRepairPayload,
+    repairCaseId,
+} from './macos-install-payload-evidence.mjs';
 
 export const INSTALLER_CASE_LIMIT = 128 * 1024;
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -115,6 +119,12 @@ export function inspectInstallerCaseObservation(value, item, expected) {
         value.observation?.kind === 'macos-helper-install-payload/v1'
     )
         return inspectMacInstallPayload(value.observation, item, expected);
+    if (
+        expected.lane.startsWith('darwin-') &&
+        item.id === repairCaseId &&
+        value.observation?.kind === 'macos-helper-repair-payload/v1'
+    )
+        return inspectMacRepairPayload(value.observation, item, expected);
     if (expected.lane.startsWith('darwin-') && item.id === 'macos-bundle:offline-launch')
         return value.observation?.kind === 'macos-owned-offline-launch/v2'
             ? inspectMacOfflinePayload(value.observation, item, expected)

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { macAsset, macManifest, validateMacManifest } from './macos-release.mjs';
-import { validateMacInstalledPayloadSample } from './macos-payload-identity.mjs';
+import {
+    validateMacInstalledPayloadSample,
+    validateMacPayloadIdentity,
+} from './macos-payload-identity.mjs';
 
 export const caseId = 'macos-bundle:install';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -34,6 +37,12 @@ export function inspectMacInstallPayload(observation, item, expected) {
     ]);
     assert.equal(item.id, caseId);
     assert.equal(observation.kind, 'macos-helper-install-payload/v1');
+    assert.equal(observation.initialBundleAbsent, true);
+    inspectMacFixturePayload(observation, caseId, expected);
+    return 'shipping-payload-and-fixture-install-consistent-unqualified';
+}
+
+function inspectMacFixturePayload(observation, observedCaseId, expected) {
     assert.ok(['darwin-arm64', 'darwin-x64'].includes(expected.lane));
     const arch = expected.lane.slice(7);
     const archive = shipping(expected, macAsset(arch));
@@ -41,7 +50,6 @@ export function inspectMacInstallPayload(observation, item, expected) {
     const helper = shipping(expected, 'download-run-macos.sh');
     assert.deepEqual(observation.archiveInput, archive);
     assert.deepEqual(observation.helper, helper);
-    assert.equal(observation.initialBundleAbsent, true);
     assert.equal(observation.installMode, 'fixture-mediated-no-launch');
     assert.deepEqual(observation.helperReturn, { exitCode: 0, signal: null, error: null });
     const info = observation.shippingBuildInfo;
@@ -58,12 +66,72 @@ export function inspectMacInstallPayload(observation, item, expected) {
     });
     assert.ok(info.payloadIdentity);
     validateMacInstalledPayloadSample(observation.installedPayload, {
-        caseId,
+        caseId: observedCaseId,
         version: expected.version,
         sourceCommit: expected.sourceCommit,
         sourceTree: expected.sourceTree,
         archive,
         payloadIdentity: info.payloadIdentity,
     });
-    return 'shipping-payload-and-fixture-install-consistent-unqualified';
+}
+
+export const repairCaseId = 'macos-bundle:repair';
+export const repairMarker = 'Contents/Resources/hub-repair-witness-marker.txt';
+export const repairMarkerText = 'Hub installer fixture repair marker\n';
+export const repairProfileText = 'user data';
+const validToken = (value) => assert.match(value, /^(?:0|[1-9][0-9]{0,23}):[1-9][0-9]{0,23}$/);
+
+export function inspectMacRepairPayload(observation, item, expected) {
+    keys(observation, [
+        'kind',
+        'installMode',
+        'helper',
+        'archiveInput',
+        'helperReturn',
+        'shippingBuildInfo',
+        'installedPayload',
+        'preRepair',
+        'replacedBundle',
+        'marker',
+        'externalProfile',
+        'releaseAcceptance',
+    ]);
+    assert.equal(item.id, repairCaseId);
+    assert.equal(observation.kind, 'macos-helper-repair-payload/v1');
+    assert.equal(observation.releaseAcceptance, false);
+    inspectMacFixturePayload(observation, repairCaseId, expected);
+
+    const { preRepair, replacedBundle, marker, externalProfile } = observation;
+    const stock = observation.shippingBuildInfo.payloadIdentity;
+    keys(preRepair, ['inventory', 'withoutMarker']);
+    validateMacPayloadIdentity(preRepair.inventory);
+    validateMacPayloadIdentity(preRepair.withoutMarker, stock);
+    assert.notEqual(preRepair.inventory.inventorySHA256, stock.inventorySHA256);
+    for (const key of ['executableSHA256', 'asarSHA256'])
+        assert.equal(preRepair.inventory[key], stock[key]);
+    assert.equal(preRepair.inventory.entries, stock.entries + 1);
+    assert.equal(preRepair.inventory.files, stock.files + 1);
+    assert.equal(preRepair.inventory.bytes, stock.bytes + Buffer.byteLength(repairMarkerText));
+    assert.deepEqual(marker, {
+        path: repairMarker,
+        kind: 'file',
+        mode: 0o600,
+        bytes: Buffer.byteLength(repairMarkerText),
+        sha256: hash(repairMarkerText),
+        absentAfter: true,
+    });
+    keys(replacedBundle, ['before', 'after']);
+    for (const token of Object.values(replacedBundle)) validToken(token);
+    assert.equal(replacedBundle.before.split(':')[0], replacedBundle.after.split(':')[0]);
+    assert.notEqual(replacedBundle.before, replacedBundle.after);
+    keys(externalProfile, ['before', 'after']);
+    for (const record of Object.values(externalProfile)) {
+        keys(record, ['path', 'token', 'bytes', 'sha256']);
+        assert.equal(record.path, 'user-data/preserved.txt');
+        validToken(record.token);
+        assert.equal(record.bytes, Buffer.byteLength(repairProfileText));
+        assert.equal(record.sha256, hash(repairProfileText));
+    }
+    assert.deepEqual(externalProfile.before, externalProfile.after);
+    return 'shipping-payload-and-fixture-repair-consistent-unqualified';
 }

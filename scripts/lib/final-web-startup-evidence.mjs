@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { inspectFinalWebPID1Retirement } from './final-web-pid1-evidence.mjs';
 import { validateWebArchiveBuildRecord } from './web-archive-producer.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -184,7 +185,7 @@ export async function consumeFinalWebStartupEvidence(receipt, expected, readReta
             reference.sha256,
             'Parsed web evidence differs from retained bytes.',
         );
-        return { value, sha256: reference.sha256 };
+        return { value, sha256: reference.sha256, bytes: reference.bytes };
     }
     const retainedBuild = await retained(
         'web-archive-source-integrity',
@@ -211,6 +212,23 @@ export async function consumeFinalWebStartupEvidence(receipt, expected, readReta
             'Web build differs from selected final archive/checksum.',
         );
     }
+    const retirementNames = engines.flatMap((engine) =>
+        ['direct-browser', 'namespace-retirement'].map(
+            (role) => 'web/' + engine + '-' + role + '.json',
+        ),
+    );
+    const retirementPaths = receipt.cases
+        .flatMap((item) => item.evidence)
+        .map((entry) => entry.path)
+        .filter((file) => /^web\/[^/]+-(direct-browser|namespace-retirement)\.json$/.test(file));
+    if (retirementPaths.length)
+        assert.deepEqual(
+            retirementPaths.sort(),
+            retirementNames.sort(),
+            'Retirement receipts must cover all three engines with both roles.',
+        );
+    const namespaces = new Set();
+    let observerJobId;
     for (const engine of engines) {
         const observation = await retained(
             'web-' + engine,
@@ -223,9 +241,51 @@ export async function consumeFinalWebStartupEvidence(receipt, expected, readReta
             browserVersion: receipt.browserVersions[engine],
             buildRecordSHA256: retainedBuild.sha256,
         });
+        if (retirementPaths.length) {
+            const prefix = 'web/' + engine;
+            const direct = await retained(
+                'web-' + engine,
+                prefix + '-direct-browser.json',
+                128 * 1024,
+            );
+            const retirement = await retained(
+                'web-' + engine,
+                prefix + '-namespace-retirement.json',
+                128 * 1024,
+            );
+            const joined = inspectFinalWebPID1Retirement(
+                retirement.value,
+                direct,
+                observation,
+                { ...expected, engine },
+                build,
+            );
+            if (observerJobId === undefined) observerJobId = joined.observerJobId;
+            assert.equal(
+                joined.observerJobId,
+                observerJobId,
+                'Engines refer to different hosted jobs.',
+            );
+            assert.ok(
+                !namespaces.has(joined.namespaceKey),
+                'Engines reused a PID namespace witness.',
+            );
+            namespaces.add(joined.namespaceKey);
+        }
     }
     return Object.freeze({
-        status: 'startup-observations-correlated-unqualified',
+        status: retirementPaths.length
+            ? 'startup-and-pid1-retirement-correlated-unqualified'
+            : 'startup-observations-correlated-unqualified',
+        ...(retirementPaths.length
+            ? {
+                  observedRetirementEngines: [...engines],
+                  jobAttribution:
+                      expected.webObserverJob === undefined
+                          ? 'recorded-job-only-unverified'
+                          : 'matched-independent-job-selection',
+              }
+            : {}),
         releaseAcceptance: false,
     });
 }
