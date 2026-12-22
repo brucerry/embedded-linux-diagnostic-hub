@@ -1,7 +1,7 @@
-name: Windows stock portable two-process memory diagnostic
+name: Windows stock memory private-stage diagnostic
 on:
     push:
-        branches: [ci/v060-windows-stock-memory-20261222]
+        branches: [ci/v060-windows-stock-private-stage-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,19 +25,15 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-memory-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-private-stage-20261222
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = d6dbc434096a2ef6dc43e42728034b88bc1e9845
-                  test "$(git rev-parse HEAD^^{tree})" = 140972d54067af50f8d0b23ead7979bc03881c96
+                  test "$(git rev-parse HEAD^)" = 40ed923947e476811c4f240c6e497992d0e40212
+                  test "$(git rev-parse HEAD^^{tree})" = 92576cb79c4161ad200308499c97536d42d37122
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
-                    A .github/workflows/v060-windows-stock-memory.yml \
-                    A tests/fixtures/windows-stock-memory.mjs \
-                    A tests/fixtures/windows-stock-memory.ps1 \
-                    A tests/native-windows-stock-memory.diagnostic.mts \
-                    A tests/windows-stock-memory.test.mjs)
+                    M .github/workflows/v060-windows-stock-memory.yml)
                   node --test tests/windows-stock-memory.test.mjs
             - name: Use canonical runner scratch for packaging
               shell: pwsh
@@ -45,9 +41,7 @@ jobs:
                   $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
                   if ($LASTEXITCODE -ne 0 -or !$p) { throw 'Canonical scratch unavailable.' }
                   foreach($key in @('TEMP','TMP','TMPDIR')) { "$key=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
-            - run: npm ci --ignore-scripts
-            - run: node scripts/verify-shipping-ssh2.cjs
-            - name: Run one stock portable sample as a disposable standard user
+            - name: Isolate standard-account private staging before any package
               shell: pwsh
               run: |
                   $ErrorActionPreference='Stop'
@@ -61,7 +55,12 @@ jobs:
                   function AssertSyntax($file) {
                     $tokens=$null; $errors=$null
                     [void][System.Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$errors)
-                    if (@($errors).Count) { throw 'Diagnostic PowerShell syntax invalid.' }
+                    if (@($errors).Count) {
+                      $allowed=@('UnexpectedToken','MissingEndCurlyBrace','TerminatorExpectedAtEndOfString','WhitespaceBeforeHereStringFooter','MissingExpressionAfterToken','MissingEndParenthesisInExpression')
+                      $tag=if ($allowed -ccontains $errors[0].ErrorId) { $errors[0].ErrorId } else { 'Other' }
+                      Write-Output ('HUB_WINDOWS_STOCK_SYNTAX_CATEGORY='+$tag)
+                      throw 'Diagnostic PowerShell syntax invalid.'
+                    }
                   }
                   Add-Type -LiteralPath "$repo/tests/hosted-windows-standard-downloader/TargetToken.cs"
                   AssertSyntax "$repo/tests/fixtures/windows-stock-memory.ps1"
@@ -77,10 +76,11 @@ jobs:
                     $account=New-LocalUser -Name $name -Password $password -Description 'Disposable Hub stock memory diagnostic' -AccountExpires ((Get-Date).AddMinutes(40))
                     if ($null -eq $account -or $account.Name -cne $name -or -not $account.SID) { throw 'Standard account unavailable.' }
                     $sid=$account.SID.Value
-                    $phase='private-stage'
+                    $phase='create-private-root'
                     $root=Join-Path $env:ProgramData ('HubStockMemoryCI-'+[Guid]::NewGuid().ToString('N'))
                     $folder=New-Item -Type Directory -Path $root
                     if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Aliased test root.' }
+                    $phase='construct-private-root-acl'
                     $acl=Get-Acl -LiteralPath $root
                     $acl.SetAccessRuleProtection($true,$false)
                     $author=[Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -88,13 +88,17 @@ jobs:
                       $rights=if ($principal -eq $account.SID) {'ReadAndExecute'} else {'FullControl'}
                       $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,$rights,'ContainerInherit,ObjectInherit','None','Allow'))
                     }
+                    $phase='apply-private-root-acl'
                     Set-Acl -LiteralPath $root -AclObject $acl
+                    $phase='create-private-stage-directories'
                     foreach($dir in @('writable','writable/temp','tests','tests/fixtures','stock','node_modules','node_modules/@playwright')) {
                       [void][IO.Directory]::CreateDirectory((Join-Path $root $dir))
                     }
                     $writable=Join-Path $root 'writable'
+                    $phase='construct-child-writable-acl'
                     $wacl=Get-Acl -LiteralPath $writable
                     $wacl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit,ObjectInherit','None','Allow'))
+                    $phase='apply-child-writable-acl'
                     Set-Acl -LiteralPath $writable -AclObject $wacl
                     function CopyExact($from,$to) {
                       $item=Get-Item -LiteralPath $from -Force
@@ -119,7 +123,9 @@ jobs:
                         else { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target)); [void](CopyExact $entry.FullName $target) }
                       }
                     }
+                    $phase='copy-selected-node'
                     [void](CopyExact $node (Join-Path $root 'node.exe'))
+                    $phase='copy-exact-diagnostic-files'
                     foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1')) {
                       [void](CopyExact (Join-Path $repo $file) (Join-Path $root $file))
                     }
@@ -173,77 +179,30 @@ jobs:
                     exit 1
                   }
                   '@
+                    $phase='write-generated-standard-child'
                     [IO.File]::WriteAllText($childScript,$driver,[Text.Encoding]::ASCII)
+                    $phase='parse-generated-standard-child'
                     AssertSyntax $childScript
-                    function StandardChild($mode,$stdoutExpected) {
-                      $start=[Diagnostics.ProcessStartInfo]::new()
-                      $start.FileName=$ps51; $start.WorkingDirectory=$root; $start.UseShellExecute=$false
-                      $start.UserName=$name; $start.Domain=$env:COMPUTERNAME; $start.Password=$password; $start.LoadUserProfile=$true
-                      $start.RedirectStandardInput=$true; $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
-                      $start.Environment.Clear()
-                      foreach($n in @('SystemRoot','WINDIR','SystemDrive','COMSPEC','OS','GITHUB_REPOSITORY','GITHUB_SHA',
-                          'GITHUB_RUN_ATTEMPT','RUNNER_ENVIRONMENT')) { $start.Environment[$n]=[Environment]::GetEnvironmentVariable($n) }
-                      $start.Environment['PATH']=(Join-Path $env:WINDIR 'System32')+';'+$env:WINDIR
-                      foreach($n in @('TEMP','TMP','TMPDIR')) { $start.Environment[$n]=Join-Path $writable 'temp' }
-                      if ($mode -eq 'measure') {
-                        $start.Environment['HUB_TEST_EXECUTABLE']=$exe
-                        $start.Environment['HUB_TEST_EXECUTABLE_SHA256']=$exeSHA
-                        $start.Environment['HUB_TEST_ASAR_SHA256']=$asarSHA
-                        $start.Environment['HUB_STAGED_IDENTITY']=$result
-                      }
-                      foreach($arg in @('-NoLogo','-NoProfile','-File',$childScript,'-Mode',$mode)) { $start.ArgumentList.Add($arg) }
-                      $child=[Diagnostics.Process]::Start($start)
-                      if ($null -eq $child -or $child.SafeHandle.IsInvalid -or $child.SafeHandle.IsClosed) { throw 'Standard child handle unavailable.' }
-                      try {
-                        $observed=[HubHostedTargetToken]::Observe($child)
-                        if ($observed.image -ine $ps51 -or $observed.pid -ne $child.Id -or $observed.token.userSid -cne $sid -or
-                            $observed.token.isElevated -or $observed.token.hasAdministratorsSid -or $observed.token.elevationType -ne 1 -or
-                            $observed.token.integrityRid -ne 8192 -or $child.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
-                          throw 'Child token/session mismatch.'
-                        }
-                        $child.StandardInput.WriteLine('RUN_HUB_STOCK_MEMORY')
-                        $child.StandardInput.Close()
-                        $out=$child.StandardOutput.ReadLineAsync(); $err=$child.StandardError.ReadLineAsync()
-                        if (-not $child.WaitForExit(130000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Child did not terminate ordinarily.' }
-                        if ($child.ExitCode -ne 0 -or $out.Result -cne $stdoutExpected -or $null -ne $err.Result) { throw 'Exact diagnostic output not observed.' }
-                        Write-Output $stdoutExpected
-                      } finally {
-                        $child.Dispose()
-                      }
-                    }
-                    $phase='standard-native-canary'
-                    StandardChild 'canary' 'HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary'
-                    $phase='stock-package'
-                    npm run build
-                    if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
-                    npm run build:web
-                    if ($LASTEXITCODE -ne 0) { throw 'Web build failed.' }
-                    node scripts/package-windows-portable.mjs
-                    if ($LASTEXITCODE -ne 0) { throw 'Portable packaging failed.' }
-                    npm run verify:package
-                    if ($LASTEXITCODE -ne 0) { throw 'Package verification failed.' }
-                    $phase='stock-immutable-stage'
-                    CopyTree "$repo/release/win-unpacked" (Join-Path $root 'stock')
-                    foreach($module in @('playwright','playwright-core','@playwright/test')) {
-                      CopyTree (Join-Path "$repo/node_modules" $module) (Join-Path "$root/node_modules" $module)
-                    }
-                    $exe=Join-Path $root 'stock/Diagnostic Hub.exe'
-                    $asar=Join-Path $root 'stock/resources/app.asar'
-                    $exeSHA=(Get-FileHash -LiteralPath "$repo/release/win-unpacked/Diagnostic Hub.exe").Hash.ToLowerInvariant()
-                    $asarSHA=(Get-FileHash -LiteralPath "$repo/release/win-unpacked/resources/app.asar").Hash.ToLowerInvariant()
-                    $result=Join-Path $writable 'stock-memory.json'
-                    $phase='stock-standard-observation'
-                    StandardChild 'measure' 'HUB_WINDOWS_STOCK_MEMORY=measured-two-instances-unqualified'
-                    $data=Get-Item -LiteralPath $result
-                    if ($data.Length -gt 65536 -or ($data.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid result file.' }
-                    $record=Get-Content -Raw -LiteralPath $result | ConvertFrom-Json
-                    if ($record.exeSHA -cne $exeSHA -or $record.asarSHA -cne $asarSHA -or
-                        $record.sourceCommit -cne $env:GITHUB_SHA -or $record.kind -cne 'windows-stock-two-process-memory-diagnostic' -or
-                        $record.releaseAcceptance -ne $false -or $record.termination.descendantRetirement -ne $null) { throw 'Result identity escaped diagnostic scope.' }
-                    Write-Output ('HUB_WINDOWS_STOCK_MEMORY_DIAGNOSTIC_SHA256='+((Get-FileHash -LiteralPath $result).Hash.ToLowerInvariant()))
+                    Write-Output 'HUB_WINDOWS_STOCK_MEMORY=private-stage-completed-no-native-launch'
                   } catch {
                     Write-Output ('HUB_WINDOWS_STOCK_MEMORY_PHASE='+$phase)
-                    throw 'Hosted stock Windows measurement did not qualify; no retry or forced exit.'
+                    $names=@('UnauthorizedAccessException','IOException','FileNotFoundException','DirectoryNotFoundException',
+                      'ItemNotFoundException','MethodException','MethodInvocationException','ArgumentException','ArgumentNullException',
+                      'ParameterBindingException','ParameterBindingValidationException','ParseException','Win32Exception',
+                      'PSSecurityException','RuntimeException','InvalidOperationException','SecurityException')
+                    $e=$_.Exception
+                    for($depth=0; $depth -lt 3 -and $null -ne $e; $depth++) {
+                      $type=$e.GetType().Name
+                      if ($names -cnotcontains $type) { $type='Other' }
+                      Write-Output ('HUB_WINDOWS_STOCK_ERROR_TYPE='+$type)
+                      if ($type -ceq 'Win32Exception') {
+                        $code=[int]$e.NativeErrorCode
+                        if ($code -notin @(2,3,5,32,87,123,1314,1326,1349,1385)) { $code='Other' }
+                        Write-Output ('HUB_WINDOWS_STOCK_ERROR_CODE='+$code)
+                      }
+                      $e=$e.InnerException
+                    }
+                    throw 'Hosted private stage stopped before package or native launch.'
                   } finally {
                     if ($null -ne $account) { Remove-LocalUser -SID $account.SID -ErrorAction Stop }
                     $password.Dispose()
