@@ -1,0 +1,76 @@
+name: Isolated Chromium HTTPS trust capability without product
+on:
+    push:
+        branches: [ci/v060-web-isolated-https-capability-20261222]
+permissions:
+    contents: read
+jobs:
+    tls:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub'
+            && github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Verify one exact parent and three capability-only files
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 81bb900663ea02837b9faa3e75807979e00cac69
+                  test "$(git rev-parse HEAD^^{tree})" = 516d21f499a5167f2cb1e6e36108682425cb5ce4
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
+                    printf '%b' 'A\t.github/workflows/v060-web-isolated-https-capability.yml\n' \
+                    'A\tscripts/ci/observe-web-isolated-https-capability.mjs\n' \
+                    'A\tscripts/ci/observe-web-isolated-https-capability.py\n'
+                  )
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-isolated-https-capability-20261222
+                  test "$(git hash-object scripts/ci/observe-web-linux-pid1-reaper.py)" = 90c72ddb18d413f8649e88f59cf1401c825ec6be
+                  test "$(id -u)" -gt 0
+            - name: Prepare locked Chromium and disposable NSS tooling before isolation
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  npx playwright install --with-deps chromium
+                  if test -x /usr/bin/certutil; then
+                    tool=/usr/bin/certutil
+                  else
+                    mkdir -m 700 "$RUNNER_TEMP/hub-nss-tools"
+                    cd "$RUNNER_TEMP/hub-nss-tools"
+                    apt-get download libnss3-tools
+                    shopt -s nullglob
+                    packages=(libnss3-tools_*_amd64.deb)
+                    test "${#packages[@]}" = 1
+                    dpkg-deb -x "${packages[0]}" unpacked
+                    tool="$PWD/unpacked/usr/bin/certutil"
+                    test -f "$tool" && test -x "$tool" && test ! -L "$tool"
+                  fi
+                  printf 'HUB_PRIVATE_CERTUTIL=%s\n' "$tool" >>"$GITHUB_ENV"
+            - name: Verify trusted TLS and negative controls inside the nonroot private namespace
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HOST_NET_NS="$(readlink /proc/self/ns/net)"
+                  export RUNNER_UID="$(id -u)" RUNNER_GID="$(id -g)"
+                  node="$(realpath "$(command -v node)")"
+                  /usr/bin/timeout 90s /usr/bin/unshare --user --map-current-user \
+                    --keep-caps --net /bin/bash -euc '
+                      test "$(id -u)" = "$RUNNER_UID"
+                      test "$(readlink /proc/self/ns/net)" != "$HOST_NET_NS"
+                      /usr/sbin/ip link set dev lo up
+                      export CONFIGURED_NET_NS="$(readlink /proc/self/ns/net)"
+                      exec /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all \
+                        --bounding-set=-all /usr/bin/unshare --user --map-current-user \
+                        --pid --fork --mount-proc /usr/bin/python3 -I -B \
+                        scripts/ci/observe-web-isolated-https-capability.py "$1"
+                    ' bash "$node"
