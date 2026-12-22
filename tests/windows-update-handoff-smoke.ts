@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { _electron as electron, chromium, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,6 +22,8 @@ async function main() {
     const baseVersion: string = metadata?.baseVersion ?? '0.5.0',
         nextVersion: string = metadata?.nextVersion ?? '0.5.1';
     if (!current || !future) throw Error('Provide isolated current/future packaged fixtures.');
+    const currentPath = await realpath(current);
+    assert.notEqual(currentPath.toLowerCase(), (await realpath(future)).toLowerCase());
     const size = (await stat(future)).size;
     const digest = createHash('sha256');
     for await (const chunk of createReadStream(future)) digest.update(chunk);
@@ -51,17 +53,24 @@ async function main() {
     try {
         const env = Object.fromEntries(
             Object.entries(process.env).filter(
-                ([k, v]) => k !== 'ELECTRON_RUN_AS_NODE' && v !== undefined,
+                ([k, v]) =>
+                    !/^(?:ELECTRON_RUN_AS_NODE|PORTABLE_EXECUTABLE_(?:FILE|DIR|APP_FILENAME))$/i.test(
+                        k,
+                    ) && v !== undefined,
             ),
         ) as Record<string, string>;
         app = await electron.launch({
-            executablePath: current,
+            executablePath: currentPath,
+            timeout: 60000,
             args: ['--user-data-dir=' + profile],
             env,
             chromiumSandbox: true,
         });
         assert.equal(await app.evaluate(({ app }) => app.getVersion()), baseVersion);
         assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
+        const wrapperPath = await app.evaluate(() => process.env.PORTABLE_EXECUTABLE_FILE);
+        assert.ok(wrapperPath && path.isAbsolute(wrapperPath));
+        assert.equal((await realpath(wrapperPath)).toLowerCase(), currentPath.toLowerCase());
         await app.evaluate(
             ({ app }, data) => {
                 const request = globalThis.fetch;
@@ -105,6 +114,14 @@ async function main() {
         );
         const page = await app.firstWindow();
         await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible();
+        const initial = await page.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
+        assert.equal(initial.currentVersion, baseVersion);
+        assert.ok(initial.currentPath);
+        assert.equal(
+            (await realpath(initial.currentPath)).toLowerCase(),
+            currentPath.toLowerCase(),
+        );
+        assert.equal(initial.installation, undefined);
         await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
         const modal = page.getByRole('dialog', { name: 'Application updates' });
         await expect(modal).toContainText('v' + nextVersion);

@@ -1,7 +1,7 @@
-name: Desktop delivery-aware packaged smoke and remaining Windows checks
+name: Windows actual portable wrapper update and setup checks
 on:
     push:
-        branches: [ci/v060-desktop-delivery-smoke-20261222]
+        branches: [ci/v060-windows-actual-wrapper-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,8 +25,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 4e09aea04ec56141b44cd4d13b932f68bdae4ec3
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/desktop-smoke.ts)
+                  test "$(git rev-parse HEAD^)" = a25e7d4f6976e6c6e8a68ac46375d2bfb4478e0e
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml scripts/build-update-fixture.mjs tests/windows-update-handoff-smoke.ts)
             - name: Establish physical temporary directory for native tests
               shell: pwsh
               run: |
@@ -39,31 +39,9 @@ jobs:
             - run: node scripts/verify-shipping-ssh2.cjs
             - run: npm run build
             - run: npm run build:web
-            - run: npx tsx tests/desktop-smoke.ts
-            - name: Build portable executable
+            - name: Build real current portable executable
               run: node scripts/package-windows-portable.mjs
             - run: npm run verify:package
-            - name: Verify unpacked SSH, RAM reset and explicit update refusal
-              run: npx tsx tests/desktop-smoke.ts
-              env:
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/win-unpacked/Diagnostic Hub.exe
-            - name: Verify native windows and device continuity
-              run: npx tsx tests/native-window-smoke.ts
-              env:
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/win-unpacked/Diagnostic Hub.exe
-            - name: Verify portable cold launch and host behavior
-              shell: pwsh
-              run: |
-                  ./tests/windows-launch.ps1 -Executable "$PWD/release/Diagnostic-Hub.exe"
-                  ./tests/windows-host-verification.ps1 -Executable "$PWD/release/Diagnostic-Hub.exe"
-            - name: Stress packaged native windows and in-place terminal
-              run: npx tsx tests/native-window-smoke.ts
-              env:
-                  HUB_NATIVE_CYCLES: '100'
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/win-unpacked/Diagnostic Hub.exe
             - name: Build distinct future-version portable handoff fixture
               run: node scripts/build-update-fixture.mjs
             - name: Verify actual portable version, checksum, destination and relaunch
@@ -72,35 +50,3 @@ jobs:
                   HUB_FEATURE_EVIDENCE: validation/update-handoff
             - name: Build assisted setup and descriptor without publication
               run: node scripts/staged-artifact-gate.mjs build-setup
-    linux:
-        if:
-            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
-            == 1 }}
-        runs-on: ubuntu-22.04
-        timeout-minutes: 30
-        steps:
-            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-              with:
-                  ref: ${{ github.sha }}
-                  persist-credentials: false
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-              with:
-                  node-version: '24'
-                  package-manager-cache: false
-            - run: /usr/bin/unshare --user --map-root-user /usr/bin/true
-            - run: npm ci --ignore-scripts
-            - run: node scripts/verify-shipping-ssh2.cjs
-            - run: npm run package:linux
-            - run: npm run verify:linux
-            - name: Verify unpacked Linux delivery over loopback SSH
-              run: xvfb-run -a npx tsx tests/desktop-smoke.ts
-              env:
-                  HUB_TEST_SANDBOX: '1'
-                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/linux-unpacked/AppRun
-            - name: Verify actual AppImage delivery retains positive update path
-              run: xvfb-run -a npx tsx tests/desktop-smoke.ts
-              env:
-                  HUB_TEST_SANDBOX: '1'
-                  HUB_TEST_EXECUTABLE:
-                      ${{ github.workspace }}/release/Diagnostic-Hub-linux-x64.AppImage
-                  HUB_TEST_APPIMAGE: '1'

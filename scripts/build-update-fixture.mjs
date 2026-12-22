@@ -29,9 +29,7 @@ const futureExecutable = path.join(
 await stat(futureExecutable);
 const defaultBaseExecutable = path.resolve(
     'release',
-    process.platform === 'win32'
-        ? 'win-unpacked/Diagnostic Hub.exe'
-        : 'Diagnostic-Hub-linux-x64.AppImage',
+    process.platform === 'win32' ? 'Diagnostic-Hub.exe' : 'Diagnostic-Hub-linux-x64.AppImage',
 );
 const baseExecutable = path.resolve(
     process.env.HUB_UPDATE_BASE_EXECUTABLE ?? defaultBaseExecutable,
