@@ -1,0 +1,119 @@
+name: Formatted v0.6.0 multi-platform preflight
+on:
+    push:
+        branches: [ci/v060-formatted-preflight-20261222]
+permissions:
+    contents: read
+jobs:
+    menu-removal:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 18
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Prepare pinned Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify consolidated product and execute shipping caller regression tests
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 35ef37b9a7952e7daea32d5d9fa045f39ae07597
+                  test "$(git rev-parse HEAD^^{tree})" = d244f1c3d3b03e0cc8d39bdf0310c548ad80a80a
+                  test -z "$(git status --porcelain)"
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/linux-menu-packaged-removal-diagnostic.yml scripts/ci/linux-menu-packaged-envelope.mts scripts/ci/linux-menu-packaged-install-pty.py)
+                  cat <<'PRODUCT_HASHES' | sha256sum -c -
+                  7ed24be58df1863a008ed8c8ef613b471f9f9dcd1445b212710255eff3ca163e  docs/delivery.md
+                  854aeacea9ef63e8c3b34e316701efc2ffc9e1025e6ec1e0ccb84b1b103443c6  docs/downloads.md
+                  e8ac3e8cba3c4643399f9a1df3b7c95fe602e2dbff9a2fe24c4481c366e1175f  electron/capture-catalog.ts
+                  162554ca9b434df802df19a928939b50050c0448736a33061e5ef042479154af  electron/capture-store.ts
+                  db2be829ae496bbf41e6ba4a6e5a77dc2b4e35a46ec89dc1833082e52bc74344  electron/linux-initial-uninstall.ts
+                  d4314a64a81755cfc249db7a6ea48f053c33e9d9191c2b2c4c70b8406d092c76  electron/linux-native-backend.ts
+                  86f4308870a7fe6a0b51850402e5fad7fb6138c4bfb40af78d5845b9907cc0f5  electron/linux-native-driver.ts
+                  b5aed82f434faf03235f305ffd4dd213d9a1ef661abae2a4809a9beb2ae61275  electron/linux-permanent-setup.ts
+                  2ee4801e6ad38aee85fe0dab61e2ef59de77f73ac493da75970df40bcd46b29d  scripts/linux-setup-install.cts
+                  cd7f7ab469424081f4871275048a0fad166e74dbcdc1bdb41a42e13c09fcfbec  tests/linux-initial-uninstall.test.ts
+                  a20ab622a9d7939af9786cff129c905996f518913760f2641ddc6776e231c6cf  tests/macos-installer-observation.test.mjs
+                  fcd464e6dd32ee70c52188ff3bda592c123aa1760e0394ec1e694a286dfef5f4  tests/macos-stock-package-catalog-reopen.diagnostic.mts
+                  412d8a61d0c66ce80a5e183cbab408b679538efb90d145e06221d0a30e408c0a  tests/native-catalog-custody.test.ts
+                  PRODUCT_HASHES
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" --import tsx --test tests/linux-initial-uninstall.test.ts
+            - name: Build and verify private packaged Linux candidate
+              shell: bash
+              timeout-minutes: 9
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  sha256sum release/Diagnostic-Hub-linux-x64.AppImage release/Diagnostic-Hub-linux-x64.tar.gz
+            - name: Verify packaged initial menu install and explicit uninstall with real PTY
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  umask 022
+                  sudo -n /usr/bin/unshare --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" GITHUB_SHA="$GITHUB_SHA" \
+                    "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-menu-packaged-envelope.mts
+    windows-build:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        uses: ./.github/workflows/windows-portable.yml
+    web-gateway-build:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        uses: ./.github/workflows/verify-website.yml
+    macos-build:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: 35ef37b9a7952e7daea32d5d9fa045f39ae07597
+                  persist-credentials: false
+            - name: Bind consolidated candidate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = 35ef37b9a7952e7daea32d5d9fa045f39ae07597
+                  test "$(git rev-parse HEAD^{tree})" = d244f1c3d3b03e0cc8d39bdf0310c548ad80a80a
+                  test -z "$(git status --porcelain)"
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-sha: 35ef37b9a7952e7daea32d5d9fa045f39ae07597
