@@ -162,6 +162,15 @@ export const soakCoverage = [
     'constant-catalog',
     'bounded-growing-catalog',
 ] as const;
+// Native desktop uses SQLite catalog retirement/rebuild, not IndexedDB.
+export const nativeCatalogRetirementCase = 'sqlite-catalog-retirement-rebuild' as const;
+export function requiredProductCoverage(lane: string): string[] {
+    if (!['desktop', 'browser', 'gateway'].includes(lane))
+        throw Error('Unknown product coverage lane.');
+    return soakCoverage.map((id) =>
+        lane === 'desktop' && id === 'versionchange' ? nativeCatalogRetirementCase : id,
+    );
+}
 export const viewerCoverage = [
     'viewer-open-close-live',
     'viewer-pointer-keyboard',

@@ -9,6 +9,37 @@ export const PRODUCT_SOAK_TIMING = Object.freeze({
     budgetMs: 2400000,
     cleanupReserveMs: 60000,
 });
+/** Longer collection is explicitly scoped to native Apple Silicon full-viewer work.
+ * Existing final-artifact receipt consumers still accept only the standard window. */
+export const NATIVE_LONG_SOAK_TIMING = Object.freeze({
+    ...PRODUCT_SOAK_TIMING,
+    measuredDeadlineMs: 19200000,
+    budgetMs: 20700000,
+});
+export function selectProductSoakTiming(profile) {
+    if (profile === undefined) return PRODUCT_SOAK_TIMING;
+    keys(profile, [
+        'id',
+        'lane',
+        'platform',
+        'arch',
+        'viewer',
+        'component',
+        'sourceCommit',
+        'sourceTree',
+        'adapterSHA256',
+    ]);
+    assert.equal(profile.id, 'native-long-v1');
+    assert.equal(profile.lane, 'desktop');
+    assert.equal(profile.platform, 'darwin');
+    assert.equal(profile.arch, 'arm64');
+    assert.equal(profile.viewer, true);
+    assert.equal(profile.component, false);
+    assert.match(profile.sourceCommit, /^[a-f0-9]{40}$/);
+    assert.match(profile.sourceTree, /^[a-f0-9]{40}$/);
+    assert.match(profile.adapterSHA256, /^[a-f0-9]{64}$/);
+    return NATIVE_LONG_SOAK_TIMING;
+}
 export const SOAK_EVIDENCE_LIMITS = Object.freeze({
     timelineBytes: 512 * 1024 ** 2,
     lineBytes: 1024 ** 2,
@@ -35,7 +66,8 @@ function cycles(value) {
     );
 }
 /** Process-local monotonic intervals only. Wall-clock labels and warm-up never measure the run. */
-export function validateSoakMeasurementWindow(value) {
+export function validateSoakMeasurementWindow(value, profile) {
+    const timing = selectProductSoakTiming(profile);
     keys(value, [
         'schemaVersion',
         'clock',
@@ -56,14 +88,16 @@ export function validateSoakMeasurementWindow(value) {
     );
     const achievedWarmupMs = value.warmupEndMs - value.warmupStartMs;
     const achievedMeasuredMs = value.measuredEndMs - value.measuredStartMs;
-    time(achievedWarmupMs);
-    time(achievedMeasuredMs, PRODUCT_SOAK_TIMING.measuredDeadlineMs);
-    assert.ok(achievedWarmupMs >= PRODUCT_SOAK_TIMING.warmupMs, 'Insufficient separate warm-up.');
+    time(achievedWarmupMs, timing.budgetMs);
+    time(achievedMeasuredMs, timing.measuredDeadlineMs);
+    assert.ok(achievedWarmupMs >= timing.warmupMs, 'Insufficient separate warm-up.');
     assert.ok(
-        achievedMeasuredMs >= PRODUCT_SOAK_TIMING.measuredMs,
+        achievedMeasuredMs >= timing.measuredMs,
         'At least 30 measured minutes are required; warm-up cannot count.',
     );
     cycles(value.completedCycles);
+    if (profile !== undefined)
+        time(value.measuredEndMs - value.warmupStartMs, timing.budgetMs - timing.cleanupReserveMs);
     return { achievedWarmupMs, achievedMeasuredMs, completedCycles: value.completedCycles };
 }
 
