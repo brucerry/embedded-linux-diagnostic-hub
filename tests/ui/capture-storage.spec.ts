@@ -592,9 +592,17 @@ test('a missing pinned block fails verification before any native browser downlo
     let downloads = 0;
     page.on('download', () => downloads++);
     await page.locator('#export-json').click();
-    await page.waitForFunction(
-        () => window.captureExportAttempt?.diagnostic?.retirement === 'blocked',
-    );
+    try {
+        await page.waitForFunction(
+            () => window.captureExportAttempt?.diagnostic?.retirement === 'blocked',
+            undefined, { timeout: 12000 },
+        );
+    } catch (error) {
+        console.log('MISSING_BLOCK_OBSERVED', JSON.stringify(await page.evaluate(() => ({
+            attempt: window.captureExportAttempt, outcome: window.captureExportOutcome,
+        }))), 'downloads', downloads);
+        throw error;
+    }
     expect(await page.evaluate(() => window.captureExportAttempt)).toMatchObject({
         sequence: 1,
         startup: 'admitted',
