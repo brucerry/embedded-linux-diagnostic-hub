@@ -3,7 +3,9 @@ import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { pipelineFixture } from './fixtures/gateway-producer-memory';
+import { pipelineFixture, sourceFixture } from './fixtures/gateway-producer-memory';
+import { gatewayInstalledPackageName } from '../scripts/lib/gateway-lock-plan.mjs';
+import { readFileSync } from 'node:fs';
 import { produceGatewayArchive } from '../scripts/lib/gateway-archive-producer.mjs';
 import {
     createFinalGatewayObserver,
@@ -22,8 +24,28 @@ const deferred = () => {
     });
     return { promise, resolve, reject };
 };
-async function fixture() {
-    const f = pipelineFixture(),
+function reviewedAliasSource() {
+    const actual = JSON.parse(
+        readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'),
+    );
+    const sample = sourceFixture();
+    const source = JSON.parse(JSON.stringify(sample.source));
+    const lock = JSON.parse(JSON.stringify(sample.lock));
+    source.dependencies.ssh2 = actual.packages[''].dependencies.ssh2;
+    lock.packages[''].dependencies.ssh2 = source.dependencies.ssh2;
+    const { name, version, resolved, integrity } = actual.packages['node_modules/ssh2'];
+    Object.assign(lock.packages['node_modules/ssh2'], { name, version, resolved, integrity });
+    return {
+        lock,
+        files: new Map<string, Buffer>([
+            ['package.json', Buffer.from(JSON.stringify(source))],
+            ['package-lock.json', Buffer.from(JSON.stringify(lock))],
+        ]),
+    };
+}
+
+async function fixture(additionalFiles?: Map<string, Buffer>) {
+    const f = pipelineFixture(additionalFiles),
         { record: r } = await produceGatewayArchive(f.context, f.options, f.io);
     const root = '/installed/gateway',
         nodePath = '/runtime/node';
@@ -39,7 +61,7 @@ async function fixture() {
             root + '/' + name + '/package.json',
             Buffer.from(
                 JSON.stringify({
-                    name: name.split('node_modules/').at(-1),
+                    name: value.name ?? name.split('node_modules/').at(-1),
                     version: value.version,
                 }),
             ),
@@ -543,4 +565,43 @@ test('a parent-reported PID change cannot relabel an earlier spawn timeline', as
     await assert.rejects(o.completion, GatewayRuntimeObservationFailure);
     await o.joined;
     assert.equal(f.owner.snapshot().phase, 'failed');
+});
+
+test('node_modules/ssh2 census admits the exact reviewed published manifest name only', async () => {
+    const alias = reviewedAliasSource();
+    const f = await fixture(alias.files);
+    const result = await f.owner.observeInstallation();
+    assert.ok(result.lockedPackageMetadataAgreement.includes('node_modules/ssh2'));
+    const wrong = await fixture(alias.files);
+    wrong.fsModel.write(
+        wrong.root + '/node_modules/ssh2/package.json',
+        Buffer.from(JSON.stringify({ name: 'ssh2', version: '1.17.1' })),
+    );
+    await assert.rejects(wrong.owner.observeInstallation(), GatewayRuntimeObservationFailure);
+});
+
+test('reviewed package name refuses changed SRI and unrelated install locations', () => {
+    const { lock } = reviewedAliasSource();
+    const path = 'node_modules/ssh2';
+    assert.equal(gatewayInstalledPackageName(lock, path), '@automattic/ssh2');
+    for (const mutate of [
+        (value: any) => {
+            value.packages[path].integrity = 'sha512-' + Buffer.alloc(64).toString('base64');
+        },
+        (value: any) => {
+            value.packages[''].dependencies.ssh2 = 'npm:another@1.17.1';
+        },
+        (value: any) => {
+            value.packages[path].resolved = 'https://registry.npmjs.org/another/-/another.tgz';
+        },
+        (value: any) => {
+            value.packages[path].version = '1.17.2';
+        },
+    ]) {
+        const value = structuredClone(lock);
+        mutate(value);
+        assert.throws(() => gatewayInstalledPackageName(value, path));
+    }
+    lock.packages['node_modules/other'] = lock.packages[path];
+    assert.throws(() => gatewayInstalledPackageName(lock, 'node_modules/other'), /Unreviewed/);
 });
