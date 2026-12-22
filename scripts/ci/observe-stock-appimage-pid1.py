@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import stat
 from pathlib import Path
 import select
 import subprocess
@@ -12,7 +14,7 @@ import sys
 import time
 
 REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "save-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-20261222"
+BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-custody-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -59,14 +61,14 @@ def atomically_create(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
-def inside(root: Path, node: str, host_scope: list[int]) -> int:
+def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
     assert os.getpid() == 1 and os.getuid() > 0
     namespace = list(identity())
     assert namespace != host_scope
     original = snapshot()
     assert len(original) == 1 and original[0]["pid"] == 1
-    atomically_create(root / "pid1-standby.json", json.dumps({"namespace":namespace}).encode("ascii"))
-    admission = root / "pid1-admitted.json"
+    atomically_create(custody / "pid1-standby.json", json.dumps({"namespace":namespace}).encode("ascii"))
+    admission = custody / "pid1-admitted.json"
     until = time.monotonic() + 5
     while not admission.exists() and time.monotonic() < until:
         time.sleep(0.02)
@@ -133,7 +135,7 @@ def inside(root: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["releaseAcceptance"] is False
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
                 atomically_create(
-                    root / LEAF,
+                    custody / LEAF,
                     (json.dumps({
                         "schema":"stock-appimage-private-pid1-observation/v1",
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
@@ -185,17 +187,31 @@ def inside(root: Path, node: str, host_scope: list[int]) -> int:
             time.sleep(0.05)
 
 
+def owned_scratch(runner: Path, key: str, name: str) -> Path:
+    declared = Path(os.environ[key])
+    physical = declared.resolve(strict=True)
+    assert declared == physical and physical.parent == runner
+    assert re.fullmatch(name, physical.name)
+    info = physical.lstat()
+    assert stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700
+    assert info.st_uid == os.getuid()
+    return physical
+
+
 def main() -> int:
     assert os.environ.get("GITHUB_REF") == BRANCH
     assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
     assert os.getuid() != 0
-    root = Path(os.environ["HUB_TEST_NATIVE_CANCEL_ROOT"]).resolve(strict=True)
-    assert root.parent == Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
-    assert root.name.startswith(".hub-native-cancel-")
+    runner = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    root = owned_scratch(runner, "HUB_TEST_NATIVE_CANCEL_ROOT", r"[.]hub-native-cancel-[A-Za-z0-9]+")
+    custody = owned_scratch(runner, "HUB_TEST_PID1_CUSTODY_ROOT", r"[.]hub-pid1-custody-[A-Za-z0-9]+")
+    assert (root.stat().st_dev, root.stat().st_ino) != (custody.stat().st_dev, custody.stat().st_ino)
+    assert not tuple(root.iterdir()), 'Stock capture scratch is not pristine.'
     node = str(Path(os.environ["HUB_PRIVATE_NODE"]).resolve(strict=True))
     if len(sys.argv) == 3 and sys.argv[1] == "--inside":
-        return inside(root, node, json.loads(sys.argv[2]))
+        return inside(root, custody, node, json.loads(sys.argv[2]))
     assert len(sys.argv) == 1
+    assert not tuple(custody.iterdir()), 'PID1 custody scratch is not pristine.'
     host = list(identity())
     child = subprocess.Popen(
         [
@@ -204,7 +220,7 @@ def main() -> int:
         ],
         stdin=subprocess.DEVNULL,
     )
-    wait_marker = root / "pid1-standby.json"
+    wait_marker = custody / "pid1-standby.json"
     until = time.monotonic() + 5
     while not wait_marker.exists() and child.poll() is None and time.monotonic() < until:
         time.sleep(0.02)
@@ -222,7 +238,7 @@ def main() -> int:
         assert nspid == [[str(host_pid), "1"]]
         raw_stat = (host_root / "stat").read_text()
         assert int(raw_stat[raw_stat.rfind(") ")+2:].split()[1]) == child.pid
-        atomically_create(root / "pid1-admitted.json", json.dumps({
+        atomically_create(custody / "pid1-admitted.json", json.dumps({
             "outerNamespace":host,"namespace":wanted,"hostPid":host_pid,"innerPid":1
         }).encode("ascii"))
     except Exception:
@@ -232,7 +248,7 @@ def main() -> int:
     if child.wait() != 0:
         return 1
     assert not host_root.exists()
-    receipt = root / LEAF
+    receipt = custody / LEAF
     info = receipt.lstat()
     assert 0 < info.st_size <= 256 * 1024 and not receipt.is_symlink()
     raw = receipt.read_bytes()

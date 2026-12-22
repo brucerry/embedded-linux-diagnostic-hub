@@ -27,6 +27,9 @@ const stamp = '2026-12-22T12:00:00.000Z';
 const old = Buffer.from('original destination must remain byte-for-byte\n');
 const statuses = [
     'inputs',
+    'inputs-runner-root',
+    'inputs-scratch-pristine',
+    'inputs-stock-archive',
     'prepare-owned-destinations',
     'live-capture-storage',
     'live-reference-encoder',
@@ -142,7 +145,7 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-20261222');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-custody-20261222');
     assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-1-v1');
     assert.equal(STOCK_ROUNDS, 1);
     assert.equal(STOCK_WARMUP, 0);
@@ -152,6 +155,7 @@ async function main() {
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
         assert.match(process.env[key] ?? '', /^[a-f0-9]{40}$/);
     assert.match(process.env.GITHUB_RUN_ID ?? '', /^[1-9][0-9]{0,31}$/);
+    phase = 'inputs-runner-root';
     const runner = await fs.realpath(process.env.RUNNER_TEMP!);
     const root = await fs.realpath(process.env.HUB_TEST_NATIVE_CANCEL_ROOT!);
     assert.ok(path.dirname(root) === runner);
@@ -162,7 +166,9 @@ async function main() {
             rootStat.uid === process.getuid!() &&
             (rootStat.mode & 0o777) === 0o700,
     );
+    phase = 'inputs-scratch-pristine';
     assert.equal((await fs.readdir(root)).length, 0);
+    phase = 'inputs-stock-archive';
     const artifact = await fs.realpath('release/Diagnostic-Hub-linux-x64.AppImage');
     assert.ok(artifact === path.resolve('release/Diagnostic-Hub-linux-x64.AppImage'));
     const imageRequest = process.env.HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256 ?? '';
