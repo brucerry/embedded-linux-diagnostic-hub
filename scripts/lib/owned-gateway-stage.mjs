@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
+// Gateway qualification describes POSIX builders, even in memory tests on Windows.
+import path from 'node:path/posix';
 import { randomBytes } from 'node:crypto';
 import { readStableArtifactFile, WEB_ARCHIVE_LIMITS } from './web-archive-producer.mjs';
 import { requireObservedClosure } from './owned-child.mjs';
