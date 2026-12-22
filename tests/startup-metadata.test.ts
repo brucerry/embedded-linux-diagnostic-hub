@@ -38,7 +38,8 @@ function fixture(text = '{"x":"中😀"}') {
     };
     let pathNode = node;
     const io: any = {
-        lstatSync(file: string) {
+        lstatSync(file: string, options: unknown) {
+            assert.deepEqual(options, { bigint: true });
             calls.push(['lstat', file]);
             if (controls.absent) throw Object.assign(Error('missing'), { code: 'ENOENT' });
             return { ...pathNode };
@@ -53,7 +54,8 @@ function fixture(text = '{"x":"中😀"}') {
             if (controls.openHook) controls.openHook();
             return controls.returnFD === undefined ? 7 : controls.returnFD;
         },
-        fstatSync(fd: number) {
+        fstatSync(fd: number, options: unknown) {
+            assert.deepEqual(options, { bigint: true });
             calls.push(['stat', fd]);
             return { ...node };
         },
@@ -145,7 +147,7 @@ for (const mode of ['inode', 'huge', 'special', 'symlink'])
     });
 test('caller original presence sample remains binding instead of being replaced by a newer path sample', () => {
     const f = fixture(),
-        prior = f.io.lstatSync('/owned/record.json');
+        prior = f.io.lstatSync('/owned/record.json', { bigint: true });
     f.node.ino++;
     assert.throws(() => f.read(prior), /identity changed/);
     assert.equal(f.calls.filter((row) => row[0] === 'lstat').length, 1);
@@ -386,4 +388,28 @@ test('actual Node moved stage and previous ownership still enforce the logical i
         await assert.rejects(access(f.profile), { code: 'ENOENT' });
     }
     // No deletion or cleanup: every owned fixture and moved payload remains retained.
+});
+
+test('startup uses precise large file IDs and refuses replacement differing by one bit', () => {
+    const valid = fixture(),
+        id = 2n ** 56n;
+    valid.node.ino = id;
+    assert.deepEqual(valid.read({ ...valid.node }), valid.content);
+    const replaced = fixture();
+    replaced.node.ino = id;
+    const prior = { ...replaced.node };
+    replaced.node.ino = id + 1n;
+    assert.throws(() => replaced.read(prior), /identity changed/);
+    assert.equal(
+        replaced.calls.some((row) => row[0] === 'read'),
+        false,
+    );
+    assert.equal(replaced.calls.filter((row) => row[0] === 'close').length, 1);
+    const rounded = fixture();
+    rounded.node.ino = Number(id);
+    assert.throws(() => rounded.read(), /Unsafe/);
+    assert.equal(
+        rounded.calls.some((row) => row[0] === 'open'),
+        false,
+    );
 });

@@ -46,7 +46,7 @@ export function assertNoMaintenance(root: string) {
     const ownerFile = path.join(root, SETUP_OWNER);
     let ownerStat;
     try {
-        ownerStat = lstatSync(ownerFile);
+        ownerStat = lstatSync(ownerFile, { bigint: true });
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
         throw error;
@@ -54,8 +54,8 @@ export function assertNoMaintenance(root: string) {
     if (
         !ownerStat.isFile() ||
         ownerStat.isSymbolicLink() ||
-        ownerStat.nlink !== 1 ||
-        ownerStat.size > 16384
+        ownerStat.nlink !== 1n ||
+        ownerStat.size > 16384n
     )
         throw Error('Unsafe setup ownership at startup.');
     const ownerBytes = readSetupMetadataBytesSync(ownerFile, 16384, physicalFS, ownerStat);
@@ -80,12 +80,12 @@ export function assertNoMaintenance(root: string) {
     )
         return;
     const recordFile = path.join(root, INSTALLATION_RECORD),
-        recordStat = lstatSync(recordFile);
+        recordStat = lstatSync(recordFile, { bigint: true });
     if (
         !recordStat.isFile() ||
         recordStat.isSymbolicLink() ||
-        recordStat.nlink !== 1 ||
-        recordStat.size > 16384
+        recordStat.nlink !== 1n ||
+        recordStat.size > 16384n
     )
         throw Error('Unsafe moved installation identity.');
     const recordBytes = readSetupMetadataBytesSync(recordFile, 16384, physicalFS, recordStat);
@@ -115,24 +115,37 @@ export class SetupMetadataReadFailure extends AggregateError {
     }
 }
 type MetadataIO = Pick<typeof physicalFS.promises, 'lstat' | 'open'>;
-function setupMetadataIdentity(stat: import('node:fs').Stats, bound: number) {
+type SetupMetadataStat = import('node:fs').Stats | import('node:fs').BigIntStats;
+function preciseInteger(value: number | bigint): bigint {
+    if (typeof value === 'bigint') return value;
+    if (!Number.isSafeInteger(value)) throw Error('Unsafe or oversized setup metadata.');
+    return BigInt(value);
+}
+function setupMetadataIdentity(stat: SetupMetadataStat, bound: number) {
+    // NTFS file IDs can exceed Number.MAX_SAFE_INTEGER. Never round an ID or
+    // accept an unsafe numeric sample. Production observations request BigInt
+    // from the kernel for both path and descriptor.
+    const dev = preciseInteger(stat.dev),
+        ino = preciseInteger(stat.ino),
+        size = preciseInteger(stat.size),
+        nlink = preciseInteger(stat.nlink),
+        mode = preciseInteger(stat.mode);
+    const mtime = 'mtimeNs' in stat ? stat.mtimeNs : stat.mtimeMs,
+        ctime = 'ctimeNs' in stat ? stat.ctimeNs : stat.ctimeMs;
     if (
         !stat.isFile() ||
         stat.isSymbolicLink() ||
-        stat.nlink !== 1 ||
-        !Number.isSafeInteger(stat.size) ||
-        stat.size < 0 ||
-        stat.size > bound ||
-        !Number.isSafeInteger(stat.dev) ||
-        stat.dev < 0 ||
-        !Number.isSafeInteger(stat.ino) ||
-        stat.ino <= 0 ||
-        !Number.isInteger(stat.mode) ||
-        !Number.isFinite(stat.mtimeMs) ||
-        !Number.isFinite(stat.ctimeMs)
+        nlink !== 1n ||
+        size < 0n ||
+        size > BigInt(bound) ||
+        dev < 0n ||
+        ino <= 0n ||
+        mode < 0n ||
+        (typeof mtime !== 'bigint' && !Number.isFinite(mtime)) ||
+        (typeof ctime !== 'bigint' && !Number.isFinite(ctime))
     )
         throw Error('Unsafe or oversized setup metadata.');
-    return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink, stat.mode];
+    return [dev, ino, Number(size), mtime, ctime, nlink, mode] as const;
 }
 type MetadataSyncIO = Pick<
     typeof physicalFS,
@@ -145,7 +158,7 @@ export function readSetupMetadataBytesSync(
     file: string,
     bound: number,
     filesystem: MetadataSyncIO = physicalFS,
-    original?: import('node:fs').Stats,
+    original?: SetupMetadataStat,
 ): Buffer {
     if (
         !Number.isSafeInteger(bound) ||
@@ -158,7 +171,7 @@ export function readSetupMetadataBytesSync(
         stat = filesystem.fstatSync.bind(filesystem),
         read = filesystem.readSync.bind(filesystem),
         close = filesystem.closeSync.bind(filesystem);
-    const before = setupMetadataIdentity(original ?? inspect(file), bound);
+    const before = setupMetadataIdentity(original ?? inspect(file, { bigint: true }), bound);
     const lease: {
         fd: unknown;
         phase: string;
@@ -194,12 +207,12 @@ export function readSetupMetadataBytesSync(
         acquired = true;
         lease.phase = 'reading';
         const fd = lease.fd as number;
-        const same = (current: import('node:fs').Stats) => {
+        const same = (current: SetupMetadataStat) => {
             const identity = setupMetadataIdentity(current, bound);
             if (identity.some((part, i) => part !== before[i]))
                 throw Error('Setup metadata identity changed during its bounded read.');
         };
-        same(stat(fd));
+        same(stat(fd, { bigint: true }));
         const buffer = Buffer.alloc(Math.min(65536, before[2] + 1)),
             chunks: Buffer[] = [];
         let bytes = 0;
@@ -216,8 +229,8 @@ export function readSetupMetadataBytesSync(
         }
         if (bytes !== before[2])
             throw Error('Setup metadata was truncated during its bounded read.');
-        same(stat(fd));
-        same(inspect(file));
+        same(stat(fd, { bigint: true }));
+        same(inspect(file, { bigint: true }));
         value = Buffer.concat(chunks);
     } catch (error) {
         primary = error;
@@ -263,7 +276,7 @@ export async function boundedSetupJSON(
         throw Error('Invalid setup metadata bound.');
     const inspect = filesystem.lstat.bind(filesystem),
         acquire = filesystem.open.bind(filesystem);
-    const before = setupMetadataIdentity(await inspect(file), bound);
+    const before = setupMetadataIdentity(await inspect(file, { bigint: true }), bound);
     const lease: { handle: import('node:fs/promises').FileHandle | null; phase: string } = {
         handle: null,
         phase: 'opening',
@@ -289,12 +302,12 @@ export async function boundedSetupJSON(
             stat = handle.stat.bind(handle),
             read = handle.read.bind(handle);
         close = handle.close.bind(handle);
-        const same = async (current: Promise<import('node:fs').Stats>) => {
+        const same = async (current: Promise<SetupMetadataStat>) => {
             const identity = setupMetadataIdentity(await current, bound);
             if (identity.some((part, i) => part !== before[i]))
                 throw Error('Setup metadata identity changed during its bounded read.');
         };
-        await same(stat());
+        await same(stat({ bigint: true }));
         const buffer = Buffer.alloc(Math.min(65536, before[2] + 1)),
             chunks: Buffer[] = [];
         let bytes = 0;
@@ -311,8 +324,8 @@ export async function boundedSetupJSON(
         }
         if (bytes !== before[2])
             throw Error('Setup metadata was truncated during its bounded read.');
-        await same(stat());
-        await same(inspect(file));
+        await same(stat({ bigint: true }));
+        await same(inspect(file, { bigint: true }));
         value = JSON.parse(
             new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
                 Buffer.concat(chunks),
