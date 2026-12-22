@@ -57,7 +57,7 @@ async function run() {
     if (paired) {
         assert.equal(
             process.env.GITHUB_REF,
-            'refs/heads/ci/v060-web-gateway-witness-phase-20261222',
+            'refs/heads/ci/v060-web-gateway-fingerprint-custody-20261222',
         );
         assert.equal(
             process.env.GITHUB_WORKFLOW_REF,
@@ -91,7 +91,12 @@ async function run() {
                               await import('../../tests/fixtures/web-canonical-gateway-pair.mts');
                           activePairTrace.mark('archive-ready');
                           try {
-                              pair = await runCanonicalWebGatewayPair(input, stockPage, activePairTrace, reportPairFailure);
+                              pair = await runCanonicalWebGatewayPair(
+                                  input,
+                                  stockPage,
+                                  activePairTrace,
+                                  reportPairFailure,
+                              );
                               activePairTrace.mark('outer-web-ordinary-close');
                           } catch (error) {
                               reportPairFailure();

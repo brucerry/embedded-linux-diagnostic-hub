@@ -1,7 +1,7 @@
 name: Observed canonical Web plus installed Gateway stock local SSH
 on:
     push:
-        branches: [ci/v060-web-gateway-witness-phase-20261222]
+        branches: [ci/v060-web-gateway-fingerprint-custody-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,21 +25,22 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = fbbc9e592e6a70b1846c86dc0bc128052f379463
-                  test "$(git rev-parse HEAD^^{tree})" = 351148895838c17314b899eff9c5d1107266857f
+                  test "$(git rev-parse HEAD^)" = 24170feaccedbbdf3f21178d5c582da9ba2d268f
+                  test "$(git rev-parse HEAD^^{tree})" = 000fa277df95cdd89b94db92d185b85eee2dd993
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
                     printf '%b' 'M\t.github/workflows/v060-web-canonical-gateway-ssh.yml\n' \
                     'M\tscripts/ci/build-current-web-retirement.mjs\n' \
                     'M\tscripts/ci/observe-final-web-linux-retirement.mjs\n' \
                     'M\tscripts/ci/observe-web-linux-pid1-reaper.py\n' \
-                    'A\tscripts/lib/web-gateway-pair-phase.mjs\n' \
+                    'M\tscripts/lib/web-gateway-pair-phase.mjs\n' \
                     'M\tscripts/observe-gateway-current-install.mjs\n' \
+                    'M\ttests/fixtures/shipping-gateway-ssh-memory.ts\n' \
                     'M\ttests/fixtures/web-canonical-gateway-pair.mts\n' \
                     'M\ttests/fixtures/web-stock-gateway-browser.mts\n' \
-                    'A\ttests/web-gateway-pair-phase.test.mjs\n'
+                    'M\ttests/web-gateway-pair-phase.test.mjs\n'
                   )
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-witness-phase-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-fingerprint-custody-20261222
                   test "$(id -u)" -gt 0
                   test "$(uname -m)" = x86_64
             - name: Install exact build tools without package lifecycle scripts

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { expect, type Page, type Response } from '@playwright/test';
+import { expect, type Page, type Request, type Response } from '@playwright/test';
 import { exactWebGatewayLoopbackOrigin } from '../../scripts/lib/diagnostic-gateway-http.mjs';
 import { startGatewayBrowserSessionDiagnostic } from '../../scripts/lib/diagnostic-gateway-runtime.mjs';
 import { assertShippingGatewaySshFixture } from './shipping-gateway-ssh.ts';
@@ -54,7 +54,9 @@ export async function observeStockBrowserGatewaySession(
     inputs: { installRoot: string; nodePath: string },
     ports: any,
     fixture: any,
-    trace: ReturnType<typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace>,
+    trace: ReturnType<
+        typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace
+    >,
     reportFailure: () => void,
 ) {
     assertShippingGatewaySshFixture(fixture);
@@ -65,8 +67,15 @@ export async function observeStockBrowserGatewaySession(
     const gateway = 'http://127.0.0.1:58731';
     const token = randomBytes(32).toString('hex');
     let exported: ReturnType<typeof verifyBrowserGatewayExport> | undefined;
-    const receiptResponse = (response: Response) => trace.response(response.request().method(), response.url(), response.status());
+    const receiptResponse = (response: Response) =>
+        trace.response(response.request().method(), response.url(), response.status());
+    const receiptRequest = (request: Request) =>
+        trace.fingerprintRequest(request.method(), request.url());
+    const receiptRequestFailed = (request: Request) =>
+        trace.fingerprintRequest(request.method(), request.url(), true);
     page.on('response', receiptResponse);
+    page.on('request', receiptRequest);
+    page.on('requestfailed', receiptRequestFailed);
     try {
         trace.mark('peer-start');
         await fixture.start();
@@ -104,10 +113,11 @@ export async function observeStockBrowserGatewaySession(
                         .fill(value, { timeout: deadline });
                 const connect = modal.getByRole('button', { name: 'Connect via SSH' });
                 await expect(connect).toBeDisabled({ timeout: deadline });
-                trace.mark('browser-fingerprint');
+                trace.mark('browser-fingerprint-click');
                 await modal
                     .getByRole('button', { name: 'Read fingerprint' })
                     .click({ timeout: deadline });
+                trace.mark('browser-fingerprint-http-or-dom');
                 await expect(modal.locator('.fingerprint-panel code')).toHaveText(
                     target.fingerprint,
                     { timeout: deadline },
@@ -216,6 +226,7 @@ export async function observeStockBrowserGatewaySession(
             releaseAcceptance: false,
         };
     } catch (error) {
+        trace.peerFailure(fixture.snapshot().code);
         reportFailure();
         if (!lease.closeSubmitted) {
             if (lease.runtime) await lease.runtime.closed;
@@ -226,5 +237,7 @@ export async function observeStockBrowserGatewaySession(
         throw error;
     } finally {
         page.off('response', receiptResponse);
+        page.off('request', receiptRequest);
+        page.off('requestfailed', receiptRequestFailed);
     }
 }

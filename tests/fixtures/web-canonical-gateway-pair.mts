@@ -23,8 +23,15 @@ let started = false;
 
 /** Re-admit the exact online-installed archive and locked dependency bytes anew
  * inside the private network namespace; do not trust outer install reports alone. */
-type PairTrace = ReturnType<typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace>;
-export async function runCanonicalWebGatewayPair(input: any, page: Page, trace: PairTrace, reportFailure: () => void) {
+type PairTrace = ReturnType<
+    typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace
+>;
+export async function runCanonicalWebGatewayPair(
+    input: any,
+    page: Page,
+    trace: PairTrace,
+    reportFailure: () => void,
+) {
     trace.mark('install-context');
     assert.equal(started, false);
     started = true;
@@ -152,7 +159,9 @@ export async function runCanonicalWebGatewayPair(input: any, page: Page, trace: 
     assert.equal(installed.cache[entry]?.exports, ssh2);
     assert.equal(installed.cache[crypto]?.exports?.bindingAvailable, false);
     await cachedSshInitialization(installed.cache, { path: crypto });
-    const fixture = prepareNativeShippingGatewayTarget(ssh2, false, 'stock-browser-with-clock');
+    // Match the canonical native Gateway fixture: only the already-reviewed,
+    // exact first-connection refused host-key read reset can settle normally.
+    const fixture = prepareNativeShippingGatewayTarget(ssh2, true, 'stock-browser-with-clock');
     const runtime = await observeStockBrowserGatewaySession(
         page,
         { installRoot, nodePath: process.execPath },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createShippingGatewaySshFixture, SHIPPING_SSH_BOUNDS } from './shipping-gateway-ssh.ts';
 
-export function shippingSshMemory() {
+export function shippingSshMemory(allowNativeRefusedDiscoveryReadReset = false) {
     const controls: any = {},
         calls: string[] = [],
         sockets = new Set<any>(),
@@ -94,7 +94,11 @@ export function shippingSshMemory() {
         username: 'engineer',
         password: 'synthetic-fixture-password',
     };
-    const fixture = createShippingGatewaySshFixture(credentials, ports);
+    const fixture = createShippingGatewaySshFixture(
+        credentials,
+        ports,
+        allowNativeRefusedDiscoveryReadReset,
+    );
     const connect = () => {
         const socket: any = new EventEmitter();
         Object.assign(socket, {
