@@ -1,7 +1,7 @@
 name: Stock AppImage two distinct native 33 MiB lifecycle rounds
 on:
     push:
-        branches: [ci/v060-appimage-two-rounds-20261222]
+        branches: [ci/v060-appimage-repeat-scope-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,9 +25,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = f45116d5b7a11ad8bde3ecc4f98a524bd719e876
-                  test "$(git rev-parse HEAD^^{tree})" = e69d1e91cf0f9e1312ed3ab8034933f10843ec0c
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/fixtures/appimage-native-memory-observation.mjs tests/native-appimage-stock-repeat-33mib.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 75ecc9a3cbd7480bcd93842cc02e8c89924f7af9
+                  test "$(git rev-parse HEAD^^{tree})" = 97747463ddc270752a3adfa200a90fe387f3e16f
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/native-appimage-stock-repeat-33mib.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
                   test "$(git rev-parse HEAD:electron/native-export-ingress.ts)" = c7dc7fb3fe59f711e11f1e1cbb6512f29d28e7b1
                   test "$(git rev-parse HEAD:electron/native-export-router.ts)" = dfead4a530d5a05fbc0d00f1759210de579ca3b2

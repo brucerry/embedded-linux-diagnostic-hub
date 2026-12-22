@@ -39,7 +39,12 @@ const statuses = [
     'launch-dialog-hook',
     'navigation',
     'cancel',
-    'positive-control',
+    'positive-destination-fresh',
+    'positive-trigger',
+    'positive-dialog-join',
+    'positive-saved-notice',
+    'positive-output-digest',
+    'positive-output-custody',
     'memory-ready',
     'memory-cancel-joined',
     'memory-save-joined',
@@ -47,6 +52,7 @@ const statuses = [
     'shutdown',
 ] as const;
 let phase: (typeof statuses)[number] = 'inputs';
+let round: 0 | 1 | null = null;
 
 async function identity(file: string, limit: bigint) {
     const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -201,8 +207,10 @@ async function main() {
             const digest = createHash('sha256');
             let bytes = 0;
             for await (const chunk of streamCaptureReport(seeded, 'json', {
-                title: 'Selected Serial captures',
+                // StoredSerialResults sends ids first; captureScope preserves key insertion
+                // order, and the shipped JSON encoder includes JSON.stringify(scope).
                 ids: [input.captureId],
+                title: 'Selected Serial captures',
             })) {
                 bytes += chunk.length;
                 assert.ok(bytes <= 128 * 1024 ** 2);
@@ -523,6 +531,8 @@ async function main() {
         await checkCatalog();
         const rounds = [];
         for (const [i, input] of inputs.entries()) {
+            assert.ok(i === 0 || i === 1);
+            round = i;
             const record = captureRecords[i];
             const row = view.locator('tr[data-capture-id="' + record.input.captureId + '"]');
             await expect(row).toHaveCount(1);
@@ -553,21 +563,26 @@ async function main() {
             await checkCatalog();
             samples.push(await checkpoint('cancel-joined'));
 
-            phase = 'positive-control';
+            phase = 'positive-destination-fresh';
             await assert.rejects(fs.lstat(input.savedPath), { code: 'ENOENT' });
+            phase = 'positive-trigger';
             possiblyBusy = true;
             await save.click();
             await expect.poll(count, { timeout: 10000 }).toBe(2 * i + 2);
+            phase = 'positive-dialog-join';
             await settle(2 * i + 2);
+            phase = 'positive-saved-notice';
             await expect(view.getByText('Export saved.', { exact: true })).toBeVisible({
                 timeout: 45000,
             });
             await expect(save).toBeEnabled();
             await expect(cancel).toHaveCount(0);
             possiblyBusy = false;
+            phase = 'positive-output-digest';
             const observed = await identity(input.savedPath, 128n * 1024n * 1024n);
             const saved = { bytes: Number(observed.size), sha256: observed.sha256 };
             assert.deepEqual(saved, record.saved);
+            phase = 'positive-output-custody';
             assert.deepEqual(
                 (await fs.readdir(output)).sort(),
                 [...names, path.basename(input.savedPath)].sort(),
@@ -685,5 +700,7 @@ async function main() {
 }
 void main().catch(() => {
     console.error('HUB_APPIMAGE_NATIVE_CANCEL_BEFORE_WRITE_NONPASS=' + phase);
+    if (round !== null)
+        console.error('HUB_APPIMAGE_STOCK_33MIB_NONPASS_ROUND=' + round);
     process.exitCode = 1;
 });
