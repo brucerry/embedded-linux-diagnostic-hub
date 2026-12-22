@@ -1,0 +1,40 @@
+name: Hub Windows physical path diagnostic
+on:
+    push:
+        branches: [ci/v060-windows-path-diagnostic-20261222]
+permissions:
+    contents: read
+jobs:
+    windows-path:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact base and runner path identity
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD^) -ne '4fa98f4048f1904506b3c3882b98064336b4077b') { throw 'Unexpected parent' }
+                  if ((git diff-tree --no-commit-id --name-only -r HEAD) -ne '.github/workflows/v060-windows-path-diagnostic.yml') { throw 'Unexpected changed file' }
+                  node -e "const fs=require('node:fs'),os=require('node:os'),p=require('node:path');const d=fs.mkdtempSync(p.join(os.tmpdir(),'hub-path-check-'));try {console.log(JSON.stringify({resolved:p.resolve(d),real:fs.realpathSync(d),native:fs.realpathSync.native(d),posix:p.posix.join('/project','validation'),host:p.join('/project','validation')}))}finally{fs.rmdirSync(d)}"
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Verify actual native capture storage with canonical temp
+              run: node --import tsx --test tests/capture-export-broker.test.ts
+            - name: Identify remaining POSIX fixture portability failures
+              if: ${{ !cancelled() }}
+              run: node --import tsx --test tests/archive-content-record.test.ts
