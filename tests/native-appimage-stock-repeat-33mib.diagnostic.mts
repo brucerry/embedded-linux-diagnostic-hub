@@ -700,7 +700,6 @@ async function main() {
 }
 void main().catch(() => {
     console.error('HUB_APPIMAGE_NATIVE_CANCEL_BEFORE_WRITE_NONPASS=' + phase);
-    if (round !== null)
-        console.error('HUB_APPIMAGE_STOCK_33MIB_NONPASS_ROUND=' + round);
+    if (round !== null) console.error('HUB_APPIMAGE_STOCK_33MIB_NONPASS_ROUND=' + round);
     process.exitCode = 1;
 });

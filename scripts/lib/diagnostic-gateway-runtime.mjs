@@ -63,6 +63,14 @@ export function startDiagnosticGatewayRuntime(input, ports, session = null) {
     return startRuntime(input, ports, session, false);
 }
 
+/** Separate, explicit packaged-product diagnostic. The health path is unchanged.
+ * Observe only the exact live direct child around an ordinary public workload. */
+export function startGatewayPublicSessionRssDiagnostic(input, ports, session, sample) {
+    assert.ok(session !== null && typeof session === 'object');
+    assert.equal(typeof sample, 'function');
+    return startRuntime(input, ports, session, false, sample);
+}
+
 /** Separate smoke-only contract. The unused target satisfies shipping configuration syntax;
  * it is not a device, an owned listener or a verified fingerprint. No session workload is exposed.
  * Explicit ports only: importing this module cannot launch a child, bind a socket or install code.
@@ -81,7 +89,7 @@ export function startGatewayHealthOnlySmoke(input, ports) {
     );
 }
 
-function startRuntime(input, ports, session, healthOnly) {
+function startRuntime(input, ports, session, healthOnly, sample = null) {
     assert.deepEqual(
         Object.keys(input).sort(),
         session === null
@@ -441,6 +449,7 @@ function startRuntime(input, ports, session, healthOnly) {
         void (async () => {
             try {
                 await ready.promise;
+                if (sample) await sample('ready', child);
                 for (const role of ['healthy', 'no-token', 'bad-origin']) {
                     if (primary) throw primary;
                     const lease = { owner: null };
@@ -461,8 +470,15 @@ function startRuntime(input, ports, session, healthOnly) {
                     rows.push(row);
                 }
                 if (preparedSession) {
+                    if (sample) await sample('pre-public-session', child);
+                    if (primary) throw primary;
                     sessionWorkload = preparedSession.start();
                     sessionReceipt = await sessionWorkload.result;
+                    if (sample) {
+                        await sessionWorkload.closed;
+                        if (primary) throw primary;
+                        await sample('post-public-session', child);
+                    }
                 }
             } catch {
                 fail('Gateway health/auth check failed.');
