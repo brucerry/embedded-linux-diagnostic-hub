@@ -2,7 +2,11 @@
  * The only in-process substitution is the OS Save-dialog result/timing. It is not
  * mid-read cancellation, uninstrumented UI automation, memory or release evidence. */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import {
+    observeAppImageProcess,
+    consumeAppImageMemoryObservation,
+} from './fixtures/appimage-native-memory-observation.mjs';
 import { constants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
@@ -34,6 +38,10 @@ const statuses = [
     'navigation',
     'cancel',
     'positive-control',
+    'memory-ready',
+    'memory-cancel-joined',
+    'memory-save-joined',
+    'memory-custody',
     'shutdown',
 ] as const;
 let phase: (typeof statuses)[number] = 'inputs';
@@ -77,6 +85,38 @@ async function identity(file: string, limit: bigint) {
     } finally {
         await handle.close();
     }
+}
+
+/** Bounded kernel descriptor access to precisely the process selected by the app. */
+async function readProc(pid: number, leaf: 'stat' | 'status', cap: number) {
+    assert.ok(Number.isSafeInteger(pid) && pid > 0);
+    const handle = await fs.open(
+        '/proc/' + pid + '/' + leaf,
+        constants.O_RDONLY | constants.O_NOFOLLOW,
+    );
+    try {
+        const buffer = Buffer.alloc(cap + 1);
+        let used = 0;
+        for (;;) {
+            const { bytesRead } = await handle.read(buffer, used, buffer.length - used, null);
+            used += bytesRead;
+            assert.ok(used <= cap);
+            if (!bytesRead) break;
+        }
+        return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, used));
+    } finally {
+        await handle.close();
+    }
+}
+async function ownedRss(pid: number, renderer: boolean) {
+    const before = await readProc(pid, 'stat', 8192);
+    const status = await readProc(pid, 'status', 32768);
+    const after = await readProc(pid, 'stat', 8192);
+    if (renderer) {
+        assert.match(status, /^NoNewPrivs:[ \t]+1[ \t]*$/m);
+        assert.match(status, /^Seccomp:[ \t]+2[ \t]*$/m);
+    }
+    return observeAppImageProcess(pid, before, status, after);
 }
 
 async function main() {
@@ -335,6 +375,55 @@ async function main() {
                     ].settle(input.n),
                 { bridge, n },
             );
+        phase = 'memory-ready';
+        const profileToken = randomBytes(16).toString('hex');
+        const physicalProfile = await fs.lstat(profile, { bigint: true });
+        assert.ok(physicalProfile.isDirectory() && !physicalProfile.isSymbolicLink());
+        const observedBuild = await desktop.evaluate(({ app }) => ({
+            executable: process.execPath,
+            asar: app.getAppPath(),
+            electron: process.versions.electron,
+            chrome: process.versions.chrome,
+            node: process.versions.node,
+            platform: process.platform,
+            arch: process.arch,
+            packageApp: app.isPackaged,
+        }));
+        const executable = await fs.realpath(observedBuild.executable),
+            asar = await fs.realpath(observedBuild.asar);
+        assert.ok(executable === observedBuild.executable && asar === observedBuild.asar);
+        assert.equal(path.basename(asar), 'app.asar');
+        assert.ok(
+            path.basename(path.dirname(asar)) === 'resources' &&
+                path.dirname(path.dirname(asar)) === path.dirname(executable),
+        );
+        assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
+        const executableBytes = await identity(executable, 512n * 1024n * 1024n);
+        const asarBytes = await identity(asar, 512n * 1024n * 1024n);
+        const started = performance.now();
+        const snapshots = [];
+        const checkpoint = async (stage: 'ready' | 'cancel-joined' | 'save-joined') => {
+            const pids = await desktop.evaluate(({ app, BrowserWindow }) => {
+                const windows = BrowserWindow.getAllWindows();
+                if (
+                    windows.length !== 1 ||
+                    windows[0].webContents.getURL() !== 'app://bundle/index.html'
+                )
+                    throw Error('Expected one exact native application window.');
+                const renderer = windows[0].webContents.getOSProcessId();
+                if (!app.getAppMetrics().some((item) => item.pid === renderer))
+                    throw Error('Renderer missing from owned app metrics.');
+                return { main: process.pid, renderer };
+            });
+            assert.ok(pids.main === live.pid && pids.renderer !== live.pid);
+            const main = await ownedRss(pids.main, false);
+            assert.equal(main.ppid, live.ppid);
+            const renderer = await ownedRss(pids.renderer, true);
+            const elapsedMs = Math.round(performance.now() - started);
+            return { stage, elapsedMs, main, renderer };
+        };
+        snapshots.push(await checkpoint('ready'));
+
         phase = 'cancel';
         await expect(view.getByText('Export cancelled.', { exact: true })).toHaveCount(0);
         possiblyBusy = true;
@@ -352,6 +441,9 @@ async function main() {
         assert.deepEqual(await fs.readdir(output), ['cancelled.json']);
         assert.deepEqual(await identity(cancelledPath, 1024n), original);
         assert.deepEqual(await fs.readFile(cancelledPath), old);
+
+        phase = 'memory-cancel-joined';
+        snapshots.push(await checkpoint('cancel-joined'));
 
         phase = 'positive-control';
         await assert.rejects(fs.lstat(savedPath), { code: 'ENOENT' });
@@ -379,6 +471,21 @@ async function main() {
         );
         assert.deepEqual((await fs.readdir(output)).sort(), ['cancelled.json', 'saved.json']);
         assert.deepEqual(await identity(cancelledPath, 1024n), original);
+
+        phase = 'memory-save-joined';
+        snapshots.push(await checkpoint('save-joined'));
+        phase = 'memory-custody';
+        assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
+        assert.deepEqual(await identity(executable, 512n * 1024n * 1024n), executableBytes);
+        assert.deepEqual(await identity(asar, 512n * 1024n * 1024n), asarBytes);
+        const sameProfile = await fs.lstat(profile, { bigint: true });
+        assert.ok(
+            sameProfile.isDirectory() &&
+                !sameProfile.isSymbolicLink() &&
+                sameProfile.dev === physicalProfile.dev &&
+                sameProfile.ino === physicalProfile.ino &&
+                sameProfile.uid === physicalProfile.uid,
+        );
 
         phase = 'shutdown';
         await desktop.evaluate(
@@ -410,6 +517,47 @@ async function main() {
             flag: 'wx',
             mode: 0o600,
         });
+        const runtime = {
+            platform: observedBuild.platform,
+            arch: observedBuild.arch,
+            electron: observedBuild.electron,
+            node: observedBuild.node,
+            chrome: observedBuild.chrome,
+            executableSHA256: executableBytes.sha256,
+            asarSHA256: asarBytes.sha256,
+            sandbox: true,
+            packageApp: observedBuild.packageApp,
+        };
+        const binding = {
+            source: {
+                version: live.version,
+                commit: process.env.GITHUB_SHA,
+                tree: process.env.HUB_TEST_SOURCE_TREE,
+                runId: process.env.GITHUB_RUN_ID,
+                runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+            },
+            package: record.package,
+            runtime,
+            profileToken,
+        };
+        const memory = Buffer.from(
+            JSON.stringify({
+                schemaVersion: 1,
+                kind: 'appimage-native-process-memory-observation',
+                status: 'diagnostic-only',
+                releaseAcceptance: false,
+                measuredCoverage: false,
+                ...binding,
+                samples: snapshots,
+                termination: { scope: 'direct-child-only', code: 0, signal: null },
+            }) + '\n',
+        );
+        consumeAppImageMemoryObservation(memory, binding);
+        await fs.writeFile(path.join(root, 'native-memory-observation.json'), memory, {
+            flag: 'wx',
+            mode: 0o600,
+        });
+        console.log('HUB_APPIMAGE_NATIVE_MEMORY_OBSERVATION_DIAGNOSTIC_PASSED');
         console.log('HUB_APPIMAGE_NATIVE_CANCEL_BEFORE_WRITE_DIAGNOSTIC_PASSED');
     } catch (problem) {
         let closure = 'retained-unverified';
