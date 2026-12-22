@@ -1,0 +1,17 @@
+name: v0.6.0 transitive fixture verification
+on:
+    push:
+        branches: [ci/v060-transitive-verification-20261222]
+permissions:
+    contents: read
+jobs:
+    windows-build:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        uses: ./.github/workflows/windows-portable.yml
+    web-gateway-build:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        uses: ./.github/workflows/verify-website.yml
