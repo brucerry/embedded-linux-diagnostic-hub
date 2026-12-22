@@ -32,7 +32,10 @@ function fixture(text = '{"value":"kept"}') {
         entered = resolve;
     });
     const handle: any = {
-        stat: async () => ({ ...node }),
+        stat: async (options: unknown) => {
+            assert.deepEqual(options, { bigint: true });
+            return { ...node };
+        },
         async read(buffer: Buffer, offset: number, length: number, position: number) {
             calls.push(['read', length, position]);
             reads++;
@@ -57,7 +60,8 @@ function fixture(text = '{"value":"kept"}') {
         },
     };
     const io: any = {
-        async lstat(file: string) {
+        async lstat(file: string, options: unknown) {
+            assert.deepEqual(options, { bigint: true });
             calls.push(['lstat', file]);
             if (controls.absent) throw Object.assign(Error('missing'), { code: 'ENOENT' });
             return { ...pathNode };
@@ -287,4 +291,26 @@ test('real Node file-handle path reads owned synthetic multi-chunk JSON with out
     assert.equal((await lstat(file)).size, Buffer.byteLength(JSON.stringify(value)));
     t.diagnostic('Retained owned synthetic metadata directory: ' + directory);
     // No unlink/rm/rmdir: all test-created files remain for inspection.
+});
+
+test('large exact NTFS file IDs are accepted without rounded identity comparisons', async () => {
+    const f = fixture();
+    const id = 2n ** 56n;
+    f.node.ino = id;
+    assert.deepEqual(await boundedSetupJSON('/owned/metadata.json', 64, f.io), { value: 'kept' });
+    const replaced = fixture();
+    replaced.node.ino = id;
+    replaced.controls.openHook = () => {
+        replaced.node.ino = id + 1n;
+    };
+    await assert.rejects(
+        boundedSetupJSON('/owned/metadata.json', 64, replaced.io),
+        /identity changed/,
+    );
+    assert.equal(replaced.reads(), 0);
+    assert.equal(replaced.closes(), 1);
+    const rounded = fixture();
+    rounded.node.ino = Number(id);
+    await assert.rejects(boundedSetupJSON('/owned/metadata.json', 64, rounded.io), /Unsafe/);
+    assert.equal(rounded.closes(), 0);
 });

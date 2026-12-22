@@ -70,8 +70,8 @@ function markedInstallation(root: string): boolean {
 
 function regularMetadata(root: string, filename: string, bound: number) {
     const file = path.join(root, filename);
-    const stat = lstatSync(file);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > bound)
+    const stat = lstatSync(file, { bigint: true });
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > BigInt(bound))
         throw Error('Installed setup metadata is unsafe or exceeds its bound.');
     const bytes = readSetupMetadataBytesSync(file, bound, physicalFS, stat);
     if (bytes.length > bound) throw Error('Installed setup metadata exceeds its bound.');
