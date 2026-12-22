@@ -1,0 +1,70 @@
+name: Hub complementary Windows and Linux verification
+on:
+    push:
+        branches: [ci/v060-platform-contracts-20261222]
+permissions:
+    contents: read
+jobs:
+    verify:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, ubuntu-latest]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 35
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact candidate and complementary test scope
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 581de0d9b887343859880e0b2eb97172ae5b9458
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-platform-contracts.yml scripts/lib/final-web-startup-producer.mjs scripts/lib/platform-test-plan.mjs scripts/test-platform-suite.mjs tests/macos-payload-identity.test.ts tests/memory-product-current-source.test.ts tests/platform-test-plan.test.ts)
+            - name: Establish physical Windows temporary directory
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Verify all Linux and portable contracts
+              if: runner.os == 'Linux'
+              run: npm run verify
+            - name: Verify Windows formatting, types and audited updater cases
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  npm run format:check
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run typecheck
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run test:updater-memory
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Verify Windows and portable contracts without dropping Linux coverage
+              if: runner.os == 'Windows'
+              run: node scripts/test-platform-suite.mjs
+            - name: Verify remaining Windows contract suites
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  npm run test:catalog-boundary
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run test:gateway-format
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run test:macos-package-contract
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

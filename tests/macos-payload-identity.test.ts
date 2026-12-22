@@ -144,23 +144,31 @@ async function populate(root: string) {
         mode: 0o644,
     });
 }
-test('real owned scratch files produce independent full-byte inventory and detect changed main bytes', async (t) => {
-    const root = await owned(t),
-        a = path.join(root, 'a.app'),
-        b = path.join(root, 'b.app');
-    await populate(a);
-    await populate(b);
-    const original = macPayloadIdentity(await inventoryMacPayload(a));
-    validateMacPayloadIdentity(macPayloadIdentity(await inventoryMacPayload(b)), original);
-    assert.equal(original.asarSHA256, sha(Buffer.alloc(70001, 42)));
-    await writeFile(
-        path.join(b, 'Contents/MacOS/Diagnostic Hub'),
-        'ALTERED_DATA_NOT_EXECUTABLE_CODE',
-    );
-    const changed = macPayloadIdentity(await inventoryMacPayload(b));
-    assert.notEqual(changed.inventorySHA256, original.inventorySHA256);
-    assert.throws(() => validateMacPayloadIdentity(changed, original));
-});
+test(
+    'real owned scratch files produce independent full-byte inventory and detect changed main bytes',
+    {
+        skip:
+            process.platform === 'win32' &&
+            'Requires physical POSIX executable bits and links; verified on Linux/macOS.',
+    },
+    async (t) => {
+        const root = await owned(t),
+            a = path.join(root, 'a.app'),
+            b = path.join(root, 'b.app');
+        await populate(a);
+        await populate(b);
+        const original = macPayloadIdentity(await inventoryMacPayload(a));
+        validateMacPayloadIdentity(macPayloadIdentity(await inventoryMacPayload(b)), original);
+        assert.equal(original.asarSHA256, sha(Buffer.alloc(70001, 42)));
+        await writeFile(
+            path.join(b, 'Contents/MacOS/Diagnostic Hub'),
+            'ALTERED_DATA_NOT_EXECUTABLE_CODE',
+        );
+        const changed = macPayloadIdentity(await inventoryMacPayload(b));
+        assert.notEqual(changed.inventorySHA256, original.inventorySHA256);
+        assert.throws(() => validateMacPayloadIdentity(changed, original));
+    },
+);
 test('real archive byte sampler hashes only inert fixture bytes and joins its descriptor', async (t) => {
     const root = await owned(t),
         file = path.join(root, 'inert.zip'),
@@ -168,24 +176,32 @@ test('real archive byte sampler hashes only inert fixture bytes and joins its de
     await writeFile(file, bytes);
     assert.deepEqual(await sampleMacArchive(file), { bytes: bytes.length, sha256: sha(bytes) });
 });
-test('owned safe links are inventoried as links while escaping links and hardlinked files refuse', async (t) => {
-    const root = await owned(t),
-        app = path.join(root, 'a.app');
-    await populate(app);
-    await symlink('app.asar', path.join(app, 'Contents/Resources/alias'));
-    assert.equal(
-        (await inventoryMacPayload(app)).find((r: any) => r.path.endsWith('/alias'))?.kind,
-        'symlink',
-    );
-    await writeFile(path.join(root, 'outside'), 'INERT_OUTSIDE_OWNED_CANARY');
-    await symlink('../outside', path.join(app, 'escape'));
-    await assert.rejects(inventoryMacPayload(app), /escapes bundle/);
-    // Separate fresh bundle; neither retained/user data nor the escaping-link fixture is removed early.
-    const other = path.join(root, 'b.app');
-    await populate(other);
-    await link(path.join(other, 'Contents/Info.plist'), path.join(other, 'Contents/extra'));
-    await assert.rejects(inventoryMacPayload(other));
-});
+test(
+    'owned safe links are inventoried as links while escaping links and hardlinked files refuse',
+    {
+        skip:
+            process.platform === 'win32' &&
+            'Requires physical POSIX executable bits and links; verified on Linux/macOS.',
+    },
+    async (t) => {
+        const root = await owned(t),
+            app = path.join(root, 'a.app');
+        await populate(app);
+        await symlink('app.asar', path.join(app, 'Contents/Resources/alias'));
+        assert.equal(
+            (await inventoryMacPayload(app)).find((r: any) => r.path.endsWith('/alias'))?.kind,
+            'symlink',
+        );
+        await writeFile(path.join(root, 'outside'), 'INERT_OUTSIDE_OWNED_CANARY');
+        await symlink('../outside', path.join(app, 'escape'));
+        await assert.rejects(inventoryMacPayload(app), /escapes bundle/);
+        // Separate fresh bundle; neither retained/user data nor the escaping-link fixture is removed early.
+        const other = path.join(root, 'b.app');
+        await populate(other);
+        await link(path.join(other, 'Contents/Info.plist'), path.join(other, 'Contents/extra'));
+        await assert.rejects(inventoryMacPayload(other));
+    },
+);
 function archiveIO(change: string) {
     const bytes = Buffer.from('DATA'),
         stat = () => ({
