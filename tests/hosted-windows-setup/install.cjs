@@ -176,7 +176,31 @@ async function main() {
     async function observePage(marker, button) {
         for (let attempt = 0; attempt < 5 && samples < 25; attempt++) {
             await sleep(600); samples++;
-            const s = await invoke('observeSetupControls'); bound(s.root);
+            let s;
+            try { s = await invoke('observeSetupControls'); }
+            catch (problem) {
+                if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=sampling-failure nextId=0 nextMatch=0 captionMatch=0');
+                throw problem;
+            }
+            try { bound(s.root); }
+            catch (problem) {
+                if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=identity-mismatch nextId=0 nextMatch=0 captionMatch=0');
+                throw problem;
+            }
+            if (marker === 'welcome-body') {
+                const dialog = s.reason === 'no-root-dialog' ? 'absent' :
+                    s.reason === 'ambiguous-root-dialog' ? 'ambiguous' :
+                    s.reason === 'sampled' && s.association === 'owned-root-dialog' &&
+                        s.rootWindow?.pid === root.pid && /^[1-9][0-9]{0,19}$/.test(s.rootWindow.handle)
+                        ? 'owned-32770' : 'identity-mismatch';
+                const rows = dialog === 'owned-32770' && Array.isArray(s.controls) ? s.controls : [];
+                const nextId = rows.filter(x => x.visible && x.controlId === 1);
+                const next = nextId.filter(x => x.enabled && x.className === 'button' && x.label === 'next');
+                const caption = rows.filter(x => x.visible && x.className === 'static' && x.label === 'welcome-body');
+                const count = a => a.length === 0 ? '0' : a.length === 1 ? '1' : '2plus';
+                console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog='+dialog+
+                    ' nextId='+count(nextId)+' nextMatch='+count(next)+' captionMatch='+count(caption));
+            }
             if (s.reason === 'no-root-dialog') continue;
             assert.equal(s.association,'owned-root-dialog'); assert.equal(s.rootWindow.pid,root.pid);
             const b = s.controls.filter(x=>x.visible && x.controlId === 1);
@@ -186,7 +210,7 @@ async function main() {
             if (b.length === 1 && b[0].enabled && b[0].label === button && b[0].className === 'button' &&
                 (!marker || captions.length === 1)) return;
         }
-        throw Error('Owned expected page not observed');
+        throw Error(marker === 'welcome-body' ? 'SETUP_WELCOME_NOT_OBSERVED' : 'Owned expected page not observed');
     }
     for (const [i, marker] of ['welcome-body','application-location','options-maintenance'].entries()) {
         enter(marker); await observePage(marker,'next');

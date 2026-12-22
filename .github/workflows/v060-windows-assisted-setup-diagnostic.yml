@@ -3,7 +3,7 @@ name: Windows assisted Setup initial install diagnostic
 # Diagnostic only. Fresh hosted standard user and the actual committed assisted installer.
 on:
     push:
-        branches: [ci/v060-windows-assisted-setup-dos-image-20261222]
+        branches: [ci/v060-windows-assisted-setup-welcome-20261222]
 
 permissions:
     contents: read
@@ -17,7 +17,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-assisted-setup-dos-image-20261222' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-assisted-setup-welcome-20261222' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         defaults:
@@ -35,7 +35,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-assisted-setup-dos-image-20261222' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-assisted-setup-welcome-20261222' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -65,13 +65,13 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 1906a6c22ae1247c634ccc0d08ad4cd2e1b69095
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = de23d58a81fd607168b9160ef66162d0db04d4c6
+                  test "$(git rev-parse HEAD^)" = 1044a6d2d180ab4c5cd9a5d5372f52ae5c2cfbe4
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 6869fa1bfc9ec3abb8e9c6611a1926f218aa8419
                   test "$(git hash-object tests/native/windows-installer-authority/authority.cc)" = ded61864c66eaba50290e4fc89990f25d53d2842
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-windows-assisted-setup-diagnostic.yml \
-                    tests/hosted-windows-setup/run.ps1 \
-                    tests/native/windows-installer-authority/authority.cc)
+                    tests/hosted-windows-setup/install.cjs \
+                    tests/hosted-windows-setup/run.ps1)
             - name: Parse all reviewed Setup scripts before compiling or building
               run: |
                   $ErrorActionPreference = 'Stop'
