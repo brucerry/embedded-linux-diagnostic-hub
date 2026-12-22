@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { soakCoverage, viewerCoverage } from './memory-resource-core';
+import { requiredProductCoverage, viewerCoverage } from './memory-resource-core';
 
 export const aggregatePending: Record<string, string> = {};
-export const aggregateSupported = (viewer: boolean) =>
-    [...soakCoverage, ...(viewer ? viewerCoverage : [])].filter(
+export const aggregateSupported = (viewer: boolean, lane = 'gateway') =>
+    [...requiredProductCoverage(lane), ...(viewer ? viewerCoverage : [])].filter(
         (id) => !Object.hasOwn(aggregatePending, id),
     );
 export const serialLifecycleCoverage = {
