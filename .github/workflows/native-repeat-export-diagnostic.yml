@@ -1,0 +1,107 @@
+name: Apple Silicon Hub export destination custody diagnostic
+on:
+    push:
+        branches: [ci/v060-native-export-custody-20261222]
+permissions:
+    contents: read
+jobs:
+    native-repeat-export:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15
+        timeout-minutes: 22
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Verify catalog source and exact diagnostic inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(node --version)/$(node -p process.arch)" = v24.22.0/arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  test "$(git rev-parse HEAD^^{tree})" = 3e3ccdc6759078d8d04d586fff6666fbce482698
+                  test -z "$(git status --porcelain)"
+                  test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object electron/capture-store.ts)" = 4a5415babfcf9c9834cfa961b1052ad362912484
+                  test "$(git hash-object electron/capture-catalog.ts)" = 303737b05c866016b928795a486e842b64f8cf5a
+                  test "$(git hash-object electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+                  test "$(git hash-object shared/quit-cleanup.ts)" = a82fc8988dc91680aa9e14a2bb42110c82455a36
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/native-repeat-export-diagnostic.yml \
+                    tests/fixtures/memory-product-native-save-main-fixture.ts \
+                    tests/fixtures/native-aggregate-catalog-witness.ts \
+                    tests/fixtures/native-aggregate-export-hold.ts \
+                    tests/fixtures/native-aggregate-export-observation.ts \
+                    tests/fixtures/native-aggregate-export-witness.ts \
+                    tests/fixtures/native-aggregate-export-workload.ts \
+                    tests/fixtures/native-aggregate-repeat-main.patch \
+                    tests/fixtures/native-export-output-witness.d.mts \
+                    tests/fixtures/native-export-output-witness.mjs \
+                    tests/fixtures/native-memory-export-pair.ts \
+                    tests/native-aggregate-repeat-desktop.diagnostic.mts)
+                  cat <<'REVIEWED_FILES' | shasum -a 256 -c -
+                  c1099c1785a14f629121517a21abd8e3949b6922f381d3da0253cd5fd7945e61  tests/fixtures/memory-product-native-save-main-fixture.ts
+                  3632e18b325b255b34d73d1253e38f0f7b4cf7292b6dd05d8d4f630fce63a05b  tests/fixtures/native-aggregate-catalog-witness.ts
+                  f775cdd7d4ea1053a926ea4b02dbe5bf188047eef2b7e37a803222aff199a709  tests/fixtures/native-aggregate-export-hold.ts
+                  8ad0a94dbd48a1e952e3eb24dee0f06117e0bde65b67c694de8a695d4733744d  tests/fixtures/native-aggregate-export-observation.ts
+                  820b3132e749b040207d53273682d7471baaa45cfbb60ca97bd7382f1dd8d5b3  tests/fixtures/native-aggregate-export-witness.ts
+                  92ee6e543f3920c5b481747ee6a802665b4dbfe318dfff988c6026443281670b  tests/fixtures/native-aggregate-export-workload.ts
+                  d4bd73dd47a244239926e20e0ee8f29b1c17c382e610ec56a67a6be13452238d  tests/fixtures/native-aggregate-repeat-main.patch
+                  441c7214ee47635cc9fd842df7e464881e32ac64963a2b221ce6c1811d2a4174  tests/fixtures/native-export-output-witness.d.mts
+                  c0e620cc519235f53219ab52d4c269926e62617f73dad2655c6de6ad9f23e2bc  tests/fixtures/native-export-output-witness.mjs
+                  d5cff82c39dca04777f4d2c2056ec12e9706d7eb9661415f0a6f9f80560b72ca  tests/fixtures/native-memory-export-pair.ts
+                  7cb42c05c987088e6cb1ecf128b52b1ef4e2f3a991b0868da650e4703d2db98a  tests/native-aggregate-repeat-desktop.diagnostic.mts
+                  REVIEWED_FILES
+            - name: Install locked Electron and test the catalog custody controls
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-quit-npm-XXXXXXXX")"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
+                  node --import tsx --test tests/native-catalog-custody.test.ts
+            - name: Build isolated diagnostic main without changing renderer or preload
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  git apply --check --whitespace=error --unidiff-zero tests/fixtures/native-aggregate-repeat-main.patch
+                  git apply --whitespace=error --unidiff-zero tests/fixtures/native-aggregate-repeat-main.patch
+                  test "$(git diff --name-only)" = electron/main.ts
+                  test "$(git hash-object electron/main.ts)" = d0a8f0df31159fcb92bc51115cb267dd4135172c
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  npm run build
+                  test -s dist/index.html
+                  test -s dist-electron/preload.cjs
+                  node --check dist-electron/main.cjs
+            - name: Verify four native export cases preserve destination and quit normally
+              shell: bash
+              timeout-minutes: 4
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-results-save-XXXXXXXX")"
+                  scratch="$(cd "$scratch" && pwd -P)"
+                  chmod 700 "$scratch"
+                  mkdir -m 700 "$scratch/profile"
+                  export HUB_PRIVATE_RESULTS_SAVE_SMOKE="$scratch"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  node --import tsx tests/native-aggregate-repeat-desktop.diagnostic.mts | tee "$scratch/run.log"
+                  test "$(grep -Fxc 'HUB_NATIVE_REPEAT_EXPORT_CASE_WITNESSED cancelled' "$scratch/run.log")" = 2
+                  test "$(grep -Fxc 'HUB_NATIVE_REPEAT_EXPORT_CASE_WITNESSED read-failure' "$scratch/run.log")" = 2
+                  grep -Fxq 'HUB_NATIVE_REPEAT_EXPORT_DIAGNOSTIC_PASSED' "$scratch/run.log"
