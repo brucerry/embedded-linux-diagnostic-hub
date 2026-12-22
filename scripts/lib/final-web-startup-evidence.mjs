@@ -164,7 +164,12 @@ function validateObservation(value, build, expected, local) {
  * return a bounded stable read of the fixed evidence path, not a summary supplied by the producer.
  * Canonical reconstruction binds those parsed values to the already verified retained bytes.
  */
-export async function consumeFinalWebStartupEvidence(receipt, expected, readRetainedJSON) {
+export async function consumeFinalWebStartupEvidence(
+    receipt,
+    expected,
+    readRetainedJSON,
+    verifyStartupCase,
+) {
     assert.equal(expected.scope, 'web');
     assert.equal(receipt.scope, 'web');
     async function retained(caseId, file, maximum) {
@@ -235,7 +240,14 @@ export async function consumeFinalWebStartupEvidence(receipt, expected, readReta
             'web/' + engine + '-startup.json',
             1024 ** 2,
         );
-        validateFinalWebStartupObservation(observation.value, build, {
+        // Preserve the outer receipt byte hash and length for PID1 lineage.
+        const startup =
+            verifyStartupCase === undefined
+                ? observation
+                : { ...observation, value: await verifyStartupCase(engine, observation.value) };
+        if (verifyStartupCase !== undefined)
+            assert.deepEqual(startup.value, observation.value.observation);
+        validateFinalWebStartupObservation(startup.value, build, {
             ...expected,
             engine,
             browserVersion: receipt.browserVersions[engine],
@@ -256,7 +268,7 @@ export async function consumeFinalWebStartupEvidence(receipt, expected, readReta
             const joined = inspectFinalWebPID1Retirement(
                 retirement.value,
                 direct,
-                observation,
+                startup,
                 { ...expected, engine },
                 build,
             );
