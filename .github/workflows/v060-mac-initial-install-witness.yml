@@ -1,7 +1,7 @@
 name: Mac initial-install staged payload witness
 on:
     push:
-        branches: [ci/v060-mac-initial-install-witness-20261222]
+        branches: [ci/v060-mac-initial-install-witness-browser-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,18 +26,14 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 109a3a63a06daba5a7709bf3916bc398a82486a5
+                  test "$(git rev-parse HEAD^)" = 0155452a2ef8f5d392256d768de294ce5bc3466c
                   test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
-                    .github/workflows/v060-mac-initial-install-witness.yml \
-                    scripts/lib/installer-lifecycle-evidence.mjs \
-                    scripts/lib/macos-install-payload-evidence.mjs \
-                    tests/macos-install-payload-evidence.test.mjs \
-                    tests/macos-installer-smoke.mjs)
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-mac-initial-install-witness.yml)
             - run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
             - run: node --test tests/macos-install-payload-evidence.test.mjs
             - run: npm run build
+            - run: npx playwright install chromium
             - run: node scripts/generate-macos-icon.mjs
             - name: Build and validate complete native package
               shell: bash
