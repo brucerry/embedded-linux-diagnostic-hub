@@ -1,7 +1,7 @@
 name: Linux installed offline launch and busy refusal diagnostic
 on:
     push:
-        branches: [ci/v060-menu-closed-inventory-fixed-20261222]
+        branches: [ci/v060-menu-identity-detail-20261222]
 permissions:
     contents: read
 jobs:
@@ -34,20 +34,11 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 55fd4441a4ecacee5ad2b8f34c195c2ac3fa505f
-                  test "$(git rev-parse HEAD^^{tree})" = 0dc47b839fba8bac71118831d50be0600aa77c52
+                  test "$(git rev-parse HEAD^)" = 46eaa2f3584b5af8d736a3558a66bf014d675f90
+                  test "$(git rev-parse HEAD^^{tree})" = dd1ac4b52b328edf63fee4fc6a0f4a03d6bd7c87
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/linux-menu-offline-busy-diagnostic.yml \
-                    electron/linux-initial-uninstall.ts \
-                    electron/linux-native-backend.ts \
-                    electron/linux-permanent-setup.ts \
-                    scripts/ci/linux-menu-packaged-envelope.mts \
-                    scripts/ci/linux-menu-packaged-install-pty.py \
-                    scripts/ci/linux-offline-display-probe.py \
-                    scripts/ci/linux-post-close-inventory.py \
-                    scripts/lib/linux-menu-diagnostic-record.mjs \
-                    tests/linux-initial-uninstall.test.ts \
-                    tests/linux-menu-diagnostic-record.test.mjs)
+                    electron/linux-native-backend.ts)
                   test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
