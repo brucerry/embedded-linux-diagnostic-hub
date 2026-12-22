@@ -12,6 +12,48 @@ const sha = /^[a-f0-9]{64}$/;
 const held = new Set();
 const engines = ['chromium', 'firefox', 'webkit'];
 
+const failurePhases = new Set([
+    'cli-admission',
+    'selected-archive',
+    'coherent-job-selection',
+    'output-directory',
+    'namespace-admission',
+    'baseline-census',
+    'engine-launch',
+    'direct-child-handle',
+    'sandbox-argv',
+    'direct-child-stat',
+    'direct-executable-link',
+    'direct-executable-stat',
+    'direct-executable-descriptor',
+    'direct-executable-recheck',
+    'loopback-endpoint',
+    'engine-connect',
+    'private-context',
+    'private-page',
+    'archive-startup-observation',
+    'active-namespace-census',
+    'sdk-context-close',
+    'sdk-browser-disconnect',
+    'sdk-server-close',
+    'direct-child-exit-close',
+    'post-close-census',
+    'receipt-consistency',
+    'retain-startup',
+    'retain-retirement',
+    'output-custody',
+]);
+
+/** Fixed diagnostic labels only. Callers never include raw errors, paths or process output. */
+export function webRetirementFailureTag(engine, phase) {
+    return (
+        'WEB_RETIREMENT_ENGINE=' +
+        (engines.includes(engine) ? engine : 'unclassified') +
+        ' WEB_RETIREMENT_PHASE=' +
+        (failurePhases.has(phase) ? phase : 'unclassified')
+    );
+}
+
 function keys(value, expected) {
     assert.ok(value && typeof value === 'object' && !Array.isArray(value));
     assert.deepEqual(Object.keys(value).sort(), [...expected].sort());
@@ -49,14 +91,17 @@ function sameBinary(a, b) {
         assert.equal(a[key], b[key], 'Selected executable object changed.');
 }
 
-async function readDirectExecutable(pid, anchor) {
+async function readDirectExecutable(pid, anchor, mark) {
     const link = '/proc/' + pid + '/exe';
+    mark('direct-executable-link');
     const executable = await fs.readlink(link);
     assert.ok(path.posix.isAbsolute(executable) && !executable.endsWith(' (deleted)'));
     assert.equal(await fs.realpath(executable), executable);
+    mark('direct-executable-stat');
     const before = await fs.stat(link, { bigint: true });
     sameBinary(before, await fs.lstat(executable, { bigint: true }));
     assert.ok(before.size > 0n && before.size <= BigInt(exeLimit) && before.mode & 0o111n);
+    mark('direct-executable-descriptor');
     const handle = await fs.open(executable, constants.O_RDONLY | constants.O_NOFOLLOW);
     const hash = createHash('sha256');
     let total = 0;
@@ -72,6 +117,7 @@ async function readDirectExecutable(pid, anchor) {
         }
         assert.equal(total, Number(before.size));
         sameBinary(before, await handle.stat({ bigint: true }));
+        mark('direct-executable-recheck');
         sameBinary(before, await fs.stat(link, { bigint: true }));
         sameBinary(before, await fs.lstat(executable, { bigint: true }));
         assert.equal(await fs.readlink(link), executable);
@@ -192,7 +238,12 @@ function oneClose(child, event) {
  * with a proc mount for that namespace, and one fresh browser; no force-close or retry.
  * The observed process is the direct launcher binary, not an inventory of loaded code.
  */
-export async function observeLinuxWebRetirement({ engine, type, observe }) {
+export async function observeLinuxWebRetirement({ engine, type, observe, onPhase = () => {} }) {
+    let firstFailed = false;
+    const mark = (phase) => {
+        if (!firstFailed) onPhase(phase);
+    };
+    mark('namespace-admission');
     assert.equal(process.platform, 'linux');
     assert.equal(process.pid, 1, 'Browser qualification requires a private PID namespace init.');
     assert.ok(process.getuid() > 0, 'Root browser is unsupported.');
@@ -203,17 +254,20 @@ export async function observeLinuxWebRetirement({ engine, type, observe }) {
     assert.ok(match);
     const self = await processIdentity(1);
     const anchor = { pid: 1, startTicks: self.startTicks, namespaceInode: match[1] };
+    mark('baseline-census');
     const baselinePids = await consecutiveEmpty(anchor);
     // Retain each adopted owner before fallible checks or the next acquisition.
     // On a failure, no destructive or second close is attempted.
     const owner = {};
     held.add(owner);
+    mark('engine-launch');
     const server = await type.launchServer({
         headless: true,
         host: '127.0.0.1',
         ...(engine === 'chromium' ? { chromiumSandbox: true, channel: 'chromium' } : {}),
     });
     owner.server = server;
+    mark('direct-child-handle');
     const child = server.process();
     owner.child = child;
     assert.ok(Number.isSafeInteger(child.pid) && child.pid > 1);
@@ -225,51 +279,69 @@ export async function observeLinuxWebRetirement({ engine, type, observe }) {
     server.once('close', () => {
         serverClosed = true;
     });
+    mark('sandbox-argv');
     assert.ok(
         child.spawnargs.every(
             (arg) => !/^--(?:no-sandbox|disable-setuid-sandbox)(?:=|$)/.test(arg),
         ),
     );
+    mark('direct-child-stat');
     const first = await processIdentity(child.pid);
     assert.equal(first.parent, 1);
     assert.notEqual(first.state, 'Z');
-    const executable = await readDirectExecutable(child.pid, first);
+    const executable = await readDirectExecutable(child.pid, first, mark);
+    mark('loopback-endpoint');
     const endpoint = new URL(server.wsEndpoint());
     assert.equal(endpoint.protocol, 'ws:');
     assert.equal(endpoint.hostname, '127.0.0.1');
+    mark('engine-connect');
     const browser = await type.connect(endpoint.toString());
     owner.browser = browser;
     let browserDisconnected = false;
     browser.once('disconnected', () => {
         browserDisconnected = true;
     });
+    mark('private-context');
     const context = await browser.newContext();
     owner.context = context;
     let contextClosed = false;
     context.once('close', () => {
         contextClosed = true;
     });
+    mark('private-page');
     const page = await context.newPage();
     owner.page = page;
     let startup, activePids;
     try {
+        mark('archive-startup-observation');
         startup = await observe(page, browser.version());
         assert.ok(Buffer.isBuffer(startup) && startup.length > 0 && startup.length <= 1024 ** 2);
         assert.equal(page.isClosed(), true, 'Startup producer did not retire its admitted page.');
+        mark('active-namespace-census');
         await assertObserver(anchor);
         activePids = await namespaceCensus();
         assert.ok(activePids.includes(child.pid));
         const current = await processIdentity(child.pid);
         assert.equal(current.parent, 1);
         assert.equal(current.startTicks, first.startTicks);
+    } catch (error) {
+        firstFailed = true; // Do not hide the originating failure behind later closure.
+        throw error;
     } finally {
+        mark('sdk-context-close');
         await context.close();
+        mark('sdk-browser-disconnect');
         await browser.close();
+        mark('sdk-server-close');
         await server.close();
     }
+    mark('direct-child-exit-close');
     const directExit = await exit,
         directClose = await close;
+    ordinarySuccess(directExit);
+    ordinarySuccess(directClose);
     assert.equal(browser.isConnected(), false);
+    mark('post-close-census');
     const value = {
         schemaVersion: 1,
         engine,
@@ -289,6 +361,7 @@ export async function observeLinuxWebRetirement({ engine, type, observe }) {
         sdk: { pageClosed: page.isClosed(), contextClosed, browserDisconnected, serverClosed },
         releaseAcceptance: false,
     };
+    mark('receipt-consistency');
     validateLinuxWebRetirement(value, { engine, startupSHA256: value.startupSHA256 });
     held.delete(owner);
     return { retirement: value, startup };

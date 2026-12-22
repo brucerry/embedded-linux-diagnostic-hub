@@ -6,7 +6,7 @@ import { observeLinuxWebRetirement } from '../scripts/lib/linux-web-namespace-re
 
 assert.equal(process.pid, 1);
 const scenario = process.argv[2];
-assert.ok(['normal', 'still-active'].includes(scenario));
+assert.ok(['normal', 'still-active', 'first-failure'].includes(scenario));
 let additionalChild;
 let additionalClose;
 const server = new EventEmitter();
@@ -48,8 +48,12 @@ const type = {
         return browser;
     },
 };
+let phase;
 const observed = observeLinuxWebRetirement({
     engine: 'firefox',
+    onPhase(value) {
+        phase = value;
+    },
     type,
     async observe() {
         if (scenario === 'still-active') {
@@ -57,6 +61,7 @@ const observed = observeLinuxWebRetirement({
             additionalClose = once(additionalChild, 'close');
             await once(additionalChild, 'spawn');
         }
+        if (scenario === 'first-failure') throw Error('test-first-observation-failure');
         page.closed = true;
         return Buffer.from('not a startup receipt');
     },
@@ -65,8 +70,12 @@ if (scenario === 'normal') {
     const result = await observed;
     assert.equal(result.retirement.directBrowser.executable.basename, 'sleep');
     assert.equal(result.retirement.releaseAcceptance, false);
-} else {
+} else if (scenario === 'still-active') {
     await assert.rejects(observed, /namespace is not quiescent/);
+    assert.equal(phase, 'post-close-census');
     assert.deepEqual(await additionalClose, [0, null]);
+} else {
+    await assert.rejects(observed, /test-first-observation-failure/);
+    assert.equal(phase, 'archive-startup-observation');
 }
 console.log('Physical kernel namespace probe passed; browser and startup are test doubles.');

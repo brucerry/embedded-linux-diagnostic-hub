@@ -1,7 +1,7 @@
 name: Current final-scope Web archive and native namespace retirement
 on:
     push:
-        branches: [ci/v060-web-namespace-retirement-20261222]
+        branches: [ci/v060-web-retirement-phase-20261222]
 permissions:
     contents: read
 jobs:

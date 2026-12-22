@@ -4,6 +4,7 @@ import {
     observeLinuxWebRetirement,
     parseLinuxProcIdentity,
     validateLinuxWebRetirement,
+    webRetirementFailureTag,
 } from '../scripts/lib/linux-web-namespace-retirement.mjs';
 
 test('Linux proc parses real comm end and independently retained start ticks', () => {
@@ -108,5 +109,16 @@ test('ordinary Node process cannot dispatch a browser without kernel PID namespa
             },
         }),
         /private PID namespace init/,
+    );
+});
+
+test('failure report admits only fixed engine and phase enums', () => {
+    assert.equal(
+        webRetirementFailureTag('chromium', 'engine-launch'),
+        'WEB_RETIREMENT_ENGINE=chromium WEB_RETIREMENT_PHASE=engine-launch',
+    );
+    assert.equal(
+        webRetirementFailureTag('/private/engine', 'secret\nlog'),
+        'WEB_RETIREMENT_ENGINE=unclassified WEB_RETIREMENT_PHASE=unclassified',
     );
 });
