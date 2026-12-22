@@ -1,9 +1,12 @@
+import { downloadJoinedNativeReport } from './memory-product-joined-report-reader';
 import { prepareNativeBuild } from './memory-product-native-preparation';
-import { nativeObserverBuildPlugin } from './memory-product-current-observer';
-import { verifyNativeMainSources } from './memory-product-current-observer';
-import { verifyProductHostSources } from './memory-product-current-observer';
+import { nativeObserverBuildPlugin } from './memory-product-candidate-observer';
+import { verifyNativeMainSources } from './memory-product-candidate-observer';
+import { verifyProductHostSources } from './memory-product-candidate-observer';
 import { productStartup } from './memory-product-startup';
 import fs from 'node:fs/promises';
+import { constants as fsFlags, type BigIntStats } from 'node:fs';
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
@@ -15,7 +18,7 @@ import { sshQualificationProfile } from './memory-resource-ssh-profile';
 import type { ProcessSample } from './memory-resource-verdict';
 import type {} from './memory-product-app';
 import { runNativeCleanup } from './memory-product-native-cleanup';
-import { assertProductNativeShutdown } from './memory-product-current-observer';
+import { assertProductNativeShutdown } from './memory-product-candidate-observer';
 import type { AggregateWindowTransition } from './memory-product-aggregate-contract';
 
 export async function createProductNative(options: {
@@ -26,6 +29,8 @@ export async function createProductNative(options: {
     coldStart?: boolean;
     emit(stage: string, data: unknown): Promise<void>;
 }) {
+    if(process.platform!=='darwin'||process.arch!=='arm64'||process.env.HUB_PRIVATE_CANDIDATE_NATIVE_RUN!=='1')
+        throw Error('Candidate native runtime is restricted to explicitly admitted hosted Apple Silicon.');
     const admit = productStartup(options);
     admit();
     if (!options.profile || !path.isAbsolute(options.profile))
@@ -76,7 +81,7 @@ export async function createProductNative(options: {
         directories: async () => {
             await fs.mkdir(desktop, { recursive: true });
             await fs.mkdir(options.profile, { recursive: true });
-            await fs.mkdir(downloads, { recursive: true });
+            await fs.mkdir(downloads, { recursive: true, mode:0o700 });
         },
         renderer: async () => {
             await options.emit(
@@ -88,7 +93,7 @@ export async function createProductNative(options: {
                         '--mode',
                         'desktop',
                         '--config',
-                        'tests/fixtures/memory-product.vite.mts',
+                        'tests/fixtures/memory-product-candidate.vite.mts',
                     ],
                     {
                         ...process.env,
@@ -147,6 +152,7 @@ export async function createProductNative(options: {
             ...environment,
             HUB_PRODUCT_NATIVE_EXIT: exitFile,
             HUB_PRODUCT_NATIVE_DOWNLOADS: downloads,
+            HUB_PRIVATE_AGGREGATE_REPORT_JOIN:'1',
         },
     });
     const child = application.process();
@@ -315,53 +321,62 @@ export async function createProductNative(options: {
             sshProfile: profile,
             initial: await snapshot(),
         });
+        let warmupSelectedJsonStarted = false;
+        type ReportWitness = Awaited<ReturnType<typeof nativeReportWithReceipt>>['witness'];
+        const privateFileIdentity = (s: BigIntStats) => [
+            s.dev,s.ino,s.mode,s.uid,s.nlink,s.size,s.mtimeNs,s.ctimeNs,
+        ];
+        let selectedWarmupSave: {witness: ReportWitness; identity: bigint[]} | undefined;
+        async function nativeReportWithReceipt(extension:string,action:()=>Promise<void>) {
+            const result=await downloadJoinedNativeReport(application,page,downloads,extension,action);
+            await options.emit('actual-native-results-file',{
+                ...result.receipt,
+                scope:'Private candidate actual Save join and matching independent file digest; no measured coverage.',
+            });
+            return {bytes:result.bytes,witness:result.witness};
+        }
         return {
             page,
             root,
             version: metadata.version,
             application,
             async reportDownload(extension: string, action: () => Promise<void>) {
-                if (!['json', 'csv', 'md', 'txt'].includes(extension))
-                    throw Error('Unknown native report format.');
-                const file = path.join(downloads, 'report-' + cryptoRandomId() + '.' + extension);
+                return (await nativeReportWithReceipt(extension,action)).bytes;
+            },
+            /** Private warmup only. Normal report downloads cannot populate this slot. */
+            async reportWarmupSelectedJson(action: () => Promise<void>) {
+                if (warmupSelectedJsonStarted)
+                    throw Error('Private warmup selected Save already attempted.');
+                warmupSelectedJsonStarted=true;
+                const saved=await nativeReportWithReceipt('json',action);
+                const info=await fs.lstat(saved.witness.file,{bigint:true});
+                assert.ok(info.isFile() && info.nlink===1n && info.size===BigInt(saved.witness.bytes));
+                selectedWarmupSave={witness:saved.witness,identity:privateFileIdentity(info)};
+                return saved;
+            },
+            async recheckWarmupSelectedJson(witness: ReportWitness) {
+                const saved=selectedWarmupSave;
+                assert.ok(saved && witness===saved.witness && witness.extension==='json');
+                assert.equal(path.dirname(witness.file),downloads);
+                assert.ok(fsFlags.O_NOFOLLOW && witness.bytes > 0 && witness.bytes <= 16*1024**2);
+                assert.equal(await application.firstWindow({timeout:10000}),page);
+                const fd=await fs.open(witness.file,fsFlags.O_RDONLY|fsFlags.O_NOFOLLOW|fsFlags.O_NONBLOCK);
                 try {
-                    await fs.lstat(file);
-                    throw Error('Private native report output already exists.');
-                } catch (error) {
-                    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+                    assert.deepEqual(privateFileIdentity(await fd.stat({bigint:true})),saved.identity);
+                    const bytes=Buffer.alloc(witness.bytes);
+                    let n=0;
+                    while(n<bytes.length) {
+                        const {bytesRead}=await fd.read(bytes,n,bytes.length-n,n);
+                        assert.ok(bytesRead>0);
+                        n+=bytesRead;
+                    }
+                    assert.deepEqual(privateFileIdentity(await fd.stat({bigint:true})),saved.identity);
+                    assert.deepEqual(privateFileIdentity(await fs.lstat(witness.file,{bigint:true})),saved.identity);
+                    assert.equal(createHash('sha256').update(bytes).digest('hex'),witness.sha256);
+                } finally {
+                    await fd.close();
                 }
-                await application.evaluate(
-                    (_electron, file) =>
-                        (globalThis as any).__memoryNativeQualification.prepareReport(file),
-                    file,
-                );
-                await action();
-                const bound = Date.now() + 10000;
-                while (true) {
-                    const status = await application.evaluate(() =>
-                        (globalThis as any).__memoryNativeQualification.reportStatus(),
-                    );
-                    if (status?.invoked && (await snapshot()).capture?.owners.export === 0) break;
-                    if (Date.now() >= bound)
-                        throw Error('Actual native report export did not join.');
-                    await new Promise((resolve) => setTimeout(resolve, 20));
-                }
-                const receipt = await application.evaluate(() =>
-                    (globalThis as any).__memoryNativeQualification.finishReport(),
-                );
-                if (!receipt.invoked || receipt.file !== file)
-                    throw Error('Native trusted destination was not invoked.');
-                const stat = await fs.lstat(file);
-                if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 128 * 1024 ** 2)
-                    throw Error('Native report file is invalid/oversized.');
-                const bytes = await fs.readFile(file);
-                await options.emit('actual-native-results-file', {
-                    ...receipt,
-                    bytes: bytes.length,
-                    sha256: createHash('sha256').update(bytes).digest('hex'),
-                    scope: 'Actual UI/IPC/native store/export writer; private deterministic trusted-main destination replaces only Save selection, not the report pipeline.',
-                });
-                return bytes;
+                assert.equal(await application.firstWindow({timeout:10000}),page);
             },
             readFault: {
                 realm: 'native-main' as const,

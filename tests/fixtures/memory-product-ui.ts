@@ -126,6 +126,10 @@ export async function exerciseProductSerial(
         payloadBytes: number;
         viewer: boolean;
         faults?: boolean;
+        /** Wait for already-issued native IPC after visual disconnect, never start new work. */
+        awaitNativeRpcIdle?: boolean;
+        /** Explicit alternate raw suffix for fault cases, leaving the primary search witness unique. */
+        faultTail?: string;
         nativeDownload?: ProductViewerDownload;
     },
 ) {
@@ -170,6 +174,8 @@ export async function exerciseProductSerial(
         exportedBytes += viewer.exportedBytes;
     }
     if (context.faults) {
+        if (context.faultTail !== undefined)
+            await page.evaluate((tail) => window.memoryProduct.serial.configure({ tail }), context.faultTail);
         for (const [method, label] of [
             ['begin', 'start'],
             ['append', 'append'],
@@ -240,7 +246,21 @@ export async function exerciseProductSerial(
     await disconnectProductSerial(page);
     coverage.push('connect-disconnect');
     await expect(flowOf(page).locator('.automation-results')).toHaveAttribute('aria-busy', 'false');
-    const ownership = await page.evaluate(() => window.memoryProduct.ownership());
+    let ownership = await page.evaluate(() => window.memoryProduct.ownership());
+    if (context.awaitNativeRpcIdle) {
+        // The actual registry tracks call() promises until settlement; aria-busy reflects
+        // only the visible Results load. Permit only existing RPCs to settle within a bound.
+        for (const [kind,count] of Object.entries(ownership.owners))
+            if (kind !== 'rpc') assert.equal(count,0,'Non-RPC product owner remains: '+kind);
+        await expect.poll(async()=>{
+            const next=await page.evaluate(()=>window.memoryProduct.ownership());
+            assert.deepEqual(Object.keys(next.owners).sort(),Object.keys(ownership.owners).sort());
+            for (const [kind,count] of Object.entries(next.owners))
+                if (kind !== 'rpc') assert.equal(count,0,'Unexpected owner while joining native RPC: '+kind);
+            return next.owners.rpc;
+        }, {timeout:10000,message:'Existing native repository RPC did not settle'}).toBe(0);
+        ownership=await page.evaluate(()=>window.memoryProduct.ownership());
+    }
     for (const [kind, count] of Object.entries(ownership.owners))
         assert.equal(count, 0, `Product ${kind} remains: ${JSON.stringify(ownership)}`);
     return {
