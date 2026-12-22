@@ -125,6 +125,7 @@ const common = new Map<string, unknown>([
     ['../shared/installation.ts', installation],
     ['./installation-maintenance.ts', maintenance],
     ['./linux-transaction-model.ts', model],
+    ['./linux-menu-ownership.ts', menu],
 ]);
 const removal = execute(
     read('electron/linux-initial-uninstall.ts'),

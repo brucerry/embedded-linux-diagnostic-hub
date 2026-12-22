@@ -21,6 +21,7 @@ import {
     validateInstallationRecord,
     validateInstallationManifest,
 } from '../shared/installation.ts';
+import { sameLinuxMenu } from './linux-menu-ownership.ts';
 import { SETUP_OWNER } from './installation-maintenance.ts';
 
 type Entry = {
@@ -42,6 +43,7 @@ type Snapshot = {
     initial: LinuxModelView;
     entries: Entry[];
     maintenance: Entry;
+    menu?: Entry;
     originals: { path: string; base64: string; sha256: string }[];
     /** Historical published cleanup stays external and immutable; this never deletes it. */
     confirmedCleanup?: ConfirmedLedger & { parent?: ConfirmedLedger };
@@ -58,8 +60,10 @@ type Progress = {
         | 'complete';
     index: number;
     leaf: 'source' | 'move-issued' | 'staged' | 'unlink-issued';
+    menu?: 'source' | 'move-issued' | 'staged' | 'unlink-issued' | 'removed';
 };
 export interface LinuxInitialUninstallIO {
+    privateMenuRemoval?: true;
     configuration(): LinuxModelConfiguration;
     initial(): Promise<{
         configuration: LinuxModelConfiguration;
@@ -150,13 +154,20 @@ function originalJournal(view: LinuxModelView) {
 /** Supported no-menu removal: an initial installation or either bounded confirmed successor
  * with complete published predecessor cleanup and no remaining prior payload.
  * This never promotes a pending update to an uninstallable committed installation. */
-function initial(view: LinuxModelView, configuration: LinuxModelConfiguration) {
+function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, allowMenu = false) {
     checkedLinuxModelView(view, configuration);
     const current = view.root,
         { journal } = originalJournal(view);
+    const menu = Boolean(configuration.menu || current?.menu);
+    if (menu && (!allowMenu || !configuration.menu?.selected ||
+        !current?.menu || !view.menu?.current || view.menu.candidate || view.menu.previous ||
+        view.journal !== null || journal.phase !== 'candidate-active' ||
+        journal.previousSHA256 !== null || journal.menu?.phase !== 'applied' ||
+        !sameLinuxMenu(journal.menu.after,current.menu) ||
+        current.menu.bytes !== view.menu.current.bytes ||
+        current.menu.sha256 !== view.menu.current.sha256))
+        throw Error('LINUX_UNINSTALL_MENU_REVIEW_REQUIRED');
     if (
-        configuration.menu ||
-        current?.menu ||
         !current ||
         view.stage ||
         view.previous ||
@@ -236,6 +247,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
     const snapshotFile = removal + '/snapshot.json',
         progressFile = removal + '/state.json';
     const savedMaintenance = removal + '/original-maintenance';
+    const menuStaged = removal + '/menu.desktop';
     let used = false,
         lease: LinuxModelLease | null = null,
         primarySet = false,
@@ -295,6 +307,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             'maintenance',
             'originals',
             ...(Object.hasOwn(snapshot, 'confirmedCleanup') ? ['confirmedCleanup'] : []),
+            ...(Object.hasOwn(snapshot, 'menu') ? ['menu'] : []),
         ]);
         if (
             snapshot.schemaVersion !== 1 ||
@@ -315,7 +328,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             installationId: snapshot.initial.root!.installationId,
             transactionId: originalJournal(snapshot.initial).journal.transactionId,
         });
-        const confirmed = initial(snapshot.initial, selected);
+        const confirmed = initial(snapshot.initial, selected, io.privateMenuRemoval === true);
         if (confirmed !== Object.hasOwn(snapshot, 'confirmedCleanup'))
             throw Error('LINUX_UNINSTALL_CONFIRMED_SNAPSHOT_REQUIRED');
         const originals = new Map<string, Buffer>();
@@ -360,10 +373,29 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             actualOwner.installationId !== current.installationId ||
             actualOwner.transactionId !== current.transactionId ||
             !Array.isArray(actualOwner.integrations) ||
-            actualOwner.integrations.length ||
-            Object.values(actualOwner.options).some((value) => value !== false)
+            (snapshot.menu ?
+                actualOwner.integrations.length !== 1 ||
+                !sameLinuxMenu(actualOwner.integrations[0],current.menu) ||
+                actualOwner.options.startMenu !== true || actualOwner.options.desktop !== false ||
+                actualOwner.options.launch !== false :
+                actualOwner.integrations.length !== 0 ||
+                Object.values(actualOwner.options).some((value) => value !== false))
         )
             throw Error('LINUX_UNINSTALL_ORIGINAL_BINDING');
+        if (Boolean(snapshot.menu) !== Boolean(current.menu)) throw Error('LINUX_UNINSTALL_MENU_PLAN');
+        if (snapshot.menu) {
+            const item = snapshot.menu, record = current.menu!, file = snapshot.initial.menu!.current!;
+            fields(item,['path','kind','dev','ino','uid','mode','bytes','sha256']);
+            if (item.path !== record.path || item.kind !== 'file' ||
+                item.dev !== file.identity.dev || item.ino !== file.identity.ino ||
+                item.uid !== configuration.host.uid || item.uid !== file.identity.uid ||
+                !Number.isInteger(item.mode) || (item.mode & 0o170000) !== 0o100000 ||
+                (item.mode & 0o7022) !== 0 || item.bytes !== record.bytes ||
+                item.bytes !== file.bytes || item.sha256 !== record.sha256 || item.sha256 !== file.sha256 ||
+                item.dev !== snapshot.entries.at(-1)!.dev ||
+                snapshot.entries.some(x => x.dev === item.dev && x.ino === item.ino))
+                throw Error('LINUX_UNINSTALL_MENU_PLAN');
+        }
         fields(snapshot.maintenance, ['path', 'kind', 'dev', 'ino', 'uid', 'mode']);
         if (
             snapshot.maintenance.path !== '' ||
@@ -756,7 +788,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
     };
     const makeSnapshot = async (): Promise<Snapshot> => {
         const prepared = await io.initial();
-        const confirmed = initial(prepared.view, prepared.configuration);
+        const confirmed = initial(prepared.view, prepared.configuration, io.privateMenuRemoval === true);
         const files = prepared.view.root!.manifest.files.map((file) => file.path);
         const originals = metadata.map((name) => {
             const bytes = io.read(root + '/' + name, MAX_INSTALLATION_MANIFEST_BYTES, false);
@@ -789,6 +821,9 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             entries,
             maintenance: entry('', io.stat(work), 'directory'),
             originals,
+            ...(prepared.view.root!.menu ? { menu: entry(prepared.view.root!.menu.path,
+                io.stat(prepared.view.root!.menu.path),'file',
+                io.hash(prepared.view.root!.menu.path,prepared.view.root!.menu.bytes)) } : {}),
             ...(confirmed ? { confirmedCleanup: captureConfirmed(prepared.view) } : {}),
         };
         const fresh = await io.initial();
@@ -799,7 +834,13 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         return snapshot;
     };
     const validateProgress = (progress: Progress, snapshot: Snapshot, raw: Buffer) => {
-        fields(progress, ['schemaVersion', 'snapshotSHA256', 'phase', 'index', 'leaf']);
+        fields(progress, ['schemaVersion', 'snapshotSHA256', 'phase', 'index', 'leaf',
+            ...(snapshot.menu ? ['menu'] : [])]);
+        if (snapshot.menu && (!['source','move-issued','staged','unlink-issued','removed'].includes(progress.menu!) ||
+            (progress.phase !== 'prepared' && ['source','move-issued'].includes(progress.menu!)) ||
+            (['unlink-issued','removed'].includes(progress.menu!) && progress.index !== snapshot.entries.length) ||
+            (progress.phase === 'complete' && progress.menu !== 'removed')))
+            throw Error('LINUX_UNINSTALL_MENU_PROGRESS');
         if (
             progress.schemaVersion !== 1 ||
             progress.snapshotSHA256 !== hash(raw) ||
@@ -883,6 +924,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                         'payload',
                         'disposal',
                         'original-maintenance',
+                        'menu.desktop',
                     ].includes(name),
             )
         )
@@ -891,6 +933,19 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         snapshotCheck(saved.value, !completedOnly);
         const state = parse<Progress>(location + '/state.json', 8192);
         validateProgress(state.value, saved.value, saved.raw);
+        const menu = saved.value.menu, stagedMenu = location + '/menu.desktop';
+        const heldMenu = io.maybe(stagedMenu);
+        if (!menu && heldMenu) throw Error('LINUX_UNINSTALL_MENU_FOREIGN');
+        if (menu) {
+            const liveMenu = io.maybe(menu.path), phase = state.value.menu;
+            if (liveMenu) checkItem(menu.path,menu,hashes);
+            if (heldMenu) checkItem(stagedMenu,menu,hashes);
+            if (phase === 'source' ? !liveMenu || heldMenu :
+                phase === 'move-issued' ? Boolean(liveMenu) === Boolean(heldMenu) :
+                phase === 'staged' ? liveMenu || !heldMenu :
+                phase === 'unlink-issued' ? liveMenu :
+                liveMenu || heldMenu) throw Error('LINUX_UNINSTALL_MENU_BOUNDARY');
+        }
         if (completedOnly && state.value.phase !== 'complete')
             throw Error('LINUX_UNINSTALL_PENDING');
         activity([payload, disposal]);
@@ -978,7 +1033,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                 review.snapshot.initial.root!.manifest.version +
                 '\nSettings/reports retained: ' +
                 review.snapshot.initial.root!.profile +
-                '\nOnly this current no-menu payload is removed. ' +
+                '\nOnly this current ' + (review.snapshot.menu ? 'payload and its reviewed shortcut' : 'no-menu payload') + ' is removed. ' +
                 (review.snapshot.confirmedCleanup
                     ? 'Its predecessor cleanup is complete and published. The external cleanup ledger and original transaction records are retained. '
                     : 'Original transaction records are retained, including any completed initial Finalize journal. ') +
@@ -1020,6 +1075,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                         phase: 'prepared',
                         index: 0,
                         leaf: 'source',
+                        ...(snapshot.menu ? {menu: 'source' as const} : {}),
                     };
                     rawState = Buffer.from(JSON.stringify(progress));
                     io.write(progressFile, rawState, true);
@@ -1037,6 +1093,20 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                     await io.kernel.current(lease!.handle);
                     await inspect(false);
                 };
+                if (snapshot.menu && progress.menu === 'source') {
+                    await guard();
+                    save({...progress,menu:'move-issued'});
+                    await guard();
+                    io.move(snapshot.menu.path,menuStaged,snapshot.menu);
+                    await guard();
+                    save({...progress,menu:'staged'});
+                } else if (snapshot.menu && progress.menu === 'move-issued') {
+                    await guard();
+                    // An unobserved issued effect is not automatically repeated.
+                    if (io.maybe(snapshot.menu.path) || !io.maybe(menuStaged))
+                        throw Error('LINUX_UNINSTALL_MENU_MOVE_UNCONFIRMED');
+                    save({...progress,menu:'staged'});
+                }
                 if (progress.phase === 'prepared' || progress.phase === 'root-issued') {
                     await guard();
                     if (io.maybe(root)) {
@@ -1078,6 +1148,15 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                     } else if (progress.leaf !== 'unlink-issued')
                         throw Error('LINUX_UNINSTALL_UNISSUED_ABSENCE');
                     save({ ...progress, index: progress.index + 1, leaf: 'source' });
+                }
+                if (snapshot.menu && progress.phase === 'deleting' && progress.menu !== 'removed') {
+                    if (progress.menu !== 'staged') throw Error('LINUX_UNINSTALL_MENU_UNLINK_UNCONFIRMED');
+                    await guard();
+                    save({...progress,menu:'unlink-issued'});
+                    await guard();
+                    await adopt('menu-unlink-issued',()=>io.remove(menuStaged,snapshot.menu!));
+                    await guard();
+                    save({...progress,menu:'removed'});
                 }
                 if (progress.phase === 'deleting') save({ ...progress, phase: 'complete' });
                 complete = progress.phase === 'complete';
