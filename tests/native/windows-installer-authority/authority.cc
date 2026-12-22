@@ -905,10 +905,18 @@ void launchSetup(Owner* o) {
   o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = cwd;
   o->setupLaunchPhase = "environment";
   o->launchEnvironment.clear();
+  // The stock NSIS x64 check reads PROCESSOR_ARCHITEW6432, then
+  // PROCESSOR_ARCHITECTURE. This explicit environment has no automatic
+  // inheritance; include the actual checked x64 host architecture.
+  SYSTEM_INFO nativeSystem{};
+  GetNativeSystemInfo(&nativeSystem);
+  need(nativeSystem.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64, "SETUP_NATIVE_ARCHITECTURE_UNCONFIRMED");
   // Fixed inherited profile/system entries only; no Node/Electron mode or caller environment port.
-  for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
+  for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"PROCESSOR_ARCHITECTURE", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
     std::array<wchar_t, 1024> value{}; const auto size = GetEnvironmentVariableW(name, value.data(), DWORD(value.size()));
     need(size > 0 && size < value.size(), "SETUP_ENVIRONMENT_UNAVAILABLE");
+    if (wcscmp(name, L"PROCESSOR_ARCHITECTURE") == 0)
+      need(size == 5 && wcscmp(value.data(), L"AMD64") == 0, "SETUP_PARENT_ARCHITECTURE_UNCONFIRMED");
     o->launchEnvironment.insert(o->launchEnvironment.end(), name, name + wcslen(name)); o->launchEnvironment.push_back(L'=');
     o->launchEnvironment.insert(o->launchEnvironment.end(), value.data(), value.data() + size); o->launchEnvironment.push_back(0);
   }
