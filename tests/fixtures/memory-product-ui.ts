@@ -126,6 +126,8 @@ export async function exerciseProductSerial(
         payloadBytes: number;
         viewer: boolean;
         faults?: boolean;
+        /** Explicit alternate raw suffix for fault cases, leaving the primary search witness unique. */
+        faultTail?: string;
         nativeDownload?: ProductViewerDownload;
     },
 ) {
@@ -170,6 +172,8 @@ export async function exerciseProductSerial(
         exportedBytes += viewer.exportedBytes;
     }
     if (context.faults) {
+        if (context.faultTail !== undefined)
+            await page.evaluate((tail) => window.memoryProduct.serial.configure({ tail }), context.faultTail);
         for (const [method, label] of [
             ['begin', 'start'],
             ['append', 'append'],
