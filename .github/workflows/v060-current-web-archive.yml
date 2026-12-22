@@ -1,7 +1,7 @@
 name: Current final-scope Web archive and native namespace retirement
 on:
     push:
-        branches: [ci/v060-web-retirement-phase-20261222]
+        branches: [ci/v060-web-retirement-observe-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,8 +25,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = a5226037b139614698afebecd2223cf8ff9a9e11
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-current-web-archive.yml scripts/ci/build-current-web-retirement.mjs scripts/ci/observe-final-web-linux-retirement.mjs scripts/lib/linux-web-namespace-retirement.mjs tests/linux-web-namespace-retirement-physical.mjs tests/linux-web-namespace-retirement.test.mjs)
+                  test "$(git rev-parse HEAD^)" = 4c7a2c6fdea2af3db1d392264ab2a4be398f7749
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-current-web-archive.yml)
                   test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
                   test "$(id -u)" -gt 0
                   /usr/bin/unshare --user --map-root-user /usr/bin/true
