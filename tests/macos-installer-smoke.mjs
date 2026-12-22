@@ -25,6 +25,11 @@ import {
 } from '../scripts/lib/macos-installer-observation.mjs';
 import {
     inspectMacInstallPayload,
+    inspectMacRepairPayload,
+    repairCaseId,
+    repairMarker,
+    repairMarkerText,
+    repairProfileText,
     caseId as initialInstallCase,
 } from '../scripts/lib/macos-install-payload-evidence.mjs';
 import {
@@ -60,9 +65,11 @@ export async function runMacInstallerSmoke() {
     if (process.env.GITHUB_SHA) assert.equal(process.env.GITHUB_SHA, sourceCommit);
     const context = { version, sourceCommit, sourceTree };
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
+    const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
+    assert.ok(!(repairWitness && witnessEnabled), 'Select exactly one focused Mac witness.');
     const runId = process.env.GITHUB_RUN_ID;
     const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
-    if (witnessEnabled) {
+    if (witnessEnabled || repairWitness) {
         assert.match(runId ?? '', /^[1-9][0-9]{0,31}$/);
         assert.match(runAttempt ?? '', /^[1-9][0-9]{0,31}$/);
     }
@@ -189,7 +196,12 @@ export async function runMacInstallerSmoke() {
             HUB_FIXTURE_ARM: '',
         };
         const helper = path.resolve('public/download-run-macos.sh');
-        function run(extraEnv = {}, args = ['--no-launch'], expectedReturn = 'success') {
+        function run(
+            extraEnv = {},
+            args = ['--no-launch'],
+            expectedReturn = 'success',
+            record = true,
+        ) {
             const result = spawnSync(
                 '/bin/bash',
                 [helper, '--version', 'v' + version, '--directory', directory, ...args],
@@ -199,6 +211,7 @@ export async function runMacInstallerSmoke() {
                     timeout: 120000,
                 },
             );
+            if (!record) return result;
             const fact = observation.helperReturn({
                 command: [
                     '/bin/bash',
@@ -298,12 +311,12 @@ export async function runMacInstallerSmoke() {
             );
             return { archiveInput, helper: helperInput };
         };
-        const inputs = witnessEnabled ? await observeInputs() : null;
+        const inputs = witnessEnabled || repairWitness ? await observeInputs() : null;
         if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
         result = run();
         assert.equal(result.status, 0, result.stderr + result.stdout);
         const previous = await readFile(path.join(target, 'Contents/Resources/app.asar'));
-        if (inputs) {
+        if (witnessEnabled) {
             assert.deepEqual(
                 await observeInputs(),
                 inputs,
@@ -374,6 +387,132 @@ export async function runMacInstallerSmoke() {
         const userData = path.join(root, 'user-data');
         await mkdir(userData);
         await writeFile(path.join(userData, 'preserved.txt'), 'user data');
+        if (repairWitness) {
+            const token = (s) => s.dev.toString() + ':' + s.ino.toString();
+            const bundleToken = async () => {
+                assert.equal(await realpath(target), target);
+                const s = await lstat(target, { bigint: true });
+                assert.ok(s.isDirectory() && !s.isSymbolicLink());
+                return token(s);
+            };
+            const sampleProfile = async () => {
+                const file = path.join(userData, 'preserved.txt');
+                assert.equal(await realpath(file), file);
+                assert.ok(!file.startsWith(target + path.sep));
+                const before = await lstat(file, { bigint: true });
+                assert.ok(before.isFile() && before.nlink === 1n);
+                const bytes = await readFile(file);
+                const after = await lstat(file, { bigint: true });
+                for (const key of ['dev', 'ino', 'mode', 'size', 'mtimeNs', 'ctimeNs'])
+                    assert.equal(after[key], before[key]);
+                assert.equal(bytes.toString('utf8'), repairProfileText);
+                return {
+                    path: 'user-data/preserved.txt',
+                    token: token(after),
+                    bytes: bytes.length,
+                    sha256: digest(bytes),
+                };
+            };
+            verified();
+            const clean = await inventoryMacPayload(target);
+            assert.deepEqual(macPayloadIdentity(clean), original.payloadIdentity);
+            const before = await bundleToken();
+            const beforeProfile = await sampleProfile();
+            const markerPath = path.join(target, repairMarker);
+            await writeFile(markerPath, repairMarkerText, { flag: 'wx', mode: 0o600 });
+            const dirty = await inventoryMacPayload(target);
+            assert.equal(await bundleToken(), before);
+            const withoutMarker = dirty.filter(({ path }) => path !== repairMarker);
+            assert.deepEqual(withoutMarker, clean);
+            const [marker] = dirty.filter(({ path }) => path === repairMarker);
+            assert.ok(marker);
+            assert.deepEqual(await observeInputs(), inputs);
+            result = run({}, ['--no-launch'], 'success', false);
+            assert.equal(result.status, 0, result.stderr);
+            assert.equal(result.signal, null);
+            assert.equal(result.error, undefined);
+            assert.match(result.stdout, /^No launch requested\.$/m);
+            const after = await bundleToken();
+            await assert.rejects(lstat(markerPath), { code: 'ENOENT' });
+            const installedRows = await inventoryMacPayload(target);
+            assert.deepEqual(installedRows, clean);
+            assert.equal(await bundleToken(), after);
+            assert.deepEqual(await observeInputs(), inputs);
+            const lane = 'darwin-' + arch;
+            const repair = {
+                kind: 'macos-helper-repair-payload/v1',
+                installMode: 'fixture-mediated-no-launch',
+                ...inputs,
+                helperReturn: {
+                    exitCode: result.status,
+                    signal: result.signal,
+                    error: result.error ? 'spawn-error' : null,
+                },
+                shippingBuildInfo: original,
+                installedPayload: {
+                    schemaVersion: 1,
+                    kind: 'macos-installed-payload-sample',
+                    caseId: repairCaseId,
+                    ...context,
+                    archive,
+                    payloadIdentity: macPayloadIdentity(installedRows),
+                    qualification: false,
+                },
+                preRepair: {
+                    inventory: macPayloadIdentity(dirty),
+                    withoutMarker: macPayloadIdentity(withoutMarker),
+                },
+                replacedBundle: { before, after },
+                marker: { ...marker, absentAfter: true },
+                externalProfile: { before: beforeProfile, after: await sampleProfile() },
+                releaseAcceptance: false,
+            };
+            const verdict = inspectMacRepairPayload(
+                repair,
+                { id: repairCaseId },
+                {
+                    ...context,
+                    lane,
+                    artifacts,
+                },
+            );
+            const bytes = Buffer.from(
+                JSON.stringify({
+                    schemaVersion: 1,
+                    kind: 'installer-case-observation',
+                    ...context,
+                    runId,
+                    runAttempt,
+                    lane,
+                    caseId: repairCaseId,
+                    package: archive,
+                    observation: repair,
+                }) + '\n',
+            );
+            assert.ok(bytes.length <= 128 * 1024);
+            assert.ok(process.env.GITHUB_ENV);
+            const evidence = path.join(root, 'repair-witness', 'cases', 'macos-bundle');
+            await mkdir(evidence, { recursive: true, mode: 0o700 });
+            const witness = path.join(evidence, 'repair.json');
+            await writeFile(witness, bytes, { flag: 'wx', mode: 0o600 });
+            assert.deepEqual(await readFile(witness), bytes);
+            assert.ok(!/[\r\n]/.test(witness));
+            await writeFile(
+                process.env.GITHUB_ENV,
+                'HUB_MAC_REPAIR_WITNESS_PATH=' + witness + '\n',
+                { flag: 'a' },
+            );
+            console.log(
+                JSON.stringify({
+                    macRepairWitness: verdict,
+                    bytes: bytes.length,
+                    sha256: digest(bytes),
+                    releaseAcceptance: false,
+                }),
+            );
+            return; // This focused hosted lane never starts the busy-app fixture.
+        }
+
         async function reject(label, extraEnv = {}, args = ['--no-launch']) {
             const result = run(
                 extraEnv,

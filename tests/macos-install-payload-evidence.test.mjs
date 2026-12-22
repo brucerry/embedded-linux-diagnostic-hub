@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { consumeInstallerLifecycleEvidence } from '../scripts/lib/installer-lifecycle-evidence.mjs';
+import {
+    repairCaseId,
+    repairMarker,
+    repairMarkerText,
+    repairProfileText,
+} from '../scripts/lib/macos-install-payload-evidence.mjs';
 import { macPayloadIdentity } from '../scripts/lib/macos-payload-identity.mjs';
 import { installerMemoryFixture } from './fixtures/installer-lifecycle-memory.mjs';
 
@@ -132,4 +138,116 @@ test('Mac initial-install projection rejects run, artifact or content substituti
     const f = fixture();
     f.files.set('cases/macos-bundle/install.json', Buffer.from('{}\n'));
     await assert.rejects(read(f), /changed after verification/);
+});
+
+const repairFixture = () => {
+    const f = fixture();
+    let original;
+    f.change(id, (v) => {
+        original = structuredClone(v.observation);
+    });
+    f.change(repairCaseId, (v) => {
+        const { initialBundleAbsent, ...common } = original;
+        const stock = common.shippingBuildInfo.payloadIdentity;
+        const marker = {
+            path: repairMarker,
+            kind: 'file',
+            mode: 0o600,
+            bytes: Buffer.byteLength(repairMarkerText),
+            sha256: sha(repairMarkerText),
+            absentAfter: true,
+        };
+        const profile = {
+            path: 'user-data/preserved.txt',
+            token: '1:123',
+            bytes: Buffer.byteLength(repairProfileText),
+            sha256: sha(repairProfileText),
+        };
+        v.observation = {
+            ...common,
+            kind: 'macos-helper-repair-payload/v1',
+            installedPayload: { ...common.installedPayload, caseId: repairCaseId },
+            preRepair: {
+                inventory: {
+                    ...stock,
+                    inventorySHA256: sha('synthetic dirty inventory'),
+                    files: stock.files + 1,
+                    entries: stock.entries + 1,
+                    bytes: stock.bytes + marker.bytes,
+                },
+                withoutMarker: structuredClone(stock),
+            },
+            replacedBundle: { before: '1:12', after: '1:13' },
+            marker,
+            externalProfile: { before: profile, after: structuredClone(profile) },
+            releaseAcceptance: false,
+        };
+    });
+    return f;
+};
+
+test('Mac repair dispatcher validates focused witness without qualifying release', async () => {
+    const result = await read(repairFixture());
+    assert.equal(result.releaseAcceptance, false);
+    assert.deepEqual(
+        result.observations.find((row) => row.caseId === repairCaseId),
+        {
+            caseId: repairCaseId,
+            status: 'shipping-payload-and-fixture-repair-consistent-unqualified',
+        },
+    );
+});
+
+test('Mac repair rejects suspect inputs, no replacement, and corrupted scope', async () => {
+    for (const mutate of [
+        (o) => {
+            o.helper.sha256 = sha('wrong helper');
+        },
+        (o) => {
+            o.archiveInput.sha256 = sha('wrong ZIP');
+        },
+        (o) => {
+            o.shippingBuildInfo.commit = 'f'.repeat(40);
+        },
+        (o) => {
+            o.helperReturn.signal = 'SIGTERM';
+        },
+        (o) => {
+            o.installMode = 'launch';
+        },
+        (o) => {
+            o.replacedBundle.after = o.replacedBundle.before;
+        },
+        (o) => {
+            o.replacedBundle.after = '2:13';
+        },
+        (o) => {
+            o.marker.absentAfter = false;
+        },
+        (o) => {
+            o.marker.sha256 = sha('wrong marker');
+        },
+        (o) => {
+            o.preRepair.inventory.files++;
+        },
+        (o) => {
+            o.preRepair.withoutMarker.inventorySHA256 = sha('wrong projection');
+        },
+        (o) => {
+            o.installedPayload.payloadIdentity.inventorySHA256 = sha('wrong installed');
+        },
+        (o) => {
+            o.externalProfile.after.token = '1:124';
+        },
+        (o) => {
+            o.externalProfile.after.sha256 = sha('changed profile');
+        },
+        (o) => {
+            o.releaseAcceptance = true;
+        },
+    ]) {
+        const f = repairFixture();
+        f.change(repairCaseId, (v) => mutate(v.observation));
+        await assert.rejects(read(f));
+    }
 });
