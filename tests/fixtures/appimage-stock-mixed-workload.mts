@@ -290,8 +290,10 @@ export async function exerciseStockMixedExports(
 ) {
     assert.equal(known.length, capture.committedBytes);
     assert.ok(Number.isSafeInteger(catalogThrough) && catalogThrough >= capture.sequence);
+    mark('mixed-export-owned-scratch');
     const output = path.join(root, 'mixed-exports');
-    const denied = path.join(output, 'denied');
+    // Match the separately proven stock denial: denied parent is a sibling of ordinary output.
+    const denied = path.join(root, 'denied-native-save');
     await fs.mkdir(output, { mode: 0o700 });
     await fs.mkdir(denied, { mode: 0o700 });
     const prior = path.join(denied, 'original.json');
@@ -300,52 +302,50 @@ export async function exerciseStockMixedExports(
     await fs.chmod(denied, 0o500);
     const owned = await fs.lstat(output, { bigint: true });
     const deniedOwned = await fs.lstat(denied, { bigint: true });
-    assert.ok(
-        owned.isDirectory() &&
-            deniedOwned.isDirectory() &&
-            owned.uid === deniedOwned.uid &&
-            deniedOwned.uid > 0n &&
-            (deniedOwned.mode & 0o777n) === 0o500n &&
-            (await fs.realpath(denied)) === denied,
-    );
+    assert.ok(owned.isDirectory() && deniedOwned.isDirectory() && owned.uid === deniedOwned.uid &&
+        deniedOwned.uid > 0n && (deniedOwned.mode & 0o777n) === 0o500n &&
+        await fs.realpath(denied) === denied);
     const checkDenied = async () => {
         const now = await fs.lstat(denied, { bigint: true });
-        assert.ok(
-            now.isDirectory() &&
-                now.uid === deniedOwned.uid &&
-                now.dev === deniedOwned.dev &&
-                now.ino === deniedOwned.ino &&
-                now.mode === deniedOwned.mode,
-        );
+        assert.ok(now.isDirectory() && now.uid === deniedOwned.uid && now.dev === deniedOwned.dev &&
+            now.ino === deniedOwned.ino && now.mode === deniedOwned.mode);
         assert.deepEqual(await fs.readdir(denied), ['original.json']);
         assert.deepEqual(await identity(prior, 1024n), sentinel);
     };
-    mark('mixed-export-kernel-canary');
-    const errno = await bounded(
-        desktop.evaluate(
-            async (_electron, input) => {
-                if (process.getuid?.() !== input.uid || input.uid <= 0)
-                    throw Error('Wrong native uid.');
-                const fs = process.getBuiltinModule('node:fs');
-                if (!fs) throw Error('Native fs unavailable.');
-                const c = fs.constants;
-                try {
-                    const handle = await fs.promises.open(
-                        input.testPath,
-                        c.O_RDWR | c.O_CREAT | c.O_EXCL | c.O_NOFOLLOW | c.O_NONBLOCK,
-                        0o600,
-                    );
-                    await handle.close();
-                    return 'unexpected-write-access';
-                } catch (error) {
-                    return (error as NodeJS.ErrnoException).code;
-                }
-            },
-            { testPath: path.join(denied, '.independent-open'), uid: process.getuid!() },
-        ),
-    );
-    assert.equal(errno, 'EACCES');
+    mark('mixed-export-kernel-canary-stock-rpc');
+    const probe = await bounded(desktop.evaluate(async (_electron, { directory, leaf, uid, sentinel }) => {
+        if (process.getuid?.() !== uid || uid <= 0) return 'native-uid-mismatch';
+        const fs = process.getBuiltinModule('node:fs');
+        if (!fs) return 'native-fs-unavailable';
+        const c = fs.constants;
+        try {
+            const existing = await fs.promises.open(directory + '/original.json', c.O_RDONLY | c.O_NOFOLLOW);
+            try {
+                const info = await existing.stat({ bigint: true });
+                if (!info.isFile() || info.nlink !== 1n || Number(info.uid) !== uid ||
+                    String(info.dev) !== sentinel.dev || String(info.ino) !== sentinel.ino)
+                    return 'sentinel-identity-mismatch';
+            } finally { await existing.close(); }
+        } catch { return 'native-sentinel-read-failed'; }
+        try {
+            const unexpected = await fs.promises.open(directory + '/' + leaf,
+                c.O_RDWR | c.O_CREAT | c.O_EXCL | c.O_NOFOLLOW | c.O_NONBLOCK, 0o600);
+            await unexpected.close();
+            return 'unexpected-write-access';
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            return code === 'EACCES' ? code : code === 'EROFS' ? code :
+                code === 'EPERM' ? code : code === 'EEXIST' ? code :
+                code === 'ENOENT' ? code : 'other-kernel-error';
+        }
+    }, { directory: denied, leaf: '.independent-denied-open', uid: process.getuid!(),
+        sentinel: { dev: String(sentinel.dev), ino: String(sentinel.ino) } }));
+    mark('mixed-export-kernel-result-' + probe);
+    assert.equal(probe, 'EACCES');
+    const errno = probe;
+    mark('mixed-export-sentinel-preservation');
     await checkDenied();
+    mark('mixed-export-dialog-hook-installation');
 
     const plan = formatPlan.map((row) => ({
         ...row,
@@ -423,10 +423,12 @@ export async function exerciseStockMixedExports(
     const select = panel.getByLabel('Export format', { exact: true });
     const save = panel.getByRole('button', { name: 'Download QA results', exact: true });
     const cancel = panel.getByRole('button', { name: 'Cancel export', exact: true });
+    mark('mixed-export-scope-selected');
     await panel.getByLabel('Export scope', { exact: true }).selectOption('selected');
     const checkbox = panel
         .locator('tr[data-capture-id="' + capture.id + '"]')
         .getByRole('checkbox');
+    mark('mixed-export-target-checkbox');
     await checkbox.check();
     const reference = {
         async pin() {
@@ -485,7 +487,7 @@ export async function exerciseStockMixedExports(
         busy(false);
         await checkDenied();
         if (item.denied) {
-            assert.deepEqual(await fs.readdir(output), ['denied']);
+            assert.deepEqual(await fs.readdir(output), []);
             await checkpoint('export-denied');
             continue;
         }
@@ -504,14 +506,14 @@ export async function exerciseStockMixedExports(
         assert.equal(actual.sha256, digest.digest('hex'));
         assert.deepEqual(
             (await fs.readdir(output)).sort(),
-            ['denied', path.basename(item.file)].sort(),
+            [path.basename(item.file)],
         );
         const outputIdentity = await fs.lstat(output, { bigint: true });
         assert.equal(outputIdentity.dev, owned.dev);
         assert.equal(outputIdentity.ino, owned.ino);
         assert.deepEqual(await identity(item.file, boundedFile), actual);
         await fs.unlink(item.file);
-        assert.deepEqual(await fs.readdir(output), ['denied']);
+        assert.deepEqual(await fs.readdir(output), []);
         exports.push({ format: item.name, bytes: length, sha256: actual.sha256, retired: true });
     }
     await checkbox.uncheck();

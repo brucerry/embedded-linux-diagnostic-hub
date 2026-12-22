@@ -109,7 +109,7 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-mixed-20261222');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-mixed-failphase-20261222');
     assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-mixed-v1');
     const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
     assert.ok(mode === 'normal' || mode === 'selective-forced');
@@ -745,7 +745,10 @@ async function main() {
         throw problem;
     }
 }
-void main().catch(() => {
+void main().catch((error: unknown) => {
+    const label = error instanceof Error && ['AssertionError', 'TypeError', 'TimeoutError', 'ReferenceError', 'Error']
+        .includes(error.name) ? error.name : 'other';
+    console.error('HUB_APPIMAGE_STOCK_MIXED_FAILURE_KIND=' + label);
     console.error('HUB_APPIMAGE_STOCK_MIXED_NONPASS=' + phase);
     process.exitCode = 1;
 });

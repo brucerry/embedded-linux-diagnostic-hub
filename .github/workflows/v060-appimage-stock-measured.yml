@@ -1,7 +1,7 @@
 name: Stock AppImage private PID paired normal/selective forced stock mixed workload
 on:
     push:
-        branches: [ci/v060-appimage-stock-paired-mixed-20261222]
+        branches: [ci/v060-appimage-stock-paired-mixed-failphase-20261222]
 permissions:
     contents: read
 jobs:
@@ -30,9 +30,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 74fcd2b88d82362b4b3a7b2619510639daf442e4
-                  test "$(git rev-parse HEAD^^{tree})" = 14b914f20257d3e88d0c39f3c277afa1530d75b3
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-direct-ssh-peer.mts tests/fixtures/appimage-stock-mixed-workload.mts tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = 9a360e24dd7c93944bfa1ca5d1d126bcadf292c7
+                  test "$(git rev-parse HEAD^^{tree})" = 6400f499398f1d23438c7a8954030d55b31f4a16
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-mixed-workload.mts tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
@@ -84,6 +84,7 @@ jobs:
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
                   pair=()
                   for mode in normal selective-forced; do
+                      printf 'HUB_STOCK_APPIMAGE_MIXED_MODE=%s\n' "$mode"
                       export HUB_TEST_STOCK_MIXED_MODE="$mode"
                       export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
                       export HUB_TEST_PID1_CUSTODY_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
