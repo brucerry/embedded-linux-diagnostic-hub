@@ -446,13 +446,14 @@ export async function exerciseStockMixedExports(
                 const bytes = known.subarray(offset, offset + CAPTURE_STORAGE.frameBytes);
                 yield {
                     type: 'frame',
+                    // Raw JSON preserves the wire-frame member order from CaptureWriter.
                     frame: {
                         observation: 0,
-                        offset,
-                        bytes,
                         receivedAt: capture.firstReceivedAt,
                         stream: 'serial',
+                        offset,
                         totalBytes: known.length,
+                        bytes,
                         crc32: frameCrc(bytes),
                     },
                 };

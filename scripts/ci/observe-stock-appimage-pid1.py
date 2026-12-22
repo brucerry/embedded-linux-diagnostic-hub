@@ -15,7 +15,7 @@ import time
 
 REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
             "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-hook-20261222"
+BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-json-order-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
