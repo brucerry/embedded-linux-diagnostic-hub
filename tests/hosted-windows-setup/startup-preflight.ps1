@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-setup-short-command-20261222' -or
+if ($env:GITHUB_REF -cnotin @('refs/heads/ci/v060-windows-setup-short-command-20261222','refs/heads/ci/v060-windows-assisted-setup-short-command-20261222') -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
