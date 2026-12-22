@@ -23,6 +23,7 @@ import {
     inspectMacInstallPayload,
     inspectMacBusyPayload,
     busyCaseId,
+    ordinaryBusyKind,
     inspectMacRepairPayload,
     repairCaseId,
 } from './macos-install-payload-evidence.mjs';
@@ -130,7 +131,8 @@ export function inspectInstallerCaseObservation(value, item, expected) {
     if (
         expected.lane.startsWith('darwin-') &&
         item.id === busyCaseId &&
-        value.observation?.kind === 'macos-helper-busy-owned-payload/v1'
+        (value.observation?.kind === 'macos-helper-busy-owned-payload/v1' ||
+            value.observation?.kind === ordinaryBusyKind)
     )
         return inspectMacBusyPayload(value.observation, item, expected);
     if (expected.lane.startsWith('darwin-') && item.id === 'macos-bundle:offline-launch')

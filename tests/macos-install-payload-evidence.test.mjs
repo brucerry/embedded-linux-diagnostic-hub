@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { consumeInstallerLifecycleEvidence } from '../scripts/lib/installer-lifecycle-evidence.mjs';
 import {
     busyCaseId,
+    ordinaryBusyKind,
     busyError,
     repairCaseId,
     repairMarker,
@@ -324,6 +325,31 @@ test('Mac busy witness confirms unchanged stock install and clean owned quit', a
             status: 'shipping-payload-and-owned-busy-refusal-consistent-unqualified',
         },
     );
+});
+test('ordinary Mac busy observation cannot claim offline evidence or skip ownership', async () => {
+    for (const values of [
+        null,
+        {},
+        { offlineQualified: true },
+        { offlineQualified: false, held: null },
+    ]) {
+        const f = busyFixture();
+        f.change(busyCaseId, (v) => {
+            v.observation.kind = ordinaryBusyKind;
+            if (values === null) v.observation.offlineQualified = false;
+            else Object.assign(v.observation, values);
+        });
+        if (values !== null) {
+            await assert.rejects(read(f));
+            continue;
+        }
+        const overview = await read(f);
+        assert.equal(overview.releaseAcceptance, false);
+        assert.equal(
+            overview.observations.find((o) => o.caseId === busyCaseId).status,
+            'shipping-payload-and-ordinary-owned-busy-refusal-consistent-no-offline-proof',
+        );
+    }
 });
 test('Mac busy witness refuses unrelated or premature exit, forced retirement and input drift', async () => {
     for (const mutate of [

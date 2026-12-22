@@ -137,10 +137,13 @@ export function inspectMacRepairPayload(observation, item, expected) {
 }
 
 export const busyCaseId = 'macos-bundle:busy-refusal';
+export const ordinaryBusyKind = 'macos-helper-ordinary-owned-busy-payload/v1';
 export const busyError = 'Diagnostic Hub: Quit Diagnostic Hub before installing or updating.\n';
 
 export function inspectMacBusyPayload(o, item, expected) {
+    const ordinary = o?.kind === ordinaryBusyKind;
     keys(o, [
+        ...(ordinary ? ['offlineQualified'] : []),
         'kind',
         'installMode',
         'helper',
@@ -157,7 +160,8 @@ export function inspectMacBusyPayload(o, item, expected) {
         'releaseAcceptance',
     ]);
     assert.equal(item.id, busyCaseId);
-    assert.equal(o.kind, 'macos-helper-busy-owned-payload/v1');
+    if (ordinary) assert.equal(o.offlineQualified, false);
+    else assert.equal(o.kind, 'macos-helper-busy-owned-payload/v1');
     assert.equal(o.releaseAcceptance, false);
     inspectMacFixturePayload(o, busyCaseId, expected);
     assert.deepEqual(o.busyReturn, {
@@ -236,5 +240,7 @@ export function inspectMacBusyPayload(o, item, expected) {
             sha256: hash(repairProfileText),
         });
     }
-    return 'shipping-payload-and-owned-busy-refusal-consistent-unqualified';
+    return ordinary
+        ? 'shipping-payload-and-ordinary-owned-busy-refusal-consistent-no-offline-proof'
+        : 'shipping-payload-and-owned-busy-refusal-consistent-unqualified';
 }

@@ -1,0 +1,70 @@
+name: Mac ordinary busy refusal and owned normal quit (not offline evidence)
+on:
+    push:
+        branches: [ci/v060-mac-ordinary-busy-witness-20261222]
+permissions:
+    contents: read
+jobs:
+    mac-x64:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: macos-15-intel
+        timeout-minutes: 35
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify immutable source and observer-only delta
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = a5564e593c39b8d41fc85ac2917d621849df5d63
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4bc946366777dcdbd8a4b62ebd1049afd35bd8f3
+                  test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/v060-mac-ordinary-busy-witness.yml \
+                    scripts/lib/installer-lifecycle-evidence.mjs \
+                    scripts/lib/macos-install-payload-evidence.mjs \
+                    tests/macos-install-payload-evidence.test.mjs \
+                    tests/macos-installer-smoke.mjs)
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: node --test tests/macos-install-payload-evidence.test.mjs
+            - run: npm run build
+            - run: npx playwright install chromium
+            - run: node scripts/generate-macos-icon.mjs
+            - name: Build and validate complete native package
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+              run: |
+                  set -euo pipefail
+                  npx electron-builder --mac dir --x64 --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/package-macos.mjs 'release/mac/Diagnostic Hub.app' x64
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  cd release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+                  shasum -a 256 -c download-run-macos.sh.sha256
+            - name: Observe native initial install and busy refusal and owned quit only
+              env:
+                  HUB_MAC_ORDINARY_BUSY_WITNESS: '1'
+              run: node --import tsx tests/macos-installer-smoke.mjs
+            - name: Retain only the diagnostic busy refusal and owned quit JSON
+              if: ${{ !cancelled() && env.HUB_MAC_BUSY_WITNESS_PATH != '' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name:
+                      mac-x64-ordinary-busy-no-offline-proof-${{ github.run_id }}-${{
+                      github.run_attempt }}
+                  path: ${{ env.HUB_MAC_BUSY_WITNESS_PATH }}
+                  if-no-files-found: error
+                  retention-days: 3

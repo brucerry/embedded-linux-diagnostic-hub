@@ -27,6 +27,7 @@ import {
     inspectMacInstallPayload,
     inspectMacBusyPayload,
     busyCaseId,
+    ordinaryBusyKind,
     busyError,
     inspectMacRepairPayload,
     repairCaseId,
@@ -69,9 +70,11 @@ export async function runMacInstallerSmoke() {
     const context = { version, sourceCommit, sourceTree };
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
     const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
-    const busyWitness = process.env.HUB_MAC_BUSY_WITNESS === '1';
+    const offlineBusy = process.env.HUB_MAC_BUSY_WITNESS === '1';
+    const ordinaryBusy = process.env.HUB_MAC_ORDINARY_BUSY_WITNESS === '1';
+    const busyWitness = offlineBusy || ordinaryBusy;
     assert.ok(
-        [repairWitness, witnessEnabled, busyWitness].filter(Boolean).length <= 1,
+        [repairWitness, witnessEnabled, offlineBusy, ordinaryBusy].filter(Boolean).length <= 1,
         'Select at most one focused Mac witness.',
     );
     const runId = process.env.GITHUB_RUN_ID;
@@ -445,7 +448,7 @@ export async function runMacInstallerSmoke() {
                 executable: exe,
                 profile,
                 artifactsDir: captures,
-                offline: true,
+                offline: offlineBusy,
                 env: {
                     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
                     HOME: home,
@@ -636,7 +639,8 @@ export async function runMacInstallerSmoke() {
                 assert.deepEqual(await observeInputs(), inputs);
                 const lane = 'darwin-' + arch;
                 const busy = {
-                    kind: 'macos-helper-busy-owned-payload/v1',
+                    kind: ordinaryBusy ? ordinaryBusyKind : 'macos-helper-busy-owned-payload/v1',
+                    ...(ordinaryBusy ? { offlineQualified: false } : {}),
                     installMode: 'fixture-mediated-no-launch',
                     ...inputs,
                     helperReturn: installed,
@@ -707,6 +711,7 @@ export async function runMacInstallerSmoke() {
                 console.log(
                     JSON.stringify({
                         macBusyWitness: verdict,
+                        ...(ordinaryBusy ? { offlineQualified: false } : {}),
                         bytes: bytes.length,
                         sha256: digest(bytes),
                         releaseAcceptance: false,
@@ -718,6 +723,7 @@ export async function runMacInstallerSmoke() {
                 console.error(
                     JSON.stringify({
                         macBusyDiagnostic: 'nonpass',
+                        ...(ordinaryBusy ? { offlineQualified: false } : {}),
                         phase,
                         reason: s.reason,
                         pendingPhases: desktop.owner.diagnosticPendingPhases(),
