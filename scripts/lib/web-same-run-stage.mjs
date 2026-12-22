@@ -32,14 +32,18 @@ function canonicalJSON(bytes) {
 /** Bounded exact projection of the independently selected public GitHub job response.
  * The live reader owns HTTPS provenance. A retained JSON object alone is not authentication.
  */
-export function inspectCurrentWebJob(bytes, expected) {
+export function inspectCurrentWebJob(bytes, expected, onPhase = () => {}) {
+    onPhase('service-expected-job');
     assert.equal(expected.repository, WEB_JOB_REPOSITORY);
     assert.match(expected.runId, serviceId);
     assert.equal(expected.runAttempt, '1');
     assert.match(expected.jobId, serviceId);
     assert.match(expected.sourceCommit, oid);
     assert.match(expected.jobKey, /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/);
+    onPhase('service-json-schema');
     const job = parseGitHubMetadataJSON(bytes);
+    assert.ok(job && typeof job === 'object' && !Array.isArray(job));
+    onPhase('service-job-binding');
     const route = expected.repository + '/actions/runs/' + expected.runId;
     assert.equal(job.run_url, 'https://api.github.com/repos/' + route);
     assert.equal(job.html_url, 'https://github.com/' + route + '/job/' + expected.jobId);
@@ -48,6 +52,7 @@ export function inspectCurrentWebJob(bytes, expected) {
     assert.equal(wireInteger(job.run_attempt), expected.runAttempt);
     assert.equal(job.head_sha, expected.sourceCommit);
     assert.equal(job.name, expected.jobKey);
+    onPhase('service-running-state');
     assert.equal(job.status, 'in_progress');
     assert.equal(job.conclusion, null);
     return {
@@ -63,7 +68,14 @@ export function inspectCurrentWebJob(bytes, expected) {
 /** Assemble only after exact canonical archive bytes and all real observation records correlate.
  * The manifest returned here is intentionally ineligible for the publication accepter.
  */
-export async function assembleSameRunWebStage(input, browserEvidence, serviceBytes, wanted) {
+export async function assembleSameRunWebStage(
+    input,
+    browserEvidence,
+    serviceBytes,
+    wanted,
+    onPhase = () => {},
+) {
+    onPhase('recheck-archive');
     const { record, context, observer } = inspectFinalWebStartupInput(input);
     assert.equal(context.scope, 'web');
     for (const key of ['sourceCommit', 'sourceTree', 'runId', 'runAttempt', 'jobKey'])
@@ -72,7 +84,7 @@ export async function assembleSameRunWebStage(input, browserEvidence, serviceByt
     assert.equal(observer.runId, context.runId);
     assert.equal(observer.runAttempt, context.runAttempt);
     assert.equal(observer.jobId, wanted.jobId);
-    const job = inspectCurrentWebJob(serviceBytes, wanted);
+    const job = inspectCurrentWebJob(serviceBytes, wanted, onPhase);
     const files = new Map([
         ['release/' + record.archive.name, input.archiveBytes],
         ['release/' + record.checksum.name, input.checksumBytes],
@@ -93,6 +105,7 @@ export async function assembleSameRunWebStage(input, browserEvidence, serviceByt
             const bytes = browserEvidence.get(name);
             const maximum = role === 'startup' ? 1024 ** 2 : 128 * 1024;
             assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= maximum);
+            onPhase('decode-' + engine + '-' + role);
             const checked = canonicalJSON(bytes);
             if (role === 'startup')
                 browserVersions[engine] = checked.observer.browserVersionReported;
@@ -108,15 +121,21 @@ export async function assembleSameRunWebStage(input, browserEvidence, serviceByt
         artifacts: [record.archive, record.checksum],
         webObserverJob: job,
     };
+    onPhase('semantic-envelope');
     const semantic = await consumeFinalWebStartupEvidence(
         { scope: 'web', cases, browserVersions },
         expected,
         async (name, maximum) => {
+            // Decoder paths come only from the locally constructed fixed evidence set.
+            onPhase(
+                name === 'web/web-build.json' ? 'semantic-build' : 'semantic-' + name.slice(4, -5),
+            );
             const bytes = files.get(name);
             assert.ok(bytes && bytes.length <= maximum);
             return canonicalJSON(bytes);
         },
     );
+    onPhase('semantic-join');
     assert.equal(semantic.releaseAcceptance, false);
     assert.equal(semantic.jobAttribution, 'matched-independent-job-selection');
     const manifest = {

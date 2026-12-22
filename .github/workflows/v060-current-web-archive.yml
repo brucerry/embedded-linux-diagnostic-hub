@@ -1,7 +1,7 @@
 name: Same-run canonical Web archive and native namespace evidence
 on:
     push:
-        branches: [ci/v060-web-same-run-stage-20261222]
+        branches: [ci/v060-web-stage-phase-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,17 +25,15 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = b113d5fd0513c043a1ecb7928aab750805080d97
-                  test "$(git rev-parse HEAD^^{tree})" = ee752fc6b02c770d8b5e488d6130eb1ef582b858
+                  test "$(git rev-parse HEAD^)" = 3363477fc1fe8fcb692af36166a94ef126245ace
+                  test "$(git rev-parse HEAD^^{tree})" = f8295d33a7b01b0b46ac5a8cf7c06d48b45f6859
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
-                    A .github/workflows/v060-current-web-archive.yml \
-                    A scripts/ci/build-current-web-retirement.mjs \
-                    A scripts/ci/stage-current-web-native-evidence.mjs \
-                    A scripts/lib/web-same-run-stage.mjs \
-                    M tests/fixtures/final-web-startup-memory.mjs \
-                    A tests/web-same-run-stage.test.mjs)
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-same-run-stage-20261222
+                    M .github/workflows/v060-current-web-archive.yml \
+                    M scripts/ci/build-current-web-retirement.mjs \
+                    M scripts/ci/stage-current-web-native-evidence.mjs \
+                    M scripts/lib/web-same-run-stage.mjs)
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-stage-phase-20261222
                   grep -Fx "assert.equal(process.env.GITHUB_REF, '$GITHUB_REF');" scripts/ci/build-current-web-retirement.mjs >/dev/null
                   test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
                   test "$(id -u)" -gt 0

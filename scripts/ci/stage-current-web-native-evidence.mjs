@@ -1,8 +1,8 @@
 /** Same-run collection only. Does not touch release/, a tag, a draft or qualification names. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import { GITHUB_METADATA_BYTES } from '../lib/github-metadata-json.mjs';
 import { readFinalWebStartupInput } from '../lib/final-web-startup-producer.mjs';
 import { createOwnedWebFiles } from '../lib/owned-web-files.mjs';
@@ -13,8 +13,15 @@ import {
     webEngines,
 } from '../lib/web-same-run-stage.mjs';
 
+let phase = 'preflight';
+const started = performance.now();
+const mark = (next) => {
+    phase = next;
+};
+
 async function readPublicJob(id) {
     assert.match(id, /^[1-9][0-9]{0,31}$/);
+    mark('service-transport');
     const response = await fetch(
         'https://api.github.com/repos/' + WEB_JOB_REPOSITORY + '/actions/jobs/' + id,
         {
@@ -23,12 +30,24 @@ async function readPublicJob(id) {
             signal: AbortSignal.timeout(10000),
             headers: {
                 Accept: 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2026-03-10',
+                'X-GitHub-Api-Version': '2022-11-28',
                 'User-Agent': 'Diagnostic-Hub-same-run-web-evidence',
             },
         },
     );
-    assert.equal(response.status, 200);
+    if (response.status !== 200) {
+        mark(
+            response.status === 403
+                ? 'service-http-403'
+                : response.status === 404
+                  ? 'service-http-404'
+                  : response.status === 429
+                    ? 'service-http-429'
+                    : 'service-http-other',
+        );
+        assert.equal(response.status, 200);
+    }
+    mark('service-body');
     assert.ok(response.body);
     const chunks = [];
     let length = 0;
@@ -64,11 +83,13 @@ async function main() {
                 GIT_CONFIG_GLOBAL: '/dev/null',
             },
         }).trim();
+    mark('checkout-git');
     const sourceCommit = git('HEAD'),
         sourceTree = git('HEAD^{tree}');
     assert.equal(sourceCommit, process.env.GITHUB_SHA);
     assert.equal(sourceCommit, process.env.GITHUB_WORKFLOW_SHA);
     const { filesystem, owner } = createOwnedWebFiles(fs);
+    mark('archive-selection-read-and-integrity');
     const { input } = await readFinalWebStartupInput(
         root,
         'validation/web-startup-selection.json',
@@ -77,6 +98,7 @@ async function main() {
     const browser = new Map();
     for (const engine of webEngines)
         for (const role of ['startup', 'direct-browser', 'namespace-retirement']) {
+            mark('read-' + engine + '-' + role);
             const name = engine + '-' + role + '.json';
             const maximum = role === 'startup' ? 1024 ** 2 : 128 * 1024;
             browser.set(
@@ -85,27 +107,38 @@ async function main() {
                     .bytes,
             );
         }
+    mark('input-custody');
     owner.assertSettled();
     const service = await readPublicJob(input.observer.jobId);
-    const assembled = await assembleSameRunWebStage(input, browser, service, {
-        repository: WEB_JOB_REPOSITORY,
-        sourceCommit,
-        sourceTree,
-        runId: process.env.GITHUB_RUN_ID,
-        runAttempt: process.env.GITHUB_RUN_ATTEMPT,
-        jobKey: process.env.GITHUB_JOB,
-        jobId: input.observer.jobId,
-    });
+    const assembled = await assembleSameRunWebStage(
+        input,
+        browser,
+        service,
+        {
+            repository: WEB_JOB_REPOSITORY,
+            sourceCommit,
+            sourceTree,
+            runId: process.env.GITHUB_RUN_ID,
+            runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+            jobKey: process.env.GITHUB_JOB,
+            jobId: input.observer.jobId,
+        },
+        mark,
+    );
+    mark('create-stage');
     const out = root + '/validation/web-native-staged';
     await filesystem.mkdir(out);
     assert.equal(await filesystem.realpath(out), out);
     for (const name of ['release', 'service', 'web']) await filesystem.mkdir(out + '/' + name);
     for (const [relative, bytes] of assembled.files) {
+        mark('write-stage');
         await filesystem.writeFile(out + '/' + relative, bytes, { flag: 'wx' });
+        mark('readback-stage');
         const reopened = await readStableArtifactFile(out, relative, bytes.length, filesystem);
         assert.ok(reopened.bytes.equals(bytes), 'Staged bytes changed after exclusive write.');
     }
     owner.assertSettled();
+    mark('write-and-readback-manifest');
     const manifest = Buffer.from(JSON.stringify(assembled.manifest) + '\n');
     await filesystem.writeFile(out + '/same-run-web-native-evidence.json', manifest, {
         flag: 'wx',
@@ -125,6 +158,10 @@ try {
     await main();
 } catch {
     process.exitCode = 1;
+    console.error(
+        'WEB_NATIVE_STAGE_PHASE=' + phase,
+        'WEB_NATIVE_STAGE_ELAPSED_MS=' + Math.floor(performance.now() - started),
+    );
     console.error(
         'Same-run Web evidence staging stopped; no qualification, publication, retry or cleanup.',
     );
