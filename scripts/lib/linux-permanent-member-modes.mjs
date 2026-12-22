@@ -93,7 +93,8 @@ export async function readLinuxTarPermanentMembers(file, { expected, consume } =
             snapshot,
             'Linux archive changed.',
         );
-        const startedMs = performance.now();
+        // A fractional addition can round the computed span above the strict limit.
+        const startedMs = Math.floor(performance.now());
         const window = linuxObservationWindow({
             requestId: randomBytes(16).toString('hex'),
             startedMs,

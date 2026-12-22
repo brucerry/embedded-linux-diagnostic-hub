@@ -278,7 +278,8 @@ async function main() {
             for await (const bytes of stream()) digest.update(bytes);
             archive = { bytes: before.size, sha256: digest.digest('hex') };
             assert.deepEqual(archive, originalDigest);
-            const start = performance.now();
+            // Integral monotonic milliseconds keep the strict 120s bound exact.
+            const start = Math.floor(performance.now());
             const window = linuxObservationWindow({
                 requestId: randomBytes(16).toString('hex'),
                 startedMs: start,
