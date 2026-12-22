@@ -18,12 +18,34 @@ const deferred = () => {
 };
 const allowedOrigin = 'http://127.0.0.1';
 
+export function exactWebGatewayLoopbackOrigin(value) {
+    assert.equal(typeof value, 'string');
+    const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})$/.exec(value);
+    assert.ok(match);
+    const port = Number(match[1]);
+    assert.ok(port >= 1024 && port <= 65535);
+    assert.equal(new URL(value).origin, value);
+    return value;
+}
+
 /** One real Node HTTP request through explicit ports. No implicit request/socket/timer, redirects,
  * retries, signals or destruction. The caller owns the exact CLI child and readiness/endpoint trust.
  * On timeout/failure, unresolved request/response/socket custody is retained for caller retirement.
  */
 export function startDiagnosticGatewayHealth(input, ports) {
-    assert.deepEqual(Object.keys(input).sort(), ['port', 'role', 'token', 'version']);
+    const browser = Object.hasOwn(input, 'webOrigin');
+    assert.deepEqual(Object.keys(input).sort(), [
+        'port',
+        'role',
+        'token',
+        'version',
+        ...(browser ? ['webOrigin'] : []),
+    ]);
+    const acceptedOrigin = browser ? exactWebGatewayLoopbackOrigin(input.webOrigin) : allowedOrigin;
+    const port = browser ? Number(new URL(acceptedOrigin).port) : null;
+    const refusedOrigin = browser
+        ? 'http://127.0.0.1:' + (port === 65535 ? port - 1 : port + 1)
+        : 'http://127.0.0.2';
     assert.ok(Number.isInteger(input.port) && input.port >= 1024 && input.port <= 65535);
     assert.ok(['healthy', 'no-token', 'bad-origin'].includes(input.role));
     assert.match(input.token, /^[a-f0-9]{64}$/);
@@ -129,7 +151,7 @@ export function startDiagnosticGatewayHealth(input, ports) {
                 assert.equal(response.headers['cache-control'], 'no-store');
                 assert.equal(response.headers['x-content-type-options'], 'nosniff');
                 if (selected.role !== 'bad-origin')
-                    assert.equal(response.headers['access-control-allow-origin'], allowedOrigin);
+                    assert.equal(response.headers['access-control-allow-origin'], acceptedOrigin);
                 else assert.equal(response.headers['access-control-allow-origin'], undefined);
                 if (selected.role === 'healthy') {
                     const text = new TextDecoder('utf-8', { fatal: true }).decode(
@@ -229,7 +251,7 @@ export function startDiagnosticGatewayHealth(input, ports) {
         }
         assert.equal(failure, undefined);
         const headers = {
-            Origin: selected.role === 'bad-origin' ? 'http://127.0.0.2' : allowedOrigin,
+            Origin: selected.role === 'bad-origin' ? refusedOrigin : acceptedOrigin,
             Connection: 'close',
         };
         if (selected.role !== 'no-token') headers['Authorization'] = 'Bearer ' + selected.token;

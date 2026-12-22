@@ -1,7 +1,7 @@
 name: Isolated Chromium HTTPS trust capability without product
 on:
     push:
-        branches: [ci/v060-web-isolated-https-capability-20261222]
+        branches: [ci/v060-web-browser-alive-tls-close-20261222]
 permissions:
     contents: read
 jobs:
@@ -21,19 +21,21 @@ jobs:
               with:
                   node-version: '24.22.0'
                   package-manager-cache: false
-            - name: Verify one exact parent and three capability-only files
+            - name: Verify one exact parent and five capability-only paths
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 81bb900663ea02837b9faa3e75807979e00cac69
-                  test "$(git rev-parse HEAD^^{tree})" = 516d21f499a5167f2cb1e6e36108682425cb5ce4
+                  test "$(git rev-parse HEAD^)" = 42a897ce13ad3a3f373e7ed3e5729eacc87356e3
+                  test "$(git rev-parse HEAD^^{tree})" = 32049902db312912faec5ec891410945941d016e
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
-                    printf '%b' 'A\t.github/workflows/v060-web-isolated-https-capability.yml\n' \
-                    'A\tscripts/ci/observe-web-isolated-https-capability.mjs\n' \
-                    'A\tscripts/ci/observe-web-isolated-https-capability.py\n'
+                    printf '%b' 'M\t.github/workflows/v060-web-isolated-https-capability.yml\n' \
+                    'M\tscripts/ci/observe-web-isolated-https-capability.mjs\n' \
+                    'M\tscripts/ci/observe-web-isolated-https-capability.py\n' \
+                    'M\tscripts/lib/diagnostic-gateway-http.mjs\n' \
+                    'A\tscripts/lib/web-pair-tls-boundary.mjs\n'
                   )
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-isolated-https-capability-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-browser-alive-tls-close-20261222
                   test "$(git hash-object scripts/ci/observe-web-linux-pid1-reaper.py)" = 90c72ddb18d413f8649e88f59cf1401c825ec6be
                   test "$(id -u)" -gt 0
             - name: Prepare locked Chromium and disposable NSS tooling before isolation

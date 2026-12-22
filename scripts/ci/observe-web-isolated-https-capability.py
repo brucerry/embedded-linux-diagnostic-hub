@@ -7,7 +7,7 @@ import runpy
 import subprocess
 import sys
 
-EXPECTED_BRANCH = 'refs/heads/ci/v060-web-isolated-https-capability-20261222'
+EXPECTED_BRANCH = 'refs/heads/ci/v060-web-browser-alive-tls-close-20261222'
 
 
 def require(condition):

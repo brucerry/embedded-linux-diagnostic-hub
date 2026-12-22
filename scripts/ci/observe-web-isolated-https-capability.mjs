@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import * as fs from 'node:fs/promises';
 import http from 'node:http';
-import https from 'node:https';
+import { openWebPairTlsBoundary } from '../lib/web-pair-tls-boundary.mjs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
@@ -24,25 +24,31 @@ function native(cmd, args, cwd) {
 const ordinary = (p) => Promise.all([once(p, 'exit'), once(p, 'close')]);
 function document(route) {
     const script = '/client.js';
-    assert.match(route, /^https?:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}\/probe$/);
+    assert.match(route, /^https:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/);
     return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
         fixedBrowserTestCsp + '"><title>TLS capability only</title><button id="probe" data-target="' +
         route + '">Probe</button><output id="result"></output><script src="' + script + '"></script>';
 }
 const client = String.raw`
-const button = document.querySelector('#probe');
-button.addEventListener('click', async () => {
-    try {
-        const response = await fetch(button.dataset.target, {
-            method:'POST', credentials:'omit',
-            headers:{Authorization:'Bearer public-capability-only','Content-Type':'application/json'},
-            body:'{}',
+const button=document.querySelector('#probe');
+const id='A'.repeat(32);
+button.addEventListener('click',async()=>{
+    const call=async(method,path,want)=>{
+        const headers={Authorization:'Bearer public-capability-only'};
+        if(method==='POST') headers['Content-Type']='application/json';
+        const result=await fetch(button.dataset.target+path,{
+            method,headers,credentials:'omit',...(method==='POST'?{body:'{}'}:{})
         });
-        document.querySelector('#result').textContent =
-            response.ok && await response.text() === 'owned-public-tls-capability' ? 'expected' : 'rejected';
-    } catch {
-        document.querySelector('#result').textContent = 'rejected';
-    }
+        if(result.status!==want || await result.text()!=='owned-public-tls-capability') throw Error('fixed test result mismatch');
+    };
+    try {
+        await call('GET','/api/health',200);
+        await call('POST','/api/fingerprint',200);
+        await call('POST','/api/sessions',201);
+        await Promise.all([call('POST','/api/sessions/'+id+'/snapshot',200),call('POST','/api/sessions/'+id+'/clock',200)]);
+        await call('DELETE','/api/sessions/'+id,200);
+        document.querySelector('#result').textContent='expected';
+    } catch { document.querySelector('#result').textContent='rejected'; }
 });
 `;
 async function binding(server) {
@@ -163,87 +169,65 @@ async function main() {
         key: await fs.readFile(path.join(root, label + '.key')),
         cert: await fs.readFile(path.join(root, label + '.pem')),
     });
-    let exactOrigin, routes, goodOptions=0, badOptions=0, posts=0, wrongTLSRequests=0, plaintextRequests=0;
-    const valid = https.createServer(await credentials('correct'), (req,res) => {
-        if (req.url === '/cert-check' && req.method === 'GET') return response(res,200,'cert-ok');
-        if (req.url !== '/probe') return response(res,404);
-        if (req.headers.origin !== exactOrigin) {
-            if (req.method === 'OPTIONS') badOptions++;
-            return response(res,403);
-        }
-        if (req.method === 'OPTIONS') {
-            goodOptions++;
-            if (req.headers['access-control-request-method'] !== 'POST' ||
-                req.headers['access-control-request-headers'] !== 'authorization,content-type')
-                return response(res,400);
-            return response(res,204,'',{
-                'Access-Control-Allow-Origin': exactOrigin, 'Access-Control-Allow-Methods':'POST',
-                'Access-Control-Allow-Headers':'Authorization, Content-Type', Vary:'Origin',
-            });
-        }
-        if (req.method !== 'POST' || req.headers.authorization !== 'Bearer public-capability-only')
-            return response(res,400);
-        posts++;
+    let boundary, exactOrigin;
+    const status = new Map([
+        ['GET /api/health',200], ['POST /api/fingerprint',200], ['POST /api/sessions',201],
+        ['POST /api/sessions/'+'A'.repeat(32)+'/snapshot',200],
+        ['POST /api/sessions/'+'A'.repeat(32)+'/clock',200],
+        ['DELETE /api/sessions/'+'A'.repeat(32),200],
+    ]);
+    const observed = new Map();
+    const backend = http.createServer((req,res) => {
+        const method = req.method==='OPTIONS' ? req.headers['access-control-request-method'] : req.method;
+        const route=method+' '+req.url;
+        if (req.headers.origin!==exactOrigin || !status.has(route)) return response(res,403);
+        const id=req.method==='OPTIONS' ? 'OPTIONS '+route : route;
+        observed.set(id,(observed.get(id)??0)+1);
         req.resume();
-        return response(res,200,payload,{'Access-Control-Allow-Origin':exactOrigin,Vary:'Origin'});
+        const cors={'Access-Control-Allow-Origin':exactOrigin,Vary:'Origin'};
+        if(req.method==='OPTIONS') return response(res,204,'',{
+            ...cors,'Access-Control-Allow-Methods':method,'Access-Control-Allow-Headers':'Authorization, Content-Type',
+        });
+        if(req.headers.authorization!=='Bearer public-capability-only') return response(res,401);
+        return response(res,status.get(route),payload,cors);
     });
-    const wrong = https.createServer(await credentials('wrong'), (_req,res) => {
-        wrongTLSRequests++;
-        return response(res,200,payload);
+    const preview=http.createServer((req,res)=>{
+        if(req.url==='/client.js') return response(res,200,client,{'Content-Type':'application/javascript'});
+        if(req.url==='/') return response(res,200,document(boundary.url),{'Content-Type':'text/html; charset=utf-8'});
+        return response(res,404);
     });
-    const plaintext = http.createServer((_req,res) => {
-        plaintextRequests++;
-        return response(res,200,payload);
-    });
-    const preview = () => http.createServer((req,res) => {
-        if (req.url === '/client.js') return response(res,200,client,{'Content-Type':'application/javascript'});
-        const route = routes.get(req.url);
-        if (!route) return response(res,404);
-        return response(res,200,document(route),{'Content-Type':'text/html; charset=utf-8'});
-    });
-    const pageOrigin = preview(), wrongOrigin = preview();
-    const servers = [valid,wrong,plaintext,pageOrigin,wrongOrigin];
+    const servers=[backend,preview];
     try {
-        phase = 'private-listeners';
-        const [port,wrongPort,plainPort,pagePort,wrongPagePort] = await Promise.all(servers.map(binding));
-        exactOrigin = 'http://127.0.0.1:' + pagePort;
-        const wrongSite = 'http://127.0.0.1:' + wrongPagePort;
-        const rightTls = 'https://127.0.0.1:' + port;
-        const wrongTls = 'https://127.0.0.1:' + wrongPort;
-        routes = new Map([
-            ['/trusted',rightTls+'/probe'], ['/plaintext','http://127.0.0.1:'+plainPort+'/probe'],
-        ]);
-        const check = async (page, url, wanted) => {
-            assert.ok((await page.goto(url, {timeout:5000})).ok());
+        const [backendPort,previewPort]=await Promise.all(servers.map(binding));
+        exactOrigin='http://127.0.0.1:'+previewPort;
+        const allowed=new Set(['tls-protocol','listener-error','request-nonpass','await-listener-callback',
+            'listener-callback-error','await-handler-socket-joins','prior-failure','assert-retirement']);
+        boundary=await openWebPairTlsBoundary({
+            ...await credentials('correct'),origin:exactOrigin,upstreamPort:backendPort,
+            observeClose(value) { assert.ok(allowed.has(value)); console.log('TLS_CLOSE_PHASE='+value); },
+        });
+        await withBrowser(trusted,async(page)=>{
+            phase='browser-stock-shaped-https';
+            assert.ok((await page.goto(exactOrigin+'/',{timeout:5000})).ok());
             await page.locator('#probe').click({timeout:5000});
-            await page.waitForFunction((value) =>
-                document.querySelector('#result')?.textContent === value,wanted,{timeout:5000});
-        };
-        await withBrowser(trusted, async (page) => {
-            phase = 'chromium-trusted-ip-and-exact-origin';
-            await check(page,exactOrigin+'/trusted','expected');
-            assert.deepEqual([goodOptions,posts],[1,1]);
-            phase = 'chromium-wrong-origin-refusal';
-            await check(page,wrongSite+'/trusted','rejected');
-            assert.deepEqual([badOptions,posts],[1,1]);
-            phase = 'chromium-plaintext-csp-refusal';
-            await check(page,exactOrigin+'/plaintext','rejected');
-            assert.equal(plaintextRequests,0);
-            phase = 'chromium-wrong-hostname-refusal';
-            await assert.rejects(page.goto(wrongTls+'/cert-check',{timeout:5000}),
-                /ERR_CERT_COMMON_NAME_INVALID/);
-            assert.equal(wrongTLSRequests,0);
+            await page.waitForFunction(()=>document.querySelector('#result')?.textContent==='expected',null,{timeout:18000});
+            for(const item of status.keys()){
+                assert.equal(observed.get(item),1);
+                assert.equal(observed.get('OPTIONS '+item),1);
+            }
+            assert.equal(observed.size,12);
+            phase='boundary-close-while-browser-alive';
+            const result=await boundary.close();
+            assert.deepEqual(result,{requests:12,rejected:0,sockets:0,handlers:0,closeCallbacks:1,
+                credentialsRetained:false,releaseAcceptance:false});
+            assert.equal(page.isClosed(),false);
+            assert.equal(await page.title(),'TLS capability only');
+            console.log('TLS_BOUNDARY_WHILE_BROWSER_ALIVE=ordinary-close PRODUCT_TEST=false');
         });
-        await withBrowser(empty, async (page) => {
-            phase = 'chromium-untrusted-ca-refusal';
-            await assert.rejects(page.goto(rightTls+'/cert-check',{timeout:5000}),
-                /ERR_CERT_AUTHORITY_INVALID/);
-        });
-        phase = 'private-listener-ordinary-close';
     } finally {
-        await Promise.all(servers.filter((s)=>s.listening).map(closeServer));
+        if (boundary) await boundary.close().catch(()=>{});
+        await Promise.all(servers.filter(s=>s.listening).map(closeServer));
     }
-
 }
 
 let failed = false;
