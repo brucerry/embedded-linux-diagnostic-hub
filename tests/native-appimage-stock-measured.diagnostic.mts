@@ -1,6 +1,6 @@
 /** Stock AppImage on a hosted runner: one warmup and 100 stock 33 MiB IPC capture/export rounds with private PID1 census.
  * Real GUI, native storage, process RSS and normal shutdown. The dialog return/timing
- * fixture is unchanged. This is unforced measured diagnostic coverage, not a final soak verdict. */
+ * fixture is unchanged. This is selective forced two-target diagnostic coverage, not a final soak verdict. */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -35,6 +35,8 @@ const statuses = [
     'live-reference-encoder',
     'retire-isolated-cycle',
     'linux-procfs-census',
+    'stock-main-gc-ack',
+    'stock-renderer-gc-ack',
     'linux-procfs-retire',
     'launch-spawn',
     'launch-evaluate',
@@ -138,6 +140,15 @@ async function ownedRss(pid: number, renderer: boolean) {
     return observeAppImageProcess(pid, before, status, after);
 }
 
+async function bounded<T>(op:Promise<T>, limit=12000): Promise<T> {
+    const controller=new AbortController();
+    try {
+        return await Promise.race([op,sleep(limit,undefined,{signal:controller.signal}).then(()=>{
+            throw Error('GC observation deadline; outstanding operation not retired.');
+        })]);
+    } finally { controller.abort(); }
+}
+
 async function main() {
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
@@ -145,8 +156,8 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-measured-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-101-v1');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-pid1-forced-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'appimage-33mib-stock-pid1-forced-two-targets-v1');
     assert.equal(STOCK_ROUNDS, 101);
     assert.equal(STOCK_WARMUP, 1);
     assert.equal(STOCK_MEASURED, 100);
@@ -469,7 +480,71 @@ async function main() {
         censusOutput=censusFile;
         let checkpointCount=0, checkpointBytes=0;
         const checkpointHash=createHash('sha256');
-        const cdp = await desktop.context().newCDPSession(page).catch(() => null);
+        possiblyBusy=true;
+        const cdp = await bounded(desktop.context().newCDPSession(page));
+        possiblyBusy=false;
+        const jsFlags=await bounded(desktop.evaluate(({app})=>app.commandLine.getSwitchValue('js-flags')));
+        assert.ok(!/expose.gc/i.test(jsFlags));
+        assert.equal(await bounded(page.evaluate(()=>
+            typeof(globalThis as unknown as {gc?:unknown}).gc)), 'undefined');
+        let forcedCheckpointCount=0;
+        const collectAtQuiescentCheckpoint=async (pids:{main:number;renderer:number})=>{
+            phase='stock-main-gc-ack';
+            possiblyBusy=true;
+            const main=await bounded(desktop.evaluate(async()=>{
+                const api=process.getBuiltinModule('node:inspector');
+                if(!api?.Session) return {unavailable:'stock-main-inspector-unavailable'} as const;
+                const initial=api.url();
+                if(initial!==undefined){
+                    const url=new URL(initial);
+                    if(url.protocol!=='ws:'||!['127.0.0.1','[::1]','localhost'].includes(url.hostname))
+                        throw Error('Unexpected pre-existing inspector listener.');
+                }
+                const forcedLaunchFlag=process.execArgv.some(flag=>/expose.gc/i.test(flag));
+                if(forcedLaunchFlag||typeof(globalThis as unknown as {gc?:unknown}).gc!=='undefined')
+                    throw Error('Unexpected stock GC exposure.');
+                const session=new api.Session();
+                const before=process.memoryUsage();
+                session.connect();
+                let acknowledged=false;
+                try {
+                    acknowledged=await new Promise<boolean>((resolve)=>{
+                        session.post('HeapProfiler.collectGarbage',error=>resolve(!error));
+                    });
+                } finally { session.disconnect(); }
+                if(api.url()!==initial) throw Error('Inspector listener changed.');
+                return {pid:process.pid,before,after:process.memoryUsage(),acknowledged,
+                        noListenerAdded:true,noExposeGc:true};
+            }).then(value=>{possiblyBusy=false;return value;}));
+            assert.ok('pid' in main);
+            assert.equal(main.pid,live.pid);
+            assert.deepEqual([main.acknowledged,main.noListenerAdded,main.noExposeGc],[true,true,true]);
+            for(const side of [main.before,main.after])
+                for(const value of [side.rss,side.heapUsed,side.heapTotal,side.arrayBuffers,side.external])
+                    assert.ok(Number.isSafeInteger(value)&&value>=0);
+    
+            assert.equal(main.pid,pids.main);
+            phase='stock-renderer-gc-ack';
+            possiblyBusy=true;
+            const renderer=await bounded((async()=>{
+                const first=await cdp.send('Runtime.getHeapUsage');
+                await cdp.send('HeapProfiler.collectGarbage');
+                const last=await cdp.send('Runtime.getHeapUsage');
+                assert.ok(first.usedSize>0&&last.usedSize>0&&
+                    first.totalSize>=first.usedSize&&last.totalSize>=last.usedSize);
+                return {pid:pids.renderer,before:{usedSize:first.usedSize,totalSize:first.totalSize},
+                    after:{usedSize:last.usedSize,totalSize:last.totalSize},acknowledged:true as const};
+            })().then(value=>{possiblyBusy=false;return value;}));
+            const stillRenderer=await bounded(desktop.evaluate(({BrowserWindow})=>{
+                const wins=BrowserWindow.getAllWindows();
+                if(wins.length!==1||wins[0].webContents.getURL()!=='app://bundle/index.html')
+                    throw Error('Stock renderer target changed during GC.');
+                return wins[0].webContents.getOSProcessId();
+            }));
+            assert.equal(stillRenderer,pids.renderer);
+            forcedCheckpointCount++;
+            return {mode:'forced-observed-main-and-window-renderer',main,renderer};
+        };
         const fd = (name:string) => {
             const n = Number(process.env[name]);
             assert.ok(Number.isSafeInteger(n) && n >= 3 && n <= 64);
@@ -513,9 +588,18 @@ async function main() {
                 return { main: process.pid, renderer };
             });
             assert.ok(pids.main === live.pid && pids.renderer !== live.pid);
+            const forceHere=stage==='startup'||stage==='retired';
+            const beforeForce=forceHere?[
+                await ownedRss(pids.main,false), await ownedRss(pids.renderer,true),
+            ]:null;
+            const gc=forceHere?await collectAtQuiescentCheckpoint(pids):null;
             const main = await ownedRss(pids.main, false);
             assert.equal(main.ppid, live.ppid);
             const renderer = await ownedRss(pids.renderer, true);
+            if(beforeForce)
+                for(const [i,row] of [main,renderer].entries())
+                    for(const key of ['pid','ppid','startTicks'] as const)
+                        assert.equal(row[key],beforeForce[i][key]);
             phase = 'linux-procfs-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
@@ -537,7 +621,7 @@ async function main() {
             }
             const elapsedMs = Math.round(performance.now() - started);
             assert.ok(elapsedMs <= STOCK_MAXIMUM_MS);
-            const data=Buffer.from(JSON.stringify({stage,ordinal:checkpointCount,elapsedMs,rows,
+            const data=Buffer.from(JSON.stringify({stage,ordinal:checkpointCount,elapsedMs,rows,gc,
                 mainMemoryUsage:liveMain.memory,rendererV8,rendererUnsupported:rendererV8 ?
                     ['arrayBuffers','external'] : ['heapUsed','heapTotal','arrayBuffers','external']})+'\n');
             assert.ok(data.length<=64*1024 && checkpointBytes+data.length<=32*1024**2);
@@ -764,7 +848,7 @@ async function main() {
                 saved,
                 samples,
             });
-            if (i % 10 === 0) console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_JOINED=' + i);
+            if (i % 10 === 0) console.log('HUB_APPIMAGE_STOCK_PID1_FORCED_TWO_TARGETS_JOINED=' + i);
         }
         phase = 'memory-custody';
         assert.ok((await fs.realpath('/proc/' + live.pid + '/exe')) === executable);
@@ -828,11 +912,11 @@ async function main() {
         const memory = Buffer.from(
             JSON.stringify({
                 schemaVersion: 1,
-                kind: 'appimage-stock-linux-pid1-measured',
+                kind: 'appimage-stock-linux-pid1-forced-two-targets',
                 status: 'diagnostic-only',
                 releaseAcceptance: false,
                 measuredCoverage: false,
-                mode: 'unforced',
+                mode: 'forced-two-targets-diagnostic',
                 ...binding,
                 loader,
                 catalog: {
@@ -855,6 +939,7 @@ async function main() {
             mode: 0o600,
         });
         assert.equal(checkpointCount,1+STOCK_ROUNDS*5);
+        assert.equal(forcedCheckpointCount,1+STOCK_ROUNDS);
         await censusFile.sync();
         censusOutput=undefined;
         await censusFile.close();
@@ -864,7 +949,11 @@ async function main() {
         assert.equal(Number(physical.size),checkpointBytes);
         const censusReport = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind:'stock-linux-observed-census', status:'diagnostic-only',
-            releaseAcceptance:false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
+            releaseAcceptance:false, wholeGroupVerified:false, loaderQualified:false, forcedQualification:false,
+            forcedMode:'two-target-inspector-diagnostic',forcedCheckpointCount,
+            forcedStages:['startup','retired'],unsupportedForcedRoles:[
+                'other Chromium helpers','other V8 isolates','Gateway','whole process and loader',
+            ],
             membership:'observed-descendants-and-isolated-pgid-if-present',
             isolatedPgid:census.privatePgid, exactScope:'release-artifact-stock-AppImage-diagnostic',
             captureReceiptSHA256:receipt.sha256, observedMeasuredMs:receipt.observedMeasuredMs,
@@ -877,9 +966,9 @@ async function main() {
             {flag:'wx',mode:0o600});
         console.log('HUB_APPIMAGE_STOCK_CENSUS_SHA256=' +
             createHash('sha256').update(censusReport).digest('hex'));
-        console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_MS=' + receipt.observedMeasuredMs);
-        console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_SHA256=' + receipt.sha256);
-        console.log('HUB_APPIMAGE_STOCK_PID1_WORKLOAD_PASSED');
+        console.log('HUB_APPIMAGE_STOCK_PID1_FORCED_TWO_TARGETS_MS=' + receipt.observedMeasuredMs);
+        console.log('HUB_APPIMAGE_STOCK_PID1_FORCED_TWO_TARGETS_SHA256=' + receipt.sha256);
+        console.log('HUB_APPIMAGE_STOCK_PID1_FORCED_TWO_TARGETS_PASSED');
     } catch (problem) {
         if(censusOutput) {
             const known=censusOutput;

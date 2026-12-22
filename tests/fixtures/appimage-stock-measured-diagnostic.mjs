@@ -37,7 +37,7 @@ export function consumeStockMeasuredDiagnostic(bytes, expected) {
         'source','package','runtime','profileToken','catalog','loader','rounds','termination',
         'policy','startup']);
     assert.deepEqual([x.schemaVersion, x.kind, x.status, x.releaseAcceptance, x.measuredCoverage, x.mode],
-        [1, 'appimage-stock-linux-pid1-measured', 'diagnostic-only', false, false, 'unforced']);
+        [1, 'appimage-stock-linux-pid1-forced-two-targets', 'diagnostic-only', false, false, 'forced-two-targets-diagnostic']);
     assert.deepEqual(x.policy, {
         warmup: STOCK_WARMUP, measured: STOCK_MEASURED, minMeasuredMs: STOCK_MINIMUM_MS,
         fixedSpacingMs: STOCK_SPACING_MS, perProcessRSSOnly: true, outputDigestBeforeRetirement: true,

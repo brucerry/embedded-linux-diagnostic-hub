@@ -17,7 +17,7 @@ import time
 CYCLE = ("ready", "capture-joined", "cancel-joined", "save-joined", "retired")
 REQUESTS = ("startup",) + CYCLE * 101
 MAX_RAW = 32 * 1024 ** 2
-BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-measured-20261222"
+BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-forced-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -91,7 +91,7 @@ def kernel_memory(row: dict) -> dict:
     return {**fields,"unavailable":None}
 
 
-def raw_state(path: Path) -> tuple[int,int,str]:
+def raw_state(path: Path, app: bool = False) -> tuple[int,int,str]:
     h=hashlib.sha256()
     total=0
     count=0
@@ -102,6 +102,23 @@ def raw_state(path: Path) -> tuple[int,int,str]:
             row=json.loads(line)
             assert count < len(REQUESTS) and row["stage"] == REQUESTS[count]
             assert row["ordinal"] == count
+            if app:
+                if row["stage"] in ("startup","retired"):
+                    gc=row["gc"]
+                    assert gc["mode"]=="forced-observed-main-and-window-renderer"
+                    main,renderer=gc["main"],gc["renderer"]
+                    assert main["acknowledged"] is True and renderer["acknowledged"] is True
+                    assert main["noListenerAdded"] is True and main["noExposeGc"] is True
+                    assert main["pid"]!=renderer["pid"]
+                    # Compare acknowledgments to the exact product rows, not the namespace custodian.
+                    assert [m["pid"] for m in row["rows"] if m["role"]=="main"]==[main["pid"]]
+                    assert [m["pid"] for m in row["rows"] if m["role"]=="window-renderer"]==[renderer["pid"]]
+                    for label in ("before","after"):
+                        assert all(type(main[label][metric]) is int and main[label][metric]>=0
+                                   for metric in ("rss","heapUsed","heapTotal","external","arrayBuffers"))
+                        assert type(renderer[label]["usedSize"]) is int and 0<renderer[label]["usedSize"]<=renderer[label]["totalSize"]
+                else:
+                    assert row["gc"] is None
             total+=len(line)
             count+=1
             assert total <= MAX_RAW
@@ -191,13 +208,17 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["checkpointCount"] == len(REQUESTS)
                 assert capture_report["measuredCycles"]==100 and capture_report["warmingCycles"]==1
                 assert 1800000 <= capture_report["observedMeasuredMs"] <= 3600000
-                actual=raw_state(root / "native-stock-linux-observed-census.jsonl")
+                assert capture_report["forcedQualification"] is False
+                assert capture_report["forcedMode"]=="two-target-inspector-diagnostic"
+                assert capture_report["forcedStages"]==["startup","retired"]
+                assert capture_report["forcedCheckpointCount"]==102
+                actual=raw_state(root / "native-stock-linux-observed-census.jsonl",app=True)
                 assert actual==(capture_report["checkpointCount"],capture_report["checkpointBytes"],
                                capture_report["checkpointSHA256"])
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
-                        "schema":"stock-appimage-private-pid1-measured-observation/v1","mode":"unforced",
+                        "schema":"stock-appimage-private-pid1-forced-two-targets/v1","mode":"forced-two-targets-diagnostic","forcedQualification":False,
                         "measuredCycles":100,"warmingCycles":1,
                         "observedMeasuredMs":capture_report["observedMeasuredMs"],
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
@@ -329,16 +350,21 @@ def main() -> int:
     assert report["source"] == os.environ["GITHUB_SHA"]
     assert report["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
-    assert report["schema"]=="stock-appimage-private-pid1-measured-observation/v1"
-    assert report["mode"]=="unforced" and report["measuredCycles"]==100 and report["warmingCycles"]==1
+    assert report["schema"]=="stock-appimage-private-pid1-forced-two-targets/v1"
+    assert report["mode"]=="forced-two-targets-diagnostic" and report["forcedQualification"] is False
+    assert report["measuredCycles"]==100 and report["warmingCycles"]==1
     assert 1800000 <= report["observedMeasuredMs"] <= 3600000
     assert report["checkpointCount"] == len(REQUESTS)
     assert raw_state(custody / "native-pid1-census.jsonl")==(
         report["checkpointCount"], report["checkpointBytes"], report["checkpointSHA256"])
     app=root / "native-stock-linux-observed-census.json"
-    assert hashlib.sha256(app.read_bytes()).hexdigest()==report["captureCensusSHA256"]
+    raw_app=app.read_bytes()
+    assert hashlib.sha256(raw_app).hexdigest()==report["captureCensusSHA256"]
+    app_record=json.loads(raw_app)
+    assert raw_state(root / "native-stock-linux-observed-census.jsonl",app=True)==(
+        app_record["checkpointCount"],app_record["checkpointBytes"],app_record["checkpointSHA256"])
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
-    print("HUB_STOCK_APPIMAGE_PID1_MEASURED_DIAGNOSTIC_PASSED")
+    print("HUB_STOCK_APPIMAGE_PID1_FORCED_TWO_TARGETS_DIAGNOSTIC_PASSED")
     return 0
 
 

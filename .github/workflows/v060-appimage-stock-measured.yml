@@ -1,7 +1,7 @@
-name: Stock AppImage measured private PID namespace diagnostic
+name: Stock AppImage measured two-target forced diagnostic
 on:
     push:
-        branches: [ci/v060-appimage-stock-pid1-measured-20261222]
+        branches: [ci/v060-appimage-stock-pid1-forced-20261222]
 permissions:
     contents: read
 jobs:
@@ -30,8 +30,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 07700e3c0b1a9cc1b53282bc511b6e36215b518f
-                  test "$(git rev-parse HEAD^^{tree})" = d923f57d099c7148b26a8ce8510fc89795d1cfd6
+                  test "$(git rev-parse HEAD^)" = 376361eccc4315d8788a0bb113c1f19b168f316a
+                  test "$(git rev-parse HEAD^^{tree})" = 303218aa39fb99aaa914e3939c1f3b2e0a857be9
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-measured-diagnostic.mjs tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
@@ -73,7 +73,7 @@ jobs:
                   umask 077
                   export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
                   export HUB_TEST_PID1_CUSTODY_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
-                  export HUB_TEST_STOCK_REPEAT_PROFILE=appimage-33mib-stock-pid1-101-v1
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=appimage-33mib-stock-pid1-forced-two-targets-v1
                   export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
                   export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
