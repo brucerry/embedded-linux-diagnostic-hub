@@ -1,0 +1,121 @@
+name: Canonical Web nonroot loopback and PID composition capability
+on:
+    push:
+        branches: [ci/v060-web-nonroot-loopback-capability-20261222]
+permissions:
+    contents: read
+jobs:
+    loopback:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub'
+            && github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 4
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - name: Verify the exact parent and single workflow delta
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = d7374bd0e15d2593892d82f00b511cc0bc5b295b
+                  test "$(git rev-parse HEAD^^{tree})" = 429236cecf15313311aca3102c693e4d319eacbc
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
+                    printf 'A\t%s\n' .github/workflows/v060-web-nonroot-loopback-capability.yml
+                  )
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-nonroot-loopback-capability-20261222
+                  test "$(id -u)" -gt 0
+                  test "$(uname -m)" = x86_64
+            - name: Observe an isolated local TCP exchange without product or outgoing requests
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HOST_NET_NS="$(readlink /proc/self/ns/net)"
+                  export RUNNER_UID="$(id -u)" RUNNER_GID="$(id -g)"
+                  if ! /usr/bin/timeout 15s /usr/bin/unshare --user --map-current-user \
+                    --keep-caps --net /bin/bash -euc '
+                      test "$(id -u)" = "$RUNNER_UID"
+                      test "$(readlink /proc/self/ns/net)" != "$HOST_NET_NS"
+                      if ! /usr/sbin/ip link set dev lo up 2>/dev/null; then
+                        echo WEB_NONROOT_LOOPBACK_CAPABILITY=failed PHASE=enable-loopback
+                        exit 1
+                      fi
+                      export CONFIGURED_NET_NS="$(readlink /proc/self/ns/net)"
+                      exec /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all \
+                        --bounding-set=-all /usr/bin/unshare --user --map-current-user \
+                        --pid --fork --mount-proc /usr/bin/python3 -I -B -
+                    ' 2>/dev/null <<'PY'
+                  import ipaddress
+                  import json
+                  import os
+                  import socket
+                  import subprocess
+                  import sys
+
+                  phase = "namespace-identity"
+
+                  def require(condition):
+                      if not condition:
+                          raise ValueError("predicate")
+
+                  def ip(*args):
+                      return subprocess.check_output(
+                          ["/usr/sbin/ip", *args],
+                          timeout=2,
+                          stderr=subprocess.DEVNULL,
+                      )
+
+                  def exact_network():
+                      interfaces = json.loads(ip("-j", "address", "show"))
+                      require(len(interfaces) == 1)
+                      loopback = interfaces[0]
+                      require(loopback["ifname"] == "lo")
+                      require("LOOPBACK" in loopback["flags"] and "UP" in loopback["flags"])
+                      for family in ("-4", "-6"):
+                          for route in json.loads(ip("-j", family, "route", "show", "table", "all")):
+                              require(route.get("dev") == "lo" and "gateway" not in route)
+                              require(ipaddress.ip_network(route["dst"], strict=False).is_loopback)
+                      addresses = [ipaddress.ip_address(row["local"]) for row in loopback["addr_info"]]
+                      require(addresses and all(addr.is_loopback for addr in addresses))
+                      require(ipaddress.ip_address("127.0.0.1") in addresses)
+
+                  try:
+                      require(os.getpid() == 1)
+                      require(os.readlink("/proc/self/ns/net") != os.environ["HOST_NET_NS"])
+                      require(os.readlink("/proc/self/ns/net") == os.environ["CONFIGURED_NET_NS"])
+                      require(os.getuid() == os.geteuid() == int(os.environ["RUNNER_UID"]) > 0)
+                      require(os.getgid() == os.getegid() == int(os.environ["RUNNER_GID"]) > 0)
+                      phase = "unprivileged-process"
+                      with open("/proc/self/status", encoding="ascii") as status:
+                          observed = dict(row.split(":", 1) for row in status if ":" in row)
+                      for cap in ("CapInh", "CapPrm", "CapEff", "CapAmb"):
+                          require(int(observed[cap].strip(), 16) == 0)
+                      phase = "initial-interface-route-census"
+                      exact_network()
+                      phase = "bounded-local-tcp"
+                      with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+                          server.settimeout(2)
+                          server.bind(("127.0.0.1", 0))
+                          server.listen(1)
+                          with socket.create_connection(server.getsockname(), timeout=2) as client:
+                              with server.accept()[0] as peer:
+                                  peer.settimeout(2)
+                                  require(peer.getpeername()[0] == "127.0.0.1")
+                                  client.sendall(b"L")
+                                  require(peer.recv(1) == b"L")
+                      phase = "final-interface-route-census"
+                      exact_network()
+                  except Exception:
+                      print("WEB_NONROOT_LOOPBACK_CAPABILITY=failed PHASE=" + phase, flush=True)
+                      sys.exit(1)
+
+                  print("WEB_NONROOT_LOOPBACK_CAPABILITY=passed PRODUCT_TEST=false", flush=True)
+                  PY
+                  then
+                    printf '%s\n' 'Loopback-only capability did not complete.'
+                    exit 1
+                  fi
