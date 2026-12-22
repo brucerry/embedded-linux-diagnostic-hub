@@ -38,6 +38,7 @@ export async function observeGatewayStockPublicSession(
                 mark(phase);
                 await rss.probe(phase, child);
             },
+            true,
         );
         const runtime = await Promise.race([lease.runtime.result, fixture.failure]);
         mark('runtime-join');
@@ -48,7 +49,15 @@ export async function observeGatewayStockPublicSession(
         lease.closeSubmitted = true;
         await fixture.close();
         await fixture.closed;
-        const receipt = rss.complete(runtime, fixture.verifyComplete());
+        mark('fixture-verify');
+        const peer = fixture.verifyComplete();
+        assert.equal(peer.counts.execs, 42);
+        assert.equal(runtime.receipt.publicSession.actualConcurrentClockUnsupported, true);
+        const receipt = {
+            ...rss.complete(runtime, peer),
+            actualConcurrentClockUnsupported: true,
+            peerExecs: 42,
+        };
         retained.delete(lease); // Only known resources retired; not the SSH namespace/worker.
         return receipt;
     } catch (error) {

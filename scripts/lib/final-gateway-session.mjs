@@ -46,6 +46,7 @@ function requestPlan(input, role, id) {
         sessionID(id);
         route = '/api/sessions/' + id;
         if (role === 'heartbeat') route += '/heartbeat';
+        else if (role === 'clock') route += '/clock';
         else if (role === 'snapshot' || role === 'gone') {
             route += '/snapshot';
             if (role === 'gone') status = 404;
@@ -70,7 +71,8 @@ function requestPlan(input, role, id) {
 /** Prepare only; no socket, process, fixture factory or timer default. This exact public-API
  * workload is for an independently owned synthetic loopback target and unchanged shipping CLI.
  * The surrounding final-byte observer, service provenance and process custody remain mandatory. */
-export function prepareFinalGatewaySession(raw, ports) {
+export function prepareFinalGatewaySession(raw, ports, stockClock = false) {
+    assert.equal(typeof stockClock, 'boolean');
     const input = structuredClone(raw);
     closedKeys(input, ['port', 'token', 'version', 'attemptId', 'target', 'expectedProbes']);
     assert.ok(Number.isInteger(input.port) && input.port >= 1024 && input.port <= 65535);
@@ -124,13 +126,13 @@ export function prepareFinalGatewaySession(raw, ports) {
         start() {
             assert.equal(used, false, 'Gateway session workload is one-use.');
             used = true;
-            return startSession(input, Object.freeze(selectedPorts));
+            return startSession(input, Object.freeze(selectedPorts), stockClock);
         },
     });
 }
 
 const workloads = new Set();
-function startSession(input, ports) {
+function startSession(input, ports, stockClock) {
     const result = deferred(),
         closed = deferred(),
         exchanges = new Set(),
@@ -219,8 +221,18 @@ function startSession(input, ports) {
             closedKeys(created, ['sessionId']);
             sessionID(created.sessionId);
             session = created.sessionId;
-            assert.deepEqual(await exchange('heartbeat', session), { connected: true });
-            const collected = await exchange('snapshot', session);
+            let collected;
+            if (stockClock) {
+                const [snapshot, clock] = await Promise.all([
+                    exchange('snapshot', session),
+                    exchange('clock', session),
+                ]);
+                assert.deepEqual(clock, { status: 'unavailable', reason: 'unsupported' });
+                collected = snapshot;
+            } else {
+                assert.deepEqual(await exchange('heartbeat', session), { connected: true });
+                collected = await exchange('snapshot', session);
+            }
             assert.equal(collected.schemaVersion, 1);
             assert.equal(collected.mode, 'ssh');
             assert.ok(
@@ -298,6 +310,7 @@ function startSession(input, ports) {
                         kind: 'shipping-gateway-public-session-observation/v1',
                         checks,
                         probeRows: input.expectedProbes.length,
+                        ...(stockClock ? { actualConcurrentClockUnsupported: true } : {}),
                         expectedProbeProjectionSHA256: hash(
                             JSON.stringify(input.expectedProbes) + '\n',
                         ),

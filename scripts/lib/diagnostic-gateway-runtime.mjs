@@ -68,10 +68,16 @@ export function startDiagnosticGatewayRuntime(input, ports, session = null) {
 
 /** Separate, explicit packaged-product diagnostic. The health path is unchanged.
  * Observe only the exact live direct child around an ordinary public workload. */
-export function startGatewayPublicSessionRssDiagnostic(input, ports, session, sample) {
+export function startGatewayPublicSessionRssDiagnostic(
+    input,
+    ports,
+    session,
+    sample,
+    stockClock = false,
+) {
     assert.ok(session !== null && typeof session === 'object');
     assert.equal(typeof sample, 'function');
-    return startRuntime(input, ports, session, false, sample);
+    return startRuntime(input, ports, session, false, sample, null, stockClock);
 }
 
 /** Separate smoke-only contract. The unused target satisfies shipping configuration syntax;
@@ -101,7 +107,15 @@ export function startGatewayBrowserSessionDiagnostic(input, ports, webOrigin, ob
     });
 }
 
-function startRuntime(input, ports, session, healthOnly, sample = null, browser = null) {
+function startRuntime(
+    input,
+    ports,
+    session,
+    healthOnly,
+    sample = null,
+    browser = null,
+    stockClock = false,
+) {
     assert.deepEqual(
         Object.keys(input).sort(),
         session === null
@@ -143,6 +157,7 @@ function startRuntime(input, ports, session, healthOnly, sample = null, browser 
         preparedSession = prepareFinalGatewaySession(
             { ...session, port: input.port, token: input.token, version: input.version },
             ports,
+            stockClock,
         );
     }
     ports = Object.freeze({ ...ports });

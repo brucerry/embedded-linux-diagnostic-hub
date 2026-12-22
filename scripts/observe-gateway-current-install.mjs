@@ -257,7 +257,47 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
     gate(state);
     assert.equal(observer.snapshot().pendingIO + observer.snapshot().descriptors, 0);
     let runtime;
-    if (input.runtime === true) {
+    if (input.sessionDiagnostic === true) {
+        state.phase = 'canonical-public-session-rss';
+        const lease = { owner: null, closed: false };
+        state.runtime = lease; // No failed/unknown acquisition qualifies for retirement.
+
+        const workerBundle =
+            process.env.RUNNER_TEMP +
+            '/hub-gateway-session-' +
+            record.context.runId +
+            '-1/driver.mjs';
+        const workerBytes = await readCurrentGatewayBuildFile(
+            workerBundle,
+            1024 ** 2,
+            input.uid,
+            filesystem,
+        );
+        const { runCanonicalGatewaySessionRss } = await import(
+            'data:text/javascript;base64,' + workerBytes.toString('base64')
+        );
+        const task = runCanonicalGatewaySessionRss({
+            installRoot: state.prepared.installRoot,
+            nodePath: input.nodePath,
+            sourceCommit: record.context.sourceCommit,
+            archiveSHA256: record.archive.sha256,
+            origin: state.origin,
+            observer,
+            commandPorts,
+            mark(phase) {
+                state.phase = 'clock-peer-' + phase;
+            },
+        });
+        runtime = await task;
+        lease.owner = null; // Driver joined all known CLI, fixture and request resources.
+        lease.closed = true;
+        gate(state);
+        await writeExclusive(
+            directory + '/observations/stock-gateway-public-session-rss.json',
+            Buffer.from(JSON.stringify(runtime) + '\n'),
+        );
+        gate(state);
+    } else if (input.runtime === true) {
         state.phase = 'canonical-runtime';
         const lease = { owner: null, closed: false };
         state.runtime = lease; // Before module/key/listener/child acquisition can become uncertain.
@@ -341,7 +381,7 @@ export async function observeGatewayInstallFromCurrentJob() {
 export async function observeGatewayRuntimeFromCurrentJob() {
     return observeGatewayCurrentJob(true);
 }
-async function observeGatewayCurrentJob(runtime, pairInstall = false) {
+async function observeGatewayCurrentJob(runtime, pairInstall = false, sessionDiagnostic = false) {
     assert.equal(activated, false, 'Current-job install entry is one-use.');
     activated = true;
     const state = {
@@ -456,7 +496,11 @@ async function observeGatewayCurrentJob(runtime, pairInstall = false) {
                     env.GITHUB_REF,
             );
         }
-        if (runtime) assert.equal(process.argv[2], '--runtime');
+        if (runtime)
+            assert.equal(
+                process.argv[2],
+                sessionDiagnostic ? '--private-clock-close-worker' : '--runtime',
+            );
         const uid = process.getuid();
         assert.ok(Number.isSafeInteger(uid) && uid > 0);
         for (const key of ['NODE_OPTIONS', 'NODE_PATH', 'ESBUILD_BINARY_PATH'])
@@ -649,6 +693,7 @@ async function observeGatewayCurrentJob(runtime, pairInstall = false) {
                 environment: npmEnvironment(environment, env),
                 runtime,
                 pairInstall,
+                sessionDiagnostic,
                 runtimeDirectory,
             },
             capabilities.filesystem,
@@ -744,22 +789,60 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
         const runtime = process.argv[2] === '--runtime';
         const paired = process.argv[2] === '--private-web-pair-install';
-        await (runtime
-            ? observeGatewayRuntimeFromCurrentJob()
-            : paired
-              ? observeGatewayCurrentJob(false, true)
-              : observeGatewayInstallFromCurrentJob());
+        const clock = process.argv[2] === '--private-clock-close-worker';
+        if (clock) {
+            assert.equal(
+                process.env.GITHUB_REF,
+                'refs/heads/ci/v060-gateway-stock-clock-close-20261222',
+            );
+            assert.equal(
+                process.env.GITHUB_WORKFLOW_REF,
+                process.env.GITHUB_REPOSITORY +
+                    '/.github/workflows/gateway-stock-clock-close.yml@' +
+                    process.env.GITHUB_REF,
+            );
+            await observeGatewayCurrentJob(true, false, true);
+        } else
+            await (runtime
+                ? observeGatewayRuntimeFromCurrentJob()
+                : paired
+                  ? observeGatewayCurrentJob(false, true)
+                  : observeGatewayInstallFromCurrentJob());
         attempted = true;
         await report(
             process.stdout,
             Buffer.from(
-                runtime
-                    ? 'Gateway canonical install, health/auth and owned direct close observed; no SSH connection, GC or release acceptance.\n'
-                    : 'Gateway canonical install census and original dependency bytes compared; built-only, no runtime/GC/release acceptance.\n',
+                clock
+                    ? 'HUB_GATEWAY_STOCK_CLOCK_CLOSE_WORKER_COMPLETE\n'
+                    : runtime
+                      ? 'Gateway canonical install, health/auth and owned direct close observed; no SSH connection, GC or release acceptance.\n'
+                      : 'Gateway canonical install census and original dependency bytes compared; built-only, no runtime/GC/release acceptance.\n',
             ),
         );
-    } catch {
+    } catch (error) {
         process.exitCode = 1;
+        const phase = error?.owner?.snapshot()?.phase;
+        if (
+            process.argv[2] === '--private-clock-close-worker' &&
+            [
+                'current-job-inputs',
+                'prepare-installation',
+                'script-free-npm-ci',
+                'installation-census',
+                'dependency-origin-comparison',
+                'canonical-public-session-rss',
+                'clock-peer-fixture-bind',
+                'clock-peer-stock-runtime',
+                'clock-peer-ready',
+                'clock-peer-pre-public-session',
+                'clock-peer-post-public-session',
+                'clock-peer-runtime-join',
+                'clock-peer-fixture-close',
+                'clock-peer-fixture-verify',
+                'clock-peer-failed-normal-joins',
+            ].includes(phase)
+        )
+            process.stderr.write('HUB_GATEWAY_CLOCK_CLOSE_PHASE=' + phase + '\n');
         if (!attempted) {
             attempted = true;
             try {
