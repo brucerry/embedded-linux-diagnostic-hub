@@ -77,8 +77,16 @@ export async function nativeBootstrapFixture(kind = 'tag', layers = 1) {
         ...f.fs,
         lstat: stat,
         async open(file: string, flags: number) {
-            assert.ok(flags & constants.O_NOFOLLOW);
-            if (flags & constants.O_DIRECTORY) {
+            assert.ok(Number.isInteger(flags));
+            if (constants.O_NOFOLLOW) assert.ok(flags & constants.O_NOFOLLOW);
+            const entry = f.records.get(file);
+            assert.notEqual(entry?.kind, 'link');
+            // The simulated Linux directory open retains its ownership even on
+            // a Windows host whose native fs constants omit O_DIRECTORY.
+            const directory = constants.O_DIRECTORY
+                ? Boolean(flags & constants.O_DIRECTORY)
+                : entry?.kind === 'directory';
+            if (directory) {
                 const handle = {
                     stat: () => stat(file),
                     async sync() {},

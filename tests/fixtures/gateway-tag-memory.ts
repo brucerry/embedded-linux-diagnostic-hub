@@ -78,7 +78,13 @@ export function tagReaderFixture(layers = 1, source = commit()) {
         filesystem: {
             ...fs.fs,
             async open(p: string, flags: number) {
-                assert.ok(flags & constants.O_NOFOLLOW);
+                // The real POSIX reader adds O_NOFOLLOW where the host defines it.
+                // On Windows this remains a memory port, not a native POSIX file open.
+                assert.equal(
+                    flags,
+                    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+                );
+                assert.equal(fs.records.get(p)?.kind, 'file');
                 return fs.fs.open(p, 'r');
             },
             async opendir() {

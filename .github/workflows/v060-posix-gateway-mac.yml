@@ -1,0 +1,57 @@
+name: Hub Mac canonical temp and corrected browser regression
+on:
+    push:
+        branches: [ci/v060-posix-gateway-matrix-20261222]
+permissions:
+    contents: read
+jobs:
+    macos:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 75
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Bind product and establish a physical temporary directory for tests
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 4fa98f4048f1904506b3c3882b98064336b4077b
+                  test "$(git rev-parse HEAD^^{tree})" = cda16eb82f2a57892599903a6feb3dc404cd4400
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf "%s\n" .github/workflows/v060-posix-gateway-mac.yml .github/workflows/v060-posix-gateway-windows.yml scripts/lib/current-gateway-build.mjs scripts/lib/gateway-job-bootstrap.mjs scripts/lib/owned-gateway-stage.mjs scripts/lib/stable-artifact-file.mjs tests/fixtures/gateway-native-bootstrap-memory.ts tests/fixtures/gateway-producer-memory.ts tests/fixtures/gateway-tag-memory.ts tests/gateway-release-caller-memory.test.ts tests/ui/capture-storage.spec.ts)
+                  test -z "$(git status --porcelain)"
+                  configured="${TMPDIR:-/tmp}"
+                  logical="${configured%/}"
+                  physical="$(cd "$configured" && pwd -P)"
+                  if [ "$logical" != "$physical" ]; then
+                      echo 'Original runner temporary directory has an aliased ancestor.'
+                  else
+                      echo 'Original runner temporary directory is physical.'
+                  fi
+                  base="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  umask 077
+                  temp="$(mktemp -d "$base/.hub-mac-physical-temp.XXXXXXXX")"
+                  test "$(cd "$temp" && pwd -P)" = "$temp"
+                  test ! -L "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-sha: ${{ github.sha }}
