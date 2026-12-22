@@ -1,0 +1,41 @@
+name: Hub Intel browser continuity and full-context readback
+on:
+    push:
+        branches: [ci/v060-intel-browser-bounds-20261222]
+permissions:
+    contents: read
+jobs:
+    intel-browser:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: macos-15-intel
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  architecture: x64
+                  package-manager-cache: false
+            - name: Verify frozen candidate and exact timed test-only changes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = x86_64
+                  test "$(git rev-parse HEAD^)" = 581de0d9b887343859880e0b2eb97172ae5b9458
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-intel-browser-bounds.yml tests/ui/automation-flow.spec.ts tests/ui/console-storage.spec.ts)
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: npx playwright install chromium
+            - name: Confirm exact active repetitions and 33 MiB retained pattern on Intel
+              run:
+                  npm run test:e2e -- tests/ui/automation-flow.spec.ts
+                  tests/ui/console-storage.spec.ts -g 'open, drag, export and close preserve exact
+                  bytes/count/order during active repetition|v2 streams full context bytes and
+                  preserves exact counts after close/reopen' --workers=1
