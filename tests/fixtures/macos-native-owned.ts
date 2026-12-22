@@ -438,6 +438,12 @@ export class LaunchCustody {
                 }
         }
     }
+    diagnosticPendingPhases() {
+        return [
+            ...Array.from(this.pendingWaits.values(), ({ phase }) => phase),
+            ...Array.from(this.shutdownPending.values(), ({ phase }) => phase),
+        ];
+    }
     snapshot() {
         return {
             pid: this.child?.pid ?? null,
