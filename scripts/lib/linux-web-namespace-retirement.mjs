@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { requireStockChromiumSocketPath } from './web-pair-tls-profile.mjs';
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -376,6 +377,7 @@ export async function observeLinuxWebRetirement({
         assert.ok(provisionalReaperChild && engine === 'chromium');
         assert.equal(scopedChromiumHome.environment.TMPDIR, scopedChromiumHome.tmp);
         assert.equal(await fs.realpath(scopedChromiumHome.tmp), scopedChromiumHome.tmp);
+        requireStockChromiumSocketPath(scopedChromiumHome.tmp);
         process.env.TMPDIR = scopedChromiumHome.tmp;
     }
     try {

@@ -1,7 +1,7 @@
 name: Observed canonical Web plus installed Gateway stock local SSH
 on:
     push:
-        branches: [ci/v060-web-gateway-https-stock-20261222]
+        branches: [ci/v060-web-gateway-https-short-tmp-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,8 +25,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 42e7deffd12d8e9f64635a97fd723e7b124ee4a3
-                  test "$(git rev-parse HEAD^^{tree})" = fc23385cae156d6a05d1da416404159feae04ea4
+                  test "$(git rev-parse HEAD^)" = f99e073fe76595f4c362f2e9306d561987268c22
+                  test "$(git rev-parse HEAD^^{tree})" = 215876401c6913aae35d643325cbade960f2c52a
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
                     printf '%b' 'M\t.github/workflows/v060-web-canonical-gateway-ssh.yml\n' \
@@ -34,16 +34,11 @@ jobs:
                     'M\tscripts/ci/observe-final-web-linux-retirement.mjs\n' \
                     'M\tscripts/ci/observe-web-linux-pid1-reaper.py\n' \
                     'M\tscripts/lib/linux-web-namespace-retirement.mjs\n' \
-                    'M\tscripts/lib/web-gateway-pair-phase.mjs\n' \
-                    'A\tscripts/lib/web-pair-tls-boundary.mjs\n' \
-                    'A\tscripts/lib/web-pair-tls-profile.mjs\n' \
+                    'M\tscripts/lib/web-pair-tls-profile.mjs\n' \
                     'M\tscripts/observe-gateway-current-install.mjs\n' \
-                    'M\ttests/fixtures/web-canonical-gateway-pair.mts\n' \
-                    'M\ttests/fixtures/web-stock-gateway-browser.mts\n' \
-                    'M\ttests/web-gateway-pair-phase.test.mjs\n' \
-                    'A\ttests/web-pair-tls-boundary.test.mjs\n'
+                    'M\ttests/web-pair-tls-boundary.test.mjs\n'
                   )
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-https-stock-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-https-short-tmp-20261222
                   test "$(id -u)" -gt 0
                   test "$(uname -m)" = x86_64
             - name: Install exact build tools without package lifecycle scripts

@@ -20,6 +20,18 @@ function run(file, args, cwd) {
     return out.stdout;
 }
 
+/** Linux sockaddr_un.sun_path includes the terminating NUL. Chrome for Testing
+ * uses the non-Google-Chrome POSIX temp template for ProcessSingleton. */
+export function requireStockChromiumSocketPath(tmp) {
+    assert.ok(typeof tmp === 'string' && path.posix.isAbsolute(tmp));
+    assert.equal(path.posix.normalize(tmp), tmp);
+    const singleton = path.posix.join(tmp, '.org.chromium.Chromium.XXXXXX', 'SingletonSocket');
+    assert.ok(
+        Buffer.byteLength(singleton) < 108,
+        'Private Chromium singleton socket path exceeds Linux capacity.',
+    );
+}
+
 export async function createOwnedWebPairTlsProfile(tempInput, certutilInput) {
     assert.ok(process.getuid() > 0);
     const temp = await fs.realpath(tempInput);
@@ -34,7 +46,7 @@ export async function createOwnedWebPairTlsProfile(tempInput, certutilInput) {
     const home = path.join(root, 'home'),
         pki = path.join(home, '.pki'),
         db = path.join(pki, 'nssdb');
-    const tmp = path.join(root, 'chromium-tmp');
+    const tmp = path.join(root, 't');
     const owned = {};
     async function eraseKeys() {
         assert.equal(await fs.realpath(root), root);

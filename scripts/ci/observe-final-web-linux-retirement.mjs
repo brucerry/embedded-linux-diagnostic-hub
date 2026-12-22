@@ -56,7 +56,10 @@ async function run() {
     assert.equal(await fs.realpath(out), out);
     const paired = process.env.HUB_WEB_GATEWAY_PAIR === '1';
     if (paired) {
-        assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-web-gateway-https-stock-20261222');
+        assert.equal(
+            process.env.GITHUB_REF,
+            'refs/heads/ci/v060-web-gateway-https-short-tmp-20261222',
+        );
         assert.equal(
             process.env.GITHUB_WORKFLOW_REF,
             process.env.GITHUB_REPOSITORY +

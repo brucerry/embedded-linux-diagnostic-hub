@@ -3,7 +3,10 @@ import test from 'node:test';
 import http from 'node:http';
 import https from 'node:https';
 import { once } from 'node:events';
-import { createOwnedWebPairTlsProfile } from '../scripts/lib/web-pair-tls-profile.mjs';
+import {
+    createOwnedWebPairTlsProfile,
+    requireStockChromiumSocketPath,
+} from '../scripts/lib/web-pair-tls-profile.mjs';
 import {
     inspectPairRequest,
     openWebPairTlsBoundary,
@@ -185,4 +188,24 @@ test('upstream redirect is never followed or accepted even when transport closes
         );
         await tls.release();
     }
+});
+
+test('Linux stock Chromium singleton budget permits the short owned leaf only within byte bound', () => {
+    const runner = '/home/runner/work/_temp/';
+    assert.doesNotThrow(() =>
+        requireStockChromiumSocketPath(runner + 'hub-tls-capability-XXXXXX/trusted/tmp'),
+    );
+    assert.throws(() =>
+        requireStockChromiumSocketPath(runner + 'hub-tls-capability-XXXXXX/trusted/tmpx'),
+    );
+    assert.throws(() =>
+        requireStockChromiumSocketPath(runner + 'hub-stock-pair-https-XXXXXX/chromium-tmp'),
+    );
+    assert.doesNotThrow(() =>
+        requireStockChromiumSocketPath(runner + 'hub-stock-pair-https-XXXXXX/t'),
+    );
+    assert.throws(() =>
+        requireStockChromiumSocketPath(runner + 'hub-tls-capability-XXXXXX/trusted/tmπ'),
+    );
+    assert.throws(() => requireStockChromiumSocketPath(runner + 'a/../t'));
 });
