@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { githubMetadataNumericLexeme, parseGitHubMetadataJSON } from './github-metadata-json.mjs';
-import { inspectFinalWebStartupInput } from './final-web-startup-producer.mjs';
+import {
+    inspectFinalWebStartupInput,
+    verifyFinalWebStartupCase,
+} from './final-web-startup-producer.mjs';
 import { consumeFinalWebStartupEvidence } from './final-web-startup-evidence.mjs';
 
 export const WEB_JOB_REPOSITORY = 'brucerry/embedded-linux-diagnostic-hub';
@@ -107,8 +110,10 @@ export async function assembleSameRunWebStage(
             assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= maximum);
             onPhase('decode-' + engine + '-' + role);
             const checked = canonicalJSON(bytes);
-            if (role === 'startup')
-                browserVersions[engine] = checked.observer.browserVersionReported;
+            if (role === 'startup') {
+                assert.equal(checked.kind, 'final-web-startup-case');
+                browserVersions[engine] = checked.observation.observer.browserVersionReported;
+            }
             const path = 'web/' + name;
             files.set(path, bytes);
             item.evidence.push(reference(path, bytes));
@@ -133,6 +138,18 @@ export async function assembleSameRunWebStage(
             const bytes = files.get(name);
             assert.ok(bytes && bytes.length <= maximum);
             return canonicalJSON(bytes);
+        },
+        (engine, wrapper) => {
+            onPhase('semantic-' + engine + '-startup-envelope');
+            const checked = verifyFinalWebStartupCase(
+                files.get('web/' + engine + '-startup.json'),
+                input,
+                browserVersions[engine],
+                engine,
+            );
+            assert.equal(checked.releaseAcceptance, false);
+            assert.equal(wrapper.kind, 'final-web-startup-case');
+            return wrapper.observation;
         },
     );
     onPhase('semantic-join');

@@ -10,6 +10,8 @@ import {
     observeFinalWebStartup,
 } from '../../scripts/lib/final-web-runtime.mjs';
 
+import { produceFinalWebStartupCase } from '../../scripts/lib/final-web-startup-producer.mjs';
+
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const canonical = (value) => Buffer.from(JSON.stringify(value) + '\n');
 // Authored ordinary ZIP bytes, not a substitute for testing the producer's fflate encoder.
@@ -59,7 +61,7 @@ function zip(files) {
 /** Synthetic build declarations plus the actual public startup emitter with event doubles.
  * No compiler/codec package, HTTP listener, browser, application or payload script executes.
  */
-export async function startupEvidenceFixture({ repeat = false } = {}) {
+export async function startupEvidenceFixture({ repeat = false, retainStartupCases = false } = {}) {
     const source = sourceFixture(new Map([['vite.config.mts', Buffer.from('synthetic config')]]));
     const context = { ...source.context, scope: 'web', jobKey: 'web_archive' };
     const bridge = await observeSourceBridge(
@@ -151,7 +153,7 @@ export async function startupEvidenceFixture({ repeat = false } = {}) {
         runId: context.runId,
         runAttempt: context.runAttempt,
         jobId: '222',
-        toolingCommit: 'c'.repeat(40),
+        toolingCommit: retainStartupCases ? context.sourceCommit : 'c'.repeat(40),
     };
     for (const engine of ['chromium', 'firefox', 'webkit']) {
         const server = new EventEmitter();
@@ -159,23 +161,31 @@ export async function startupEvidenceFixture({ repeat = false } = {}) {
         server.listen = (_port, _address, done) => done();
         server.address = () => ({ address: '127.0.0.1', port: 43123 });
         server.close = (done) => done();
-        const host = createFinalWebHost(
-            archiveBytes,
-            files.get('web/web-build.json'),
-            context,
-            {},
-            {
-                createServer(callback) {
-                    handler = callback;
-                    return server;
-                },
+        const hostPorts = {
+            createServer(callback) {
+                handler = callback;
+                return server;
             },
-        );
-        await host.listen();
+        };
+        const host = retainStartupCases
+            ? undefined
+            : createFinalWebHost(
+                  archiveBytes,
+                  files.get('web/web-build.json'),
+                  context,
+                  {},
+                  hostPorts,
+              );
+        if (host) await host.listen();
         const page = new EventEmitter();
         let url = 'about:blank';
         page.url = () => url;
-        page.isClosed = () => false;
+        let closed = false;
+        page.isClosed = () => closed;
+        page.close = async () => {
+            closed = true;
+            page.emit('close');
+        };
         page.context = () => ({
             browser: () => ({
                 browserType: () => ({ name: () => engine }),
@@ -207,9 +217,22 @@ export async function startupEvidenceFixture({ repeat = false } = {}) {
             }
             return navigation;
         };
-        const emitted = await observeFinalWebStartup(host, page, observer);
+        const emitted = retainStartupCases
+            ? await produceFinalWebStartupCase(
+                  {
+                      archiveBytes,
+                      checksumBytes,
+                      buildRecordBytes: files.get('web/web-build.json'),
+                      context,
+                      observer,
+                  },
+                  page,
+                  hostPorts,
+                  engine,
+              )
+            : await observeFinalWebStartup(host, page, observer);
         files.set('web/' + engine + '-startup.json', emitted.bytes);
-        await host.close();
+        if (host) await host.close();
     }
     const expected = { ...context, artifacts: [record.archive, record.checksum] };
     delete expected.jobKey;

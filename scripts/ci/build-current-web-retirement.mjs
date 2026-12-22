@@ -16,7 +16,7 @@ import { createOwnedWebFiles } from '../lib/owned-web-files.mjs';
 assert.equal(process.platform, 'linux');
 assert.equal(process.arch, 'x64');
 assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
-assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-web-stage-phase-20261222');
+assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-web-outer-startup-20261222');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
 const [sha, tree] = process.argv.slice(2);

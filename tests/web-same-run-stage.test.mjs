@@ -26,11 +26,14 @@ function add(f, engine, suffix, row) {
 const get = (f, engine, role) => JSON.parse(f.files.get('web/' + engine + '-' + role + '.json'));
 
 async function fixture() {
-    const f = await startupEvidenceFixture();
+    const f = await startupEvidenceFixture({ retainStartupCases: true });
     for (const [i, engine] of engines.entries()) {
         const startup = get(f, engine, 'startup');
-        startup.observer.toolingCommit = f.expected.sourceCommit;
-        const startupRef = add(f, engine, 'startup', startup);
+        assert.equal(startup.kind, 'final-web-startup-case');
+        const startupRef = record(
+            engine + '-startup.json',
+            f.files.get('web/' + engine + '-startup.json'),
+        );
         const namespaceInit = { pid: 1, startTicks: '90', namespaceInode: String(10000 + i) };
         const ordinary = { code: 0, signal: null };
         const direct = {
@@ -207,4 +210,36 @@ test('job fields preserve exact numeric wire type without unsafe rounding', () =
             expected,
         ),
     );
+});
+
+test('outer writer bytes, wrapper custody and selected source/job cannot be replaced', async () => {
+    for (const change of [
+        (r) => r.observation,
+        (r) => {
+            r.retirement.contextRetirement = true;
+            return r;
+        },
+        (r) => {
+            r.observation.selectedSource.tree = 'f'.repeat(40);
+            return r;
+        },
+        (r) => {
+            r.observation.observer.jobId = '999';
+            return r;
+        },
+        (r) => Buffer.from(JSON.stringify(r)),
+    ]) {
+        const f = await stageFixture(),
+            name = 'chromium-startup.json';
+        const changed = change(JSON.parse(f.retained.get(name)));
+        f.retained.set(name, Buffer.isBuffer(changed) ? changed : canonical(changed));
+        await assert.rejects(f.assemble());
+    }
+    const f = await stageFixture();
+    const path = 'chromium-namespace-retirement.json';
+    const row = JSON.parse(f.retained.get(path));
+    const wrapper = JSON.parse(f.retained.get('chromium-startup.json'));
+    row.startup = record('chromium-startup.json', canonical(wrapper.observation));
+    f.retained.set(path, canonical(row));
+    await assert.rejects(f.assemble());
 });
