@@ -1,6 +1,7 @@
 import { currentProductPinChanges } from './memory-product-renderer-source';
 import {
     observerSourceIdentity,
+    candidateRendererPinChanges,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
 import { createHash } from 'node:crypto';
@@ -71,9 +72,11 @@ const currentProbePreimages = Object.freeze(
 );
 export function productProbePins(profile: ObserverSourceProfile = 'historical-96a56cd') {
     observerSourceIdentity(profile);
+    if(profile==='candidate-native-57450758')return currentProbePreimages.map(([file,name,kind,hash])=>[file,name,kind,candidateRendererPinChanges[file]??hash] as const);
     return profile === 'current-e9bb9bc' ? currentProbePreimages : productProbePreimages;
 }
 function selectedPreimage(file: string, historical: string, profile: ObserverSourceProfile) {
+    if(profile==='candidate-native-57450758')return candidateRendererPinChanges[file]??currentProductPinChanges[file]??historical;
     return profile === 'current-e9bb9bc'
         ? (currentProductPinChanges[file] ?? historical)
         : historical;
@@ -171,6 +174,7 @@ function __memoryTrackExportRpc<T>(task:Promise<T>){__memoryExportRpcs++;const r
     const needle = `export class ${name}${clause[name] ?? ''} {`;
     if (source.split(needle).length !== 2)
         throw Error(`Ambiguous qualification constructor: ${file}`);
+    const registry=profile==='candidate-native-57450758'?'memory-product-candidate-registry':'memory-product-registry';
     let instrumented = source.replace(
         needle,
         needle + `\n private readonly __qualificationProbe = __trackProduct('${kind}', this);`,
@@ -203,7 +207,7 @@ function __memoryTrackExportRpc<T>(task:Promise<T>){__memoryExportRpcs++;const r
     }
     return {
         code:
-            `import {trackProduct as __trackProduct,trackProductTask as __trackProductTask} from '/tests/fixtures/memory-product-registry';\n` +
+            `import {trackProduct as __trackProduct,trackProductTask as __trackProductTask} from '/tests/fixtures/${registry}';\n` +
             instrumented,
         map: null,
     };
