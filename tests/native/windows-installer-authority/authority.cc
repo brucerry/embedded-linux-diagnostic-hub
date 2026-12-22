@@ -65,7 +65,7 @@ struct Owner {
   // Issued only by prepareSetup; the separate type tag prevents app operations
   // from consuming a Setup capability or interpreting its package pin as app pins.
   bool setupOnly = false;
-  size_t setupControlSamples = 0;
+  size_t setupControlSamples = 0, setupNextReserved = 0;
   File setupFile;
   bool setupInstallPlan = false;
   std::wstring setupInstallRoot;
@@ -608,6 +608,7 @@ const char* setupLabel(const wchar_t* value) {
     {L"&Next >", "next"}, {L"Next >", "next"}, {L"< &Back", "back"}, {L"< Back", "back"},
     {L"Cancel", "cancel"}, {L"&Cancel", "cancel"}, {L"&Install", "install"}, {L"Install", "install"},
     {L"&Finish", "finish"}, {L"Finish", "finish"}, {L"Close", "close"}, {L"&Close", "close"},
+    {L"Install Diagnostic Hub for your current user.\r\n\r\nReview the application folder and shortcuts before any install change. Your settings and reports stay separate and are retained during repair or removal.\r\n\r\nThis build is unsigned; normal Windows publisher policies still apply.", "welcome-body"},
     {L"Application location", "application-location"}, {L"Options and maintenance", "options-maintenance"},
     {L"Review", "review"}, {L"Choose an action", "choose-action"},
     {L"Create a Start menu shortcut (recommended)", "start-menu-shortcut"},
@@ -654,7 +655,7 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
     // SS_ICON and other nontext statics can return image-handle bytes for
     // WM_GETTEXT. They are deliberately not treated as string controls.
     if (button || textStatic) {
-      std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
+      std::array<wchar_t, 384> value{}; DWORD_PTR returned = 0;
       need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), timeoutFlags, 30, &returned) != 0, "SETUP_CONTROL_TEXT_UNCONFIRMED");
       need(returned < value.size() && value[returned] == 0, "SETUP_CONTROL_TEXT_BOUND");
       label = returned == value.size() - 1 ? "other" : setupLabel(value.data()); // Never classify a possibly truncated prefix.
@@ -710,6 +711,74 @@ const SetupControl& setupControlById(const std::vector<SetupControl>& controls, 
   const SetupControl* selected = nullptr;
   for (const auto& control : controls) if (control.id == id && control.visible) { need(!selected, "SETUP_ACTION_CONTROL_AMBIGUOUS"); selected = &control; }
   need(selected != nullptr, "SETUP_ACTION_CONTROL_MISSING"); return *selected;
+}
+const SetupControl& setupNextShape(const std::vector<SetupControl>& controls, size_t phase) {
+  constexpr std::array<const char*, 3> pages{{"welcome-body", "application-location", "options-maintenance"}};
+  need(phase < pages.size(), "SETUP_NEXT_LIMIT");
+  size_t matches = 0, markers = 0;
+  for (const auto& row : controls) {
+    if (!row.visible || strcmp(row.className, "static") != 0) continue;
+    if (strcmp(row.label, pages[phase]) == 0) ++matches;
+    for (const auto* marker : pages) if (strcmp(row.label, marker) == 0) ++markers;
+    if (strcmp(row.label, "review") == 0) ++markers;
+  }
+  need(matches == 1 && markers == 1, "SETUP_NEXT_WRONG_PAGE");
+  const auto& button = setupControlById(controls, 1);
+  need(strcmp(button.className, "button") == 0 && strcmp(button.label, "next") == 0
+    && button.enabled, "SETUP_NEXT_BUTTON_NOT_READY");
+  return button;
+}
+std::string setupNextFacts(Owner* o, std::vector<SetupControl>& controls, size_t phase) {
+  o->check();
+  (void)setupControlFacts(o, controls);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  const auto& button = setupNextShape(controls, phase);
+  HWND buttonWindow = reinterpret_cast<HWND>(button.handle), dialog = GetAncestor(buttonWindow, GA_ROOT);
+  SetupScan scan{o, dialog, 0, 1, &controls}; DWORD pid = 0; scan.thread = GetWindowThreadProcessId(dialog, &pid);
+  need(scan.thread && pid == o->launched.dwProcessId, "SETUP_ACTION_ROOT_CHANGED");
+  setupWindowIdentity(&scan, dialog, scan.thread);
+  if (phase == 1) {
+    const SetupControl* folder = nullptr;
+    for (const auto& row : controls) if (row.visible && row.enabled && strcmp(row.className, "edit") == 0) {
+      need(!folder, "SETUP_NEXT_LOCATION_AMBIGUOUS"); folder = &row;
+    }
+    need(folder != nullptr, "SETUP_NEXT_LOCATION_MISSING");
+    auto h = reinterpret_cast<HWND>(folder->handle); setupWindowIdentity(&scan, h, folder->thread);
+    std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
+    need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()),
+      SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 30, &returned) != 0, "SETUP_NEXT_LOCATION_UNCONFIRMED");
+    need(returned > 0 && returned < value.size() - 1 && value[returned] == 0
+      && std::wstring(value.data(), size_t(returned)) == o->setupInstallRoot, "SETUP_NEXT_LOCATION_CHANGED");
+    setupWindowIdentity(&scan, h, folder->thread);
+  }
+  if (phase == 2) {
+    for (const auto& expected : std::initializer_list<std::pair<const char*, const char*>>{
+      {"start-menu-shortcut", "checked"}, {"desktop-shortcut", "unchecked"}, {"launch-choice", "unchecked"}}) {
+      size_t matches = 0;
+      for (const auto& row : controls)
+        if (row.visible && strcmp(row.className, "button") == 0 && strcmp(row.label, expected.first) == 0) {
+          need(strcmp(row.checkState, expected.second) == 0, "SETUP_NEXT_NONDEFAULT_OPTIONS"); ++matches;
+        }
+      need(matches == 1, "SETUP_NEXT_NONDEFAULT_OPTIONS");
+    }
+  }
+  o->check(); (void)setupRootFacts(o);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  setupWindowIdentity(&scan, dialog, scan.thread);
+  setupWindowIdentity(&scan, buttonWindow, button.thread);
+  need(IsWindowVisible(buttonWindow) && IsWindowEnabled(buttonWindow) &&
+    GetDlgCtrlID(buttonWindow) == 1, "SETUP_NEXT_BUTTON_NOT_READY");
+  std::array<wchar_t, 32> caption{}; DWORD_PTR returned = 0;
+  constexpr UINT flags = SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT;
+  need(SendMessageTimeoutW(buttonWindow, WM_GETTEXT, caption.size(), reinterpret_cast<LPARAM>(caption.data()),
+    flags, 30, &returned) != 0 && returned > 0 && returned < caption.size() - 1 &&
+    caption[returned] == 0 && strcmp(setupLabel(caption.data()), "next") == 0, "SETUP_NEXT_BUTTON_CHANGED");
+  setupWindowIdentity(&scan, buttonWindow, button.thread);
+  need(SendMessageTimeoutW(buttonWindow, BM_CLICK, 0, 0, flags, 1000, &returned) != 0,
+    "SETUP_NEXT_MESSAGE_UNCONFIRMED");
+  o->check();
+  return "{\"action\":\"next\",\"phase\":" + std::to_string(phase) +
+    ",\"messageReturned\":true,\"root\":" + setupRootFacts(o) + "}";
 }
 std::wstring setupPrivateControlText(SetupScan& scan, const SetupControl& control, bool readonlyEdit) {
   HWND h = reinterpret_cast<HWND>(control.handle); setupWindowIdentity(&scan, h, control.thread);
@@ -993,8 +1062,8 @@ std::string releaseHandles(Owner* o, bool owned = false) {
   o->releaseClosedCount = closed; o->releaseTotalCount = total;
   return releaseFacts(o, owned);
 }
-enum class Operation { Pin, Observe, ObserveInterfaceStatus, ReleaseRead, Launch, SampleOwned, ObserveOwnedWindows, DrainStdio, ReleaseOwned, SetupPin, SetupLaunch, SetupSample, SetupControls, SetupReviewApply, SetupFinish, SetupCallbacks };
-struct Work { Owner* o; napi_env env; napi_async_work work{}; napi_deferred deferred{}; napi_ref cap{}; bool referenceCreated = false, workCreated = false, queueSubmitted = false; Operation operation = Operation::Pin; const char* failure = nullptr; DWORD pid = 0; uint64_t creation = 0; std::wstring profile; std::string result; std::vector<OwnedWindow> ownedWindows; std::vector<SetupControl> setupControls; };
+enum class Operation { Pin, Observe, ObserveInterfaceStatus, ReleaseRead, Launch, SampleOwned, ObserveOwnedWindows, DrainStdio, ReleaseOwned, SetupPin, SetupLaunch, SetupSample, SetupControls, SetupReviewApply, SetupFinish, SetupCallbacks, SetupNext };
+struct Work { Owner* o; napi_env env; napi_async_work work{}; napi_deferred deferred{}; napi_ref cap{}; bool referenceCreated = false, workCreated = false, queueSubmitted = false; Operation operation = Operation::Pin; const char* failure = nullptr; DWORD pid = 0; uint64_t creation = 0; size_t setupPhase = 0; std::wstring profile; std::string result; std::vector<OwnedWindow> ownedWindows; std::vector<SetupControl> setupControls; };
 void hostCleanupMarker(void* data) noexcept {
   auto* o = static_cast<Owner*>(data); o->hostHookFired.store(true); o->hostEnvironmentClosing.store(true);
   // No close, release, process control, or successful retirement is inferred.
@@ -1048,6 +1117,7 @@ void execute(napi_env, void* raw) {
       case Operation::SetupReviewApply: w->result = setupActionFacts(w->o, w->setupControls, false); break;
       case Operation::SetupFinish: w->result = setupActionFacts(w->o, w->setupControls, true); break;
       case Operation::SetupCallbacks: w->result = setupCallbackFacts(w->o); break;
+      case Operation::SetupNext: w->result = setupNextFacts(w->o, w->setupControls, w->setupPhase); break;
     }
   } catch (const Fault& f) { w->failure = f.code; w->o->note(f); }
   catch (...) { w->failure = "NATIVE_EXCEPTION_RETAINED"; if (!w->o->primaryException) w->o->primaryException = std::current_exception(); w->o->note({w->failure, 0}); }
@@ -1166,6 +1236,7 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     const bool observe = operation == Operation::Observe, launch = operation == Operation::Launch;
     const bool setupLaunch = operation == Operation::SetupLaunch;
     const bool setupAction = operation == Operation::SetupReviewApply || operation == Operation::SetupFinish;
+    const bool next = operation == Operation::SetupNext;
     const bool release = operation == Operation::ReleaseRead || operation == Operation::ReleaseOwned;
     const bool terminal = operation == Operation::SampleOwned || operation == Operation::SetupSample || operation == Operation::SetupCallbacks || operation == Operation::DrainStdio || operation == Operation::ReleaseOwned;
     size_t n = 3; napi_value a[3]; api(e, napi_get_cb_info(e, info, &n, a, nullptr, nullptr));
@@ -1182,7 +1253,9 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     if (operation == Operation::SampleOwned || operation == Operation::SetupSample || operation == Operation::SetupCallbacks || operation == Operation::DrainStdio) need(o->pins, "FILE_PINS_REQUIRED");
     if (operation == Operation::SetupCallbacks) need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED");
     if (setupAction) { need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED"); need(!(operation == Operation::SetupFinish ? o->setupFinishReserved : o->setupReviewReserved), "SETUP_ACTION_ALREADY_SUBMITTED"); }
-    if (operation == Operation::SetupControls || setupAction) {
+    if (next) need(o->setupInstallPlan && o->setupNextReserved < 3 &&
+      !o->setupReviewReserved && !o->setupFinishReserved, "SETUP_NEXT_NOT_ADMITTED");
+    if (operation == Operation::SetupControls || setupAction || next) {
       need(o->creationSucceeded && o->createdTime, "SETUP_CREATED_PROCESS_REQUIRED"); need(o->setupControlSamples < 32, "SETUP_CONTROL_SAMPLE_LIMIT"); ++o->setupControlSamples;
       if (setupAction) (operation == Operation::SetupFinish ? o->setupFinishReserved : o->setupReviewReserved) = true;
     }
@@ -1195,7 +1268,8 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     if (setupLaunch) o->launchReserved = true;
     w = new Work{o, e}; w->operation = operation; w->profile = std::move(profile);
     if (operation == Operation::ObserveOwnedWindows) w->ownedWindows.reserve(128); // Before queueing or any window API.
-    if (operation == Operation::SetupControls || setupAction) w->setupControls.reserve(64);
+    if (operation == Operation::SetupControls || setupAction || next) w->setupControls.reserve(64);
+    if (next) w->setupPhase = o->setupNextReserved++; // Reserve before queue; never retry an uncertain click.
     if (observe) { double rawPid; api(e, napi_get_value_double(e, a[1], &rawPid)); need(rawPid > 0 && rawPid <= 4294967295.0 && rawPid == uint32_t(rawPid), "PID_INVALID"); w->pid = uint32_t(rawPid); auto s = utf8(e, a[2], 20); need(s[0] != '0' && s.find_first_not_of("0123456789") == std::string::npos, "CREATION_INVALID"); w->creation = 0; for (char digit : s) { auto value = uint64_t(digit - '0'); need(w->creation <= (std::numeric_limits<uint64_t>::max() - value) / 10, "CREATION_OVERFLOW"); w->creation = w->creation * 10 + value; } }
     o->pendingWork = w; o->busy.store(true); if (release) o->releaseSubmitted = true;
     api(e, napi_create_reference(e, a[0], 1, &w->cap)); w->referenceCreated = true;
@@ -1228,6 +1302,7 @@ napi_value setupSampleCall(napi_env e, napi_callback_info i) { return start(e, i
 napi_value setupControlsCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupControls, true); }
 napi_value setupReviewApplyCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupReviewApply, true); }
 napi_value setupFinishCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupFinish, true); }
+napi_value setupNextCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupNext, true); }
 napi_value setupCallbacksCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupCallbacks, true); }
 napi_value setupDrainCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::DrainStdio, true); }
 napi_value setupReleaseCall(napi_env e, napi_callback_info i) {
@@ -1269,7 +1344,8 @@ napi_value init(napi_env e, napi_value exports) {
     {"prepareSetupInstall", nullptr, prepareSetupInstall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupReviewApply", nullptr, setupReviewApplyCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupFinish", nullptr, setupFinishCall, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"observeSetupCallbacks", nullptr, setupCallbacksCall, nullptr, nullptr, nullptr, napi_default, nullptr}};
+    {"observeSetupCallbacks", nullptr, setupCallbacksCall, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"requestSetupNext", nullptr, setupNextCall, nullptr, nullptr, nullptr, napi_default, nullptr}};
   if (napi_define_properties(e, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok || napi_define_properties(e, exports, 1, &ownedWindows) != napi_ok || napi_define_properties(e, exports, 1, &interfaceStatus) != napi_ok || napi_define_properties(e, exports, sizeof(setupProps) / sizeof(setupProps[0]), setupProps) != napi_ok || napi_define_properties(e, exports, sizeof(setupActions) / sizeof(setupActions[0]), setupActions) != napi_ok) { napi_throw_error(e, "WINDOWS_NATIVE_EXPORTS", "WINDOWS_NATIVE_EXPORTS"); return nullptr; } return exports;
 }
 } // namespace
