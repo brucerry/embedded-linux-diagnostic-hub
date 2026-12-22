@@ -77,15 +77,22 @@ export async function runMacInstallerSmoke() {
     const updateWitness = process.env.HUB_MAC_UPDATE_WITNESS === '1';
     const offlineBusy = process.env.HUB_MAC_BUSY_WITNESS === '1';
     const ordinaryBusy = process.env.HUB_MAC_ORDINARY_BUSY_WITNESS === '1';
+    const memoryWitness = process.env.HUB_MAC_STOCK_MEMORY_WITNESS === '1';
     const busyWitness = offlineBusy || ordinaryBusy;
     assert.ok(
-        [repairWitness, witnessEnabled, updateWitness, offlineBusy, ordinaryBusy].filter(Boolean)
-            .length <= 1,
+        [
+            repairWitness,
+            witnessEnabled,
+            updateWitness,
+            offlineBusy,
+            ordinaryBusy,
+            memoryWitness,
+        ].filter(Boolean).length <= 1,
         'Select at most one focused Mac witness.',
     );
     const runId = process.env.GITHUB_RUN_ID;
     const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
-    if (witnessEnabled || repairWitness || updateWitness || busyWitness) {
+    if (witnessEnabled || repairWitness || updateWitness || busyWitness || memoryWitness) {
         assert.match(runId ?? '', /^[1-9][0-9]{0,31}$/);
         assert.match(runAttempt ?? '', /^[1-9][0-9]{0,31}$/);
     }
@@ -329,7 +336,7 @@ export async function runMacInstallerSmoke() {
             return { archiveInput, helper: helperInput };
         };
         const inputs =
-            witnessEnabled || repairWitness || updateWitness || busyWitness
+            witnessEnabled || repairWitness || updateWitness || busyWitness || memoryWitness
                 ? await observeInputs()
                 : null;
         if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
@@ -613,7 +620,7 @@ export async function runMacInstallerSmoke() {
             return;
         }
 
-        if (busyWitness) {
+        if (busyWitness || memoryWitness) {
             verified(); // Verify only the initial-install stage actually run.
             const { OwnedDesktop } = await import('./fixtures/macos-native-owned.ts');
             const exe = path.join(target, 'Contents/MacOS/Diagnostic Hub');
@@ -725,32 +732,46 @@ export async function runMacInstallerSmoke() {
                         profileBound: true,
                     };
                 };
-                let held, afterRefusal, whileRefusedBundle, whileRefusedProfile, busyReturn;
+                let held, afterRefusal, whileRefusedBundle, whileRefusedProfile, busyReturn, memory;
                 try {
                     phase = 'owned-identity-before-refusal';
                     held = await holding();
-                    phase = 'helper-busy-refusal';
-                    const refused = run({}, ['--no-launch'], 'refusal', false);
-                    busyReturn = {
-                        exitCode: refused.status,
-                        signal: refused.signal,
-                        error: refused.error ? 'spawn-error' : null,
-                        stderr: refused.stderr,
-                        stdout: refused.stdout,
-                    };
-                    assert.deepEqual(busyReturn, {
-                        exitCode: 1,
-                        signal: null,
-                        error: null,
-                        stderr: busyError,
-                        stdout: '',
-                    });
-                    phase = 'owned-identity-after-refusal';
-                    afterRefusal = await holding();
-                    assert.deepEqual(afterRefusal, held);
-                    phase = 'held-bundle-and-profile-readback';
-                    whileRefusedBundle = await bundle();
-                    whileRefusedProfile = await sampleProfile();
+                    if (memoryWitness) {
+                        phase = 'owned-memory-one-checkpoint';
+                        const { sampleOwnedMacMemory } =
+                            await import('./fixtures/macos-stock-memory.mjs');
+                        memory = await sampleOwnedMacMemory({
+                            desktop,
+                            probe: process.env.HUB_MAC_NATIVE_MEMORY_PROBE,
+                            pid,
+                            exe,
+                            page,
+                        });
+                        assert.deepEqual(await holding(), held);
+                    } else {
+                        phase = 'helper-busy-refusal';
+                        const refused = run({}, ['--no-launch'], 'refusal', false);
+                        busyReturn = {
+                            exitCode: refused.status,
+                            signal: refused.signal,
+                            error: refused.error ? 'spawn-error' : null,
+                            stderr: refused.stderr,
+                            stdout: refused.stdout,
+                        };
+                        assert.deepEqual(busyReturn, {
+                            exitCode: 1,
+                            signal: null,
+                            error: null,
+                            stderr: busyError,
+                            stdout: '',
+                        });
+                        phase = 'owned-identity-after-refusal';
+                        afterRefusal = await holding();
+                        assert.deepEqual(afterRefusal, held);
+                        phase = 'held-bundle-and-profile-readback';
+                        whileRefusedBundle = await bundle();
+                        whileRefusedProfile = await sampleProfile();
+                    }
                 } catch (error) {
                     console.error(JSON.stringify({ macBusyInterruptedPhase: phase }));
                     throw error;
@@ -801,7 +822,9 @@ export async function runMacInstallerSmoke() {
                             sha256: digest(prequitBytes),
                         }),
                     );
-                    await desktop.normalQuit({ disconnectRendererFirst: ordinaryBusy });
+                    await desktop.normalQuit({
+                        disconnectRendererFirst: ordinaryBusy || memoryWitness,
+                    });
                 }
                 const state = desktop.snapshot();
                 assert.equal(state.reason, null);
@@ -856,6 +879,58 @@ export async function runMacInstallerSmoke() {
                 const rendererClosed = shutdownEvents.indexOf(
                     'renderer-observer-closed-before-quit',
                 );
+                if (memoryWitness) {
+                    phase = 'memory-checkpoint-verify-and-publish';
+                    assert.ok(memory);
+                    assert.ok(
+                        rendererClosed >= 0 &&
+                            rendererClosed < shutdownEvents.indexOf('normal-quit-intent'),
+                    );
+                    assert.deepEqual(closedBundle, beforeBundle);
+                    assert.deepEqual(await sampleProfile(), beforeProfile);
+                    assert.equal(closed.exitCode, 0);
+                    assert.equal(closed.signal, null);
+                    assert.ok(closed.quitComplete && closed.closeObserved && closed.exitObserved);
+                    assert.deepEqual(closed.remainingRelatedPids, []);
+                    const diagnostic = {
+                        kind: 'macos-stock-memory-capability/v1',
+                        ...context,
+                        runId,
+                        runAttempt,
+                        lane,
+                        inputs,
+                        installed,
+                        payloadIdentity: closedBundle.payloadIdentity,
+                        memory,
+                        held,
+                        closed,
+                        offlineQualified: false,
+                        releaseAcceptance: false,
+                    };
+                    const bytes = Buffer.from(JSON.stringify(diagnostic) + '\n');
+                    assert.ok(bytes.length <= 32768 && process.env.GITHUB_ENV);
+                    const witness = path.join(captures, 'stock-memory-checkpoint.json');
+                    await writeFile(witness, bytes, { flag: 'wx', mode: 0o600 });
+                    assert.deepEqual(await readFile(witness), bytes);
+                    assert.ok(!/[\r\n]/.test(witness));
+                    await writeFile(
+                        process.env.GITHUB_ENV,
+                        'HUB_MAC_STOCK_MEMORY_PATH=' + witness + '\n',
+                        { flag: 'a' },
+                    );
+                    console.log(
+                        JSON.stringify({
+                            macStockMemoryCheckpoint: 'one-sample-unqualified',
+                            lane,
+                            nativeResidentAvailable: memory.nativeMain.residentBytes !== null,
+                            rendererHeapAvailable: memory.ownedPageRendererHeap !== null,
+                            bytes: bytes.length,
+                            sha256: digest(bytes),
+                            releaseAcceptance: false,
+                        }),
+                    );
+                    return;
+                }
                 const busy = {
                     kind: ordinaryBusy ? ordinaryBusyKind : 'macos-helper-busy-owned-payload/v1',
                     ...(ordinaryBusy
