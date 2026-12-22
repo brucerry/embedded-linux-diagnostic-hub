@@ -15,14 +15,17 @@ import {
 import {
     observeLinuxWebRetirement,
     webRetirementFailureTag,
+    webCensusFailureTag,
 } from '../lib/linux-web-namespace-retirement.mjs';
 
-const [engine, selection] = process.argv.slice(2);
-let phase = 'cli-admission';
+const [engine, selection, role] = process.argv.slice(2);
+const provisional = role === '--pid1-reaper-child';
+let phase = 'cli-admission',
+    failedCensus;
 async function run() {
     const engines = { chromium, firefox, webkit };
     assert.ok(Object.hasOwn(engines, engine));
-    assert.equal(process.argv.length, 4);
+    assert.equal(process.argv.length, provisional ? 5 : 4);
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
@@ -47,6 +50,10 @@ async function run() {
     const { startup, retirement } = await observeLinuxWebRetirement({
         engine,
         type: engines[engine],
+        provisionalReaperChild: provisional,
+        onCensusFailure: (value) => {
+            failedCensus = value;
+        },
         onPhase: (value) => {
             phase = value;
         },
@@ -63,14 +70,16 @@ async function run() {
     });
     phase = 'retain-retirement';
     await files.filesystem.writeFile(
-        path.join(out, engine + '-retirement.json'),
+        path.join(out, engine + (provisional ? '-direct-browser.json' : '-retirement.json')),
         Buffer.from(JSON.stringify(retirement) + '\n'),
         { flag: 'wx' },
     );
     phase = 'output-custody';
     files.owner.assertSettled();
     console.log(
-        'Exact archive startup and Linux namespace retirement observed; no release qualification.',
+        provisional
+            ? 'Exact archive direct browser closed; awaiting independent PID1 retirement.'
+            : 'Exact archive startup and Linux namespace retirement observed; no release qualification.',
     );
 }
 
@@ -78,7 +87,7 @@ try {
     await run();
 } catch {
     process.exitCode = 1;
-    console.error(webRetirementFailureTag(engine, phase));
+    console.error(webRetirementFailureTag(engine, phase), webCensusFailureTag(failedCensus));
     console.error(
         'Web archive namespace observation stopped without a retirement claim; no retry or forced exit.',
     );

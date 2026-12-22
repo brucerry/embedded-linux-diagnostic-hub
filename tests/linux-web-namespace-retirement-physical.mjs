@@ -4,9 +4,14 @@ import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { observeLinuxWebRetirement } from '../scripts/lib/linux-web-namespace-retirement.mjs';
 
-assert.equal(process.pid, 1);
 const scenario = process.argv[2];
-assert.ok(['normal', 'still-active', 'first-failure'].includes(scenario));
+const reaper = scenario === 'reaper-adopted-zombie';
+assert.equal(reaper ? process.ppid : process.pid, 1);
+assert.ok(
+    ['normal', 'still-active', 'first-failure', 'adopted-zombie', 'reaper-adopted-zombie'].includes(
+        scenario,
+    ),
+);
 let additionalChild;
 let additionalClose;
 const server = new EventEmitter();
@@ -48,32 +53,62 @@ const type = {
         return browser;
     },
 };
-let phase;
+let phase, failedCensus;
 const observed = observeLinuxWebRetirement({
     engine: 'firefox',
     onPhase(value) {
         phase = value;
     },
+    onCensusFailure(value) {
+        failedCensus = value;
+    },
     type,
+    provisionalReaperChild: reaper,
     async observe() {
         if (scenario === 'still-active') {
             additionalChild = spawn('/usr/bin/sleep', ['1.5'], { stdio: 'ignore' });
             additionalClose = once(additionalChild, 'close');
             await once(additionalChild, 'spawn');
         }
+        if (scenario === 'adopted-zombie' || reaper) {
+            // First process exits, leaving a harmless briefly sleeping child to PID 1.
+            const parent = spawn(
+                '/usr/bin/python3',
+                [
+                    '-I',
+                    '-B',
+                    '-c',
+                    'import os,time\npid=os.fork()\nif pid == 0: time.sleep(.15)\nos._exit(0)',
+                ],
+                { stdio: 'ignore' },
+            );
+            assert.deepEqual(await once(parent, 'close'), [0, null]);
+        }
         if (scenario === 'first-failure') throw Error('test-first-observation-failure');
         page.closed = true;
         return Buffer.from('not a startup receipt');
     },
 });
-if (scenario === 'normal') {
+if (scenario === 'normal' || reaper) {
     const result = await observed;
     assert.equal(result.retirement.directBrowser.executable.basename, 'sleep');
     assert.equal(result.retirement.releaseAcceptance, false);
+    if (reaper) {
+        assert.equal(result.retirement.schemaVersion, 2);
+        assert.equal(result.retirement.postClosePids, null);
+    }
 } else if (scenario === 'still-active') {
     await assert.rejects(observed, /namespace is not quiescent/);
     assert.equal(phase, 'post-close-census');
+    assert.ok(failedCensus.adoptedLive > 0);
+    assert.equal(failedCensus.adoptedZombie, 0);
     assert.deepEqual(await additionalClose, [0, null]);
+} else if (scenario === 'adopted-zombie') {
+    await assert.rejects(observed, /namespace is not quiescent/);
+    assert.equal(phase, 'post-close-census');
+    assert.equal(failedCensus.adoptedZombie, 1);
+    assert.equal(failedCensus.adoptedLive, 0);
+    assert.equal(failedCensus.changed, false);
 } else {
     await assert.rejects(observed, /test-first-observation-failure/);
     assert.equal(phase, 'archive-startup-observation');

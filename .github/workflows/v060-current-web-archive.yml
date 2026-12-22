@@ -1,7 +1,7 @@
 name: Current final-scope Web archive and native namespace retirement
 on:
     push:
-        branches: [ci/v060-web-retirement-phase-observed-20261222]
+        branches: [ci/v060-web-wait-reaper-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,9 +25,10 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 7eb9068dc51560df76b47d8cb5a6fa40294574ce
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-current-web-archive.yml scripts/ci/build-current-web-retirement.mjs)
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-retirement-phase-observed-20261222
+                  test "$(git rev-parse HEAD^)" = 3a98e258c4c6e370b1b0c119cf83fe5f25e1a611
+                  test "$(git rev-parse HEAD^^{tree})" = 7a096ff4b863b99c7e0c545fc502b475b952a9d5
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-current-web-archive.yml scripts/ci/build-current-web-retirement.mjs scripts/ci/observe-final-web-linux-retirement.mjs scripts/ci/observe-web-linux-pid1-reaper.py scripts/lib/linux-web-namespace-retirement.mjs tests/linux-web-namespace-retirement-physical.mjs tests/linux-web-namespace-retirement.test.mjs tests/linux-web-pid1-reaper-physical.py)
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-wait-reaper-20261222
                   grep -Fx "assert.equal(process.env.GITHUB_REF, '$GITHUB_REF');" scripts/ci/build-current-web-retirement.mjs >/dev/null
                   test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
                   test "$(id -u)" -gt 0
@@ -37,6 +38,15 @@ jobs:
                   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
             - name: Verify retirement semantic controls
               run: node --test tests/linux-web-namespace-retirement.test.mjs
+            - name: Verify physical wait-only reaper controls
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node="$(realpath "$(command -v node)")"
+                  for mode in adopted-zombie live-overdue; do
+                    /usr/bin/timeout 10s /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
+                      /usr/bin/python3 -I -B tests/linux-web-pid1-reaper-physical.py "$node" "$mode"
+                  done
             - name: Build current final-scope archive using actual service job identity
               shell: bash
               run: |
@@ -53,5 +63,5 @@ jobs:
                   node="$(realpath "$(command -v node)")"
                   for engine in chromium firefox webkit; do
                     /usr/bin/timeout 90s /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
-                      "$node" scripts/ci/observe-final-web-linux-retirement.mjs "$engine" validation/web-startup-selection.json
+                      /usr/bin/python3 -I -B scripts/ci/observe-web-linux-pid1-reaper.py "$node" "$engine" validation/web-startup-selection.json
                   done

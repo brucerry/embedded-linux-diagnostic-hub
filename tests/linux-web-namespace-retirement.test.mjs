@@ -5,6 +5,7 @@ import {
     parseLinuxProcIdentity,
     validateLinuxWebRetirement,
     webRetirementFailureTag,
+    webCensusFailureTag,
 } from '../scripts/lib/linux-web-namespace-retirement.mjs';
 
 test('Linux proc parses real comm end and independently retained start ticks', () => {
@@ -121,4 +122,26 @@ test('failure report admits only fixed engine and phase enums', () => {
         webRetirementFailureTag('/private/engine', 'secret\nlog'),
         'WEB_RETIREMENT_ENGINE=unclassified WEB_RETIREMENT_PHASE=unclassified',
     );
+});
+
+test('census diagnostics expose bounded counts and never raw process values', () => {
+    const counts = {
+        adoptedZombie: 2,
+        otherZombie: 0,
+        adoptedLive: 1,
+        otherLive: 0,
+        unknown: 0,
+        changed: false,
+    };
+    assert.equal(
+        webCensusFailureTag(counts),
+        'WEB_CENSUS=adoptedZombie:2,otherZombie:0,adoptedLive:1,otherLive:0,unknown:0,changed:no',
+    );
+    for (const altered of [
+        { ...counts, path: '/hidden/pid' },
+        { ...counts, unknown: 600 },
+        { ...counts, changed: 'raw value' },
+        { ...counts, adoptedLive: -1 },
+    ])
+        assert.equal(webCensusFailureTag(altered), 'WEB_CENSUS=not-classified');
 });

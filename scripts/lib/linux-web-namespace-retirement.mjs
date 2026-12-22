@@ -123,7 +123,7 @@ async function readDirectExecutable(pid, anchor, mark) {
         assert.equal(await fs.readlink(link), executable);
         const after = await processIdentity(pid);
         assert.equal(after.startTicks, anchor.startTicks);
-        assert.equal(after.parent, 1);
+        assert.equal(after.parent, anchor.parent);
         assert.notEqual(after.state, 'Z');
     } finally {
         await handle.close();
@@ -147,6 +147,7 @@ function ordinarySuccess(value) {
 
 /** Validates internal semantic consistency only; this does not authenticate source/job/OS identity. */
 export function validateLinuxWebRetirement(value, expected) {
+    const provisional = value?.schemaVersion === 2;
     keys(value, [
         'schemaVersion',
         'engine',
@@ -158,22 +159,33 @@ export function validateLinuxWebRetirement(value, expected) {
         'postClosePids',
         'sdk',
         'releaseAcceptance',
+        ...(provisional ? ['scope'] : []),
     ]);
-    assert.equal(value.schemaVersion, 1);
+    const expectedVersion = expected.provisional === true ? 2 : 1;
+    assert.equal(value.schemaVersion, expectedVersion);
+    if (provisional) assert.equal(value.scope, 'direct-browser-only-awaiting-pid1-proof');
     assert.ok(engines.includes(expected.engine));
     assert.equal(value.engine, expected.engine);
     assert.match(expected.startupSHA256, sha);
     assert.equal(value.startupSHA256, expected.startupSHA256);
     const observer = value.namespaceObserver;
-    keys(observer, ['pid', 'startTicks', 'namespaceInode']);
-    assert.equal(observer.pid, 1);
+    keys(observer, [
+        'pid',
+        'startTicks',
+        'namespaceInode',
+        ...(provisional ? ['reaperStartTicks'] : []),
+    ]);
+    if (provisional) {
+        assert.ok(Number.isSafeInteger(observer.pid) && observer.pid > 1);
+        assert.match(observer.reaperStartTicks, idOfTicks);
+    } else assert.equal(observer.pid, 1);
     assert.match(observer.startTicks, idOfTicks);
     assert.match(observer.namespaceInode, idOfTicks);
     const browser = value.directBrowser;
     keys(browser, ['pid', 'startTicks', 'parent', 'executable', 'exit', 'close']);
     assert.ok(Number.isSafeInteger(browser.pid) && browser.pid > 1);
     assert.match(browser.startTicks, idOfTicks);
-    assert.equal(browser.parent, 1);
+    assert.equal(browser.parent, observer.pid);
     keys(browser.executable, ['basename', 'bytes', 'sha256', 'device', 'inode']);
     assert.match(browser.executable.basename, /^[A-Za-z0-9._-]{1,128}$/);
     assert.notEqual(browser.executable.basename, '.');
@@ -188,7 +200,8 @@ export function validateLinuxWebRetirement(value, expected) {
     assert.match(browser.executable.inode, idOfTicks);
     ordinarySuccess(browser.exit);
     ordinarySuccess(browser.close);
-    assert.deepEqual(value.baselinePids, [[1], [1]]);
+    const idle = provisional ? [1, observer.pid] : [1];
+    assert.deepEqual(value.baselinePids, [idle, idle]);
     assert.ok(Array.isArray(value.activePids) && value.activePids.length <= limit);
     assert.ok(value.activePids.includes(1) && value.activePids.includes(browser.pid));
     assert.ok(
@@ -196,7 +209,10 @@ export function validateLinuxWebRetirement(value, expected) {
             (pid, i, rows) => Number.isSafeInteger(pid) && pid > 0 && (!i || rows[i - 1] < pid),
         ),
     );
-    assert.deepEqual(value.postClosePids, [[1], [1]]);
+    if (provisional) {
+        assert.equal(value.postClosePids, null);
+        assert.ok(value.activePids.includes(observer.pid));
+    } else assert.deepEqual(value.postClosePids, [[1], [1]]);
     assert.deepEqual(value.sdk, {
         pageClosed: true,
         contextClosed: true,
@@ -205,7 +221,9 @@ export function validateLinuxWebRetirement(value, expected) {
     });
     assert.equal(value.releaseAcceptance, false);
     return Object.freeze({
-        status: 'namespace-retirement-observed-unqualified',
+        status: provisional
+            ? 'direct-browser-only-awaiting-pid1-proof'
+            : 'namespace-retirement-observed-unqualified',
         releaseAcceptance: false,
     });
 }
@@ -216,16 +234,85 @@ async function assertObserver(anchor) {
     assert.equal(await fs.readlink('/proc/1/ns/pid'), 'pid:[' + anchor.namespaceInode + ']');
     const actual = await processIdentity(1);
     assert.equal(actual.parent, 0);
-    assert.equal(actual.startTicks, anchor.startTicks);
+    assert.equal(actual.startTicks, anchor.reaperStartTicks ?? anchor.startTicks);
+    if (anchor.pid !== 1) {
+        const child = await processIdentity(anchor.pid);
+        assert.equal(child.startTicks, anchor.startTicks);
+        assert.equal(child.parent, 1);
+    }
 }
 
-async function consecutiveEmpty(anchor) {
+const censusKeys = ['adoptedZombie', 'otherZombie', 'adoptedLive', 'otherLive', 'unknown'];
+export function webCensusFailureTag(value) {
+    if (!value) return 'WEB_CENSUS=not-classified';
+    try {
+        keys(value, [...censusKeys, 'changed']);
+        for (const key of censusKeys)
+            assert.ok(Number.isSafeInteger(value[key]) && value[key] >= 0 && value[key] < limit);
+        assert.ok(censusKeys.reduce((sum, key) => sum + value[key], 0) < limit);
+        assert.equal(typeof value.changed, 'boolean');
+    } catch {
+        return 'WEB_CENSUS=not-classified';
+    }
+    return (
+        'WEB_CENSUS=' +
+        censusKeys.map((key) => key + ':' + value[key]).join(',') +
+        ',changed:' +
+        (value.changed ? 'yes' : 'no')
+    );
+}
+
+/** Read-only failure classification. No raw PID, executable, command line, path or state text
+ * is retained in the log. This classification cannot admit a nonempty namespace. */
+async function classifyNonemptyNamespace(pids) {
+    const counts = Object.fromEntries(censusKeys.map((key) => [key, 0]));
+    let changed = false;
+    for (const pid of pids.filter((pid) => pid !== 1)) {
+        try {
+            const first = await processIdentity(pid),
+                last = await processIdentity(pid);
+            if (
+                first.startTicks !== last.startTicks ||
+                first.parent !== last.parent ||
+                (first.state === 'Z') !== (last.state === 'Z')
+            ) {
+                counts.unknown++;
+                changed = true;
+            } else if (last.state === 'Z') {
+                counts[last.parent === 1 ? 'adoptedZombie' : 'otherZombie']++;
+            } else if (['X', 'x'].includes(last.state)) {
+                counts.unknown++;
+            } else {
+                counts[last.parent === 1 ? 'adoptedLive' : 'otherLive']++;
+            }
+        } catch {
+            // A racing/inaccessible process does not prove exit or normal retirement.
+            counts.unknown++;
+        }
+    }
+    try {
+        const last = await namespaceCensus();
+        changed ||= last.length !== pids.length || last.some((pid, i) => pid !== pids[i]);
+    } catch {
+        changed = true;
+    }
+    return { ...counts, changed };
+}
+
+async function consecutiveEmpty(anchor, onCensusFailure) {
     const observed = [];
+    const expected = anchor.pid === 1 ? [1] : [1, anchor.pid];
     for (let i = 0; i < 2; i++) {
         if (i) await wait(75);
         await assertObserver(anchor);
         const pids = await namespaceCensus();
-        assert.deepEqual(pids, [1], 'PID namespace is not quiescent; no retirement is claimed.');
+        if (pids.length !== expected.length || pids.some((pid, j) => pid !== expected[j]))
+            onCensusFailure(await classifyNonemptyNamespace(pids));
+        assert.deepEqual(
+            pids,
+            expected,
+            'PID namespace is not quiescent; no retirement is claimed.',
+        );
         observed.push(pids);
     }
     return observed;
@@ -238,24 +325,45 @@ function oneClose(child, event) {
  * with a proc mount for that namespace, and one fresh browser; no force-close or retry.
  * The observed process is the direct launcher binary, not an inventory of loaded code.
  */
-export async function observeLinuxWebRetirement({ engine, type, observe, onPhase = () => {} }) {
+export async function observeLinuxWebRetirement({
+    engine,
+    type,
+    observe,
+    onPhase = () => {},
+    onCensusFailure = () => {},
+    provisionalReaperChild = false,
+}) {
     let firstFailed = false;
     const mark = (phase) => {
         if (!firstFailed) onPhase(phase);
     };
     mark('namespace-admission');
     assert.equal(process.platform, 'linux');
-    assert.equal(process.pid, 1, 'Browser qualification requires a private PID namespace init.');
+    if (provisionalReaperChild)
+        assert.ok(process.pid > 1 && process.ppid === 1, 'Require direct PID1-owned observer.');
+    else
+        assert.equal(
+            process.pid,
+            1,
+            'Browser qualification requires a private PID namespace init.',
+        );
     assert.ok(process.getuid() > 0, 'Root browser is unsupported.');
     assert.ok(engines.includes(engine));
     assert.equal(type.name(), engine);
     assert.equal(typeof observe, 'function');
     const match = /^pid:\[([1-9][0-9]{0,19})\]$/.exec(await fs.readlink('/proc/self/ns/pid'));
     assert.ok(match);
-    const self = await processIdentity(1);
-    const anchor = { pid: 1, startTicks: self.startTicks, namespaceInode: match[1] };
+    const self = await processIdentity(process.pid);
+    const anchor = {
+        pid: process.pid,
+        startTicks: self.startTicks,
+        namespaceInode: match[1],
+        ...(provisionalReaperChild
+            ? { reaperStartTicks: (await processIdentity(1)).startTicks }
+            : {}),
+    };
     mark('baseline-census');
-    const baselinePids = await consecutiveEmpty(anchor);
+    const baselinePids = await consecutiveEmpty(anchor, onCensusFailure);
     // Retain each adopted owner before fallible checks or the next acquisition.
     // On a failure, no destructive or second close is attempted.
     const owner = {};
@@ -287,7 +395,7 @@ export async function observeLinuxWebRetirement({ engine, type, observe, onPhase
     );
     mark('direct-child-stat');
     const first = await processIdentity(child.pid);
-    assert.equal(first.parent, 1);
+    assert.equal(first.parent, anchor.pid);
     assert.notEqual(first.state, 'Z');
     const executable = await readDirectExecutable(child.pid, first, mark);
     mark('loopback-endpoint');
@@ -322,7 +430,7 @@ export async function observeLinuxWebRetirement({ engine, type, observe, onPhase
         activePids = await namespaceCensus();
         assert.ok(activePids.includes(child.pid));
         const current = await processIdentity(child.pid);
-        assert.equal(current.parent, 1);
+        assert.equal(current.parent, anchor.pid);
         assert.equal(current.startTicks, first.startTicks);
     } catch (error) {
         firstFailed = true; // Do not hide the originating failure behind later closure.
@@ -343,26 +451,33 @@ export async function observeLinuxWebRetirement({ engine, type, observe, onPhase
     assert.equal(browser.isConnected(), false);
     mark('post-close-census');
     const value = {
-        schemaVersion: 1,
+        schemaVersion: provisionalReaperChild ? 2 : 1,
+        ...(provisionalReaperChild ? { scope: 'direct-browser-only-awaiting-pid1-proof' } : {}),
         engine,
         startupSHA256: createHash('sha256').update(startup).digest('hex'),
         namespaceObserver: anchor,
         directBrowser: {
             pid: child.pid,
             startTicks: first.startTicks,
-            parent: 1,
+            parent: anchor.pid,
             executable,
             exit: directExit,
             close: directClose,
         },
         baselinePids,
         activePids,
-        postClosePids: await consecutiveEmpty(anchor),
+        postClosePids: provisionalReaperChild
+            ? null
+            : await consecutiveEmpty(anchor, onCensusFailure),
         sdk: { pageClosed: page.isClosed(), contextClosed, browserDisconnected, serverClosed },
         releaseAcceptance: false,
     };
     mark('receipt-consistency');
-    validateLinuxWebRetirement(value, { engine, startupSHA256: value.startupSHA256 });
+    validateLinuxWebRetirement(value, {
+        engine,
+        startupSHA256: value.startupSHA256,
+        provisional: provisionalReaperChild,
+    });
     held.delete(owner);
     return { retirement: value, startup };
 }
