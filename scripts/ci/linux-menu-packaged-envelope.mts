@@ -231,15 +231,19 @@ async function main() {
             (process.argv.length === 3 &&
                 (mode === '--repair-only' ||
                     mode === '--same-run-lifecycle' ||
-                    mode === '--same-run-repair')),
+                    mode === '--same-run-repair' ||
+                    mode === '--distinct-update-only')),
     );
     const repairOnly = mode === '--repair-only' || mode === '--same-run-repair';
+    const updateOnly = mode === '--distinct-update-only';
     const batchRole =
         mode === '--same-run-lifecycle'
             ? '-lifecycle'
             : mode === '--same-run-repair'
               ? '-repair'
-              : '';
+              : updateOnly
+                ? '-distinct-update'
+                : '';
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     const uid = process.getuid!();
@@ -254,105 +258,127 @@ async function main() {
         runAttempt = process.env.GITHUB_RUN_ATTEMPT!;
     assert.match(runId, /^[1-9][0-9]*$/);
     assert.equal(runAttempt, '1');
-    const version = JSON.parse(await readFile('package.json', 'utf8')).version;
+    const stockVersion = JSON.parse(await readFile('package.json', 'utf8')).version;
+    const version = updateOnly ? '0.5.99' : stockVersion;
+    if (updateOnly) assert.equal(stockVersion, '0.6.0');
     const home = await mkdtemp(path.join(await realpath(homedir()), '.hub-package-'));
     await chmod(home, 0o700);
     const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
-    const archivePath = path.join(home, asset);
-    const original = path.resolve('release', asset);
-    const archiveStat = await lstat(original);
-    assert.ok(
-        archiveStat.isFile() &&
-            archiveStat.nlink === 1 &&
-            archiveStat.size > 0 &&
-            archiveStat.size <= 2 * 1024 ** 3,
-    );
-    process.stdout.write('PACKAGED_OFFLINE_ARCHIVE_DIGEST_START\n');
-    const originalDigest = await artifactDigest(original);
-    await copyFile(original, archivePath, constants.COPYFILE_EXCL);
-    const owned = await open(archivePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-    let archive;
-    let files;
-    try {
-        const before = await owned.stat();
-        assert.ok(before.isFile() && before.nlink === 1 && before.size === archiveStat.size);
-        const stream = () =>
-            createReadStream(archivePath, { fd: owned.fd, autoClose: false, start: 0 });
-        const digest = createHash('sha256');
-        for await (const bytes of stream()) digest.update(bytes);
-        archive = { bytes: before.size, sha256: digest.digest('hex') };
-        assert.deepEqual(archive, originalDigest);
-        const start = performance.now();
-        const window = linuxObservationWindow({
-            requestId: randomBytes(16).toString('hex'),
-            startedMs: start,
-            deadlineMs: start + 120_000,
-            now: () => performance.now(),
-        });
-        process.stdout.write('PACKAGED_OFFLINE_CENSUS_START\n');
-        const census = await observeLinuxGzipTar(stream(), archive, window);
-        const originalAfter = await owned.stat();
-        assert.deepEqual(
-            [originalAfter.dev, originalAfter.ino, originalAfter.size, originalAfter.ctimeMs],
-            [before.dev, before.ino, before.size, before.ctimeMs],
+    async function prepareInput(original: string, version: string, label: 'initial' | 'successor') {
+        const archiveDirectory = path.join(home, label + '-package-input');
+        await mkdir(archiveDirectory, { mode: 0o700 });
+        assert.equal(await realpath(archiveDirectory), archiveDirectory);
+        const archivePath = path.join(archiveDirectory, asset);
+        assert.equal(path.basename(original), asset);
+        assert.equal(await realpath(original), original);
+        const archiveStat = await lstat(original);
+        assert.ok(
+            archiveStat.isFile() &&
+                archiveStat.nlink === 1 &&
+                archiveStat.size > 0 &&
+                archiveStat.size <= 2 * 1024 ** 3,
         );
-        files = normalizeLinuxPackagerCensus(census, asset)
-            .payloadEntries.filter((entry) => entry.kind === 'file')
-            .map(({ path, bytes, sha256, mode }) => ({ path, bytes, sha256, mode }))
-            .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    } finally {
-        await owned.close();
-    }
-    const unpacked = path.join(home, 'archive');
-    await mkdir(unpacked, { mode: 0o700 });
-    const outputRoot = path.join(home, 'envelope');
-    const prepared: { descriptor?: { bytes: number; sha256: string } } = {};
-    process.stdout.write('PACKAGED_OFFLINE_ENVELOPE_PREPARE_START\n');
-    await readLinuxTarPermanentMembers(archivePath, {
-        expected: archive,
-        async consume(fd, root) {
-            const extraction = spawnSync(
-                '/usr/bin/tar',
-                ['--no-same-owner', '--no-same-permissions', '-xzf', '-', '-C', unpacked],
-                { stdio: [fd, 'pipe', 'pipe'], timeout: 60_000 },
-            );
-            assert.equal(extraction.status, 0, 'original archive extraction failed');
-            const sourceRoot = path.join(unpacked, root);
-            const result = await prepareLinuxPermanentEnvelope({
-                platform: 'linux',
-                arch: 'x64',
-                uid,
-                euid: uid,
-                home,
-                sourceRoot,
-                outputRoot,
-                archivePath,
-                archive: { asset, ...archive },
-                layout: 'flat-linux-portable',
-                version,
-                sourceCommit,
-                files,
-                inventorySHA256: createHash('sha256').update(JSON.stringify(files)).digest('hex'),
+        process.stdout.write('PACKAGED_OFFLINE_ARCHIVE_DIGEST_START\n');
+        const originalDigest = await artifactDigest(original);
+        await copyFile(original, archivePath, constants.COPYFILE_EXCL);
+        assert.equal(await realpath(archivePath), archivePath);
+        const owned = await open(archivePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+        let archive;
+        let files;
+        try {
+            const before = await owned.stat();
+            assert.ok(before.isFile() && before.nlink === 1 && before.size === archiveStat.size);
+            const stream = () =>
+                createReadStream(archivePath, { fd: owned.fd, autoClose: false, start: 0 });
+            const digest = createHash('sha256');
+            for await (const bytes of stream()) digest.update(bytes);
+            archive = { bytes: before.size, sha256: digest.digest('hex') };
+            assert.deepEqual(archive, originalDigest);
+            // Integral monotonic milliseconds keep the strict 120s bound exact.
+            const start = Math.floor(performance.now());
+            const window = linuxObservationWindow({
+                requestId: randomBytes(16).toString('hex'),
+                startedMs: start,
+                deadlineMs: start + 120_000,
+                now: () => performance.now(),
             });
-            assert.equal(result.status, 'prepared-install-envelope');
-            assert.ok(
-                'descriptorBytes' in result &&
-                    'descriptorSHA256' in result &&
-                    typeof result.descriptorBytes === 'number' &&
-                    typeof result.descriptorSHA256 === 'string',
-            );
-            prepared.descriptor = {
-                bytes: result.descriptorBytes,
-                sha256: result.descriptorSHA256,
-            };
-            const installedEntry = path.join(outputRoot, 'app/resources/linux-setup-install.cjs');
+            process.stdout.write('PACKAGED_OFFLINE_CENSUS_START\n');
+            const census = await observeLinuxGzipTar(stream(), archive, window);
+            const originalAfter = await owned.stat();
             assert.deepEqual(
-                await readFile(installedEntry),
-                await readFile(path.join(sourceRoot, 'resources/linux-setup-install.cjs')),
+                [originalAfter.dev, originalAfter.ino, originalAfter.size, originalAfter.ctimeMs],
+                [before.dev, before.ino, before.size, before.ctimeMs],
             );
-        },
-    });
-    process.stdout.write('PACKAGED_PERMANENT_ENVELOPE_MATCHED_ORIGINAL\n');
+            files = normalizeLinuxPackagerCensus(census, asset)
+                .payloadEntries.filter((entry) => entry.kind === 'file')
+                .map(({ path, bytes, sha256, mode }) => ({ path, bytes, sha256, mode }))
+                .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        } finally {
+            await owned.close();
+        }
+        const unpacked = path.join(home, label + '-archive');
+        await mkdir(unpacked, { mode: 0o700 });
+        const outputRoot = path.join(home, label === 'successor' ? 'update-envelope' : 'envelope');
+        const prepared: { descriptor?: { bytes: number; sha256: string } } = {};
+        process.stdout.write('PACKAGED_OFFLINE_ENVELOPE_PREPARE_START\n');
+        await readLinuxTarPermanentMembers(archivePath, {
+            expected: archive,
+            async consume(fd, root) {
+                const extraction = spawnSync(
+                    '/usr/bin/tar',
+                    ['--no-same-owner', '--no-same-permissions', '-xzf', '-', '-C', unpacked],
+                    { stdio: [fd, 'pipe', 'pipe'], timeout: 60_000 },
+                );
+                assert.equal(extraction.status, 0, 'original archive extraction failed');
+                const sourceRoot = path.join(unpacked, root);
+                const result = await prepareLinuxPermanentEnvelope({
+                    platform: 'linux',
+                    arch: 'x64',
+                    uid,
+                    euid: uid,
+                    home,
+                    sourceRoot,
+                    outputRoot,
+                    archivePath,
+                    archive: { asset, ...archive },
+                    layout: 'flat-linux-portable',
+                    version,
+                    sourceCommit,
+                    files,
+                    inventorySHA256: createHash('sha256')
+                        .update(JSON.stringify(files))
+                        .digest('hex'),
+                });
+                assert.equal(result.status, 'prepared-install-envelope');
+                assert.ok(
+                    'descriptorBytes' in result &&
+                        'descriptorSHA256' in result &&
+                        typeof result.descriptorBytes === 'number' &&
+                        typeof result.descriptorSHA256 === 'string',
+                );
+                prepared.descriptor = {
+                    bytes: result.descriptorBytes,
+                    sha256: result.descriptorSHA256,
+                };
+                const installedEntry = path.join(
+                    outputRoot,
+                    'app/resources/linux-setup-install.cjs',
+                );
+                assert.deepEqual(
+                    await readFile(installedEntry),
+                    await readFile(path.join(sourceRoot, 'resources/linux-setup-install.cjs')),
+                );
+            },
+        });
+        process.stdout.write('PACKAGED_PERMANENT_ENVELOPE_MATCHED_ORIGINAL\n');
+        return { outputRoot, prepared, archive, originalDigest };
+    }
+    const original = path.resolve(updateOnly ? 'release-predecessor' : 'release', asset);
+    const { outputRoot, prepared, archive, originalDigest } = await prepareInput(
+        original,
+        version,
+        'initial',
+    );
     // Explicit runner-only fresh scratch profile. Precreate XDG applications;
     // first-use discovery and automatic launch are separate checks.
     await mkdir(path.join(home, 'config'), { mode: 0o700 });
@@ -469,20 +495,21 @@ async function main() {
     await mkdir(path.dirname(evidenceRoot), { recursive: true });
     await mkdir(evidenceRoot, { mode: 0o700 });
     await mkdir(path.join(evidenceRoot, 'cases', 'linux-folder'), { recursive: true, mode: 0o700 });
-    await mainCase(evidenceRoot, expected, 'install', {
-        kind: 'linux-native-folder-install/v1',
-        archiveInput,
-        lineage,
-        effect: {
-            exitCode: setup.status,
-            signal: setup.signal,
-            explicitConfirmation: true,
-            initialTargetAbsent: true,
-            phase: journal.phase,
-            declaredMenu: { bytes: menu.bytes, sha256: menu.sha256 },
-            installedInventory,
-        },
-    });
+    if (!updateOnly)
+        await mainCase(evidenceRoot, expected, 'install', {
+            kind: 'linux-native-folder-install/v1',
+            archiveInput,
+            lineage,
+            effect: {
+                exitCode: setup.status,
+                signal: setup.signal,
+                explicitConfirmation: true,
+                initialTargetAbsent: true,
+                phase: journal.phase,
+                declaredMenu: { bytes: menu.bytes, sha256: menu.sha256 },
+                installedInventory,
+            },
+        });
     process.stdout.write('PACKAGED_ACTIVE_INSTALL_JOURNAL_MATCHED_NOT_FINALIZED\n');
     const other = path.join(menuDir, 'unrelated.desktop');
     await writeFile(other, 'unrelated sentinel', { flag: 'wx', mode: 0o644 });
@@ -492,6 +519,154 @@ async function main() {
     await writeFile(marker, 'profile sentinel', { flag: 'wx', mode: 0o600 });
     const unrelatedBefore = digest(await readFile(other));
     const profileBefore = digest(await readFile(marker));
+    if (updateOnly) {
+        const choice = path.resolve('release', asset);
+        const next = await prepareInput(choice, stockVersion, 'successor');
+        assert.notDeepEqual(next.archive, archive);
+        assert.ok(next.prepared.descriptor);
+        const descriptor = await readFile(path.join(next.outputRoot, SETUP_PAYLOAD));
+        assert.deepEqual(digest(descriptor), next.prepared.descriptor);
+        const successor = validateInstallationManifest(JSON.parse(descriptor.toString('utf8')));
+        assert.equal(successor.version, stockVersion);
+        assert.equal(successor.sourceCommit, sourceCommit);
+        const targetRoot = async (root: string) => {
+            const row = await lstat(root, { bigint: true });
+            assert.ok(
+                row.isDirectory() && row.uid === BigInt(uid) && (row.mode & 0o7777n) === 0o700n,
+            );
+            return [String(row.dev), String(row.ino)];
+        };
+        const originalRoot = await targetRoot(installed);
+        const result = spawnSync(
+            '/usr/bin/python3',
+            [
+                '-I',
+                '-B',
+                path.resolve('scripts/ci/linux-menu-packaged-install-pty.py'),
+                home,
+                installed,
+                stockVersion,
+                'update',
+                version,
+            ],
+            { timeout: 115000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+        );
+        if (result.stderr) process.stderr.write(result.stderr);
+        assert.equal(result.status, 0);
+        assert.equal(result.signal, null);
+        assert.match(result.stdout, /^PACKAGED_UPDATE_STATUS exit=0 submitted=1$/m);
+        const newManifestRaw = await readFile(path.join(installed, INSTALLATION_MANIFEST));
+        const newManifest = validateInstallationManifest(
+            JSON.parse(newManifestRaw.toString('utf8')),
+        );
+        assert.deepEqual(newManifest, successor);
+        const nextInventory = inventorySummary(
+            successor.files.map((file) => {
+                assert.equal(file.kind, 'file');
+                return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
+            }),
+        );
+        assert.deepEqual(await inspectInstalledCensus(installed, newManifest, uid), nextInventory);
+        const newOwner = JSON.parse(await readFile(path.join(installed, SETUP_OWNER), 'utf8'));
+        const newRecord = validateInstallationRecord(
+            JSON.parse(await readFile(path.join(installed, INSTALLATION_RECORD), 'utf8')),
+        );
+        const newJournal = JSON.parse(await readFile(activePath, 'utf8'));
+        assert.equal(newRecord.installationId, record.installationId);
+        assert.equal(newRecord.manifestSHA256, digest(newManifestRaw).sha256);
+        assert.equal(newOwner.root, installed);
+        assert.equal(newOwner.installationId, owner.installationId);
+        assert.match(newOwner.transactionId, /^[a-f0-9-]{36}$/);
+        assert.notEqual(newOwner.transactionId, owner.transactionId);
+        assert.deepEqual(newOwner.options, owner.options);
+        assert.equal(newOwner.integrations.length, 1);
+        assert.equal(newOwner.integrations[0].path, menu.path);
+        assert.equal(newOwner.integrations[0].installationId, owner.installationId);
+        assert.equal(newJournal.transactionId, newOwner.transactionId);
+        assert.equal(newJournal.installationId, owner.installationId);
+        assert.equal(newJournal.root, installed);
+        assert.equal(newJournal.profile, profile);
+        assert.equal(newJournal.phase, 'candidate-active');
+        assert.equal(
+            newJournal.candidateSHA256,
+            digest(Buffer.from(JSON.stringify(successor))).sha256,
+        );
+        assert.equal(newJournal.previousSHA256, journal.candidateSHA256);
+        assert.notEqual(newJournal.previousSHA256, newJournal.candidateSHA256);
+        assert.equal(newJournal.menu.phase, 'applied');
+        assert.deepEqual(newJournal.menu.after, newOwner.integrations[0]);
+        const menuAfter = await artifactDigest(menu.path);
+        assert.deepEqual(menuAfter, {
+            bytes: newJournal.menu.after.bytes,
+            sha256: newJournal.menu.after.sha256,
+        });
+        const work = maintenancePaths(installed).work;
+        const prior = path.join(work, 'previous-' + newOwner.transactionId);
+        assert.deepEqual(await targetRoot(prior), originalRoot);
+        assert.notDeepEqual(await targetRoot(installed), originalRoot);
+        assert.deepEqual(await inspectInstalledCensus(prior, manifest, uid), installedInventory);
+        for (const [file, old] of [
+            [SETUP_OWNER, rawOwner],
+            [INSTALLATION_RECORD, rawRecord],
+            [INSTALLATION_MANIFEST, rawManifest],
+        ] as const)
+            assert.deepEqual(await artifactDigest(path.join(prior, file)), digest(old));
+        assert.deepEqual(
+            await artifactDigest(path.join(work, 'completed-journal.json')),
+            digest(rawJournal),
+        );
+        assert.deepEqual(await artifactDigest(marker), profileBefore);
+        assert.deepEqual(await artifactDigest(other), unrelatedBefore);
+        assert.deepEqual(await artifactDigest(original), originalDigest);
+        assert.deepEqual(await artifactDigest(choice), next.originalDigest);
+        const build = await readFile(path.resolve('release-predecessor', 'synthetic-build.json'));
+        const provenance = JSON.parse(build.toString('utf8'));
+        assert.equal(provenance.kind, 'synthetic-managed-predecessor');
+        assert.equal(provenance.sourceCommit, sourceCommit);
+        assert.equal(provenance.sourceTree, sourceTree);
+        assert.equal(provenance.version, version);
+        assert.deepEqual(provenance.artifact, archiveInput);
+        await writeFile(
+            path.join(evidenceRoot, 'linux-folder-distinct-version-diagnostic.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                kind: 'linux-folder-synthetic-predecessor-distinct-update-diagnostic',
+                sourceCommit,
+                sourceTree,
+                runId,
+                runAttempt,
+                releaseAcceptance: false,
+                predecessor: {
+                    ...provenance,
+                    descriptor: prepared.descriptor,
+                    manifest: lineage.manifest,
+                    inventory: installedInventory,
+                },
+                successor: {
+                    version: stockVersion,
+                    artifact: { name: asset, ...next.archive },
+                    descriptor: next.prepared.descriptor,
+                    manifest: digest(newManifestRaw),
+                    inventory: nextInventory,
+                },
+                installOwnerRetained: true,
+                previousOwnedRootRetained: true,
+                exactPredecessorJournalArchived: true,
+                profileSentinelUnchanged: true,
+                ownedMenuObserved: true,
+                externalMenuSentinelUnchanged: true,
+                exitCode: result.status,
+                signal: result.signal,
+                phase: newJournal.phase,
+                finalized: false,
+                applicationLaunched: false,
+                publicV052UpgradeVerified: false,
+            }) + '\n',
+            { flag: 'wx', mode: 0o600 },
+        );
+        process.stdout.write('PACKAGED_DISTINCT_SYNTHETIC_PREDECESSOR_UPDATE_OBSERVED\n');
+        return;
+    }
     if (repairOnly) {
         // The native product admits a verified pristine predecessor, not damaged bytes.
         const work = maintenancePaths(installed).work;

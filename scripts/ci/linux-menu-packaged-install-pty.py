@@ -10,15 +10,19 @@ import time
 
 
 def run():
-    assert len(sys.argv) in (4,5)
+    assert len(sys.argv) in (4,5,6)
     home = pathlib.Path(sys.argv[1]).resolve(strict=True)
     target = pathlib.Path(sys.argv[2])
     version = sys.argv[3]
     assert home.name.startswith('.hub-package-') and home.stat().st_uid == os.getuid()
-    operation = sys.argv[4] if len(sys.argv) == 5 else 'install'
-    assert operation in ('install','repair','uninstall-current','busy-refuse')
+    operation = sys.argv[4] if len(sys.argv) >= 5 else 'install'
+    assert (len(sys.argv) == 6) == (operation == 'update')
+    predecessor = sys.argv[5] if operation == 'update' else version
+    if operation == 'update':
+        assert version == '0.6.0' and predecessor == '0.5.99'
+    assert operation in ('install','repair','update','uninstall-current','busy-refuse')
     assert target == home / 'installed' and target.exists() == (operation != 'install')
-    source = home / 'envelope/app'
+    source = home / ('update-envelope/app' if operation == 'update' else 'envelope/app')
     entry = source / 'resources/linux-setup-install.sh'
     assert entry.is_file() and not entry.is_symlink()
     assert (source.parent / 'diagnostic-hub-setup-payload.json').is_file()
@@ -37,9 +41,11 @@ def run():
             os._exit(125)
     deadline = time.monotonic() + 100
     prompt = b'Enter/cancel leaves everything unchanged: '
-    success = (b'Linux setup operation completed; previous transaction artifacts remain retained.' if operation in ('install', 'repair') else b'Linux current payload and reviewed menu shortcut removed.')
+    success = (b'Linux setup operation completed; previous transaction artifacts remain retained.' if operation in ('install', 'repair', 'update') else b'Linux current payload and reviewed menu shortcut removed.')
     output = bytearray()
     submitted = False
+    reviewed_operation = None
+    applied_confirmations = 0
     status = None
     try:
         while time.monotonic() < deadline:
@@ -56,21 +62,23 @@ def run():
             output.extend(part)
             assert len(output) <= 65536
             if not submitted and prompt in output:
-                if operation == 'repair':
-                    want = ('\nDiagnostic Hub Linux setup\nOperation: repair\nApplication: ' + str(target)
-                            + '\nCandidate version: ' + version + '\nInstalled version: ' + version
+                if operation in ('repair', 'update'):
+                    want = ('\nDiagnostic Hub Linux setup\nOperation: ' + operation + '\nApplication: ' + str(target)
+                            + '\nCandidate version: ' + version + '\nInstalled version: ' + predecessor
                             + '\nSettings/reports: ' + str(home / 'config' / 'DiagnosticHub' / 'profiles') + '/')
                     review = output.decode('utf-8', 'strict').replace('\r\n', '\n')
                     assert review.startswith(want) and re.fullmatch(r'[a-f0-9-]{36}', review[len(want):len(want)+36])
                     assert review[len(want)+36:] == ('\nPrevious payloads are retained. No Finalize or removal is performed.'
                         '\nType "apply menu" or "apply no-menu" to apply this operation;'
                         ' Enter/cancel leaves everything unchanged: ')
+                    reviewed_operation = operation
                 assert target.exists() == (operation != 'install')
                 submitted = True
                 if operation == 'busy-refuse':
                     assert os.write(master, b'\n') == 1
                 else:
                     assert os.write(master, b'apply menu\n') == 11
+                    applied_confirmations += 1
         while time.monotonic() < deadline:
             got, value = os.waitpid(pid, os.WNOHANG)
             if got == pid:
@@ -106,10 +114,12 @@ def run():
         if details:
             print(details.group(0).decode('ascii'), file=sys.stderr)
         raise RuntimeError(f'PACKAGED_MENU_INSTALL_NONPASS: prompt={submitted}, status={status}, {known}')
-    assert target.exists() == (operation in ('install', 'repair'))
-    if operation == 'repair':
-        print(f'PACKAGED_REPAIR_STATUS exit={status} submitted={int(submitted)}')
+    assert target.exists() == (operation in ('install', 'repair', 'update'))
+    if operation in ('repair', 'update'):
+        assert reviewed_operation == operation and applied_confirmations == 1
+        print(f'PACKAGED_{operation.upper()}_STATUS exit={status} submitted={applied_confirmations}')
         return
+    assert operation in ('install', 'uninstall-current') and applied_confirmations == 1
     print('PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK' if operation == 'install' else 'PACKAGED_MENU_UNINSTALL_EXPLICIT_CONFIRMATION_OK')
 
 
