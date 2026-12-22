@@ -1,0 +1,87 @@
+name: Mac stock process memory checkpoint (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-macos-stock-memory-20261222]
+permissions:
+    contents: read
+jobs:
+    native:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      appDir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      appDir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 35
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact source and native tool capability before packaging
+              shell: bash
+              env:
+                  NATIVE_ARCH: ${{ matrix.arch }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = d6dbc434096a2ef6dc43e42728034b88bc1e9845
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 140972d54067af50f8d0b23ead7979bc03881c96
+                  test "$(node -p 'process.platform + "-" + process.arch')" = "darwin-$NATIVE_ARCH"
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/v060-macos-stock-memory.yml \
+                    tests/fixtures/macos-stock-memory.c \
+                    tests/fixtures/macos-stock-memory.mjs \
+                    tests/macos-installer-smoke.mjs)
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-mac-memory.XXXXXXXX")"
+                  probe="$(cd "$scratch" && pwd -P)/memory-probe"
+                  xcrun --sdk macosx clang -std=gnu11 -Wall -Wextra -Werror -O2 tests/fixtures/macos-stock-memory.c -o "$probe"
+                  test "$(/usr/bin/lipo -archs "$probe")" = "$([ "$NATIVE_ARCH" = arm64 ] && printf arm64 || printf x86_64)"
+                  HUB_MAC_NATIVE_MEMORY_PROBE="$probe" node --input-type=module -e 'import {canaryMacMemoryProbe} from "./tests/fixtures/macos-stock-memory.mjs";canaryMacMemoryProbe(process.env.HUB_MAC_NATIVE_MEMORY_PROBE)'
+                  printf 'HUB_MAC_NATIVE_MEMORY_PROBE=%s\n' "$probe" >> "$GITHUB_ENV"
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run build
+            - run: npx playwright install chromium
+            - run: node scripts/generate-macos-icon.mjs
+            - name: Build and validate exact native archive and helper
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+                  NATIVE_ARCH: ${{ matrix.arch }}
+                  APP_DIR: ${{ matrix.appDir }}
+              run: |
+                  set -euo pipefail
+                  npx electron-builder --mac dir "--$NATIVE_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/package-macos.mjs "release/$APP_DIR/Diagnostic Hub.app" "$NATIVE_ARCH"
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  cd release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+                  shasum -a 256 -c download-run-macos.sh.sha256
+            - name: Install stock app and observe one ordinary owned checkpoint
+              env:
+                  HUB_MAC_STOCK_MEMORY_WITNESS: '1'
+              run: node --import tsx tests/macos-installer-smoke.mjs
+            - name: Retain only the bounded nonqualifying checkpoint
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              with:
+                  name:
+                      mac-${{ matrix.arch }}-stock-memory-diagnostic-${{ github.run_id }}-${{
+                      github.run_attempt }}
+                  path: ${{ env.HUB_MAC_STOCK_MEMORY_PATH }}
+                  if-no-files-found: error
+                  retention-days: 3
