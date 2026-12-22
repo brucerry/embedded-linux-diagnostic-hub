@@ -1,0 +1,269 @@
+--- a/electron/main.ts
++++ b/electron/main.ts
+@@ -1,3 +1,12 @@
++import { CaptureWriter as PrivateFixtureCaptureWriter } from '../shared/capture-writer';
++import type { CaptureRepository as PrivateFixtureStore } from '../shared/capture-store';
++import { createAggregateReportSettlement } from '../tests/fixtures/memory-product-report-settlement';
++import { observeCandidateNativeCapture } from '../tests/fixtures/memory-product-candidate-capture';
++import { strict as privateAssert } from 'node:assert';
++import { constants as privateFlags } from 'node:fs';
++import * as privateFs from 'node:fs/promises';
++import { createHash as privateHash } from 'node:crypto';
++import type { CaptureReportFormat as PrivateReportFormat } from '../shared/capture-report';
+ import { createNativeExportRouter } from './native-export-router';
+ import { isCaptureExportCleanupFailure } from './capture-store';
+ import { DesktopConnectionAttempts } from './connection-attempts';
+@@ -502,13 +511,155 @@
+             },
+             () => update.active || updateOwnership.active,
+         );
++        // Private candidate diagnostic only; never part of stock renderer IPC.
++        const privateRoot=process.env.HUB_PRODUCT_NATIVE_DOWNLOADS;
++        const privateAggregate=process.platform==='darwin' && process.arch==='arm64' &&
++            process.env.HUB_PRIVATE_AGGREGATE_REPORT_JOIN==='1' && !!privateRoot;
++        type PrivateOptions=Parameters<typeof createNativeExportRouter>[0];
++        let privateAdmitted: NonNullable<PrivateOptions['observeAdmittedStart']>|undefined;
++        let privateSaved: NonNullable<PrivateOptions['observeSavedAfterJoin']>|undefined;
+         nativeExportRouter = createNativeExportRouter({
+             window: () => window,
+             appUrl,
+             open: captureHost,
+             unresolved: isCaptureExportCleanupFailure,
+             running: () => quit.phase === 'idle',
+-        });
++            ...(privateAggregate ? {
++                observeAdmittedStart: (frame,owner,host,request)=>
++                    privateAdmitted?.(frame,owner,host,request),
++                observeSavedAfterJoin: (frame,owner,host,id)=>
++                    privateSaved?.(frame,owner,host,id),
++            } : {}),
++        });
++        if(privateAggregate) {
++            privateAssert.ok(privateRoot);
++            const router=nativeExportRouter;
++            type Gate=ReturnType<typeof createAggregateReportSettlement>;
++            let preparing=false, finishing=false, poisoned=false;
++            let report: {file:string;gate:Gate;finish():Promise<unknown>}|undefined;
++            let hostSeen:NativeCaptureHost|undefined;
++            let seeded=false;
++            Object.defineProperty(globalThis,'__hubPrivateAggregateReport',{
++                configurable:false,enumerable:false,value:Object.freeze({
++                    async seedDiagnosticCapture() {
++                        privateAssert.ok(!seeded&&!report&&!preparing&&!finishing&&!poisoned&&
++                            process.env.HUB_PRIVATE_AGGREGATE_FORMAT_SMOKE==='1'&&ownsProfile);
++                        seeded=true;
++                        const host=await captureHost();
++                        hostSeen=host;
++                        const native=host as unknown as {store:PrivateFixtureStore};
++                        const stamp='2026-12-22T00:00:00.000Z';
++                        const writer=await PrivateFixtureCaptureWriter.begin(native.store,{
++                            transport:'serial',receiveTimeSource:'local-client',runId:'joined-formats',
++                            stepId:'one',name:'Joined report fixture',command:'fixture',startedAt:stamp,
++                        });
++                        await writer.append(Buffer.from('native joined formats payload'),stamp,'serial');
++                        return (await writer.finish('prompt-observed')).id;
++                    },
++                    async prepareReport(file:string) {
++                        privateAssert.ok(!preparing&&!finishing&&!report&&!poisoned);
++                        preparing=true;
++                        try {
++                            privateAssert.equal(path.dirname(file),privateRoot);
++                            privateAssert.match(path.basename(file),/^report-[a-f0-9-]{36}\.(json|csv|md|txt)$/);
++                            const ext=path.extname(file).slice(1) as 'json'|'csv'|'md'|'txt';
++                            privateAssert.equal(await privateFs.realpath(privateRoot),privateRoot);
++                            const root=await privateFs.lstat(privateRoot);
++                            privateAssert.ok(root.isDirectory() && !root.isSymbolicLink() &&
++                                root.uid===process.getuid?.() && (root.mode&0o777)===0o700);
++                            privateAssert.equal(path.dirname(app.getPath('userData')),path.dirname(privateRoot));
++                            try { await privateFs.lstat(file); throw Error('Report file already exists.'); }
++                            catch(error) { if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error; }
++                            const contents=window.webContents, frame=contents.mainFrame, profilePath=app.getPath('userData');
++                            const host=await captureHost(); const lease=captureHostPromise;
++                            hostSeen=host;
++                            privateAssert.ok(lease);
++                            const profile=Object.freeze({profilePath,lease});
++                            const checkContext=()=>{
++                                privateAssert.ok(ownsProfile&&quit.phase==='idle'&&!window.isDestroyed()&&!contents.isDestroyed());
++                                privateAssert.equal(window.webContents,contents);
++                                privateAssert.equal(contents.mainFrame,frame);
++                                privateAssert.equal(frame.url,appUrl);
++                                privateAssert.equal(app.getPath('userData'),profilePath);
++                                privateAssert.equal(captureHostPromise,lease);
++                                privateAssert.equal(nativeExportRouter,router);
++                            };
++                            checkContext();
++                            privateAssert.equal(router.state(),'idle');
++                            const before=observeCandidateNativeCapture(host,router);
++                            privateAssert.ok(before?.services.storeOpen&&Object.values(before.owners).every(n=>n===0));
++                            const live=()=>{
++                                checkContext();
++                                const current=router.readPrivateDiagnosticOwner();
++                                privateAssert.equal(current.frame,frame);
++                                return {...current,host,profile,router};
++                            };
++                            const gate=createAggregateReportSettlement(ext,live);
++                            const native=host as unknown as {destination:(format:PrivateReportFormat)=>Promise<string|null>};
++                            const original=native.destination;
++                            const destination=async(format:PrivateReportFormat)=>{
++                                gate.destination(format);
++                                return file;
++                            };
++                            privateAdmitted=(actualFrame,owner,actualHost,request)=>{
++                                privateAssert.equal(actualHost,host);
++                                gate.admitted(request.id,request.format,{frame:actualFrame,owner,host,profile,router});
++                                return undefined;
++                            };
++                            privateSaved=(actualFrame,owner,actualHost,id)=>{
++                                privateAssert.equal(actualHost,host);
++                                gate.settled(id,{frame:actualFrame,owner,host,profile,router});
++                                return undefined;
++                            };
++                            native.destination=destination;
++                            report={file,gate,async finish(){
++                                let evidence:{bytes:number;sha256:string}|undefined;
++                                const receipt=await gate.finish(async()=>{
++                                    privateAssert.equal(native.destination,destination);
++                                    const currentRoot=await privateFs.lstat(privateRoot);
++                                    privateAssert.deepEqual([currentRoot.dev,currentRoot.ino,currentRoot.mode,currentRoot.uid],
++                                        [root.dev,root.ino,root.mode,root.uid]);
++                                    privateAssert.ok(privateFlags.O_NOFOLLOW);
++                                    const fd=await privateFs.open(file,privateFlags.O_RDONLY|privateFlags.O_NOFOLLOW|privateFlags.O_NONBLOCK);
++                                    try {
++                                        const first=await fd.stat({bigint:true});
++                                        const ident=(v:typeof first)=>[v.dev,v.ino,v.mode,v.nlink,v.uid,v.size,v.mtimeNs,v.ctimeNs];
++                                        privateAssert.ok(first.isFile()&&first.nlink===1n&&first.uid===BigInt(root.uid)&&
++                                            first.size>0n&&first.size<=128n*1024n**2n&&(first.mode&0o022n)===0n);
++                                        privateAssert.deepEqual(ident(await privateFs.lstat(file,{bigint:true})),ident(first));
++                                        const chunk=Buffer.alloc(65536), hash=privateHash('sha256');
++                                        let pos=0;
++                                        while(pos<Number(first.size)){
++                                            const {bytesRead}=await fd.read(chunk,0,Math.min(chunk.length,Number(first.size)-pos),pos);
++                                            privateAssert.ok(bytesRead>0);hash.update(chunk.subarray(0,bytesRead));pos+=bytesRead;
++                                        }
++                                        privateAssert.deepEqual(ident(await fd.stat({bigint:true})),ident(first));
++                                        privateAssert.deepEqual(ident(await privateFs.lstat(file,{bigint:true})),ident(first));
++                                        evidence={bytes:pos,sha256:hash.digest('hex')};
++                                    }finally{await fd.close()}
++                                });
++                                privateAssert.ok(evidence);
++                                privateAssert.equal(native.destination,destination);
++                                native.destination=original;
++                                privateAdmitted=undefined;privateSaved=undefined;
++                                return {...receipt,file,...evidence};
++                            }};
++                        }catch(error){poisoned=true;throw error}
++                        finally{preparing=false}
++                    },
++                    reportStatus(){return report ? {...report.gate.status(),file:report.file}:null},
++                    captureSnapshot(){return observeCandidateNativeCapture(hostSeen,router)},
++                    async finishReport(){
++                        privateAssert.ok(!preparing&&!finishing&&!poisoned&&report);
++                        finishing=true;
++                        try{
++                            const receipt=await report.finish();report=undefined;return receipt;
++                        }catch(error){poisoned=true;throw error}
++                        finally{finishing=false}
++                    },
++                }),
++            });
++        }
+         ipcMain.handle('hub:native-results-export', async (event, request) => {
+             try {
+                 if (!nativeExportRouter) throw Error('Native Results export unavailable.');
+--- a/electron/native-export-ingress.ts
++++ b/electron/native-export-ingress.ts
+@@ -27,6 +27,10 @@
+     open(): Promise<Host>;
+     admissible(generation: object): boolean;
+     unresolved(error: unknown): boolean;
++    /** Present only in the private test overlay; must finish synchronously. */
++    observeAdmittedStart?(generation: object, host: Host, request: Readonly<Start>): undefined;
++    /** Test-main only; the successful owned export and ingress finally have already joined. */
++    observeSavedAfterJoin?(generation: object, host: Host, id: number): undefined;
+ }) {
+     let current: Ticket | undefined;
+     const high = new WeakMap<object, number>();
+@@ -69,6 +73,16 @@
+                     const host = await ports.open();
+                     if (t.cancelRequested) return 'cancelled';
+                     check(generation);
++                    if (ports.observeAdmittedStart) {
++                        const clean = structuredClone(r);
++                        if (clean.scope.ids) Object.freeze(clean.scope.ids);
++                        if (clean.scope.filter) Object.freeze(clean.scope.filter);
++                        Object.freeze(clean.scope);
++                        if (ports.observeAdmittedStart(generation, host, Object.freeze(clean)) !== undefined)
++                            throw Error('The private export observer must be synchronous.');
++                        if (t.cancelRequested) return 'cancelled';
++                        check(generation);
++                    }
+                     const job = host.exportOwned(generation, r.id, r.format, r.scope);
+                     t.host = host;
+                     return await job;
+@@ -80,6 +94,17 @@
+                 .finally(() => {
+                     if (current === t && !t.blocked) current = undefined;
+                 });
++            if (ports.observeSavedAfterJoin) {
++                t.pending = t.pending.then((verdict) => {
++                    if (verdict !== 'saved') return verdict;
++                    check(generation);
++                    if (current || t.blocked || !t.host)
++                        throw Error('Private saved observer requires joined export.');
++                    if (ports.observeSavedAfterJoin!(generation, t.host, t.id) !== undefined)
++                        throw Error('The private saved observer must be synchronous.');
++                    return verdict;
++                });
++            }
+             current = t;
+             return t.pending;
+         },
+--- a/electron/native-export-router.ts
++++ b/electron/native-export-router.ts
+@@ -9,6 +9,10 @@
+     open: Ports['open'];
+     unresolved: Ports['unresolved'];
+     running(): boolean;
++    observeAdmittedStart?(frame: NonNullable<FrameEvent['senderFrame']>,
++        ...input: Parameters<NonNullable<Ports['observeAdmittedStart']>>): undefined;
++    observeSavedAfterJoin?(frame: NonNullable<FrameEvent['senderFrame']>,
++        ...input: Parameters<NonNullable<Ports['observeSavedAfterJoin']>>): undefined;
+ }) {
+     const authorize = trustedFrameHandler(options.window, options.appUrl, () => {});
+     type Generation = { event?: FrameEvent };
+@@ -16,6 +20,22 @@
+     const ingress = createNativeExportIngress({
+         open: options.open,
+         unresolved: options.unresolved,
++        ...(options.observeAdmittedStart ? {
++            observeAdmittedStart(generation, host, request) {
++                if (generation !== epoch || !epoch.event?.senderFrame)
++                    throw Error('Private export observer lost its trusted main frame.');
++                authorize(epoch.event);
++                return options.observeAdmittedStart!(epoch.event.senderFrame, generation, host, request);
++            },
++        } satisfies Pick<Ports, 'observeAdmittedStart'> : {}),
++        ...(options.observeSavedAfterJoin ? {
++            observeSavedAfterJoin(generation, host, id) {
++                if (generation !== epoch || !epoch.event?.senderFrame || !options.running())
++                    throw Error('Private saved observer lost its trusted main frame.');
++                authorize(epoch.event);
++                return options.observeSavedAfterJoin!(epoch.event.senderFrame, generation, host, id);
++            },
++        } satisfies Pick<Ports, 'observeSavedAfterJoin'> : {}),
+         admissible(g) {
+             if (g !== epoch || !options.running() || !epoch.event) return false;
+             try {
+@@ -40,6 +60,12 @@
+             epoch.event = event;
+             return ingress.dispatch(epoch, input);
+         },
++        readPrivateDiagnosticOwner() {
++            if (!options.observeAdmittedStart || !options.running() || !epoch.event?.senderFrame)
++                throw Error('Private native diagnostic has no admitted renderer.');
++            authorize(epoch.event);
++            return {owner: epoch as object, frame: epoch.event.senderFrame};
++        },
+         rotate,
+         drain: ingress.drain,
+         state: ingress.state,
