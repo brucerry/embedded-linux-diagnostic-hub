@@ -1,7 +1,7 @@
 name: Mac ordinary busy refusal and owned normal quit (not offline evidence)
 on:
     push:
-        branches: [ci/v060-mac-ordinary-busy-witness-20261222]
+        branches: [ci/v060-mac-ordinary-busy-clean-close-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,13 +26,13 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = a5564e593c39b8d41fc85ac2917d621849df5d63
-                  test "$(git rev-parse 'HEAD^^{tree}')" = 4bc946366777dcdbd8a4b62ebd1049afd35bd8f3
+                  test "$(git rev-parse HEAD^)" = 67138fe26660c86723ab53aadd0c2b1519bbeebc
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 66a5de7c866373043e2102659db36a3b43d1bfc3
                   test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-mac-ordinary-busy-witness.yml \
-                    scripts/lib/installer-lifecycle-evidence.mjs \
                     scripts/lib/macos-install-payload-evidence.mjs \
+                    tests/fixtures/macos-native-owned.ts \
                     tests/macos-install-payload-evidence.test.mjs \
                     tests/macos-installer-smoke.mjs)
             - run: npm ci --ignore-scripts

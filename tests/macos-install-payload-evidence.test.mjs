@@ -330,14 +330,18 @@ test('ordinary Mac busy observation cannot claim offline evidence or skip owners
     for (const values of [
         null,
         {},
-        { offlineQualified: true },
-        { offlineQualified: false, held: null },
+        { offlineQualified: true, rendererClosedBeforeQuit: true },
+        { offlineQualified: false },
+        { offlineQualified: false, rendererClosedBeforeQuit: false },
+        { offlineQualified: false, rendererClosedBeforeQuit: true, held: null },
     ]) {
         const f = busyFixture();
         f.change(busyCaseId, (v) => {
             v.observation.kind = ordinaryBusyKind;
-            if (values === null) v.observation.offlineQualified = false;
-            else Object.assign(v.observation, values);
+            if (values === null) {
+                v.observation.offlineQualified = false;
+                v.observation.rendererClosedBeforeQuit = true;
+            } else Object.assign(v.observation, values);
         });
         if (values !== null) {
             await assert.rejects(read(f));

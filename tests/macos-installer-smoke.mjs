@@ -587,7 +587,7 @@ export async function runMacInstallerSmoke() {
                             sha256: digest(prequitBytes),
                         }),
                     );
-                    await desktop.normalQuit(); // Real app.quit; no process-signal fallback.
+                    await desktop.normalQuit({ disconnectRendererFirst: ordinaryBusy });
                 }
                 const state = desktop.snapshot();
                 assert.equal(state.reason, null);
@@ -638,9 +638,20 @@ export async function runMacInstallerSmoke() {
                 const closedBundle = await bundle();
                 assert.deepEqual(await observeInputs(), inputs);
                 const lane = 'darwin-' + arch;
+                const shutdownEvents = state.facts.map((fact) => fact.event);
+                const rendererClosed = shutdownEvents.indexOf(
+                    'renderer-observer-closed-before-quit',
+                );
                 const busy = {
                     kind: ordinaryBusy ? ordinaryBusyKind : 'macos-helper-busy-owned-payload/v1',
-                    ...(ordinaryBusy ? { offlineQualified: false } : {}),
+                    ...(ordinaryBusy
+                        ? {
+                              offlineQualified: false,
+                              rendererClosedBeforeQuit:
+                                  rendererClosed >= 0 &&
+                                  rendererClosed < shutdownEvents.indexOf('normal-quit-intent'),
+                          }
+                        : {}),
                     installMode: 'fixture-mediated-no-launch',
                     ...inputs,
                     helperReturn: installed,

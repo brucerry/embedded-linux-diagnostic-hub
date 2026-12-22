@@ -489,6 +489,7 @@ class LocalSocket {
     readonly opened = deferred<void>();
     readonly closed = deferred<void>();
     closedObserved = false;
+    closeStatus: { code: number; wasClean: boolean } | null = null;
     readonly socket: SocketLike;
     onmessage: ((value: any) => void) | undefined;
     onclose: (() => void) | undefined;
@@ -508,7 +509,8 @@ class LocalSocket {
             owner.socketError(kind);
             this.opened.reject(Error('socket-error'));
         });
-        this.socket.addEventListener('close', () => {
+        this.socket.addEventListener('close', (event: CloseEvent) => {
+            this.closeStatus = { code: event.code, wasClean: event.wasClean };
             owner.attachTraffic[kind].close = true;
             this.closedObserved = true;
             this.closed.resolve();
@@ -538,11 +540,12 @@ class LocalSocket {
         assert.equal(this.socket.readyState, 1, 'Socket not open');
         this.socket.send(JSON.stringify(v));
     }
-    disconnectOnly() {
+    disconnectOnly(code?: 1000) {
         if (this.allowClose) return;
         this.allowClose = true;
         try {
-            this.socket.close();
+            if (code === undefined) this.socket.close();
+            else this.socket.close(code);
         } catch {
             this.owner.freeze(this.kind + '-transport-close-failed');
         }
@@ -926,13 +929,30 @@ export class OwnedDesktop {
         assert(this.main);
         return this.main.evaluate(fn, arg);
     }
-    async normalQuit() {
+    async normalQuit({ disconnectRendererFirst = false } = {}) {
+        assert(!disconnectRendererFirst || !this.options.offline);
         this.owner.beginShutdown();
         assert(!this.quitCalled, 'Quit intent spent');
         this.quitCalled = true;
-        this.owner.quitIntent = true;
-        this.owner.cut('normal-quit-intent');
         try {
+            if (disconnectRendererFirst) {
+                // Close only the browser observer transport while Chromium can still acknowledge it.
+                // Never accept an error as a normal close or substitute it for the app quit.
+                assert(this.browserLink && this.mainLink && this.owner.attachReturned);
+                assert.equal(this.browserLink.socket.readyState, 1);
+                assert.equal(this.mainLink.socket.readyState, 1);
+                const pid = this.process().pid;
+                this.browserLink.disconnectOnly(1000);
+                await this.owner.waitShutdown(this.browserLink.closed.promise, 'transport-close');
+                assert.deepEqual(this.browserLink.closeStatus, { code: 1000, wasClean: true });
+                assert.equal(this.process().pid, pid);
+                assert.equal(this.owner.exitObserved, false);
+                assert.equal(this.owner.closeObserved, false);
+                assert.equal(this.mainLink.socket.readyState, 1);
+                this.owner.cut('renderer-observer-closed-before-quit');
+            }
+            this.owner.quitIntent = true;
+            this.owner.cut('normal-quit-intent');
             const ack = await this.evaluate(({ app }) => {
                 setImmediate(() => app.quit());
                 return { scheduled: true };

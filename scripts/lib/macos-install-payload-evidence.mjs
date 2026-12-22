@@ -143,7 +143,7 @@ export const busyError = 'Diagnostic Hub: Quit Diagnostic Hub before installing 
 export function inspectMacBusyPayload(o, item, expected) {
     const ordinary = o?.kind === ordinaryBusyKind;
     keys(o, [
-        ...(ordinary ? ['offlineQualified'] : []),
+        ...(ordinary ? ['offlineQualified', 'rendererClosedBeforeQuit'] : []),
         'kind',
         'installMode',
         'helper',
@@ -160,8 +160,10 @@ export function inspectMacBusyPayload(o, item, expected) {
         'releaseAcceptance',
     ]);
     assert.equal(item.id, busyCaseId);
-    if (ordinary) assert.equal(o.offlineQualified, false);
-    else assert.equal(o.kind, 'macos-helper-busy-owned-payload/v1');
+    if (ordinary) {
+        assert.equal(o.offlineQualified, false);
+        assert.equal(o.rendererClosedBeforeQuit, true);
+    } else assert.equal(o.kind, 'macos-helper-busy-owned-payload/v1');
     assert.equal(o.releaseAcceptance, false);
     inspectMacFixturePayload(o, busyCaseId, expected);
     assert.deepEqual(o.busyReturn, {
