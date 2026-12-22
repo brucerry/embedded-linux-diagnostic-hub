@@ -15,7 +15,7 @@ import time
 
 REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
             "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-json-order-20261222"
+BRANCH = "refs/heads/ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -251,19 +251,64 @@ def owned_scratch(runner: Path, key: str, name: str) -> Path:
     return physical
 
 
-def main() -> int:
+def namespace_fd_identity(fd: int) -> tuple[int, int]:
+    held = os.fstat(fd)
+    assert os.readlink(f"/proc/self/fd/{fd}") == f"pid:[{held.st_ino}]"
+    assert not os.get_inheritable(fd)
+    return held.st_dev, held.st_ino
+
+
+def pin_namespace(host_root: Path, wanted: list[int], pinned: list[tuple[int, tuple[int, int]]]) -> tuple[int, tuple[int, int]]:
+    fd = os.open(host_root / "ns/pid", os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        key = namespace_fd_identity(fd)
+        assert list(key) == wanted and all(prior != key for _, prior in pinned)
+    except BaseException:
+        os.close(fd)
+        raise
+    pinned.append((fd, key))
+    return fd, key
+
+
+def paired(args: list[str]) -> int:
+    assert len(args) == 4 and len(set(args)) == 4
+    pinned: list[tuple[int, tuple[int, int]]] = []
+    try:
+        for i, mode in enumerate(("normal", "selective-forced")):
+            print(f"HUB_STOCK_APPIMAGE_MIXED_MODE={mode}", flush=True)
+            os.environ["HUB_TEST_STOCK_MIXED_MODE"] = mode
+            os.environ["HUB_TEST_NATIVE_CANCEL_ROOT"] = args[2 * i]
+            os.environ["HUB_TEST_PID1_CUSTODY_ROOT"] = args[2 * i + 1]
+            assert len(pinned) == i
+            assert all(namespace_fd_identity(fd) == key for fd, key in pinned)
+            if main([], pinned) != 0:
+                return 1
+        assert len(pinned) == 2
+        assert all(namespace_fd_identity(fd) == key for fd, key in pinned)
+        assert pinned[0][1] != pinned[1][1]
+        return 0
+    finally:
+        for fd, _ in pinned:
+            os.close(fd)
+
+
+def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = None) -> int:
     assert os.environ.get("GITHUB_REF") == BRANCH
     assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
     assert os.getuid() != 0
+    if len(args) == 5 and args[0] == "--pair":
+        assert pinned is None
+        return paired(args[1:])
     runner = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     root = owned_scratch(runner, "HUB_TEST_NATIVE_CANCEL_ROOT", r"[.]hub-native-cancel-[A-Za-z0-9]+")
     custody = owned_scratch(runner, "HUB_TEST_PID1_CUSTODY_ROOT", r"[.]hub-pid1-custody-[A-Za-z0-9]+")
     assert (root.stat().st_dev, root.stat().st_ino) != (custody.stat().st_dev, custody.stat().st_ino)
     assert not tuple(root.iterdir()), 'Stock capture scratch is not pristine.'
     node = str(Path(os.environ["HUB_PRIVATE_NODE"]).resolve(strict=True))
-    if len(sys.argv) == 3 and sys.argv[1] == "--inside":
-        return inside(root, custody, node, json.loads(sys.argv[2]))
-    assert len(sys.argv) == 1
+    if len(args) == 2 and args[0] == "--inside":
+        assert pinned is None
+        return inside(root, custody, node, json.loads(args[1]))
+    assert not args and pinned is not None and len(pinned) < 2
     assert not tuple(custody.iterdir()), 'PID1 custody scratch is not pristine.'
     host = list(identity())
     child = subprocess.Popen(
@@ -291,6 +336,9 @@ def main() -> int:
         assert nspid == [[str(host_pid), "1"]]
         raw_stat = (host_root / "stat").read_text()
         assert int(raw_stat[raw_stat.rfind(") ")+2:].split()[1]) == child.pid
+        # Keep the namespace inode reserved across both modes, not the PID1 process.
+        # The outer observer obtains this while its exact admitted child is still live.
+        fd, key = pin_namespace(host_root, wanted, pinned)
         atomically_create(custody / "pid1-admitted.json", json.dumps({
             "outerNamespace":host,"namespace":wanted,"hostPid":host_pid,"innerPid":1
         }).encode("ascii"))
@@ -301,12 +349,13 @@ def main() -> int:
     if child.wait() != 0:
         return 1
     assert not host_root.exists()
+    assert namespace_fd_identity(fd) == key and list(key) == wanted
     receipt = custody / LEAF
     info = receipt.lstat()
     assert 0 < info.st_size <= 256 * 1024 and not receipt.is_symlink()
     raw = receipt.read_bytes()
     report = json.loads(raw)
-    assert report["outerNamespace"] == host and report["namespace"] != host
+    assert report["outerNamespace"] == host and report["namespace"] == wanted and wanted != host
     assert report["selfOnlyBeforeExit"] and report["workerExit"] == 0
     assert report["wholeNamespaceCensus"] and report["releaseAcceptance"] is False
     assert report["source"] == os.environ["GITHUB_SHA"]
@@ -320,7 +369,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(sys.argv[1:]))
     except Exception:
         print("HUB_STOCK_PID1_DIAGNOSTIC_NONPASS",file=sys.stderr)
         raise SystemExit(1)

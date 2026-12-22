@@ -1,7 +1,7 @@
 name: Stock AppImage private PID paired normal/selective forced stock mixed workload
 on:
     push:
-        branches: [ci/v060-appimage-stock-paired-mixed-json-order-20261222]
+        branches: [ci/v060-appimage-stock-paired-mixed-namespace-fd-20261222]
 permissions:
     contents: read
 jobs:
@@ -30,9 +30,9 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = d462b007f9e0938838131567b6486e9b61d70a4b
-                  test "$(git rev-parse HEAD^^{tree})" = bc498a036f65119e715ad926bb8060e6dc6d8ef8
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-mixed-workload.mts tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD^)" = d6009c7550c7060c22929767de688e4d80ce7144
+                  test "$(git rev-parse HEAD^^{tree})" = ed254c9fcfb8b5f75572ded3b551a822f92f2781
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
                   test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
@@ -84,13 +84,10 @@ jobs:
                   unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
                   pair=()
                   for mode in normal selective-forced; do
-                      printf 'HUB_STOCK_APPIMAGE_MIXED_MODE=%s\n' "$mode"
-                      export HUB_TEST_STOCK_MIXED_MODE="$mode"
-                      export HUB_TEST_NATIVE_CANCEL_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
-                      export HUB_TEST_PID1_CUSTODY_ROOT="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
-                      xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py
-                      pair+=("$HUB_TEST_NATIVE_CANCEL_ROOT" "$HUB_TEST_PID1_CUSTODY_ROOT")
+                      pair+=("$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")" \
+                             "$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")")
                   done
+                  xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py --pair "${pair[@]}"
                   python3 -B -I - "${pair[@]}" <<'PY'
                   import hashlib, json, os, sys
                   from pathlib import Path
@@ -114,6 +111,7 @@ jobs:
                   for field in ("package", "source", "runtime", "loader", "workloadIdentity", "captureInput"):
                       assert base[field] == forced[field]
                   assert base["profileToken"] != forced["profileToken"]
+                  assert left["outerNamespace"] == right["outerNamespace"]
                   assert left["namespace"] != right["namespace"]
                   assert left_sha != right_sha
                   assert base["releaseAcceptance"] is False and forced["releaseAcceptance"] is False
