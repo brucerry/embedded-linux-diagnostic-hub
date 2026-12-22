@@ -16,7 +16,7 @@ import time
 
 REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed", "catalog-joined",
             "reader-held", "reload-retired", "catalog-restored", "export-denied", "exports-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-role-observation-20261223"
+BRANCH = "refs/heads/ci/v060-appimage-stock-role-failure-trace-20261223"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -28,6 +28,26 @@ APP_TYPES = {"Browser":"main", "Tab":"renderer", "Utility":"utility", "GPU":"gpu
 PROC_TYPES = set(APP_TYPES.values()) - {"main", "sandbox-helper"}
 PROC_ENUM = PROC_TYPES | {"no-type", "unknown", "unavailable"}
 CDP_TYPES = {"page","iframe","worker","shared_worker","service_worker","browser","other","unknown"}
+
+
+# Fixed, fail-only diagnostics. Never print exception messages, IDs, argv, paths or metrics.
+TRACE_PHASES = set(["entry","role-stage-order","role-presence","role-kernel-membership","role-app-membership","role-appmetrics-shape","role-appmetrics-join","role-appmetrics-type","role-target-shape","role-target-count","role-required-count","role-pid-start-parent","role-proc-type","role-main-type","role-window-type","role-other-type","role-conflicting-browser","role-smaps-availability","role-maps-availability","role-managed-availability","inner-admission","inner-terminal-status","inner-capture-receipt","inner-source-package","inner-diagnostic-retirement","inner-mode-scope","inner-ssh","inner-capture-input","inner-export","inner-gc","inner-checkpoint-order","inner-role-verification","inner-receipt-write","inner-protocol-order","inner-protocol-census","inner-protocol-role-cmdline","inner-protocol-reply","outer-admission","outer-namespace-retirement","outer-receipt-read","outer-receipt-identity","outer-checkpoint-order","outer-capture-digest","outer-role-replay","complete"])
+TRACE = {"phase":"entry","stage":"none","role":"none","appType":"none","procType":"none"}
+def mark(phase: str, stage: str = "none", role: str = "none", app: str = "none", proc: str = "none") -> None:
+    # No caller-controlled field is retained verbatim unless in the fixed vocabulary.
+    TRACE.update({
+        "phase":phase if phase in TRACE_PHASES else "unknown",
+        "stage":stage if stage in REQUESTS or stage == "none" else "unknown",
+        "role":role if role in ("none","main","window-renderer","other-observed") else "unknown",
+        "appType":app if isinstance(app,str) and (app in APP_TYPES or app in ("none","unknown","not-reported")) else "unknown",
+        "procType":proc if isinstance(proc,str) and (proc in PROC_ENUM or proc == "none") else "unknown",
+    })
+def report_failure(error: BaseException | None = None) -> None:
+    kind = type(error).__name__ if error is not None else "nonzero"
+    if kind not in ("AssertionError","KeyError","TypeError","ValueError","OSError","RuntimeError",
+                    "FileNotFoundError","PermissionError","JSONDecodeError","nonzero"):
+        kind = "other"
+    print("HUB_STOCK_ROLE_FAILURE="+json.dumps({**TRACE,"kind":kind},separators=(",",":")), file=sys.stderr, flush=True)
 
 
 def command_type(raw: bytes) -> str:
@@ -54,43 +74,59 @@ def read_command_type(pid: int) -> str:
 
 
 def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
+    mark("role-stage-order", app.get("stage", "none"))
     assert app["stage"] == kernel["stage"]
+    mark("role-presence", app["stage"])
     observation = app["roleObservation"]
     if app["stage"] not in ROLE_STAGES:
         assert observation is None
         return []
     assert isinstance(observation, dict)
+    mark("role-kernel-membership", app["stage"])
     ck = {r["pid"]:r for r in kernel["rows"]}
     assert len(ck) == len(kernel["rows"])
+    mark("role-app-membership", app["stage"])
     proc = {r["pid"]:r for r in app["rows"]}
     assert len(proc) == len(app["rows"]) <= 64
+    mark("role-appmetrics-shape", app["stage"])
     metrics = observation["appMetrics"]
     assert isinstance(metrics, list) and 0 < len(metrics) <= 64
     metric = {r["pid"]:r["type"] for r in metrics}
+    mark("role-appmetrics-join", app["stage"])
     assert len(metric) == len(metrics) and set(metric) <= set(proc)
+    mark("role-appmetrics-type", app["stage"])
     assert all(v in APP_TYPES or v == "unknown" for v in metric.values())
+    mark("role-target-shape", app["stage"])
     targets = observation["cdpTargets"]
     if targets is not None:
         assert isinstance(targets, dict) and set(targets) <= CDP_TYPES
         assert all(type(v) is int and 0 < v <= 64 for v in targets.values())
+        mark("role-target-count", app["stage"])
         assert sum(targets.values()) <= 64
     result = []
+    mark("role-required-count", app["stage"])
     assert sum(r["role"] == "main" for r in proc.values()) == 1
     assert sum(r["role"] == "window-renderer" for r in proc.values()) == 1
     for pid, row in proc.items():
+        mark("role-pid-start-parent", app["stage"], row.get("role", "none"))
         k = ck[pid]
         assert (row["ppid"], row["startTicks"]) == (k["parent"], k["startTicks"]) and not k["zombie"]
+        mark("role-proc-type", app["stage"], row["role"])
         kind = k["commandType"]
         assert kind in PROC_ENUM
         m = metric.get(pid, "not-reported")
         if row["role"] == "main":
+            mark("role-main-type", app["stage"], row["role"], m, kind)
             assert m == "Browser" and kind in ("no-type","unavailable")
         elif row["role"] == "window-renderer":
+            mark("role-window-type", app["stage"], row["role"], m, kind)
             assert m == "Tab" and kind in ("renderer","unavailable")
         else:
+            mark("role-other-type", app["stage"], row["role"], m, kind)
             assert row["role"] == "other-observed"
             if m in APP_TYPES and APP_TYPES[m] not in ("main","sandbox-helper"):
                 assert kind in (APP_TYPES[m],"unavailable","unknown","no-type")
+            mark("role-conflicting-browser", app["stage"], row["role"], m, kind)
             assert m != "Browser"
         # Unavailable/unknown is never upgraded to a classified role or applicability.
         classified = APP_TYPES.get(m)
@@ -99,6 +135,7 @@ def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
         # This is availability of observations, not calibrated budgets or loader qualification.
         availability = {}
         for field in ("smaps","maps"):
+            mark("role-"+field+"-availability", app["stage"], row["role"], m, kind)
             observed = row[field]
             assert isinstance(observed,dict)
             if observed["value"] is None:
@@ -107,6 +144,7 @@ def verify_role_observation(app: dict, kernel: dict) -> list[dict]:
             else:
                 assert observed["reason"] is None and isinstance(observed["value"],dict)
                 availability[field] = "observed"
+        mark("role-managed-availability", app["stage"], row["role"], m, kind)
         availability["managed"] = ("main-node-memory" if row["role"] == "main" else
              "current-window-v8-heap-only" if row["role"] == "window-renderer" and
              app["rendererV8"] is not None else "unavailable")
@@ -160,6 +198,7 @@ def atomically_create(path: Path, data: bytes) -> None:
 
 
 def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
+    mark("inner-admission")
     assert os.getpid() == 1 and os.getuid() > 0
     namespace = list(identity())
     assert namespace != host_scope
@@ -219,14 +258,18 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
             except RuntimeError:
                 census = None
             if census is not None and len(census) == 1:
+                mark("inner-terminal-status")
                 assert census[0]["pid"] == 1
                 if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
                         or any(row["exitCode"] != 0 for row in children)):
+                    report_failure()
                     return 1
+                mark("inner-capture-receipt")
                 capture_file = root / "native-stock-linux-observed-mixed.json"
                 assert not capture_file.is_symlink() and 0 < capture_file.stat().st_size <= 512*1024
                 capture_raw = capture_file.read_bytes()
                 capture_report = json.loads(capture_raw)
+                mark("inner-source-package")
                 assert capture_report["source"]["commit"] == os.environ["GITHUB_SHA"]
                 assert capture_report["runtime"]["sandbox"] is True
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
@@ -234,6 +277,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["source"]["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
                 assert capture_report["exactScope"] == "stock-AppImage-role-observation-diagnostic"
                 assert capture_report["runtime"]["packageApp"] is True
+                mark("inner-diagnostic-retirement")
                 evidence = capture_report["diagnostic"]
                 assert evidence["initialRows"] == 2 and evidence["lateSearchRows"] == 1
                 assert evidence["noMatchRows"] == 0 and evidence["restoredRows"] == 2
@@ -242,10 +286,12 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert evidence["sameMain"] is True and evidence["newDocument"] is True
                 assert evidence["unchangedJournal"] is True and evidence["newSearchJoined"] is True
                 assert capture_report["retirement"]["knownRetired"] is True
+                mark("inner-mode-scope")
                 mode = os.environ["HUB_TEST_STOCK_MIXED_MODE"]
                 assert mode == capture_report["mode"] == "normal"
                 assert capture_report["forcedQualification"] is False
                 assert capture_report["roleQualification"] is False and capture_report["isolateCoverage"] == "unproven"
+                mark("inner-ssh")
                 ssh = capture_report["ssh"]
                 assert ssh["collection"] == {
                     "probeCount":36, "commandCount":41,
@@ -254,11 +300,13 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 }
                 assert ssh["target"] == {"closed":True,"activeClients":0,"activeChannels":0,
                     "activeSockets":0,"accepted":1,"clients":1}
+                mark("inner-capture-input")
                 input_bytes = capture_report["captureInput"]
                 assert input_bytes["hitBytes"] == 32768 and input_bytes["decoyBytes"] == 16384
                 assert re.fullmatch(r"[a-f0-9]{64}", input_bytes["hitSHA256"])
                 assert re.fullmatch(r"[a-f0-9]{64}", input_bytes["decoySHA256"])
                 assert input_bytes["hitSHA256"] != input_bytes["decoySHA256"]
+                mark("inner-export")
                 exports = capture_report["export"]
                 assert exports["kernelCanary"] == "EACCES"
                 assert exports["destinationPreserved"] is True and exports["noPartialOutput"] is True
@@ -266,6 +314,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert all(v["retired"] is True and 0 < v["bytes"] <= 128*1024**2
                            and re.fullmatch(r"[a-f0-9]{64}", v["sha256"]) for v in exports["exports"])
                 assert len({v["sha256"] for v in exports["exports"]}) == 4
+                mark("inner-gc")
                 for sample in capture_report["checkpointCoverage"]:
                     gc = sample["gc"]
                     if mode == "normal" or sample["stage"] not in ("startup", "reload-retired", "retired"):
@@ -284,8 +333,11 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                             for key in ("rss", "heapUsed", "heapTotal", "external", "arrayBuffers"))
                         assert type(renderer["usedSize"]) is int and type(renderer["totalSize"]) is int
                         assert 0 < renderer["usedSize"] <= renderer["totalSize"]
+                mark("inner-checkpoint-order")
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
+                mark("inner-role-verification")
                 roles = [verify_role_observation(a,k) for a,k in zip(capture_report["checkpointCoverage"],samples,strict=True)]
+                mark("inner-receipt-write")
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
@@ -319,23 +371,28 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 raw, _, tail = pending.partition(b"\n")
                 pending = bytearray(tail)
                 assert not pending and len(samples) < len(REQUESTS)
+                mark("inner-protocol-order")
                 phase = raw.decode("ascii")
                 assert phase == REQUESTS[len(samples)]
+                mark("inner-protocol-census", phase)
                 first = snapshot()
                 second = snapshot()
                 assert first == second and first[0]["pid"] == 1
                 assert any(row["pid"] == worker.pid and row["parent"] == 1 for row in first)
                 if phase in ROLE_STAGES:
+                    mark("inner-protocol-role-cmdline", phase)
                     types = {r["pid"]:read_command_type(r["pid"]) for r in first if r["pid"] not in (1,worker.pid)}
                     assert snapshot() == first
                     for r in first:
                         r["commandType"] = types.get(r["pid"], "unavailable")
+                mark("inner-protocol-reply", phase)
                 sample = {"stage":phase, "rows":first}
                 result = (json.dumps(sample,separators=(",",":"))+"\n").encode("ascii")
                 assert len(result) <= 16384
                 assert os.write(response_out,result) == len(result)
                 samples.append(sample)
-            except Exception:
+            except Exception as exc:
+                report_failure(exc)
                 failed = True
                 open_request = False
                 os.close(response_out) # Unblock the worker for its ordinary known idle close.
@@ -375,6 +432,7 @@ def pin_namespace(host_root: Path, wanted: list[int], pinned: list[tuple[int, tu
 
 
 def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = None) -> int:
+    mark("entry")
     assert os.environ.get("GITHUB_REF") == BRANCH
     assert os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
     assert os.getuid() != 0
@@ -413,6 +471,7 @@ def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = Non
     while not wait_marker.exists() and child.poll() is None and time.monotonic() < until:
         time.sleep(0.02)
     try:
+        mark("outer-admission")
         assert wait_marker.exists() and not wait_marker.is_symlink()
         wanted = json.loads(wait_marker.read_bytes())["namespace"]
         children = [row["pid"] for row in snapshot(8192, False) if row["parent"] == child.pid]
@@ -432,31 +491,39 @@ def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = Non
         atomically_create(custody / "pid1-admitted.json", json.dumps({
             "outerNamespace":host,"namespace":wanted,"hostPid":host_pid,"innerPid":1
         }).encode("ascii"))
-    except Exception:
+    except Exception as exc:
+        report_failure(exc)
         # The inside wrapper will reach its own bounded pre-spawn deadline; never signal it.
         child.wait()
         return 1
     if child.wait() != 0:
         return 1
+    mark("outer-namespace-retirement")
     assert not host_root.exists()
     assert namespace_fd_identity(fd) == key and list(key) == wanted
+    mark("outer-receipt-read")
     receipt = custody / LEAF
     info = receipt.lstat()
     assert 0 < info.st_size <= 256 * 1024 and not receipt.is_symlink()
     raw = receipt.read_bytes()
     report = json.loads(raw)
+    mark("outer-receipt-identity")
     assert report["outerNamespace"] == host and report["namespace"] == wanted and wanted != host
     assert report["selfOnlyBeforeExit"] and report["workerExit"] == 0
     assert report["wholeNamespaceCensus"] and report["releaseAcceptance"] is False
     assert report["source"] == os.environ["GITHUB_SHA"]
     assert report["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
+    mark("outer-checkpoint-order")
     assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
+    mark("outer-capture-digest")
     capture_raw = (root / "native-stock-linux-observed-mixed.json").read_bytes()
     assert hashlib.sha256(capture_raw).hexdigest() == report["captureCensusSHA256"]
     audit = json.loads(capture_raw)
     assert report["roleQualification"] is False
+    mark("outer-role-replay")
     assert [verify_role_observation(a,k) for a,k in zip(audit["checkpointCoverage"],report["checkpoints"],strict=True)] == report["roleInventory"]
+    mark("complete")
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
     print("HUB_STOCK_APPIMAGE_PID1_MIXED_MODE_DIAGNOSTIC_PASSED")
     return 0
@@ -465,6 +532,7 @@ def main(args: list[str], pinned: list[tuple[int, tuple[int, int]]] | None = Non
 if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
-    except Exception:
+    except Exception as exc:
+        report_failure(exc)
         print("HUB_STOCK_PID1_DIAGNOSTIC_NONPASS",file=sys.stderr)
         raise SystemExit(1)

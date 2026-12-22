@@ -1,5 +1,8 @@
 """Local source-only role observation controls; no product launch."""
 import copy
+import contextlib
+import io
+import json
 import runpy
 import unittest
 from pathlib import Path
@@ -71,6 +74,50 @@ class RoleObservationControls(unittest.TestCase):
         self.assertEqual(command_type(b"program\0--type=not-approved\0"),"unknown")
         self.assertEqual(command_type(b"program\0--type=utility\0--type=renderer\0"),"unknown")
         self.assertEqual(command_type(b"program"),"unknown")
+    def test_failure_trace_is_bounded_and_specific(self):
+        self.kernel["rows"][2]["commandType"] = "renderer"
+        out = io.StringIO()
+        try:
+            verify(self.app,self.kernel)
+            self.fail("Expected mismatch")
+        except AssertionError as exc:
+            with contextlib.redirect_stderr(out):
+                fixture["report_failure"](exc)
+        data = json.loads(out.getvalue().split("=",1)[1])
+        self.assertEqual(data, {"phase":"role-other-type","stage":"startup",
+                              "role":"other-observed","appType":"Utility",
+                              "procType":"renderer","kind":"AssertionError"})
+        # Untrusted strings, identifiers and arbitrary exceptions cannot appear.
+        fixture["mark"]("untrusted-phase", "/secret-path", "some-secret",
+                        {"private":"secret"}, "private-command")
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            fixture["report_failure"](ValueError("secret-message"))
+        self.assertNotIn("secret", out.getvalue())
+        self.assertNotIn("private", out.getvalue())
+    def test_missing_required_role_count_trace(self):
+        self.app["rows"][1]["role"] = "other-observed"
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+        self.assertEqual(fixture["TRACE"]["phase"],"role-required-count")
+    def test_role_stage_order_trace(self):
+        self.kernel["stage"] = "retired"
+        with self.assertRaises(AssertionError): verify(self.app,self.kernel)
+        self.assertEqual(fixture["TRACE"]["phase"],"role-stage-order")
+    def test_complete_synthetic_order_and_receipt_bound(self):
+        requests = fixture["REQUESTS"]
+        selected = fixture["ROLE_STAGES"]
+        inventory = []
+        checkpoints = []
+        for stage in requests:
+            app = copy.deepcopy(self.app)
+            kernel = copy.deepcopy(self.kernel)
+            app["stage"] = kernel["stage"] = stage
+            if stage not in selected: app["roleObservation"] = None
+            inventory.append(verify(app,kernel))
+            checkpoints.append(kernel)
+        self.assertEqual(len(inventory),11)
+        self.assertEqual(sum(bool(v) for v in inventory),6)
+        self.assertLess(len(json.dumps({"checkpoints":checkpoints,"roleInventory":inventory},separators=(",",":")).encode()),256*1024)
     def test_duplicate_kernel_pid(self):
         self.kernel["rows"].append(copy.deepcopy(self.kernel["rows"][2]))
         with self.assertRaises(AssertionError): verify(self.app,self.kernel)

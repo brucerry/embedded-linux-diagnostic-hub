@@ -109,7 +109,7 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-role-observation-20261223');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-role-failure-trace-20261223');
     assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-role-observation-v1');
     const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
     assert.equal(mode, 'normal');

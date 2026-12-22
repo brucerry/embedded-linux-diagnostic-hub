@@ -1,7 +1,7 @@
 name: Stock AppImage private PID role observation preflight
 on:
     push:
-        branches: [ci/v060-appimage-stock-role-observation-20261223]
+        branches: [ci/v060-appimage-stock-role-failure-trace-20261223]
 permissions:
     contents: read
 jobs:
@@ -30,8 +30,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 606cf0ce8b349da086315d67417d6c36003bcd9e
-                  test "$(git rev-parse HEAD^^{tree})" = 08f940d26953cb807c5d998c814f43bc5a2734c9
+                  test "$(git rev-parse HEAD^)" = 808a2ce66c13189f63db78eef5d14e43bab81b83
+                  test "$(git rev-parse HEAD^^{tree})" = 83bdfcfe41070dd11df9d52f9da1e2c5bc6a4cb6
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py scripts/ci/test-stock-role-observation.py tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
