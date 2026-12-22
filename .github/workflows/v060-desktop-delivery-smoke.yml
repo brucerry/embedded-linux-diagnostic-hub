@@ -1,7 +1,7 @@
 name: Stock AppImage native export cancellation before first write
 on:
     push:
-        branches: [ci/v060-appimage-cancel-launch-20261222]
+        branches: [ci/v060-appimage-dialog-callback-20261222]
 permissions:
     contents: read
 jobs:

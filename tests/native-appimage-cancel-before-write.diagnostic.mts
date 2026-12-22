@@ -258,25 +258,29 @@ async function main() {
                 const files = [cancelledPath, savedPath];
                 let ordinal = 0;
                 let pending: ((value: { canceled: boolean; filePath: string }) => void) | undefined;
-                const hook: typeof original = async (
-                    _: BaseWindow | SaveDialogOptions,
-                    options?: SaveDialogOptions,
-                ): Promise<SaveDialogReturnValue> => {
-                    if (
-                        options?.title !== 'Export stored command captures' ||
-                        options.defaultPath !== 'automation-results.json' ||
-                        pending ||
-                        ordinal >= files.length
-                    )
-                        throw Error('Unexpected dialog operation.');
-                    ordinal++;
-                    return new Promise((resolve) => {
-                        pending = resolve;
-                    });
+                const { hook } = {
+                    async hook(
+                        _: BaseWindow | SaveDialogOptions,
+                        options?: SaveDialogOptions,
+                    ): Promise<SaveDialogReturnValue> {
+                        if (
+                            options?.title !== 'Export stored command captures' ||
+                            options.defaultPath !== 'automation-results.json' ||
+                            pending ||
+                            ordinal >= files.length
+                        )
+                            throw Error('Unexpected dialog operation.');
+                        ordinal++;
+                        return new Promise((resolve) => {
+                            pending = resolve;
+                        });
+                    },
                 };
                 dialog.showSaveDialog = hook;
                 realm[bridge] = {
-                    count: () => ordinal,
+                    count() {
+                        return ordinal;
+                    },
                     settle(n) {
                         if (!pending || ordinal !== n || dialog.showSaveDialog !== hook)
                             throw Error('Lost dialog ownership.');
