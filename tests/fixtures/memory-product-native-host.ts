@@ -1,13 +1,17 @@
+import { downloadJoinedNativeReport } from './memory-product-joined-report-reader';
 import { prepareNativeBuild } from './memory-product-native-preparation';
-import { nativeObserverBuildPlugin } from './memory-product-current-observer';
-import { verifyNativeMainSources } from './memory-product-current-observer';
-import { verifyProductHostSources } from './memory-product-current-observer';
+import { nativeObserverBuildPlugin } from './memory-product-candidate-observer';
+import { verifyNativeMainSources } from './memory-product-candidate-observer';
+import { verifyProductHostSources } from './memory-product-candidate-observer';
 import { productStartup } from './memory-product-startup';
 import fs from 'node:fs/promises';
+import { bindMeasuredOutputRetirement } from './native-measured-output-retirement';
+import {constants as fsFlags,type BigIntStats} from 'node:fs';
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID as cryptoRandomId } from 'node:crypto';
+import {createHash,randomUUID as cryptoRandomId} from 'node:crypto';
 import { build } from 'esbuild';
 import { _electron, expect } from '@playwright/test';
 import { ProcessSampler } from './memory-resource-processes';
@@ -15,7 +19,7 @@ import { sshQualificationProfile } from './memory-resource-ssh-profile';
 import type { ProcessSample } from './memory-resource-verdict';
 import type {} from './memory-product-app';
 import { runNativeCleanup } from './memory-product-native-cleanup';
-import { assertProductNativeShutdown } from './memory-product-current-observer';
+import { assertProductNativeShutdown } from './memory-product-candidate-observer';
 import type { AggregateWindowTransition } from './memory-product-aggregate-contract';
 
 export async function createProductNative(options: {
@@ -26,6 +30,8 @@ export async function createProductNative(options: {
     coldStart?: boolean;
     emit(stage: string, data: unknown): Promise<void>;
 }) {
+    if(process.platform!=='darwin'||process.arch!=='arm64'||process.env.HUB_PRIVATE_CANDIDATE_NATIVE_RUN!=='1')
+        throw Error('Candidate native runtime is restricted to explicitly admitted hosted Apple Silicon.');
     const admit = productStartup(options);
     admit();
     if (!options.profile || !path.isAbsolute(options.profile))
@@ -76,7 +82,7 @@ export async function createProductNative(options: {
         directories: async () => {
             await fs.mkdir(desktop, { recursive: true });
             await fs.mkdir(options.profile, { recursive: true });
-            await fs.mkdir(downloads, { recursive: true });
+            await fs.mkdir(downloads, { recursive: true, mode:0o700 });
         },
         renderer: async () => {
             await options.emit(
@@ -88,7 +94,7 @@ export async function createProductNative(options: {
                         '--mode',
                         'desktop',
                         '--config',
-                        'tests/fixtures/memory-product.vite.mts',
+                        'tests/fixtures/memory-product-candidate.vite.mts',
                     ],
                     {
                         ...process.env,
@@ -147,6 +153,7 @@ export async function createProductNative(options: {
             ...environment,
             HUB_PRODUCT_NATIVE_EXIT: exitFile,
             HUB_PRODUCT_NATIVE_DOWNLOADS: downloads,
+            HUB_PRIVATE_AGGREGATE_REPORT_JOIN:'1',
         },
     });
     const child = application.process();
@@ -315,53 +322,104 @@ export async function createProductNative(options: {
             sshProfile: profile,
             initial: await snapshot(),
         });
+        let warmupSelectedJsonStarted = false;
+        type ReportWitness = Awaited<ReturnType<typeof nativeReportWithReceipt>>['witness'];
+        let selectedWarmupSave: {witness:ReportWitness;retirement:Awaited<ReturnType<typeof bindMeasuredOutputRetirement>>}|undefined;
+        async function assertJoinedReport() {
+            assert.equal(await application.firstWindow({timeout:10000}),page);
+            assert.equal(await application.evaluate(()=>(globalThis as any).__hubPrivateAggregateReport.reportStatus()),null);
+            const current=await snapshot();
+            assert.ok(current.capture?.services.storeOpen &&
+                Object.values(current.capture.owners).every(n=>n===0));
+        }
+        async function nativeReportWithReceipt(extension:string,action:()=>Promise<void>) {
+            const result=await downloadJoinedNativeReport(application,page,downloads,extension,action);
+            const retirement=await bindMeasuredOutputRetirement({root:downloads,...result.witness});
+            await options.emit('actual-native-results-file',{
+                ...result.receipt,
+                scope:'Private candidate actual Save join and matching independent file digest; no measured coverage.',
+            });
+            return {bytes:result.bytes,witness:result.witness,retirement};
+        }
         return {
             page,
             root,
             version: metadata.version,
             application,
             async reportDownload(extension: string, action: () => Promise<void>) {
-                if (!['json', 'csv', 'md', 'txt'].includes(extension))
-                    throw Error('Unknown native report format.');
-                const file = path.join(downloads, 'report-' + cryptoRandomId() + '.' + extension);
-                try {
-                    await fs.lstat(file);
-                    throw Error('Private native report output already exists.');
-                } catch (error) {
-                    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+                const result=await nativeReportWithReceipt(extension,action);
+                await result.retirement.retire(assertJoinedReport);
+                return result.bytes;
+            },
+            /** Answer the real native Save dialog, then require refusal without publication. */
+            async reportEmptyRefusal(action: () => Promise<void>) {
+                assert.equal(await application.firstWindow({timeout:10000}),page);
+                assert.equal(await fs.realpath(downloads),downloads);
+                const initial=await snapshot();
+                assert.ok(initial.capture?.services.storeOpen &&
+                    Object.values(initial.capture.owners).every(n=>n===0));
+                const before=(await fs.readdir(downloads)).sort();
+                const file=path.join(downloads,'empty-refusal-'+cryptoRandomId()+'.json');
+                await assert.rejects(fs.lstat(file),{code:'ENOENT'});
+                await application.evaluate(({dialog},file)=>{
+                    const g=globalThis as any;
+                    if(g.__candidateEmptySave)throw Error('Empty Save observer already active.');
+                    const original=dialog.showSaveDialog;
+                    const state={original,calls:0};
+                    g.__candidateEmptySave=state;
+                    dialog.showSaveDialog=(async(...args:any[])=>{
+                        const options=args.at(-1);
+                        if(options?.title!=='Export stored command captures'||
+                            options.defaultPath!=='automation-results.json'||++state.calls!==1)
+                            throw Error('Unbound empty native Save dialog.');
+                        return {canceled:false,filePath:file};
+                    }) as typeof dialog.showSaveDialog;
+                },file);
+                let calls=0;
+                try { await action(); }
+                finally {
+                    calls=await application.evaluate(({dialog})=>{
+                        const g=globalThis as any, state=g.__candidateEmptySave;
+                        if(!state)throw Error('Empty Save observer missing.');
+                        dialog.showSaveDialog=state.original;
+                        delete g.__candidateEmptySave;
+                        return state.calls as number;
+                    });
                 }
-                await application.evaluate(
-                    (_electron, file) =>
-                        (globalThis as any).__memoryNativeQualification.prepareReport(file),
-                    file,
-                );
-                await action();
-                const bound = Date.now() + 10000;
-                while (true) {
-                    const status = await application.evaluate(() =>
-                        (globalThis as any).__memoryNativeQualification.reportStatus(),
-                    );
-                    if (status?.invoked && (await snapshot()).capture?.owners.export === 0) break;
-                    if (Date.now() >= bound)
-                        throw Error('Actual native report export did not join.');
-                    await new Promise((resolve) => setTimeout(resolve, 20));
-                }
-                const receipt = await application.evaluate(() =>
-                    (globalThis as any).__memoryNativeQualification.finishReport(),
-                );
-                if (!receipt.invoked || receipt.file !== file)
-                    throw Error('Native trusted destination was not invoked.');
-                const stat = await fs.lstat(file);
-                if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 128 * 1024 ** 2)
-                    throw Error('Native report file is invalid/oversized.');
-                const bytes = await fs.readFile(file);
-                await options.emit('actual-native-results-file', {
-                    ...receipt,
-                    bytes: bytes.length,
-                    sha256: createHash('sha256').update(bytes).digest('hex'),
-                    scope: 'Actual UI/IPC/native store/export writer; private deterministic trusted-main destination replaces only Save selection, not the report pipeline.',
-                });
-                return bytes;
+                assert.equal(calls,1);
+                await assert.rejects(fs.lstat(file),{code:'ENOENT'});
+                assert.deepEqual((await fs.readdir(downloads)).sort(),before);
+                const after=await snapshot();
+                assert.ok(after.capture?.services.storeOpen &&
+                    Object.values(after.capture.owners).every(n=>n===0));
+                await options.emit('actual-native-empty-export-refusal',{calls,createdFiles:0});
+            },
+            /** Private warmup only. Normal report downloads cannot populate this slot. */
+            async reportWarmupSelectedJson(action: () => Promise<void>) {
+                if (warmupSelectedJsonStarted)
+                    throw Error('Private warmup selected Save already attempted.');
+                warmupSelectedJsonStarted=true;
+                const saved=await nativeReportWithReceipt('json',action);
+                selectedWarmupSave={witness:saved.witness,retirement:saved.retirement};
+                return {bytes:saved.bytes,witness:saved.witness};
+            },
+            async recheckWarmupSelectedJson(witness:ReportWitness) {
+                const saved=selectedWarmupSave;
+                assert.ok(saved&&witness===saved.witness&&witness.extension==='json');
+                await assertJoinedReport();
+                await saved.retirement.verify();
+            },
+            async retireWarmupSelectedJson(witness:ReportWitness) {
+                const saved=selectedWarmupSave;
+                assert.ok(saved&&witness===saved.witness&&warmupSelectedJsonStarted);
+                await saved.retirement.verify();
+                const receipts=await application.evaluate((_e,w)=>
+                    (globalThis as any).__hubPrivateSelectedWarmup.releasePair(w.file,w.sha256),witness);
+                assert.ok(Array.isArray(receipts)&&receipts.length===2&&receipts.every(r=>r.removed===true));
+                const positive=await saved.retirement.retire(assertJoinedReport);
+                selectedWarmupSave=undefined;
+                warmupSelectedJsonStarted=false;
+                await options.emit('aggregate-native-cohort-retired',{positive,receipts});
             },
             readFault: {
                 realm: 'native-main' as const,
@@ -460,7 +518,7 @@ export async function createProductNative(options: {
                 await action();
                 const deadline = Date.now() + 30000;
                 let record:
-                    | { name: string; file: string; state: string; receivedBytes: number }
+                    | { ordinal:number; name: string; file: string; state: string; receivedBytes: number }
                     | undefined;
                 while (Date.now() < deadline) {
                     record = await application.evaluate(
@@ -490,22 +548,44 @@ export async function createProductNative(options: {
                 }
                 if (!record.name.toLowerCase().endsWith('.' + format.toLowerCase()))
                     throw Error('Unexpected native download name.');
-                const bytes = await fs.readFile(record.file);
-                if (bytes.length !== record.receivedBytes)
-                    throw Error('Native download byte receipt mismatch.');
-                await options.emit('actual-native-download', record);
-                await application.evaluate((_electron, index) => {
+                assert.equal(record.ordinal,ordinal);
+                assert.equal(path.dirname(record.file),downloads);
+                assert.equal(path.basename(record.file),ordinal+'-'+record.name.replace(/[^a-zA-Z0-9._-]/g,'_'));
+                assert.ok(Number.isSafeInteger(record.receivedBytes)&&record.receivedBytes>0&&
+                    record.receivedBytes<=128*1024**2 && fsFlags.O_NOFOLLOW);
+                const identity=(v:BigIntStats)=>[v.dev,v.ino,v.uid,v.mode,v.nlink,v.size,v.mtimeNs,v.ctimeNs];
+                const fd=await fs.open(record.file,fsFlags.O_RDONLY|fsFlags.O_NOFOLLOW|fsFlags.O_NONBLOCK);
+                let bytes:Buffer;
+                const initial=await fd.stat({bigint:true});
+                try{
+                    assert.ok(initial.isFile()&&initial.nlink===1n&&initial.uid===BigInt(process.getuid!())&&
+                        initial.size===BigInt(record.receivedBytes));
+                    assert.deepEqual(identity(await fs.lstat(record.file,{bigint:true})),identity(initial));
+                    bytes=await fd.readFile();
+                    assert.equal(bytes.length,record.receivedBytes);
+                    assert.deepEqual(identity(await fd.stat({bigint:true})),identity(initial));
+                    assert.deepEqual(identity(await fs.lstat(record.file,{bigint:true})),identity(initial));
+                }finally{await fd.close()}
+                const digest=createHash('sha256').update(bytes).digest('hex');
+                const removal=await bindMeasuredOutputRetirement({root:downloads,file:record.file,
+                    bytes:bytes.length,sha256:digest,viewerDownload:{ordinal,name:record.name,format:format.toLowerCase()}});
+                const check=async()=>{
+                    assert.equal(await application.firstWindow({timeout:10000}),page);
+                    assert.deepEqual(await application.evaluate((_e,index)=>
+                        (globalThis as any).__memoryNativeDownloads.records.find((row:{ordinal:number})=>row.ordinal===index),ordinal),record);
+                    assert.deepEqual(identity(await fs.lstat(record.file,{bigint:true})),identity(initial));
+                };
+                const retired=await removal.retire(check);
+                await options.emit('actual-native-download',{...record,sha256:digest,retired});
+                await application.evaluate((_electron, expected) => {
                     const records = (globalThis as any).__memoryNativeDownloads.records as {
-                        ordinal: number;
-                        state: string;
+                        ordinal:number;state:string;file:string;name:string;receivedBytes:number;
                     }[];
-                    const position = records.findIndex((row) => row.ordinal === index);
-                    if (position < 0 || records[position].state !== 'completed')
-                        throw Error(
-                            'Native completed download receipt changed before consumption.',
-                        );
-                    records.splice(position, 1);
-                }, ordinal);
+                    const position = records.findIndex((row) => row.ordinal === expected.ordinal);
+                    if(position<0||JSON.stringify(records[position])!==JSON.stringify(expected))
+                        throw Error('Native completed download receipt changed before consumption.');
+                    records.splice(position,1);
+                },{...record,ordinal});
                 return bytes;
             },
             snapshot,
