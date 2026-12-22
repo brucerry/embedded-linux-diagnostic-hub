@@ -154,6 +154,105 @@ export function assertNativeProductSshReleased(value: unknown, disconnected: boo
     }
     return { disconnected, ssh: f.ssh, captureOwners: { ...f.owners } };
 }
+function assertTargetShellReplacement(
+    previous: ProductTargetSnapshot,
+    target: ProductTargetSnapshot,
+) {
+    assert.equal(previous.owners.clients, 1);
+    assert.equal(previous.owners.channels, 1);
+    assert.ok(targetProgramsIdle(previous));
+    assert.equal(target.owners.clients, 1);
+    assert.equal(target.owners.channels, 1);
+    assert.ok(targetProgramsIdle(target));
+    assert.equal(previous.totals.openedChannels - previous.totals.closedChannels, 1);
+    assert.equal(target.totals.openedChannels - target.totals.closedChannels, 1);
+    assert.ok(target.totals.closedChannels > previous.totals.closedChannels);
+    const previousShell = previous.events.filter(
+        (event) =>
+            event.type === 'shell-open' &&
+            !previous.events.some(
+                (later) =>
+                    later.sequence > event.sequence &&
+                    later.channel === event.channel &&
+                    later.type === 'channel-close',
+            ),
+    );
+    assert.equal(previousShell.length, 1, 'Exactly one old live shell must be observed.');
+    const oldChannel = previousShell[0].channel;
+    assert.ok(oldChannel);
+    const afterSequence = previous.events.at(-1)?.sequence ?? 0;
+    const events = target.events.filter((event) => event.sequence > afterSequence);
+    const closed = events.find(
+        (event) => event.type === 'channel-close' && event.channel === oldChannel,
+    );
+    const clientClosed = events.find((event) => event.type === 'client-close');
+    const clientReady = events.find((event) => event.type === 'client-ready');
+    assert.ok(
+        closed && clientClosed && clientReady,
+        'Old channel/client and new client receipts required.',
+    );
+    const newShell = events.filter(
+        (event) =>
+            event.type === 'shell-open' &&
+            !events.some(
+                (later) =>
+                    later.sequence > event.sequence &&
+                    later.channel === event.channel &&
+                    later.type === 'channel-close',
+            ),
+    );
+    assert.equal(newShell.length, 1, 'Exactly one replacement live shell must be observed.');
+    assert.ok(newShell[0].channel && newShell[0].channel > previous.totals.openedChannels);
+    assert.ok(newShell[0].sequence > clientReady.sequence);
+    return {
+        oldChannel,
+        newChannel: newShell[0].channel,
+        targetEvents: [closed, clientClosed, clientReady, newShell[0]],
+    };
+}
+
+/** The App automatically opens an idle terminal for each connected device. */
+export function assertNativeReloadReplacement(
+    oldGeneration: string,
+    newGeneration: string,
+    main: unknown,
+    target: ProductTargetSnapshot,
+    previous: ProductTargetSnapshot,
+) {
+    assert.ok(oldGeneration && newGeneration && oldGeneration !== newGeneration);
+    const released = assertNativeProductSshReleased(main, false);
+    assert.equal((released.ssh.connections as RecordValue[]).length, 1);
+    assert.equal((released.ssh.connections as RecordValue[])[0].current, true);
+    const terminals = released.ssh.terminals as RecordValue[];
+    assert.equal(
+        terminals.length,
+        1,
+        'Exactly one replacement terminal, no retired terminal owners.',
+    );
+    assert.deepEqual(released.ssh.terminal, { present: true, pendingInput: false });
+    assert.equal(terminals[0].channel, 1);
+    for (const key of [
+        'opening',
+        'writeCallbacks',
+        'inputBytes',
+        'pendingAcks',
+        'pendingAckBytes',
+        'timers',
+        'closing',
+    ])
+        assert.equal(terminals[0][key], 0, 'Replacement terminal retains ' + key);
+    assert.equal(terminals[0].cleanupClosed, false);
+    assert.equal(terminals[0].listeners, 5);
+    const shell = assertTargetShellReplacement(previous, target);
+    return {
+        previousGeneration: oldGeneration,
+        replacementGeneration: newGeneration,
+        nativeOwners: released,
+        targetOwners: target.owners,
+        ...shell,
+    };
+}
+
 export function assertNativeProductSshLoss(row: Row, read: ProductSshRead) {
     assertInterruptedProductSshRead(row, read);
     assert.equal(read.bytes, 0, 'Stalled target emitted bytes before actual loss.');
@@ -210,13 +309,23 @@ const idle = (page: Page) =>
 async function targetUntil(
     gateway: ProductGateway,
     predicate: (value: ProductTargetSnapshot) => boolean,
+    interval = 10,
 ) {
     const deadline = Date.now() + 10000;
     for (;;) {
         const value = await gateway.control({ action: 'snapshot' });
         if (predicate(value)) return value;
-        assert.ok(Date.now() < deadline, 'Actual owned target boundary not observed.');
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.ok(
+            Date.now() < deadline,
+            'Actual owned target boundary not observed: ' +
+                JSON.stringify({
+                    owners: value.owners,
+                    events: value.events
+                        .slice(-24)
+                        .map(({ sequence, type }) => ({ sequence, type })),
+                }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, interval));
     }
 }
 const targetProgramsIdle = (value: ProductTargetSnapshot) =>
@@ -635,16 +744,66 @@ export async function exerciseProductNativeSsh(
             releasedNativeMain: released,
         });
         await page.getByRole('button', { name: 'Overview', exact: true }).click();
-        await page.locator('.connection-button[data-connection="connected"]').click();
-        await mainUntil(context.snapshot, (value) => assertNativeProductSshReleased(value, true));
-        await targetUntil(gateway, (value) =>
-            Object.values(value.owners).every((count) => count === 0),
+        // A new App renderer starts disconnected; main retains the idle old session.
+        // An explicit Connect uses the production replacement path, not a hidden bridge call.
+        await expect(page.locator('.connection-button')).toHaveAttribute(
+            'data-connection',
+            'disconnected',
+        );
+        assert.equal(
+            await connection(page),
+            '',
+            'New preload must be disarmed before explicit reconnect.',
+        );
+        await page.getByRole('button', { name: 'Automation', exact: true }).click();
+        await expect(flow(page)).toBeVisible();
+        await idle(page);
+        const previousTarget = await targetUntil(
+            gateway,
+            (value) =>
+                value.owners.clients === 1 &&
+                value.owners.channels === 1 &&
+                targetProgramsIdle(value),
         );
         manualChannel = undefined;
         const reconnected = await connectProductNativeSsh(page, gateway, connected.trust);
         assert.notEqual(reconnected.generation, generation);
+        await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+        await expect(
+            page
+                .getByRole('region', { name: 'Connected device terminal', exact: true })
+                .getByRole('status'),
+        ).toHaveText('Ready', { timeout: 30000 });
+        const replacementTarget = await targetUntil(
+            gateway,
+            (value) => {
+                try {
+                    assertTargetShellReplacement(previousTarget, value);
+                    return true;
+                } catch {
+                    return false;
+                }
+            },
+            100,
+        );
+        const replacementMain = await mainUntil(context.snapshot, (value) =>
+            assertNativeReloadReplacement(
+                generation,
+                reconnected.generation,
+                value,
+                replacementTarget,
+                previousTarget,
+            ),
+        );
+        const retirement = assertNativeReloadReplacement(
+            generation,
+            reconnected.generation,
+            replacementMain,
+            replacementTarget,
+            previousTarget,
+        );
         generation = reconnected.generation;
-        await receipt('native-client-loss-reconnect', reconnected);
+        await receipt('native-client-loss-reconnect', { ...reconnected, retirement });
         await receipt(
             'native-client-loss-explicit-rearm',
             await complete(prefix + '-client-rearm', { stdout: 64, stderr: 32 }),
