@@ -1,3 +1,4 @@
+import { advanceMenuEffect, bindMenuEffect } from './linux-menu-effect.ts';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:net';
@@ -479,10 +480,13 @@ function createBackend(
         parent.finish();
         return result.sort();
     };
-    const read = (file: string, cap: number, privateFile = true, proc = false) => {
-        const parent = pin(path.posix.dirname(file)),
-            anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
-            before = stat(anchored);
+    const readAnchored = (
+        anchored: string,
+        before: Stats,
+        cap: number,
+        privateFile: boolean,
+        proc = false,
+    ) => {
         regular(before, proc ? Number.MAX_SAFE_INTEGER : cap, privateFile);
         const fd = open(anchored, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK),
             active = fstat(fd);
@@ -504,8 +508,14 @@ function createBackend(
         )
             fail('NATIVE_READ_CHANGED');
         close(fd);
-        parent.finish();
         return buffer.subarray(0, total);
+    };
+    const read = (file: string, cap: number, privateFile = true, proc = false) => {
+        const parent = pin(path.posix.dirname(file)),
+            anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
+            bytes = readAnchored(anchored, stat(anchored), cap, privateFile, proc);
+        parent.finish();
+        return bytes;
     };
     const json = (file: string, cap = 16384) => {
         try {
@@ -804,8 +814,7 @@ function createBackend(
             parent.finish();
             return null;
         }
-        regular(before, 8192, false);
-        const bytes = read(file, 8192, false);
+        const bytes = readAnchored(anchored, before, 8192, false);
         if (bytes.length === 0 || !stable(before, stat(anchored))) fail('NATIVE_MENU_CHANGED');
         parent.finish();
         return { identity: id(before), bytes: bytes.length, sha256: hash(bytes) };
@@ -2746,6 +2755,162 @@ function createBackend(
                     return fail('NATIVE_FINALIZE_RECOVERY_ACK');
                 return returned;
             }),
+        /** Private candidate-only staging/restore adapter. Never dispatches from the
+         * production installer until payload retirement and recovery are integrated. */
+        async stageMenuRemovalPrototype(scopeInput: LinuxModelScope, reviewInput: LinuxModelView,
+            reviewSHA256: string, reviewedOwnerSHA256: string, consent: boolean, request: 'stage' | 'restore') {
+            return protect(async () => {
+                requireMutation();
+                if (!menuPaths || !plan.menu?.selected || plan.action !== 'uninstall-current' ||
+                    consent !== true || !lease || !leaseIdentity)
+                    return fail('NATIVE_MENU_REMOVE_SELECTION');
+                const scope = copy(scopeInput), expected = checkedLinuxModelView(reviewInput, plan);
+                scopeCheck(scope);
+                const heldLease = lease, heldIdentity = copy(leaseIdentity);
+                const shortcut = expected.menu?.current, recorded = expected.root?.menu,
+                    journal = expected.history?.completed?.journal;
+                if (reviewSHA256 !== linuxModelReviewSHA256(expected) ||
+                    !shortcut || !recorded || !journal || expected.journal !== null ||
+                    expected.stage || expected.previous || expected.menu?.candidate ||
+                    expected.menu?.previous || expected.history?.cleanup ||
+                    expected.history?.lineage?.length ||
+                    journal.phase !== 'candidate-active' || journal.previousSHA256 !== null ||
+                    journal.transactionId !== expected.root?.transactionId ||
+                    journal.candidateSHA256 !== expected.root?.verifiedManifestSHA256 ||
+                    journal.menu?.phase !== 'applied' ||
+                    !sameLinuxMenu(recorded, journal.menu.after) ||
+                    recorded.path !== menuPaths.current || recorded.bytes !== shortcut.bytes ||
+                    recorded.sha256 !== shortcut.sha256 ||
+                    Object.values(expected.activity).some(x => x !== 'inactive'))
+                    return fail('NATIVE_MENU_REMOVE_REVIEW');
+                const location = work + '-menu-removal-v3',
+                    original = menuPaths.current, staged = location + '/shortcut.desktop',
+                    ownerFile = fixed.root + '/' + SETUP_OWNER,
+                    journalFile = work + '/completed-journal.json';
+                const ownerBytes = read(ownerFile, 8192, true),
+                    journalBytes = read(journalFile, 8192, true);
+                if (!/^[a-f0-9]{64}$/.test(reviewedOwnerSHA256) ||
+                    hash(ownerBytes) !== reviewedOwnerSHA256 ||
+                    hash(journalBytes) !== expected.history!.completed!.sha256)
+                    return fail('NATIVE_MENU_REMOVE_ARCHIVE');
+                const reviewBinding = {reviewSHA256, shortcut, recorded};
+                let evidence = bindMenuEffect(ownerBytes, journalBytes,
+                    Buffer.from(JSON.stringify(reviewBinding)));
+                const knownLease = () => {
+                    gate(); procOwner();
+                    return lease?.handle === heldLease.handle &&
+                        sameLinuxMenu(leaseIdentity, heldIdentity) &&
+                        (heldLease.handle as Server).listening &&
+                        (heldLease.handle as Server).address() === '\0' + fixed.key;
+                };
+                const directory = () => {
+                    const info = maybeStat(location);
+                    if (!info) return false;
+                    if (!info.isDirectory() || info.isSymbolicLink() ||
+                        info.uid !== fixed.uid || (info.mode & 0o7777) !== 0o700)
+                        return fail('NATIVE_MENU_REMOVE_DIRECTORY');
+                    return true;
+                };
+                const sample = (file: string) => {
+                    const item = menuFile(file);
+                    return item === null ? 'absent' as const :
+                        sameLinuxMenu(item, shortcut) ? 'owned' as const : 'foreign' as const;
+                };
+                const observeSlots = () => ({
+                    live: sample(original),
+                    stage: directory() ? sample(staged) : 'absent' as const,
+                });
+                const authority = (digest: string) => {
+                    if (digest !== evidence || !knownLease() ||
+                        !read(ownerFile,8192,true).equals(ownerBytes) ||
+                        !read(journalFile,8192,true).equals(journalBytes)) return false;
+                    const live = observe(scope);
+                    const slot = observeSlots();
+                    // Only the reviewed shortcut is allowed to change location.
+                    if (!((slot.live === 'owned' && slot.stage === 'absent') ||
+                        (slot.live === 'absent' && slot.stage === 'owned'))) return false;
+                    if (live.menu) live.menu.current = copy(shortcut);
+                    return linuxModelReviewSHA256(live) === reviewSHA256;
+                };
+                await kernel.current(heldLease.handle);
+                if (!authority(evidence)) return fail('NATIVE_MENU_REMOVE_CHANGED');
+                const existing = directory();
+                if (existing && !names(location,6).includes('0.json'))
+                    return 'retain' as const;
+                if (!existing) {
+                    if (request !== 'stage') return 'retain' as const;
+                    mkdirNew(location);
+                }
+                const heldDirectory = stat(location);
+                evidence = bindMenuEffect(ownerBytes, journalBytes, Buffer.from(JSON.stringify({
+                    ...reviewBinding, stagingDirectory: id(heldDirectory),
+                })));
+                const directoryCurrent = () => directory() && sameInode(heldDirectory, stat(location));
+                type EffectState = ReturnType<Parameters<typeof advanceMenuEffect>[0]['read']>;
+                const phases = ['prepared','move-issued','staged','restore-issued','restored'] as const;
+                const records = () => {
+                    if (!directoryCurrent()) return fail('NATIVE_MENU_REMOVE_DIRECTORY_CHANGED');
+                    const entries = names(location, phases.length + 1)
+                        .filter(n => n !== 'shortcut.desktop').sort();
+                    if (entries.length > phases.length) return fail('NATIVE_MENU_REMOVE_RECORDS');
+                    for (let i = 0; i < entries.length; i++) {
+                        const name = String(i) + '.json';
+                        if (entries[i] !== name ||
+                            !read(location + '/' + name,8192,true).equals(Buffer.from(
+                                JSON.stringify({phase: phases[i], evidence}))))
+                            return fail('NATIVE_MENU_REMOVE_RECORDS');
+                    }
+                    return entries;
+                };
+                const readState = (): EffectState => {
+                    const entries = records();
+                    return entries.length ? {phase: phases[entries.length-1],evidence} : null;
+                };
+                const move = (from: string, to: string) => {
+                    const a = pin(path.posix.dirname(from)), b = pin(path.posix.dirname(to)),
+                        sourceName = path.posix.basename(from), targetName = path.posix.basename(to),
+                        source = fdPath(a.fd) + '/' + sourceName,
+                        target = fdPath(b.fd) + '/' + targetName, before = stat(source);
+                    if (!sameLinuxMenu(id(before),shortcut.identity) ||
+                        hash(readAnchored(source, before, 8192, false)) !== shortcut.sha256 ||
+                        maybeStat(target) || fstat(a.fd).dev !== fstat(b.fd).dev)
+                        return fail('NATIVE_MENU_REMOVE_MOVE');
+                    a.check(); b.check();
+                    if (!directoryCurrent() || !sameInode(heldDirectory,
+                        fstat(from === staged ? a.fd : b.fd)))
+                        return fail('NATIVE_MENU_REMOVE_DIRECTORY_CHANGED');
+                    call('menu-removal-move-issued', () => ops.moveNoReplace!(a.fd, sourceName, b.fd, targetName));
+                    if (maybeStat(source) || !sameInode(before,stat(target)) ||
+                        hash(readAnchored(target,stat(target),8192,false)) !== shortcut.sha256)
+                        return fail('NATIVE_MENU_REMOVE_MOVE_CHANGED');
+                    call('parent-sync', () => fs.fsyncSync(a.fd));
+                    call('parent-sync', () => fs.fsyncSync(b.fd));
+                    a.finish(); b.finish();
+                };
+                return advanceMenuEffect({
+                    authority: digest => directoryCurrent() && authority(digest), read: readState,
+                    persist(prior,next) {
+                        const entries = records();
+                        if (!sameLinuxMenu(readState(),prior) || next.phase !== phases[entries.length])
+                            return fail('NATIVE_MENU_REMOVE_ORDER');
+                        write(location + '/' + entries.length + '.json',
+                            Buffer.from(JSON.stringify(next)),true,undefined,0o600,8192);
+                    },
+                    observe: observeSlots,
+                    move: () => move(original,staged),
+                    restore: () => move(staged,original),
+                    // The whole-payload uninstaller has not yet consumed this staged effect.
+                    unlinkStage: () => fail('NATIVE_MENU_REMOVE_UNLINK_UNAVAILABLE'),
+                    sync() {
+                        for (const file of [path.posix.dirname(original),location]) {
+                            const parent = pin(file);
+                            call('parent-sync', () => fs.fsyncSync(parent.fd));
+                            parent.finish();
+                        }
+                    },
+                }, evidence, request);
+            });
+        },
         /** A distinct, concrete initial-only remover; ordinary install/rollback effects stay unchanged. */
         initialUninstall(): ReturnType<typeof createLinuxInitialUninstall> {
             if (plan.menu || !['install', 'uninstall-current'].includes(plan.action))

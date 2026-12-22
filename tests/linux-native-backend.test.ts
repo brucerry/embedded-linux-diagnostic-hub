@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
-import { constants } from 'node:fs';
-import type { Server } from 'node:net';
+import { constants, mkdirSync, mkdtempSync, readFileSync, readlinkSync,
+    renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { createServer, type Server } from 'node:net';
+import { physicalFS } from '../electron/physical-fs.ts';
 import { createHash } from 'node:crypto';
 import {
     createLinuxNativeBackend,
+    createLinuxNativePreparationBackend,
     linuxProcIdentity,
     type LinuxNativeOps,
 } from '../electron/linux-native-backend.ts';
@@ -2238,4 +2242,144 @@ test('MN9 M1 journal metadata remains private even though retained desktop files
         original,
     );
     assert.equal(f.node(f.marker).bytes.toString(), 'retained-profile-marker');
+});
+
+test('private native removal adapter stages and restores reviewed initial menu with reservation', async () => {
+    const f = menuFixture(), install = f.backend();
+    assert.equal((await new LinuxTransactionModel(install.kernel, menuDriver(install)).run(f.plan)).verdict,
+        'ACTIVE_PREVIOUS_RETAINED');
+    const work = install.scope.stage.slice(0, install.scope.stage.lastIndexOf('/'));
+    // Fixture simulates previously finalized install by moving existing exact journal bytes.
+    const original = f.node(work + '/journal.json');
+    f.nodes.delete(work + '/journal.json');
+    original.path = work + '/completed-journal.json';
+    f.nodes.set(original.path, original);
+    const { consent, review, reviewSHA256, ...config } = f.plan;
+    const backend = createLinuxNativePreparationBackend({...config,action:'uninstall-current'},
+        {startedMs:0,deadlineMs:120000},f.ops);
+    const initial = await backend.prepare();
+    const held = await backend.kernel.acquire({root:config.root,key:backend.scope.key,uid:config.host.uid,owner:config.owner});
+    assert.ok(held);
+    try {
+        const view=initial.view, digest=linuxModelReviewSHA256(view), ownerDigest=hash(f.node(config.root+'/'+SETUP_OWNER).bytes);
+        const shortcut=f.node(f.desired.record.path);
+        const staged=work+'-menu-removal-v3/shortcut.desktop';
+        const first=await backend.stageMenuRemovalPrototype(backend.scope,view,digest,ownerDigest,true,'stage');
+        assert.equal(first,'staged',JSON.stringify(backend.diagnostics()));
+        assert.ok(!f.nodes.has(f.desired.record.path));
+        assert.equal(f.node(staged).ino,shortcut.ino);
+        assert.ok(f.nodes.has(config.root+'/app/diagnostic-hub'));
+        assert.equal(await backend.stageMenuRemovalPrototype(backend.scope,view,digest,ownerDigest,true,'restore'),'restored');
+        assert.equal(f.node(f.desired.record.path).ino,shortcut.ino);
+        assert.ok(!f.nodes.has(staged));
+        assert.equal(f.node(f.marker).bytes.toString(),'retained-profile-marker');
+    } finally {
+        await backend.kernel.release(held.handle,held.identity);
+    }
+    assert.equal(f.fds.size,0);
+});
+
+for (const mode of ['wrong-owner','foreign-stage','foreign-live'] as const) {
+    test('private native removal adapter refuses ' + mode, async () => {
+        const f = menuFixture(), install = f.backend();
+        assert.equal((await new LinuxTransactionModel(install.kernel, menuDriver(install)).run(f.plan)).verdict,
+            'ACTIVE_PREVIOUS_RETAINED');
+        const work = install.scope.stage.slice(0,install.scope.stage.lastIndexOf('/'));
+        const journal = f.node(work+'/journal.json');
+        f.nodes.delete(journal.path);
+        journal.path=work+'/completed-journal.json';
+        f.nodes.set(journal.path,journal);
+        const {consent,review,reviewSHA256,...config}=f.plan;
+        const backend=createLinuxNativePreparationBackend({...config,action:'uninstall-current'},
+            {startedMs:0,deadlineMs:120000},f.ops);
+        const initial=await backend.prepare(),view=initial.view,digest=linuxModelReviewSHA256(view),
+            ownerDigest=hash(f.node(config.root+'/'+SETUP_OWNER).bytes);
+        const held=await backend.kernel.acquire({root:config.root,key:backend.scope.key,uid:config.host.uid,owner:config.owner});
+        assert.ok(held);
+        const original=f.node(f.desired.record.path), location=work+'-menu-removal-v3';
+        try {
+            if(mode==='wrong-owner') {
+                await assert.rejects(backend.stageMenuRemovalPrototype(backend.scope,view,digest,'0'.repeat(64),true,'stage'));
+                assert.equal(f.node(f.desired.record.path).ino,original.ino);
+                assert.ok(!f.nodes.has(location));
+            } else if(mode==='foreign-stage') {
+                f.directory(location);
+                f.file(location+'/foreign.txt','untouched');
+                assert.equal(await backend.stageMenuRemovalPrototype(backend.scope,view,digest,ownerDigest,true,'stage'),'retain');
+                assert.equal(f.node(f.desired.record.path).ino,original.ino);
+                assert.equal(f.node(location+'/foreign.txt').bytes.toString(),'untouched');
+            } else {
+                assert.equal(await backend.stageMenuRemovalPrototype(backend.scope,view,digest,ownerDigest,true,'stage'),'staged');
+                f.file(f.desired.record.path,'foreign sentinel',0o644);
+                await assert.rejects(backend.stageMenuRemovalPrototype(backend.scope,view,digest,ownerDigest,true,'restore'));
+                assert.equal(f.node(f.desired.record.path).bytes.toString(),'foreign sentinel');
+                assert.equal(f.node(location+'/shortcut.desktop').ino,original.ino);
+            }
+            assert.ok(f.nodes.has(config.root+'/app/diagnostic-hub'));
+            assert.equal(f.node(f.marker).bytes.toString(),'retained-profile-marker');
+        } finally {
+            if (!backend.diagnostics().failed) await backend.kernel.release(held.handle,held.identity);
+        }
+    });
+}
+test('private native removal adapter physical filesystem and reservation', {
+    skip: process.env.HUB_RUN_PHYSICAL_MENU_EFFECT !== '1', timeout: 30_000,
+}, async () => {
+    const {createRequire}=await import('node:module');
+    const {checkedLinuxRenameBinding}=await import('../electron/linux-rename-noreplace.ts');
+    const nativeDir=process.env.HUB_MENU_NATIVE_DIR!;
+    assert.equal(path.resolve(nativeDir),nativeDir);
+    const binary=path.join(nativeDir,'diagnostic_hub_rename_noreplace.node');
+    const info=JSON.parse(readFileSync(path.join(nativeDir,'build-info.json'),'utf8'));
+    assert.equal(info.sourceSHA256,'532a20aa6d5af4c651bf393220a0a221565818a74b33eb9356a01ce8b79edf01');
+    assert.equal(hash(readFileSync(binary)),info.sha256);
+    assert.equal(statSync(binary).size,info.bytes);
+    const move=checkedLinuxRenameBinding(createRequire(import.meta.url)(binary),
+        {platform:process.platform,arch:process.arch,napiVersion:Number(process.versions.napi)});
+    const home=mkdtempSync(path.join(process.env.HUB_NATIVE_TEST_ROOT!,'menu-effect-native-'));
+    try {
+        const uid=process.getuid!();
+        const host={platform:'linux',arch:'x64',uid,euid:process.geteuid!(),home,
+            appData:path.join(home,'data'),sourceRoot:path.join(home,'source'),version:'0.6.0'} as const;
+        const owner={pid:process.pid,startTicks:linuxProcIdentity(readFileSync('/proc/self/stat','utf8'),process.pid).startTicks,
+            executable:path.join(host.sourceRoot,'app/diagnostic-hub')};
+        const config={host,owner,root:path.join(home,'installed'),action:'install',transactionId,installationId,
+            menu:{dataHome:path.join(home,'xdg'),selected:true}} as const;
+        const source=fixture().plan.review.source.manifest;
+        for(const dir of [host.appData,path.join(host.sourceRoot,'app'),path.join(config.menu.dataHome,'applications')])
+            mkdirSync(dir,{recursive:true,mode:0o700});
+        writeFileSync(path.join(host.sourceRoot,SETUP_PAYLOAD),JSON.stringify(source),{mode:0o600,flag:'wx'});
+        writeFileSync(owner.executable,'fixture',{mode:0o755,flag:'wx'});
+        const start=performance.now(),window={startedMs:start,deadlineMs:start+25000};
+        const ops:LinuxNativeOps={platform:'linux',arch:'x64',uid:()=>uid,euid:()=>process.geteuid!(),
+            pid:process.pid,executable:owner.executable,uuid:()=>token,now:()=>performance.now(),
+            fs:{...physicalFS,readlinkSync:((p:string)=>p==='/proc/'+process.pid+'/exe'?
+                owner.executable:readlinkSync(p)) as typeof physicalFS.readlinkSync},
+            server:()=>createServer(),later:setTimeout,cancel:clearTimeout,moveNoReplace:move};
+        const preparing=createLinuxNativePreparationBackend(config,window,ops);
+        const {view}=await preparing.prepare();
+        assert.deepEqual(view.activity,{root:"inactive",stage:"inactive",previous:"inactive"}, "Physical process census must be inspectable; no normalization.");
+        const plan={...config,review:view,reviewSHA256:linuxModelReviewSHA256(view),consent:true};
+        const installing=createLinuxNativeBackend(plan,window,ops);
+        assert.equal((await new LinuxTransactionModel(installing.kernel,menuDriver(installing)).run(plan)).verdict,
+            'ACTIVE_PREVIOUS_RETAINED',JSON.stringify(installing.diagnostics()));
+        const work=path.dirname(installing.scope.stage);
+        renameSync(path.join(work,'journal.json'),path.join(work,'completed-journal.json')); // fixture finalization
+        const backend=createLinuxNativePreparationBackend({...config,action:'uninstall-current'},window,ops);
+        const initial=await backend.prepare();
+        const held=await backend.kernel.acquire({root:config.root,uid,key:backend.scope.key,owner});
+        assert.ok(held);
+        try {
+            const current=desiredLinuxMenu(config).record.path, before=statSync(current),
+                review=initial.view,digest=linuxModelReviewSHA256(review),ownerDigest=hash(readFileSync(path.join(config.root,SETUP_OWNER)));
+            assert.equal(await backend.stageMenuRemovalPrototype(backend.scope,review,digest,ownerDigest,true,'stage'),
+                'staged',JSON.stringify(backend.diagnostics()));
+            assert.throws(()=>statSync(current),{code:'ENOENT'});
+            assert.equal(statSync(work+'-menu-removal-v3/shortcut.desktop').ino,before.ino);
+            assert.equal(await backend.stageMenuRemovalPrototype(backend.scope,review,digest,ownerDigest,true,'restore'),'restored');
+            assert.equal(statSync(current).ino,before.ino);
+            assert.equal(readFileSync(path.join(config.root,'app/diagnostic-hub'),'utf8'),'fixture');
+        } finally {await backend.kernel.release(held.handle,held.identity)}
+        assert.equal(backend.diagnostics().retainedFDs,0);
+    } finally {rmSync(home,{force:true,recursive:true})}
 });

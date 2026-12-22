@@ -1,0 +1,62 @@
+name: Linux menu effect adapter diagnostic
+on:
+    push:
+        branches: [ci/v060-menu-effect-isolated-20261222]
+permissions:
+    contents: read
+jobs:
+    linux-menu-effect:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Prepare pinned Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Validate frozen parent and exact native inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  test "$(git hash-object native/linux-rename-noreplace/rename-noreplace.c)" = 424d1c956a81dae9059ed3cce4a73ae30df1e23f
+                  test "$(git hash-object electron/linux-rename-noreplace.ts)" = 2a51bc33997552bd8849b0ea992feba8895f8775
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+            - name: Compile the pinned native source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  native="$PWD/private-native-effect"
+                  "$HUB_PRIVATE_NODE" scripts/build-linux-native.mjs --output-dir "$native"
+                  printf 'HUB_MENU_NATIVE_DIR=%s\n' "$native" >> "$GITHUB_ENV"
+            - name: Verify four backend transaction cases and strict types
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  "$HUB_PRIVATE_NODE" --import tsx --test --test-name-pattern="private native removal adapter (stages|refuses)" tests/linux-native-backend.test.ts
+                  "$HUB_PRIVATE_NODE" ./node_modules/typescript/bin/tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule --jsx react-jsx --types node electron/linux-native-backend.ts
+            - name: Verify actual physical shortcut staging and restore under native reservation
+              env:
+                  HUB_RUN_PHYSICAL_MENU_EFFECT: '1'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(stat -c '%u' /proc)" = 0
+                  umask 022
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  # Use a new private PID/mount namespace only on this disposable CI runner.
+                  # The test process executes with its original non-root UID, no new privileges.
+                  sudo -n /usr/bin/unshare --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" \
+                    HUB_NATIVE_TEST_ROOT="$HOME" HUB_RUN_PHYSICAL_MENU_EFFECT=1 \
+                    HUB_MENU_NATIVE_DIR="$HUB_MENU_NATIVE_DIR" \
+                    "$HUB_PRIVATE_NODE" --import tsx --test --test-name-pattern="private native removal adapter physical" tests/linux-native-backend.test.ts
