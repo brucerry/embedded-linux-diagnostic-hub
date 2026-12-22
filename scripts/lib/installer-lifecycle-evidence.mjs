@@ -23,6 +23,9 @@ import {
     inspectMacInstallPayload,
     inspectMacDistinctUpdate,
     updateCaseId,
+    inspectMacBusyPayload,
+    busyCaseId,
+    ordinaryBusyKind,
     inspectMacRepairPayload,
     repairCaseId,
 } from './macos-install-payload-evidence.mjs';
@@ -133,6 +136,13 @@ export function inspectInstallerCaseObservation(value, item, expected) {
         value.observation?.kind === 'macos-helper-update-distinct-version/v1'
     )
         return inspectMacDistinctUpdate(value.observation, item, expected);
+    if (
+        expected.lane.startsWith('darwin-') &&
+        item.id === busyCaseId &&
+        (value.observation?.kind === 'macos-helper-busy-owned-payload/v1' ||
+            value.observation?.kind === ordinaryBusyKind)
+    )
+        return inspectMacBusyPayload(value.observation, item, expected);
     if (expected.lane.startsWith('darwin-') && item.id === 'macos-bundle:offline-launch')
         return value.observation?.kind === 'macos-owned-offline-launch/v2'
             ? inspectMacOfflinePayload(value.observation, item, expected)

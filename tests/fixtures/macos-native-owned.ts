@@ -119,6 +119,18 @@ export class LaunchCustody {
 
     attachStarted = false;
     attachReturned = false;
+    readonly attachTraffic = {
+        node: { open: false, close: false },
+        browser: { open: false, close: false },
+        enable: { sent: 0, replies: 0, errors: 0 },
+        offlineHook: { sent: 0, replies: 0, errors: 0 },
+        offlineRegistrationFailure: null as {
+            phase: string;
+            errorClass: string;
+            requirePresent: boolean | null;
+        } | null,
+        resume: { sent: 0, replies: 0, errors: 0 },
+    };
     private endpoints: { node?: string; browser?: string } = {};
     private decoder = new StringDecoder('utf8');
     private partial = '';
@@ -438,6 +450,12 @@ export class LaunchCustody {
                 }
         }
     }
+    diagnosticPendingPhases() {
+        return [
+            ...Array.from(this.pendingWaits.values(), ({ phase }) => phase),
+            ...Array.from(this.shutdownPending.values(), ({ phase }) => phase),
+        ];
+    }
     snapshot() {
         return {
             pid: this.child?.pid ?? null,
@@ -471,6 +489,7 @@ class LocalSocket {
     readonly opened = deferred<void>();
     readonly closed = deferred<void>();
     closedObserved = false;
+    closeStatus: { code: number; wasClean: boolean } | null = null;
     readonly socket: SocketLike;
     onmessage: ((value: any) => void) | undefined;
     onclose: (() => void) | undefined;
@@ -482,12 +501,17 @@ class LocalSocket {
         factory: (url: string) => SocketLike,
     ) {
         this.socket = factory(url);
-        this.socket.addEventListener('open', () => this.opened.resolve());
+        this.socket.addEventListener('open', () => {
+            owner.attachTraffic[kind].open = true;
+            this.opened.resolve();
+        });
         this.socket.addEventListener('error', () => {
             owner.socketError(kind);
             this.opened.reject(Error('socket-error'));
         });
-        this.socket.addEventListener('close', () => {
+        this.socket.addEventListener('close', (event: CloseEvent) => {
+            this.closeStatus = { code: event.code, wasClean: event.wasClean };
+            owner.attachTraffic[kind].close = true;
             this.closedObserved = true;
             this.closed.resolve();
             if (!this.allowClose && !owner.quitIntent && !owner.closeObserved)
@@ -516,11 +540,12 @@ class LocalSocket {
         assert.equal(this.socket.readyState, 1, 'Socket not open');
         this.socket.send(JSON.stringify(v));
     }
-    disconnectOnly() {
+    disconnectOnly(code?: 1000) {
         if (this.allowClose) return;
         this.allowClose = true;
         try {
-            this.socket.close();
+            if (code === undefined) this.socket.close();
+            else this.socket.close(code);
         } catch {
             this.owner.freeze(this.kind + '-transport-close-failed');
         }
@@ -529,6 +554,7 @@ class LocalSocket {
 class MainInspector {
     private sequence = 0;
     private pending = new Map<number, Deferred<any>>();
+    private diagnosticCommands = new Map<number, 'enable' | 'offlineHook' | 'resume'>();
     readonly context = deferred<number>();
     constructor(
         readonly owner: LaunchCustody,
@@ -543,6 +569,13 @@ class MainInspector {
             if (Number.isInteger(v.id)) {
                 const d = this.pending.get(v.id);
                 if (!d) return;
+                const command = this.diagnosticCommands.get(v.id);
+                if (command) {
+                    const record = owner.attachTraffic[command];
+                    record.replies++;
+                    if (v.error) record.errors++;
+                    this.diagnosticCommands.delete(v.id);
+                }
                 if (v.error) {
                     owner.freeze('main-inspector-response-error');
                     d.reject(Error('main-inspector-response-error'));
@@ -565,7 +598,18 @@ class MainInspector {
             d = deferred<any>();
         this.pending.set(id, d);
         this.owner.mainPendingCount = this.pending.size;
+        const diagnosticCommand = this.owner.attachReturned
+            ? undefined
+            : method === 'Runtime.enable'
+              ? 'enable'
+              : method === 'Runtime.evaluate'
+                ? 'offlineHook'
+                : method === 'Runtime.runIfWaitingForDebugger'
+                  ? 'resume'
+                  : undefined;
+        if (diagnosticCommand) this.diagnosticCommands.set(id, diagnosticCommand);
         this.link.send({ id, method, params });
+        if (diagnosticCommand) this.owner.attachTraffic[diagnosticCommand].sent++;
         return this.owner.wait(d.promise, 'main-response');
     }
     async initialize() {
@@ -806,13 +850,30 @@ export class OwnedDesktop {
         assert(this.main);
         return this.main.evaluate(fn, arg);
     }
-    async normalQuit() {
+    async normalQuit({ disconnectRendererFirst = false } = {}) {
+        assert(!disconnectRendererFirst || !this.options.offline);
         this.owner.beginShutdown();
         assert(!this.quitCalled, 'Quit intent spent');
         this.quitCalled = true;
-        this.owner.quitIntent = true;
-        this.owner.cut('normal-quit-intent');
         try {
+            if (disconnectRendererFirst) {
+                // Close only the browser observer transport while Chromium can still acknowledge it.
+                // Never accept an error as a normal close or substitute it for the app quit.
+                assert(this.browserLink && this.mainLink && this.owner.attachReturned);
+                assert.equal(this.browserLink.socket.readyState, 1);
+                assert.equal(this.mainLink.socket.readyState, 1);
+                const pid = this.process().pid;
+                this.browserLink.disconnectOnly(1000);
+                await this.owner.waitShutdown(this.browserLink.closed.promise, 'transport-close');
+                assert.deepEqual(this.browserLink.closeStatus, { code: 1000, wasClean: true });
+                assert.equal(this.process().pid, pid);
+                assert.equal(this.owner.exitObserved, false);
+                assert.equal(this.owner.closeObserved, false);
+                assert.equal(this.mainLink.socket.readyState, 1);
+                this.owner.cut('renderer-observer-closed-before-quit');
+            }
+            this.owner.quitIntent = true;
+            this.owner.cut('normal-quit-intent');
             const ack = await this.evaluate(({ app }) => {
                 setImmediate(() => app.quit());
                 return { scheduled: true };
