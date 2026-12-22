@@ -185,15 +185,17 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             linuxFolderLineages.set(item.id, value.observation.lineage);
         observations.push({ caseId: item.id, status });
     }
-    if (linuxFolderLineages.has('linux-folder:remove')) {
+    for (const effect of ['busy-refusal', 'remove']) {
+        const witness = linuxFolderLineages.get('linux-folder:' + effect);
+        if (!witness) continue;
         assert.ok(
             linuxFolderLineages.has('linux-folder:install'),
             'Missing Linux install lineage.',
         );
         assert.deepEqual(
-            linuxFolderLineages.get('linux-folder:remove'),
+            witness,
             linuxFolderLineages.get('linux-folder:install'),
-            'Linux remove case does not match same-run install lineage.',
+            'Linux ' + effect + ' case does not match same-run install lineage.',
         );
     }
     return { status: 'installer-lifecycle-unqualified', releaseAcceptance: false, observations };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:install': 'linux-native-folder-install/v1',
+    'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
     'linux-folder:remove': 'linux-native-folder-remove/v1',
 });
 const SHA = /^[a-f0-9]{64}$/;
@@ -75,6 +76,53 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
         inventory(effect.installedInventory);
         assert.deepEqual(effect.installedInventory, lineage.inventory);
         return 'archive-envelope-and-complete-installed-inventory-consistent-unqualified';
+    }
+    if (item.id === 'linux-folder:busy-refusal') {
+        keys(effect, [
+            'exitCode',
+            'signal',
+            'installerExitCode',
+            'confirmationSubmitted',
+            'applicationProcessBefore',
+            'applicationProcessAfter',
+            'applicationClose',
+            'postCloseInventoryClear',
+            'installedInventoryAfter',
+            'protectedAfter',
+            'profileSentinelBefore',
+            'profileSentinelAfter',
+            'unrelatedBefore',
+            'unrelatedAfter',
+        ]);
+        assert.equal(effect.installerExitCode, 78);
+        assert.equal(effect.confirmationSubmitted, false);
+        for (const process of [effect.applicationProcessBefore, effect.applicationProcessAfter]) {
+            keys(process, ['pid', 'uid', 'startTicks', 'ownedExecutable']);
+            assert.ok(Number.isSafeInteger(process.pid) && process.pid > 0);
+            assert.ok(Number.isSafeInteger(process.uid) && process.uid > 0);
+            assert.match(process.startTicks, /^[1-9][0-9]{0,19}$/);
+            assert.equal(process.ownedExecutable, true);
+        }
+        assert.deepEqual(effect.applicationProcessAfter, effect.applicationProcessBefore);
+        keys(effect.applicationClose, ['exitCode', 'signal']);
+        assert.equal(effect.applicationClose.exitCode, 0);
+        assert.equal(effect.applicationClose.signal, null);
+        assert.equal(effect.postCloseInventoryClear, true);
+        inventory(effect.installedInventoryAfter);
+        assert.deepEqual(effect.installedInventoryAfter, lineage.inventory);
+        keys(effect.protectedAfter, ['manifest', 'record', 'owner', 'journal', 'menu']);
+        for (const key of Object.keys(effect.protectedAfter))
+            assert.deepEqual(
+                effect.protectedAfter[key],
+                lineage[key],
+                'Protected install lineage changed during busy refusal.',
+            );
+        for (const label of ['profileSentinel', 'unrelated']) {
+            digest(effect[label + 'Before'], 8192);
+            digest(effect[label + 'After'], 8192);
+            assert.deepEqual(effect[label + 'After'], effect[label + 'Before']);
+        }
+        return 'busy-refusal-and-owned-state-consistent-unqualified';
     }
     keys(effect, [
         'exitCode',

@@ -10,6 +10,7 @@ import {
     mkdtemp,
     open,
     readFile,
+    readlink,
     realpath,
     readdir,
     writeFile,
@@ -36,6 +37,7 @@ import {
 import { prepareLinuxPermanentEnvelope } from '../lib/linux-setup-envelope.ts';
 import { inspectLinuxFolderInstaller } from '../lib/linux-folder-installer-lifecycle.mjs';
 import { _electron, expect } from '@playwright/test';
+import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
 import type {} from '../../shared/types.ts';
 
@@ -172,7 +174,7 @@ async function mainCase(
         lane: string;
         artifacts: { name: string; bytes: number; sha256: string }[];
     },
-    name: 'install' | 'remove',
+    name: 'install' | 'busy-refusal' | 'remove',
     observation: unknown,
 ) {
     const caseId = 'linux-folder:' + name;
@@ -202,6 +204,22 @@ async function mainCase(
             releaseAcceptance: false,
         }),
     );
+}
+
+async function installedProcessIdentity(pid: number | undefined, uid: number, installed: string) {
+    assert.ok(Number.isSafeInteger(pid) && pid! > 0);
+    const dir = '/proc/' + pid;
+    const before = await lstat(dir, { bigint: true });
+    assert.ok(before.isDirectory() && before.uid === BigInt(uid));
+    const first = linuxProcIdentity(await readFile(dir + '/stat', 'utf8'), pid!);
+    assert.ok(!['Z', 'X', 'x'].includes(first.state));
+    assert.equal(await readlink(dir + '/exe'), path.join(installed, 'app/diagnostic-hub'));
+    const second = linuxProcIdentity(await readFile(dir + '/stat', 'utf8'), pid!);
+    const after = await lstat(dir, { bigint: true });
+    assert.deepEqual([after.dev, after.ino, after.uid], [before.dev, before.ino, before.uid]);
+    assert.ok(!['Z', 'X', 'x'].includes(second.state));
+    assert.equal(second.startTicks, first.startTicks);
+    return { pid: pid!, uid, startTicks: first.startTicks, ownedExecutable: true };
 }
 
 /** One fresh disposable hosted fixture; never publishes or marks release acceptance. */
@@ -486,6 +504,7 @@ async function main() {
         timeout: 45000,
     });
     const child = desktop.process();
+    let busy: Record<string, unknown> | undefined;
     try {
         process.stdout.write('PACKAGED_OFFLINE_LAUNCHED_WAITING_WINDOW\n');
         const page = await desktop.firstWindow({ timeout: 30_000 });
@@ -506,6 +525,7 @@ async function main() {
         assert.equal(readiness.finalizationAuthority, false);
         assert.equal(readiness.window.visible, true);
         // Actual separate setup must refuse a running installed application, before approval.
+        const applicationProcessBefore = await installedProcessIdentity(child.pid, uid, installed);
         process.stdout.write('PACKAGED_OFFLINE_BUSY_REFUSAL_START\n');
         const refusal = spawnSync(
             '/usr/bin/python3',
@@ -522,15 +542,39 @@ async function main() {
         );
         if (refusal.stderr) process.stderr.write(refusal.stderr);
         assert.equal(refusal.status, 0, 'Busy installed payload was not refused safely.');
-        assert.match(refusal.stdout, /PACKAGED_BUSY_UNINSTALL_REFUSED_BEFORE_CONFIRMATION/);
-        assert.deepEqual(await readFile(path.join(installed, SETUP_OWNER)), rawOwner);
-        assert.deepEqual(await readFile(path.join(installed, INSTALLATION_MANIFEST)), rawManifest);
-        assert.deepEqual(await readFile(activePath), rawJournal);
-        assert.deepEqual(await readFile(menu.path), bytes);
+        assert.equal(refusal.signal, null);
+        const status = /^PACKAGED_BUSY_STATUS exit=(78) submitted=(0)$/m.exec(refusal.stdout);
+        assert.ok(status, 'Missing actual busy-refusal PTY status.');
+        assert.match(refusal.stdout, /^PACKAGED_BUSY_UNINSTALL_REFUSED_BEFORE_CONFIRMATION$/m);
+        const applicationProcessAfter = await installedProcessIdentity(child.pid, uid, installed);
+        assert.deepEqual(applicationProcessAfter, applicationProcessBefore);
+        const protectedAfter = {
+            owner: await artifactDigest(path.join(installed, SETUP_OWNER)),
+            manifest: await artifactDigest(path.join(installed, INSTALLATION_MANIFEST)),
+            record: await artifactDigest(path.join(installed, INSTALLATION_RECORD)),
+            journal: await artifactDigest(activePath),
+            menu: await artifactDigest(menu.path),
+        };
+        const installedInventoryAfter = await inspectInstalledCensus(installed, manifest, uid);
+        assert.deepEqual(installedInventoryAfter, installedInventory);
         assert.deepEqual(
             await artifactDigest(path.join(installed, 'app/resources/app.asar')),
             installedPayload,
         );
+        busy = {
+            exitCode: refusal.status,
+            signal: refusal.signal,
+            installerExitCode: Number(status[1]),
+            confirmationSubmitted: status[2] !== '0',
+            applicationProcessBefore,
+            applicationProcessAfter,
+            installedInventoryAfter,
+            protectedAfter,
+            unrelatedBefore,
+            unrelatedAfter: await artifactDigest(other),
+            profileSentinelBefore: profileBefore,
+            profileSentinelAfter: await artifactDigest(marker),
+        };
     } finally {
         process.stdout.write('PACKAGED_OFFLINE_CLOSE_START\n');
         await desktop.close();
@@ -556,7 +600,19 @@ async function main() {
         0,
         'Installed processes or inaccessible inventory remained after close.',
     );
-    assert.match(retired.stdout, /PACKAGED_POST_CLOSE_INVENTORY_CLEAR/);
+    assert.equal(retired.signal, null);
+    assert.match(retired.stdout, /^PACKAGED_POST_CLOSE_INVENTORY_CLEAR$/m);
+    assert.ok(busy);
+    await mainCase(evidenceRoot, expected, 'busy-refusal', {
+        kind: 'linux-native-folder-busy-refusal/v1',
+        archiveInput,
+        lineage,
+        effect: {
+            ...busy,
+            applicationClose: { exitCode: child.exitCode, signal: child.signalCode },
+            postCloseInventoryClear: true,
+        },
+    });
     const removed = spawnSync(
         '/usr/bin/python3',
         [

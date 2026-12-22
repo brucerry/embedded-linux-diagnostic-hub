@@ -82,6 +82,7 @@ def run():
         assert b'Linux setup refused this operation. No completion is claimed.' in output
         assert target.exists()
         print('PACKAGED_BUSY_UNINSTALL_REFUSED_BEFORE_CONFIRMATION')
+        print(f'PACKAGED_BUSY_STATUS exit={status} submitted={int(submitted)}')
         return
     if status != 0 or not submitted or success not in output:
         # Report only fixed classifications, not private paths or raw terminal contents.
