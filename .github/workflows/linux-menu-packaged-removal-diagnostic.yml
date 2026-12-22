@@ -1,0 +1,106 @@
+name: Integrated v0.6.0 multi-platform preflight
+on:
+    push:
+        branches: [ci/v060-integrated-linux-package-20261222]
+permissions:
+    contents: read
+jobs:
+    menu-removal:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 18
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Prepare pinned Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify consolidated product and execute shipping caller regression tests
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = b2e93ac756519d9a963c7e8e3831e48b86494ab9
+                  test "$(git rev-parse HEAD^^{tree})" = a7a62092c06ece8a1dfe68d99161461a04b0d7d0
+                  test -z "$(git status --porcelain)"
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/linux-menu-packaged-removal-diagnostic.yml scripts/ci/linux-menu-packaged-envelope.mts scripts/ci/linux-menu-packaged-install-pty.py)
+                  cat <<'PRODUCT_HASHES' | sha256sum -c -
+                  0acd44e0685a483073f752e569048e218740e5fb9323fb593289a5f29aa1307b  docs/delivery.md
+                  8b296cd271b197f191df0c31f8d21a1d037d7d7449290522338e9eab19864a89  docs/downloads.md
+                  369a3c46e37a6c93ebc214f4ba999150305927dc1cd52925c2174ec6bcd739a9  electron/linux-initial-uninstall.ts
+                  c2b2c9828679c53d99d0a1c02a818d4c3a097ed86649a5ff37b07b508bff4016  electron/linux-native-backend.ts
+                  c34d539a98af8adaf7dedd2ab88464f2be6555207a07934c30fa39de1d9058c5  electron/linux-native-driver.ts
+                  5aaed1bcb6c74758c0412768b4cdffe480326297d4aebfb3a4fe980cd4a22809  electron/linux-permanent-setup.ts
+                  09ccea457cf87324528fd8cb64bd99b1db0df5fc549296fb6c24ec6411761fed  scripts/linux-setup-install.cts
+                  20bfda363c9e226e487f657a1890d833345adb7501f7fb050d2a844f3473fa6d  tests/linux-initial-uninstall.test.ts
+                  PRODUCT_HASHES
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" --import tsx --test tests/linux-initial-uninstall.test.ts
+            - name: Build and verify private packaged Linux candidate
+              shell: bash
+              timeout-minutes: 9
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  sha256sum release/Diagnostic-Hub-linux-x64.AppImage release/Diagnostic-Hub-linux-x64.tar.gz
+            - name: Verify packaged initial menu install and explicit uninstall with real PTY
+              shell: bash
+              timeout-minutes: 6
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  umask 022
+                  sudo -n /usr/bin/unshare --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" GITHUB_SHA="$GITHUB_SHA" \
+                    "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-menu-packaged-envelope.mts
+    windows-build:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        uses: ./.github/workflows/windows-portable.yml
+    web-gateway-build:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        uses: ./.github/workflows/verify-website.yml
+    macos-build:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: b2e93ac756519d9a963c7e8e3831e48b86494ab9
+                  persist-credentials: false
+            - name: Bind consolidated candidate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = b2e93ac756519d9a963c7e8e3831e48b86494ab9
+                  test "$(git rev-parse HEAD^{tree})" = a7a62092c06ece8a1dfe68d99161461a04b0d7d0
+                  test -z "$(git status --porcelain)"
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-sha: b2e93ac756519d9a963c7e8e3831e48b86494ab9
