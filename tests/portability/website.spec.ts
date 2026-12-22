@@ -150,8 +150,39 @@ test('portable production website works at a nested URL on desktop and mobile', 
             await modal.getByRole('button', { name: 'Read fingerprint' }).click();
             await expect(modal.locator('.fingerprint-panel code')).toHaveText(gateway.pinned);
             await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
-            await modal.getByRole('button', { name: 'Connect via SSH' }).click();
-            await expect(modal).not.toBeVisible();
+            // Authentication is followed by the real SSH probe batch and history preparation.
+            // Match the existing real-gateway test's bounded 20 s first-collection allowance.
+            const connected = page.waitForResponse(
+                (response) =>
+                    new URL(response.url()).pathname === '/api/sessions' &&
+                    response.request().method() === 'POST',
+                { timeout: 20_000 },
+            );
+            const collected = page.waitForResponse(
+                (response) =>
+                    /^\/api\/sessions\/[^/]+\/snapshot$/.test(new URL(response.url()).pathname) &&
+                    response.request().method() === 'POST',
+                { timeout: 20_000 },
+            );
+            const [sessionResponse, snapshotResponse] = await Promise.all([
+                connected,
+                collected,
+                modal.getByRole('button', { name: 'Connect via SSH' }).click(),
+            ]);
+            expect(sessionResponse.status()).toBe(201);
+            expect(snapshotResponse.status()).toBe(200);
+            await expect(modal).not.toBeVisible({ timeout: 20_000 });
+            expect(gateway.probeExecutions()).toBeGreaterThan(0);
+            const newDownload = page.waitForEvent('download');
+            await page.getByRole('button', { name: 'Export report', exact: true }).click();
+            const stream = await (await newDownload).createReadStream();
+            const chunks: Buffer[] = [];
+            for await (const chunk of stream!) chunks.push(chunk);
+            const connectedReport = JSON.parse(Buffer.concat(chunks).toString());
+            expect(connectedReport.mode).toBe('ssh');
+            expect(connectedReport.endpoint).toBe(
+                `${gateway.options.host}:${gateway.options.port}`,
+            );
             await expect(
                 page.getByRole('region', { name: 'Device time', exact: true }),
             ).toContainText('Device time unavailable');

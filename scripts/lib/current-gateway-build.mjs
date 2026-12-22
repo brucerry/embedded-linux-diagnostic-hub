@@ -59,8 +59,14 @@ export async function readCurrentGatewayBuildFile(file, maximum, uid, filesystem
             };
         },
     };
-    return (await readStableArtifactFile(path.dirname(file), path.basename(file), maximum, bound))
-        .bytes;
+    return (
+        await readStableArtifactFile(
+            path.posix.dirname(file),
+            path.posix.basename(file),
+            maximum,
+            bound,
+        )
+    ).bytes;
 }
 
 /** Current service metadata preconditions, not service authentication, permission or custody.
@@ -159,7 +165,8 @@ export function currentGatewayBuildCommand(selection, role) {
     assert.equal(selection.esbuildPath, selection.root + '/node_modules/esbuild/bin/esbuild');
     assert.equal(
         selection.npmPath,
-        path.dirname(path.dirname(selection.nodePath)) + '/lib/node_modules/npm/bin/npm-cli.js',
+        path.posix.dirname(path.posix.dirname(selection.nodePath)) +
+            '/lib/node_modules/npm/bin/npm-cli.js',
     );
     assert.ok(['build', 'lock'].includes(role));
     const stage = selection.root + '/validation/' + CURRENT_GATEWAY_BUILD_LEAF;
@@ -234,7 +241,7 @@ function createBuildExecution(selected, ports, context) {
     currentGatewayBuildCommand(commandSelection, 'build');
     assert.equal(selected.gitPath, '/usr/bin/git');
     const profile = webChildEnvironments(selected.environment);
-    assert.equal(profile.git.PATH, path.dirname(selected.nodePath) + ':/usr/bin:/bin');
+    assert.equal(profile.git.PATH, path.posix.dirname(selected.nodePath) + ':/usr/bin:/bin');
     ports = Object.freeze({ ...ports });
     const cap = createOwnedWebCapabilities(
         {

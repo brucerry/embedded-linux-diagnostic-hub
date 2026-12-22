@@ -34,6 +34,16 @@ runs:
               sw_vers
               node --version
               printf 'Qualification source: %s\n' "$HUB_MAC_SOURCE_SHA"
+        - name: Establish physical temporary directory for native tests
+          shell: bash
+          run: |
+              set -euo pipefail
+              base="$(cd "$RUNNER_TEMP" && pwd -P)"
+              umask 077
+              temp="$(mktemp -d "$base/.hub-mac-physical-temp.XXXXXXXX")"
+              test "$(cd "$temp" && pwd -P)" = "$temp"
+              test ! -L "$temp"
+              printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm ci --ignore-scripts

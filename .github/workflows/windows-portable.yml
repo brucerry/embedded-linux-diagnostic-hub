@@ -22,13 +22,21 @@ concurrency:
 jobs:
     build:
         runs-on: windows-latest
-        timeout-minutes: 30
+        timeout-minutes: 100
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-node@v7
               with:
                   node-version: '24'
                   cache: npm
+            - name: Establish physical temporary directory for native tests
+              shell: pwsh
+              run: |
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             - run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
             - run: npm run verify

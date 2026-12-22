@@ -94,6 +94,15 @@ for (const layers of [0, 1])
         await assert.rejects(caller.run(), /one-shot/);
         assert.equal(f.p.plans.length, 2);
     });
+test('a symbolic Git input cannot acquire a memory read or produce an archive', async () => {
+    const f = await fixture();
+    f.tag.fs.records.get(f.tag.selected.gitPath).kind = 'link';
+    const caller = f.caller();
+    await assert.rejects(caller.run());
+    assert.equal(f.tag.calls.length, 0);
+    assert.equal(f.p.plans.length, 0);
+    assert.equal(f.tag.fs.handles.size, 0);
+});
 for (const key of ['repository', 'tagRef', 'tagObjectID'])
     test(`bad selected ${key} refuses before any IO`, async () => {
         const f = await fixture();

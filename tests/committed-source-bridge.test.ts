@@ -187,7 +187,10 @@ async function legacyFingerprint(f: ReturnType<typeof fixture>) {
     };
     const context = vm.createContext({ Buffer, process: { argv: [] }, console });
     vm.runInContext(`(function(require,module,exports){${compiled}\n})`, context)(
-        (id: string) => (id === 'node:fs/promises' ? fake : realRequire(id)),
+        // The fixture is an explicitly POSIX virtual filesystem; preserve that
+        // domain when executing the actual fingerprint algorithm on Windows.
+        (id: string) =>
+            id === 'node:fs/promises' ? fake : id === 'node:path' ? path.posix : realRequire(id),
         module,
         module.exports,
     );

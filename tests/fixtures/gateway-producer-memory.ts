@@ -365,7 +365,7 @@ export function pipelineFixture(additionalFiles: Map<string, Buffer> = new Map()
                 assert.ok(
                     plan.command.includes('--offline') && plan.command.includes('--ignore-scripts'),
                 );
-                const file = path.join(plan.cwd, 'package-lock.json'),
+                const file = path.posix.join(plan.cwd, 'package-lock.json'),
                     value = JSON.parse(filesystem.bytes(file).toString());
                 if (controls.lock) controls.lock(value, filesystem, plan);
                 filesystem.write(file, Buffer.from(JSON.stringify(value, null, 2) + '\n'));
