@@ -6,9 +6,8 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, type ElectronApplication, type Locator } from '@playwright/test';
 import type { BaseWindow, SaveDialogOptions, SaveDialogReturnValue } from 'electron';
-import { CAPTURE_STORAGE, frameCrc, type CaptureRepository } from '../../shared/capture-store';
+import { CAPTURE_STORAGE, frameCrc, storedCapture, type CaptureRepository, type StoredCapture } from '../../shared/capture-store';
 import { CaptureWriter } from '../../shared/capture-writer';
-import { streamCaptureReport } from '../../shared/capture-report';
 
 export const STOCK_ANCHOR_WARM = 17;
 export const STOCK_ANCHOR_MEASURED = 100;
@@ -34,6 +33,54 @@ export function stockAnchorSchedule(i: number) {
     const measured = i >= STOCK_ANCHOR_WARM;
     return { measured, offset: measured ? (i-STOCK_ANCHOR_WARM)*STOCK_ANCHOR_MEASURED_SPACING : i*STOCK_ANCHOR_WARM_SPACING };
 }
+// Construct the known one-capture v3 report independently of the shipping exporter.
+export function expectedStockAnchorJson(capture: StoredCapture, chunk: Buffer) {
+    const meta = storedCapture(capture);
+    assert.ok(chunk.length === 128 * 1024 && APPIMAGE_STOCK_REPEAT_BYTES % chunk.length === 0);
+    const observations = APPIMAGE_STOCK_REPEAT_BYTES / chunk.length;
+    assert.deepEqual([meta.header.transport, meta.header.receiveTimeSource], ['serial','local-client']);
+    assert.equal(meta.committedBytes, APPIMAGE_STOCK_REPEAT_BYTES);
+    assert.equal(meta.observedBytes, APPIMAGE_STOCK_REPEAT_BYTES);
+    assert.equal(meta.committedFrames, APPIMAGE_STOCK_REPEAT_BYTES / CAPTURE_STORAGE.frameBytes);
+    assert.equal(meta.observations, observations);
+    assert.deepEqual([meta.firstReceivedAt, meta.lastReceivedAt], [stamp, stamp]);
+    assert.equal(meta.pendingObservation, null);
+    assert.deepEqual([meta.state, meta.reason, meta.failure], ['complete','prompt-observed',null]);
+    const frameSuffix = [];
+    for (let offset = 0; offset < chunk.length; offset += CAPTURE_STORAGE.frameBytes) {
+        const bytes = chunk.subarray(offset, offset + CAPTURE_STORAGE.frameBytes);
+        // The same known bytes recur in each observation; encode each immutable slice once.
+        frameSuffix.push(JSON.stringify({
+            receivedAt: stamp,
+            stream: 'serial',
+            offset,
+            totalBytes: chunk.length,
+            crc32: frameCrc(bytes),
+            base64: bytes.toString('base64'),
+        }).slice(1));
+    }
+    assert.equal(frameSuffix.length * observations, meta.committedFrames);
+    const hash = createHash('sha256');
+    let length = 0;
+    const add = (value: string) => {
+        length += Buffer.byteLength(value);
+        assert.ok(length <= 128 * 1024 ** 2);
+        hash.update(value);
+    };
+    const scope = { ids: [meta.id], title: 'Selected Serial captures' };
+    add('{"schemaVersion":3,"throughSequence":' + meta.sequence +
+        ',"scope":' + JSON.stringify(scope) + ',"captures":[');
+    add('{"schemaVersion":3,"capture":' + JSON.stringify(meta) +
+        ',"outcome":null,"rawObservations":[');
+    for (let i = 0; i < observations; i++)
+        for (const [j, suffix] of frameSuffix.entries())
+            add((i || j ? ',' : '') + '{"observation":' + i + ',' + suffix);
+    add('],"captureComplete":true,"verifiedCommittedBytes":' + APPIMAGE_STOCK_REPEAT_BYTES + '}\n');
+    add('],"summary":{"captures":1,"complete":1,"incomplete":0,"verifiedCommittedBytes":' +
+        APPIMAGE_STOCK_REPEAT_BYTES + '}}\n');
+    return { bytes: length, sha256: hash.digest('hex') };
+}
+
 interface InputIdentity {
     sha256: string; size: number | bigint; mode: number | bigint;
     dev: number | bigint; ino: number | bigint; uid: number | bigint; nlink: number | bigint;
@@ -171,24 +218,29 @@ export async function runStockLongAnchors<T extends AnchorSample>(context: {
     let checkpointPrevious = -1;
     const checkpoint = async (stage: AnchorStage, i: number) => {
         const sample = await observe(stage, i);
+        mark('anchor-checkpoint-clock-order');
         assert.ok(Number.isSafeInteger(sample.elapsedMs) && sample.elapsedMs > checkpointPrevious);
         checkpointPrevious = sample.elapsedMs;
+        mark('anchor-checkpoint-operations-cutoff');
         assert.ok(performance.now() - modeStarted <= 2340000, '39 minute operations cutoff exceeded.');
         return sample;
     };
     const rounds = [];
     let warmStart = 0, measuredStart = 0, firstWarmMs = -1, firstMeasuredMs = -1, dialogOrdinal = 0;
     for (const [i, input] of inputs.entries()) {
+        mark('anchor-disk-reserve');
         await disk();
         const schedule = stockAnchorSchedule(i);
         if (i === 0) warmStart = performance.now();
         if (i === STOCK_ANCHOR_WARM) {
+            mark('anchor-warm-clock-bound');
             assert.ok(checkpointPrevious - firstWarmMs >= 300000, 'Productive warm-up incomplete.');
             measuredStart = performance.now();
         }
         const target = (schedule.measured ? measuredStart : warmStart) + schedule.offset;
         const wait = Math.ceil(target - performance.now());
         if (wait > 0) await sleep(wait);
+        mark('anchor-admission-reserve');
         assert.ok(performance.now() - modeStarted <= 2295000, 'No reserve to begin another anchor.');
         const samples = [await checkpoint('anchor-ready', i)];
         if (i === 0) firstWarmMs = samples[0].elapsedMs;
@@ -221,36 +273,10 @@ export async function runStockLongAnchors<T extends AnchorSample>(context: {
             await checkCatalog();
             samples.push(await checkpoint('anchor-capture-joined', i));
             mark('live-reference-encoder');
-            // Reference reads the known input chunks and the *actual* sealed capture metadata.
-            // It never reads the saved report or opens a competing production store.
-            const reference = {
-                async pin() { return { through: capture.sequence, async release() {} }; },
-                async page() { return { records: [capture], next: null }; },
-                async *read(id: string) {
-                    assert.equal(id, capture.id);
-                    yield { type:'metadata', capture };
-                    for (let observation = 0; observation < observations; observation++)
-                        for (let offset = 0; offset < chunk.length; offset += CAPTURE_STORAGE.frameBytes) {
-                            const bytes = chunk.slice(offset, offset + CAPTURE_STORAGE.frameBytes);
-                            yield { type:'frame', frame:{
-                                observation, receivedAt:stamp, stream:'serial', offset,
-                                totalBytes:chunk.length, bytes, crc32:frameCrc(bytes),
-                            } };
-                        }
-                },
-            } as unknown as CaptureRepository;
-            const digest = createHash('sha256');
-            let refBytes = 0;
-            for await (const bytes of streamCaptureReport(reference,'json',{
-                ids:[capture.id], title:'Selected Serial captures',
-            })) {
-                refBytes += bytes.length;
-                assert.ok(refBytes <= 128 * 1024 ** 2);
-                digest.update(bytes);
-            }
+            // Use only the known input and the owned, rechecked sealed capture metadata.
             const record = {
-                input:{ captureId: capture.id, rawBytes:capture.committedBytes, rawSHA256:raw.digest('hex') },
-                saved:{bytes:refBytes,sha256:digest.digest('hex')},
+                input: { captureId: capture.id, rawBytes: capture.committedBytes, rawSHA256: raw.digest('hex') },
+                saved: expectedStockAnchorJson(capture, chunk),
             };
             captureRecords.push(record);
             const row = view.locator('tr[data-capture-id="' + record.input.captureId + '"]');
@@ -366,14 +392,21 @@ export async function runStockLongAnchors<T extends AnchorSample>(context: {
 
         assert.ok(!seenCaptureIds.has(capture.id) && !seenRaw.has(record.input.rawSHA256) && !seenSaved.has(saved.sha256));
         seenCaptureIds.add(capture.id); seenRaw.add(record.input.rawSHA256); seenSaved.add(saved.sha256);
-        if (i % 10 === 0) console.log('HUB_STOCK_LONG_ANCHOR_JOINED=' + i);
+        if (i % 10 === 0) {
+            console.log('HUB_STOCK_LONG_ANCHOR_JOINED=' + i);
+            console.log('HUB_STOCK_LONG_ANCHOR_TIMING=' + [i, samples[0].elapsedMs,
+                samples.at(-1)!.elapsedMs].join(':'));
+        }
     }
+    mark('anchor-final-dialog-ordinals');
     assert.equal(dialogOrdinal, destinationFiles.length);
     const measuredMs = checkpointPrevious - firstMeasuredMs;
     const warmMs = rounds[STOCK_ANCHOR_WARM - 1].samples.at(-1)!.elapsedMs - firstWarmMs;
+    mark('anchor-final-clock-window');
     assert.ok(warmMs >= 300000);
     assert.ok(measuredMs >= 1800000 && measuredMs <= 1980000);
     assert.ok(performance.now() - modeStarted <= 2340000);
+    mark('anchor-normal-dialog-restore');
     await desktop.evaluate((_e, key) => (globalThis as typeof globalThis & Record<string, Observer>)[key].restore(), bridge);
     await assertDeniedUnchanged();
     assert.ok(performance.now() - modeStarted <= 2340000);

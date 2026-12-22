@@ -111,7 +111,7 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-long-cancel-bytes-20261222');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-long-oracle-cadence-20261222');
     assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-long-mixed-v1');
     const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
     assert.ok(mode === 'normal' || mode === 'selective-forced');
@@ -348,6 +348,7 @@ async function main() {
         assert.equal(process.ppid,1);
         type NamespaceRow={pid:number;parent:number;pgid:number;sid:number;startTicks:string;zombie:boolean;};
         const namespaceCheck = (stage:string, rows: {pid:number;startTicks:string}[]) => {
+            phase = 'linux-pid1-request';
             const line=Buffer.from(stage+'\n');
             assert.equal(writeSync(requestFd,line),line.length);
             const bytes=Buffer.alloc(16384);
@@ -357,12 +358,14 @@ async function main() {
                 if(bytes[used]===10)break;
             }
             assert.ok(used>0&&used<bytes.length);
+            phase = 'linux-pid1-reply-shape';
             const check=JSON.parse(bytes.subarray(0,used).toString('ascii')) as { stage:string; rows:NamespaceRow[] };
             assert.equal(check.stage,stage);
             assert.ok(Array.isArray(check.rows)&&check.rows.length>=3&&check.rows.length<=96);
             assert.equal(check.rows[0].pid,1);
             assert.equal(new Set(check.rows.map(r=>r.pid)).size,check.rows.length);
             assert.ok(check.rows.some(r=>r.pid===process.pid&&r.parent===1&&!r.zombie));
+            phase = 'linux-pid1-live-identity';
             for(const row of rows)
                 assert.ok(check.rows.some(r=>r.pid===row.pid&&r.startTicks===row.startTicks&&!r.zombie));
         };
@@ -374,6 +377,7 @@ async function main() {
         let originalRenderer: unknown;
         let reloadedRenderer: unknown;
         const checkpoint = async (stage: Stage) => {
+            phase = 'linux-exact-window-process-role';
             const pids = await desktop.evaluate(({ app, BrowserWindow }) => {
                 const windows = BrowserWindow.getAllWindows();
                 if (
@@ -404,9 +408,10 @@ async function main() {
                 ? await collectStockQuiescentGc(desktop, page, pids,
                     (state) => { possiblyBusy = state; }, (value) => { phase = value; })
                 : null;
-            phase = 'linux-procfs-census';
+            phase = 'linux-procfs-role-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
+            phase = 'linux-main-memory-shape';
             const liveMain = await desktop.evaluate(() => ({
                 pid:process.pid, memory:process.memoryUsage(),
             }));
@@ -415,6 +420,7 @@ async function main() {
                 assert.ok(Number.isSafeInteger(liveMain.memory[key]) && liveMain.memory[key]>=0);
             let rendererV8: {usedSize:number; totalSize:number}|null = null;
             if (cdp) {
+                phase = 'linux-renderer-memory-shape';
                 const heap = await cdp.send('Runtime.getHeapUsage').catch(() => null);
                 if (heap) {
                     assert.ok(Number.isSafeInteger(heap.usedSize)&&heap.usedSize>0&&
@@ -423,12 +429,14 @@ async function main() {
                     rendererV8 = {usedSize:heap.usedSize,totalSize:heap.totalSize};
                 }
             }
+            phase = 'linux-census-operations-cutoff';
             const elapsedMs = Math.round(performance.now() - started);
             assert.ok(performance.now() - modeStarted <= 2340000);
             const sample = {stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
                 gc,rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
                     ['heapUsed','heapTotal','arrayBuffers','external']};
             if (stage.startsWith('anchor-')) {
+                phase = 'linux-anchor-census-journal-bounds';
                 const raw = Buffer.from(JSON.stringify({ordinal:anchorRows,...sample})+'\n');
                 assert.ok(raw.length > 0 && raw.length <= 65536 && anchorBytes + raw.length <= 32*1024**2);
                 await fs.appendFile(anchorCensusPath, raw, {flag:anchorRows === 0 ? 'wx' : 'a', mode:0o600});

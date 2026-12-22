@@ -1,7 +1,7 @@
 name: Stock AppImage private PID paired normal/selective forced stock mixed workload
 on:
     push:
-        branches: [ci/v060-appimage-stock-paired-long-cancel-bytes-20261222]
+        branches: [ci/v060-appimage-stock-paired-long-oracle-cadence-20261222]
 permissions:
     contents: read
 jobs:
@@ -30,8 +30,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 6548a1769f4a2b9a5a71cf80fddc8d68c06aeda3
-                  test "$(git rev-parse HEAD^^{tree})" = e2a484134d71b187a8e55367445f70edeac83db6
+                  test "$(git rev-parse HEAD^)" = e0acf707f70365909fe61861938cd5597f0b5228
+                  test "$(git rev-parse HEAD^^{tree})" = 2a55fdcef37b0de5e05676408d7fd63d14bf1196
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py tests/fixtures/appimage-stock-long-anchors.mts tests/native-appimage-stock-measured.diagnostic.mts)
                   test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
                   test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
