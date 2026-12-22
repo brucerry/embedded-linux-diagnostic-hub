@@ -17,19 +17,28 @@ interface PortableIdentity {
     pid: number;
     parent: number;
     packaged: boolean;
+    ready: boolean;
     version: string;
     wrapper: string | undefined;
     executable: string;
 }
 const identityExpression =
     '(() => { const { app } = require("electron"); return {' +
-    'pid: process.pid, parent: process.ppid, packaged: app.isPackaged,' +
+    'pid: process.pid, parent: process.ppid, packaged: app.isPackaged, ready: app.isReady(),' +
     'version: app.getVersion(), wrapper: process.env.PORTABLE_EXECUTABLE_FILE, executable: process.execPath }; })()';
 const normalQuitExpression =
     '(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); return true; })()';
 
 async function portableIdentity(url: string, version: string, wrapper: string, parent?: number) {
+    // Before Electron applies package.json, getVersion can expose the four-part PE resource.
+    // Wait for initialization, then require the exact selected application version.
+    await expect
+        .poll(() => portableInspectorEvaluate<boolean>(url, 'require("electron").app.isReady()'), {
+            timeout: 10000,
+        })
+        .toBe(true);
     const facts = await portableInspectorEvaluate<PortableIdentity>(url, identityExpression);
+    assert.equal(facts.ready, true);
     assert.equal(facts.packaged, true);
     assert.equal(facts.version, version);
     assert.ok(Number.isSafeInteger(facts.pid) && facts.pid > 0);

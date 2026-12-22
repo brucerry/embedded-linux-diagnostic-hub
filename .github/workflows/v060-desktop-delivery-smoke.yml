@@ -1,7 +1,7 @@
-name: Windows stock wrapper update and retained native exit handle
+name: Windows stock wrapper initialized version and retained native exit
 on:
     push:
-        branches: [ci/v060-windows-ordinary-exit-20261222]
+        branches: [ci/v060-windows-ready-exit-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,8 +25,11 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = c8102344b0d7c6fd273200b143ee8f93445beeef
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/windows-portable-exit-observer.ps1 tests/windows-update-handoff-smoke.ts)
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-ready-exit-20261222
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = c0233fe04ca865cfc6780dca7ecd3321a0d02194
+                  test "$(git rev-parse HEAD^^{tree})" = dc92f6a50509f88706afaf9ed881557e0b50cb21
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/windows-update-handoff-smoke.ts)
             - name: Establish physical temporary directory for native tests
               shell: pwsh
               run: |
