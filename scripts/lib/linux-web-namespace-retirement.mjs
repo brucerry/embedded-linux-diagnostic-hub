@@ -422,7 +422,50 @@ export async function observeLinuxWebRetirement({
     let startup, activePids;
     try {
         mark('archive-startup-observation');
-        startup = await observe(page, browser.version());
+        const sample = async () => {
+            const verify = async () => {
+                const row = await processIdentity(child.pid);
+                assert.equal(row.parent, first.parent);
+                assert.equal(row.startTicks, first.startTicks);
+                assert.ok(!['Z', 'X'].includes(row.state));
+            };
+            await verify();
+            const statusHandle = await fs.open(
+                '/proc/' + child.pid + '/status',
+                constants.O_RDONLY | constants.O_NOFOLLOW,
+            );
+            let raw;
+            try {
+                const bytes = Buffer.alloc(65537);
+                let offset = 0;
+                while (offset < bytes.length) {
+                    const result = await statusHandle.read(
+                        bytes,
+                        offset,
+                        bytes.length - offset,
+                        null,
+                    );
+                    if (!result.bytesRead) break;
+                    offset += result.bytesRead;
+                }
+                assert.ok(offset > 0 && offset < bytes.length);
+                raw = bytes.subarray(0, offset).toString('ascii');
+            } finally {
+                await statusHandle.close();
+            }
+            await verify();
+            const rows = [...raw.matchAll(/^VmRSS:\s+(\d+) kB$/gm)];
+            assert.equal(rows.length, 1);
+            const bytes = Number(rows[0][1]) * 1024;
+            assert.ok(Number.isSafeInteger(bytes) && bytes > 0);
+            return {
+                role: 'direct-browser-process-only',
+                pid: child.pid,
+                startTicks: first.startTicks,
+                rssBytes: bytes,
+            };
+        };
+        startup = await observe(page, browser.version(), sample);
         assert.ok(Buffer.isBuffer(startup) && startup.length > 0 && startup.length <= 1024 ** 2);
         assert.equal(page.isClosed(), true, 'Startup producer did not retire its admitted page.');
         mark('active-namespace-census');

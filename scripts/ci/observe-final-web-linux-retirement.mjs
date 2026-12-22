@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
+import { observeWebStockHistoricalReport } from '../lib/web-stock-historical-report.mjs';
 import { createOwnedWebFiles } from '../lib/owned-web-files.mjs';
 import {
     readFinalWebStartupInput,
@@ -47,6 +48,7 @@ async function run() {
     phase = 'output-directory';
     const out = path.join(root, path.dirname(selection));
     assert.equal(await fs.realpath(out), out);
+    let workload;
     const { startup, retirement } = await observeLinuxWebRetirement({
         engine,
         type: engines[engine],
@@ -57,8 +59,16 @@ async function run() {
         onPhase: (value) => {
             phase = value;
         },
-        observe: async (page, browserVersion) => {
-            const result = await produceFinalWebStartupCase(input, page, undefined, engine);
+        observe: async (page, browserVersion, sampleBrowser) => {
+            const result = await produceFinalWebStartupCase(
+                input,
+                page,
+                undefined,
+                engine,
+                async (admitted) => {
+                    workload = await observeWebStockHistoricalReport(admitted, sampleBrowser);
+                },
+            );
             const checked = verifyFinalWebStartupCase(result.bytes, input, browserVersion, engine);
             assert.equal(checked.releaseAcceptance, false);
             return result.bytes;
@@ -74,6 +84,20 @@ async function run() {
         Buffer.from(JSON.stringify(retirement) + '\n'),
         { flag: 'wx' },
     );
+    assert.ok(workload);
+    const bytes = Buffer.from(
+        JSON.stringify({
+            ...workload,
+            engine,
+            observer: input.observer,
+            selectedSource: input.context,
+            archiveSHA256: JSON.parse(startup).observation.archive.sha256,
+            startupSHA256: retirement.startupSHA256,
+        }) + '\n',
+    );
+    await files.filesystem.writeFile(path.join(out, engine + '-historical-report-io.json'), bytes, {
+        flag: 'wx',
+    });
     phase = 'output-custody';
     files.owner.assertSettled();
     console.log(

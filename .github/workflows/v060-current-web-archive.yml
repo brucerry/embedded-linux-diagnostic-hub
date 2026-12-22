@@ -1,7 +1,7 @@
 name: Same-run canonical Web archive and native namespace evidence
 on:
     push:
-        branches: [ci/v060-web-outer-startup-20261222]
+        branches: [ci/v060-web-stock-report-io-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,17 +25,18 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 858ecb96bcadabcae215abe1b74791a0ea51bda5
-                  test "$(git rev-parse HEAD^^{tree})" = 8bfb7ed328a02026b7af7c32cbb4fa02ce453b68
+                  test "$(git rev-parse HEAD^)" = 4e7b2b48d3cd48188e3090cac3449e9ae5bddf82
+                  test "$(git rev-parse HEAD^^{tree})" = 2fd178dfe482ca918cdff65347090af8c220dd21
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-current-web-archive.yml \
                     M scripts/ci/build-current-web-retirement.mjs \
-                    M scripts/lib/final-web-startup-evidence.mjs \
-                    M scripts/lib/web-same-run-stage.mjs \
-                    M tests/fixtures/final-web-startup-memory.mjs \
-                    M tests/web-same-run-stage.test.mjs)
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-outer-startup-20261222
+                    M scripts/ci/observe-final-web-linux-retirement.mjs \
+                    M scripts/lib/final-web-startup-producer.mjs \
+                    M scripts/lib/linux-web-namespace-retirement.mjs \
+                    A scripts/lib/web-stock-historical-report.mjs \
+                    A tests/web-stock-historical-report.test.mjs)
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-stock-report-io-20261222
                   grep -Fx "assert.equal(process.env.GITHUB_REF, '$GITHUB_REF');" scripts/ci/build-current-web-retirement.mjs >/dev/null
                   test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
                   test "$(id -u)" -gt 0
@@ -44,7 +45,7 @@ jobs:
               env:
                   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
             - name: Verify retirement semantic controls
-              run: node --import tsx --test tests/linux-web-namespace-retirement.test.mjs tests/web-same-run-stage.test.mjs
+              run: node --import tsx --test tests/web-stock-historical-report.test.mjs tests/linux-web-namespace-retirement.test.mjs tests/web-same-run-stage.test.mjs
             - name: Verify physical wait-only reaper controls
               shell: bash
               run: |
@@ -74,3 +75,35 @@ jobs:
                   done
             - name: Reconcile and stage exact same-run canonical bytes without qualification
               run: node scripts/ci/stage-current-web-native-evidence.mjs
+            - name: Verify three retained workload files are linked to the same startup and retirement
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import fs from 'node:fs';
+                  import { createHash } from 'node:crypto';
+                  for (const engine of ['chromium','firefox','webkit']) {
+                    const bytes = (role) => fs.readFileSync('validation/' + engine + '-' + role + '.json');
+                    const startup = bytes('startup');
+                    const work = JSON.parse(bytes('historical-report-io'));
+                    const closed = JSON.parse(bytes('namespace-retirement'));
+                    assert.equal(work.engine, engine);
+                    assert.equal(work.startupSHA256, createHash('sha256').update(startup).digest('hex'));
+                    assert.equal(work.startupSHA256, closed.startup.sha256);
+                    const direct = JSON.parse(bytes('direct-browser')).directBrowser;
+                    assert.equal(work.checkpoints.length, 4);
+                    for (const sample of work.checkpoints) {
+                      assert.equal(sample.role, 'direct-browser-process-only');
+                      assert.equal(sample.pid, direct.pid);
+                      assert.equal(sample.startTicks, direct.startTicks);
+                      assert.ok(Number.isSafeInteger(sample.rssBytes) && sample.rssBytes > 0);
+                    }
+                    assert.equal(work.observer.toolingCommit, process.env.GITHUB_SHA);
+                    assert.equal(work.observer.runId, process.env.GITHUB_RUN_ID);
+                    assert.equal(work.archiveSHA256, JSON.parse(startup).observation.archive.sha256);
+                    assert.equal(work.releaseAcceptance, false);
+                    assert.equal(closed.releaseAcceptance, false);
+                  }
+                  console.log('WEB_STOCK_HISTORICAL_REPORT_IO=three-engines-ordinary-closure-unqualified');
+                  JS
