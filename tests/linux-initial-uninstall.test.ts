@@ -125,6 +125,7 @@ const common = new Map<string, unknown>([
     ['../shared/installation.ts', installation],
     ['./installation-maintenance.ts', maintenance],
     ['./linux-transaction-model.ts', model],
+    ['./linux-menu-ownership.ts', menu],
 ]);
 const removal = execute(
     read('electron/linux-initial-uninstall.ts'),
@@ -287,7 +288,7 @@ function memory(classic = false, selectedMenu = false) {
     f.ops.unlinkOwned = (fd: number, name: string, kind: string, identity: any) => {
         const file = f.fds.get(fd).path + '/' + name,
             node = f.node(file);
-        assert.equal(name, 'entry');
+        assert.ok(name === 'entry' || (name === 'menu.desktop' && file === work(f)+'-uninstall/menu.desktop'));
         assert.equal(node.ino, identity.ino);
         assert.equal(identity.dev, 1);
         assert.equal(f.node(parent(file)).mode & 0o7777, 0o700);
@@ -370,14 +371,14 @@ function memory(classic = false, selectedMenu = false) {
         hasPending: () => Boolean(f.promptGate),
     };
     f.core = core;
-    f.run = (operation = 'uninstall-current') =>
+    f.run = (operation = 'uninstall-current', removeMenu = false) =>
         core.runLinuxPermanentSetup(
             f.plan.host,
             {
                 root: f.plan.root,
                 version: f.plan.host.version,
                 operation,
-                menu: false,
+                menu: removeMenu,
                 menuExplicit: true,
                 terminal: true,
             },
@@ -958,5 +959,52 @@ test('unexpected parent link deltas and identity replacement refuse while both s
         assert.equal(f.unlinkCalls.length, 0);
         assert.equal(f.nodes.has(f.plan.root), false);
         assert.equal(bytes(f, f.profile).toString(), 'settings-and-reports');
+    }
+});
+
+test('explicit shipping menu uninstall accepts real active initial journal, retains unrelated and profile',async()=>{
+    const f=await installed(false,true);
+    const original=bytes(f,work(f)+'/journal.json'),shortcut=f.desired.record.path;
+    const other=path.posix.join(path.posix.dirname(shortcut),'unrelated.desktop');
+    f.file(other,'foreign sentinel');
+    f.reply={status:'confirmed',menu:true};
+    const result=await f.run('uninstall-current',true);
+    assert.equal(result.status,'current-payload-removed',JSON.stringify(result));
+    assert.equal(f.promptRequests.length,1);
+    assert.equal(f.promptRequests[0].menu,true);
+    assert.match(f.promptRequests[0].detail,/reviewed shortcut/);
+    assert.equal(bytes(f,other).toString(),'foreign sentinel');
+    assert.equal(bytes(f,f.profile).toString(),'settings-and-reports');
+    assert.deepEqual(bytes(f,work(f)+'-uninstall/original-maintenance/journal.json'),original);
+    assert.equal(f.nodes.has(shortcut),false);
+    assert.equal(f.nodes.has(f.plan.root),false);
+    assert.equal(f.unlinkCalls.at(-1),work(f)+'-uninstall/menu.desktop');
+});
+test('explicit menu uninstall rejects a no-menu installation and cancellation preserves menu',async()=>{
+    for(const mode of ['no-menu','cancel','mismatched-choice']){
+        const f=await installed(false,mode!=='no-menu');
+        const baseline=snapshot(f,'/home/test'),before=f.calls.length;
+        f.reply=mode==='cancel'?{status:'cancelled'}:{status:'confirmed',menu:false};
+        const result=await f.run('uninstall-current',true);
+        assert.equal(result.status,mode==='cancel'?'cancelled':'retained-unknown',mode);
+        assert.equal(f.calls.slice(before).some(mutation),false,mode);
+        preserved(f,baseline);
+    }
+});
+
+test('shipping completed menu removal can be archived before an explicit fresh install',async()=>{
+    for(const newMenu of [false,true]){
+        const f=await installed(false,true);
+        const oldId=f.plan.installationId,oldMenu=f.desired.record.path;
+        f.reply={status:'confirmed',menu:true};
+        assert.equal((await f.run('uninstall-current',true)).status,'current-payload-removed');
+        f.reply={status:'confirmed',menu:newMenu};
+        const installedAgain=await f.run('install',newMenu);
+        assert.equal(installedAgain.status,'finished',JSON.stringify(installedAgain));
+        assert.ok(f.nodes.has(work(f)+'-removed-'+oldId+'/original-maintenance/journal.json'));
+        assert.equal(f.nodes.has(work(f)+'-uninstall'),false);
+        assert.equal(f.nodes.has(oldMenu),false);
+        assert.ok(f.nodes.has(f.plan.root+'/app/diagnostic-hub'));
+        assert.equal(bytes(f,f.profile).toString(),'settings-and-reports');
     }
 });

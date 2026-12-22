@@ -279,9 +279,9 @@ export async function runLinuxPermanentSetup(
         gate();
         state.phase = 'preparing';
         if (choices.operation === 'uninstall-current') {
-            if (choices.menu) throw Error('LINUX_UNINSTALL_INITIAL_NO_MENU_REQUIRED');
+            if (choices.menu && choices.menuExplicit !== true) throw Error('LINUX_UNINSTALL_MENU_EXPLICIT_REQUIRED');
             state.uninstall = prepareLinuxNativeUninstallDriver(
-                { host, root: choices.root },
+                { host, root: choices.root, ...(choices.menu ? {menuDataHome:dataHome} : {}) },
                 { startedMs, deadlineMs },
                 state.native.operations,
                 state.native.owner,
@@ -291,7 +291,7 @@ export async function runLinuxPermanentSetup(
             state.phase = 'prompt';
             const request = {
                 detail: state.uninstall.describe(review),
-                menu: false,
+                menu: Boolean(review.snapshot.menu),
                 deadlineMs,
                 confirmation: 'apply' as const,
             };
@@ -305,7 +305,7 @@ export async function runLinuxPermanentSetup(
                 state.phase = 'cancelled';
                 return Object.freeze({ status: 'cancelled' as const, owner });
             }
-            if (reply.status !== 'confirmed' || reply.menu !== false)
+            if (reply.status !== 'confirmed' || reply.menu !== request.menu)
                 throw Error('LINUX_PERMANENT_PROMPT_UNSETTLED');
             state.phase = 'fresh-review';
             const fresh = await state.uninstall.inspect();
