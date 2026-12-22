@@ -257,7 +257,38 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
     gate(state);
     assert.equal(observer.snapshot().pendingIO + observer.snapshot().descriptors, 0);
     let runtime;
-    if (input.runtime === true) {
+    if (input.sessionDiagnostic === true) {
+        state.phase = 'canonical-public-session-rss';
+        const lease = { owner: null, closed: false };
+        state.runtime = lease; // No failed/unknown acquisition qualifies for retirement.
+
+        const workerBundle = process.env.RUNNER_TEMP + '/hub-gateway-session-' +
+            record.context.runId + '-1/driver.mjs';
+        const workerBytes = await readCurrentGatewayBuildFile(
+            workerBundle, 1024 ** 2, input.uid, filesystem,
+        );
+        const { runCanonicalGatewaySessionRss } = await import(
+            'data:text/javascript;base64,' + workerBytes.toString('base64')
+        );
+        const task = runCanonicalGatewaySessionRss({
+            installRoot: state.prepared.installRoot,
+            nodePath: input.nodePath,
+            sourceCommit: record.context.sourceCommit,
+            archiveSHA256: record.archive.sha256,
+            origin: state.origin,
+            observer,
+            commandPorts,
+        });
+        runtime = await task;
+        lease.owner = null; // Driver joined all known CLI, fixture and request resources.
+        lease.closed = true;
+        gate(state);
+        await writeExclusive(
+            directory + '/observations/stock-gateway-public-session-rss.json',
+            Buffer.from(JSON.stringify(runtime) + '\n'),
+        );
+        gate(state);
+    } else if (input.runtime === true) {
         state.phase = 'canonical-runtime';
         const lease = { owner: null, closed: false };
         state.runtime = lease; // Before module/key/listener/child acquisition can become uncertain.
@@ -325,7 +356,7 @@ async function installAndObserve(state, input, filesystem, writeExclusive, comma
         }
     }
     state.phase = 'built-census-only';
-    if (runtime) state.phase = 'canonical-health-direct-close-observed';
+    if (runtime) state.phase = input.sessionDiagnostic ? 'canonical-public-session-direct-close-observed' : 'canonical-health-direct-close-observed';
     return {
         installation: state.installation,
         dependencyOrigin: state.origin,
@@ -341,7 +372,7 @@ export async function observeGatewayInstallFromCurrentJob() {
 export async function observeGatewayRuntimeFromCurrentJob() {
     return observeGatewayCurrentJob(true);
 }
-async function observeGatewayCurrentJob(runtime) {
+async function observeGatewayCurrentJob(runtime, sessionDiagnostic = false) {
     assert.equal(activated, false, 'Current-job install entry is one-use.');
     activated = true;
     const state = {
@@ -446,7 +477,7 @@ async function observeGatewayCurrentJob(runtime) {
         assert.equal(process.version, 'v24.22.0');
         assert.deepEqual(process.execArgv, []);
         assert.equal(process.argv.length, runtime ? 3 : 2);
-        if (runtime) assert.equal(process.argv[2], '--runtime');
+        if (runtime) assert.equal(process.argv[2], sessionDiagnostic ? '--private-session-rss-worker' : '--runtime');
         const uid = process.getuid();
         assert.ok(Number.isSafeInteger(uid) && uid > 0);
         for (const key of ['NODE_OPTIONS', 'NODE_PATH', 'ESBUILD_BINARY_PATH'])
@@ -638,6 +669,7 @@ async function observeGatewayCurrentJob(runtime) {
                 toolchainOriginals,
                 environment: npmEnvironment(environment, env),
                 runtime,
+                sessionDiagnostic,
                 runtimeDirectory,
             },
             capabilities.filesystem,
@@ -731,21 +763,37 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         }
     }
     try {
+        const sessionDiagnostic = process.argv[2] === '--private-session-rss-worker';
         const runtime = process.argv[2] === '--runtime';
-        await (runtime
-            ? observeGatewayRuntimeFromCurrentJob()
-            : observeGatewayInstallFromCurrentJob());
+        if (sessionDiagnostic) {
+            assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-gateway-stock-session-rss-20261222');
+            assert.equal(process.env.GITHUB_WORKFLOW_REF,
+                'brucerry/embedded-linux-diagnostic-hub/.github/workflows/gateway-stock-session-rss.yml@' +
+                    process.env.GITHUB_REF);
+            await observeGatewayCurrentJob(true, true);
+        } else {
+            await (runtime ? observeGatewayRuntimeFromCurrentJob() : observeGatewayInstallFromCurrentJob());
+        }
         attempted = true;
         await report(
             process.stdout,
             Buffer.from(
-                runtime
+                sessionDiagnostic
+                    ? 'HUB_GATEWAY_STOCK_PUBLIC_SESSION_RSS_WORKER_COMPLETE\n'
+                    : runtime
                     ? 'Gateway canonical install, health/auth and owned direct close observed; no SSH connection, GC or release acceptance.\n'
                     : 'Gateway canonical install census and original dependency bytes compared; built-only, no runtime/GC/release acceptance.\n',
             ),
         );
-    } catch {
+    } catch (error) {
         process.exitCode = 1;
+        const phase = error?.owner?.snapshot()?.phase;
+        if (process.argv[2] === '--private-session-rss-worker' && [
+            'current-job-inputs', 'prepare-installation', 'script-free-npm-ci',
+            'installation-census', 'dependency-origin-comparison', 'canonical-public-session-rss',
+        ].includes(phase)) {
+            process.stderr.write('HUB_GATEWAY_SESSION_WORKER_PHASE=' + phase + '\n');
+        }
         if (!attempted) {
             attempted = true;
             try {
