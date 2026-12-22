@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { isolatedGateway } from './memory-resource-gateway-process';
 import { verifyProductHostObservation } from './memory-product-current-observer';
+import { verifyProductHostObservation as verifyBoundHostObservation } from './memory-product-host-ownership';
 import type { ProductTargetControl, ProductTargetSnapshot } from './memory-product-gateway-target';
 
 /** Real product gateway in its own process plus a private synthetic authenticated SSH target. */
@@ -11,18 +12,21 @@ export async function createProductGateway(context: {
     origin: string;
     gcMode: string;
     profile: string;
+    sourceProfile?: 'candidate-native-57450758';
     emit(stage: string, data: unknown): Promise<void>;
 }) {
     assert.ok(context.profile, 'A private qualification profile identity is required.');
+    const candidate = context.sourceProfile === 'candidate-native-57450758';
+    const entry = candidate ? './memory-product-candidate-gateway-host.ts' : './memory-product-gateway-host.ts';
     const gateway = await isolatedGateway(context.origin, context.gcMode, context.emit, {
         signal: context.signal,
         workDeadlineMs: context.workDeadlineMs,
         hostFiles: {
             'gateway-node': fileURLToPath(
-                new URL('./memory-product-gateway-host.ts', import.meta.url),
+                new URL(entry, import.meta.url),
             ),
             'ssh-fixture-node': fileURLToPath(
-                new URL('./memory-product-gateway-host.ts', import.meta.url),
+                new URL(entry, import.meta.url),
             ),
         },
     });
@@ -77,11 +81,18 @@ export async function createProductGateway(context: {
             assert.ok(target.fixtureOwnership, 'Actual synthetic target snapshot is missing.');
             return {
                 product: host.productOwnership,
-                streams: verifyProductHostObservation(
-                    host.productStreamOwnership,
-                    host.productOwnership,
-                    'gateway',
-                ),
+                streams: candidate
+                    ? verifyBoundHostObservation(
+                          host.productStreamOwnership,
+                          host.productOwnership,
+                          'gateway',
+                          'candidate-native-57450758',
+                      )
+                    : verifyProductHostObservation(
+                          host.productStreamOwnership,
+                          host.productOwnership,
+                          'gateway',
+                      ),
                 target: target.fixtureOwnership as ProductTargetSnapshot,
                 services: { gateway: host.resources, target: target.resources },
                 caches: {
