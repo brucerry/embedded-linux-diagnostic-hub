@@ -13,8 +13,8 @@ import subprocess
 import sys
 import time
 
-REQUESTS = ("startup", "ready", "capture-joined", "cancel-joined", "save-joined", "retired")
-BRANCH = "refs/heads/ci/v060-appimage-stock-pid1-custody-20261222"
+REQUESTS = ("startup", "ssh-ready", "collection-joined", "ssh-closed")
+BRANCH = "refs/heads/ci/v060-appimage-stock-direct-ssh-20261222"
 DRIVER = "tests/native-appimage-stock-measured.diagnostic.mts"
 LEAF = "native-stock-census-pid1.json"
 
@@ -125,7 +125,7 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 if (failed or worker_exit != 0 or len(samples) != len(REQUESTS)
                         or any(row["exitCode"] != 0 for row in children)):
                     return 1
-                capture_file = root / "native-stock-linux-observed-census.json"
+                capture_file = root / "native-stock-linux-observed-direct-ssh.json"
                 assert not capture_file.is_symlink() and 0 < capture_file.stat().st_size <= 512*1024
                 capture_raw = capture_file.read_bytes()
                 capture_report = json.loads(capture_raw)
@@ -133,11 +133,25 @@ def inside(root: Path, custody: Path, node: str, host_scope: list[int]) -> int:
                 assert capture_report["runtime"]["sandbox"] is True
                 assert capture_report["package"]["sha256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
                 assert capture_report["releaseAcceptance"] is False
+                assert capture_report["source"]["tree"] == os.environ["HUB_TEST_SOURCE_TREE"]
+                assert capture_report["exactScope"] == "stock-AppImage-direct-loopback-ssh-collection"
+                assert capture_report["runtime"]["packageApp"] is True
+                assert capture_report["retirement"]["knownRetired"] is True
+                assert capture_report["target"]["closed"] is True
+                assert capture_report["target"]["activeClients"] == 0
+                assert capture_report["target"]["activeChannels"] == 0
+                assert capture_report["target"]["activeSockets"] == 0
+                assert capture_report["target"]["accepted"] == 1
+                assert capture_report["target"]["clients"] == 1
+                assert capture_report["collection"]["probeCount"] == 36
+                assert capture_report["collection"]["commandCount"] == 41
+                assert capture_report["collection"]["planSHA256"] == "d0c39701fdf80336dac9afa9359067812fb62a6322924d5682fffb85236b74a3"
+                assert capture_report["collection"]["resultsSHA256"] == "3e8a331e8f109e8fbac149f344593d4e812a219b3af421ad174f5ab4fdc4f987"
                 assert [v["stage"] for v in capture_report["checkpointCoverage"]] == list(REQUESTS)
                 atomically_create(
                     custody / LEAF,
                     (json.dumps({
-                        "schema":"stock-appimage-private-pid1-observation/v1",
+                        "schema":"stock-appimage-private-pid1-direct-ssh/v1",
                         "source":os.getenv("GITHUB_SHA"),"tree":os.getenv("HUB_TEST_SOURCE_TREE"),
                         "archiveSHA256":os.getenv("HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"),
                         "namespace":namespace,"outerNamespace":host_scope,"worker":worker.pid,
@@ -261,7 +275,7 @@ def main() -> int:
     assert report["archiveSHA256"] == os.environ["HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256"]
     assert [x["stage"] for x in report["checkpoints"]] == list(REQUESTS)
     print("HUB_STOCK_APPIMAGE_PID1_CENSUS_SHA256="+hashlib.sha256(raw).hexdigest())
-    print("HUB_STOCK_APPIMAGE_PID1_CENSUS_DIAGNOSTIC_PASSED")
+    print("HUB_STOCK_APPIMAGE_PID1_DIRECT_SSH_DIAGNOSTIC_PASSED")
     return 0
 
 
