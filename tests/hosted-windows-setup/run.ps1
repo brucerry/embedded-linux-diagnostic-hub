@@ -1,20 +1,26 @@
+param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-parser-20261222' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-custody-20261222' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
     -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 Add-Type -LiteralPath "$PWD/tests/hosted-windows-standard-downloader/TargetToken.cs"
 $name='Diagnostic-Hub-Windows-x64-Setup.exe'
-$archive=Get-Item -LiteralPath "$PWD/release/$name"
-$setupSha=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-$info=Get-Content -LiteralPath "$($archive.FullName).info.json" -Raw | ConvertFrom-Json
 $version=(Get-Content -LiteralPath "$PWD/package.json" -Raw | ConvertFrom-Json).version
 $tree=(& git rev-parse 'HEAD^{tree}').Trim()
-if ($LASTEXITCODE -ne 0 -or $info.sha256 -cne $setupSha -or $info.bytes -ne $archive.Length -or
-    $info.commit -cne $env:GITHUB_SHA -or $info.version -cne $version) { throw 'Exact source/package mismatch.' }
-$addon="$env:HUB_COMPILE_ROOT/build/windows_installer_authority.node"
-$addonSha=(Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Source tree unavailable.' }
+$setupSha='-'; $size='0'; $addonSha='-'
+if (-not $ProbeOnly) {
+    $archive=Get-Item -LiteralPath "$PWD/release/$name"
+    $setupSha=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $size=[string]$archive.Length
+    $info=Get-Content -LiteralPath "$($archive.FullName).info.json" -Raw | ConvertFrom-Json
+    if ($info.sha256 -cne $setupSha -or $info.bytes -ne $archive.Length -or
+        $info.commit -cne $env:GITHUB_SHA -or $info.version -cne $version) { throw 'Exact source/package mismatch.' }
+    $addon="$env:HUB_COMPILE_ROOT/build/windows_installer_authority.node"
+    $addonSha=(Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant()
+}
 $compile=Get-Content -LiteralPath "$env:HUB_COMPILE_ROOT/source-identity.json" -Raw | ConvertFrom-Json
 $selected=$compile.nodeExecutable
 $declared=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TOOL_CACHE 'node/24.22.0/x64/node.exe'))
@@ -62,12 +68,14 @@ try {
     $sources=[ordered]@{
         'node.exe'=$node
         'driver.ps1'="$PSScriptRoot/driver.ps1"
-        'install.cjs'="$PSScriptRoot/install.cjs"
-        'integrations.ps1'="$PSScriptRoot/integrations.ps1"
-        'windows_installer_authority.node'=$addon
     }
-    $sources.Add($name,$archive.FullName)
-    $sources.Add($name+'.info.json',$archive.FullName+'.info.json')
+    if (-not $ProbeOnly) {
+        $sources.Add('install.cjs',"$PSScriptRoot/install.cjs")
+        $sources.Add('integrations.ps1',"$PSScriptRoot/integrations.ps1")
+        $sources.Add('windows_installer_authority.node',$addon)
+        $sources.Add($name,$archive.FullName)
+        $sources.Add($name+'.info.json',$archive.FullName+'.info.json')
+    }
     foreach($relative in $sources.Keys) {
         $item=Get-Item -LiteralPath $sources[$relative]
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Aliased input.' }
@@ -75,9 +83,9 @@ try {
         Copy-Item -LiteralPath $item.FullName -Destination $dest
         if ((Get-FileHash -LiteralPath $dest).Hash -cne (Get-FileHash -LiteralPath $item.FullName).Hash) { throw 'Stage copy changed.' }
     }
-    $phase='standard-child'
+    $phase='start-child'
     $start=[Diagnostics.ProcessStartInfo]::new()
-    $start.FileName=Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $start.FileName=[IO.Path]::GetFullPath((Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'))
     $start.WorkingDirectory=$root
     $start.UseShellExecute=$false
     $start.UserName=$accountName
@@ -86,31 +94,69 @@ try {
     $start.LoadUserProfile=$true
     $start.RedirectStandardOutput=$true
     $start.RedirectStandardError=$true
-    foreach($arg in @('-NoLogo','-NoProfile','-File',(Join-Path $root 'driver.ps1'),$env:GITHUB_SHA,$tree,$env:GITHUB_RUN_ID,$sid,$setupSha,([string]$archive.Length),$addonSha,$version)) {
+    $start.RedirectStandardInput=$true
+    $mode=if($ProbeOnly){'probe'}else{'setup'}
+    foreach($arg in @('-NoLogo','-NoProfile','-File',(Join-Path $root 'driver.ps1'),$env:GITHUB_SHA,$tree,$env:GITHUB_RUN_ID,$sid,$setupSha,$size,$addonSha,$version,$mode)) {
         $start.ArgumentList.Add($arg)
     }
     $child=[Diagnostics.Process]::Start($start)
     if ($null -eq $child -or $child.SafeHandle.IsInvalid -or $child.SafeHandle.IsClosed) { throw 'Owned child unavailable.' }
-    $out=$child.StandardOutput.ReadToEndAsync(); $err=$child.StandardError.ReadToEndAsync()
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    $boundMs=if($ProbeOnly){15000}else{115000}
+    $phase='inspect-child'
+    $birth=$child.StartTime.ToUniversalTime().Ticks
+    $pidObserved=$child.Id
     $facts=[HubHostedTargetToken]::Observe($child)
-    if ($facts.pid -ne $child.Id -or $facts.image -ine $start.FileName -or $facts.token.userSid -cne $sid -or
+    if ($facts.pid -ne $pidObserved -or $facts.image -ine $start.FileName -or $facts.token.userSid -cne $sid -or
         $facts.token.isElevated -or $facts.token.hasAdministratorsSid -or $facts.token.elevationType -ne 1 -or
         $facts.token.integrityRid -ne 8192 -or $child.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
         throw 'Wrong child process owner/session.'
     }
-    if (-not $child.WaitForExit(115000) -or -not $out.Wait(3000) -or -not $err.Wait(3000)) { throw 'Owned observation deadline; no forced termination.' }
-    $cleanExit=$true
-    if ($out.Result.Length -gt 4096 -or $err.Result.Length -gt 4096) { throw 'Output exceeds budget.' }
-    foreach($line in (($out.Result+"`n"+$err.Result) -split '\r?\n')) {
-        if($line -cmatch '^HUB_ASSISTED_SETUP_(?:FAILURE phase=[a-z-]{1,32}|DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\})$'){ Write-Output $line }
+    Write-Output 'HUB_ASSISTED_SETUP_HOST_PHASE child-token-and-session-verified'
+    $child.StandardInput.WriteLine('GO_HUB_ASSISTED_SETUP_V1')
+    $child.StandardInput.Close()
+    $phase='observe-child'
+    $done=@($false,$false)
+    $outcome=0; $unexpectedError=$false; $lines=0; $seenChars=0
+    $channels=@($child.StandardOutput,$child.StandardError)
+    $tasks=@($channels[0].ReadLineAsync(),$channels[1].ReadLineAsync())
+    while ($watch.ElapsedMilliseconds -lt $boundMs) {
+        for ($i=0;$i -lt 2;$i++) {
+            if ($done[$i] -or -not $tasks[$i].IsCompleted) { continue }
+            $line=$tasks[$i].GetAwaiter().GetResult()
+            if ($null -eq $line) { $done[$i]=$true;continue }
+            $lines++; $seenChars+=$line.Length
+            if ($lines -gt 100 -or $seenChars -gt 8192) { throw 'Bounded child observation exceeded.' }
+            if ($i -eq 1) { $unexpectedError=$true }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_(?:CHILD_PHASE (?:entered|standard-profile|desktop|desktop-verified|node-start)|NODE_PHASE (?:preflight|native-pin|native-launch|welcome-body|application-location|options-maintenance|review|finish|normal-exit|callback-retirement|handle-release|postimage|integrations)|FAILURE phase=[a-z-]{1,32} code=[A-Z0-9_]{1,88})$') {
+                Write-Output $line
+            }
+            if ($i -eq 0 -and (($ProbeOnly -and $line -ceq 'HUB_ASSISTED_SETUP_DESKTOP_PREFLIGHT_VERIFIED') -or
+                (-not $ProbeOnly -and $line -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\}$'))) {
+                $outcome++; Write-Output $line
+            }
+            $tasks[$i]=$channels[$i].ReadLineAsync()
+        }
+        if ($done[0] -and $done[1] -and $child.HasExited) { break }
+        Start-Sleep -Milliseconds 80
     }
-    if ($child.ExitCode -ne 0 -or $err.Result.Length -ne 0 -or @($out.Result -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC ' }).Count -ne 1) { throw 'No successful observation.' }
+    $phase='observe-terminal'
+    if (-not $child.HasExited -or $child.Id -ne $pidObserved -or
+        $child.StartTime.ToUniversalTime().Ticks -ne $birth) {
+        Write-Output 'HUB_ASSISTED_SETUP_HOST_PHASE child-exit-unverified'
+        throw 'Owned observation deadline; no forced termination.'
+    }
+    $cleanExit=$done[0] -and $done[1]
+    Write-Output ('HUB_ASSISTED_SETUP_HOST_EXIT code='+$child.ExitCode+' streamsClosed='+[int]$cleanExit)
+    if (-not $cleanExit -or $child.ExitCode -ne 0 -or $unexpectedError -or $outcome -ne 1) {
+        throw 'No successful observation.'
+    }
 } catch {
     Write-Output ('HUB_ASSISTED_SETUP_HOST_FAILURE stage='+$phase)
     throw 'Assisted setup diagnostic did not pass.'
 } finally {
     if ($null -ne $child) { $child.Dispose() }
-    if ($null -ne $account -and ($cleanExit -or $phase -ne 'standard-child')) {
+    if ($null -ne $account -and ($cleanExit -or $null -eq $child)) {
         Remove-LocalUser -SID $account.SID -ErrorAction Stop
     }
     # Unknown live effects are retained on disposable host until expiry; no kill or deletion.

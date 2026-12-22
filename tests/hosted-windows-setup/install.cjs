@@ -93,7 +93,12 @@ function files(rows) {
     assert.ok(by.has(entry) && by.has('resources/app.asar'));
     return by;
 }
-let phase = 'preflight';
+let phase;
+function enter(value) {
+    phase = value;
+    console.log('HUB_ASSISTED_SETUP_NODE_PHASE ' + value);
+}
+enter('preflight');
 async function main() {
     const [commit, tree, run, sid, setupSha, setupBytes, addonSha, expectedVersion] = process.argv.slice(2);
     assert.equal(process.platform, 'win32'); assert.equal(process.arch, 'x64');
@@ -123,8 +128,9 @@ async function main() {
     const native = require(addonPath);
     const cap = native.prepareSetupInstall({ root: stage, bytes: info.bytes, sha256: setupSha, expectedInstallRoot: target });
     const invoke = async op => { const raw = await native[op](cap); return typeof raw === 'string' ? JSON.parse(raw) : raw; };
-    phase = 'native-pin';
+    enter('native-pin');
     await invoke('pinSetup'); await invoke('acquireSetupLifetime');
+    enter('native-launch');
     const root = await invoke('launchSetupProcess');
     assert.ok(root.createdByThisOwner && root.processHandleRetained && !root.processExitObserved);
     assert.match(root.creationTime100ns, /^[1-9]\d+$/); assert.ok(Number.isSafeInteger(root.pid) && root.pid > 0);
@@ -150,15 +156,15 @@ async function main() {
         throw Error('Owned expected page not observed');
     }
     for (const [i, marker] of ['welcome-body','application-location','options-maintenance'].entries()) {
-        phase = marker; await observePage(marker,'next');
+        enter(marker); await observePage(marker,'next');
         assert.ok(isMissing(target));
         const x = await invoke('requestSetupNext'); bound(x.root);
         assert.deepEqual([x.action,x.phase,x.messageReturned],['next',i,true]);
     }
-    phase = 'review'; await observePage('review','install'); assert.ok(isMissing(target));
+    enter('review'); await observePage('review','install'); assert.ok(isMissing(target));
     const install = await invoke('requestSetupReviewApply'); bound(install.root);
     assert.equal(install.action,'review-install'); assert.equal(install.messageReturned,true);
-    phase = 'finish';
+    enter('finish');
     // Worker copying may legitimately need much longer than a page transition.
     await sleep(30000);
     await observePage(null,'finish');
@@ -166,7 +172,7 @@ async function main() {
     assert.ok(mid.reviewMessageReturned && mid.reviewLeaveReported && mid.installWorkerOkReported && !mid.finishLeaveReported);
     const finish = await invoke('requestSetupFinish'); bound(finish.root,!finish.root.processExitObserved);
     assert.equal(finish.action,'finish'); assert.equal(finish.messageReturned,true);
-    phase = 'normal-exit';
+    enter('normal-exit');
     let closed;
     for (let i = 0; i < 20; i++) {
         await sleep(300);
@@ -175,11 +181,13 @@ async function main() {
         bound(result);
     }
     assert.ok(closed); bound(closed,false); assert.equal(closed.exitCode,0);
+    enter('callback-retirement');
     const final = await invoke('observeSetupCallbacks'); bound(final.root,false);
     assert.ok(final.finishMessageReturned && final.finishLeaveReported && final.reviewLeaveReported && final.installWorkerOkReported);
     assert.deepEqual(final.reportedFrames.map(x=>x.event), ['review-leave','install-worker-ok','finish-leave']);
+    enter('handle-release');
     await invoke('releaseSetupHandles');
-    phase = 'postimage';
+    enter('postimage');
     const candidate = json(path.join(target, descriptor), 4194304), installed = json(path.join(target, manifest), 4194304);
     assert.equal(candidate.sha256, info.payloadManifestSHA256);
     const { files: sourceFiles, ...sourceMeta } = candidate.value, {files: installedFiles, ...installedMeta} = installed.value;
@@ -201,7 +209,7 @@ async function main() {
     assert.ok(Array.isArray(o.integrations) && o.integrations.length===2);
     const label='Diagnostic Hub ('+id.slice(0,8)+').lnk';
     const menu=path.join(roaming,'Microsoft','Windows','Start Menu','Programs','Diagnostic Hub',label);
-    phase='integrations';
+    enter('integrations');
     const shell = path.join(process.env.WINDIR,'System32','WindowsPowerShell','v1.0','powershell.exe');
     const observe = spawnSync(shell,['-NoProfile','-NonInteractive','-File',path.join(stage,'integrations.ps1'),'-ExpectedSid',sid,'-InstallId',id,'-Menu',menu],{encoding:'utf8',timeout:12000,maxBuffer:8192,windowsHide:true});
     assert.equal(observe.status,0); assert.equal(observe.stderr,'');
@@ -216,4 +224,9 @@ async function main() {
     console.log('HUB_ASSISTED_SETUP_DIAGNOSTIC '+JSON.stringify({commit,tree,run,version:info.version,setupSha,payloadManifestSha:candidate.sha256,
        installedManifestSha:installed.sha256,payloadMembers:actual.size,reviewObserved:true,normalSetupExit:true,startMenuVerified:true,hkcuVerified:true,dedicatedProfileDeclared:true,applicationLaunched:false,releaseAcceptance:false}));
 }
-main().catch(()=>{ console.error('HUB_ASSISTED_SETUP_FAILURE phase='+phase); process.exitCode=1; });
+main().catch((problem)=>{
+    // Only existing finite native reason codes; never print the Error message or values.
+    const code = typeof problem?.code === 'string' && /^(?:CAP|SETUP|NATIVE|HOST|CREATED|STDIO|WINDOWS_NATIVE)_[A-Z0-9_]{1,80}$/.test(problem.code) ? problem.code : 'OTHER';
+    console.error('HUB_ASSISTED_SETUP_FAILURE phase='+phase+' code='+code);
+    process.exitCode=1;
+});
