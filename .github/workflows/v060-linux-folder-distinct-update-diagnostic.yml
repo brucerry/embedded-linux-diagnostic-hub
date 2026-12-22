@@ -1,14 +1,14 @@
 name: Linux folder distinct managed version update diagnostic
 on:
     push:
-        branches: [ci/v060-linux-folder-distinct-window-20261222]
+        branches: [ci/v060-linux-folder-distinct-pty-20261222]
 permissions:
     contents: read
 jobs:
     menu-removal:
         if:
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref ==
-            'refs/heads/ci/v060-linux-folder-distinct-window-20261222' && github.run_attempt
+            'refs/heads/ci/v060-linux-folder-distinct-pty-20261222' && github.run_attempt
             == 1 }}
         runs-on: ubuntu-22.04
         timeout-minutes: 48
@@ -35,12 +35,11 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 4218453567d5805e729e0d1d000c8608a0fa7843
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4368a28dc7d2df5b0b8eaf9137a9023b7e865530
+                  test "$(git rev-parse HEAD^)" = 2e4c8f693cc8f9587092d3c77d85910257f5bfc3
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 16885ba5dc992c017310258cf7f6892adc823f4b
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-linux-folder-distinct-update-diagnostic.yml \
-                    scripts/ci/linux-menu-packaged-envelope.mts \
-                    scripts/lib/linux-permanent-member-modes.mjs)
+                    scripts/ci/linux-menu-packaged-install-pty.py)
                   test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
                   export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
                   "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0

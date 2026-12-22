@@ -44,6 +44,8 @@ def run():
     success = (b'Linux setup operation completed; previous transaction artifacts remain retained.' if operation in ('install', 'repair', 'update') else b'Linux current payload and reviewed menu shortcut removed.')
     output = bytearray()
     submitted = False
+    reviewed_operation = None
+    applied_confirmations = 0
     status = None
     try:
         while time.monotonic() < deadline:
@@ -69,12 +71,14 @@ def run():
                     assert review[len(want)+36:] == ('\nPrevious payloads are retained. No Finalize or removal is performed.'
                         '\nType "apply menu" or "apply no-menu" to apply this operation;'
                         ' Enter/cancel leaves everything unchanged: ')
+                    reviewed_operation = operation
                 assert target.exists() == (operation != 'install')
                 submitted = True
                 if operation == 'busy-refuse':
                     assert os.write(master, b'\n') == 1
                 else:
                     assert os.write(master, b'apply menu\n') == 11
+                    applied_confirmations += 1
         while time.monotonic() < deadline:
             got, value = os.waitpid(pid, os.WNOHANG)
             if got == pid:
@@ -111,9 +115,11 @@ def run():
             print(details.group(0).decode('ascii'), file=sys.stderr)
         raise RuntimeError(f'PACKAGED_MENU_INSTALL_NONPASS: prompt={submitted}, status={status}, {known}')
     assert target.exists() == (operation in ('install', 'repair', 'update'))
-    if operation == 'repair':
-        print(f'PACKAGED_{operation.upper()}_STATUS exit={status} submitted={int(submitted)}')
+    if operation in ('repair', 'update'):
+        assert reviewed_operation == operation and applied_confirmations == 1
+        print(f'PACKAGED_{operation.upper()}_STATUS exit={status} submitted={applied_confirmations}')
         return
+    assert operation in ('install', 'uninstall-current') and applied_confirmations == 1
     print('PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK' if operation == 'install' else 'PACKAGED_MENU_UNINSTALL_EXPLICIT_CONFIRMATION_OK')
 
 
