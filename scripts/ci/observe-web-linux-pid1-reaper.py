@@ -173,7 +173,7 @@ def main():
     paired = os.environ.get('HUB_WEB_GATEWAY_PAIR') == '1'
     if paired:
         require(engine == 'chromium' and os.environ.get('GITHUB_REF') ==
-                'refs/heads/ci/v060-web-gateway-fingerprint-custody-20261222')
+                'refs/heads/ci/v060-web-gateway-https-stock-20261222')
         check_private_loopback()
     args = [node, '--import', 'tsx'] if paired else [node]
     witness = observe_namespace([*args, child_script, engine, selection, '--pid1-reaper-child'])
@@ -203,7 +203,10 @@ def main():
         require(pair['kind'] == 'canonical-web-gateway-stock-local-ssh-single-browser-diagnostic/v1'
                 and pair['releaseAcceptance'] is False and pair['startupSHA256'] == startup['sha256']
                 and pair['gatewayNormalDirectClose'] is True
-                and pair['gatewayObservedStatus'] == [200, 401, 403])
+                and pair['gatewayObservedStatus'] == [200, 401, 403]
+                and pair['isolatedHttpsBoundary']['closeCallbacks'] == 1
+                and pair['isolatedHttpsBoundary']['sockets'] == pair['isolatedHttpsBoundary']['handlers'] == 0
+                and pair['isolatedHttpsBoundary']['rejected'] == 0)
         result['pairedGatewayDiagnostic'] = pair_record
         result['privateLoopbackBeforeAfter'] = True
     dest = output / (engine + ('-paired-namespace-retirement.json' if paired

@@ -25,10 +25,18 @@ const phases = Object.freeze([
     'outer-web-ordinary-close',
 ]);
 const endpoints = Object.freeze(['fingerprint', 'session', 'snapshot', 'clock', 'disconnect']);
-const gateway = 'http://127.0.0.1:58731';
+export function exactPairHttpsOrigin(value) {
+    assert.equal(typeof value, 'string');
+    assert.match(value, /^https:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})$/);
+    const url = new URL(value);
+    assert.equal(url.origin, value);
+    assert.ok(Number(url.port) >= 1024 && Number(url.port) <= 65535);
+    return value;
+}
 
 export function createWebGatewayPairTrace() {
     let phase = 'outer-startup';
+    let gateway = null;
     const observed = Object.fromEntries(endpoints.map((k) => [k, 'none']));
     let fingerprintRequest = 'none',
         fingerprintTransportFailure = 'none',
@@ -66,6 +74,10 @@ export function createWebGatewayPairTrace() {
         mark(expected) {
             assert.ok(phases.includes(expected));
             phase = expected;
+        },
+        setGateway(value) {
+            assert.equal(gateway, null);
+            gateway = exactPairHttpsOrigin(value);
         },
         response,
         fingerprintRequest(method, rawURL, failed = false) {

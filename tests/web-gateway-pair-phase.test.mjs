@@ -5,19 +5,21 @@ import { createWebGatewayPairTrace } from '../scripts/lib/web-gateway-pair-phase
 
 test('pair trace reports stage and only fixed response classifications once', () => {
     const trace = createWebGatewayPairTrace();
+    assert.throws(() => trace.setGateway('http://127.0.0.1:58731'));
+    trace.setGateway('https://127.0.0.1:58731');
     const privateId = 'SECRET_SESSION_' + 'A'.repeat(17);
     assert.equal(privateId.length, 32);
     trace.mark('browser-session-and-work');
-    trace.response('POST', 'http://127.0.0.1:58731/api/fingerprint', 200);
-    trace.response('OPTIONS', 'http://127.0.0.1:58731/api/fingerprint', 200);
-    trace.response('POST', 'http://127.0.0.1:58731/api/sessions', 403);
-    trace.response('POST', 'http://127.0.0.1:58731/api/sessions/' + privateId + '/clock', 200);
-    trace.response('POST', 'http://127.0.0.1:58731/api/sessions/' + privateId + '/clock', 404);
-    trace.response('POST', 'http://127.0.0.1:58732/api/sessions/' + privateId + '/snapshot', 200);
-    trace.response('DELETE', 'http://token@127.0.0.1:58731/api/sessions/' + privateId, 200);
+    trace.response('POST', 'https://127.0.0.1:58731/api/fingerprint', 200);
+    trace.response('OPTIONS', 'https://127.0.0.1:58731/api/fingerprint', 200);
+    trace.response('POST', 'https://127.0.0.1:58731/api/sessions', 403);
+    trace.response('POST', 'https://127.0.0.1:58731/api/sessions/' + privateId + '/clock', 200);
+    trace.response('POST', 'https://127.0.0.1:58731/api/sessions/' + privateId + '/clock', 404);
+    trace.response('POST', 'https://127.0.0.1:58732/api/sessions/' + privateId + '/snapshot', 200);
+    trace.response('DELETE', 'https://token@127.0.0.1:58731/api/sessions/' + privateId, 200);
     assert.throws(() => trace.mark('UNTRUSTED'));
-    trace.fingerprintRequest('POST', 'http://127.0.0.1:58731/api/fingerprint');
-    trace.fingerprintRequest('POST', 'http://127.0.0.1:58731/api/fingerprint', true);
+    trace.fingerprintRequest('POST', 'https://127.0.0.1:58731/api/fingerprint');
+    trace.fingerprintRequest('POST', 'https://127.0.0.1:58731/api/fingerprint', true);
     trace.peerFailure('FIXTURE_DISCOVERY_RESET_UNPAIRED');
     const line = trace.failureLine();
     assert.equal(

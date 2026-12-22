@@ -7,6 +7,7 @@ import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
 import { createWebGatewayPairTrace } from '../lib/web-gateway-pair-phase.mjs';
+import { createOwnedWebPairTlsProfile } from '../lib/web-pair-tls-profile.mjs';
 import { createOwnedWebFiles } from '../lib/owned-web-files.mjs';
 import {
     readFinalWebStartupInput,
@@ -55,10 +56,7 @@ async function run() {
     assert.equal(await fs.realpath(out), out);
     const paired = process.env.HUB_WEB_GATEWAY_PAIR === '1';
     if (paired) {
-        assert.equal(
-            process.env.GITHUB_REF,
-            'refs/heads/ci/v060-web-gateway-fingerprint-custody-20261222',
-        );
+        assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-web-gateway-https-stock-20261222');
         assert.equal(
             process.env.GITHUB_WORKFLOW_REF,
             process.env.GITHUB_REPOSITORY +
@@ -68,11 +66,20 @@ async function run() {
         assert.ok(provisional && engine === 'chromium');
     }
     if (paired) activePairTrace = createWebGatewayPairTrace();
+    const tlsProfile = paired
+        ? await createOwnedWebPairTlsProfile(
+              process.env.RUNNER_TEMP,
+              process.env.HUB_PRIVATE_CERTUTIL,
+          )
+        : null;
     let pair;
     const { startup, retirement } = await observeLinuxWebRetirement({
         engine,
         type: engines[engine],
         provisionalReaperChild: provisional,
+        scopedChromiumHome: tlsProfile
+            ? { environment: tlsProfile.environment, tmp: tlsProfile.tmp }
+            : null,
         onCensusFailure: (value) => {
             failedCensus = value;
         },
@@ -96,6 +103,7 @@ async function run() {
                                   stockPage,
                                   activePairTrace,
                                   reportPairFailure,
+                                  tlsProfile,
                               );
                               activePairTrace.mark('outer-web-ordinary-close');
                           } catch (error) {
@@ -110,6 +118,7 @@ async function run() {
             return result.bytes;
         },
     });
+    if (tlsProfile) await tlsProfile.release(); // Only after the observer's ordinary direct browser close.
     phase = 'retain-startup';
     await files.filesystem.writeFile(path.join(out, engine + '-startup.json'), startup, {
         flag: 'wx',

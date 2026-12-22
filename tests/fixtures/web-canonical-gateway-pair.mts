@@ -14,6 +14,7 @@ import { readCurrentGatewayBuildFile } from '../../scripts/lib/current-gateway-b
 import { openGatewayArchiveBytes } from '../../scripts/lib/inner-archive-inspection.mjs';
 import { readStableArtifactFile } from '../../scripts/lib/stable-artifact-file.mjs';
 import { cachedSshInitialization } from '../../scripts/lib/instrumented-gateway-ssh-readiness.mjs';
+import { openWebPairTlsBoundary } from '../../scripts/lib/web-pair-tls-boundary.mjs';
 import { prepareNativeShippingGatewayTarget } from './shipping-gateway-ssh-native.mts';
 import { observeStockBrowserGatewaySession } from './web-stock-gateway-browser.mts';
 
@@ -31,6 +32,7 @@ export async function runCanonicalWebGatewayPair(
     page: Page,
     trace: PairTrace,
     reportFailure: () => void,
+    tlsProfile: { tlsFiles(): { key: Buffer; cert: Buffer } },
 ) {
     trace.mark('install-context');
     assert.equal(started, false);
@@ -162,21 +164,34 @@ export async function runCanonicalWebGatewayPair(
     // Match the canonical native Gateway fixture: only the already-reviewed,
     // exact first-connection refused host-key read reset can settle normally.
     const fixture = prepareNativeShippingGatewayTarget(ssh2, true, 'stock-browser-with-clock');
-    const runtime = await observeStockBrowserGatewaySession(
-        page,
-        { installRoot, nodePath: process.execPath },
-        {
-            observer,
-            request,
-            launch: spawn,
-            setTimer: setTimeout,
-            clearTimer: clearTimeout,
-            now: () => performance.now(),
-        },
-        fixture,
-        trace,
-        reportFailure,
-    );
+    const boundary = await openWebPairTlsBoundary({
+        ...tlsProfile.tlsFiles(),
+        origin: new URL(page.url()).origin,
+    });
+    let runtime, tlsClosure;
+    try {
+        trace.setGateway(boundary.url);
+        runtime = await observeStockBrowserGatewaySession(
+            page,
+            { installRoot, nodePath: process.execPath },
+            {
+                observer,
+                request,
+                launch: spawn,
+                setTimer: setTimeout,
+                clearTimer: clearTimeout,
+                now: () => performance.now(),
+            },
+            fixture,
+            trace,
+            reportFailure,
+            boundary.url,
+        );
+    } finally {
+        tlsClosure = await boundary.close();
+    }
+    assert.equal(tlsClosure.rejected, 0);
+    assert.ok(tlsClosure.requests > 0);
     trace.mark('pair-result-bound');
     tool.owner.assertSettled();
     // Do not include either local origin, credentials, user, session ID or filesystem locations.
@@ -191,6 +206,12 @@ export async function runCanonicalWebGatewayPair(
         export: runtime.exported,
         observedPeerCounts: runtime.peer.counts,
         observedClockUnsupported: true,
+        isolatedHttpsBoundary: tlsClosure,
+        prerequisite: {
+            runId: '51162054403',
+            jobId: '158009643155',
+            sourceCommit: '42a897ce13ad3a3f373e7ed3e5729eacc87356e3',
+        },
         gatewayNormalDirectClose: runtime.gateway.directChildClosed,
         gatewayObservedStatus: runtime.gateway.checks.map((row: any) => row.status),
         releaseAcceptance: false,

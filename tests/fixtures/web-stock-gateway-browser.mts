@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, type Page, type Request, type Response } from '@playwright/test';
 import { exactWebGatewayLoopbackOrigin } from '../../scripts/lib/diagnostic-gateway-http.mjs';
+import { exactPairHttpsOrigin } from '../../scripts/lib/web-gateway-pair-phase.mjs';
 import { startGatewayBrowserSessionDiagnostic } from '../../scripts/lib/diagnostic-gateway-runtime.mjs';
 import { assertShippingGatewaySshFixture } from './shipping-gateway-ssh.ts';
 
@@ -58,13 +59,14 @@ export async function observeStockBrowserGatewaySession(
         typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace
     >,
     reportFailure: () => void,
+    gatewayInput: string,
 ) {
     assertShippingGatewaySshFixture(fixture);
     const origin = exactWebGatewayLoopbackOrigin(new URL(page.url()).origin);
     assert.equal(await page.evaluate(() => typeof window.diagnosticHub), 'undefined');
     const lease = { fixture, runtime: null as any, closeSubmitted: false };
     retained.add(lease);
-    const gateway = 'http://127.0.0.1:58731';
+    const gateway = exactPairHttpsOrigin(gatewayInput);
     const token = randomBytes(32).toString('hex');
     let exported: ReturnType<typeof verifyBrowserGatewayExport> | undefined;
     const receiptResponse = (response: Response) =>
@@ -226,7 +228,8 @@ export async function observeStockBrowserGatewaySession(
             releaseAcceptance: false,
         };
     } catch (error) {
-        trace.peerFailure(fixture.snapshot().code);
+        const peer = fixture.snapshot();
+        if (peer.failed) trace.peerFailure(peer.code);
         reportFailure();
         if (!lease.closeSubmitted) {
             if (lease.runtime) await lease.runtime.closed;

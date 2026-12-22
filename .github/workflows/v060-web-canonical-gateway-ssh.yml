@@ -1,7 +1,7 @@
 name: Observed canonical Web plus installed Gateway stock local SSH
 on:
     push:
-        branches: [ci/v060-web-gateway-fingerprint-custody-20261222]
+        branches: [ci/v060-web-gateway-https-stock-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,32 +25,77 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = 24170feaccedbbdf3f21178d5c582da9ba2d268f
-                  test "$(git rev-parse HEAD^^{tree})" = 000fa277df95cdd89b94db92d185b85eee2dd993
+                  test "$(git rev-parse HEAD^)" = 42e7deffd12d8e9f64635a97fd723e7b124ee4a3
+                  test "$(git rev-parse HEAD^^{tree})" = fc23385cae156d6a05d1da416404159feae04ea4
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(
                     printf '%b' 'M\t.github/workflows/v060-web-canonical-gateway-ssh.yml\n' \
                     'M\tscripts/ci/build-current-web-retirement.mjs\n' \
                     'M\tscripts/ci/observe-final-web-linux-retirement.mjs\n' \
                     'M\tscripts/ci/observe-web-linux-pid1-reaper.py\n' \
+                    'M\tscripts/lib/linux-web-namespace-retirement.mjs\n' \
                     'M\tscripts/lib/web-gateway-pair-phase.mjs\n' \
+                    'A\tscripts/lib/web-pair-tls-boundary.mjs\n' \
+                    'A\tscripts/lib/web-pair-tls-profile.mjs\n' \
                     'M\tscripts/observe-gateway-current-install.mjs\n' \
-                    'M\ttests/fixtures/shipping-gateway-ssh-memory.ts\n' \
                     'M\ttests/fixtures/web-canonical-gateway-pair.mts\n' \
                     'M\ttests/fixtures/web-stock-gateway-browser.mts\n' \
-                    'M\ttests/web-gateway-pair-phase.test.mjs\n'
+                    'M\ttests/web-gateway-pair-phase.test.mjs\n' \
+                    'A\ttests/web-pair-tls-boundary.test.mjs\n'
                   )
-                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-fingerprint-custody-20261222
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-gateway-https-stock-20261222
                   test "$(id -u)" -gt 0
                   test "$(uname -m)" = x86_64
             - name: Install exact build tools without package lifecycle scripts
               run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+            - name: Admit prior exact Chromium HTTPS capability and acquire disposable tooling
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  const job = '158009643155';
+                  const response = await fetch('https://api.github.com/repos/brucerry/embedded-linux-diagnostic-hub/actions/jobs/' + job, {
+                    signal: AbortSignal.timeout(12000), redirect:'error',
+                    headers:{ Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28' },
+                  });
+                  assert.equal(response.status,200);
+                  const chunks=[];
+                  let size=0;
+                  for await (const chunk of response.body) {
+                    size+=chunk.length;
+                    assert.ok(size<=1024*1024);
+                    chunks.push(chunk);
+                  }
+                  const evidence=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                  assert.equal(String(evidence.id),job);
+                  assert.equal(String(evidence.run_id),'51162054403');
+                  assert.equal(String(evidence.run_attempt),'1');
+                  assert.equal(evidence.head_sha,'42a897ce13ad3a3f373e7ed3e5729eacc87356e3');
+                  assert.equal(evidence.name,'tls');
+                  assert.equal(evidence.status,'completed');
+                  assert.equal(evidence.conclusion,'success');
+                  JS
+                  if test -x /usr/bin/certutil; then
+                    tool=/usr/bin/certutil
+                  else
+                    mkdir -m 700 "$RUNNER_TEMP/hub-nss-tools"
+                    cd "$RUNNER_TEMP/hub-nss-tools"
+                    apt-get download libnss3-tools
+                    shopt -s nullglob
+                    packages=(libnss3-tools_*_amd64.deb)
+                    test "${#packages[@]}" = 1
+                    dpkg-deb -x "${packages[0]}" unpacked
+                    tool="$PWD/unpacked/usr/bin/certutil"
+                    test -f "$tool" && test -x "$tool" && test ! -L "$tool"
+                  fi
+                  printf 'HUB_PRIVATE_CERTUTIL=%s\n' "$tool" >>"$GITHUB_ENV"
             - name: Validate Gateway and namespace evidence controls
               run: >-
                   node --import tsx --test tests/diagnostic-gateway-http.test.ts
                   tests/diagnostic-gateway-runtime.test.ts tests/shipping-gateway-ssh.test.ts
                   tests/linux-web-namespace-retirement.test.mjs tests/web-same-run-stage.test.mjs
-                  tests/web-gateway-pair-phase.test.mjs
+                  tests/web-gateway-pair-phase.test.mjs tests/web-pair-tls-boundary.test.mjs
             - name: Build canonical Web and Gateway artifacts in the same selected job
               shell: bash
               run: |

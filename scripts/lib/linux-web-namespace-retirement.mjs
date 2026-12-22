@@ -332,6 +332,7 @@ export async function observeLinuxWebRetirement({
     onPhase = () => {},
     onCensusFailure = () => {},
     provisionalReaperChild = false,
+    scopedChromiumHome = null,
 }) {
     let firstFailed = false;
     const mark = (phase) => {
@@ -369,11 +370,27 @@ export async function observeLinuxWebRetirement({
     const owner = {};
     held.add(owner);
     mark('engine-launch');
-    const server = await type.launchServer({
-        headless: true,
-        host: '127.0.0.1',
-        ...(engine === 'chromium' ? { chromiumSandbox: true, channel: 'chromium' } : {}),
-    });
+    let server;
+    const priorTemp = process.env.TMPDIR;
+    if (scopedChromiumHome) {
+        assert.ok(provisionalReaperChild && engine === 'chromium');
+        assert.equal(scopedChromiumHome.environment.TMPDIR, scopedChromiumHome.tmp);
+        assert.equal(await fs.realpath(scopedChromiumHome.tmp), scopedChromiumHome.tmp);
+        process.env.TMPDIR = scopedChromiumHome.tmp;
+    }
+    try {
+        server = await type.launchServer({
+            headless: true,
+            host: '127.0.0.1',
+            ...(engine === 'chromium' ? { chromiumSandbox: true, channel: 'chromium' } : {}),
+            ...(scopedChromiumHome ? { env: scopedChromiumHome.environment } : {}),
+        });
+    } finally {
+        if (scopedChromiumHome) {
+            if (priorTemp === undefined) delete process.env.TMPDIR;
+            else process.env.TMPDIR = priorTemp;
+        }
+    }
     owner.server = server;
     mark('direct-child-handle');
     const child = server.process();
@@ -393,6 +410,21 @@ export async function observeLinuxWebRetirement({
             (arg) => !/^--(?:no-sandbox|disable-setuid-sandbox)(?:=|$)/.test(arg),
         ),
     );
+    if (scopedChromiumHome) {
+        assert.ok(
+            child.spawnargs.every(
+                (flag) =>
+                    !/^--(?:ignore-certificate-errors(?:-spki-list)?|disable-web-security|allow-insecure-localhost)(?:=|$)/.test(
+                        flag,
+                    ),
+            ),
+        );
+        const dirs = child.spawnargs.filter((flag) => flag.startsWith('--user-data-dir='));
+        assert.equal(dirs.length, 1);
+        const directory = dirs[0].slice('--user-data-dir='.length);
+        assert.ok(directory.startsWith(scopedChromiumHome.tmp + '/'));
+        assert.equal(await fs.realpath(directory), directory);
+    }
     mark('direct-child-stat');
     const first = await processIdentity(child.pid);
     assert.equal(first.parent, anchor.pid);
