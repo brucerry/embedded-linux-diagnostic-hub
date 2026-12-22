@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync } from 'node:fs';
-import { nativeProbeResult } from './windows-stock-native-fast-result.mjs';
+import { nativeProbeResult, nativeFailureMarker } from './windows-stock-native-fast-result.mjs';
 let phase='preflight';
-const phaseSet=new Set(['preflight','self-image','self-token','self-session','parent-id','target-handle','target-birth','target-image','target-wait','target-running','target-token','target-memory','target-recheck']);
+let tokenStage: string | undefined;
 async function sha(file:string) {
     const h=createHash('sha256');let size=0;
     for await(const bytes of createReadStream(file)) {
@@ -30,8 +30,8 @@ async function probe(helper:string,digest:string,operation:'sample'|'retired',cr
         if(overflow) {phase='native-output-cap';assert.fail('Native output bound exceeded.');}
         const stderr=Buffer.concat(captured[1]).toString('utf8');
         if(closed.code!==0||closed.signal!==null) {
-            const match=/^HUB_WINDOWS_NATIVE_PROBE_FAIL=([a-z-]+)\r?\n?$/.exec(stderr);
-            phase=match&&phaseSet.has(match[1])?'native-'+match[1]:'native-child-exit';
+            const failure=nativeFailureMarker(stderr);
+            phase=failure.phase;tokenStage=failure.tokenStage;
             assert.fail('Native child refused.');
         }
         if(stderr.length!==0) {phase='native-stderr';assert.fail('Unexpected native stderr.');}
@@ -43,7 +43,7 @@ async function main(){
     assert.equal(readFileSync(0,'utf8'),'RUN_HUB_STOCK_MEMORY\r\n');
     assert.equal(process.platform,'win32');assert.equal(process.arch,'x64');
     assert.equal(process.env.GITHUB_REPOSITORY,'brucerry/embedded-linux-diagnostic-hub');
-    assert.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-windows-stock-native-fast-20261223');
+    assert.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-windows-stock-native-token-trace-20261223');
     assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
     assert.equal(process.argv.length,2);
     const own=process.env.HUB_TEST_NODE_IMAGE, ownDigest=process.env.HUB_TEST_NODE_SHA;
@@ -62,5 +62,5 @@ async function main(){
     console.log('HUB_WINDOWS_STOCK_MEMORY=native-fast-three-probes');
 }
 void main().catch(()=>{
-    process.exitCode=1;console.error('HUB_WINDOWS_STOCK_NATIVE_PHASE='+phase+' STATUS=nonpass');
+    process.exitCode=1;console.error('HUB_WINDOWS_STOCK_NATIVE_PHASE='+phase+' STATUS=nonpass'+(tokenStage?' TOKEN_STAGE='+tokenStage:''));
 });

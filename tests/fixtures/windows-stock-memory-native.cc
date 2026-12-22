@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <cwchar>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -56,10 +57,16 @@ uint64_t birth(HANDLE process) {
     require(value>0 && value<=static_cast<uint64_t>(std::numeric_limits<int64_t>::max()));
     return value;
 }
-std::vector<BYTE> tokenInfo(HANDLE token,TOKEN_INFORMATION_CLASS type) {
-    std::vector<BYTE> data(65536);
+// Fixed-size scalar queries deliberately match the verified retained C# observer.
+// Dynamic SID buffers retain their stricter in-buffer SID checks.
+const char* tokenStage="none";
+std::vector<BYTE> tokenInfo(HANDLE token,TOKEN_INFORMATION_CLASS type,DWORD capacity,
+                            const char* api,const char* length) {
+    std::vector<BYTE> data(capacity);
     DWORD used=0;
-    require(GetTokenInformation(token,type,data.data(),static_cast<DWORD>(data.size()),&used)!=FALSE);
+    tokenStage=api;
+    require(GetTokenInformation(token,type,data.data(),capacity,&used)!=FALSE);
+    tokenStage=length;
     require(used>0 && used<=data.size());data.resize(used);return data;
 }
 bool safeSid(const std::vector<BYTE>& data,PSID sid) {
@@ -69,40 +76,56 @@ bool safeSid(const std::vector<BYTE>& data,PSID sid) {
     return count<=SID_MAX_SUB_AUTHORITIES && 8+4*static_cast<size_t>(count)<=data.size()-(addr-base)
         && IsValidSid(sid)!=FALSE;
 }
-void sameSid(const std::vector<BYTE>& data,PSID actual,const wchar_t* expected) {
+void sameSid(const std::vector<BYTE>& data,PSID actual,const wchar_t* expected,
+             const char* bounds,const char* parse,const char* matchStage) {
+    tokenStage=bounds;
     require(safeSid(data,actual));
+    tokenStage=parse;
     PSID parsed=nullptr;
     require(ConvertStringSidToSidW(expected,&parsed)!=FALSE);
     bool match=EqualSid(actual,parsed)!=FALSE;
     LocalFree(parsed);
+    tokenStage=matchStage;
     require(match);
 }
 void requireStandardToken(HANDLE process) {
+    tokenStage="open";
     HANDLE raw=nullptr;require(OpenProcessToken(process,TOKEN_QUERY,&raw)!=FALSE);Handle token(raw);
-    auto user=tokenInfo(token.h,TokenUser);
+    auto user=tokenInfo(token.h,TokenUser,65536,"user-api","user-length");
     require(user.size()>=sizeof(TOKEN_USER));
     auto actual=reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
-    sameSid(user,actual,env(L"HUB_TEST_NODE_STANDARD_SID").c_str());
-    auto elevation=tokenInfo(token.h,TokenElevation);
+    tokenStage="user-expected";
+    sameSid(user,actual,env(L"HUB_TEST_NODE_STANDARD_SID").c_str(),"user-sid-bounds","user-sid-parse","user-sid-match");
+    static_assert(sizeof(TOKEN_ELEVATION)==sizeof(DWORD));
+    static_assert(sizeof(TOKEN_ELEVATION_TYPE)==sizeof(DWORD));
+    auto elevation=tokenInfo(token.h,TokenElevation,static_cast<DWORD>(sizeof(TOKEN_ELEVATION)),"elevation-api","elevation-length");
     require(elevation.size()==sizeof(TOKEN_ELEVATION));
+    tokenStage="elevation-value";
     require(reinterpret_cast<const TOKEN_ELEVATION*>(elevation.data())->TokenIsElevated==0);
-    auto kind=tokenInfo(token.h,TokenElevationType);
+    auto kind=tokenInfo(token.h,TokenElevationType,static_cast<DWORD>(sizeof(TOKEN_ELEVATION_TYPE)),"elevation-type-api","elevation-type-length");
     require(kind.size()==sizeof(TOKEN_ELEVATION_TYPE));
+    tokenStage="elevation-type-value";
     require(*reinterpret_cast<const TOKEN_ELEVATION_TYPE*>(kind.data())==TokenElevationTypeDefault);
-    auto integrity=tokenInfo(token.h,TokenIntegrityLevel);
+    auto integrity=tokenInfo(token.h,TokenIntegrityLevel,65536,"integrity-api","integrity-length");
     require(integrity.size()>=sizeof(TOKEN_MANDATORY_LABEL));
-    sameSid(integrity,reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(integrity.data())->Label.Sid,L"S-1-16-8192");
-    auto groups=tokenInfo(token.h,TokenGroups);
+    sameSid(integrity,reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(integrity.data())->Label.Sid,L"S-1-16-8192",
+        "integrity-sid-bounds","integrity-sid-parse","integrity-sid-match");
+    auto groups=tokenInfo(token.h,TokenGroups,65536,"groups-api","groups-length");
     constexpr size_t begin=offsetof(TOKEN_GROUPS,Groups);
     require(groups.size()>=begin);
     auto tg=reinterpret_cast<const TOKEN_GROUPS*>(groups.data());
+    tokenStage="groups-count";
     require(tg->GroupCount<=(groups.size()-begin)/sizeof(SID_AND_ATTRIBUTES));
     BYTE admin[SECURITY_MAX_SID_SIZE]{};DWORD size=sizeof(admin);
+    tokenStage="admin-sid-build";
     require(CreateWellKnownSid(WinBuiltinAdministratorsSid,nullptr,admin,&size)!=FALSE);
     for(DWORD i=0;i<tg->GroupCount;++i) {
+        tokenStage="group-sid-bounds";
         require(safeSid(groups,tg->Groups[i].Sid));
+        tokenStage="admin-group-match";
         require(!EqualSid(admin,tg->Groups[i].Sid));
     }
+    tokenStage="none";
 }
 DWORD parentPid() {
     Handle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
@@ -120,7 +143,7 @@ int wmain(int argc,wchar_t**argv) {
     const char* phase="preflight";
     try {
         require(argc==4 && env(L"GITHUB_REPOSITORY")==L"brucerry/embedded-linux-diagnostic-hub" &&
-            env(L"GITHUB_REF")==L"refs/heads/ci/v060-windows-stock-native-fast-20261223" &&
+            env(L"GITHUB_REF")==L"refs/heads/ci/v060-windows-stock-native-token-trace-20261223" &&
             env(L"RUNNER_ENVIRONMENT")==L"github-hosted" && env(L"GITHUB_RUN_ATTEMPT")==L"1");
         require(sizeof(void*)==8);
         const std::wstring operation(argv[1]);require(operation==L"sample" || operation==L"retired");
@@ -159,7 +182,9 @@ int wmain(int argc,wchar_t**argv) {
             <<",\"privateCommitBytes\":"<<counters.PrivateUsage<<"}\n";
         return 0;
     } catch(...) {
-        std::cerr<<"HUB_WINDOWS_NATIVE_PROBE_FAIL="<<phase<<"\n";
+        std::cerr<<"HUB_WINDOWS_NATIVE_PROBE_FAIL="<<phase;
+        if(!std::strcmp(phase,"self-token") || !std::strcmp(phase,"target-token")) std::cerr<<" TOKEN_STAGE="<<tokenStage;
+        std::cerr<<"\n";
         return 1;
     }
 }

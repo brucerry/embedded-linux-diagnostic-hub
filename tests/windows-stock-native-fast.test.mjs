@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { nativeProbeResult } from './fixtures/windows-stock-native-fast-result.mjs';
+import { nativeProbeResult, nativeFailureMarker } from './fixtures/windows-stock-native-fast-result.mjs';
 const wf=readFileSync(new URL('../.github/workflows/v060-windows-stock-memory.yml',import.meta.url),'utf8');
 const cpp=readFileSync(new URL('./fixtures/windows-stock-memory-native.cc',import.meta.url),'utf8');
 const driver=readFileSync(new URL('./fixtures/windows-stock-native-fast.mts',import.meta.url),'utf8');
@@ -36,4 +36,26 @@ test('wrong identity, malformed/overflow, extra output and false states refuse',
         assert.throws(()=>nativeProbeResult('sample',bad,42));
     for (const bad of ['{"state":"pid-absent"}\n','{"state":"different-instance","x":0}\n','not json'])
         assert.throws(()=>nativeProbeResult('retired',bad,42));
+});
+
+test('native token scalar size exactly matches retained C# observer without weakening SID/role guards',()=>{
+    assert.match(cpp,/TokenElevation,static_cast<DWORD>\(sizeof\(TOKEN_ELEVATION\)\)/);
+    assert.match(cpp,/TokenElevationType,static_cast<DWORD>\(sizeof\(TOKEN_ELEVATION_TYPE\)\)/);
+    assert.match(cpp,/elevation\.size\(\)==sizeof\(TOKEN_ELEVATION\)/);
+    assert.match(cpp,/kind\.size\(\)==sizeof\(TOKEN_ELEVATION_TYPE\)/);
+    assert.match(cpp,/require\(safeSid\(data,actual\)\)/);
+    assert.match(cpp,/require\(safeSid\(groups,tg->Groups\[i\]\.Sid\)\)/);
+    assert.match(cpp,/require\(!EqualSid\(admin,tg->Groups\[i\]\.Sid\)\)/);
+    assert.match(cpp,/TokenIsElevated==0/);
+    assert.match(cpp,/==TokenElevationTypeDefault/);
+    assert.ok(wf.indexOf('[HubHostedTargetToken]::Observe($child)')<wf.indexOf('HUB_WINDOWS_STOCK_NATIVE_PARENT_STANDARD_TOKEN=confirmed'));
+});
+test('fixed token substage taxonomy cannot expose unknown token data',()=>{
+    for (const scope of ['self-token','target-token']) {
+        for(const tokenStage of ['open','user-api','user-length','user-expected','user-sid-bounds','user-sid-parse','user-sid-match','elevation-api','elevation-length','elevation-value','elevation-type-api','elevation-type-length','elevation-type-value','integrity-api','integrity-length','integrity-sid-bounds','integrity-sid-parse','integrity-sid-match','groups-api','groups-length','groups-count','admin-sid-build','group-sid-bounds','admin-group-match'])
+            assert.deepEqual(nativeFailureMarker('HUB_WINDOWS_NATIVE_PROBE_FAIL='+scope+' TOKEN_STAGE='+tokenStage+'\r\n'),{phase:'native-'+scope,tokenStage});
+    }
+    for(const bad of ['HUB_WINDOWS_NATIVE_PROBE_FAIL=self-token','HUB_WINDOWS_NATIVE_PROBE_FAIL=self-token TOKEN_STAGE=private-value','HUB_WINDOWS_NATIVE_PROBE_FAIL=target-memory TOKEN_STAGE=user-api','HUB_WINDOWS_NATIVE_PROBE_FAIL=self-token TOKEN_STAGE=user-api\nSID=private','prefix\nHUB_WINDOWS_NATIVE_PROBE_FAIL=self-token TOKEN_STAGE=user-api'])
+        assert.deepEqual(nativeFailureMarker(bad),{phase:'native-child-exit',tokenStage:undefined});
+    assert.deepEqual(nativeFailureMarker('HUB_WINDOWS_NATIVE_PROBE_FAIL=target-memory\n'),{phase:'native-target-memory',tokenStage:undefined});
 });

@@ -1,7 +1,7 @@
-name: Windows standard-user direct native memory precursor
+name: Windows standard-user direct native token observation trace
 on:
     push:
-        branches: [ci/v060-windows-stock-native-fast-20261223]
+        branches: [ci/v060-windows-stock-native-token-trace-20261223]
 permissions:
     contents: read
 jobs:
@@ -26,19 +26,19 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-native-fast-20261223
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-native-token-trace-20261223
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = 4100f21dd701867050202bb75072965f0583710e
-                  test "$(git rev-parse HEAD^^{tree})" = 39234842624b75eb128ca5f4735c9f15687c9405
+                  test "$(git rev-parse HEAD^)" = 15daa954fe7c29a028f8af08abc23b4d1c5cf312
+                  test "$(git rev-parse HEAD^^{tree})" = 9779539861ecc06403a75df8d881b9bb3676554c
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-windows-stock-memory.yml \
-                    A tests/fixtures/windows-stock-memory-native.cc \
-                    A tests/fixtures/windows-stock-native-fast-result.mjs \
-                    A tests/fixtures/windows-stock-native-fast.mts \
-                    A tests/windows-stock-native-fast.test.mjs)
+                    M tests/fixtures/windows-stock-memory-native.cc \
+                    M tests/fixtures/windows-stock-native-fast-result.mjs \
+                    M tests/fixtures/windows-stock-native-fast.mts \
+                    M tests/windows-stock-native-fast.test.mjs)
                   node --test tests/windows-stock-memory.test.mjs tests/windows-stock-native-fast.test.mjs
             - name: Use canonical runner scratch for packaging
               shell: pwsh
@@ -355,6 +355,7 @@ jobs:
                           throw 'Child token/session mismatch.'
                         }
                         if ($direct -and ((Get-FileHash -LiteralPath $stagedNode).Hash.ToLowerInvariant() -cne $nodeCopy -or (Get-FileHash -LiteralPath (Join-Path $root 'windows-stock-memory-native.exe')).Hash.ToLowerInvariant() -cne $helperCopy)) { throw 'Staged Node/helper digest changed.' }
+                        if ($direct) { Write-Output 'HUB_WINDOWS_STOCK_NATIVE_PARENT_STANDARD_TOKEN=confirmed' }
                         $child.StandardInput.WriteLine('RUN_HUB_STOCK_MEMORY')
                         $child.StandardInput.Close()
                         $readers=@($child.StandardOutput,$child.StandardError)
@@ -375,7 +376,7 @@ jobs:
                         }
                         if (-not ($child.HasExited -and $done[0] -and $done[1])) { throw 'Child did not terminate ordinarily.' }
                         if ($child.ExitCode -ne 0 -or $texts[1].Length -ne 0) {
-                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NATIVE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|native-passive-deadline|native-output-cap|native-preflight|native-self-image|native-self-token|native-self-session|native-parent-id|native-target-handle|native-target-birth|native-target-image|native-target-wait|native-target-running|native-target-token|native-target-memory|native-target-recheck|native-child-exit|native-stderr) STATUS=nonpass$' })
+                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NATIVE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|native-passive-deadline|native-output-cap|native-preflight|native-self-image|native-self-token|native-self-session|native-parent-id|native-target-handle|native-target-birth|native-target-image|native-target-wait|native-target-running|native-target-token|native-target-memory|native-target-recheck|native-child-exit|native-stderr) STATUS=nonpass(?: TOKEN_STAGE=(open|user-api|user-length|user-expected|user-sid-bounds|user-sid-parse|user-sid-match|elevation-api|elevation-length|elevation-value|elevation-type-api|elevation-type-length|elevation-type-value|integrity-api|integrity-length|integrity-sid-bounds|integrity-sid-parse|integrity-sid-match|groups-api|groups-length|groups-count|admin-sid-build|group-sid-bounds|admin-group-match))?$' })
                           if ($finite.Count -eq 1) { Write-Output $finite[0] }
                           else { Write-Output 'HUB_WINDOWS_STOCK_NATIVE_PHASE=unclassified STATUS=nonpass' }
                         }
