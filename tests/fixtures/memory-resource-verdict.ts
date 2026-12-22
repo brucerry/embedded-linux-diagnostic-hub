@@ -2,7 +2,7 @@ import {
     median,
     ownerKinds,
     viewerOwnerKinds,
-    soakCoverage,
+    requiredProductCoverage,
     viewerCoverage,
     type QualificationDriver,
 } from './memory-resource-core';
@@ -11,11 +11,13 @@ import { requireObservedClosure } from '../../scripts/lib/owned-child.mjs';
 export class QualificationBlocked extends Error {
     name = 'QualificationBlocked';
 }
-export function requirements(component: boolean, supported: string[], viewer: boolean) {
+export function requirements(
+    component: boolean, supported: string[], viewer: boolean, lane = 'gateway',
+) {
     return {
         coverage: [
             ...new Set([
-                ...(component ? supported : soakCoverage),
+                ...(component ? supported : requiredProductCoverage(lane)),
                 ...(viewer ? viewerCoverage : []),
             ]),
         ],

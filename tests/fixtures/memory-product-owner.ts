@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { observeOwnedChild } from '../../scripts/lib/owned-child.mjs';
+import { selectProductSoakTiming } from '../../scripts/lib/product-soak-contract.mjs';
 
 export interface ProductClock {
     now(): number;
@@ -13,23 +14,41 @@ export const productClock: ProductClock = {
     set: (callback, milliseconds) => setTimeout(callback, milliseconds),
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-export interface ProductJob {
-    schema: 1;
+export type NativeLongTimingProfile = {
+    id: 'native-long-v1';
+    lane: 'desktop';
+    platform: 'darwin';
+    arch: 'arm64';
+    viewer: true;
+    component: false;
+    sourceCommit: string;
+    sourceTree: string;
+    adapterSHA256: string;
+};
+export type ProductJob = {
     nonce: string;
-    budgetMs: 2400000;
     reserveMs: 60000;
     deadlineMs: number;
-}
-/** One shared deadline includes startup; the last minute admits cleanup only. */
-export function productJob(raw?: string, clock = productClock): Readonly<ProductJob> {
+} & (
+    | { schema: 1; budgetMs: 2400000; timingProfile?: never }
+    | { schema: 2; budgetMs: 20700000; timingProfile: NativeLongTimingProfile }
+);
+/** The independent parent and child must both supply the same reviewed timing profile. */
+export function productJob(
+    raw?: string,
+    clock = productClock,
+    timingProfile?: NativeLongTimingProfile,
+): Readonly<ProductJob> {
+    const timing = selectProductSoakTiming(timingProfile);
     const value = raw
         ? JSON.parse(raw)
         : {
-              schema: 1,
+              schema: timingProfile ? 2 : 1,
               nonce: randomUUID(),
-              budgetMs: 2400000,
-              reserveMs: 60000,
-              deadlineMs: clock.now() + 2400000,
+              budgetMs: timing.budgetMs,
+              reserveMs: timing.cleanupReserveMs,
+              deadlineMs: clock.now() + timing.budgetMs,
+              ...(timingProfile ? { timingProfile: { ...timingProfile } } : {}),
           };
     assert.deepEqual(Object.keys(value).sort(), [
         'budgetMs',
@@ -37,16 +56,19 @@ export function productJob(raw?: string, clock = productClock): Readonly<Product
         'nonce',
         'reserveMs',
         'schema',
+        ...(timingProfile ? ['timingProfile'] : []),
     ]);
-    assert.equal(value.schema, 1);
+    assert.equal(value.schema, timingProfile ? 2 : 1);
+    assert.deepEqual(value.timingProfile, timingProfile);
     assert.match(value.nonce, /^[a-f0-9-]{36}$/);
-    assert.equal(value.budgetMs, 2400000);
-    assert.equal(value.reserveMs, 60000);
+    assert.equal(value.budgetMs, timing.budgetMs);
+    assert.equal(value.reserveMs, timing.cleanupReserveMs);
     assert.ok(
         Number.isSafeInteger(value.deadlineMs) &&
             value.deadlineMs >= 0 &&
             value.deadlineMs <= clock.now() + value.budgetMs,
     );
+    if (timingProfile) Object.freeze(value.timingProfile);
     return Object.freeze(value);
 }
 /** Never signal the owning harness. Missing IPC/close remains an attached invalid observation. */

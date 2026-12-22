@@ -3,6 +3,7 @@ import { TextDecoder } from 'node:util';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { requireObservedClosure } from './owned-child.mjs';
+import { selectProductSoakTiming } from './product-soak-contract.mjs';
 
 export const SUPERVISOR_TIMELINE_LIMIT = 512 * 1024 ** 2;
 export const SUPERVISOR_METADATA_LIMIT = 32 * 1024;
@@ -55,7 +56,9 @@ function normalizedObserver(value) {
     assert.ok(Object.hasOwn(runtime.versions, 'node'), 'Missing own Node version.');
     for (const key of versionKeys) {
         assert.match(key, /^[A-Za-z0-9_.-]{1,64}$/);
-        text(runtime.versions[key], 256);
+        // Node reports empty versions for optional components that are not built in.
+        // Retain the exact key and empty value rather than inventing a version or omitting it.
+        text(runtime.versions[key], 256, key !== 'node');
     }
     assert.equal(runtime.versions.node, runtime.node.slice(1));
     assert.ok(Array.isArray(runtime.execArgv) && runtime.execArgv.length <= 64);
@@ -278,15 +281,40 @@ export function sourceBindingFromArguments(
     });
 }
 export function validateSupervisorJob(value, expected = value) {
-    keys(value, ['schema', 'nonce', 'budgetMs', 'reserveMs', 'deadlineMs']);
-    assert.equal(value.schema, 1);
+    const long = value?.schema === 2;
+    keys(value, [
+        'schema',
+        'nonce',
+        'budgetMs',
+        'reserveMs',
+        'deadlineMs',
+        ...(long ? ['timingProfile'] : []),
+    ]);
+    assert.equal(value.schema, long ? 2 : 1);
+    if (long)
+        assert.ok(value.timingProfile, 'Long supervisor job requires an explicit timing profile.');
+    const timing = selectProductSoakTiming(long ? value.timingProfile : undefined);
     assert.match(value.nonce, /^[a-f0-9-]{36}$/);
-    assert.equal(value.budgetMs, 2400000);
-    assert.equal(value.reserveMs, 60000);
+    assert.equal(value.budgetMs, timing.budgetMs);
+    assert.equal(value.reserveMs, timing.cleanupReserveMs);
     assert.ok(Number.isSafeInteger(value.deadlineMs) && value.deadlineMs >= 0);
     for (const field of ['schema', 'nonce', 'budgetMs', 'reserveMs', 'deadlineMs'])
         assert.equal(value[field], expected[field], 'Supervisor job identity mismatch: ' + field);
+    assert.deepEqual(value.timingProfile, expected.timingProfile);
     return value;
+}
+/** Extended jobs are collected calibration only and cannot be accepted as policy enforcement. */
+export function validateSupervisorJobBinding(job, binding) {
+    validateSupervisorJob(job);
+    assert.equal(job.nonce, binding.jobNonce);
+    if (job.schema === 2) {
+        assert.equal(binding.requestedMode, 'calibration');
+        assert.equal(binding.lane, job.timingProfile.lane);
+        assert.equal(binding.viewer, true);
+        for (const field of ['sourceCommit', 'sourceTree', 'adapterSHA256'])
+            assert.equal(binding[field], job.timingProfile[field]);
+    }
+    return job;
 }
 export function validateEvidenceReference(value, name, maximum) {
     keys(value, ['name', 'bytes', 'sha256']);
@@ -352,7 +380,7 @@ export function validateClosedChild(value, { job, binding, observer, timeline, s
     );
     assert.equal(value.kind, 'product-child-closed-timeline');
     assert.equal(value.qualification, false);
-    validateSupervisorJob(job);
+    validateSupervisorJobBinding(job, binding);
     assert.equal(
         binding.jobNonce,
         job.nonce,
@@ -379,7 +407,7 @@ export function validateClosedChild(value, { job, binding, observer, timeline, s
 }
 /** A semantic byte/reference/context check, never product or release qualification. */
 export function validateCollectedSupervisorHeader(value, { job, binding, observer, sourceBridge }) {
-    validateSupervisorJob(job);
+    validateSupervisorJobBinding(job, binding);
     validateSourceBinding(binding);
     validateHarnessObserver(observer);
     assert.equal(
@@ -515,7 +543,7 @@ export function sourceBindingTimeline(binding, observer, sourceBridge) {
             assert.equal(++identities, 1, 'Duplicate timeline identity record.');
             const identity = value.data;
             assert.ok(identity && typeof identity === 'object' && !Array.isArray(identity));
-            validateSupervisorJob(identity.productJob);
+            validateSupervisorJobBinding(identity.productJob, binding);
             assert.equal(
                 identity.productJob.nonce,
                 binding.jobNonce,

@@ -12,7 +12,7 @@ import type { QualificationDriver } from './memory-resource-core';
 import { assertMemorySample } from './memory-resource-core';
 import { validateFastIdentity, type FastIdentity } from './memory-fast-identity';
 import { requireObservedClosure } from '../../scripts/lib/owned-child.mjs';
-import { PRODUCT_SOAK_TIMING } from '../../scripts/lib/product-soak-contract.mjs';
+import { selectProductSoakTiming } from '../../scripts/lib/product-soak-contract.mjs';
 
 const hash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const calibrationProfile = (profile = 'fast') => {
@@ -38,21 +38,39 @@ export function soakAssessmentConfig(input: {
     viewer: boolean;
     component: boolean;
     requirements: ReturnType<typeof requirements>;
+    timingProfile?: {
+        id: 'native-long-v1';
+        lane: 'desktop';
+        platform: 'darwin';
+        arch: 'arm64';
+        viewer: true;
+        component: false;
+        sourceCommit: string;
+        sourceTree: string;
+        adapterSHA256: string;
+    };
 }) {
+    const timing = selectProductSoakTiming(input.timingProfile);
+    if (input.timingProfile) {
+        assert.equal(input.lane, input.timingProfile.lane);
+        assert.equal(input.viewer, input.timingProfile.viewer);
+        assert.equal(input.component, input.timingProfile.component);
+    }
     return {
+        ...(input.timingProfile ? { timingProfile: { ...input.timingProfile } } : {}),
         lane: input.lane,
         gcMode: input.gcMode,
         observer: input.observer,
-        warmupMs: PRODUCT_SOAK_TIMING.warmupMs,
-        measuredMs: PRODUCT_SOAK_TIMING.measuredMs,
-        measuredDeadlineMs: PRODUCT_SOAK_TIMING.measuredDeadlineMs,
-        minCycles: PRODUCT_SOAK_TIMING.minCycles,
+        warmupMs: timing.warmupMs,
+        measuredMs: timing.measuredMs,
+        measuredDeadlineMs: timing.measuredDeadlineMs,
+        minCycles: timing.minCycles,
         payloadBytes: 33 * 1024 ** 2,
         checkpointGrouping: 'catalog-mode/disk-records/process-instance/v1',
         ownership: {
             protocol: 'cancel-product-job/v1',
-            budgetMs: PRODUCT_SOAK_TIMING.budgetMs,
-            cleanupReserveMs: PRODUCT_SOAK_TIMING.cleanupReserveMs,
+            budgetMs: timing.budgetMs,
+            cleanupReserveMs: timing.cleanupReserveMs,
         },
         shutdownObserver: {
             cadenceMs: 250,
@@ -271,7 +289,7 @@ export async function stageReviewedPolicy(input: {
                 observer: input.config.observerMode === 'disabled' ? 'disabled' : '250ms',
                 viewer: Boolean(input.viewer),
                 component: false,
-                requirements: requirements(false, [], Boolean(input.viewer)),
+                requirements: requirements(false, [], Boolean(input.viewer), input.lane),
             }),
         );
         validateDeclaredMemoryScope(record.context.scope);

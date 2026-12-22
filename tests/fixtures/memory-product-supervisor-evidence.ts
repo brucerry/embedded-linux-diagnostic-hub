@@ -7,7 +7,7 @@ import {
     SUPERVISOR_METADATA_LIMIT,
     sourceBindingTimeline,
     validateSourceBinding,
-    validateSupervisorJob,
+    validateSupervisorJobBinding,
     validateNormalSupervisorLifecycle,
     validateClosedChild,
     validateCollectedSupervisor,
@@ -425,7 +425,7 @@ export async function writeSupervisorEvidence(
     source: SupervisorSourceContext,
     initialFailure?: unknown,
 ) {
-    validateSupervisorJob(job);
+    validateSupervisorJobBinding(job, binding);
     validateSourceBinding(binding);
     validateHarnessObserver(observer);
     assert.equal(binding.observerSHA256, harnessObserverSHA256(observer));
@@ -492,7 +492,7 @@ export async function verifySupervisorEvidence(
     io: SupervisorEvidenceIO,
     source: SupervisorSourceContext,
 ) {
-    validateSupervisorJob(job);
+    validateSupervisorJobBinding(job, binding);
     validateSourceBinding(binding);
     validateHarnessObserver(observer);
     assert.equal(binding.observerSHA256, harnessObserverSHA256(observer));

@@ -10,11 +10,13 @@ import {
     ProductRunOwner,
     observeProductOwner,
     productClock,
+    type NativeLongTimingProfile,
 } from './memory-product-owner';
 import {
     sourceBindingFromArguments,
     createHarnessObserver,
     sourceBridgePinsFromArguments,
+    validateSupervisorJobBinding,
 } from '../../scripts/lib/product-supervisor-contract.mjs';
 import { localSourceProvider } from '../../scripts/lib/committed-source-provider.mjs';
 import { syncCloseEvidence } from './memory-resource-evidence';
@@ -41,7 +43,7 @@ import {
 } from './memory-resource-core';
 import { soakAssessmentConfig, validateDeclaredMemoryScope } from './memory-resource-policy';
 import {
-    PRODUCT_SOAK_TIMING,
+    selectProductSoakTiming,
     validateSoakMeasurementWindow,
 } from '../../scripts/lib/product-soak-contract.mjs';
 import { sourceFingerprint, nodeRuntimeIdentity, sha256 } from './memory-resource-identity';
@@ -54,6 +56,41 @@ import {
     type MemoryPolicy,
     type ProcessSample,
 } from './memory-resource-verdict';
+
+async function readLongTimingProfile(
+    raw: string[],
+    args: Map<string, string>,
+    adapterPath: string,
+): Promise<NativeLongTimingProfile | undefined> {
+    const supplied = raw.filter((arg) => /^(?:--)?timing-profile(?:=|$)/.test(arg));
+    if (!supplied.length) return;
+    assert.deepEqual(supplied, ['--timing-profile=native-long-v1']);
+    assert.equal(args.get('timing-profile'), 'native-long-v1');
+    assert.equal(args.get('calibration'), '1');
+    assert.ok(!args.has('component') && !args.has('memory-policy'));
+    assert.equal(args.get('lane'), 'desktop');
+    assert.equal(args.get('viewer'), '1');
+    assert.equal(process.platform, 'darwin');
+    assert.equal(process.arch, 'arm64');
+    assert.equal(
+        path.resolve(adapterPath),
+        fileURLToPath(new URL('./memory-product-native-long-adapter.ts', import.meta.url)),
+    );
+    assert.equal(await fs.realpath(adapterPath), adapterPath);
+    const pins = sourceBridgePinsFromArguments(raw, args);
+    const profile: NativeLongTimingProfile = {
+        id: 'native-long-v1',
+        lane: 'desktop',
+        platform: 'darwin',
+        arch: 'arm64',
+        viewer: true,
+        component: false,
+        ...pins,
+        adapterSHA256: sha256(await fs.readFile(adapterPath)),
+    };
+    selectProductSoakTiming(profile);
+    return profile;
+}
 
 async function main(owner: ProductRunOwner) {
     owner.assertAdmissible();
@@ -91,6 +128,9 @@ async function main(owner: ProductRunOwner) {
     const adapterHash = createHash('sha256')
         .update(await fs.readFile(adapterPath))
         .digest('hex');
+    const timingProfile = await readLongTimingProfile(process.argv.slice(2), args, adapterPath);
+    assert.deepEqual(owner.job.timingProfile, timingProfile);
+    const timing = selectProductSoakTiming(timingProfile);
     const sourceSHA256 = args.get('source-sha256');
     assert.match(sourceSHA256 ?? '', /^[a-f0-9]{64}$/, 'Pin the composed source manifest hash.');
     assert.equal(
@@ -121,6 +161,7 @@ async function main(owner: ProductRunOwner) {
         observer,
         sourceContext,
     );
+    validateSupervisorJobBinding(owner.job, binding);
     await verifyBoundSupervisorSourceBridge(io, binding, sourceContext);
     owner.assertAdmissible();
     const timeline = await fs.open(path.join(output, 'timeline.jsonl'), 'wx');
@@ -152,7 +193,10 @@ async function main(owner: ProductRunOwner) {
             if (process.state === 'running' && process.rssBytes !== null) {
                 const key = `${process.pid}/${process.created}/${process.role}`;
                 peaks.set(key, Math.max(peaks.get(key) ?? 0, process.rssBytes));
-                assert.ok(peaks.size <= 256, 'Unbounded process churn in soak.');
+                assert.ok(
+                    peaks.size <= (timingProfile ? 1024 : 256),
+                    'Unbounded process churn in soak.',
+                );
             }
     };
     const shutdown = new ProductShutdownObserver(
@@ -207,6 +251,7 @@ async function main(owner: ProductRunOwner) {
         args.has('component'),
         driver.capabilities.supported,
         args.has('viewer'),
+        lane!,
     );
     let assessment: MemoryAssessment | undefined,
         assessmentIdentity: string | null = null,
@@ -326,6 +371,7 @@ async function main(owner: ProductRunOwner) {
                     viewer: args.has('viewer'),
                     component: args.has('component'),
                     requirements: required,
+                    timingProfile,
                 }),
             };
             assessmentIdentity = sha256(JSON.stringify(assessmentContext));
@@ -357,7 +403,7 @@ async function main(owner: ProductRunOwner) {
             samplerFailure = error;
         });
         const warmStart = performance.now();
-        while (performance.now() - warmStart < PRODUCT_SOAK_TIMING.warmupMs) {
+        while (performance.now() - warmStart < timing.warmupMs) {
             const catalogMode = warmupCycles % 2 ? 'growing' : 'constant';
             const result = await owner.run(() =>
                 driver.cycle({
@@ -384,12 +430,9 @@ async function main(owner: ProductRunOwner) {
         const warmEnd = performance.now();
         achievedWarmupMs = warmEnd - warmStart;
         const measuredStart = performance.now();
-        while (
-            performance.now() - measuredStart < PRODUCT_SOAK_TIMING.measuredMs ||
-            cycles < PRODUCT_SOAK_TIMING.minCycles
-        ) {
+        while (performance.now() - measuredStart < timing.measuredMs || cycles < timing.minCycles) {
             assert.ok(
-                performance.now() - measuredStart < PRODUCT_SOAK_TIMING.measuredDeadlineMs,
+                performance.now() - measuredStart < timing.measuredDeadlineMs,
                 'Measured deadline exceeded before minimum cycle coverage.',
             );
             const catalogMode = cycles % 2 ? 'growing' : 'constant';
@@ -435,7 +478,10 @@ async function main(owner: ProductRunOwner) {
             measuredEndMs: performance.now(),
             completedCycles: cycles,
         };
-        achievedMeasuredMs = validateSoakMeasurementWindow(measurementWindow).achievedMeasuredMs;
+        achievedMeasuredMs = validateSoakMeasurementWindow(
+            measurementWindow,
+            timingProfile,
+        ).achievedMeasuredMs;
         await emit('measurement-window', measurementWindow);
         for (const item of required.coverage)
             assert.ok(
@@ -535,7 +581,7 @@ async function main(owner: ProductRunOwner) {
     if (failure) throw failure;
 }
 async function supervise() {
-    const job = productJob();
+    const started = productClock.now();
     supervisorArguments(process.argv.slice(2), false);
     const args = argumentsOf(process.argv.slice(2));
     const expectedSource = sourceBridgePinsFromArguments(process.argv.slice(2), args);
@@ -556,6 +602,8 @@ async function supervise() {
             fileURLToPath(new URL('./memory-resource-platform.ts', import.meta.url)),
     );
     const adapterSHA256 = sha256(await fs.readFile(adapterPath));
+    const timingProfile = await readLongTimingProfile(process.argv.slice(2), args, adapterPath);
+    const job = productJob(undefined, { ...productClock, now: () => started }, timingProfile);
     const observer = createHarnessObserver(await nodeRuntimeIdentity());
     const sourceProvider = await localSourceProvider(repository);
     assert.ok(
@@ -580,6 +628,7 @@ async function supervise() {
         observer,
         sourceContext,
     );
+    validateSupervisorJobBinding(job, binding);
     await verifyBoundSupervisorSourceBridge(io, binding, sourceContext);
     let child;
     try {
@@ -644,9 +693,15 @@ async function supervise() {
 async function runChild() {
     assert.equal(process.connected, true, 'Direct product child requires its reviewed IPC owner.');
     supervisorArguments(process.argv.slice(2), true);
-    const raw = argumentsOf(process.argv.slice(2)).get('product-job');
+    const args = argumentsOf(process.argv.slice(2));
+    const raw = args.get('product-job');
     assert.ok(raw, 'Direct product child requires the shared product job identity.');
-    const owner = new ProductRunOwner(productJob(raw));
+    const adapterPath = path.resolve(
+        args.get('driver') ??
+            fileURLToPath(new URL('./memory-resource-platform.ts', import.meta.url)),
+    );
+    const timingProfile = await readLongTimingProfile(process.argv.slice(2), args, adapterPath);
+    const owner = new ProductRunOwner(productJob(raw, productClock, timingProfile));
     try {
         await main(owner);
         assert.equal(

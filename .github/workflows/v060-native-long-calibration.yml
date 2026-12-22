@@ -1,0 +1,146 @@
+name: Hub native full-viewer long calibration
+on:
+    push:
+        branches: [ci/v060-native-long-observer-20261222]
+permissions:
+    contents: read
+jobs:
+    calibration:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                gc: [normal, forced]
+        runs-on: macos-15
+        timeout-minutes: 355
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Verify exact native calibration source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(node --version)/$(node -p process.arch)" = v24.22.0/arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 1324da8834347f93569e8c9bbdd886035301a309
+                  test "$(git rev-parse HEAD^^{tree})" = 3b9043f1f40cc33c93596574ef5972cd191e577e
+                  test -z "$(git status --porcelain)"
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf "%s\n" .github/workflows/v060-native-long-calibration.yml scripts/lib/product-soak-contract.mjs scripts/lib/product-supervisor-contract.mjs tests/candidate-native-empty-rejection.diagnostic.test.mts tests/candidate-native-main-postimage.diagnostic.test.mts tests/candidate-native-reload-retirement.diagnostic.test.mts tests/candidate-profile-census.diagnostic.test.mts tests/candidate-serial-tail.diagnostic.test.mts tests/fixtures/memory-product-aggregate-contract.ts tests/fixtures/memory-product-aggregate-native.ts tests/fixtures/memory-product-candidate-capture.ts tests/fixtures/memory-product-candidate-gateway-host.ts tests/fixtures/memory-product-candidate-main-edits.ts tests/fixtures/memory-product-candidate-observer.ts tests/fixtures/memory-product-candidate-profile-census.ts tests/fixtures/memory-product-candidate-registry.ts tests/fixtures/memory-product-candidate-renderer-custody.ts tests/fixtures/memory-product-candidate-ssh.ts tests/fixtures/memory-product-candidate.vite.mts tests/fixtures/memory-product-gateway.ts tests/fixtures/memory-product-host-ownership.ts tests/fixtures/memory-product-instrument.ts tests/fixtures/memory-product-joined-report-reader.ts tests/fixtures/memory-product-native-host.ts tests/fixtures/memory-product-native-long-adapter.ts tests/fixtures/memory-product-native-main-transform.ts tests/fixtures/memory-product-native-ssh-ui.ts tests/fixtures/memory-product-owner.ts tests/fixtures/memory-product-report-settlement.ts tests/fixtures/memory-product-results-ui.ts tests/fixtures/memory-product-source-profile.ts tests/fixtures/memory-product-supervisor-evidence.ts tests/fixtures/memory-product-ui.ts tests/fixtures/memory-resource-core.ts tests/fixtures/memory-resource-native-coverage.test.ts tests/fixtures/memory-resource-policy.ts tests/fixtures/memory-resource-soak.ts tests/fixtures/memory-resource-verdict.ts tests/fixtures/native-aggregate-catalog-witness.ts tests/fixtures/native-aggregate-export-hold.ts tests/fixtures/native-candidate-catalog-retirement.ts tests/fixtures/native-long-soak-contract.test.ts tests/fixtures/native-measured-cases.test.ts tests/fixtures/native-measured-cases.ts tests/fixtures/native-measured-output-retirement.test.ts tests/fixtures/native-measured-output-retirement.ts tests/fixtures/native-selected-main-session.ts tests/fixtures/native-selected-port.ts tests/fixtures/native-selected-read-failure-driver.ts tests/fixtures/native-selected-route-retirement.test.ts tests/fixtures/native-selected-route.ts tests/fixtures/native-selected-witness.mjs tests/native-candidate-aggregate-warmup.diagnostic.mts)
+                  test "$(shasum -a 256 scripts/lib/product-soak-contract.mjs | cut -d' ' -f1)" = cd29f3c51bf0f972b89b5ddcf7609d7cee393d954e6cf5c43b3ad8c1785bfec9
+                  test "$(shasum -a 256 scripts/lib/product-supervisor-contract.mjs | cut -d' ' -f1)" = f8a8960105df534e211537bd3230cc13ec3a192bb396847c220baeb38c321c3b
+                  test "$(shasum -a 256 tests/candidate-native-empty-rejection.diagnostic.test.mts | cut -d' ' -f1)" = 91704dbb20129ce0b6ac0e8b59cabbab8f4793deea1c20de1dc4b66c2d533658
+                  test "$(shasum -a 256 tests/candidate-native-main-postimage.diagnostic.test.mts | cut -d' ' -f1)" = cdebdac11df70bde7c08cf73bb80809432621ec6aacc8a0629ea75dccaad712b
+                  test "$(shasum -a 256 tests/candidate-native-reload-retirement.diagnostic.test.mts | cut -d' ' -f1)" = 32e6cdd92bfc6bac9eb257ff93ce5d212b742bec38b3b9668d470623b485b970
+                  test "$(shasum -a 256 tests/candidate-profile-census.diagnostic.test.mts | cut -d' ' -f1)" = 828f254421c7a72e4d4f92a052eca1459a5e31b1950b759cd316d30eeb05f18e
+                  test "$(shasum -a 256 tests/candidate-serial-tail.diagnostic.test.mts | cut -d' ' -f1)" = 71eb11a87d6f51765ad643e37ba73444367574b785f92891a5ca3b24095c27be
+                  test "$(shasum -a 256 tests/fixtures/memory-product-aggregate-contract.ts | cut -d' ' -f1)" = def320f416e7c436fbef3ee7d304e4a75cf81a9c373d51f31aed13f5832b3255
+                  test "$(shasum -a 256 tests/fixtures/memory-product-aggregate-native.ts | cut -d' ' -f1)" = 3517ca8425705d334f410ffab59660d1d3319c68e74a4085083dcf6be9b06640
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-capture.ts | cut -d' ' -f1)" = 215cbde295c9794f81de0f89f29e021af010495bc8b1cb32b7399661612d4279
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-gateway-host.ts | cut -d' ' -f1)" = 20c7e2b3286a63309ab0b0a9388d317d09e9d9010a53e6425e890570a37ff4d3
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-main-edits.ts | cut -d' ' -f1)" = b9b4911757908597803db27b46787c045d58b513afb9197026d16fbe4bacba17
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-observer.ts | cut -d' ' -f1)" = 86a419f62e1d108e6905d9f1a9354469bdc305aa8d675fde2a6af329c8f3a844
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-profile-census.ts | cut -d' ' -f1)" = cbf388c28bcb5edf5843fd7ce9bae617f1bae99503a21928cdde631426b4a49b
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-registry.ts | cut -d' ' -f1)" = 4347192e3193aa01d055b7c26a3c6555751681679377b0e0a69cc738643f47c4
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-renderer-custody.ts | cut -d' ' -f1)" = 2c03768d16979d9ee5736fb04d4d0ac8ecc939c84919924fa14488d79e787991
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate-ssh.ts | cut -d' ' -f1)" = ce286b201c8b493e78fc2bacda5eaa6b0549da7a094623a1ad787077c55c6c03
+                  test "$(shasum -a 256 tests/fixtures/memory-product-candidate.vite.mts | cut -d' ' -f1)" = c6a09f5d8f82c9936bd9187c51745950fe397334dc75df801c1790d469d6cb3b
+                  test "$(shasum -a 256 tests/fixtures/memory-product-gateway.ts | cut -d' ' -f1)" = 8317333d02ddffd11b236f6eab4b54427451693630843b3b9cbde3bdb6d33fe4
+                  test "$(shasum -a 256 tests/fixtures/memory-product-host-ownership.ts | cut -d' ' -f1)" = e1eaa5fa86d5d1a072fee3bf9366f576dc499ff3e2b18200f356d0874f42486c
+                  test "$(shasum -a 256 tests/fixtures/memory-product-instrument.ts | cut -d' ' -f1)" = 58c0c5adad4db04ef32d1a996803c1d0654d02caf5b961c8631be0478fb7a8e2
+                  test "$(shasum -a 256 tests/fixtures/memory-product-joined-report-reader.ts | cut -d' ' -f1)" = f75681408ae963b93e663b1ec95432d24912fde9d87993aad55b91b73413cdbe
+                  test "$(shasum -a 256 tests/fixtures/memory-product-native-host.ts | cut -d' ' -f1)" = 65b6db56bb4131d62ddb8e1677bcf131d64a36be42c4499d6d3323ff364f69e5
+                  test "$(shasum -a 256 tests/fixtures/memory-product-native-long-adapter.ts | cut -d' ' -f1)" = 4ec4316415c4bf7f35a446123adc1a80d915a928c0ce111d7a788b42945da89a
+                  test "$(shasum -a 256 tests/fixtures/memory-product-native-main-transform.ts | cut -d' ' -f1)" = 1255e0df744d83193ce3747976b4130b477ba468a0d5f4f87ebd4c90396b43fa
+                  test "$(shasum -a 256 tests/fixtures/memory-product-native-ssh-ui.ts | cut -d' ' -f1)" = 4378cec1eeb4316170542ae513b170d49895d67def385e75f806b748c819c19a
+                  test "$(shasum -a 256 tests/fixtures/memory-product-owner.ts | cut -d' ' -f1)" = a7454596e5ab7b4d5bae212c06628551867418f478deb295715a664b0df71450
+                  test "$(shasum -a 256 tests/fixtures/memory-product-report-settlement.ts | cut -d' ' -f1)" = e41874b9cee21f81f57793100b55b6d3ec38944507559471a5bef2465037cda0
+                  test "$(shasum -a 256 tests/fixtures/memory-product-results-ui.ts | cut -d' ' -f1)" = d6d883b138b68d0194d4bea83f584a7a8d80de6b0307b58c92033205df173239
+                  test "$(shasum -a 256 tests/fixtures/memory-product-source-profile.ts | cut -d' ' -f1)" = cf355d488919e599d272e2d0d22b6d185fdc8630ba838ff6218f2eae2eb952f7
+                  test "$(shasum -a 256 tests/fixtures/memory-product-supervisor-evidence.ts | cut -d' ' -f1)" = c4097d4b5ec14b43a9607a9aceabb79085e77a440d2945c21f26ff041e06aeda
+                  test "$(shasum -a 256 tests/fixtures/memory-product-ui.ts | cut -d' ' -f1)" = 7aa813718dfa1cb91219b5c5fa0a735ef57d91199ba30c1999c2e8dac227939c
+                  test "$(shasum -a 256 tests/fixtures/memory-resource-core.ts | cut -d' ' -f1)" = bea2bec63615790bf53eae352d7b50c3f28f5a4dd71872201c1e3baf8e179541
+                  test "$(shasum -a 256 tests/fixtures/memory-resource-native-coverage.test.ts | cut -d' ' -f1)" = ee31ca29e7598e564d1c5d938b3f7aa9fde314cf4e9a04dbbb7bc673798cd0da
+                  test "$(shasum -a 256 tests/fixtures/memory-resource-policy.ts | cut -d' ' -f1)" = d7e85110ccb22b356c72c04ac95aea94bb53c3761b1e7d7ce456935544309e38
+                  test "$(shasum -a 256 tests/fixtures/memory-resource-soak.ts | cut -d' ' -f1)" = 667264cb87ed96af8c2717b4f7ef2dc4dd4aa9a7bfb4bd347c5ea5443095d220
+                  test "$(shasum -a 256 tests/fixtures/memory-resource-verdict.ts | cut -d' ' -f1)" = 670478334d179f73c9167da4fb7a8156d38480ea6cf61b54051b697c02ea2dc8
+                  test "$(shasum -a 256 tests/fixtures/native-aggregate-catalog-witness.ts | cut -d' ' -f1)" = 3632e18b325b255b34d73d1253e38f0f7b4cf7292b6dd05d8d4f630fce63a05b
+                  test "$(shasum -a 256 tests/fixtures/native-aggregate-export-hold.ts | cut -d' ' -f1)" = f775cdd7d4ea1053a926ea4b02dbe5bf188047eef2b7e37a803222aff199a709
+                  test "$(shasum -a 256 tests/fixtures/native-candidate-catalog-retirement.ts | cut -d' ' -f1)" = d1aac3d57c07d87209b8f73f899aa6de509d5746f2e68333d3800fc1d76e63fd
+                  test "$(shasum -a 256 tests/fixtures/native-long-soak-contract.test.ts | cut -d' ' -f1)" = 5c0ddca7ee228be341d7c41b0c96725a44fb1fb1c719a32c8b55c9b2561e2445
+                  test "$(shasum -a 256 tests/fixtures/native-measured-cases.test.ts | cut -d' ' -f1)" = e21373502a0a56cb951f3054e0370e7136b6a57bfb19e0884fa954e5b6f15b57
+                  test "$(shasum -a 256 tests/fixtures/native-measured-cases.ts | cut -d' ' -f1)" = 41508cbe8ce06699d93d029ce4a979efd9786ac21b9d4d6fa06bd930cf1199c4
+                  test "$(shasum -a 256 tests/fixtures/native-measured-output-retirement.test.ts | cut -d' ' -f1)" = 73cabec90c0768940461b5837be7c201e34c276df81451f0d762eb5020b5024d
+                  test "$(shasum -a 256 tests/fixtures/native-measured-output-retirement.ts | cut -d' ' -f1)" = d797ffd1bd00da0b25ff27806a84a3dcfb27b93eb9c3c985ba50b0614e4fb895
+                  test "$(shasum -a 256 tests/fixtures/native-selected-main-session.ts | cut -d' ' -f1)" = daa90cd563ce95d3451d16e35c35134f3326a5d27c072efd67a64dcef92938dc
+                  test "$(shasum -a 256 tests/fixtures/native-selected-port.ts | cut -d' ' -f1)" = c93aacb461361299ae0957358fe5f2ad5b2744295c70388b533aec075e3bb838
+                  test "$(shasum -a 256 tests/fixtures/native-selected-read-failure-driver.ts | cut -d' ' -f1)" = 5122266e98eabda300e64d1b8f32424241aa77eabd0ad2655caec8bed1de954d
+                  test "$(shasum -a 256 tests/fixtures/native-selected-route-retirement.test.ts | cut -d' ' -f1)" = d2b1f33e45c1557c8eb98ed81ebc26445a7f99c47db90c5a78c6419d7e649f5b
+                  test "$(shasum -a 256 tests/fixtures/native-selected-route.ts | cut -d' ' -f1)" = 8994963e6e59e4849ffd8b4e20be318619bda188b9476f6bdbf0fdc6150e3505
+                  test "$(shasum -a 256 tests/fixtures/native-selected-witness.mjs | cut -d' ' -f1)" = c0e620cc519235f53219ab52d4c269926e62617f73dad2655c6de6ad9f23e2bc
+                  test "$(shasum -a 256 tests/native-candidate-aggregate-warmup.diagnostic.mts | cut -d' ' -f1)" = f50559cb5f69b4e57f5d59a879767f0091fbd1f5473bac8247e6002cf3248b58
+                  test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
+                  test "$(git hash-object electron/capture-catalog.ts)" = 322762596aa4efbb6ff773cb4497bf14a8a357e5
+                  test "$(git hash-object electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+            - name: Install locked Electron and select canonical temporary directory
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  base="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  umask 077
+                  temp="$(mktemp -d "$base/.hub-native-long.XXXXXXXX")"
+                  test "$(cd "$temp" && pwd -P)" = "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+                  export XDG_CACHE_HOME="$temp/cache"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD ESBUILD_BINARY_PATH ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
+            - name: Verify calibration timing and ownership contracts
+              run:
+                  node --import tsx --test tests/fixtures/native-long-soak-contract.test.ts
+                  tests/candidate-native-reload-retirement.diagnostic.test.mts
+            - name: Collect actual native calibration, not a release verdict
+              shell: bash
+              timeout-minutes: 345
+              env:
+                  HUB_PRIVATE_CANDIDATE_NATIVE_RUN: '1'
+                  HUB_NATIVE_MEASURED_PROFILE: native-long-v1
+                  GC_MODE: ${{ matrix.gc }}
+              run: |
+                  set -euo pipefail
+                  unset ESBUILD_BINARY_PATH ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  test -z "$(git status --porcelain)"
+                  source_hash="$(node --import tsx tests/fixtures/memory-resource-identity.ts "$PWD")"
+                  [[ "$source_hash" =~ ^[a-f0-9]{64}$ ]]
+                  source_tree="$(git rev-parse HEAD^{tree})"
+                  node scripts/memory-runtime.mjs --entry=soak --lane=desktop \
+                    --gc="$GC_MODE" --viewer=1 --calibration=1 --timing-profile=native-long-v1 \
+                    --driver="$PWD/tests/fixtures/memory-product-native-long-adapter.ts" \
+                    --source-commit="$GITHUB_SHA" --source-tree="$source_tree" --source-sha256="$source_hash" \
+                    --out="$PWD/validation/native-long-calibration"
+            - name: Retain bounded diagnostic evidence without synthetic capture payloads
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: native-long-calibration-${{ matrix.gc }}
+                  path: |
+                      validation/native-long-calibration/*/source-bridge.json
+                      validation/native-long-calibration/*/timeline.jsonl
+                      validation/native-long-calibration/*/child-evidence.json
+                      validation/native-long-calibration/*/supervisor-evidence.json
+                  if-no-files-found: warn
