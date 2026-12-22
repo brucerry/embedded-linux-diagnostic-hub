@@ -21,6 +21,8 @@ import {
 } from './linux-folder-installer-lifecycle.mjs';
 import {
     inspectMacInstallPayload,
+    inspectMacDistinctUpdate,
+    updateCaseId,
     inspectMacRepairPayload,
     repairCaseId,
 } from './macos-install-payload-evidence.mjs';
@@ -125,6 +127,12 @@ export function inspectInstallerCaseObservation(value, item, expected) {
         value.observation?.kind === 'macos-helper-repair-payload/v1'
     )
         return inspectMacRepairPayload(value.observation, item, expected);
+    if (
+        expected.lane.startsWith('darwin-') &&
+        item.id === updateCaseId &&
+        value.observation?.kind === 'macos-helper-update-distinct-version/v1'
+    )
+        return inspectMacDistinctUpdate(value.observation, item, expected);
     if (expected.lane.startsWith('darwin-') && item.id === 'macos-bundle:offline-launch')
         return value.observation?.kind === 'macos-owned-offline-launch/v2'
             ? inspectMacOfflinePayload(value.observation, item, expected)

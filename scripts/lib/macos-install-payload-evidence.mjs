@@ -135,3 +135,93 @@ export function inspectMacRepairPayload(observation, item, expected) {
     assert.deepEqual(externalProfile.before, externalProfile.after);
     return 'shipping-payload-and-fixture-repair-consistent-unqualified';
 }
+
+export const updateCaseId = 'macos-bundle:update-distinct-version';
+export function inspectMacDistinctUpdate(o, item, expected) {
+    keys(o, [
+        'kind',
+        'installMode',
+        'helper',
+        'archiveInput',
+        'helperReturn',
+        'shippingBuildInfo',
+        'installedPayload',
+        'future',
+        'bundle',
+        'externalProfile',
+        'releaseAcceptance',
+    ]);
+    assert.equal(item.id, updateCaseId);
+    assert.equal(o.kind, 'macos-helper-update-distinct-version/v1');
+    assert.equal(o.releaseAcceptance, false);
+    inspectMacFixturePayload(o, updateCaseId, expected);
+    const selection = expected.futureMacSelection;
+    keys(selection, [
+        'sourceCommit',
+        'sourceTree',
+        'baseVersion',
+        'futureVersion',
+        'sourceMode',
+        'archive',
+        'manifest',
+    ]);
+    assert.equal(selection.sourceCommit, expected.sourceCommit);
+    assert.equal(selection.sourceTree, expected.sourceTree);
+    assert.equal(selection.baseVersion, expected.version);
+    assert.equal(selection.sourceMode, 'same-source-version-only-diagnostic');
+    const parts = expected.version.split('.');
+    assert.match(expected.version, /^\d+\.\d+\.\d+$/);
+    const patch = Number(parts[2]);
+    assert.ok(Number.isSafeInteger(patch + 1));
+    assert.equal(
+        selection.futureVersion,
+        parts
+            .slice(0, 2)
+            .concat(patch + 1)
+            .join('.'),
+    );
+    assert.notEqual(selection.archive.sha256, o.archiveInput.sha256);
+    keys(o.future, [
+        'installMode',
+        'helper',
+        'archiveInput',
+        'helperReturn',
+        'shippingBuildInfo',
+        'installedPayload',
+    ]);
+    inspectMacFixturePayload(o.future, updateCaseId, {
+        ...expected,
+        version: selection.futureVersion,
+        artifacts: [
+            shipping(expected, 'download-run-macos.sh'),
+            selection.archive,
+            selection.manifest,
+        ],
+    });
+    assert.notEqual(
+        o.future.installedPayload.payloadIdentity.inventorySHA256,
+        o.installedPayload.payloadIdentity.inventorySHA256,
+    );
+    keys(o.bundle, ['before', 'after', 'localRetainedStages']);
+    assert.deepEqual(o.bundle.localRetainedStages, []);
+    for (const [row, version] of [
+        [o.bundle.before, expected.version],
+        [o.bundle.after, selection.futureVersion],
+    ]) {
+        keys(row, ['token', 'plistVersion', 'asarVersion']);
+        validToken(row.token);
+        assert.equal(row.asarVersion, version);
+        assert.equal(row.plistVersion, version);
+    }
+    assert.equal(o.bundle.before.token.split(':')[0], o.bundle.after.token.split(':')[0]);
+    assert.notEqual(o.bundle.before.token, o.bundle.after.token);
+    keys(o.externalProfile, ['before', 'after']);
+    for (const row of Object.values(o.externalProfile)) {
+        keys(row, ['token', 'bytes', 'sha256']);
+        validToken(row.token);
+        assert.equal(row.bytes, Buffer.byteLength(repairProfileText));
+        assert.equal(row.sha256, hash(repairProfileText));
+    }
+    assert.deepEqual(o.externalProfile.after, o.externalProfile.before);
+    return 'shipping-baseline-and-diagnostic-distinct-version-update-consistent-unqualified';
+}
