@@ -507,6 +507,19 @@ export async function runLinuxPermanentSetup(
         state.primary = error; // Preserve Error, undefined and any returned owner without a retry.
         state.candidate ??= linuxNativeHostFailureCustody(error);
         state.phase = 'retained-unknown';
+        // Diagnostic branch only: fixed codes, never raw errors, paths or payloads.
+        if (process.env.DIAGNOSTIC_HUB_CI_SETUP_CUSTODY === '1') {
+            try {
+                const code =
+                    error instanceof Error &&
+                    /^(LINUX_|NATIVE_|ERR_DH_LINUX_)[A-Z_0-9]{1,100}$/.test(error.message)
+                        ? error.message
+                        : 'UNCLASSIFIED';
+                process.stderr.write('HUB_BUSY_CUSTODY_CODE=' + code + '\n');
+            } catch {
+                // Preserve the original retained owner and failure.
+            }
+        }
         return Object.freeze({ status: 'retained-unknown', owner });
     }
 }
