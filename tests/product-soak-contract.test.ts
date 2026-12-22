@@ -353,3 +353,57 @@ test('parsed timeline bytes must still match the exact retained snapshot', async
     f.f.files.set('normal.jsonl', Buffer.from('changed'));
     await assert.rejects(f.consume(), /changed after retained verification/);
 });
+
+test('raw checkpoint replay rejects missing, duplicate, and contradictory process samples', async () => {
+    for (const mutate of [
+        (checkpoint: any) => {
+            delete checkpoint.processes;
+        },
+        (checkpoint: any) => {
+            checkpoint.processes.push({ ...checkpoint.processes[0] });
+        },
+        (checkpoint: any) => {
+            checkpoint.processes[0].heapUsedBytes = 102;
+        },
+        (checkpoint: any) => {
+            checkpoint.processes[0].heapUsedBytes = null;
+        },
+        (checkpoint: any) => {
+            checkpoint.processes[0].created = 'unwarmed';
+        },
+        (checkpoint: any) => {
+            checkpoint.stateKey = 'constant/2';
+        },
+    ]) {
+        const f = fixture();
+        f.change('normal', (rows) => {
+            const checkpoint = rows.find(
+                (row) => row.stage === 'quiescent-checkpoint' && row.data.phase === 'measured',
+            );
+            mutate(checkpoint.data);
+        });
+        await assert.rejects(f.consume());
+    }
+});
+
+test('raw checkpoint replay rejects slope over budget even when every sample fits the delta', async () => {
+    const f = fixture();
+    f.change('forced', (rows) => {
+        for (const row of rows)
+            if (
+                row.stage === 'quiescent-checkpoint' &&
+                row.data.phase === 'measured' &&
+                row.data.ordinal >= 50
+            )
+                row.data.processes[0].heapUsedBytes = 101;
+    });
+    await assert.rejects(f.consume(), /retained-memory-slope/);
+});
+
+test('raw checkpoint replay rejects forged summary metrics', async () => {
+    const f = fixture();
+    f.change('normal', (rows) => {
+        rows.at(-1).data.memory.metrics[0].bytesPerCycle = -1;
+    });
+    await assert.rejects(f.consume(), /metrics disagree with the raw checkpoint replay/);
+});

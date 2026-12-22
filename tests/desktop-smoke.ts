@@ -253,6 +253,24 @@ async function main() {
         ).toBe('https://github.com/brucerry/embedded-linux-diagnostic-hub');
         await expect(page.getByText('Desktop · Offline ready', { exact: true })).toHaveCount(0);
         const packaged = await desktop.evaluate(({ app }) => app.isPackaged);
+        // The CI unpacked executable is deliberately not a portable delivery.
+        // Never set PORTABLE_EXECUTABLE_FILE or APPIMAGE merely to pass this smoke.
+        const selected = process.env.HUB_TEST_EXECUTABLE;
+        const unpackedFixture = Boolean(
+            packaged &&
+            selected &&
+            ((process.platform === 'win32' &&
+                path.basename(path.dirname(selected)) === 'win-unpacked' &&
+                path.basename(selected) === 'Diagnostic Hub.exe') ||
+                (process.platform === 'linux' &&
+                    !process.env.HUB_TEST_APPIMAGE &&
+                    path.basename(selected) === 'AppRun')),
+        );
+        if (unpackedFixture) {
+            const info = await page.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
+            expect(info.currentPath).toBeNull();
+            expect(info.installation).toBeUndefined();
+        }
         if (process.env.HUB_GNOME_ISOLATED === '1') {
             expect(await desktop.evaluate(() => process.env.CHROME_DESKTOP)).toBe(
                 'diagnostic-hub.desktop',
@@ -315,6 +333,11 @@ async function main() {
         const updateDialog = page.getByRole('dialog', { name: 'Application updates' });
         if (process.platform === 'darwin') {
             await expect(updateDialog).toContainText('Automatic updates are unavailable');
+            await expect(updateDialog.getByRole('button', { name: 'Start update' })).toHaveCount(0);
+        } else if (unpackedFixture) {
+            await expect(updateDialog).toContainText(
+                'Automatic updates require a verified supported delivery location',
+            );
             await expect(updateDialog.getByRole('button', { name: 'Start update' })).toHaveCount(0);
         } else {
             await expect(updateDialog).toContainText(`v${updateVersion}`);
@@ -945,8 +968,21 @@ async function main() {
                 page.evaluate(() => window.diagnosticHub!.startUpdate({ mode: 'clean' })),
             ).rejects.toThrow(/packaged application/);
             expect(openConnections).toBe(1);
+        } else if (unpackedFixture) {
+            await expect(
+                page.evaluate(() => window.diagnosticHub!.startUpdate({ mode: 'smart' })),
+            ).rejects.toThrow(/verified supported delivery location/);
+            expect(openConnections).toBe(1);
+            expect(terminalState.closes).toBeLessThan(finalShells);
+            await page.evaluate(() =>
+                window.diagnosticHub!.writeTerminal!(
+                    'terminal-update-0001',
+                    btoa('echo UNPACKED_REFUSAL_PRESERVED_CONNECTION\r'),
+                ),
+            );
+            expect(await page.evaluate(() => window.diagnosticHub!.readUpdateReport())).toBeNull();
         }
-        if (packaged && process.platform !== 'darwin') {
+        if (packaged && process.platform !== 'darwin' && !unpackedFixture) {
             await desktop.evaluate(({ app }) => {
                 const testingApp = app as typeof app & {
                     realQuit?: typeof app.quit;
@@ -1020,9 +1056,11 @@ async function main() {
             'Native update smoke passed: trusted IPC, release check, restart guards' +
                 (process.platform === 'darwin'
                     ? ', explicit macOS installation restriction.'
-                    : packaged
-                      ? ', verified download and portable relaunch arguments.'
-                      : ' and development-build install restriction.'),
+                    : unpackedFixture
+                      ? ', explicit unpacked-delivery refusal preserving SSH.'
+                      : packaged
+                        ? ', verified download and portable relaunch arguments.'
+                        : ' and development-build install restriction.'),
         );
         console.log(
             'Desktop smoke passed: packaged UI, isolated bridge, SSH collection, trusted-key replacement/cancel/reuse, native report export and disconnect.',
