@@ -1,0 +1,53 @@
+name: Current source-bound web archive diagnostic
+on:
+    push:
+        branches: [ci/v060-current-web-archive-20261222]
+permissions:
+    contents: read
+jobs:
+    archive:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify exact source and that only diagnostic runner files differ
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 5eb65ea1465117819fb1bf9a47dd91c36c193035
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-current-web-archive.yml scripts/ci/current-web-archive-diagnostic.mjs)
+                  test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
+                  test "$(id -u)" -gt 0
+                  /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Build source-bound archive using actual owned process and file ports
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test ! -e validation || test -d validation
+                  mkdir -p validation
+                  id="$(node -e "console.log(require('crypto').randomBytes(16).toString('hex'))")"
+                  printf 'HUB_WEB_DIAGNOSTIC_ID=%s\n' "$id" >> "$GITHUB_ENV"
+                  tree="$(git rev-parse HEAD^{tree})"
+                  node scripts/ci/current-web-archive-diagnostic.mjs build "$GITHUB_SHA" "$tree" "$id"
+            - name: Install locked Playwright browser engines
+              run: npx playwright install --with-deps chromium firefox webkit
+            - name: Observe actual archive startup and normal SDK close in all three engines
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  tree="$(git rev-parse HEAD^{tree})"
+                  node scripts/ci/current-web-archive-diagnostic.mjs observe "$GITHUB_SHA" "$tree" "$HUB_WEB_DIAGNOSTIC_ID"
