@@ -8,7 +8,12 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { Client, type ClientChannel } from 'ssh2';
 import { NativeConsoleJournal } from '../electron/console-journal';
-import { CaptureStorageError, bytesBase64 } from '../shared/capture-store';
+import {
+    CAPTURE_STORAGE,
+    CaptureStorageError,
+    bytesBase64,
+    frameCrc,
+} from '../shared/capture-store';
 import type { ConsoleRepository, ConsoleRecord, ConsoleSegment } from '../shared/console-journal';
 import {
     interactiveShellBinding,
@@ -565,6 +570,43 @@ test(
     },
 );
 
+const largeOutputBlocks = 65;
+const largeOutputFrameBytes = 16 * 1024;
+const largeOutputBytes = largeOutputBlocks * largeOutputFrameBytes;
+const largeOutputBlock = (i: number) => Buffer.alloc(largeOutputFrameBytes, i % 251);
+
+test(
+    'native PTY journal durably reopens all 65 distinct observations over one MiB',
+    { timeout: 12000 },
+    async (t) => {
+        assert.equal(largeOutputFrameBytes, CAPTURE_STORAGE.frameBytes);
+        assert.ok(largeOutputBytes > 1024 ** 2);
+        const f = await journal(t);
+        await f.store.begin(header);
+        await f.store.start({ kind: 'context', phase: 'startup' }, at);
+        for (let i = 0; i < largeOutputBlocks; i++)
+            await f.store.observe(largeOutputBlock(i), at, 'channel');
+        await f.store.end('closed', null, at);
+        const snapshot = await f.store.finish('complete', largeOutputBytes, true);
+        await f.store.close();
+        assert.equal(snapshot.state, 'complete');
+        assert.equal(snapshot.observedBytes, largeOutputBytes);
+        const records = (await f.records(snapshot.header.id)).filter(
+            (r): r is Extract<ConsoleRecord, { kind: 'observation' }> => r.kind === 'observation',
+        );
+        assert.equal(records.length, largeOutputBlocks);
+        for (const [i, row] of records.entries()) {
+            assert.equal(row.observation, i);
+            assert.equal(row.offset, 0);
+            assert.equal(row.totalBytes, largeOutputFrameBytes);
+            const expected = largeOutputBlock(i);
+            assert.equal(row.crc32, frameCrc(expected));
+            assert.deepEqual(Buffer.from(row.base64, 'base64'), expected);
+            if (i) assert.equal(row.sequence, records[i - 1].sequence + 1);
+        }
+    },
+);
+
 test(
     'more than a MiB of PTY output streams through the journal without a total-output cap or invented exit',
     { timeout: 12000 },
@@ -574,8 +616,14 @@ test(
         let sourceError: unknown;
         f.channel.onWrite = () => {
             void (async () => {
-                for (let i = 0; i < 65; i++) {
-                    const bytes = Buffer.alloc(16384, i % 251);
+                // A receive observation can contain multiple bounded journal frames.
+                // Keep the same bytes without tying prompt correctness to 65 fsync round trips.
+                for (let i = 0; i < largeOutputBlocks; i += 4) {
+                    const bytes = Buffer.concat(
+                        Array.from({ length: Math.min(4, largeOutputBlocks - i) }, (_, j) =>
+                            largeOutputBlock(i + j),
+                        ),
+                    );
                     expected.update(bytes);
                     f.channel.push(bytes);
                     await until(() => !f.channel.isPaused());
@@ -587,6 +635,7 @@ test(
         };
         const result = await f.actor.step(command('large'), 8000);
         assert.equal(result.exitCode, null);
+        assert.equal(result.match.literal, ready.literals[0]);
         assert.equal(sourceError, undefined);
         const snapshot = await f.actor.finish();
         assert.equal(snapshot?.state, 'complete');
@@ -599,16 +648,33 @@ test(
                 r.segment.input.command === 'large',
         )?.index;
         assert.notEqual(commandIndex, undefined);
-        let count = 0;
+        let count = 0,
+            frames = 0;
+        let firstObservation: number | undefined, priorSequence: number | undefined;
         for (const r of records)
             if (r.kind === 'observation' && r.index === commandIndex) {
                 const bytes = Buffer.from(r.base64, 'base64');
-                if (count < 65 * 16384) {
+                if (count < largeOutputBytes) {
+                    assert.equal(bytes.length, largeOutputFrameBytes);
+                    firstObservation ??= r.observation;
+                    assert.equal(r.observation, firstObservation + Math.floor(frames / 4));
+                    assert.equal(r.offset, (frames % 4) * largeOutputFrameBytes);
+                    assert.equal(
+                        r.totalBytes,
+                        Math.min(4, largeOutputBlocks - Math.floor(frames / 4) * 4) *
+                            largeOutputFrameBytes,
+                    );
+                    if (priorSequence !== undefined) assert.equal(r.sequence, priorSequence + 1);
+                    priorSequence = r.sequence;
+                    const block = largeOutputBlock(frames++);
+                    assert.equal(r.crc32, frameCrc(block));
+                    assert.deepEqual(bytes, block);
                     actual.update(bytes);
                     count += bytes.length;
                 }
             }
-        assert.equal(count, 65 * 16384);
+        assert.equal(count, largeOutputBytes);
+        assert.equal(frames, largeOutputBlocks);
         assert.equal(actual.digest('hex'), expected.digest('hex'));
     },
 );
