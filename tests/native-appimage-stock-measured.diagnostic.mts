@@ -1,4 +1,4 @@
-/** Stock AppImage paired short mixed workload, one fixed process-lifecycle mode per invocation. */
+/** Stock AppImage real stock SSH stream cancellation with durable prefix and same-generation positive control. */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -8,13 +8,17 @@ import { constants, readSync, writeSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { _electron, expect } from '@playwright/test';
+import { _electron } from '@playwright/test';
+import { SshStreamClient } from '../src/features/automation/capture/ssh-stream-client';
+import type { SshStreamRequest } from '../shared/ssh-stream-rpc';
+import type { DesktopBridge } from '../shared/types';
+import type { AutomationOutcome } from '../shared/automation-result';
+import { startDesktopStockSshCancelPeer, cancellationCommand, positiveCommand,
+    cancelledPrefix, positiveStdout, positiveStderr } from './fixtures/appimage-stock-ssh-cancel-peer.mts';
 import { NativeCaptureRepository } from '../src/features/automation/capture/native-repository';
 import type { CaptureRpcReply } from '../shared/capture-rpc';
 import { CAPTURE_STORAGE, type CaptureRead, type StoredCapture } from '../shared/capture-store';
 import { CaptureWriter } from '../shared/capture-writer';
-import { collectStockQuiescentGc, exerciseStockMixedExports, exerciseStockSsh } from './fixtures/appimage-stock-mixed-workload.mts';
-import { startDesktopStockSshPeer } from './fixtures/appimage-stock-direct-ssh-peer.mts';
 import { verifyPackagedSsh } from '../scripts/verify-shipping-ssh2.cjs';
 
 import { createStockAppImageCensus } from './fixtures/appimage-stock-linux-census.mjs';
@@ -109,10 +113,8 @@ async function main() {
     assert.equal(process.env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-paired-mixed-20261222');
-    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-paired-mixed-v1');
-    const mode = process.env.HUB_TEST_STOCK_MIXED_MODE;
-    assert.ok(mode === 'normal' || mode === 'selective-forced');
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-appimage-stock-ssh-cancel-20261222');
+    assert.equal(process.env.HUB_TEST_STOCK_REPEAT_PROFILE, 'stock-appimage-active-ssh-cancel-v1');
     for (const key of ['GITHUB_SHA', 'HUB_TEST_SOURCE_TREE'])
         assert.match(process.env[key] ?? '', /^[a-f0-9]{40}$/);
     assert.match(process.env.GITHUB_RUN_ID ?? '', /^[1-9][0-9]{0,31}$/);
@@ -145,15 +147,8 @@ async function main() {
     const catalogDirectory = path.join(profile, 'captures-v1');
     const catalogNames = async () => (await fs.readdir(catalogDirectory))
         .filter((name) => /^\.catalog-[a-f0-9-]{36}\.sqlite$/.test(name));
-    const needle = 'JOURNAL_MARKER_AFTER_PREVIEW';
-    const absent = 'NATIVE_SEARCH_RESULT_NONMATCH_5970';
-    const hitBytes = Buffer.alloc(32768, 0x50);
-    const decoyBytes = Buffer.alloc(16384, 0x44);
-    const markerOffset = CAPTURE_STORAGE.frameBytes - 10;
-    assert.ok(markerOffset > CAPTURE_STORAGE.previewBytes && markerOffset + needle.length > CAPTURE_STORAGE.frameBytes);
-    hitBytes.write(needle, markerOffset, 'ascii');
-    type Stage = 'startup' | 'ssh-ready' | 'collection-joined' | 'ssh-closed' | 'catalog-joined' |
-        'reader-held' | 'reload-retired' | 'catalog-restored' | 'export-denied' | 'exports-joined' | 'retired';
+    type Stage = 'startup' | 'ssh-ready' | 'active-stream-durable' | 'cancel-drained' |
+        'fresh-stream-joined' | 'ssh-closed' | 'retired';
     phase = 'launch-spawn';
     const isolatedHome = path.join(root, 'home'),
         isolatedConfig = path.join(root, 'config');
@@ -216,7 +211,7 @@ async function main() {
             timer.abort();
         }
     };
-    let ownedPeer: Awaited<ReturnType<typeof startDesktopStockSshPeer>> | undefined;
+    let peer: Awaited<ReturnType<typeof startDesktopStockSshCancelPeer>> | undefined;
     let peerCloseSubmitted = false;
     try {
         phase = 'launch-evaluate';
@@ -333,7 +328,6 @@ async function main() {
             stage: string; elapsedMs:number; rows:Awaited<ReturnType<typeof census.capture>>;
             mainMemoryUsage:NodeJS.MemoryUsage; rendererV8:{usedSize:number;totalSize:number}|null;
             rendererUnsupported:string[];
-            gc: Awaited<ReturnType<typeof collectStockQuiescentGc>> | null;
         }[] = [];
         const cdp = await desktop.context().newCDPSession(page).catch(() => null);
         const fd = (name:string) => {
@@ -366,8 +360,7 @@ async function main() {
         };
         const started = performance.now();
         let exactMain: unknown;
-        let originalRenderer: unknown;
-        let reloadedRenderer: unknown;
+        let exactRenderer: unknown;
         const checkpoint = async (stage: Stage) => {
             const pids = await desktop.evaluate(({ app, BrowserWindow }) => {
                 const windows = BrowserWindow.getAllWindows();
@@ -388,17 +381,8 @@ async function main() {
             const role = (proc: typeof main) => [proc.pid, proc.ppid, proc.startTicks];
             if (exactMain !== undefined) assert.deepEqual(role(main), exactMain);
             exactMain = role(main);
-            if (['startup', 'ssh-ready', 'collection-joined', 'ssh-closed', 'catalog-joined', 'reader-held'].includes(stage)) {
-                if (originalRenderer !== undefined) assert.deepEqual(role(renderer), originalRenderer);
-                originalRenderer = role(renderer);
-            } else {
-                if (reloadedRenderer !== undefined) assert.deepEqual(role(renderer), reloadedRenderer);
-                reloadedRenderer = role(renderer);
-            }
-            const gc = mode === 'selective-forced' && ['startup', 'reload-retired', 'retired'].includes(stage)
-                ? await collectStockQuiescentGc(desktop, page, pids,
-                    (state) => { possiblyBusy = state; }, (value) => { phase = value; })
-                : null;
+            if (exactRenderer !== undefined) assert.deepEqual(role(renderer), exactRenderer);
+            exactRenderer = role(renderer);
             phase = 'linux-procfs-census';
             const rows = await census.capture(pids.renderer);
             namespaceCheck(stage, rows);
@@ -421,12 +405,12 @@ async function main() {
             const elapsedMs = Math.round(performance.now() - started);
             assert.ok(elapsedMs <= 180000);
             censusCheckpoints.push({stage,elapsedMs,rows,mainMemoryUsage:liveMain.memory,
-                gc,rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
+                rendererV8,rendererUnsupported:rendererV8 ? ['arrayBuffers','external'] :
                     ['heapUsed','heapTotal','arrayBuffers','external']});
             return { stage, elapsedMs, main, renderer };
         };
         const openNative = () => NativeCaptureRepository.open(async (request) => {
-            assert.ok(['info', 'begin', 'append', 'seal', 'fail', 'page', 'delete', 'read', 'pull', 'return'].includes(request.op));
+            assert.ok(['info', 'begin', 'append', 'seal', 'fail', 'page', 'delete', 'read', 'pull', 'return', 'record', 'result'].includes(request.op));
             const message = request.op === 'append' ? {
                 ...request,
                 frames: (request.frames as { bytes: Uint8Array }[]).map(frame => ({
@@ -474,7 +458,7 @@ async function main() {
             }
             return reply;
         });
-        let store = await openNative();
+        const store = await openNative();
         assert.equal(store.recoveryFailure, undefined);
         const [catalogName] = await catalogNames();
         assert.ok(catalogName && (await catalogNames()).length === 1);
@@ -501,166 +485,185 @@ async function main() {
             }
         };
 
-        const readExact = async (record: StoredCapture, expected: Buffer) => {
-            const chunks: Buffer[] = [];
-            let metadata = false, length = 0;
+        const readExact = async (record: StoredCapture, expectedStdout: string, expectedStderr: string) => {
+            let observed = false, std = '', err = '', length = 0;
             for await (const entry of store.read(record.id)) {
                 if (entry.type === 'metadata') {
-                    assert.equal(metadata, false);
+                    assert.equal(observed, false);
                     assert.deepEqual(entry.capture, record);
-                    metadata = true;
+                    observed = true;
                 } else {
-                    assert.equal(metadata, true);
+                    assert.ok(observed && (entry.frame.stream === 'stdout' || entry.frame.stream === 'stderr'));
+                    const text = Buffer.from(entry.frame.bytes).toString();
                     length += entry.frame.bytes.length;
-                    assert.ok(length <= expected.length && chunks.length < 4);
-                    chunks.push(Buffer.from(entry.frame.bytes));
+                    assert.ok(length <= 1024);
+                    if (entry.frame.stream === 'stdout') std += text;
+                    else err += text;
                 }
             }
-            assert.equal(metadata, true);
-            assert.deepEqual(Buffer.concat(chunks), expected);
-        };
-        const fixture = async (name: string, bytes: Buffer) => {
-            const writer = await CaptureWriter.begin(store, {
-                transport: 'serial', receiveTimeSource: 'local-client', runId: 'packaged-search-reload',
-                stepId: name, name, command: 'quiet fixture read', startedAt: stamp,
-            });
-            await writer.append(bytes, stamp, 'serial');
-            const record = await writer.finish('prompt-observed');
-            assert.equal(record.state, 'complete');
-            assert.equal(record.committedBytes, bytes.length);
-            return record;
-        };
-        const captureCall = async (request: { op: 'read' | 'delete' | 'pull'; id?: string; handle?: string }) =>
-            page.evaluate(async (req) => {
-                if (location.href !== 'app://bundle/index.html') throw Error('Wrong stock renderer.');
-                const bridge = (window as unknown as {
-                    diagnosticHub?: { captureStorage?: (v: unknown) => Promise<CaptureRpcReply> };
-                }).diagnosticHub?.captureStorage;
-                if (!bridge) throw Error('Stock native capture relay unavailable.');
-                return await bridge(req);
-            }, request);
-        const showResults = async () => {
-            await page.getByRole('button', { name: 'Automation', exact: true }).click();
-            const flow = page.getByRole('region', { name: 'Automation', exact: true });
-            await flow.getByRole('navigation', { name: 'Automation setup steps' })
-                .getByRole('button', { name: /Connection/ }).click();
-            const transport = flow.getByLabel('Automation transport', { exact: true });
-            await transport.selectOption('serial');
-            const view = flow.locator('[aria-label="Stored Serial captures"]');
-            await expect(view).toBeVisible();
-            await view.getByRole('button', { name: 'Refresh stored results', exact: true }).click();
-            return view;
+            assert.deepEqual([observed, std, err], [true, expectedStdout, expectedStderr]);
         };
         await checkCatalog();
         assert.deepEqual((await store.page()).records, []);
         await checkpoint('startup');
-        const ssh = await exerciseStockSsh(page, profile, (state) => { possiblyBusy = state; },
-            (value) => { phase = value; }, checkpoint, identity,
-            (peer) => { ownedPeer = peer; }, () => { peerCloseSubmitted = true; });
-        phase = 'complete-stock-search-fixtures';
+        phase = 'owned-loopback-cancel-peer';
+        peer = await startDesktopStockSshCancelPeer();
+        const fixture = peer;
+        const requested = fixture.options;
+        assert.deepEqual([requested.host, requested.auth], ['127.0.0.1', 'password']);
+        const endpoint = requested.host + ':' + requested.port;
+        phase = 'packaged-host-key-and-auth';
         possiblyBusy = true;
-        const hit = await fixture('matching fixture', hitBytes);
-        const decoy = await fixture('decoy fixture', decoyBytes);
-        possiblyBusy = false;
-        assert.notEqual(hit.id, decoy.id);
-        await readExact(hit, hitBytes);
-        await readExact(decoy, decoyBytes);
-        const row = (id: string) => 'tr[data-capture-id="' + id + '"]';
-        phase = 'real-native-ui-search';
-        const view = await showResults();
-        const search = view.getByLabel('Search automation results', { exact: true });
-        const checkIds = async (panel: typeof view, wanted: string[]) => {
-            const rows = panel.locator('tr[data-capture-id]');
-            await expect(rows).toHaveCount(wanted.length);
-            for (const id of wanted) await expect(panel.locator(row(id))).toHaveCount(1);
-        };
-        await checkIds(view, [hit.id, decoy.id]);
-        await expect(view.locator(row(hit.id)).locator('pre').last()).not.toContainText(needle);
-        await search.fill(needle);
-        await checkIds(view, [hit.id]);
-        await search.fill(absent);
-        await expect(view.getByText('No retained matching results.', { exact: true })).toBeVisible();
-        await checkIds(view, []);
-        await search.fill('');
-        await checkIds(view, [hit.id, decoy.id]);
-        await checkCatalog();
-        await checkpoint('catalog-joined');
-
-        phase = 'catalog-reader-owned-fd';
-        assert.match(hit.id, /^[a-f0-9-]{36}$/);
-        const journalPath = path.join(catalogDirectory, hit.id, 'raw.jsonl');
-        assert.equal(await fs.realpath(journalPath), journalPath);
-        const originalJournal = await identity(journalPath, 128n * 1024n);
-        const fdDir = '/proc/' + live.pid + '/fd';
-        const exactFd = async () => {
-            assert.equal(await fs.realpath('/proc/' + live.pid + '/exe'), executable);
-            const entries = await fs.readdir(fdDir);
-            assert.ok(entries.length < 1024);
-            const match: string[] = [];
-            for (const descriptor of entries) {
-                if (!/^[0-9]{1,6}$/.test(descriptor)) continue;
-                let observed;
-                try { observed = await fs.stat(path.join(fdDir, descriptor), { bigint: true }); }
-                catch (error) {
-                    if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-                    throw error;
+        const connection = await bounded(page.evaluate(async ({ options, attemptId, endpoint, fingerprint }) => {
+            if (location.href !== 'app://bundle/index.html' || options.host !== '127.0.0.1')
+                throw Error('Stock renderer or loopback changed.');
+            const bridge = (window as unknown as { diagnosticHub?: DesktopBridge }).diagnosticHub;
+            if (!bridge?.connect || !bridge?.onHostKeyVerification ||
+                !bridge?.confirmHostKey || !bridge?.automationConnection)
+                throw Error('Stock SSH bridge unavailable.');
+            const confirm = bridge.confirmHostKey.bind(bridge);
+            let seen = 0, bad = false;
+            let accepted: Promise<unknown> | undefined;
+            const unsubscribe = bridge.onHostKeyVerification((request) => {
+                if (!request) return;
+                seen++;
+                if (request.endpoint !== endpoint || request.received !== fingerprint ||
+                    request.saved !== undefined || seen !== 1) {
+                    bad = true;
+                    void Promise.resolve(confirm(request.id, false)).catch(() => {});
+                    return;
                 }
-                if (observed.dev === originalJournal.dev && observed.ino === originalJournal.ino)
-                    match.push(descriptor);
-            }
-            return match;
-        };
-        await expect.poll(async () => (await exactFd()).length, { timeout: 5000 }).toBe(0);
-        possiblyBusy = true;
-        const lease = await bounded(captureCall({ op: 'read', id: hit.id }), 7000, 'owned-reader-open-timeout');
-        assert.ok(lease.ok);
-        const handle = (lease.value as { handle: string }).handle;
-        assert.match(handle, /^[a-f0-9-]{36}$/);
-        const inUse = await exactFd();
-        assert.equal(inUse.length, 1);
-        const premature = await bounded(captureCall({ op: 'delete', id: hit.id }), 7000, 'busy-delete-timeout');
-        assert.ok(!premature.ok && premature.error.code === 'busy');
-        assert.deepEqual(await exactFd(), inUse);
-        await checkpoint('reader-held');
-
-        phase = 'actual-stock-main-frame-reload';
-        const beforeDocument = await page.evaluate(() => performance.timeOrigin);
-        await page.reload({ timeout: 20000, waitUntil: 'domcontentloaded' });
-        await page.waitForURL('app://bundle/index.html');
-        const afterDocument = await page.evaluate(() => performance.timeOrigin);
-        assert.ok(Number.isFinite(beforeDocument) && Number.isFinite(afterDocument) && afterDocument > beforeDocument);
-        assert.equal(await desktop.evaluate(() => process.pid), live.pid);
-        await expect.poll(async () => (await exactFd()).length, { timeout: 6000 }).toBe(0);
-        const stale = await bounded(captureCall({ op: 'pull', handle }), 7000, 'stale-reader-refusal-timeout');
-        assert.deepEqual(stale, { ok: false,
-            error: { code: 'busy', message: 'Capture reader expired or is already reading.' } });
-        assert.deepEqual(await identity(journalPath, 128n * 1024n), originalJournal);
+                accepted = Promise.resolve(confirm(request.id, true));
+                void accepted.catch(() => {});
+            });
+            try {
+                await bridge.connect(options, attemptId);
+                await accepted;
+                if (bad || seen !== 1 || !accepted) throw Error('Host verification not proven.');
+                return bridge.automationConnection();
+            } finally { unsubscribe(); }
+        }, { options: requested, attemptId: randomBytes(16).toString('hex'), endpoint,
+            fingerprint: fixture.fingerprint }), 25000, 'packaged-ssh-auth-timeout');
+        assert.match(connection, /^[A-Za-z0-9_-]{16,64}$/);
         possiblyBusy = false;
-        await checkpoint('reload-retired');
+        const knownFile = path.join(profile, 'known-hosts.json');
+        const known = await identity(knownFile, 4096n);
+        assert.equal(BigInt(known.mode) & 0o777n, 0o600n);
+        assert.deepEqual(JSON.parse(await fs.readFile(knownFile, 'utf8')), {
+            [endpoint]: fixture.fingerprint,
+        });
+        await checkpoint('ssh-ready');
 
-        phase = 'fresh-native-read-and-search';
-        store = await openNative();
-        assert.equal(store.recoveryFailure, undefined);
-        assert.deepEqual((await store.page()).records, [hit, decoy]);
-        await readExact(hit, hitBytes);
-        await readExact(decoy, decoyBytes);
-        const reopened = await showResults();
-        await checkIds(reopened, [hit.id, decoy.id]);
-        await reopened.getByLabel('Search automation results', { exact: true }).fill(needle);
-        await checkIds(reopened, [hit.id]);
-        await checkCatalog();
-        await checkpoint('catalog-restored');
-
-        const exported = await exerciseStockMixedExports(desktop, reopened, root, hit, hitBytes, Math.max(hit.sequence, decoy.sequence),
-            (state) => { possiblyBusy = state; }, (value) => { phase = value; }, checkpoint, identity);
-        assert.deepEqual((await store.page()).records, [hit, decoy]);
-        await readExact(hit, hitBytes);
-        await readExact(decoy, decoyBytes);
-        phase = 'verified-fixture-retirement';
-        await expect.poll(async () => (await exactFd()).length, { timeout: 5000 }).toBe(0);
+        const rpc = (request: SshStreamRequest) => page.evaluate(async (input) => {
+            if (location.href !== 'app://bundle/index.html') throw Error('Trusted product frame changed.');
+            const bridge = (window as unknown as { diagnosticHub?: DesktopBridge }).diagnosticHub;
+            if (!bridge?.automationStream) throw Error('Stock streaming bridge unavailable.');
+            return await bridge.automationStream(input);
+        }, request);
+        const assertSameConnection = async () => {
+            assert.equal(await page.evaluate(() => {
+                const bridge = (window as unknown as { diagnosticHub?: DesktopBridge }).diagnosticHub;
+                if (!bridge?.automationConnection) throw Error('Stock transport unavailable.');
+                return bridge.automationConnection();
+            }), connection);
+        };
+        const begin = (name: string, command: string) => CaptureWriter.begin(store, {
+            transport: 'ssh', receiveTimeSource: 'local-client', runId: 'packaged-ssh-cancel',
+            stepId: name, name, command, startedAt: stamp,
+        });
+        const firstId = randomBytes(16).toString('hex'), secondId = randomBytes(16).toString('hex');
+        assert.notEqual(firstId, secondId);
+        const stop = new AbortController();
+        const firstWriter = await begin('held-stream', cancellationCommand);
+        let priorOwner: string | undefined, durableAck = false, cancelled = false;
+        const first = new SshStreamClient(async (request) => {
+            const reply = await rpc(request);
+            if (request.action === 'start') {
+                priorOwner = (reply as { capability: string }).capability;
+                assert.match(priorOwner, /^[a-f0-9]{64}$/);
+            }
+            if (request.action === 'ack' && firstWriter.observedBytes === Buffer.byteLength(cancelledPrefix)) {
+                assert.equal(durableAck, false);
+                assert.deepEqual(reply, { ok: true });
+                const [committed] = (await store.page()).records;
+                assert.ok(committed?.id === firstWriter.id && committed.state === 'active' &&
+                    committed.committedBytes === Buffer.byteLength(cancelledPrefix));
+                durableAck = true;
+                fixture.armCancellation();
+                await checkpoint('active-stream-durable');
+                stop.abort();
+                cancelled = true;
+            }
+            return reply;
+        }, 'local-client');
+        const epoch = await first.supported();
+        phase = 'stock-ssh-held-channel-cancel';
         possiblyBusy = true;
-        await store.delete(hit.id);
-        await store.delete(decoy.id);
+        const firstAt = performance.now();
+        const ended = await bounded(first.execute({ id: firstId, connection,
+            command: cancellationCommand, timeoutMs: 18000 }, firstWriter, stop.signal),
+            22000, 'packaged-stream-cancel-timeout');
+        assert.ok(durableAck && cancelled && priorOwner);
+        assert.deepEqual([ended.completion, ended.exitCode, ended.stdout, ended.stderr, ended.truncated],
+            ['cancelled', null, cancelledPrefix, '', false]);
+        const saved = await firstWriter.finish('cancelled-transport-received-prefix-only');
+        const outcome = (id: string, ordinal: number, start: number,
+            value: typeof ended): AutomationOutcome => ({
+            id, ordinal, durationMs: performance.now() - start, completedAt: new Date().toISOString(),
+            deviceTime: null, localZone: 'UTC', completion: value.completion, exitCode: value.exitCode,
+            truncated: value.truncated, ...(value.termination ? { termination: value.termination } : {}),
+        });
+        const firstOutcome = outcome(firstId, 1, firstAt, ended);
+        await store.record(saved.id, firstOutcome);
+        assert.deepEqual(await store.result(saved.id), firstOutcome);
+        await bounded(first.finalize(), 8000, 'first-owner-finalize-timeout');
+        await fixture.waitForCancelledChannel();
+        await assert.rejects(bounded(rpc({ protocol: 1, action: 'read', id: firstId, connection,
+            capability: priorOwner }), 8000, 'old-owner-refusal-timeout'), /SSH capture owner is invalid or stale/);
+        possiblyBusy = false;
+        await readExact(saved, cancelledPrefix, '');
+        await checkpoint('cancel-drained');
+
+        phase = 'fresh-stock-ssh-stream-same-generation';
+        await assertSameConnection();
+        const second = new SshStreamClient(rpc, 'local-client');
+        assert.equal(await second.supported(), epoch);
+        const secondWriter = await begin('positive-stream', positiveCommand);
+        const secondAt = performance.now();
+        possiblyBusy = true;
+        const verdict = await bounded(second.execute({ id: secondId, connection, command: positiveCommand,
+            timeoutMs: 18000 }, secondWriter, new AbortController().signal), 22000, 'positive-stream-timeout');
+        assert.deepEqual([verdict.completion, verdict.exitCode, verdict.stdout, verdict.stderr, verdict.truncated],
+            ['exit', 0, positiveStdout, positiveStderr, false]);
+        const fresh = await secondWriter.finish('ordinary-remote-exit');
+        const secondOutcome = outcome(secondId, 2, secondAt, verdict);
+        await store.record(fresh.id, secondOutcome);
+        assert.deepEqual(await store.result(fresh.id), secondOutcome);
+        await bounded(second.finalize(), 8000, 'second-owner-finalize-timeout');
+        const peerEvidence = await fixture.verify();
+        possiblyBusy = false;
+        await readExact(fresh, positiveStdout, positiveStderr);
+        assert.deepEqual((await store.page()).records, [saved, fresh]);
+        await checkCatalog();
+        await checkpoint('fresh-stream-joined');
+
+        phase = 'actual-stock-ssh-disconnect';
+        possiblyBusy = true;
+        await bounded(page.evaluate(async () => {
+            if (location.href !== 'app://bundle/index.html') throw Error('Stock renderer changed.');
+            const bridge = (window as unknown as { diagnosticHub?: DesktopBridge }).diagnosticHub;
+            if (!bridge?.disconnect) throw Error('Stock native disconnect unavailable.');
+            await bridge.disconnect();
+        }), 8000, 'packaged-ssh-disconnect-timeout');
+        possiblyBusy = false;
+        peerCloseSubmitted = true;
+        const target = await fixture.close(true);
+        await checkpoint('ssh-closed');
+        assert.deepEqual(await identity(knownFile, 4096n), known);
+        phase = 'retire-two-owned-stock-captures';
+        possiblyBusy = true;
+        await store.delete(saved.id);
+        await store.delete(fresh.id);
         assert.deepEqual((await store.page()).records, []);
         possiblyBusy = false;
         await checkCatalog();
@@ -706,46 +709,37 @@ async function main() {
         const report = Buffer.from(JSON.stringify({
             schemaVersion: 1, kind: 'stock-linux-observed-census', status: 'diagnostic-only',
             releaseAcceptance: false, wholeGroupVerified:false, loaderQualified:false, forcedGC:false,
-            exactScope: 'stock-AppImage-paired-short-mixed', mode, forcedQualification: false,
-            workloadIdentity: createHash('sha256').update('mixed-v1:direct-ssh+capture32KiB+catalog+reload+denied+json/csv/md/text').digest('hex'),
-            ssh, export: exported, captureInput: {
-                hitBytes: hit.committedBytes, decoyBytes: decoy.committedBytes,
-                hitSHA256: createHash('sha256').update(hitBytes).digest('hex'),
-                decoySHA256: createHash('sha256').update(decoyBytes).digest('hex'),
-            },
+            exactScope: 'stock-AppImage-ssh-stream-cancel-durable-prefix-reuse',
             source: { version: live.version, commit: process.env.GITHUB_SHA, tree: process.env.HUB_TEST_SOURCE_TREE,
                 runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT },
             package: { name: 'Diagnostic-Hub-linux-x64.AppImage', bytes: Number(archive.size), sha256: archive.sha256 },
             runtime, loader, profileToken, checkpointCoverage: censusCheckpoints, retirement,
             diagnostic: {
-                initialRows: 2, lateSearchRows: 1, noMatchRows: 0, restoredRows: 2,
-                beforeFdCount: inUse.length, afterFdCount: 0, beforeDelete: premature.error.code,
-                stalePull: stale.ok ? null : stale.error.code, sameMain: true, newDocument: true,
-                unchangedJournal: true, newSearchJoined: true,
+                firstCompletion: ended.completion, secondCompletion: verdict.completion,
+                secondExit: verdict.exitCode, sameGeneration: true, sameConnection: true,
+                oldOwnerRejected: true, nativeBytesVerified: true, retiredOwnedCaptures: 2,
+                peer: peerEvidence, target,
             },
         }) + '\n');
         assert.ok(report.length <= 512 * 1024);
-        await fs.writeFile(path.join(root, 'native-stock-linux-observed-mixed.json'), report,
+        await fs.writeFile(path.join(root, 'native-stock-linux-observed-ssh-cancel.json'), report,
             { flag: 'wx', mode: 0o600 });
     } catch (problem) {
         let closure = 'retained-unverified';
         if (ownershipVerified && !possiblyBusy && !quitSent) {
             try {
                 await normalClose();
-                if (ownedPeer && !peerCloseSubmitted) {
-                    peerCloseSubmitted = true;
-                    await ownedPeer.close(false);
-                }
+                if (peer && !peerCloseSubmitted) { peerCloseSubmitted = true; await peer.close(false); }
                 closure = 'verified-normal-close';
             } catch {
                 // Never perform a force kill, wrapper replacement, or second quit.
             }
         }
-        console.error('HUB_APPIMAGE_STOCK_MIXED_FAILURE_CUSTODY=' + closure);
+        console.error('HUB_APPIMAGE_STOCK_SSH_CANCEL_FAILURE_CUSTODY=' + closure);
         throw problem;
     }
 }
 void main().catch(() => {
-    console.error('HUB_APPIMAGE_STOCK_MIXED_NONPASS=' + phase);
+    console.error('HUB_APPIMAGE_STOCK_SSH_CANCEL_NONPASS=' + phase);
     process.exitCode = 1;
 });
