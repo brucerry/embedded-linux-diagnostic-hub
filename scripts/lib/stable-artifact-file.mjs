@@ -3,13 +3,19 @@ import path from 'node:path';
 import { WEB_ARCHIVE_LIMITS } from './web-archive-limits.mjs';
 
 export async function readStableArtifactFile(root, relative, maximum, filesystem) {
-    assert.ok(path.isAbsolute(root));
+    // POSIX-qualified artifact roots must keep their canonical spelling even
+    // when read through a memory port from a Windows test host. Actual
+    // Windows drive/UNC roots still use the native host path semantics.
+    assert.equal(typeof root, 'string');
+    const windowsUnc = process.platform === 'win32' && root.startsWith('//');
+    const paths = root.startsWith('/') && !windowsUnc ? path.posix : path;
+    assert.ok(paths.isAbsolute(root));
     assert.ok(
         Number.isSafeInteger(maximum) && maximum > 0 && maximum <= WEB_ARCHIVE_LIMITS.archive,
     );
     assert.ok(typeof relative === 'string' && relative && !/[\\:\x00-\x1f\x7f]/.test(relative));
     assert.ok(relative.split('/').every((part) => part && part !== '.' && part !== '..'));
-    const file = path.join(root, relative);
+    const file = paths.join(root, relative);
     assert.equal(await filesystem.realpath(file), file);
     const before = await filesystem.lstat(file);
     const same = (value) => {
