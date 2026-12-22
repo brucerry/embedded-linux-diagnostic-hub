@@ -1,0 +1,158 @@
+name: Linux folder distinct managed version update diagnostic
+on:
+    push:
+        branches: [ci/v060-linux-folder-distinct-update-20261222]
+permissions:
+    contents: read
+jobs:
+    menu-removal:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref ==
+            'refs/heads/ci/v060-linux-folder-distinct-update-20261222' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 48
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Require unprivileged user namespace in the same offline isolation
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - name: Prepare pinned Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify exact parent, producer delta and semantic consumer
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = fceb05f6ae1ade92a2d44cc194168cbd370a180a
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 36a8c8bef9972081baf6e3889e69a43a29d52295
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/v060-linux-folder-distinct-update-diagnostic.yml \
+                    scripts/ci/linux-menu-packaged-envelope.mts \
+                    scripts/ci/linux-menu-packaged-install-pty.py)
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-menu-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" --test tests/linux-folder-installer-lifecycle.test.mjs
+            - name: Build and verify private packaged Linux candidate
+              shell: bash
+              timeout-minutes: 12
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  sha256sum release/Diagnostic-Hub-linux-x64.AppImage release/Diagnostic-Hub-linux-x64.tar.gz
+            - name: Independently build a synthetic managed 0.5.99 predecessor, not public v0.5.2
+              shell: bash
+              timeout-minutes: 16
+              run: |
+                  set -euo pipefail
+                  stamp="$(mktemp -d "$RUNNER_TEMP/hub-synthetic-predecessor.XXXXXXXX")"
+                  work="$stamp/worktree"
+                  git worktree add --detach "$work" "$GITHUB_SHA"
+                  mkdir "$GITHUB_WORKSPACE/release-predecessor"
+                  cd "$work"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {readFileSync,writeFileSync} from 'node:fs';
+                  for (const [file, expected] of [['package.json',1],['package-lock.json',2]]) {
+                      const raw=readFileSync(file,'utf8');
+                      const original=JSON.parse(raw);
+                      const pin=file==='package-lock.json';
+                      assert.equal(original.version,'0.6.0');
+                      if(pin) assert.equal(original.packages[''].version,'0.6.0');
+                      let count=0;
+                      const rewritten=raw.replace(/"version": "0\.6\.0"/g,()=>{
+                          if (++count>expected) throw Error('Unexpected version match.');
+                          return '"version": "0.5.99"';
+                      });
+                      assert.equal(count,expected);
+                      original.version='0.5.99';
+                      if(pin) original.packages[''].version='0.5.99';
+                      assert.deepEqual(JSON.parse(rewritten),original);
+                      writeFileSync(file,rewritten);
+                  }
+                  JS
+                  git diff --name-only | diff -u - <(printf '%s\n' package-lock.json package.json)
+                  export XDG_CACHE_HOME="$(mktemp -d "$stamp/cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  export HUB_SYNTHETIC_TREE="$(git rev-parse 'HEAD^{tree}')"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {createHash} from 'node:crypto';
+                  import {createReadStream,copyFileSync,constants,readFileSync,statSync,writeFileSync} from 'node:fs';
+                  import path from 'node:path';
+                  import {extractFile} from '@electron/asar';
+                  const name='Diagnostic-Hub-linux-x64.tar.gz', version='0.5.99';
+                  assert.equal(JSON.parse(extractFile('release/linux-unpacked/resources/app.asar','package.json')).version,version);
+                  const output=path.join(process.env.GITHUB_WORKSPACE,'release-predecessor');
+                  const target=path.join(output,name);
+                  copyFileSync(path.join('release',name),target,constants.COPYFILE_EXCL);
+                  async function sha(file){ const h=createHash('sha256'); for await(const b of createReadStream(file)) h.update(b); return h.digest('hex'); }
+                  const artifact={name,bytes:statSync(target).size,sha256:await sha(target)};
+                  assert.equal(artifact.sha256,await sha(path.join('release',name)));
+                  const metadata={kind:'synthetic-managed-predecessor',sourceCommit:process.env.GITHUB_SHA,sourceTree:process.env.HUB_SYNTHETIC_TREE,version,artifact,versionOnlyOverrides:{
+                    packageJSON:await sha('package.json'),lockJSON:await sha('package-lock.json'),
+                  }};
+                  writeFileSync(path.join(output,'synthetic-build.json'),JSON.stringify(metadata)+'\n',{flag:'wx',mode:0o600});
+                  JS
+            - name: Apply stock 0.6.0 to the verified managed synthetic predecessor
+              shell: bash
+              timeout-minutes: 9
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  umask 022
+                  echo PACKAGED_OFFLINE_XVFB_START
+                  # Keep the Xvfb supervisor outside PID 1; only the tested app and
+                  # installer enter the loopback-only network/mount/PID namespace.
+                  /usr/bin/timeout 500s /usr/bin/xvfb-run -a -e /dev/stderr -s "-screen 0 1280x800x24 -nolisten tcp" \
+                    /bin/bash -c '
+                      set -euo pipefail
+                      echo PACKAGED_OFFLINE_DISPLAY_READY
+                      sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                        /bin/bash -c "$4" _ \
+                        /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                        /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" DEBUG="pw:browser" \
+                        GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+                        /bin/bash -c "$5" _ \
+                        "$3" --import tsx scripts/ci/linux-menu-packaged-envelope.mts --distinct-update-only
+                    ' _ "$uid" "$gid" "$HUB_PRIVATE_NODE" \
+                      '/usr/sbin/ip link set lo up && exec "$@"' \
+                      'set -euo pipefail; echo PACKAGED_OFFLINE_NAMESPACE_READY; /usr/bin/timeout 10s /usr/bin/python3 -I -B scripts/ci/linux-offline-display-probe.py; echo PACKAGED_OFFLINE_X11_READY; if /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true; then echo PACKAGED_OFFLINE_USERNS_AVAILABLE; else echo PACKAGED_OFFLINE_USERNS_UNAVAILABLE; fi; exec "$@"'
+            - name: Retain only bounded diagnostic JSON, no packages or fixture directories
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name:
+                      linux-folder-distinct-update-unqualified-${{ github.run_id }}-${{ github.run_attempt
+                      }}
+                  path: validation/linux-folder-witness-*/linux-folder-distinct-version-diagnostic.json
+                  if-no-files-found: warn
+                  retention-days: 3
