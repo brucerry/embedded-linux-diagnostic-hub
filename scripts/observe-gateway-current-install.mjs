@@ -448,7 +448,7 @@ async function observeGatewayCurrentJob(runtime, pairInstall = false) {
         assert.equal(process.argv.length, runtime || pairInstall ? 3 : 2);
         if (pairInstall) {
             assert.equal(process.argv[2], '--private-web-pair-install');
-            assert.equal(env.GITHUB_REF, 'refs/heads/ci/v060-web-gateway-build-order-20261222');
+            assert.equal(env.GITHUB_REF, 'refs/heads/ci/v060-web-gateway-witness-phase-20261222');
             assert.equal(
                 env.GITHUB_WORKFLOW_REF,
                 env.GITHUB_REPOSITORY +

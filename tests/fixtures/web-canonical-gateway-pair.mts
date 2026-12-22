@@ -23,7 +23,9 @@ let started = false;
 
 /** Re-admit the exact online-installed archive and locked dependency bytes anew
  * inside the private network namespace; do not trust outer install reports alone. */
-export async function runCanonicalWebGatewayPair(input: any, page: Page) {
+type PairTrace = ReturnType<typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace>;
+export async function runCanonicalWebGatewayPair(input: any, page: Page, trace: PairTrace, reportFailure: () => void) {
+    trace.mark('install-context');
     assert.equal(started, false);
     started = true;
     const env = process.env;
@@ -59,6 +61,7 @@ export async function runCanonicalWebGatewayPair(input: any, page: Page) {
     };
     const read = (leaf: string, maximum: number) =>
         readCurrentGatewayBuildFile(location + '/' + leaf, maximum, uid, tool.filesystem);
+    trace.mark('canonical-archive-inputs');
     const expected = { ...input.context, scope: 'gateway' };
     const recordBytes = await read('inputs/gateway-build.json', 16 * 1024 ** 2);
     const record = parseGatewayArchiveBuildRecord(recordBytes, expected);
@@ -83,10 +86,12 @@ export async function runCanonicalWebGatewayPair(input: any, page: Page) {
         },
         census,
     );
+    trace.mark('inner-installation-census');
     const installation = await observer.observeInstallation();
     assert.ok(
         bytesOf(installation).equals(await read('observations/installation.json', 16 * 1024 ** 2)),
     );
+    trace.mark('inner-dependency-origin');
     const contents = openGatewayArchiveBytes(archive, record);
     let packageNames: string[];
     try {
@@ -111,6 +116,7 @@ export async function runCanonicalWebGatewayPair(input: any, page: Page) {
     assert.ok(
         bytesOf(origin).equals(await read('observations/dependency-origin.json', 16 * 1024 ** 2)),
     );
+    trace.mark('locked-ssh-loader');
     const installed = createRequire(installRoot + '/dist-gateway/main.cjs');
     const depRoot = installRoot + '/node_modules';
     const resolution = installed.resolve.paths('ssh2');
@@ -159,7 +165,10 @@ export async function runCanonicalWebGatewayPair(input: any, page: Page) {
             now: () => performance.now(),
         },
         fixture,
+        trace,
+        reportFailure,
     );
+    trace.mark('pair-result-bound');
     tool.owner.assertSettled();
     // Do not include either local origin, credentials, user, session ID or filesystem locations.
     return {

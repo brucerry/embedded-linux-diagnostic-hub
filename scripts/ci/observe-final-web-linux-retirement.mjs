@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
+import { createWebGatewayPairTrace } from '../lib/web-gateway-pair-phase.mjs';
 import { createOwnedWebFiles } from '../lib/owned-web-files.mjs';
 import {
     readFinalWebStartupInput,
@@ -20,6 +21,11 @@ import {
 
 const [engine, selection, role] = process.argv.slice(2);
 const provisional = role === '--pid1-reaper-child';
+let activePairTrace;
+const reportPairFailure = () => {
+    const line = activePairTrace?.failureLine();
+    if (line) console.error(line);
+};
 let phase = 'cli-admission',
     failedCensus;
 async function run() {
@@ -51,7 +57,7 @@ async function run() {
     if (paired) {
         assert.equal(
             process.env.GITHUB_REF,
-            'refs/heads/ci/v060-web-gateway-build-order-20261222',
+            'refs/heads/ci/v060-web-gateway-witness-phase-20261222',
         );
         assert.equal(
             process.env.GITHUB_WORKFLOW_REF,
@@ -61,6 +67,7 @@ async function run() {
         );
         assert.ok(provisional && engine === 'chromium');
     }
+    if (paired) activePairTrace = createWebGatewayPairTrace();
     let pair;
     const { startup, retirement } = await observeLinuxWebRetirement({
         engine,
@@ -82,7 +89,14 @@ async function run() {
                     ? async (stockPage) => {
                           const { runCanonicalWebGatewayPair } =
                               await import('../../tests/fixtures/web-canonical-gateway-pair.mts');
-                          pair = await runCanonicalWebGatewayPair(input, stockPage);
+                          activePairTrace.mark('archive-ready');
+                          try {
+                              pair = await runCanonicalWebGatewayPair(input, stockPage, activePairTrace, reportPairFailure);
+                              activePairTrace.mark('outer-web-ordinary-close');
+                          } catch (error) {
+                              reportPairFailure();
+                              throw error;
+                          }
                       }
                     : null,
             );
@@ -124,6 +138,7 @@ try {
     await run();
 } catch {
     process.exitCode = 1;
+    reportPairFailure();
     console.error(webRetirementFailureTag(engine, phase), webCensusFailureTag(failedCensus));
     console.error(
         'Web archive namespace observation stopped without a retirement claim; no retry or forced exit.',

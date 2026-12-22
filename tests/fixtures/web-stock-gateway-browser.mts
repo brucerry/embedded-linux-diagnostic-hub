@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Response } from '@playwright/test';
 import { exactWebGatewayLoopbackOrigin } from '../../scripts/lib/diagnostic-gateway-http.mjs';
 import { startGatewayBrowserSessionDiagnostic } from '../../scripts/lib/diagnostic-gateway-runtime.mjs';
 import { assertShippingGatewaySshFixture } from './shipping-gateway-ssh.ts';
@@ -54,6 +54,8 @@ export async function observeStockBrowserGatewaySession(
     inputs: { installRoot: string; nodePath: string },
     ports: any,
     fixture: any,
+    trace: ReturnType<typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace>,
+    reportFailure: () => void,
 ) {
     assertShippingGatewaySshFixture(fixture);
     const origin = exactWebGatewayLoopbackOrigin(new URL(page.url()).origin);
@@ -63,10 +65,14 @@ export async function observeStockBrowserGatewaySession(
     const gateway = 'http://127.0.0.1:58731';
     const token = randomBytes(32).toString('hex');
     let exported: ReturnType<typeof verifyBrowserGatewayExport> | undefined;
+    const receiptResponse = (response: Response) => trace.response(response.request().method(), response.url(), response.status());
+    page.on('response', receiptResponse);
     try {
+        trace.mark('peer-start');
         await fixture.start();
         const { target, expectedProbes } = fixture.sessionInput(randomBytes(16).toString('hex'));
         assert.equal(target.host, '127.0.0.1');
+        trace.mark('gateway-ready-or-health');
         lease.runtime = startGatewayBrowserSessionDiagnostic(
             {
                 root: inputs.installRoot,
@@ -79,10 +85,12 @@ export async function observeStockBrowserGatewaySession(
             ports,
             origin,
             async () => {
+                trace.mark('browser-open-connection');
                 await page
                     .getByRole('button', { name: 'Connect device', exact: true })
                     .click({ timeout: deadline });
                 const modal = page.getByRole('dialog');
+                trace.mark('browser-fill-connection');
                 for (const [label, value] of [
                     ['Gateway HTTPS address', gateway],
                     ['Gateway access token', token],
@@ -96,6 +104,7 @@ export async function observeStockBrowserGatewaySession(
                         .fill(value, { timeout: deadline });
                 const connect = modal.getByRole('button', { name: 'Connect via SSH' });
                 await expect(connect).toBeDisabled({ timeout: deadline });
+                trace.mark('browser-fingerprint');
                 await modal
                     .getByRole('button', { name: 'Read fingerprint' })
                     .click({ timeout: deadline });
@@ -104,9 +113,11 @@ export async function observeStockBrowserGatewaySession(
                     { timeout: deadline },
                 );
                 assert.equal(fixture.snapshot().counts.passwordAttempts, 0);
+                trace.mark('browser-fingerprint-consent');
                 await modal
                     .getByLabel('I verified this fingerprint with a trusted source.')
                     .check({ timeout: deadline });
+                trace.mark('browser-session-and-work');
                 const waits = [
                     { suffix: 'snapshot', method: 'POST' },
                     { suffix: 'clock', method: 'POST' },
@@ -124,6 +135,7 @@ export async function observeStockBrowserGatewaySession(
                 void Promise.all(waits).catch(() => {});
                 await connect.click({ timeout: deadline });
                 const [snapshot, clock] = await Promise.all(waits);
+                trace.mark('browser-check-collection');
                 assert.equal(snapshot.status(), 200);
                 assert.equal(clock.status(), 200);
                 assert.deepEqual(await clock.json(), {
@@ -134,6 +146,7 @@ export async function observeStockBrowserGatewaySession(
                 await expect(page.getByText('SSH SESSION', { exact: true })).toBeVisible({
                     timeout: deadline,
                 });
+                trace.mark('browser-export');
                 const [download] = await Promise.all([
                     page.waitForEvent('download', { timeout: deadline }),
                     page
@@ -157,6 +170,7 @@ export async function observeStockBrowserGatewaySession(
                 );
                 assert.equal(await download.failure(), null);
                 await download.delete();
+                trace.mark('browser-disconnect');
                 const [disconnect] = await Promise.all([
                     page.waitForResponse(
                         (response) =>
@@ -177,12 +191,14 @@ export async function observeStockBrowserGatewaySession(
                     timeout: deadline,
                 });
                 assert.equal(new URL(page.url()).origin, origin);
+                trace.mark('gateway-ordinary-close');
             },
         );
         const runtime: any = await Promise.race([lease.runtime.result, fixture.failure]);
         await lease.runtime.closed;
         const ownership = ports.observer.snapshot();
         assert.equal(ownership.pendingIO + ownership.descriptors + ownership.listenersHeld, 0);
+        trace.mark('peer-ordinary-close');
         lease.closeSubmitted = true;
         await fixture.close();
         await fixture.closed;
@@ -200,6 +216,7 @@ export async function observeStockBrowserGatewaySession(
             releaseAcceptance: false,
         };
     } catch (error) {
+        reportFailure();
         if (!lease.closeSubmitted) {
             if (lease.runtime) await lease.runtime.closed;
             lease.closeSubmitted = true;
@@ -207,5 +224,7 @@ export async function observeStockBrowserGatewaySession(
             await fixture.closed;
         }
         throw error;
+    } finally {
+        page.off('response', receiptResponse);
     }
 }
