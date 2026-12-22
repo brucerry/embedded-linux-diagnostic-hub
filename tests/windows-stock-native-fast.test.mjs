@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { nativeProbeResult } from './fixtures/windows-stock-native-fast-result.mjs';
+const wf=readFileSync(new URL('../.github/workflows/v060-windows-stock-memory.yml',import.meta.url),'utf8');
+const cpp=readFileSync(new URL('./fixtures/windows-stock-memory-native.cc',import.meta.url),'utf8');
+const driver=readFileSync(new URL('./fixtures/windows-stock-native-fast.mts',import.meta.url),'utf8');
+test('only synthetic canary/native process; exact pinned compiler and image',()=>{
+    assert.match(wf,/Hostx64\/x64\/cl\.exe/);
+    assert.match(wf,/Hostx64\/x64\/link\.exe/);
+    assert.match(wf,/0x8664/);
+    assert.match(wf,/HUB_FAST_PROBE_HOST_SHA256/);
+    assert.match(wf,/Get-FileHash -LiteralPath \$stagedNode/);
+    assert.match(wf,/\[HubHostedTargetToken\]::Observe\(\$child\)/);
+    assert.ok(wf.indexOf("StandardChild 'canary' ")<wf.indexOf("StandardChild 'native-fast' "));
+    assert.doesNotMatch(wf,/StandardChild 'node-(bootstrap|module|nested-ps|capability)' |package-windows-portable|run verify:package|upload-artifact/);
+});
+test('native source uses retained process observation, exact standard token and instance guards',()=>{
+    for(const api of ['OpenProcessToken','TokenElevationTypeDefault','WinBuiltinAdministratorsSid','TokenIntegrityLevel','QueryFullProcessImageNameW','GetProcessTimes','GetProcessId','WaitForSingleObject','K32GetProcessMemoryInfo','CreateToolhelp32Snapshot','parentPid()']) assert.ok(cpp.includes(api));
+    assert.match(cpp,/S-1-16-8192/);
+    assert.match(cpp,/created!=want/);
+    assert.match(cpp,/birth\(process\.h\)==created/);
+    assert.doesNotMatch(cpp,/TerminateProcess|SeDebugPrivilege|TOKEN_ADJUST_PRIVILEGES/);
+    assert.match(driver,/setTimeout\(\(\)=>\{deadline=true;\},15000\)/);
+    assert.doesNotMatch(driver,/child\.kill\(|execFileSync|powershell\.exe/);
+    assert.ok(driver.indexOf("'sample-self'")<driver.indexOf("'created-retained'")&&driver.indexOf("'created-retained'")<driver.indexOf("'reused-identity-refused'"));
+});
+const sample='{"pid":42,"created":"133700000000000001","workingSetBytes":1234,"privateCommitBytes":4321}\r\n';
+test('private exact numeric observation and creation remain distinct',()=>{
+    assert.deepEqual(nativeProbeResult('sample',sample,42),{pid:42,created:'133700000000000001',workingSetBytes:1234,privateCommitBytes:4321});
+    assert.deepEqual(nativeProbeResult('retired','{"state":"different-instance"}\n',42),{state:'different-instance'});
+    assert.deepEqual(nativeProbeResult('retired','{"state":"still-running"}\n',42),{state:'still-running'});
+});
+test('wrong identity, malformed/overflow, extra output and false states refuse',()=>{
+    for (const bad of [sample.replace('"pid":42','"pid":43'), sample.replace('1234','9007199254740992'),sample.replace('133700000000000001','9223372036854775808'),sample.replace('1234','0'),sample+'extra',sample.replace('"pid":42','"pid":42,"pid":42')])
+        assert.throws(()=>nativeProbeResult('sample',bad,42));
+    for (const bad of ['{"state":"pid-absent"}\n','{"state":"different-instance","x":0}\n','not json'])
+        assert.throws(()=>nativeProbeResult('retired',bad,42));
+});

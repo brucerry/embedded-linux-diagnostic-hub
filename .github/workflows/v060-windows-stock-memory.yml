@@ -1,7 +1,7 @@
-name: Windows standard-user nested PowerShell boundary trace
+name: Windows standard-user direct native memory precursor
 on:
     push:
-        branches: [ci/v060-windows-stock-node-nested-trace-20261223]
+        branches: [ci/v060-windows-stock-native-fast-20261223]
 permissions:
     contents: read
 jobs:
@@ -26,28 +26,104 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-node-nested-trace-20261223
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-stock-native-fast-20261223
                   test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = f964cde319eb6ba2a07dd1facc4b357622962d37
-                  test "$(git rev-parse HEAD^^{tree})" = e2da9941d730c8c09ba9e2fa2e7d5f3dca923ea7
+                  test "$(git rev-parse HEAD^)" = 4100f21dd701867050202bb75072965f0583710e
+                  test "$(git rev-parse HEAD^^{tree})" = 39234842624b75eb128ca5f4735c9f15687c9405
                   test "$(git hash-object tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%s\t%s\n' \
                     M .github/workflows/v060-windows-stock-memory.yml \
-                    A tests/fixtures/windows-stock-node-nested-status.mjs \
-                    M tests/fixtures/windows-stock-node-precursor.mts \
-                    M tests/fixtures/windows-stock-node-precursor.ps1 \
-                    M tests/native-windows-stock-memory.diagnostic.mts \
-                    M tests/windows-stock-node-precursor.test.mjs)
-                  node --test tests/windows-stock-memory.test.mjs tests/windows-stock-node-precursor.test.mjs
+                    A tests/fixtures/windows-stock-memory-native.cc \
+                    A tests/fixtures/windows-stock-native-fast-result.mjs \
+                    A tests/fixtures/windows-stock-native-fast.mts \
+                    A tests/windows-stock-native-fast.test.mjs)
+                  node --test tests/windows-stock-memory.test.mjs tests/windows-stock-native-fast.test.mjs
             - name: Use canonical runner scratch for packaging
               shell: pwsh
               run: |
                   $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
                   if ($LASTEXITCODE -ne 0 -or !$p) { throw 'Canonical scratch unavailable.' }
                   foreach($key in @('TEMP','TMP','TMPDIR')) { "$key=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
-            - name: Identify nested PowerShell refusal under proven standard Node route
+            - name: Compile only the diagnostic native AMD64 helper
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $phase='discover-msvc'
+                  try {
+                    $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    $installed=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json
+                    if ($LASTEXITCODE -ne 0) { throw 'MSVC discovery.' }
+                    $instances=@($installed | ConvertFrom-Json)
+                    if ($instances.Count -ne 1) { throw 'MSVC selection.' }
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    $version=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if ($version -cnotmatch '^14\.\d+\.\d+$') { throw 'MSVC version.' }
+                    $cl=[IO.Path]::GetFullPath((Join-Path $vs ('VC/Tools/MSVC/'+$version+'/bin/Hostx64/x64/cl.exe')))
+                    $link=[IO.Path]::GetFullPath((Join-Path $vs ('VC/Tools/MSVC/'+$version+'/bin/Hostx64/x64/link.exe')))
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+                    $cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    $source=(Get-Item -LiteralPath 'tests/fixtures/windows-stock-memory-native.cc').FullName
+                    $root=Join-Path $env:TEMP ('hub-native-fast-'+[Guid]::NewGuid().ToString('N'))
+                    [void][IO.Directory]::CreateDirectory($root)
+                    $output=Join-Path $root 'windows-stock-memory-native.exe'
+                    foreach($p in @($cl,$link,$dev,$cmd,$source,$root,$output)) {
+                      if (-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]') { throw 'Compiler path refused.' }
+                    }
+                    $phase='pin-tools'
+                    foreach($p in @($cl,$link,$dev,$cmd,$source)){
+                      $file=Get-Item -LiteralPath $p -Force
+                      if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Compiler input refused.' }
+                    }
+                    $clSHA=(Get-FileHash -LiteralPath $cl).Hash
+                    $linkSHA=(Get-FileHash -LiteralPath $link).Hash
+                    $sourceSHA=(Get-FileHash -LiteralPath $source).Hash
+                    $phase='compile-link'
+                    $batch=@(
+                      '@echo off',
+                      'setlocal DisableDelayedExpansion',
+                      ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $root 'devcmd.log')+'" 2>&1'),
+                      'if errorlevel 1 exit /b 1',
+                      ('echo %VCToolsVersion%>"'+(Join-Path $root 'vc-version.txt')+'"'),
+                      'if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1',
+                      'if /i not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                      'set "FIRST_LINK="',
+                      'for /f "delims=" %%P in (''where link.exe'') do if not defined FIRST_LINK set "FIRST_LINK=%%P"',
+                      ('if /i not "%FIRST_LINK%"=="'+$link+'" exit /b 1'),
+                      ('echo %WindowsSDKVersion%>"'+(Join-Path $root 'sdk-version.txt')+'"'),
+                      ('"'+$cl+'" /nologo /TP /std:c++17 /EHsc /MT /O2 /DUNICODE /D_UNICODE /Fo"'+(Join-Path $root 'probe.obj')+'" "'+$source+'" /link /OUT:"'+$output+'" advapi32.lib psapi.lib'),
+                      'exit /b %errorlevel%'
+                    ) -join "`r`n"
+                    $batchFile=Join-Path $root 'compile.cmd'
+                    [IO.File]::WriteAllText($batchFile,$batch,[Text.Encoding]::ASCII)
+                    Push-Location $root
+                    try { & $cmd /d /v:off /c $batchFile *> (Join-Path $root 'compile.log'); $code=$LASTEXITCODE }
+                    finally { Pop-Location }
+                    if ($code -ne 0) { throw 'Native helper compilation refused.' }
+                    $phase='verify-native-helper'
+                    if ((Get-FileHash -LiteralPath $cl).Hash -cne $clSHA -or (Get-FileHash -LiteralPath $link).Hash -cne $linkSHA -or
+                        (Get-FileHash -LiteralPath $source).Hash -cne $sourceSHA) { throw 'Compiler/source identity changed.' }
+                    $vcActual=[IO.File]::ReadAllText((Join-Path $root 'vc-version.txt')).Trim().TrimEnd([char]92,[char]47)
+                    if ($vcActual -cne $version) { throw 'MSVC environment version refused.' }
+                    $sdk=[IO.File]::ReadAllText((Join-Path $root 'sdk-version.txt')).Trim().TrimEnd([char]92,[char]47)
+                    if ($sdk -cnotmatch '^10\.\d+\.\d+\.\d+$') { throw 'SDK version refused.' }
+                    $out=Get-Item -LiteralPath $output -Force
+                    if ($out.PSIsContainer -or ($out.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $out.Length -lt 512 -or $out.Length -gt 4194304) { throw 'Native helper bytes refused.' }
+                    $bytes=[IO.File]::ReadAllBytes($output)
+                    $pe=[BitConverter]::ToInt32($bytes,60)
+                    if ($bytes[0] -ne 77 -or $bytes[1] -ne 90 -or $pe -lt 64 -or $pe -gt ($bytes.Length-26) -or
+                        [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or
+                        [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b -or ([BitConverter]::ToUInt16($bytes,$pe+22) -band 0x2000)) { throw 'Native AMD64 executable required.' }
+                    $sha=(Get-FileHash -LiteralPath $output).Hash.ToLowerInvariant()
+                    "HUB_FAST_PROBE_HOST_IMAGE=$output" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                    "HUB_FAST_PROBE_HOST_SHA256=$sha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                    Write-Output 'HUB_WINDOWS_STOCK_MEMORY=diagnostic-native-amd64-built'
+                  } catch {
+                    Write-Output ('HUB_WINDOWS_NATIVE_COMPILE_PHASE='+$phase)
+                    throw 'Diagnostic native helper build refused.'
+                  }
+            - name: Observe direct native memory under proven standard Node route
               shell: pwsh
               env:
                   HUB_SETUP_NODE_VERSION: ${{ steps.selected_node.outputs.node-version }}
@@ -71,7 +147,7 @@ jobs:
                   }
                   Add-Type -LiteralPath "$repo/tests/hosted-windows-standard-downloader/TargetToken.cs"
                   AssertSyntax "$repo/tests/fixtures/windows-stock-memory.ps1"
-                  AssertSyntax "$repo/tests/fixtures/windows-stock-node-precursor.ps1"
+                  
                   $name='hubm'+[Guid]::NewGuid().ToString('N').Substring(0,12)
                   $password=[Security.SecureString]::new()
                   $random=[Security.Cryptography.RandomNumberGenerator]::GetBytes(24)
@@ -174,9 +250,12 @@ jobs:
                     if ($nodeCopy -cne $nodeSHA.ToLowerInvariant() -or (Get-FileHash -LiteralPath $selectedNode).Hash -cne $nodeSHA) { throw 'Original Node changed while staging.' }
                     $predicate='none'
                     $phase='copy-exact-diagnostic-files'
-                    foreach($file in @('tests/native-windows-stock-memory.diagnostic.mts','tests/fixtures/windows-stock-memory.mjs','tests/fixtures/windows-stock-memory.ps1','tests/fixtures/windows-stock-node-precursor.mts','tests/fixtures/windows-stock-node-precursor.ps1','tests/fixtures/windows-stock-node-nested-status.mjs')) {
+                    foreach($file in @('tests/fixtures/windows-stock-memory.ps1','tests/fixtures/windows-stock-native-fast.mts','tests/fixtures/windows-stock-native-fast-result.mjs')) {
                       [void](CopyExact (Join-Path $repo $file) (Join-Path $root $file))
                     }
+                    $phase='copy-native-helper'
+                    $helperCopy=CopyExact $env:HUB_FAST_PROBE_HOST_IMAGE (Join-Path $root 'windows-stock-memory-native.exe')
+                    if ($helperCopy -cne $env:HUB_FAST_PROBE_HOST_SHA256) { throw 'Native helper digest changed.' }
                     $childScript=Join-Path $root 'stock-child.ps1'
                     $driver=@'
                   param([ValidateSet('canary')][string]$Mode)
@@ -257,28 +336,10 @@ jobs:
                         $start.Environment['HUB_TEST_NODE_SHA']=$nodeCopy
                         $start.Environment['HUB_TEST_NODE_STANDARD_SID']=$sid
                         $start.Environment['HUB_TEST_NODE_SESSION']=[string][Diagnostics.Process]::GetCurrentProcess().SessionId
-                        $start.Environment['HUB_TEST_NODE_PS51']=$ps51
-                        switch -CaseSensitive ($mode) {
-                          'node-bootstrap' {
-                            $bootstrap=@'
-                  const fs=require('node:fs'),a=require('node:assert/strict'),crypto=require('node:crypto');
-                  a.equal(fs.readFileSync(0,'utf8'),'RUN_HUB_STOCK_MEMORY\r\n');
-                  a.equal(process.platform,'win32'); a.equal(process.arch,'x64');
-                  a.equal(process.env.GITHUB_REPOSITORY,'brucerry/embedded-linux-diagnostic-hub');
-                  a.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-windows-stock-node-nested-trace-20261223');
-                  a.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted'); a.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
-                  a.equal(fs.realpathSync.native(process.execPath).toLowerCase(),fs.realpathSync.native(process.env.HUB_TEST_NODE_IMAGE).toLowerCase());
-                  a.ok(fs.statSync(process.execPath).size>0&&fs.statSync(process.execPath).size<=512*1024*1024);
-                  a.equal(crypto.createHash('sha256').update(fs.readFileSync(process.execPath)).digest('hex'),process.env.HUB_TEST_NODE_SHA);
-                  console.log('HUB_WINDOWS_STOCK_MEMORY=node-bootstrap');
-                  '@
-                            $argsForNode=@('-e',$bootstrap)
-                          }
-                          'node-module' { $argsForNode=@((Join-Path $root 'tests/fixtures/windows-stock-node-precursor.mts'),'module') }
-                          'node-nested-ps' { $argsForNode=@((Join-Path $root 'tests/fixtures/windows-stock-node-precursor.mts'),'nested-ps') }
-                          'node-capability' { $argsForNode=@((Join-Path $root 'tests/native-windows-stock-memory.diagnostic.mts'),'--native-node-capability') }
-                          default { throw 'Unknown direct Node mode.' }
-                        }
+                        $start.Environment['HUB_TEST_NATIVE_PROBE_IMAGE']=Join-Path $root 'windows-stock-memory-native.exe'
+                        $start.Environment['HUB_TEST_NATIVE_PROBE_SHA256']=$helperCopy
+                        if ($mode -cne 'native-fast') { throw 'Unknown direct Node mode.' }
+                        $argsForNode=@((Join-Path $root 'tests/fixtures/windows-stock-native-fast.mts'))
                         foreach($arg in $argsForNode) { $start.ArgumentList.Add($arg) }
                       } else {
                         foreach($arg in @('-NoLogo','-NoProfile','-File',$childScript,'-Mode',$mode)) { $start.ArgumentList.Add($arg) }
@@ -293,7 +354,7 @@ jobs:
                             $observed.token.integrityRid -ne 8192 -or $child.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
                           throw 'Child token/session mismatch.'
                         }
-                        if ($direct -and (Get-FileHash -LiteralPath $stagedNode).Hash.ToLowerInvariant() -cne $nodeCopy) { throw 'Staged Node digest changed.' }
+                        if ($direct -and ((Get-FileHash -LiteralPath $stagedNode).Hash.ToLowerInvariant() -cne $nodeCopy -or (Get-FileHash -LiteralPath (Join-Path $root 'windows-stock-memory-native.exe')).Hash.ToLowerInvariant() -cne $helperCopy)) { throw 'Staged Node/helper digest changed.' }
                         $child.StandardInput.WriteLine('RUN_HUB_STOCK_MEMORY')
                         $child.StandardInput.Close()
                         $readers=@($child.StandardOutput,$child.StandardError)
@@ -314,9 +375,9 @@ jobs:
                         }
                         if (-not ($child.HasExited -and $done[0] -and $done[1])) { throw 'Child did not terminate ordinarily.' }
                         if ($child.ExitCode -ne 0 -or $texts[1].Length -ne 0) {
-                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NODE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|module|nested-node-image|nested-ps-path|nested-spawn|nested-passive-deadline|nested-output-cap|nested-child-exit|nested-child-scope|nested-child-sid|nested-child-admin|nested-child-session|nested-child-image|nested-child-profile-registry|nested-child-profile-path|nested-child-output|nested-stdout|nested-stderr) STATUS=(timeout|not-found|access|assertion|child-exit|other)$' })
+                          $finite=@($texts[1].ToString() -split '\r?\n' | Where-Object { $_ -cmatch '^HUB_WINDOWS_STOCK_NATIVE_PHASE=(preflight|sample-self|created-retained|reused-identity-refused|native-passive-deadline|native-output-cap|native-preflight|native-self-image|native-self-token|native-self-session|native-parent-id|native-target-handle|native-target-birth|native-target-image|native-target-wait|native-target-running|native-target-token|native-target-memory|native-target-recheck|native-child-exit|native-stderr) STATUS=nonpass$' })
                           if ($finite.Count -eq 1) { Write-Output $finite[0] }
-                          else { Write-Output 'HUB_WINDOWS_STOCK_NODE_PHASE=unclassified STATUS=other' }
+                          else { Write-Output 'HUB_WINDOWS_STOCK_NATIVE_PHASE=unclassified STATUS=nonpass' }
                         }
                         if ($child.ExitCode -ne 0 -or $texts[0].ToString().TrimEnd([char]13,[char]10) -cne $stdoutExpected -or
                             $texts[1].Length -ne 0) { throw 'Exact diagnostic output not observed.' }
@@ -331,10 +392,8 @@ jobs:
                     }
                     $phase='standard-native-canary'
                     StandardChild 'canary' 'HUB_WINDOWS_STOCK_MEMORY=standard-token-desktop-native-canary'
-                    $phase='standard-node-nested-ps'
-                    StandardChild 'node-nested-ps' 'HUB_WINDOWS_STOCK_MEMORY=node-nested-ps'
-                    $phase='standard-node-native-capability'
-                    StandardChild 'node-capability' 'HUB_WINDOWS_STOCK_MEMORY=node-three-native-probes'
+                    $phase='standard-native-fast-capability'
+                    StandardChild 'native-fast' 'HUB_WINDOWS_STOCK_MEMORY=native-fast-three-probes'
                   } catch {
                     Write-Output ('HUB_WINDOWS_STOCK_MEMORY_PHASE='+$phase)
                     Write-Output ('HUB_WINDOWS_STOCK_PREDICATE='+$predicate)
