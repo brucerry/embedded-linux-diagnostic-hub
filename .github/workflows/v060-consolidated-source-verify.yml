@@ -1,0 +1,69 @@
+name: Unified current candidate source and package verification
+on:
+    push:
+        branches: [ci/v060-stock-paired-integrated-verify-20261223]
+permissions:
+    contents: read
+jobs:
+    verify:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check exact integrated source and workflow-only delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 754757597cca177ae4ce9c6f9006f966776c4fe1
+                  test "$(git rev-parse HEAD^^{tree})" = 1dee838159ccf85b3f54c1e8e5af0b86e1a3eda8
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-consolidated-source-verify.yml)
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Run consolidated stock diagnostic receipt regression checks
+              run: |
+                  set -euo pipefail
+                  node --test tests/appimage-stock-{save-denied,alternate-formats,direct-ssh,capture-permission-loss,search-reload,ssh-cancel,paired-mixed}-receipt.test.mjs
+                  python3 -B -m unittest discover -s scripts/ci -p test_appimage_stock_forced_gc_journal.py
+            - name: Run full source checks on integrated candidate
+              run: npm run verify
+    package:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Check exact integrated source and workflow-only delta
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 754757597cca177ae4ce9c6f9006f966776c4fe1
+                  test "$(git rev-parse HEAD^^{tree})" = 1dee838159ccf85b3f54c1e8e5af0b86e1a3eda8
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-consolidated-source-verify.yml)
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Build current web and Gateway packages without publication
+              run: |
+                  npm run build:web
+                  npm run package:web
+                  npm run package:launchers
+                  npm run package:gateway
+                  npm run checksums
