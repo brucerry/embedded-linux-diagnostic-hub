@@ -1,5 +1,7 @@
+import {applyCandidateMainEdits} from './memory-product-candidate-main-edits';
 import {
     currentNativePinChanges,
+    candidateNativePinChanges,
     observerSourceIdentity,
     type ObserverSourceProfile,
 } from './memory-product-source-profile';
@@ -39,6 +41,7 @@ export function nativeMainPins(
     profile: ObserverSourceProfile = 'historical-96a56cd',
 ): Readonly<Record<string, string>> {
     observerSourceIdentity(profile);
+    if(profile==='candidate-native-57450758')return Object.freeze({...currentNativeMainSourcePins,...candidateNativePinChanges});
     return profile === 'current-e9bb9bc' ? currentNativeMainSourcePins : nativeMainSourcePins;
 }
 const mainProbe = String.raw`
@@ -116,6 +119,10 @@ export function transformNativeOwnedSource(
     const expected = nativeMainPins(profile)[file];
     if (!expected || createHash('sha256').update(source).digest('hex') !== expected)
         throw Error('Native probe preimage changed or unsupported: ' + file);
+    if(profile==='candidate-native-57450758' && ['electron/main.ts','electron/native-export-router.ts','electron/native-export-ingress.ts'].includes(file)){
+        validateHostBinding(binding,'native',profile);
+        return {code:applyCandidateMainEdits(source,file),importPrefix:'',observation:'candidate native private diagnostic'};
+    }
     if (file === 'electron/main.ts') {
         const accepted = validateHostBinding(binding, 'native', profile);
         const needle = "    app.on('window-all-closed', () => app.quit());";

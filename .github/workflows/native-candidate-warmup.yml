@@ -1,0 +1,110 @@
+name: Apple Silicon Hub candidate native catalog relaunch
+on:
+    push:
+        branches: [ci/v060-candidate-native-catalog-relaunch-20261222]
+permissions:
+    contents: read
+jobs:
+    native-repeat-export:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        runs-on: macos-15
+        timeout-minutes: 22
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  architecture: arm64
+                  package-manager-cache: false
+            - name: Verify catalog source and exact diagnostic inputs
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(uname -m)" = arm64
+                  test "$(node --version)/$(node -p process.arch)" = v24.22.0/arm64
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 57450758b78810a6f9c22ec04aa17fd8209cc9d4
+                  test "$(git rev-parse HEAD^^{tree})" = 3e3ccdc6759078d8d04d586fff6666fbce482698
+                  test -z "$(git status --porcelain)"
+                  test "$(git hash-object electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object electron/capture-store.ts)" = 4a5415babfcf9c9834cfa961b1052ad362912484
+                  test "$(git hash-object electron/capture-catalog.ts)" = 303737b05c866016b928795a486e842b64f8cf5a
+                  test "$(git hash-object electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+                  test "$(git hash-object shared/quit-cleanup.ts)" = a82fc8988dc91680aa9e14a2bb42110c82455a36
+                  test "$(git hash-object shared/capture-query.ts)" = 138f550a05b694f08e980b55b2a27d572873b2ea
+                  test "$(git hash-object shared/capture-writer.ts)" = 11e904048e3c1f6cfa92521fc20663beb2d5020a
+                  test "$(git hash-object shared/capture-report.ts)" = 6520cc325d352349485fe7fd9bd048772e4dd4f8
+                  test "$(git hash-object electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
+                  test "$(git rev-parse HEAD^:tests/fixtures/memory-product-source-profile.ts)" = fe6e60c54a89f39b4af1441138e45270b0c8bc70
+                  test "$(git hash-object tests/fixtures/memory-product-source-profile.ts)" = aa574a875ebfe3131101aa2106c9b63ff0ecdaee
+                  echo 'Verified frozen parent and separately reviewed diagnostic source profile'
+                  test "$(git hash-object tests/fixtures/memory-product-native-main-state.ts)" = bbf7cf548740d6bf951d41f9ba0f54e3e4c2e85c
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
+                    .github/workflows/native-candidate-warmup.yml \
+                    tests/candidate-native-catalog-lifecycle.diagnostic.test.mts \
+                    tests/fixtures/memory-product-candidate-capture.ts \
+                    tests/fixtures/memory-product-candidate-main-edits.ts \
+                    tests/fixtures/memory-product-candidate-observer.ts \
+                    tests/fixtures/memory-product-candidate-registry.ts \
+                    tests/fixtures/memory-product-candidate-renderer-custody.ts \
+                    tests/fixtures/memory-product-candidate-ssh.ts \
+                    tests/fixtures/memory-product-candidate.vite.mts \
+                    tests/fixtures/memory-product-host-ownership.ts \
+                    tests/fixtures/memory-product-instrument.ts \
+                    tests/fixtures/memory-product-joined-report-reader.ts \
+                    tests/fixtures/memory-product-native-host.ts \
+                    tests/fixtures/memory-product-native-main-transform.ts \
+                    tests/fixtures/memory-product-report-settlement.ts \
+                    tests/fixtures/memory-product-source-profile.ts \
+                    tests/native-candidate-catalog-relaunch.diagnostic.mts)
+                  cat <<'REVIEWED_FILES' | shasum -a 256 -c -
+                  0a24435684406798efebc2cf07764b5c72a61ec34b5b11eaf0743be2afd871dd  tests/candidate-native-catalog-lifecycle.diagnostic.test.mts
+                  215cbde295c9794f81de0f89f29e021af010495bc8b1cb32b7399661612d4279  tests/fixtures/memory-product-candidate-capture.ts
+                  7896e937029048ab00f06dab8770a58e8e37d28559ef21bd332f8e8059d9ef31  tests/fixtures/memory-product-candidate-main-edits.ts
+                  c6f0479756590ab39adc6ccafa659e9b1c60febf843bc13adf7a15914de6872a  tests/fixtures/memory-product-candidate-observer.ts
+                  4347192e3193aa01d055b7c26a3c6555751681679377b0e0a69cc738643f47c4  tests/fixtures/memory-product-candidate-registry.ts
+                  2c03768d16979d9ee5736fb04d4d0ac8ecc939c84919924fa14488d79e787991  tests/fixtures/memory-product-candidate-renderer-custody.ts
+                  ce286b201c8b493e78fc2bacda5eaa6b0549da7a094623a1ad787077c55c6c03  tests/fixtures/memory-product-candidate-ssh.ts
+                  ef9dea224725cc5e658a714c2d39822692f689aa184005b34960e50386865cc9  tests/fixtures/memory-product-candidate.vite.mts
+                  b51c7830619139faf020b07636fb2eee4dbb779f7e1979b87be49a115feac588  tests/fixtures/memory-product-host-ownership.ts
+                  6056aea0ed6b441fec05704181d31ce694272c103e3adc0bdc70ae871fcba8e4  tests/fixtures/memory-product-instrument.ts
+                  d28335574d44dac813cc20d8c54215e2b0ba5e9be56a20883cf8ac030ae04466  tests/fixtures/memory-product-joined-report-reader.ts
+                  46bfc65af29a09b6f5159c3bc18397f76231c80192514d5332e0c27a0cd7c508  tests/fixtures/memory-product-native-host.ts
+                  45315ac09dd90ac8ca35456353338f6676d16981b3a7064e5add19a8881a69e6  tests/fixtures/memory-product-native-main-transform.ts
+                  e41874b9cee21f81f57793100b55b6d3ec38944507559471a5bef2465037cda0  tests/fixtures/memory-product-report-settlement.ts
+                  c65df9250fd047a9c88a1a66e96b451b6465995ea556134c16933070f8f4d648  tests/fixtures/memory-product-source-profile.ts
+                  07a8ca071e778bb47814170856fd43fa6a2abe783e7bc89eb40c6a9e09966496  tests/native-candidate-catalog-relaunch.diagnostic.mts
+                  REVIEWED_FILES
+            - name: Install locked Electron
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/.hub-catalog-quit-npm-XXXXXXXX")"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  unset ELECTRON_OVERRIDE_DIST_PATH ELECTRON_SKIP_BINARY_DOWNLOAD
+                  npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  node node_modules/electron/install.js
+                  exe="node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+                  test "$(ELECTRON_RUN_AS_NODE=1 "$exe" -p 'process.versions.electron + "/" + process.arch')" = 44.5.1/arm64
+            - name: Verify native SQLite catalog retirement and same-profile application relaunch
+              shell: bash
+              timeout-minutes: 12
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  scratch="$(mktemp -d "$RUNNER_TEMP/.hub-candidate-warmup-XXXXXXXX")"
+                  scratch="$(cd "$scratch" && pwd -P)"
+                  chmod 700 "$scratch"
+                  export HUB_PRIVATE_CANDIDATE_WARMUP="$scratch"
+                  export HUB_PRIVATE_CANDIDATE_NATIVE_RUN=1
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  node --import tsx --test tests/candidate-native-catalog-lifecycle.diagnostic.test.mts
+                  node --import tsx tests/native-candidate-catalog-relaunch.diagnostic.mts | tee "$scratch/run.log"
+                  test "$(grep -Fxc 'HUB_CANDIDATE_NATIVE_CATALOG_RELAUNCH_DIAGNOSTIC_PASSED' "$scratch/run.log")" = 1
