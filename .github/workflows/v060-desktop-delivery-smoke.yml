@@ -1,7 +1,7 @@
-name: Windows stock wrapper with owned loopback inspector and native receipt
+name: Windows stock wrapper update and retained native exit handle
 on:
     push:
-        branches: [ci/v060-windows-owned-inspector-20261222]
+        branches: [ci/v060-windows-ordinary-exit-20261222]
 permissions:
     contents: read
 jobs:
@@ -25,8 +25,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = b53d374bd43cdc0d0944949f47f5fafd564e7ac9
-                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/windows-portable-inspector.ts tests/windows-update-handoff-smoke.ts)
+                  test "$(git rev-parse HEAD^)" = c8102344b0d7c6fd273200b143ee8f93445beeef
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-desktop-delivery-smoke.yml tests/windows-portable-exit-observer.ps1 tests/windows-update-handoff-smoke.ts)
             - name: Establish physical temporary directory for native tests
               shell: pwsh
               run: |
@@ -43,6 +43,12 @@ jobs:
                   --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule
                   --jsx react-jsx --types node shared/types.ts tests/windows-portable-inspector.ts
                   tests/windows-update-handoff-smoke.ts
+            - name: Verify Windows PowerShell observer syntax
+              shell: pwsh
+              run: |
+                  $tokens=$null; $errors=$null
+                  $null=[System.Management.Automation.Language.Parser]::ParseFile("$PWD/tests/windows-portable-exit-observer.ps1", [ref]$tokens, [ref]$errors)
+                  if ($errors.Count -ne 0) { throw 'Exit observer syntax invalid.' }
             - run: npm run build
             - run: npm run build:web
             - name: Build real current portable executable

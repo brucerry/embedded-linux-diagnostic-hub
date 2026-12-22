@@ -19,13 +19,14 @@ interface PortableIdentity {
     packaged: boolean;
     version: string;
     wrapper: string | undefined;
+    executable: string;
 }
 const identityExpression =
     '(() => { const { app } = require("electron"); return {' +
     'pid: process.pid, parent: process.ppid, packaged: app.isPackaged,' +
-    'version: app.getVersion(), wrapper: process.env.PORTABLE_EXECUTABLE_FILE }; })()';
+    'version: app.getVersion(), wrapper: process.env.PORTABLE_EXECUTABLE_FILE, executable: process.execPath }; })()';
 const normalQuitExpression =
-    '(() => { setTimeout(() => require("electron").app.quit(), 50); return true; })()';
+    '(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); return true; })()';
 
 async function portableIdentity(url: string, version: string, wrapper: string, parent?: number) {
     const facts = await portableInspectorEvaluate<PortableIdentity>(url, identityExpression);
@@ -35,25 +36,84 @@ async function portableIdentity(url: string, version: string, wrapper: string, p
     assert.ok(Number.isSafeInteger(facts.parent) && facts.parent > 0 && facts.parent !== facts.pid);
     if (parent !== undefined) assert.equal(facts.parent, parent, 'Inspector is not wrapper child.');
     assert.ok(facts.wrapper && path.isAbsolute(facts.wrapper));
+    assert.ok(facts.executable && path.isAbsolute(facts.executable));
+    facts.executable = await realpath(facts.executable);
     assert.equal((await realpath(facts.wrapper)).toLowerCase(), wrapper.toLowerCase());
     return facts;
 }
 
-async function waitDirectProcessExit(pid: number) {
-    await expect
-        .poll(
-            () => {
-                try {
-                    process.kill(pid, 0);
-                    return false;
-                } catch (error) {
-                    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-                    return true;
-                }
-            },
-            { timeout: 15000 },
-        )
-        .toBe(true);
+/** Wait on an OS handle held before requesting quit; PID reuse/cached handles cannot pass. */
+async function armWindowsExitObserver(
+    facts: PortableIdentity,
+    notBefore: number,
+    notAfter: number,
+) {
+    const bound = 'WINDOWS_PORTABLE_MAIN_HANDLE_BOUND';
+    const observer = spawn(
+        'powershell.exe',
+        [
+            '-NoLogo',
+            '-NoProfile',
+            '-NonInteractive',
+            '-File',
+            path.resolve('tests/windows-portable-exit-observer.ps1'),
+            '-TargetPid',
+            String(facts.pid),
+            '-ExpectedExecutable',
+            facts.executable,
+            '-NotBeforeMs',
+            String(notBefore),
+            '-NotAfterMs',
+            String(notAfter),
+        ],
+        { shell: false, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+    );
+    let output = '',
+        invalid = false;
+    const finished = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) => {
+            observer.once('error', () => resolve({ code: null, signal: null }));
+            observer.once('close', (code, signal) => resolve({ code, signal }));
+        },
+    );
+    await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+            () => reject(Error('Windows exit observer did not bind a handle.')),
+            8000,
+        );
+        const finish = (error?: Error) => {
+            clearTimeout(timer);
+            if (error) reject(error);
+            else resolve();
+        };
+        observer.stdout!.on('data', (chunk: Buffer) => {
+            if (invalid) return;
+            if (output.length + chunk.length > 512) {
+                invalid = true;
+                finish(Error('Windows exit observer exceeded its output bound.'));
+                return;
+            }
+            output += chunk.toString('utf8');
+            if (output.startsWith(bound + '\r\n') || output.startsWith(bound + '\n')) finish();
+        });
+        void finished.then(() =>
+            finish(Error('Windows exit observer ended before handle binding.')),
+        );
+    });
+    return async () => {
+        const { code, signal } = await finished;
+        assert.equal(invalid, false);
+        assert.equal(signal, null);
+        const lines = output.trimEnd().split(/\r?\n/);
+        assert.equal(lines[0], bound);
+        assert.equal(lines.length, 2);
+        if (code === 78 && lines[1] === 'WINDOWS_PORTABLE_MAIN_HANDLE_STILL_ACTIVE')
+            throw Error('Owned Windows main process is still active after ordinary quit.');
+        if (code === 79 && lines[1] === 'WINDOWS_PORTABLE_MAIN_EXIT_NONZERO')
+            throw Error('Owned Windows main process exited with a nonzero code.');
+        assert.equal(code, 0, 'Windows exit observer did not provide a normal exit verdict.');
+        assert.equal(lines[1], 'WINDOWS_PORTABLE_MAIN_EXIT_ZERO');
+    };
 }
 async function main() {
     if (process.platform !== 'win32')
@@ -107,6 +167,7 @@ async function main() {
     let baseBrowser: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
     let receiver: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
     let phase = 'reserve endpoints';
+    let futureQuitRequested = false;
     try {
         const baseDebug = await reserve(),
             baseInspect = await reserve();
@@ -264,6 +325,7 @@ async function main() {
             });
         await Promise.all([nextDebug.release(), nextInspect.release()]);
         phase = 'restart and retire original wrapper';
+        const futureNotBeforeMs = Date.now();
         releaseDownload!();
         await expect
             .poll(() => wrapperClosed, { timeout: 60000 })
@@ -345,27 +407,37 @@ async function main() {
         };
         if (process.env.HUB_FEATURE_EVIDENCE) {
             await mkdir(process.env.HUB_FEATURE_EVIDENCE, { recursive: true });
-            await writeFile(
-                path.join(process.env.HUB_FEATURE_EVIDENCE, 'windows-update-handoff-proof.json'),
-                JSON.stringify(proof, null, 2) + '\n',
-            );
             await relaunched.locator('.update-receipt-notice summary').click();
             await relaunched.screenshot({
                 path: path.join(process.env.HUB_FEATURE_EVIDENCE, 'updater-native-confirmed.png'),
                 fullPage: true,
             });
         }
-        phase = 'normal future shutdown';
+        phase = 'bind future main process handle';
+        const observeExit = await armWindowsExitObserver(
+            futureOwned,
+            futureNotBeforeMs,
+            Date.now(),
+        );
+        phase = 'request ordinary future quit';
+        futureQuitRequested = true;
         assert.equal(await portableInspectorEvaluate(futureInspector, normalQuitExpression), true);
-        await waitDirectProcessExit(futureOwned.pid);
+        phase = 'await retained future process handle';
+        await observeExit();
         futureOwned = undefined;
-        console.log(JSON.stringify({ ...proof, futureMainExitedAfterNormalQuit: true }, null, 2));
+        const complete = { ...proof, futureMainExitedAfterNormalQuit: true };
+        if (process.env.HUB_FEATURE_EVIDENCE)
+            await writeFile(
+                path.join(process.env.HUB_FEATURE_EVIDENCE, 'windows-update-handoff-proof.json'),
+                JSON.stringify(complete, null, 2) + '\n',
+            );
+        console.log(JSON.stringify(complete, null, 2));
     } catch (error) {
         console.error('WINDOWS_PORTABLE_HANDOFF_NONPASS phase=' + phase);
         throw error;
     } finally {
         // Only quit processes this harness independently matched. Never kill, delete, or retry.
-        if (futureInspector && futureOwned)
+        if (futureInspector && futureOwned && !futureQuitRequested)
             await portableInspectorEvaluate(futureInspector, normalQuitExpression).catch(() => {});
         if (baseInspector && baseOwned && wrapperClosed === null)
             await portableInspectorEvaluate(baseInspector, normalQuitExpression).catch(() => {});
