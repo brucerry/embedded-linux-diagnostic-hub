@@ -109,11 +109,13 @@ test('real HTTPS-to-HTTP transport preserves exact bounded stock-shaped bytes an
     backend.listen(0, '127.0.0.1');
     await once(backend, 'listening');
     let boundary;
+    const events = [];
     try {
         boundary = await openWebPairTlsBoundary({
             ...tls.tlsFiles(),
             origin,
             upstreamPort: backend.address().port,
+            observeClose: (...event) => events.push(event),
         });
         const pre = await getTLS(boundary.url, tls.localAuthority(), { method: 'OPTIONS' });
         assert.equal(pre.status, 204);
@@ -137,6 +139,12 @@ test('real HTTPS-to-HTTP transport preserves exact bounded stock-shaped bytes an
             if (boundary) {
                 const closed = await boundary.close();
                 assert.equal(await boundary.close(), closed);
+                assert.deepEqual(events, [
+                    ['phase', 'listener-callback'],
+                    ['phase', 'handler-socket-joins'],
+                    ['phase', 'retirement-predicates'],
+                    ['phase', 'settled'],
+                ]);
                 assert.deepEqual(closed, {
                     requests: 2,
                     rejected: 1,
@@ -161,6 +169,7 @@ test('upstream redirect is never followed or accepted even when transport closes
         process.env.HUB_PRIVATE_CERTUTIL,
     );
     let requests = 0;
+    const events = [];
     const backend = http.createServer((req, res) => {
         requests++;
         req.resume();
@@ -176,12 +185,19 @@ test('upstream redirect is never followed or accepted even when transport closes
             ...tls.tlsFiles(),
             origin,
             upstreamPort: backend.address().port,
+            observeClose: (...event) => events.push(event),
         });
         const result = await getTLS(boundary.url, tls.localAuthority());
         assert.equal(result.status, 502);
         assert.equal(result.headers.location, undefined);
         assert.equal(requests, 1);
         await assert.rejects(boundary.close());
+        assert.deepEqual(events, [
+            ['failure', 'request'],
+            ['phase', 'listener-callback'],
+            ['phase', 'handler-socket-joins'],
+            ['phase', 'retirement-predicates'],
+        ]);
     } finally {
         await new Promise((resolve, reject) =>
             backend.close((err) => (err ? reject(err) : resolve())),

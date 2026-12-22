@@ -58,7 +58,6 @@ export async function observeStockBrowserGatewaySession(
     trace: ReturnType<
         typeof import('../../scripts/lib/web-gateway-pair-phase.mjs').createWebGatewayPairTrace
     >,
-    reportFailure: () => void,
     gatewayInput: string,
 ) {
     assertShippingGatewaySshFixture(fixture);
@@ -214,7 +213,9 @@ export async function observeStockBrowserGatewaySession(
         lease.closeSubmitted = true;
         await fixture.close();
         await fixture.closed;
+        trace.mark('peer-verify-complete');
         const peer = fixture.verifyComplete();
+        trace.mark('pair-literal-checks');
         assert.equal(peer.counts.execs, 42);
         assert.ok(exported);
         retained.delete(lease);
@@ -230,7 +231,7 @@ export async function observeStockBrowserGatewaySession(
     } catch (error) {
         const peer = fixture.snapshot();
         if (peer.failed) trace.peerFailure(peer.code);
-        reportFailure();
+        trace.noteWorkFailure();
         if (!lease.closeSubmitted) {
             if (lease.runtime) await lease.runtime.closed;
             lease.closeSubmitted = true;

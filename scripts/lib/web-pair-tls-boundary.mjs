@@ -108,7 +108,15 @@ async function relay(upstreamPort, method, url, headers, body) {
 /** Test-only controlled HTTPS boundary, not a Gateway, browser bypass or generic proxy.
  * Only one owned literal origin and a finite public path/method set can reach the fixed loopback
  * upstream. No replay, redirect, alternate destination, credential logging or returned body logging. */
-export async function openWebPairTlsBoundary({ key, cert, origin, upstreamPort = 58731 }) {
+export async function openWebPairTlsBoundary({
+    key,
+    cert,
+    origin,
+    upstreamPort = 58731,
+    observeClose = () => {},
+}) {
+    const failed = (value) => observeClose('failure', value);
+    const phase = (value) => observeClose('phase', value);
     assert.ok(
         Buffer.isBuffer(key) &&
             key.length <= 32768 &&
@@ -157,6 +165,7 @@ export async function openWebPairTlsBoundary({ key, cert, origin, upstreamPort =
                     res.end(result.body);
                 } catch {
                     failure = true;
+                    failed('request');
                     req.resume();
                     if (!res.headersSent) res.writeHead(502, { Connection: 'close' });
                     if (!res.writableEnded) res.end();
@@ -169,6 +178,7 @@ export async function openWebPairTlsBoundary({ key, cert, origin, upstreamPort =
                 () => tasks.delete(joined),
                 () => {
                     failure = true;
+                    failed('handler-join');
                 },
             );
         },
@@ -186,9 +196,11 @@ export async function openWebPairTlsBoundary({ key, cert, origin, upstreamPort =
     });
     server.on('tlsClientError', () => {
         failure = true;
+        failed('tls-protocol');
     });
     server.on('error', () => {
         failure = true;
+        failed('listener-error');
     });
     const listening = once(server, 'listening');
     server.listen(0, '127.0.0.1');
@@ -203,18 +215,34 @@ export async function openWebPairTlsBoundary({ key, cert, origin, upstreamPort =
             if (close) return close;
             closing = true;
             close = (async () => {
+                phase('listener-callback');
                 await new Promise((resolve, reject) =>
                     server.close((err) => {
                         closes++;
-                        if (err) reject(err);
-                        else resolve();
+                        if (err) {
+                            failed('listener-callback');
+                            reject(err);
+                        } else resolve();
                     }),
                 );
-                await Promise.all([...tasks, ...socketJoins]);
+                phase('handler-socket-joins');
+                try {
+                    await Promise.all([...tasks, ...socketJoins]);
+                } catch (error) {
+                    failed('join');
+                    throw error;
+                }
+                phase('retirement-predicates');
                 assert.equal(failure, undefined);
-                assert.equal(server.listening, false);
-                assert.equal(closes, 1);
-                assert.equal(sockets.size + tasks.size, 0);
+                try {
+                    assert.equal(server.listening, false);
+                    assert.equal(closes, 1);
+                    assert.equal(sockets.size + tasks.size, 0);
+                } catch (error) {
+                    failed('ownership');
+                    throw error;
+                }
+                phase('settled');
                 return successTopology();
             })();
             return close;

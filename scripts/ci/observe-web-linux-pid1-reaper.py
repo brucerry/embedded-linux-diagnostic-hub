@@ -173,7 +173,7 @@ def main():
     paired = os.environ.get('HUB_WEB_GATEWAY_PAIR') == '1'
     if paired:
         require(engine == 'chromium' and os.environ.get('GITHUB_REF') ==
-                'refs/heads/ci/v060-web-gateway-https-short-tmp-20261222')
+                'refs/heads/ci/v060-web-gateway-composed-close-20261222')
         check_private_loopback()
     args = [node, '--import', 'tsx'] if paired else [node]
     witness = observe_namespace([*args, child_script, engine, selection, '--pid1-reaper-child'])

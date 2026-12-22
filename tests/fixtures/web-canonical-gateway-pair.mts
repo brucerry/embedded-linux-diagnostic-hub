@@ -31,7 +31,6 @@ export async function runCanonicalWebGatewayPair(
     input: any,
     page: Page,
     trace: PairTrace,
-    reportFailure: () => void,
     tlsProfile: { tlsFiles(): { key: Buffer; cert: Buffer } },
 ) {
     trace.mark('install-context');
@@ -167,6 +166,7 @@ export async function runCanonicalWebGatewayPair(
     const boundary = await openWebPairTlsBoundary({
         ...tlsProfile.tlsFiles(),
         origin: new URL(page.url()).origin,
+        observeClose: (kind, value) => trace.tlsObservation(kind, value),
     });
     let runtime, tlsClosure;
     try {
@@ -184,16 +184,21 @@ export async function runCanonicalWebGatewayPair(
             },
             fixture,
             trace,
-            reportFailure,
             boundary.url,
         );
+    } catch (error) {
+        trace.noteWorkFailure();
+        throw error;
     } finally {
+        trace.mark('tls-boundary-close');
         tlsClosure = await boundary.close();
     }
+    trace.mark('tls-literal-checks');
     assert.equal(tlsClosure.rejected, 0);
     assert.ok(tlsClosure.requests > 0);
-    trace.mark('pair-result-bound');
+    trace.mark('pair-output-custody');
     tool.owner.assertSettled();
+    trace.mark('pair-result-bound');
     // Do not include either local origin, credentials, user, session ID or filesystem locations.
     return {
         kind: 'canonical-web-gateway-stock-local-ssh-single-browser-diagnostic/v1',
@@ -212,6 +217,18 @@ export async function runCanonicalWebGatewayPair(
             jobId: '158009643155',
             sourceCommit: '42a897ce13ad3a3f373e7ed3e5729eacc87356e3',
         },
+        closurePrerequisites: [
+            {
+                runId: '51168972432',
+                jobId: '158033557565',
+                sourceCommit: '85c481bdde2cabaded523f826a4a40092d66d16e',
+            },
+            {
+                runId: '51171953794',
+                jobId: '158043842689',
+                sourceCommit: '6bc9d98750e30133e9ac9ad1964ff7a0b5603959',
+            },
+        ],
         gatewayNormalDirectClose: runtime.gateway.directChildClosed,
         gatewayObservedStatus: runtime.gateway.checks.map((row: any) => row.status),
         releaseAcceptance: false,

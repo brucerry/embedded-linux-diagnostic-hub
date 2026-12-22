@@ -58,7 +58,7 @@ async function run() {
     if (paired) {
         assert.equal(
             process.env.GITHUB_REF,
-            'refs/heads/ci/v060-web-gateway-https-short-tmp-20261222',
+            'refs/heads/ci/v060-web-gateway-composed-close-20261222',
         );
         assert.equal(
             process.env.GITHUB_WORKFLOW_REF,
@@ -68,7 +68,7 @@ async function run() {
         );
         assert.ok(provisional && engine === 'chromium');
     }
-    if (paired) activePairTrace = createWebGatewayPairTrace();
+    if (paired) activePairTrace = createWebGatewayPairTrace((event) => console.error(event));
     const tlsProfile = paired
         ? await createOwnedWebPairTlsProfile(
               process.env.RUNNER_TEMP,
@@ -105,7 +105,6 @@ async function run() {
                                   input,
                                   stockPage,
                                   activePairTrace,
-                                  reportPairFailure,
                                   tlsProfile,
                               );
                               activePairTrace.mark('outer-web-ordinary-close');
@@ -121,7 +120,10 @@ async function run() {
             return result.bytes;
         },
     });
-    if (tlsProfile) await tlsProfile.release(); // Only after the observer's ordinary direct browser close.
+    if (tlsProfile) {
+        activePairTrace.mark('profile-retirement');
+        await tlsProfile.release(); // Only after the observer's ordinary direct browser close.
+    }
     phase = 'retain-startup';
     await files.filesystem.writeFile(path.join(out, engine + '-startup.json'), startup, {
         flag: 'wx',

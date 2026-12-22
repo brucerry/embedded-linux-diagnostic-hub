@@ -21,9 +21,31 @@ const phases = Object.freeze([
     'browser-disconnect',
     'gateway-ordinary-close',
     'peer-ordinary-close',
+    'peer-verify-complete',
+    'pair-literal-checks',
+    'tls-boundary-close',
+    'tls-literal-checks',
+    'pair-output-custody',
     'pair-result-bound',
     'outer-web-ordinary-close',
+    'profile-retirement',
 ]);
+const tlsPhases = [
+    'none',
+    'listener-callback',
+    'handler-socket-joins',
+    'retirement-predicates',
+    'settled',
+];
+const tlsFailures = [
+    'request',
+    'handler-join',
+    'tls-protocol',
+    'listener-error',
+    'listener-callback',
+    'join',
+    'ownership',
+];
 const endpoints = Object.freeze(['fingerprint', 'session', 'snapshot', 'clock', 'disconnect']);
 export function exactPairHttpsOrigin(value) {
     assert.equal(typeof value, 'string');
@@ -34,7 +56,7 @@ export function exactPairHttpsOrigin(value) {
     return value;
 }
 
-export function createWebGatewayPairTrace() {
+export function createWebGatewayPairTrace(observeClose = () => {}) {
     let phase = 'outer-startup';
     let gateway = null;
     const observed = Object.fromEntries(endpoints.map((k) => [k, 'none']));
@@ -67,13 +89,58 @@ export function createWebGatewayPairTrace() {
             key = 'disconnect';
         if (!key) return;
         observed[key] =
-            observed[key] === 'none' ? (status === 200 ? 'ok200' : 'other-http') : 'multiple';
+            observed[key] === 'none'
+                ? status === 200
+                    ? 'ok200'
+                    : key === 'session' && status === 201
+                      ? 'ok201'
+                      : 'other-http'
+                : 'multiple';
     };
-    let printed = false;
+    const reported = new Set();
+    const progress = (kind, value) => {
+        const event = kind + '=' + value;
+        if (!reported.has(event)) {
+            reported.add(event);
+            observeClose(event);
+        }
+    };
+    let printed = false,
+        workFailure = 'none',
+        tlsPhase = 'none',
+        tlsFailure = 'none';
     return Object.freeze({
         mark(expected) {
             assert.ok(phases.includes(expected));
             phase = expected;
+            if (
+                [
+                    'peer-ordinary-close',
+                    'peer-verify-complete',
+                    'pair-literal-checks',
+                    'tls-boundary-close',
+                    'tls-literal-checks',
+                    'pair-output-custody',
+                    'outer-web-ordinary-close',
+                    'profile-retirement',
+                ].includes(expected)
+            )
+                progress('WEB_PAIR_CLOSE', expected);
+        },
+        noteWorkFailure() {
+            if (workFailure === 'none') workFailure = phase;
+        },
+        tlsObservation(kind, value) {
+            if (kind === 'phase') {
+                assert.ok(tlsPhases.includes(value));
+                tlsPhase = value;
+                progress('WEB_PAIR_TLS_CLOSE', value);
+            } else {
+                assert.equal(kind, 'failure');
+                assert.ok(tlsFailures.includes(value));
+                if (tlsFailure === 'none') tlsFailure = value;
+                progress('WEB_PAIR_TLS_NONPASS', value);
+            }
         },
         setGateway(value) {
             assert.equal(gateway, null);
@@ -105,6 +172,9 @@ export function createWebGatewayPairTrace() {
                 'FINGERPRINT_REQUEST=' + fingerprintRequest,
                 'FINGERPRINT_REQUEST_FAILED=' + fingerprintTransportFailure,
                 'PEER_FAILURE=' + peerFailure,
+                'WORK_FAILURE=' + workFailure,
+                'TLS_CLOSE_PHASE=' + tlsPhase,
+                'TLS_FAILURE=' + tlsFailure,
             ].join(' ');
         },
     });

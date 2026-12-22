@@ -24,7 +24,7 @@ test('pair trace reports stage and only fixed response classifications once', ()
     const line = trace.failureLine();
     assert.equal(
         line,
-        'WEB_GATEWAY_PAIR_FAILURE_PHASE=browser-session-and-work FINGERPRINT=ok200 SESSION=other-http SNAPSHOT=none CLOCK=multiple DISCONNECT=none FINGERPRINT_REQUEST=observed FINGERPRINT_REQUEST_FAILED=observed PEER_FAILURE=unpaired-reset',
+        'WEB_GATEWAY_PAIR_FAILURE_PHASE=browser-session-and-work FINGERPRINT=ok200 SESSION=other-http SNAPSHOT=none CLOCK=multiple DISCONNECT=none FINGERPRINT_REQUEST=observed FINGERPRINT_REQUEST_FAILED=observed PEER_FAILURE=unpaired-reset WORK_FAILURE=none TLS_CLOSE_PHASE=none TLS_FAILURE=none',
     );
     assert.ok(!line.includes(privateId) && !line.includes('127.0.0.1'));
     assert.equal(trace.failureLine(), null);
@@ -58,4 +58,26 @@ test('exact reviewed native discovery reset is accepted only as matched first-re
         await f.fixture.closed.catch(() => {});
         assert.throws(() => f.fixture.verifyComplete());
     }
+});
+
+test('paired close keeps first work and TLS failure while classifying successful creation', () => {
+    const trace = createWebGatewayPairTrace();
+    trace.setGateway('https://127.0.0.1:58731');
+    trace.response('POST', 'https://127.0.0.1:58731/api/sessions', 201);
+    trace.mark('peer-verify-complete');
+    trace.noteWorkFailure();
+    trace.mark('tls-boundary-close');
+    trace.noteWorkFailure();
+    trace.tlsObservation('failure', 'tls-protocol');
+    trace.tlsObservation('failure', 'ownership');
+    trace.tlsObservation('phase', 'handler-socket-joins');
+    assert.throws(() => trace.tlsObservation('failure', 'untrusted raw input'));
+    assert.throws(() => trace.tlsObservation('phase', 'untrusted raw input'));
+    const line = trace.failureLine();
+    assert.match(line, /PHASE=tls-boundary-close .* SESSION=ok201 /);
+    assert.match(
+        line,
+        /WORK_FAILURE=peer-verify-complete TLS_CLOSE_PHASE=handler-socket-joins TLS_FAILURE=tls-protocol$/,
+    );
+    assert.doesNotMatch(line, /127\.0\.0\.1|untrusted/);
 });
