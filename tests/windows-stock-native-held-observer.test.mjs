@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { parseStockLine,stockOwnedRow,assertStockEOF } from './fixtures/windows-stock-native-owned-protocol.mjs';
+const bound='{"kind":"bound","main":{"pid":12,"created":"123","imageVerified":true},"renderer":{"pid":14,"created":"124","imageVerified":true}}';
+const sample='{"kind":"sample","main":{"pid":12,"created":"123","imageVerified":true,"workingSetBytes":100,"privateCommitBytes":120},"renderer":{"pid":14,"created":"124","imageVerified":true,"workingSetBytes":200,"privateCommitBytes":210}}';
+const ids={main:12,renderer:14,mainCreated:'123',rendererCreated:'124'};
+test('exact two actor identities, counters and managed families',()=>{
+    const b=parseStockLine(bound,'bound',ids);
+    assert.equal(b.main.created,'123');
+    const s=parseStockLine(sample,'sample',ids);
+    const m=stockOwnedRow(s.main,{probe:'electron-main-process-memoryUsage',usedSize:10,totalSize:20,externalBytes:3,arrayBuffersBytes:2},'main');
+    const r=stockOwnedRow(s.renderer,{probe:'renderer-CDP-Runtime.getHeapUsage',usedSize:10,totalSize:20},'window-renderer');
+    assert.equal(m.rssBytes,100);assert.equal(m.privateCommitBytes,120);assert.equal(r.externalBytes,null);assert.equal(r.arrayBuffersBytes,null);
+    assert.doesNotThrow(()=>parseStockLine('{"kind":"wrong-instance"}','wrong-instance',ids));
+    assert.doesNotThrow(()=>parseStockLine('{"kind":"retired","main":"exited-instance","renderer":"exited-instance"}','retired',ids));
+});
+test('wrong pid, creation, unverified image, overflow, malformed/extra fields refuse',()=>{
+    for(const bad of [sample.replace('"pid":12','"pid":999'),sample.replace('"created":"124"','"created":"125"'),sample.replace('true','false'),sample.replace('100','9007199254740992'),sample.replace('120','0'),sample+'extra',sample.replace('"pid":12','"pid":12,"pid":12')])
+        assert.throws(()=>parseStockLine(bad,'sample',ids));
+    assert.throws(()=>parseStockLine(bound.replace('"created":"124"','"created":"122"'),'bound',ids));
+    assert.throws(()=>parseStockLine('{"kind":"retired","main":"different-instance","renderer":"exited-instance"}','retired',ids));
+});
+test('retained native handles, parent before open, no forced cleanup',()=>{
+    const cpp=readFileSync(new URL('./fixtures/windows-stock-memory-native.cc',import.meta.url),'utf8');
+    const driver=readFileSync(new URL('./native-windows-stock-held-observer.diagnostic.mts',import.meta.url),'utf8');
+    assert.ok(cpp.indexOf('require(parentPid(mainPid)==owner && parentPid(rendererPid)==mainPid)')<cpp.indexOf('Actor main(mainPid),renderer(rendererPid)'));
+    assert.match(cpp,/ownBirth<main\.created && main\.created<renderer\.created/);
+    assert.match(cpp,/requireRoleToken\(renderer\.h\.h,true\)/);
+    assert.match(cpp,/IsTokenRestricted\(token\.h\)/);
+    assert.match(cpp,/S-1-16-4096/);
+    assert.match(cpp,/S-1-16-0/);
+    assert.match(cpp,/WaitForMultipleObjects\(2,retiredHandles,TRUE,14000\)/);
+    assert.match(cpp,/requireRetired\(main\);requireRetired\(renderer\)/);
+    assert.doesNotMatch(cpp,/TerminateProcess|SeDebugPrivilege|TOKEN_ADJUST_PRIVILEGES/);
+    assert.match(driver,/chromiumSandbox:true/);
+    assert.match(driver,/x\.type==='Tab'&&x\.sandboxed===true/);
+    assert.match(driver,/ownerVerified&&!quitSubmitted/);
+    assert.match(driver,/Promise\.all\(\[helperClosed,port\.finish\(\)\]\),15000\)/);
+    assert.doesNotMatch(driver,/child\.kill\(|app\.close\(|\.terminate\(/);
+});
+
+test('hosted candidate exact parent, shipping pins and private receipt only',()=>{
+    const w=readFileSync(new URL('../.github/workflows/v060-windows-stock-memory.yml',import.meta.url),'utf8');
+    for(const pin of ['fa6121b1dfbef1cb74aa6e69b8ea8b1baf98b20f','433d93426a9f536d984bb122bc071797bc2d42b3','3cb5b163c1d690979713bc72eda6d73c2c5b6da3','1bcbb04834eb3b49a2f8b78112e5a4e2c69313cd','fdd0228ec17d7bba656e184cd2ed753f4e582077','e8a6c0df246d79144fd7a6a8be97a87ee36efccc'])
+        assert.ok(w.includes(pin));
+    assert.ok(w.indexOf('[HubHostedTargetToken]::Observe($child)')<w.indexOf("WriteLine('RUN_HUB_STOCK_MEMORY '+$observed.createdFileTime)"));
+    assert.match(w,/release\/win-unpacked/);
+    assert.match(w,/package-windows-portable\.mjs/);
+    assert.match(w,/run verify:package/);
+    assert.match(w,/stock-win-unpacked-EXE-ASAR-diagnostic/);
+    assert.doesNotMatch(w,/upload-artifact|Stop-Process|\.Kill\(/);
+});
+
+test('retired response requires actual stream EOF, not only current empty buffer',()=>{
+    assert.doesNotThrow(()=>assertStockEOF('',{done:true,value:undefined}));
+    assert.throws(()=>assertStockEOF('unexpected',{done:true,value:undefined}));
+    assert.throws(()=>assertStockEOF('',{done:false,value:Buffer.from('unexpected trailing bytes')}));
+    assert.throws(()=>assertStockEOF('',{done:false,value:Buffer.alloc(0)}));
+});
