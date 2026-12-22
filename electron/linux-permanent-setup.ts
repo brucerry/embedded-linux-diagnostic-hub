@@ -287,7 +287,28 @@ export async function runLinuxPermanentSetup(
                 state.native.operations,
                 state.native.owner,
             );
-            const review = await state.uninstall.inspect();
+            let review: Awaited<ReturnType<typeof state.uninstall.inspect>>;
+            try {
+                review = await state.uninstall.inspect();
+            } catch (error) {
+                const native = state.native.diagnostics();
+                if (
+                    state.uninstall.canRefuseKnownActive() &&
+                    native.stage === 'ready' &&
+                    native.loadAttempted &&
+                    native.loaded &&
+                    native.retainedModule &&
+                    native.retainedOriginalBytes > 0 &&
+                    native.retainedFDs === 1 &&
+                    !native.failed &&
+                    !native.firstFailureRetained
+                ) {
+                    gate();
+                    state.phase = 'refused';
+                    return Object.freeze({ status: 'refused' as const, owner });
+                }
+                throw error;
+            }
             gate();
             state.phase = 'prompt';
             const request = {

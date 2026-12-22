@@ -352,7 +352,8 @@ function memory(classic = false, selectedMenu = false) {
                         return {
                             operations: f.ops,
                             owner: f.plan.owner,
-                            diagnostics: () => ({ loadAttempted: false, loaded: false }),
+                            diagnostics: () =>
+                                f.nativeDiagnostic ?? { loadAttempted: false, loaded: false },
                         };
                     },
                     linuxNativeHostFailureCustody: () => null,
@@ -1015,5 +1016,57 @@ test('shipping completed menu removal can be archived before an explicit fresh i
         assert.equal(f.nodes.has(oldMenu), false);
         assert.ok(f.nodes.has(f.plan.root + '/app/diagnostic-hub'));
         assert.equal(bytes(f, f.profile).toString(), 'settings-and-reports');
+    }
+});
+
+test('known active installed root refuses before prompt only with complete read-only custody', async () => {
+    for (const mode of [
+        'active',
+        'active-with-unknown',
+        'unknown-before-active',
+        'unknown-only',
+        'active-with-retained-fd',
+    ]) {
+        const f = await installed(false, true);
+        f.nativeDiagnostic = {
+            stage: 'ready',
+            loadAttempted: true,
+            loaded: true,
+            retainedModule: true,
+            retainedOriginalBytes: 1,
+            retainedFDs: mode === 'active-with-retained-fd' ? 2 : 1,
+            failed: false,
+            firstFailureRetained: false,
+        };
+        for (const pid of mode === 'active-with-unknown'
+            ? [888, 889]
+            : mode === 'unknown-before-active'
+              ? [887, 888]
+              : [888]) {
+            f.directory('/proc/' + pid, 1000);
+            f.file(
+                '/proc/' + pid + '/stat',
+                pid + ' (other) S ' + Array(18).fill('0').join(' ') + ' 333\n',
+                0o444,
+            );
+            if (mode !== 'unknown-only' && pid === 888) {
+                const link = f.file('/proc/' + pid + '/exe', '', 0o777);
+                link.kind = 'link';
+                link.target = f.plan.root + '/app/diagnostic-hub';
+            }
+        }
+        const original = snapshot(f, '/home/test'),
+            at = f.calls.length;
+        const result = await f.run('uninstall-current', true);
+        assert.equal(
+            result.status,
+            mode === 'active' || mode === 'active-with-unknown' || mode === 'unknown-before-active'
+                ? 'refused'
+                : 'retained-unknown',
+            mode,
+        );
+        assert.equal(f.promptRequests.length, 0, mode);
+        assert.equal(f.calls.slice(at).some(mutation), false, mode);
+        preserved(f, original);
     }
 });

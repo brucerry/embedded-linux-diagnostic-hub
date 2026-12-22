@@ -741,7 +741,11 @@ function createBackend(
             ),
         };
     };
+    // Positive, individually revalidated root activity is only a refusal fact.
+    // It never changes the complete activity map or authorizes any mutation.
+    let observedActiveRoot = false;
     const activity = (retained: string[] = []) => {
+        observedActiveRoot = false;
         const locations = {
             root: fixed.root,
             stage: fixed.stage,
@@ -760,10 +764,14 @@ function createBackend(
             Object.fromEntries(Object.keys(locations).map((key) => [key, 'unknown' as const]));
         const before = names('/proc', MAX_PIDS + 1024).filter((name) => /^[1-9][0-9]*$/.test(name));
         if (before.length > MAX_PIDS) return unknown();
+        let incomplete = false;
         for (const text of before) {
             const directory = '/proc/' + text,
                 owner = maybeStat(directory);
-            if (!owner) return unknown();
+            if (!owner) {
+                incomplete = true;
+                continue;
+            }
             // Every replaceable app slot is private0700; other ordinary UIDs cannot execute within it.
             if (owner.uid !== plan.host.uid) continue;
             const first = linuxProcIdentity(
@@ -784,21 +792,32 @@ function createBackend(
                     throw error;
                 }
             });
-            if (executable === null || !normalPath(executable)) return unknown();
+            if (executable === null || !normalPath(executable)) {
+                // Continue only an acknowledged read-only refusal observation.
+                // Incomplete inventory still returns ALL unknown for admission.
+                incomplete = true;
+                continue;
+            }
             const last = linuxProcIdentity(
                 read(directory + '/stat', PROC_TEXT, false, true).toString('utf8'),
                 Number(text),
             );
-            if (first.startTicks !== last.startTicks || !sameInode(owner, stat(directory)))
-                return unknown();
+            if (first.startTicks !== last.startTicks || !sameInode(owner, stat(directory))) {
+                incomplete = true;
+                continue;
+            }
             for (const [slot, location] of Object.entries(locations))
-                if (inside(location, executable)) result[slot] = 'active';
+                if (inside(location, executable)) {
+                    result[slot] = 'active';
+                    if (slot === 'root') observedActiveRoot = true;
+                }
         }
         if (
+            incomplete ||
             JSON.stringify(before) !==
-            JSON.stringify(
-                names('/proc', MAX_PIDS + 1024).filter((name) => /^[1-9][0-9]*$/.test(name)),
-            )
+                JSON.stringify(
+                    names('/proc', MAX_PIDS + 1024).filter((name) => /^[1-9][0-9]*$/.test(name)),
+                )
         )
             return unknown();
         return result;
@@ -2937,6 +2956,7 @@ function createBackend(
                     parent.finish();
                 },
                 available: () => Boolean(ops.moveNoReplace && ops.unlinkOwned),
+                knownActiveRoot: () => observedActiveRoot,
                 diagnostics: () => backend.diagnostics(),
                 healthy: gate,
                 knownRelease: () => state.releaseKnown,
