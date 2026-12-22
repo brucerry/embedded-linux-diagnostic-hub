@@ -187,7 +187,9 @@ test('retained e9 host admits exact preimages and rejects successor or mutated d
             'native',
             async (name) => {
                 const source = await readE9SourceData(name);
-                return name.endsWith('/' + file) ? source + '\n' : source;
+                return path.relative(process.cwd(), name).split(path.sep).join('/') === file
+                    ? source + '\n'
+                    : source;
             },
         );
         assert.throws(

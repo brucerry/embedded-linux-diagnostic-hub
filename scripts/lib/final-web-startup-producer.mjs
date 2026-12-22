@@ -115,7 +115,9 @@ async function readInput(root, selectionFile, filesystem, local) {
             ? /^validation\/local-web-[A-Za-z0-9][A-Za-z0-9_-]{0,89}$/
             : /^validation\/[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/,
     );
-    const directory = path.join(root, selected.artifactDirectory);
+    const windowsUnc = process.platform === 'win32' && root.startsWith('//');
+    const paths = root.startsWith('/') && !windowsUnc ? path.posix : path;
+    const directory = paths.join(root, selected.artifactDirectory);
     assert.equal(await filesystem.realpath(directory), directory);
     // Validate the version before deriving an input filename; the complete context is checked below.
     assert.match(

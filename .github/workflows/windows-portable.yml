@@ -40,10 +40,12 @@ jobs:
             - run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs
             - run: npm run verify
-            - name: Test download command with Windows PowerShell 5.1
-              run:
-                  powershell.exe -NoProfile -ExecutionPolicy Bypass -File
-                  tests/windows-downloader.ps1
+            - name: Verify download command with real standard Windows account
+              if:
+                  ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+                  github.event_name != 'pull_request' }}
+              shell: pwsh
+              run: tests/hosted-windows-standard-downloader/run.ps1
             - run: npm run build
             - run: npm run build:web
             - run: npx playwright install chromium

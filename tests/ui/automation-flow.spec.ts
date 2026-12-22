@@ -648,8 +648,10 @@ test('open, drag, export and close preserve exact bytes/count/order during activ
     await exportFile(page, dialog, 'PNG');
     await exportFile(page, dialog, 'PDF');
     await page.keyboard.press('Escape');
+    // Two complete repetitions, not a throughput benchmark. Slow Intel CI completed
+    // 35 of 40 callbacks within the old wait while the workload was still progressing.
     await expect
-        .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 15000 })
+        .poll(() => page.evaluate(() => (window as any).flowTest.completed), { timeout: 30000 })
         .toBeGreaterThanOrEqual(40);
     await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
     await expect(flow.locator('.automation-state')).toContainText(/finished|stopped|cancelled/);

@@ -14,6 +14,9 @@ test('v2 streams full context bytes and preserves exact counts after close/reope
     page,
     browserName,
 }) => {
+    // Full 33 MiB readback was still progressing on hosted Intel at the old 30 s
+    // test deadline. Keep every byte/count assertion and bound the whole test to 60 s.
+    test.setTimeout(60_000);
     page.on('console', (message) => {
         if (message.text().startsWith('console-storage-phase ')) console.log(message.text());
     });
