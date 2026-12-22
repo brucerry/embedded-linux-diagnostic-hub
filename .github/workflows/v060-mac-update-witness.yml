@@ -1,7 +1,7 @@
 name: Mac distinct-version fixture update witness
 on:
     push:
-        branches: [ci/v060-mac-update-witness-20261222]
+        branches: [ci/v060-mac-update-canonical-witness-20261222]
 permissions:
     contents: read
 jobs:
@@ -26,14 +26,11 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 78fa2ceb778a19d9573963740df2f889505698e3
-                  test "$(git rev-parse 'HEAD^^{tree}')" = 587f67f9987619dd54387978f11615eb54608f26
+                  test "$(git rev-parse HEAD^)" = 1a664213f2cf009a022b1ab379c3fd47ce7b85f1
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 5d2d23f9b8fc1eac111783284f9286c4b7a0baca
                   test "$(node -p 'process.platform + "-" + process.arch')" = darwin-x64
                   git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' \
                     .github/workflows/v060-mac-update-witness.yml \
-                    scripts/lib/installer-lifecycle-evidence.mjs \
-                    scripts/lib/macos-install-payload-evidence.mjs \
-                    tests/macos-install-payload-evidence.test.mjs \
                     tests/macos-installer-smoke.mjs)
             - run: npm ci --ignore-scripts
             - run: node scripts/verify-shipping-ssh2.cjs

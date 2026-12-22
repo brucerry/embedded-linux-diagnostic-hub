@@ -401,7 +401,19 @@ export async function runMacInstallerSmoke() {
         if (updateWitness) {
             verified(); // Only the full-smoke initial-install stage was run.
             const { extractFile } = await import('@electron/asar');
-            const catalogFile = path.resolve('release/update-fixture/selection.json');
+            const futureRoot = path.resolve('release/update-fixture');
+            assert.equal(await realpath(futureRoot), futureRoot);
+            const futureFile = (name) => {
+                assert.equal(path.basename(name), name);
+                return path.join(futureRoot, name);
+            };
+            const verifyFutureFile = async (file) => {
+                assert.equal(await realpath(file), file);
+                const st = await lstat(file);
+                assert.ok(st.isFile() && st.nlink === 1);
+            };
+            const catalogFile = futureFile('selection.json');
+            await verifyFutureFile(catalogFile);
             const catalogBytes = await readFile(catalogFile);
             assert.ok(catalogBytes.length <= 8192);
             const selected = JSON.parse(catalogBytes.toString('utf8'));
@@ -411,9 +423,11 @@ export async function runMacInstallerSmoke() {
             assert.equal(selected.futureVersion, inc(version, 'patch'));
             assert.equal(selected.archive.name, payload);
             assert.equal(selected.manifest.name, 'macos-build-info-' + arch + '.json');
-            const futureFile = (name) => path.join('release/update-fixture', name);
             const archiveFile = futureFile(payload);
             const futureManifest = futureFile(selected.manifest.name);
+            const futureSum = futureFile(payload + '.sha256');
+            for (const file of [archiveFile, futureManifest, futureSum])
+                await verifyFutureFile(file);
             const tag = 'v' + selected.futureVersion;
             const status = (r) => ({
                 exitCode: r.status,
@@ -484,10 +498,7 @@ export async function runMacInstallerSmoke() {
             );
             await copyFile(archiveFile, fixtureArchive);
             await copyFile(futureManifest, path.join(fixture, selected.manifest.name));
-            await copyFile(
-                futureFile(payload + '.sha256'),
-                path.join(fixture, payload + '.sha256'),
-            );
+            await copyFile(futureSum, path.join(fixture, payload + '.sha256'));
             await writeFile(
                 path.join(fixture, 'release.json'),
                 JSON.stringify({
