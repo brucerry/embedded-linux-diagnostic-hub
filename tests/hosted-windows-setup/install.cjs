@@ -1,0 +1,541 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { setTimeout: sleep } = require('node:timers/promises');
+const locationBind=require('./location-prebind.cjs');
+const {prepareNamedPin}=require('./location-pin-bridge.cjs');
+const {assertFreshChannel,stableRequest}=require('./location-probe-channel.cjs');
+const {parseProbe}=require('./location-probe-response.cjs');
+const stage = __dirname;
+const name = 'Diagnostic-Hub-Windows-x64-Setup.exe';
+const entry = 'Diagnostic Hub.exe';
+const descriptor = 'diagnostic-hub-setup-payload.json';
+const manifest = '.diagnostic-hub-release.json';
+const record = '.diagnostic-hub-installation.json';
+const ownerFile = '.diagnostic-hub-ownership.json';
+const removal = 'Uninstall Diagnostic Hub.exe';
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const safeName = /^[^<>:"|?*\\\x00-\x1f\x7f]+$/;
+const hashPattern = /^[a-f0-9]{64}$/;
+const samePath = (a, b) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
+function plain(name, directory = false) {
+    const stat = fs.lstatSync(name, { bigint: true });
+    assert.ok(!stat.isSymbolicLink() && (directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1n));
+    assert.ok(samePath(fs.realpathSync.native(name), name));
+    return stat;
+}
+function identity(file, max = 2147483648, retain = false) {
+    const before = plain(file);
+    const stamp = s => [s.dev,s.ino,s.mode,s.nlink,s.size,s.mtimeNs,s.ctimeNs];
+    assert.ok(before.size >= 0 && before.size <= BigInt(max));
+    const fd = fs.openSync(file, 'r');
+    try {
+        const after = fs.fstatSync(fd, { bigint: true });
+        assert.deepEqual(stamp(after),stamp(before));
+        const h = createHash('sha256'), block = Buffer.allocUnsafe(65536), result = [];
+        let sum = 0;
+        for (;;) {
+            const count = fs.readSync(fd, block, 0, block.length, null);
+            if (!count) break;
+            sum += count;
+            assert.ok(sum <= max && BigInt(sum) <= before.size);
+            const chunk = block.subarray(0, count);
+            h.update(chunk);
+            if (retain) result.push(Buffer.from(chunk));
+        }
+        assert.equal(BigInt(sum), before.size);
+        assert.deepEqual(stamp(fs.fstatSync(fd, { bigint:true })),stamp(before));
+        assert.deepEqual(stamp(plain(file)),stamp(before));
+        return { bytes: sum, sha256: h.digest('hex'), ...(retain ? { body: Buffer.concat(result) } : {}) };
+    } finally { fs.closeSync(fd); }
+}
+const json = (file, max = 16384) => {
+    const data = identity(file, max, true);
+    return { value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.body)), ...data };
+};
+function isMissing(file) {
+    try { fs.lstatSync(file); return false; }
+    catch (e) { if (e.code === 'ENOENT') return true; throw e; }
+}
+function inventory(root, expected, metadata) {
+    const seen = new Set(), queue = [''], prefixes = new Set();
+    for (const rel of [...expected.keys(), ...metadata])
+        for (let i = rel.indexOf('/'); i >= 0; i = rel.indexOf('/', i + 1)) prefixes.add(rel.slice(0, i));
+    for (const current of queue) {
+        assert.ok(queue.length < 20000 && seen.size < 20000);
+        const dir = path.join(root, current); plain(dir, true);
+        for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+            const rel = current ? current + '/' + item.name : item.name, abs = path.join(root, rel);
+            if (prefixes.has(rel)) { plain(abs, true); queue.push(rel); }
+            else {
+                assert.ok(!seen.has(rel)); seen.add(rel);
+                const exp = expected.get(rel);
+                if (exp) assert.deepEqual(identity(abs, exp.bytes), { bytes: exp.bytes, sha256: exp.sha256 });
+                else { assert.ok(metadata.includes(rel)); plain(abs); }
+            }
+        }
+    }
+    assert.deepEqual([...seen].sort(), [...expected.keys(), ...metadata].sort());
+}
+function files(rows) {
+    assert.ok(Array.isArray(rows) && rows.length > 0 && rows.length < 20000);
+    const by = new Map(), insensitive = new Set();
+    for (const x of rows) {
+        assert.equal(x.kind, 'file');
+        assert.ok(typeof x.path === 'string' && x.path.length <= 1024 && x.path.split('/').every(s =>
+            safeName.test(s) && s !== '.' && s !== '..' && !s.endsWith('.') && !s.endsWith(' ') && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i.test(s)));
+        assert.ok(!insensitive.has(x.path.toLowerCase()));
+        insensitive.add(x.path.toLowerCase());
+        assert.ok(Number.isSafeInteger(x.bytes) && x.bytes >= 0 && x.bytes <= 2147483648);
+        assert.match(x.sha256, hashPattern);
+        by.set(x.path, x);
+    }
+    /* A bounded complete package comparison, never only EXE/ASAR. */
+    assert.ok(by.has(entry) && by.has('resources/app.asar'));
+    return by;
+}
+// Classic IDD_VERIFY has only IDC_STR. The pinned modern resource has
+// exactly IDC_STR (1030), a nontext SS_ICON (-1), and loading static (76).
+// These labels describe observation only, never control activation.
+function startupProgress(visible){
+    const labels=['nsis-verifying','nsis-unpacking'];
+    const progress=visible.filter(x=>x.className==='static'&&x.controlId===1030&&labels.includes(x.label));
+    if(progress.length!==1)return null;
+    if(visible.length===1)return progress[0].label;
+    if(visible.length!==3)return null;
+    const icon=visible.filter(x=>x.className==='static'&&x.controlId===-1&&x.label==='nsis-verify-icon');
+    const loading=visible.filter(x=>x.className==='static'&&x.controlId===76&&x.label==='nsis-loading-label');
+    return icon.length===1&&loading.length===1?progress[0].label:null;
+}
+function passiveFault(problem){
+    const allowed=new Set(['SETUP_CREATED_PROCESS_REQUIRED','SETUP_CAPABILITY_REQUIRED','SETUP_CONTROL_STORAGE_REQUIRED','SETUP_WINDOW_ENUMERATION_LIMIT',
+        'SETUP_DIALOG_CHANGED','SETUP_CLASS_UNCONFIRMED','SETUP_CALLBACK_UNCONFIRMED','SETUP_CONTROL_CHANGED','SETUP_CONTROL_LIMIT',
+        'SETUP_CONTROL_PROCESS_CHANGED','SETUP_CONTROL_REPEATED','SETUP_CONTROL_ID_BOUND','SETUP_CONTROL_STYLE_UNCONFIRMED',
+        'SETUP_CONTROL_TEXT_UNCONFIRMED','SETUP_CONTROL_TEXT_BOUND','SETUP_DIALOG_ENUMERATION_UNCONFIRMED',
+        'SETUP_ROOT_ENDED_DURING_SAMPLE','SETUP_CONTROL_SAMPLE_LIMIT','CANCELLED_RETAINED','ERR_ASSERTION']);
+    for(const value of [problem?.code,problem?.message]){
+        if(typeof value!=='string')continue;
+        const normalized=value.startsWith('WINDOWS_NATIVE_')?value.slice('WINDOWS_NATIVE_'.length):value;
+        if(allowed.has(normalized))return normalized;
+    }
+    return 'OTHER';
+}
+// Separate diagnostic harness startup readiness; no product startup SLA is
+// asserted. The real Setup CRC/full packaged payload extraction precedes MUI
+// welcome. Keep the shared sample cap and independently revalidate Next.
+async function awaitOwnedWelcome(invoke,bound,root,started,reserve,wait=sleep,now=()=>performance.now(),emit=console.log){
+    // The real packaged startup may outlast the earlier 33s sampling span.
+    // Ten fixed slots, no catch-up, no extra observations or product SLA.
+    const slots=[3300,6600,9900,13200,16500,22000,27500,33000,42000,50000];
+    const remaining=()=>55000-(now()-started);
+    async function read(){
+        const ms=remaining();
+        if(ms<=0)throw Error('SETUP_WELCOME_READINESS_TIMEOUT');
+        let timer;
+        try{
+            const s=await Promise.race([invoke('observeSetupStartupControls'),new Promise((_,reject)=>{
+                timer=setTimeout(()=>reject(Error('SETUP_WELCOME_READINESS_TIMEOUT')),ms);
+            })]);
+            if(remaining()<=0)throw Error('SETUP_WELCOME_READINESS_TIMEOUT');
+            return s;
+        }finally{clearTimeout(timer);}
+    }
+    for(let i=1;i<=slots.length;i++){
+        const delay=started+slots[i-1]-now();
+        if(delay<0)continue; // Launch or a previous read consumed this slot.
+        if(remaining()<=0)break;
+        if(delay>0)await wait(delay);
+        if(remaining()<=0)break;
+        reserve();
+        let snapshot;
+        try{snapshot=await read();}catch(problem){
+            const fault=passiveFault(problem);
+            emit('HUB_ASSISTED_SETUP_STARTUP fault='+fault);
+            if(fault==='SETUP_CONTROL_TEXT_UNCONFIRMED'){
+                const kinds=['zero-unconfirmed','timeout','window-invalid','access-denied','other'];
+                emit('HUB_ASSISTED_SETUP_STARTUP_TEXT subtype='+(kinds.includes(problem?.setupTextError)?problem.setupTextError:'other'));
+            }
+            throw problem;
+        }
+        bound(snapshot.root);
+        if(snapshot.reason==='startup-text-timeout'){
+            assert.equal(snapshot.association,'owned-root-dialog');
+            assert.equal(snapshot.rootWindow?.pid,root.pid);
+            assert.match(snapshot.rootWindow.handle,/^[1-9][0-9]{0,19}$/);
+            assert.ok(Array.isArray(snapshot.controls)&&snapshot.controls.length===0);
+            emit('HUB_ASSISTED_SETUP_STARTUP sample='+i+' category=text-timeout');
+            continue;
+        }
+        if(snapshot.reason==='no-root-dialog'){
+            emit('HUB_ASSISTED_SETUP_STARTUP sample='+i+' category=absent');
+            continue;
+        }
+        assert.equal(snapshot.reason,'sampled');
+        assert.equal(snapshot.association,'owned-root-dialog');
+        assert.equal(snapshot.rootWindow?.pid,root.pid);
+        assert.match(snapshot.rootWindow.handle,/^[1-9][0-9]{0,19}$/);
+        assert.ok(Array.isArray(snapshot.controls));
+        const visible=snapshot.controls.filter(x=>x.visible);
+        const nextId=visible.filter(x=>x.controlId===1);
+        const next=nextId.filter(x=>x.enabled&&x.className==='button'&&x.label==='next');
+        const caption=visible.filter(x=>x.className==='static'&&x.label==='welcome-body');
+        assert.ok(nextId.length<=1&&caption.length<=1);
+        const ready=next.length===1&&caption.length===1; // native action rechecks independently
+        const category=ready?'welcome':startupProgress(visible)??'owned-unclassified';
+        emit('HUB_ASSISTED_SETUP_STARTUP sample='+i+' category='+category);
+        if(ready){
+            if(remaining()<=0)throw Error('SETUP_WELCOME_READINESS_TIMEOUT');
+            return;
+        }
+    }
+    throw Error('SETUP_WELCOME_NOT_OBSERVED');
+}
+
+function emitLocation(raw,readClosed,ini){
+    let w;try{w=typeof raw==='string'?JSON.parse(raw):raw;}catch{w=undefined;}
+    const choose=(v,a,f)=>a.includes(v)?v:f;
+    const click=choose(w?.click,['returned','timeout','unconfirmed','not-sent'],'unconfirmed');
+    const candidate=choose(w?.candidate,['unseen','ambiguous','identity-refused','live-after-return','exit-zero','exit-nonzero','unknown'],'unknown');
+    const closed=w?.observationClosed===true&&readClosed===true;
+    const named=closed&&['live-after-return','exit-zero','exit-nonzero'].includes(candidate)&&w?.named==='verified'?'verified':'unverified';
+    console.log('HUB_ASSISTED_SETUP_LOCATION click='+click+' candidate='+candidate+' named='+named+' ini='+(ini&&click==='returned'?'schema-matched':'unverified')+' custody='+(closed?'closed':'unknown'));
+}
+const locationAdmissionStages=Object.freeze(['budget-before', 'bind', 'channel-before', 'budget-before-pin', 'prepare-pin', 'pin', 'budget-after-pin', 'namespace-after-pin', 'channel-after-pin', 'dispatch', 'post-probe-read']);
+const locationAdmissionReasons=new Set(['other','REPARSE_OR_TYPE_REFUSED','HARD_LINK_REFUSED','LOCAL_FIXED_VOLUME_REQUIRED','LOCAL_VOLUME_GUID','THREAD_TOKEN_QUERY','NAPI_FAILURE','PREPARE_ARGUMENTS','DIGEST_INVALID', 'unverified-name', 'size', 'identity', 'changed', 'namespace-bound', 'unexpected-namespace', 'namespace-identity-unknown', 'ambiguous-name', 'replaced-namespace', 'fresh-namespace-absent','fresh-namespace-multiple','read-close-unconfirmed','namespace-close-unconfirmed', 'manifest-digest', 'manifest-shape', 'member-shape', 'duplicate-member', 'member-missing', 'pin-facts-unconfirmed', 'pin-member-unconfirmed', 'pin-release-unconfirmed', 'pin-not-fresh', 'location-dispatch-not-fresh', 'release-not-fresh', 'namespace-unverified', 'channel-not-fresh', 'ERR_ASSERTION', 'ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR', 'ENOTDIR', 'EINVAL', 'EMFILE', 'ENFILE', 'EIO', 'ENOSPC', 'ASYNC_COMPLETION_RETAINED', 'ASYNC_QUEUE_UNCONFIRMED', 'CAPABILITY_INVALIDATED', 'CAPABILITY_NOT_ACTIVE', 'CAPABILITY_UNISSUED', 'FILE_ATTRIBUTES', 'FILE_DIGEST', 'FILE_GROWTH', 'FILE_ID', 'FILE_ID_CHANGED', 'FILE_LINK_INFO', 'FILE_PARENT_MISMATCH', 'FILE_PINS_REQUIRED', 'FILE_READ', 'FILE_SIZE', 'FILE_SIZE_BOUND', 'FILE_SIZE_QUERY', 'FINAL_PATH_UNAVAILABLE', 'HASH_CLOSE_UNCONFIRMED', 'HASH_CREATE', 'HASH_DATA', 'HASH_FINISH', 'HASH_OBJECT', 'HASH_OBJECT_BOUND', 'HASH_PROVIDER', 'HASH_PROVIDER_CLOSE_UNCONFIRMED', 'HOST_ACQUISITION_UNCONFIRMED', 'HOST_ADMIN_MEMBER', 'HOST_CAP_REFERENCE_UNKNOWN', 'HOST_ELEVATED', 'HOST_FINALIZER_BOOKKEEPING_UNCONFIRMED', 'HOST_HOOK_REMOVAL_ALREADY_SUBMITTED', 'HOST_IMPERSONATION_UNSUPPORTED', 'HOST_INTEGRITY', 'HOST_INTEGRITY_SID', 'HOST_LIFETIME_ALREADY_SUBMITTED', 'HOST_LIFETIME_ARGUMENTS', 'HOST_LIFETIME_NOT_ACTIVE', 'HOST_LIFETIME_REFERENCE_REQUIRED', 'HOST_LIFETIME_RESOURCE_UNKNOWN', 'HOST_SPLIT_TOKEN', 'HOST_TOKEN', 'LOCATION_ADMIN_MEMBER', 'LOCATION_ADMIN_SID', 'LOCATION_ADMISSION_UNCONFIRMED', 'LOCATION_BASELINE_REFUSED', 'LOCATION_BUDGET_ARGUMENTS', 'LOCATION_BUDGET_NOT_ADMITTED', 'LOCATION_BUDGET_UNCONFIRMED', 'LOCATION_CAP_REFERENCE_MISSING', 'LOCATION_CHILD_BIRTH', 'LOCATION_CHILD_CHANGED', 'LOCATION_CHILD_CONTRADICTION', 'LOCATION_CHILD_EXIT', 'LOCATION_CHILD_NOT_LIVE', 'LOCATION_CHILD_PARENT_UNCONFIRMED', 'LOCATION_CHILD_TOKEN', 'LOCATION_CURRENT_IMAGE_REFUSED', 'LOCATION_DUPLICATE_PROCESS', 'LOCATION_GROUP_BOUND', 'LOCATION_HANDLE', 'LOCATION_HOST_CLOCK', 'LOCATION_HOST_DEADLINE', 'LOCATION_HOST_RESERVE', 'LOCATION_IMAGE_CLOSE', 'LOCATION_IMAGE_NAME', 'LOCATION_IMAGE_REFUSED', 'LOCATION_LEDGER_BOUND', 'LOCATION_MESSAGE_UNCONFIRMED', 'LOCATION_PARENT_TOKEN', 'LOCATION_PAYLOAD_SCOPE', 'LOCATION_PIN_CHANGED', 'LOCATION_PROCESS_TIMES', 'LOCATION_READ_CANCELLED', 'LOCATION_READ_CAP_INACTIVE', 'LOCATION_READ_PIN_MISSING', 'LOCATION_READ_RELEASE_RESERVED', 'LOCATION_RESULT_SHAPE', 'LOCATION_ROOT_REFUSED', 'LOCATION_SNAPSHOT_BOUND', 'LOCATION_SNAPSHOT_CLOSE', 'LOCATION_SNAPSHOT_END', 'LOCATION_SNAPSHOT_FIRST', 'LOCATION_TEMP_IDENTITY', 'LOCATION_TEMP_SCOPE', 'LOCATION_TOKEN_CLOSE', 'LOCATION_TOKEN_ELEVATION', 'LOCATION_TOKEN_IDENTITY', 'LOCATION_TOKEN_INTEGRITY', 'LOCATION_TRANSITION_NOT_ACKNOWLEDGED', 'LOCATION_WATCHER_JOIN_ALREADY_ATTEMPTED', 'LOCATION_WATCHER_JOIN_UNCONFIRMED', 'LOCATION_WATCHER_NOT_ARMED', 'LOCATION_WATCHER_RELEASE_UNCONFIRMED', 'LOCATION_WITNESS_ARGUMENTS', 'LOCATION_WITNESS_CUSTODY_UNCONFIRMED', 'LOCATION_WITNESS_REQUIRED', 'NATIVE_EXCEPTION_RETAINED', 'NATIVE_SETUP_EXCEPTION_RETAINED', 'OPEN_PIN', 'OP_ALREADY_SUBMITTED', 'OP_ARGUMENTS', 'PIN_CHANGED_BEFORE_CREATION', 'ROOT_CHARACTER_INVALID', 'ROOT_COMPONENT_INVALID', 'ROOT_DEPTH', 'ROOT_DEVICE_REFUSED', 'ROOT_INVALID', 'SETUP_ACTION_ALREADY_SUBMITTED', 'SETUP_ACTION_BUTTON_MISMATCH', 'SETUP_ACTION_BUTTON_NOT_READY', 'SETUP_ACTION_CHOICES_REQUIRED', 'SETUP_ACTION_CHOICES_STYLE_UNCONFIRMED', 'SETUP_ACTION_CHOICES_TEXT_REQUIRED', 'SETUP_ACTION_CONTROL_AMBIGUOUS', 'SETUP_ACTION_CONTROL_MISSING', 'SETUP_ACTION_CONTROL_NOT_READY', 'SETUP_ACTION_EDIT_REQUIRED', 'SETUP_ACTION_LAUNCH_CHOICE_MISMATCH', 'SETUP_ACTION_MESSAGE_UNCONFIRMED', 'SETUP_ACTION_READONLY_EDIT_REQUIRED', 'SETUP_ACTION_REVIEW_REQUIRED', 'SETUP_ACTION_ROOT_CHANGED', 'SETUP_ACTION_ROOT_ENDED', 'SETUP_ACTION_TARGET_MISMATCH', 'SETUP_ACTION_TEXT_BOUND', 'SETUP_ACTION_TEXT_UNCONFIRMED', 'SETUP_CALLBACK_FRAME_BOUND', 'SETUP_CALLBACK_FRAME_LIMIT', 'SETUP_CALLBACK_UNCONFIRMED', 'SETUP_CANARY_FIXED_IMAGE', 'SETUP_CANARY_VARIANT', 'SETUP_CAPABILITY_INVALIDATED', 'SETUP_CAPABILITY_REQUIRED', 'SETUP_CAPABILITY_UNISSUED', 'SETUP_CHECK_INVALID', 'SETUP_CHECK_UNCONFIRMED', 'SETUP_CLASS_UNCONFIRMED', 'SETUP_COMMAND_BOUND', 'SETUP_CONTROL_CHANGED', 'SETUP_CONTROL_ID_BOUND', 'SETUP_CONTROL_LIMIT', 'SETUP_CONTROL_PROCESS_CHANGED', 'SETUP_CONTROL_REPEATED', 'SETUP_CONTROL_SAMPLE_LIMIT', 'SETUP_CONTROL_STORAGE_REQUIRED', 'SETUP_CONTROL_STYLE_UNCONFIRMED', 'SETUP_CONTROL_TEXT_BOUND', 'SETUP_CONTROL_TEXT_UNCONFIRMED', 'SETUP_CREATED_IMAGE_IDENTITY', 'SETUP_CREATED_IMAGE_PATH', 'SETUP_CREATED_IMAGE_QUERY', 'SETUP_CREATED_PROCESS_REQUIRED', 'SETUP_DIALOG_CHANGED', 'SETUP_DIALOG_ENUMERATION_UNCONFIRMED', 'SETUP_DRIVE_MAPPING', 'SETUP_DRIVE_MAPPING_CHANGED', 'SETUP_ENVIRONMENT_BOUND', 'SETUP_ENVIRONMENT_UNAVAILABLE', 'SETUP_FILE_DIGEST', 'SETUP_FILE_ID_CHANGED', 'SETUP_FILE_PARENT_MISMATCH', 'SETUP_FILE_SIZE', 'SETUP_FILE_SIZE_BOUND', 'SETUP_FILE_SIZE_QUERY', 'SETUP_FIXED_IMAGE', 'SETUP_INSTALL_PLAN_REQUIRED', 'SETUP_INSTALL_TARGET_IS_STAGE', 'SETUP_LAUNCH_DOS_IDENTITY', 'SETUP_LAUNCH_PATH_ALIAS', 'SETUP_NATIVE_ARCHITECTURE_UNCONFIRMED', 'SETUP_NEXT_BUTTON_CHANGED', 'SETUP_NEXT_BUTTON_NOT_READY', 'SETUP_NEXT_LIMIT', 'SETUP_NEXT_LOCATION_AMBIGUOUS', 'SETUP_NEXT_LOCATION_CHANGED', 'SETUP_NEXT_LOCATION_MISSING', 'SETUP_NEXT_LOCATION_UNCONFIRMED', 'SETUP_NEXT_MESSAGE_UNCONFIRMED', 'SETUP_NEXT_NONDEFAULT_OPTIONS', 'SETUP_NEXT_NOT_ADMITTED', 'SETUP_NEXT_WRONG_PAGE', 'SETUP_OBSERVER_ENABLE_UNCONFIRMED', 'SETUP_PARENT_ARCHITECTURE_UNCONFIRMED', 'SETUP_PIN_CHANGED', 'SETUP_PIN_REQUIRED', 'SETUP_PREPARE_ARGUMENTS', 'SETUP_ROOT_ENDED_DURING_SAMPLE', 'SETUP_STARTUP_NOT_ADMITTED', 'SETUP_WINDOW_ENUMERATION_LIMIT', 'TOKEN_BOUND', 'TOKEN_INFO']);
+function emitLocationAdmission(stage,problem){
+    const safeStage=locationAdmissionStages.includes(stage)?stage:'unknown';
+    let reason='other';
+    for(const value of [problem?.code,problem?.message]){
+        if(typeof value!=='string')continue;
+        const normalized=value.startsWith('WINDOWS_NATIVE_')?value.slice('WINDOWS_NATIVE_'.length):value;
+        if(locationAdmissionReasons.has(normalized)){reason=normalized;break;}
+    }
+    console.log('HUB_ASSISTED_SETUP_LOCATION_ADMISSION stage='+safeStage+' reason='+reason);
+}
+let phase;
+function enter(value) {
+    phase = value;
+    console.log('HUB_ASSISTED_SETUP_NODE_PHASE ' + value);
+}
+enter('preflight');
+async function main() {
+    const [commit, tree, run, sid, setupSha, setupBytes, addonSha, expectedVersion, hostDeadline] = process.argv.slice(2);
+    assert.match(hostDeadline,/^[1-9][0-9]{0,18}$/);
+    assert.equal(process.platform, 'win32'); assert.equal(process.arch, 'x64');
+    for (const hex of [commit, tree]) assert.match(hex, /^[a-f0-9]{40}$/);
+    for (const hex of [setupSha, addonSha]) assert.match(hex, hashPattern);
+    assert.match(run, /^[1-9][0-9]{0,20}$/);
+    assert.match(sid, /^S-1-5-21-[0-9-]+$/);
+    assert.match(expectedVersion, /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i);
+    const home = fs.realpathSync.native(process.env.USERPROFILE);
+    const local = fs.realpathSync.native(process.env.LOCALAPPDATA);
+    const roaming = fs.realpathSync.native(process.env.APPDATA);
+    const temp = fs.realpathSync.native(process.env.TEMP);
+    for (const dir of [home, local, roaming, temp, stage]) plain(dir, true);
+    assert.ok(samePath(local, path.join(home, 'AppData', 'Local')) &&
+      samePath(roaming, path.join(home, 'AppData', 'Roaming')) &&
+      samePath(temp, path.join(local, 'Temp')));
+    assert.ok(samePath(fs.realpathSync.native(process.env.TMP),temp));
+    const tempBaseline=locationBind.snapshot(temp);
+    const target = path.join(local, 'HubObservedSetup-' + run);
+    assert.ok(target.length <= 220 && isMissing(target));
+    const archive = path.join(stage,name), addonPath = path.join(stage,'windows_installer_authority.node');
+    assert.deepEqual(identity(archive), { bytes: Number(setupBytes), sha256: setupSha });
+    assert.equal(identity(addonPath, 16777216).sha256, addonSha);
+    const info = json(archive + '.info.json').value;
+    assert.deepEqual(Object.keys(info).sort(), ['schemaVersion','product','platform','arch','version','commit','asset','bytes','sha256','payloadManifestSHA256'].sort());
+    for (const [k,v] of Object.entries({schemaVersion:1,product:'dev.diagnostichub.desktop',platform:'win32',arch:'x64',
+        version:expectedVersion,commit,asset:name,bytes:Number(setupBytes),sha256:setupSha})) assert.equal(info[k],v);
+    assert.match(info.payloadManifestSHA256, hashPattern);
+    const native = require(addonPath);
+    const cap = native.prepareSetupInstall({ root: stage, bytes: info.bytes, sha256: setupSha, expectedInstallRoot: target });
+    const invoke = async op => { const raw = await native[op](cap); return typeof raw === 'string' ? JSON.parse(raw) : raw; };
+    enter('native-pin');
+    await invoke('pinSetup'); await invoke('acquireSetupLifetime');
+    enter('native-launch');
+    let root;
+    const startupStarted=performance.now();
+    try {
+        root = await invoke('launchSetupProcess');
+        assert.ok(root.createdByThisOwner && root.processHandleRetained && !root.processExitObserved);
+        assert.match(root.creationTime100ns, /^[1-9]\d+$/);
+        assert.ok(Number.isSafeInteger(root.pid) && root.pid > 0);
+    } catch (problem) {
+        const stage = /^(?:precheck|environment|token|stdio|win32-create|handle-adoption|root-sample)$/.test(problem?.setupLaunchPhase)
+            ? problem.setupLaunchPhase : 'unknown';
+        const system = [0,2,3,5,6,50,87,123,126,193,206,267,577,740,1314,1326,1385,1450,1816].includes(problem?.setupSystemError)
+            ? problem.setupSystemError : 'OTHER';
+        console.error('HUB_ASSISTED_SETUP_LAUNCH_NATIVE stage='+stage+' win32='+system);
+        let custody='unverified';
+        try {
+            const terminal = await invoke('sampleSetupProcess');
+            if (terminal.unconfirmedHandleOutput || (terminal.creationAttempted && !terminal.creationReturned))
+                custody='creation-unknown';
+            else if (!terminal.createdByThisOwner && terminal.pid === null && !terminal.processHandleRetained && !terminal.threadHandleRetained) {
+                custody='not-created';
+                // Native release independently verifies terminal authority and never closes a live process.
+                const released = await invoke('releaseSetupHandles');
+                if (released.ownedHandlesClosed && !released.retainedUnknown) custody='never-created-observer-released';
+            } else if (terminal.processExitObserved) {
+                custody='early-exit';
+                const observed = await invoke('observeSetupCallbacks');
+                if (observed.stdoutEOF && observed.stderrEOF) {
+                    const released = await invoke('releaseSetupHandles');
+                    if (released.ownedHandlesClosed && !released.retainedUnknown) custody='early-exit-observer-released';
+                }
+            } else if (terminal.createdByThisOwner) custody='live-retained';
+        } catch {
+            // No force, fallback, close retry, or unknown lifecycle claim.
+        }
+        console.error('HUB_ASSISTED_SETUP_LAUNCH_CUSTODY '+custody);
+        throw problem;
+    }
+    const bound = (candidate, live = true) => {
+        assert.equal(candidate.pid, root.pid); assert.equal(candidate.creationTime100ns, root.creationTime100ns);
+        assert.ok(candidate.createdByThisOwner && candidate.processHandleRetained);
+        assert.equal(candidate.processExitObserved, !live);
+    };
+    let samples = 0;
+    function finishTrace(snapshot, attempt) {
+        const r=snapshot?.root;
+        const identity=r && r.pid===root.pid && r.creationTime100ns===root.creationTime100ns &&
+            r.createdByThisOwner===true && r.processHandleRetained===true
+            ? (r.processExitObserved===true?'exited':r.processExitObserved===false?'live':'unknown')
+            : 'identity-mismatch';
+        const reason=['root-exited','no-root-dialog','ambiguous-root-dialog','sampled'].includes(snapshot?.reason)?snapshot.reason:'unknown';
+        const association=snapshot?.association==='owned-root-dialog'?'owned-root-dialog':'other';
+        const rows=Array.isArray(snapshot?.controls)?snapshot.controls:[];
+        const ids=rows.filter(x=>x?.visible===true && x.controlId===1);
+        const count=ids.length===0?'0':ids.length===1?'1':'2plus';
+        const b=ids.length===1?ids[0]:null;
+        const label=['finish','close','install','next','cancel','back'].includes(b?.label)?b.label:'other';
+        const enabled=b?.enabled===true?'yes':b?.enabled===false?'no':'unknown';
+        const clas=b?.className==='button'?'button':'other';
+        const progress=rows.some(x=>x?.visible===true && x.label==='progress')?'yes':'no';
+        const review=rows.some(x=>x?.visible===true && x.label==='review')?'yes':'no';
+        const topology=identity==='live' && reason==='ambiguous-root-dialog' && snapshot?.association==='unassociated' &&
+            snapshot?.rootWindow===null && Array.isArray(snapshot.controls) && rows.length===0 &&
+            ['owner-linked-modal-like','owner-linked-other','no-pair-link-observed','many-unclassified','unstable'].includes(snapshot?.finishTopology)
+            ? snapshot.finishTopology : 'not-applicable';
+        console.log('HUB_ASSISTED_SETUP_FINISH_SAMPLE sample='+String(attempt)+' root='+identity+' reason='+reason+' association='+association+' id1='+count+' label='+label+' enabled='+enabled+' class='+clas+' progress='+progress+' review='+review+' topology='+topology);
+    }
+    function finishCallbacks(snapshot) {
+        const bool=value=>value===true?'yes':value===false?'no':'unknown';
+        const stream=['reported','pending','unconfirmed'].includes(snapshot?.streamStatus)?snapshot.streamStatus:'unknown';
+        const workerFailure=['status-not-zero','response-not-ok','both','conflicting','not-reported'].includes(snapshot?.installWorkerFailureReport)
+            ?snapshot.installWorkerFailureReport:'unknown';
+        const detailStatus=['reported','pending','unconfirmed','conflicting','not-reported'].includes(snapshot?.installWorkerDetailStatus)
+            ?snapshot.installWorkerDetailStatus:'unknown';
+        const detailField=(value, allowed)=>detailStatus==='reported' && allowed.includes(value)?value:'unknown';
+        const detailLaunch=detailField(snapshot?.installWorkerLaunchClass,['launch-error','exit-zero','exit-nonzero']);
+        const detailResponse=detailField(snapshot?.installWorkerResponseClass,['unconfirmed','not-visible','unbound','mismatch','ambiguous','current-invalid','current-not-ok','current-ok']);
+        const detailStage=detailField(snapshot?.installWorkerStageClass,['unknown','platform-elevation','profile-singleton','ready','context','transaction','post-transaction','response-write','txn-review','txn-lock','txn-recheck','txn-space','txn-verify-source','txn-uninstaller','txn-stage-meta','txn-copy','txn-verify-stage','txn-activate','txn-integrate','txn-release']);
+        console.log('HUB_ASSISTED_SETUP_WORKER_DETAIL status='+detailStatus+' launch='+detailLaunch+' response='+detailResponse+' stage='+detailStage);
+        console.log('HUB_ASSISTED_SETUP_FINISH_CALLBACKS reviewAttempted='+bool(snapshot?.reviewMessageAttempted)+
+            ' reviewReturned='+bool(snapshot?.reviewMessageReturned)+' reviewLeave='+bool(snapshot?.reviewLeaveReported)+
+            ' installWorkerOk='+bool(snapshot?.installWorkerOkReported)+' finishAttempted='+bool(snapshot?.finishMessageAttempted)+
+            ' finishLeave='+bool(snapshot?.finishLeaveReported)+' stream='+stream+' workerFailure='+workerFailure);
+    }
+    async function observePage(marker, button) {
+        for (let attempt = 0; attempt < 5 && samples < 25; attempt++) {
+            await sleep(600); samples++;
+            let s;
+            try { s = await invoke('observeSetupControls'); }
+            catch (problem) {
+                if (marker===null && button==='finish') console.log('HUB_ASSISTED_SETUP_FINISH_SAMPLE sample='+String(attempt+1)+' root=unknown reason=sampling-failure association=other id1=0 label=other enabled=unknown class=other progress=no review=no topology=not-applicable');
+                if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=sampling-failure nextId=0 nextMatch=0 captionMatch=0');
+                throw problem;
+            }
+            if (marker===null && button==='finish') finishTrace(s,attempt+1);
+            try { bound(s.root); }
+            catch (problem) {
+                if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=identity-mismatch nextId=0 nextMatch=0 captionMatch=0');
+                throw problem;
+            }
+            if (marker === 'welcome-body') {
+                const dialog = s.reason === 'no-root-dialog' ? 'absent' :
+                    s.reason === 'ambiguous-root-dialog' ? 'ambiguous' :
+                    s.reason === 'sampled' && s.association === 'owned-root-dialog' &&
+                        s.rootWindow?.pid === root.pid && /^[1-9][0-9]{0,19}$/.test(s.rootWindow.handle)
+                        ? 'owned-32770' : 'identity-mismatch';
+                const rows = dialog === 'owned-32770' && Array.isArray(s.controls) ? s.controls : [];
+                const nextId = rows.filter(x => x.visible && x.controlId === 1);
+                const next = nextId.filter(x => x.enabled && x.className === 'button' && x.label === 'next');
+                const caption = rows.filter(x => x.visible && x.className === 'static' && x.label === 'welcome-body');
+                const visible = rows.filter(x => x.visible);
+                const readonly = visible.filter(x => x.className === 'static' &&
+                    ['stock-refused-architecture','stock-refused-windows-version','stock-refused-allusers','nsis-temp-error'].includes(x.label));
+                const startup = startupProgress(visible) ?? (readonly.length===1?readonly[0].label:'unclassified');
+                const count = a => a.length === 0 ? '0' : a.length === 1 ? '1' : '2plus';
+                console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog='+dialog+
+                    ' nextId='+count(nextId)+' nextMatch='+count(next)+' captionMatch='+count(caption)+' startup='+startup);
+            }
+            if (s.reason === 'no-root-dialog') continue;
+            if (marker===null && button==='finish' && s.reason==='ambiguous-root-dialog' &&
+                s.association==='unassociated' && s.rootWindow===null &&
+                Array.isArray(s.controls) && s.controls.length===0) {
+                try {
+                    const outcome=await invoke('observeSetupCallbacks');
+                    bound(outcome.root);
+                    assert.equal(outcome.reviewMessageReturned,true);
+                    assert.equal(outcome.finishMessageAttempted,false);
+                    finishCallbacks(outcome);
+                } catch {
+                    finishCallbacks(null);
+                }
+                // Terminal regardless of the report; no action, retry or promotion.
+            }
+            assert.equal(s.association,'owned-root-dialog'); assert.equal(s.rootWindow.pid,root.pid);
+            const b = s.controls.filter(x=>x.visible && x.controlId === 1);
+            assert.ok(b.length <= 1);
+            const captions = s.controls.filter(x=>x.visible && x.className === 'static' && x.label === marker);
+            assert.ok(captions.length <= 1);
+            if (b.length === 1 && b[0].enabled && b[0].label === button && b[0].className === 'button' &&
+                (!marker || captions.length === 1)) return;
+        }
+        throw Error(marker === 'welcome-body' ? 'SETUP_WELCOME_NOT_OBSERVED' : 'Owned expected page not observed');
+    }
+    for (const [i, marker] of ['welcome-body','application-location','options-maintenance'].entries()) {
+        enter(marker);
+        if(i===0){
+            await awaitOwnedWelcome(invoke,bound,root,startupStarted,()=>{
+                assert.ok(samples<25);samples++;
+            });
+        }else await observePage(marker,'next');
+        assert.ok(isMissing(target));
+        let x;
+        try {
+            if(i!==1)x=await invoke('requestSetupNext');
+            else{
+                let prebound,pin,admissionStage='budget-before';
+                const notSent={click:'not-sent',candidate:'unseen',named:'unverified',observationClosed:true};
+                try{
+                    assert.equal(native.checkSetupLocationBudget(cap,hostDeadline),'ready');
+                    admissionStage='bind';prebound=locationBind.bind(temp,tempBaseline,info.payloadManifestSHA256);
+                    admissionStage='channel-before';assertFreshChannel(prebound.dir,target);
+                    admissionStage='budget-before-pin';assert.equal(native.checkSetupLocationBudget(cap,hostDeadline),'ready');
+                    admissionStage='prepare-pin';pin=prepareNamedPin(native,prebound,commit,info.version);
+                    admissionStage='pin';await pin.pin();
+                    admissionStage='budget-after-pin';assert.equal(native.checkSetupLocationBudget(cap,hostDeadline),'ready');
+                    admissionStage='namespace-after-pin';locationBind.recheckFresh(tempBaseline,prebound,locationBind.snapshot(temp));
+                    admissionStage='channel-after-pin';assertFreshChannel(prebound.dir,target);
+                }catch(error){let closed=!pin;if(pin){try{closed=await pin.release();}catch{closed=false;}}emitLocationAdmission(admissionStage,error);if(['read-close-unconfirmed','namespace-close-unconfirmed'].includes(error?.message))closed=false;emitLocation(notSent,closed,false);throw error;}
+                try{const outcome=await pin.dispatch(cap,hostDeadline);x=typeof outcome==='string'?JSON.parse(outcome):outcome;}
+                catch(problem){let readClosed=problem?.locationReadClosed;if(problem?.locationReleaseEligible===true){try{readClosed=await pin.release();}catch{readClosed=false;}}emitLocationAdmission('dispatch',problem);emitLocation(problem?.locationWitness??(problem?.locationReleaseEligible===true?notSent:undefined),readClosed,false);throw problem;}
+                const w=x.locationWitness;
+                let schemaMatched=false;
+                try{
+                    // Schema comparison is an annotation only: it is not secure writer attribution.
+                    locationBind.recheckFresh(tempBaseline,prebound,locationBind.snapshot(temp));
+                    stableRequest(prebound.dir,{root:target,namespace:prebound.dir});
+                    const response=locationBind.read(path.join(prebound.dir,'setup-response.ini'),65536,true);
+                    assert.equal(parseProbe(response.body,{root:target,profile:path.join(roaming,'DiagnosticHub','profiles','(new installation)'),version:info.version}),'new-probe-returned');
+                    locationBind.recheckFresh(tempBaseline,prebound,locationBind.snapshot(temp));
+                    schemaMatched=isMissing(target);
+                }catch(problem){
+                    // Schema mismatch alone is annotation-only. Unknown JS
+                    // file/dir closure is a separate terminal custody fault.
+                    if(['read-close-unconfirmed','namespace-close-unconfirmed'].includes(problem?.message)){
+                        emitLocationAdmission('post-probe-read',problem);
+                        emitLocation(w,false,false);
+                        throw problem;
+                    }
+                    // No raw response or claim of authenticated writer.
+                }
+                emitLocation(w,x.locationReadClosed,schemaMatched);
+                // Original independent synchronous action and owned Options-page gates remain authoritative.
+                assert.ok(w&&w.click==='returned'&&w.observationClosed===true&&x.locationReadClosed===true);
+                assert.ok(!(['live-after-return','exit-nonzero'].includes(w.candidate)&&w.named==='verified'));
+                assert.ok(isMissing(target));
+            }
+        }
+        catch(problem) {
+            if(problem?.message==='WINDOWS_NATIVE_SETUP_NEXT_MESSAGE_UNCONFIRMED'){
+                const tags=['zero-unconfirmed','timeout','window-invalid','access-denied','handle-invalid','parameter-invalid','other'];
+                const subtype=tags.includes(problem?.setupNextMessageError)?problem.setupNextMessageError:'other';
+                console.error('HUB_ASSISTED_SETUP_NEXT_RETURN phase='+i+' subtype='+subtype);
+            }
+            throw problem; // no retry, no later page as acknowledgement
+        }
+        bound(x.root);
+        assert.deepEqual([x.action,x.phase,x.messageReturned],['next',i,true]);
+    }
+    enter('review'); await observePage('review','install'); assert.ok(isMissing(target));
+    const install = await invoke('requestSetupReviewApply'); bound(install.root);
+    assert.equal(install.action,'review-install'); assert.equal(install.messageReturned,true);
+    enter('finish');
+    // Worker copying may legitimately need much longer than a page transition.
+    await sleep(30000);
+    await observePage(null,'finish');
+    console.log('HUB_ASSISTED_SETUP_FINISH_PHASE page-observed');
+    const mid = await invoke('observeSetupCallbacks');
+    finishCallbacks(mid); bound(mid.root);
+    assert.ok(mid.reviewMessageReturned && mid.reviewLeaveReported && mid.installWorkerOkReported && mid.installWorkerFailureReport==='not-reported' && mid.installWorkerDetailStatus==='not-reported' && !mid.finishLeaveReported);
+    console.log('HUB_ASSISTED_SETUP_FINISH_PHASE callback-guard-passed');
+    const finish = await invoke('requestSetupFinish');
+    console.log('HUB_ASSISTED_SETUP_FINISH_PHASE action-returned');
+    bound(finish.root,!finish.root.processExitObserved);
+    assert.equal(finish.action,'finish'); assert.equal(finish.messageReturned,true);
+    enter('normal-exit');
+    let closed;
+    for (let i = 0; i < 20; i++) {
+        await sleep(300);
+        const result = await invoke('sampleSetupProcess');
+        if (result.processExitObserved) { closed = result; break; }
+        bound(result);
+    }
+    assert.ok(closed); bound(closed,false); assert.equal(closed.exitCode,0);
+    enter('callback-retirement');
+    const final = await invoke('observeSetupCallbacks'); bound(final.root,false);
+    assert.ok(final.finishMessageReturned && final.finishLeaveReported && final.reviewLeaveReported && final.installWorkerOkReported && final.installWorkerFailureReport==='not-reported' && final.installWorkerDetailStatus==='not-reported');
+    assert.deepEqual(final.reportedFrames.map(x=>x.event), ['review-leave','install-worker-ok','finish-leave']);
+    enter('handle-release');
+    await invoke('releaseSetupHandles');
+    enter('postimage');
+    const candidate = json(path.join(target, descriptor), 4194304), installed = json(path.join(target, manifest), 4194304);
+    assert.equal(candidate.sha256, info.payloadManifestSHA256);
+    const { files: sourceFiles, ...sourceMeta } = candidate.value, {files: installedFiles, ...installedMeta} = installed.value;
+    assert.deepEqual(sourceMeta, {schemaVersion:1,product:'dev.diagnostichub.desktop',layout:'windows-nsis',platform:'win32',arch:'x64',version:info.version,sourceCommit:commit,entryPoint:entry});
+    assert.deepEqual(installedMeta,sourceMeta);
+    const source = files(sourceFiles), actual = files(installedFiles);
+    assert.equal(actual.size,source.size + 2);
+    assert.ok(!source.has(descriptor) && !source.has(removal) && !source.has(ownerFile) && !source.has(manifest) && !source.has(record));
+    for (const [k,v] of source) assert.deepEqual(actual.get(k),v);
+    assert.deepEqual(actual.get(descriptor),{kind:'file',path:descriptor,bytes:candidate.bytes,sha256:candidate.sha256});
+    assert.ok(actual.has(removal));
+    inventory(target,actual,[manifest,ownerFile,record]);
+    const observedRecord=json(path.join(target, record)), observedOwner=json(path.join(target, ownerFile));
+    const r=observedRecord.value, o=observedOwner.value, id=r.installationId;
+    assert.match(id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+    assert.deepEqual(r,{schemaVersion:1,product:sourceMeta.product,installationId:id,manifestSHA256:installed.sha256,profile:'dedicated'});
+    assert.equal(o.schemaVersion,1); assert.equal(o.product,r.product); assert.equal(o.installationId,id);
+    assert.equal(o.root,target); assert.deepEqual(o.options,{startMenu:true,desktop:false,launch:false});
+    assert.ok(Array.isArray(o.integrations) && o.integrations.length===2);
+    const label='Diagnostic Hub ('+id.slice(0,8)+').lnk';
+    const menu=path.join(roaming,'Microsoft','Windows','Start Menu','Programs','Diagnostic Hub',label);
+    enter('integrations');
+    const shell = path.join(process.env.WINDIR,'System32','WindowsPowerShell','v1.0','powershell.exe');
+    const observe = spawnSync(shell,['-NoProfile','-NonInteractive','-File',path.join(stage,'integrations.ps1'),'-ExpectedSid',sid,'-InstallId',id,'-Menu',menu],{encoding:'utf8',timeout:12000,maxBuffer:8192,windowsHide:true});
+    assert.equal(observe.status,0); assert.equal(observe.stderr,'');
+    const live=JSON.parse(observe.stdout);
+    assert.deepEqual(live.shortcut,{target:path.join(target,entry),cwd:target});
+    const values={DisplayName:'Diagnostic Hub '+info.version+' ('+id.slice(0,8)+')',DisplayVersion:info.version,
+        Publisher:'Diagnostic Hub contributors',InstallLocation:target,DisplayIcon:path.join(target,entry),
+        UninstallString:'"'+path.join(target,removal)+'" /ROOT="'+target+'"',NoModify:'1',NoRepair:'1'};
+    assert.deepEqual(live.values,values);
+    assert.deepEqual(o.integrations,[{kind:'shortcut',path:menu,sha256:identity(menu,1048576).sha256},{kind:'registry',path:live.key,values}]);
+    assert.deepEqual(identity(archive), {bytes:info.bytes,sha256:setupSha});
+    console.log('HUB_ASSISTED_SETUP_DIAGNOSTIC '+JSON.stringify({commit,tree,run,version:info.version,setupSha,payloadManifestSha:candidate.sha256,
+       installedManifestSha:installed.sha256,payloadMembers:actual.size,reviewObserved:true,normalSetupExit:true,startMenuVerified:true,hkcuVerified:true,dedicatedProfileDeclared:true,applicationLaunched:false,releaseAcceptance:false}));
+}
+main().catch((problem)=>{
+    // Only existing finite native reason codes; never print the Error message or values.
+    const nativeCode = /^(?:WINDOWS_NATIVE_)?(?:CAP|SETUP|NATIVE|HOST|CREATE|CREATED|STDIO|HANDLE|CANCELLED|ASYNC|TOKEN|PIPE|DRIVE|LAUNCH|PROCESS|VOLUME|ATTR|WAIT)_[A-Z0-9_]{1,80}$/;
+    const code = [problem?.code,problem?.message].find(value => typeof value === 'string' && nativeCode.test(value))
+        ?? (problem?.code === 'ERR_ASSERTION' ? 'ERR_ASSERTION' : 'OTHER');
+    console.error('HUB_ASSISTED_SETUP_FAILURE phase='+phase+' code='+code);
+    process.exitCode=1;
+});

@@ -34,6 +34,11 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+#include <tlhelp32.h>
+#include <thread>
+#include <chrono>
+#include <set>
+#include <functional>
 
 namespace {
 struct Fault { const char* code; DWORD system; };
@@ -65,7 +70,10 @@ struct Owner {
   // Issued only by prepareSetup; the separate type tag prevents app operations
   // from consuming a Setup capability or interpreting its package pin as app pins.
   bool setupOnly = false;
-  size_t setupControlSamples = 0;
+  unsigned setupCanaryMode = 0; // Test-only inert path matrix, never a Setup install.
+  const char* setupLaunchPhase = "precheck";
+  size_t setupControlSamples = 0, setupNextReserved = 0;
+  bool setupLocationReturnedAndClosed=false;
   File setupFile;
   bool setupInstallPlan = false;
   std::wstring setupInstallRoot;
@@ -206,6 +214,199 @@ void fitToken(Owner* o) {
   auto* sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(level.data())->Label.Sid; need(IsValidSid(sid), "HOST_INTEGRITY_SID");
   auto count = *GetSidSubAuthorityCount(sid); need(count > 0 && *GetSidSubAuthority(sid, count - 1) == SECURITY_MANDATORY_MEDIUM_RID, "HOST_INTEGRITY");
 }
+// Source-only Windows diagnostic draft. Intended for the same translation unit
+// as authority.cc (reuses Fault, need, ticks, tokenInfo, fileId/sameId/finalPath).
+// No launch, write, kill, window operation, external PID, or raw process output.
+// Caller must own the Setup parent and retain immutable native named-file witness.
+
+struct LocationWitnessInput {
+    HANDLE root; DWORD rootPid; uint64_t rootBirth;
+    HANDLE namedImage; FILE_ID_INFO imageId;
+    std::wstring imageDos, imageGuid;
+};
+enum class LocationCandidate { unseen, ambiguous, refused, liveAfterReturn, exitZero, exitNonzero, unknown };
+struct LocationWitnessResult {
+    LocationCandidate candidate = LocationCandidate::unknown;
+    bool named = false, closeAcknowledged = true;
+};
+// Retain failures conservatively; each successfully acquired handle has exactly
+// one explicit close attempt. Never retry an uncertain close or label it closed.
+struct LocationLease {
+    HANDLE h = nullptr; bool acquired = false, attempted = false, closed = false;
+    void adopt(HANDLE v) { need(!acquired && v && v != INVALID_HANDLE_VALUE, "LOCATION_HANDLE"); h=v; acquired=true; }
+    bool close() noexcept { if(!acquired) return h==nullptr||h==INVALID_HANDLE_VALUE; if(attempted) return closed; attempted=true; closed=CloseHandle(h)!=FALSE; return closed; }
+};
+// This object belongs to retained Work state, NOT the watcher stack. If a
+// close or API acquisition is unknown, callers must keep Work/pins retained;
+// never mark release complete or advance the Setup action on that basis.
+struct LocationLedger {
+    std::array<LocationLease,32> leases{}; size_t count=0;
+    LocationLease& slot(){need(count<leases.size(),"LOCATION_LEDGER_BOUND");return leases[count++];}
+    bool settled() const noexcept { for(size_t i=0;i<count;++i){const auto& x=leases[i];if(x.acquired&&!x.closed)return false;if(!x.acquired&&x.h&&x.h!=INVALID_HANDLE_VALUE)return false;}return true; }
+};
+uint64_t locationBirth(HANDLE h) {
+    FILETIME create{},exit{},kernel{},user{};
+    need(GetProcessTimes(h,&create,&exit,&kernel,&user)!=FALSE,"LOCATION_PROCESS_TIMES"); return ticks(create);
+}
+void locationRoot(const LocationWitnessInput& in) {
+    need(GetProcessId(in.root)==in.rootPid && locationBirth(in.root)==in.rootBirth &&
+        WaitForSingleObject(in.root,0)==WAIT_TIMEOUT,"LOCATION_ROOT_REFUSED");
+}
+// Toolhelp provides candidate parent IDs only; pair with retained birth/handle.
+std::set<DWORD> locationChildren(const LocationWitnessInput& in, bool& closure,LocationLedger& ledger) {
+    locationRoot(in); auto& snapshot=ledger.slot(); std::set<DWORD> out;
+    try {
+        snapshot.adopt(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
+        PROCESSENTRY32W row{}; row.dwSize=sizeof(row); DWORD n=0;
+        need(Process32FirstW(snapshot.h,&row)!=FALSE,"LOCATION_SNAPSHOT_FIRST");
+        do { need(++n<=4096,"LOCATION_SNAPSHOT_BOUND");
+             if(row.th32ParentProcessID==in.rootPid && row.th32ProcessID!=in.rootPid)
+                 need(out.insert(row.th32ProcessID).second,"LOCATION_DUPLICATE_PROCESS");
+        } while(Process32NextW(snapshot.h,&row));
+        need(GetLastError()==ERROR_NO_MORE_FILES,"LOCATION_SNAPSHOT_END");
+        locationRoot(in);
+    } catch(...) { closure=snapshot.close()&&closure; throw; }
+    closure=snapshot.close()&&closure; need(closure,"LOCATION_SNAPSHOT_CLOSE"); return out;
+}
+// Private candidate token contents stay within function; only boolean exits.
+void locationStandardToken(HANDLE parent,HANDLE child,bool& closure,LocationLedger& ledger) {
+    auto& a=ledger.slot(); auto& b=ledger.slot();
+    try {
+        need(OpenProcessToken(parent,TOKEN_QUERY,&a.h)!=FALSE,"LOCATION_PARENT_TOKEN"); a.adopt(a.h);
+        need(OpenProcessToken(child,TOKEN_QUERY,&b.h)!=FALSE,"LOCATION_CHILD_TOKEN"); b.adopt(b.h);
+        auto u=tokenInfo(a.h,TokenUser),v=tokenInfo(b.h,TokenUser),sa=tokenInfo(a.h,TokenSessionId),sb=tokenInfo(b.h,TokenSessionId);
+        auto* x=reinterpret_cast<TOKEN_USER*>(u.data())->User.Sid; auto* y=reinterpret_cast<TOKEN_USER*>(v.data())->User.Sid;
+        need(IsValidSid(x)&&IsValidSid(y)&&EqualSid(x,y)&&sa.size()>=sizeof(DWORD)&&sb.size()>=sizeof(DWORD)&&
+            *reinterpret_cast<DWORD*>(sa.data())==*reinterpret_cast<DWORD*>(sb.data()),"LOCATION_TOKEN_IDENTITY");
+        for(HANDLE h:{a.h,b.h}){
+            auto e=tokenInfo(h,TokenElevation),t=tokenInfo(h,TokenElevationType),l=tokenInfo(h,TokenIntegrityLevel),g=tokenInfo(h,TokenGroups);
+            need(!reinterpret_cast<TOKEN_ELEVATION*>(e.data())->TokenIsElevated && *reinterpret_cast<TOKEN_ELEVATION_TYPE*>(t.data())==TokenElevationTypeDefault,"LOCATION_TOKEN_ELEVATION");
+            auto* s=reinterpret_cast<TOKEN_MANDATORY_LABEL*>(l.data())->Label.Sid;
+            need(IsValidSid(s)&&*GetSidSubAuthorityCount(s)>0&&*GetSidSubAuthority(s,*GetSidSubAuthorityCount(s)-1)==SECURITY_MANDATORY_MEDIUM_RID,"LOCATION_TOKEN_INTEGRITY");
+            BYTE admin[SECURITY_MAX_SID_SIZE]; DWORD bytes=sizeof(admin); need(CreateWellKnownSid(WinBuiltinAdministratorsSid,nullptr,admin,&bytes)!=FALSE,"LOCATION_ADMIN_SID");
+            auto* groups=reinterpret_cast<TOKEN_GROUPS*>(g.data());need(groups->GroupCount<=4096,"LOCATION_GROUP_BOUND");
+            for(DWORD i=0;i<groups->GroupCount;i++)need(!EqualSid(groups->Groups[i].Sid,admin),"LOCATION_ADMIN_MEMBER");
+        }
+    } catch(...) { bool ca=a.close(),cb=b.close(); closure=closure&&ca&&cb; throw; }
+    bool ca=a.close(),cb=b.close(); closure=closure&&ca&&cb; need(closure,"LOCATION_TOKEN_CLOSE");
+}
+void locationImage(const LocationWitnessInput& in,HANDLE child,bool& closure,LocationLedger& ledger) {
+    std::array<wchar_t,1024> name{}; DWORD n=DWORD(name.size());
+    need(QueryFullProcessImageNameW(child,0,name.data(),&n)!=FALSE && n>0&&n<name.size(),"LOCATION_IMAGE_NAME");
+    const std::wstring reported(name.data(),n);
+    need(eq(reported,in.imageDos)||eq(reported,in.imageGuid),"LOCATION_IMAGE_REFUSED");
+    need(sameId(fileId(in.namedImage,false),in.imageId)&&eq(finalPath(in.namedImage),in.imageGuid),"LOCATION_PIN_CHANGED");
+    auto& current=ledger.slot();
+    try { current.adopt(CreateFileW(in.imageGuid.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+          need(sameId(fileId(current.h,false),in.imageId)&&eq(finalPath(current.h),in.imageGuid),"LOCATION_CURRENT_IMAGE_REFUSED"); }
+    catch(...) { closure=current.close()&&closure; throw; }
+    closure=current.close()&&closure; need(closure,"LOCATION_IMAGE_CLOSE");
+}
+// Worker sampling only. No observer thread may call Owner/NAPI/stdio while
+// the click is outstanding. The actual message return remains the sole ack.
+LocationWitnessResult locationWatch(const LocationWitnessInput& in,const std::set<DWORD>& baseline,
+        uint64_t dispatchBirth,std::atomic<bool>& returned,std::atomic<bool>& cancelled,LocationLedger& ledger) noexcept {
+    LocationWitnessResult result; LocationLease* child=nullptr; DWORD selected=0; uint64_t selectedBirth=0;
+    try {
+        for(unsigned i=0;i<16 && !returned.load() && !cancelled.load();++i){
+            const auto current=locationChildren(in,result.closeAcknowledged,ledger); std::set<DWORD> fresh;
+            for(DWORD pid:current)if(!baseline.count(pid))fresh.insert(pid);
+            if(fresh.size()>1 || (selected && !fresh.empty() && !fresh.count(selected))){result.candidate=LocationCandidate::ambiguous;break;}
+            if(!selected && fresh.size()==1){
+                selected=*fresh.begin(); child=&ledger.slot(); child->adopt(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,selected));
+                selectedBirth=locationBirth(child->h); need(GetProcessId(child->h)==selected && selectedBirth>=dispatchBirth && selectedBirth>in.rootBirth,"LOCATION_CHILD_BIRTH");
+                need(WaitForSingleObject(child->h,0)==WAIT_TIMEOUT,"LOCATION_CHILD_NOT_LIVE");
+                const auto second=locationChildren(in,result.closeAcknowledged,ledger); need(second.count(selected)==1,"LOCATION_CHILD_PARENT_UNCONFIRMED");
+                locationStandardToken(in.root,child->h,result.closeAcknowledged,ledger); locationImage(in,child->h,result.closeAcknowledged,ledger);
+                need(GetProcessId(child->h)==selected&&locationBirth(child->h)==selectedBirth,"LOCATION_CHILD_CHANGED"); result.named=true;
+            }
+            if(i<15)std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        if(result.candidate!=LocationCandidate::ambiguous){
+            if(!returned.load()||cancelled.load())result.candidate=LocationCandidate::unknown;
+            else if(!selected)result.candidate=LocationCandidate::unseen;
+            else if(!result.named)result.candidate=LocationCandidate::refused;
+            else { need(GetProcessId(child->h)==selected&&locationBirth(child->h)==selectedBirth,"LOCATION_CHILD_CHANGED");
+                const auto wait=WaitForSingleObject(child->h,0);
+                if(wait==WAIT_TIMEOUT)result.candidate=LocationCandidate::liveAfterReturn;
+                else if(wait==WAIT_OBJECT_0){DWORD code=0;need(GetExitCodeProcess(child->h,&code)!=FALSE,"LOCATION_CHILD_EXIT");result.candidate=code==0?LocationCandidate::exitZero:LocationCandidate::exitNonzero;}
+                else result.candidate=LocationCandidate::unknown;
+            }
+        }
+    } catch(...) { result.candidate=LocationCandidate::refused; }
+    result.closeAcknowledged=(!child||child->close())&&result.closeAcknowledged&&ledger.settled();
+    if(!result.closeAcknowledged)result.candidate=LocationCandidate::unknown;
+    return result;
+}
+// Diagnostic prototype: exact main callback may invoke only this existing one
+// message. The Work owns all fields and must retain itself if join/close is unknown.
+struct LocationDispatch {
+    LocationWitnessInput input{};
+    LocationLedger ledger{};
+    std::set<DWORD> baseline;
+    std::unique_ptr<std::thread> thread;
+    std::atomic<bool> ready{false}, go{false}, returned{false}, abort{false};
+    uint64_t dispatchBirth=0; uint64_t hostDeadline=0;
+    LocationWitnessResult result{};
+    bool joinAttempted=false, joinAcknowledged=false, attempted=false, messageReturned=false;
+    const std::atomic<bool>* pinCancelled=nullptr;
+    DWORD lastError=ERROR_SUCCESS;
+};
+void joinLocationDispatch(LocationDispatch& state) {
+    if(!state.thread){state.joinAcknowledged=true;return;}
+    need(!state.joinAttempted,"LOCATION_WATCHER_JOIN_ALREADY_ATTEMPTED");state.joinAttempted=true;
+    LARGE_INTEGER now{},frequency{};need(QueryPerformanceCounter(&now)&&QueryPerformanceFrequency(&frequency)&&now.QuadPart>0&&frequency.QuadPart>0,"LOCATION_HOST_CLOCK");
+    const auto t=uint64_t(now.QuadPart),f=uint64_t(frequency.QuadPart);
+    need(f<=std::numeric_limits<uint64_t>::max()/150,"LOCATION_HOST_CLOCK");
+    const uint64_t reserve=60*f, spare=state.hostDeadline>t&&state.hostDeadline-t>reserve?state.hostDeadline-t-reserve:0;
+    // Wait for the real thread handle before joining; preserve Work on unknown/timeout.
+    const DWORD wait=DWORD(std::min<uint64_t>(55000,spare/(f/1000+1)));
+    if(state.thread->joinable()){
+      const auto waited=WaitForSingleObject(state.thread->native_handle(),wait);
+      if(waited!=WAIT_OBJECT_0){state.abort.store(true);fail("LOCATION_WATCHER_JOIN_UNCONFIRMED",0);}
+      state.thread->join();
+    }
+    state.joinAcknowledged=true;
+}
+const char* locationCandidateLabel(const LocationWitnessResult& r) {
+    if(!r.closeAcknowledged)return "unknown";
+    switch(r.candidate){case LocationCandidate::unseen:return "unseen";case LocationCandidate::ambiguous:return "ambiguous";case LocationCandidate::refused:return "identity-refused";case LocationCandidate::liveAfterReturn:return "live-after-return";case LocationCandidate::exitZero:return "exit-zero";case LocationCandidate::exitNonzero:return "exit-nonzero";default:return "unknown";}
+}
+std::string locationProjection(const LocationDispatch& d){
+    const char* click=d.messageReturned?"returned":d.attempted&&d.lastError==ERROR_TIMEOUT?"timeout":"unconfirmed";
+    const bool closed=d.joinAcknowledged&&d.ledger.settled()&&d.result.closeAcknowledged;
+    return std::string("{\"click\":\"")+click+"\",\"candidate\":\""+(closed?locationCandidateLabel(d.result):"unknown")+"\",\"named\":\""+(closed&&d.result.named&&d.result.candidate!=LocationCandidate::ambiguous&&d.result.candidate!=LocationCandidate::refused&&d.result.candidate!=LocationCandidate::unknown?"verified":"unverified")+"\",\"ini\":\"unverified\",\"observationClosed\":"+(closed?"true":"false")+"}";
+}
+void locationBudget(uint64_t deadline){
+    LARGE_INTEGER now{}, frequency{};need(QueryPerformanceCounter(&now)&&QueryPerformanceFrequency(&frequency)&&now.QuadPart>0&&frequency.QuadPart>0,"LOCATION_HOST_CLOCK");
+    const auto t=uint64_t(now.QuadPart), f=uint64_t(frequency.QuadPart);
+    // Existing known waits: Location3, Options3+1, Review3+1,
+    // Finish30+3+1, exit6, integrations12 = 63 seconds. This is
+    // admission reserve only, not an upper bound on native or filesystem I/O.
+    need(f<=std::numeric_limits<uint64_t>::max()/150 && deadline>=t && deadline-t<=150*f && deadline-t>=63*f,"LOCATION_HOST_RESERVE");
+}
+LRESULT dispatchLocationOnce(Owner* o,LocationDispatch& d,HWND button,UINT flags,DWORD_PTR& returned,const std::function<void()>& recheck){
+    // Keep parent and pre-bound named read-owner strongly retained and frozen.
+    bool closure=true;d.baseline=locationChildren(d.input,closure,d.ledger);need(closure,"LOCATION_BASELINE_REFUSED");
+    d.thread=std::make_unique<std::thread>([&d](){
+        d.ready.store(true);while(!d.go.load()&&!d.abort.load())std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if(d.abort.load())return;
+        d.result=locationWatch(d.input,d.baseline,d.dispatchBirth,d.returned,d.abort,d.ledger);
+    });
+    // Handshake guard, not a message timeout or wall-clock qualification.
+    try{for(unsigned i=0;i<100&&!d.ready.load();++i)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        need(d.ready.load(),"LOCATION_WATCHER_NOT_ARMED");o->check();need(d.pinCancelled&&!d.pinCancelled->load(),"LOCATION_READ_CANCELLED");locationRoot(d.input);recheck();locationBudget(d.hostDeadline);
+        FILETIME now{};GetSystemTimeAsFileTime(&now);d.dispatchBirth=ticks(now);d.go.store(true);
+        d.attempted=true;SetLastError(ERROR_SUCCESS);
+        const auto sent=SendMessageTimeoutW(button,BM_CLICK,0,0,flags,3000,&returned);
+        d.lastError=GetLastError();d.messageReturned=sent!=0;d.returned.store(true);
+        joinLocationDispatch(d);need(d.ledger.settled()&&d.result.closeAcknowledged,"LOCATION_WATCHER_RELEASE_UNCONFIRMED");
+        // Even a validated retained child outcome is not an acknowledgement of a zero result.
+        if(!sent)fail("SETUP_NEXT_MESSAGE_UNCONFIRMED",d.lastError);
+        return sent;
+    }catch(...){d.abort.store(true);d.returned.store(true);if(!d.joinAttempted&&!d.joinAcknowledged)joinLocationDispatch(d);throw;}
+}
+
 std::string digest(Owner* o, File& f) {
   auto c = std::make_unique<Crypto>(); Crypto* state = c.get(); o->crypto.push_back(std::move(c));
   nt(BCryptOpenAlgorithmProvider(&state->algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0), "HASH_PROVIDER"); state->providerAcquired = true;
@@ -264,7 +465,7 @@ void pinSetup(Owner* o) {
 }
 std::string setupPinFacts(Owner* o) {
   need(o->setupOnly && o->pins, "SETUP_PIN_REQUIRED");
-  std::ostringstream s; s << "{\"name\":\"Diagnostic-Hub-Windows-x64-Setup.exe\",\"bytes\":" << o->setupFile.size
+  std::ostringstream s; s << "{\"name\":\"" << (o->setupCanaryMode ? "where.exe" : "Diagnostic-Hub-Windows-x64-Setup.exe") << "\",\"bytes\":" << o->setupFile.size
     << ",\"sha256\":\"" << o->setupFile.digest << "\",\"fileId\":\"" << hex(o->setupFile.id.FileId.Identifier, 16)
     << "\",\"volumeSerial\":\"" << hex64(o->setupFile.id.VolumeSerialNumber) << "\",\"fileLeaseRetained\":true}";
   return s.str();
@@ -586,6 +787,10 @@ struct SetupScan {
   Owner* o; HWND dialog = nullptr; DWORD thread = 0; size_t dialogs = 0;
   std::vector<SetupControl>* controls; const char* failure = nullptr;
   std::exception_ptr exception; size_t enumerated = 0;
+  bool startupOnly = false, startupTextTimeout = false;
+  bool captureFinishTopology = false;
+  std::array<HWND, 2> finishDialogs{};
+  std::array<DWORD, 2> finishThreads{};
 };
 BOOL CALLBACK findSetupDialog(HWND h, LPARAM raw) noexcept {
   auto* scan = reinterpret_cast<SetupScan*>(raw);
@@ -597,9 +802,22 @@ BOOL CALLBACK findSetupDialog(HWND h, LPARAM raw) noexcept {
     need(count > 0 && size_t(count) < name.size(), "SETUP_CLASS_UNCONFIRMED");
     if (size_t(count) == name.size() - 1) return TRUE; // Truncated unknown class, not a dialog assertion.
     if (wcscmp(name.data(), L"#32770") != 0) return TRUE;
+    if (scan->captureFinishTopology && scan->dialogs < scan->finishDialogs.size()) {
+      scan->finishDialogs[scan->dialogs] = h; scan->finishThreads[scan->dialogs] = thread;
+    }
     ++scan->dialogs; scan->dialog = h; scan->thread = thread; return TRUE;
   } catch (const Fault& f) { scan->failure = f.code; scan->o->note(f); return FALSE; }
   catch (...) { scan->exception = std::current_exception(); scan->failure = "SETUP_CALLBACK_UNCONFIRMED"; return FALSE; }
+}
+bool setupProgressLabel(const wchar_t* value, const wchar_t* prefix) {
+  const size_t prefixLength = wcslen(prefix);
+  if (wcsncmp(value, prefix, prefixLength) != 0) return false;
+  const wchar_t* digits = value + prefixLength;
+  size_t count = 0; unsigned percent = 0;
+  while (count < 3 && digits[count] >= L'0' && digits[count] <= L'9')
+    percent = percent * 10 + unsigned(digits[count++] - L'0');
+  return count > 0 && percent <= 100 && (count == 1 || digits[0] != L'0')
+    && digits[count] == L'%' && digits[count + 1] == 0;
 }
 const char* setupLabel(const wchar_t* value) {
   // Only exact public shipping labels survive. User paths/version/result text
@@ -608,6 +826,7 @@ const char* setupLabel(const wchar_t* value) {
     {L"&Next >", "next"}, {L"Next >", "next"}, {L"< &Back", "back"}, {L"< Back", "back"},
     {L"Cancel", "cancel"}, {L"&Cancel", "cancel"}, {L"&Install", "install"}, {L"Install", "install"},
     {L"&Finish", "finish"}, {L"Finish", "finish"}, {L"Close", "close"}, {L"&Close", "close"},
+    {L"Install Diagnostic Hub for your current user.\r\n\r\nReview the application folder and shortcuts before any install change. Your settings and reports stay separate and are retained during repair or removal.\r\n\r\nThis build is unsigned; normal Windows publisher policies still apply.", "welcome-body"},
     {L"Application location", "application-location"}, {L"Options and maintenance", "options-maintenance"},
     {L"Review", "review"}, {L"Choose an action", "choose-action"},
     {L"Create a Start menu shortcut (recommended)", "start-menu-shortcut"},
@@ -653,11 +872,39 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
     const bool textStatic = staticControl && (staticType == SS_LEFT || staticType == SS_CENTER || staticType == SS_RIGHT || staticType == SS_SIMPLE || staticType == SS_LEFTNOWORDWRAP);
     // SS_ICON and other nontext statics can return image-handle bytes for
     // WM_GETTEXT. They are deliberately not treated as string controls.
+    // NSIS modern IDD_VERIFY #111 has a nontext SS_ICON control at id -1.
+    // Do not query its image handle as text; classify only that exact style.
+    if (staticControl && id == -1 && staticType == SS_ICON) label = "nsis-verify-icon";
     if (button || textStatic) {
-      std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
-      need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), timeoutFlags, 30, &returned) != 0, "SETUP_CONTROL_TEXT_UNCONFIRMED");
+      std::array<wchar_t, 384> value{}; DWORD_PTR returned = 0;
+      SetLastError(ERROR_SUCCESS);
+      const auto sent = SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), timeoutFlags, 30, &returned);
+      const DWORD error = GetLastError();
+      if (!sent) {
+        if (scan->startupOnly && error == ERROR_TIMEOUT) {
+          // A passive, unsent-to-readiness sample only. No partial labels or
+          // action reservation escape. A changed window or root remains fatal.
+          scan->o->check(); setupWindowIdentity(scan, h, thread);
+          setupWindowIdentity(scan, scan->dialog, scan->thread);
+          need(IsWindowVisible(scan->dialog), "SETUP_DIALOG_CHANGED");
+          (void)setupRootFacts(scan->o);
+          need(!scan->o->createdExitObserved, "SETUP_ROOT_ENDED_DURING_SAMPLE");
+          scan->startupTextTimeout = true;
+          return FALSE;
+        }
+        fail("SETUP_CONTROL_TEXT_UNCONFIRMED", error);
+      }
       need(returned < value.size() && value[returned] == 0, "SETUP_CONTROL_TEXT_BOUND");
       label = returned == value.size() - 1 ? "other" : setupLabel(value.data()); // Never classify a possibly truncated prefix.
+      if (textStatic && returned > 0 && returned < value.size() - 1 && wcslen(value.data()) == returned) {
+        if (id == 1030 && setupProgressLabel(value.data(), L"verifying installer: ")) label = "nsis-verifying";
+        else if (id == 1030 && setupProgressLabel(value.data(), L"unpacking data: ")) label = "nsis-unpacking";
+        else if (id == 76 && wcscmp(value.data(), L"Please wait while Setup is loading...") == 0) label = "nsis-loading-label";
+        else if (wcscmp(value.data(), L"This setup requires Windows x64.") == 0) label = "stock-refused-architecture";
+        else if (wcscmp(value.data(), L"Windows 10 or later is required.") == 0) label = "stock-refused-windows-version";
+        else if (wcscmp(value.data(), L"Only current-user installation is available. Run without /allusers.") == 0) label = "stock-refused-allusers";
+        else if (wcscmp(value.data(), L"Error writing temporary file. Make sure your temp folder is valid.") == 0) label = "nsis-temp-error";
+      }
     }
     if (button) {
       const auto type = style & BS_TYPEMASK;
@@ -676,10 +923,42 @@ void checkSetupScan(SetupScan& scan) {
   if (scan.exception) { if (!scan.o->primaryException) scan.o->primaryException = scan.exception; std::rethrow_exception(scan.exception); }
   if (scan.failure) fail(scan.failure, 0);
 }
-std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls) {
+// Diagnostic only: sample existing ambiguous roots without captions, controls or action.
+struct FinishTopologyObservation { HWND owner = nullptr; bool enabled = false; };
+bool readFinishTopology(SetupScan& scan, size_t i, FinishTopologyObservation& result) {
+  scan.o->check();
+  const auto h = scan.finishDialogs[i]; DWORD pid = 0;
+  if (!h || !IsWindowVisible(h) || GetAncestor(h, GA_ROOT) != h ||
+      GetWindowThreadProcessId(h, &pid) != scan.finishThreads[i] ||
+      pid != scan.o->launched.dwProcessId) return false;
+  std::array<wchar_t, 128> name{};
+  const auto count = GetClassNameW(h, name.data(), int(name.size()));
+  if (count != 6 || wcscmp(name.data(), L"#32770") != 0) return false;
+  result.owner = GetWindow(h, GW_OWNER); result.enabled = IsWindowEnabled(h) != FALSE;
+  scan.o->check(); return true;
+}
+const char* finishTopology(SetupScan& scan) {
+  if (!scan.captureFinishTopology || scan.dialogs < 2) return "not-applicable";
+  if (scan.dialogs > 2) return "many-unclassified";
+  if (scan.finishDialogs[0] == scan.finishDialogs[1]) return "unstable";
+  std::array<FinishTopologyObservation, 2> a{}, b{};
+  for (size_t i = 0; i < a.size(); ++i) if (!readFinishTopology(scan, i, a[i])) return "unstable";
+  for (size_t i = 0; i < b.size(); ++i) {
+    if (!readFinishTopology(scan, i, b[i]) || a[i].owner != b[i].owner ||
+        a[i].enabled != b[i].enabled) return "unstable";
+  }
+  const bool link0 = a[0].owner == scan.finishDialogs[1], link1 = a[1].owner == scan.finishDialogs[0];
+  if (link0 && link1) return "unstable";
+  if (!link0 && !link1) return "no-pair-link-observed";
+  const size_t modal = link0 ? 0 : 1, primary = 1 - modal;
+  return a[modal].enabled && !a[primary].enabled &&
+    scan.finishThreads[modal] == scan.finishThreads[primary] ? "owner-linked-modal-like" : "owner-linked-other";
+}
+std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls, bool startupOnly = false, bool captureFinishTopology = false) {
   o->check(); auto root = setupRootFacts(o); need(o->creationSucceeded && o->createdTime, "SETUP_CREATED_PROCESS_REQUIRED");
   controls.clear(); need(controls.capacity() >= 64, "SETUP_CONTROL_STORAGE_REQUIRED");
-  SetupScan scan{o, nullptr, 0, 0, &controls}; const char* reason = "root-exited";
+  SetupScan scan{o, nullptr, 0, 0, &controls}; scan.startupOnly = startupOnly; scan.captureFinishTopology = captureFinishTopology; const char* reason = "root-exited";
+  const char* topology = "not-applicable";
   if (!o->createdExitObserved) {
     SetLastError(0); const BOOL enumerated = EnumWindows(findSetupDialog, reinterpret_cast<LPARAM>(&scan)); const auto error = GetLastError();
     checkSetupScan(scan); if (!enumerated) fail("SETUP_DIALOG_ENUMERATION_UNCONFIRMED", error);
@@ -689,7 +968,14 @@ std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls) {
       // EnumChildWindows' return value is unused by Win32. Callback bookkeeping
       // and bracket checks, not that value, determine this sample's validity.
       EnumChildWindows(scan.dialog, sampleSetupChild, reinterpret_cast<LPARAM>(&scan)); checkSetupScan(scan);
+      if (scan.startupTextTimeout) {
+        controls.clear(); reason = "startup-text-timeout";
+      }
       setupWindowIdentity(&scan, scan.dialog, scan.thread); need(IsWindowVisible(scan.dialog), "SETUP_DIALOG_CHANGED");
+    }
+    if (scan.captureFinishTopology && scan.dialogs >= 2) {
+      o->check(); (void)setupRootFacts(o); need(!o->createdExitObserved, "SETUP_ROOT_ENDED_DURING_SAMPLE");
+      topology = finishTopology(scan);
     }
     o->check(); root = setupRootFacts(o); need(!o->createdExitObserved, "SETUP_ROOT_ENDED_DURING_SAMPLE");
   }
@@ -698,6 +984,7 @@ std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls) {
     << "\",\"reason\":\"" << reason << "\",\"rootWindow\":";
   if (associated) s << "{\"handle\":\"" << reinterpret_cast<uintptr_t>(scan.dialog) << "\",\"pid\":" << o->launched.dwProcessId << ",\"threadId\":" << scan.thread << '}';
   else s << "null";
+  if (captureFinishTopology) s << ",\"finishTopology\":\"" << topology << '"';
   s << ",\"controls\":[";
   for (size_t i = 0; i < controls.size(); ++i) { const auto& row = controls[i]; if (i) s << ',';
     s << "{\"handle\":\"" << row.handle << "\",\"pid\":" << row.pid << ",\"threadId\":" << row.thread << ",\"controlId\":" << row.id
@@ -710,6 +997,92 @@ const SetupControl& setupControlById(const std::vector<SetupControl>& controls, 
   const SetupControl* selected = nullptr;
   for (const auto& control : controls) if (control.id == id && control.visible) { need(!selected, "SETUP_ACTION_CONTROL_AMBIGUOUS"); selected = &control; }
   need(selected != nullptr, "SETUP_ACTION_CONTROL_MISSING"); return *selected;
+}
+const SetupControl& setupNextShape(const std::vector<SetupControl>& controls, size_t phase) {
+  constexpr std::array<const char*, 3> pages{{"welcome-body", "application-location", "options-maintenance"}};
+  need(phase < pages.size(), "SETUP_NEXT_LIMIT");
+  size_t matches = 0, markers = 0;
+  for (const auto& row : controls) {
+    if (!row.visible || strcmp(row.className, "static") != 0) continue;
+    if (strcmp(row.label, pages[phase]) == 0) ++matches;
+    for (const auto* marker : pages) if (strcmp(row.label, marker) == 0) ++markers;
+    if (strcmp(row.label, "review") == 0) ++markers;
+  }
+  need(matches == 1 && markers == 1, "SETUP_NEXT_WRONG_PAGE");
+  const auto& button = setupControlById(controls, 1);
+  need(strcmp(button.className, "button") == 0 && strcmp(button.label, "next") == 0
+    && button.enabled, "SETUP_NEXT_BUTTON_NOT_READY");
+  return button;
+}
+std::string setupNextFacts(Owner* o, std::vector<SetupControl>& controls, size_t phase, LocationDispatch* location) {
+  o->check();
+  (void)setupControlFacts(o, controls);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  const auto& button = setupNextShape(controls, phase);
+  HWND buttonWindow = reinterpret_cast<HWND>(button.handle), dialog = GetAncestor(buttonWindow, GA_ROOT);
+  SetupScan scan{o, dialog, 0, 1, &controls}; DWORD pid = 0; scan.thread = GetWindowThreadProcessId(dialog, &pid);
+  need(scan.thread && pid == o->launched.dwProcessId, "SETUP_ACTION_ROOT_CHANGED");
+  setupWindowIdentity(&scan, dialog, scan.thread);
+  HWND locationFolder=nullptr; DWORD locationFolderThread=0;
+  if (phase == 1) {
+    const SetupControl* folder = nullptr;
+    for (const auto& row : controls) if (row.visible && row.enabled && strcmp(row.className, "edit") == 0) {
+      need(!folder, "SETUP_NEXT_LOCATION_AMBIGUOUS"); folder = &row;
+    }
+    need(folder != nullptr, "SETUP_NEXT_LOCATION_MISSING");
+    auto h = reinterpret_cast<HWND>(folder->handle); locationFolder=h;locationFolderThread=folder->thread;setupWindowIdentity(&scan, h, folder->thread);
+    std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
+    need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()),
+      SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 30, &returned) != 0, "SETUP_NEXT_LOCATION_UNCONFIRMED");
+    need(returned > 0 && returned < value.size() - 1 && value[returned] == 0
+      && std::wstring(value.data(), size_t(returned)) == o->setupInstallRoot, "SETUP_NEXT_LOCATION_CHANGED");
+    setupWindowIdentity(&scan, h, folder->thread);
+  }
+  if (phase == 2) {
+    for (const auto& expected : std::initializer_list<std::pair<const char*, const char*>>{
+      {"start-menu-shortcut", "checked"}, {"desktop-shortcut", "unchecked"}, {"launch-choice", "unchecked"}}) {
+      size_t matches = 0;
+      for (const auto& row : controls)
+        if (row.visible && strcmp(row.className, "button") == 0 && strcmp(row.label, expected.first) == 0) {
+          need(strcmp(row.checkState, expected.second) == 0, "SETUP_NEXT_NONDEFAULT_OPTIONS"); ++matches;
+        }
+      need(matches == 1, "SETUP_NEXT_NONDEFAULT_OPTIONS");
+    }
+  }
+  o->check(); (void)setupRootFacts(o);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  setupWindowIdentity(&scan, dialog, scan.thread);
+  setupWindowIdentity(&scan, buttonWindow, button.thread);
+  need(IsWindowVisible(buttonWindow) && IsWindowEnabled(buttonWindow) &&
+    GetDlgCtrlID(buttonWindow) == 1, "SETUP_NEXT_BUTTON_NOT_READY");
+  std::array<wchar_t, 32> caption{}; DWORD_PTR returned = 0;
+  constexpr UINT flags = SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT;
+  need(SendMessageTimeoutW(buttonWindow, WM_GETTEXT, caption.size(), reinterpret_cast<LPARAM>(caption.data()),
+    flags, 30, &returned) != 0 && returned > 0 && returned < caption.size() - 1 &&
+    caption[returned] == 0 && strcmp(setupLabel(caption.data()), "next") == 0, "SETUP_NEXT_BUTTON_CHANGED");
+  setupWindowIdentity(&scan, buttonWindow, button.thread);
+  // Diagnostic Next phase 1 is LocationLeave: shipping code synchronously
+  // ExecWaits its packaged probe worker before returning. The separate
+  // controlled native precursor proved 1s nonreturn vs 3s actual return.
+  // Preserve Welcome/Options and formal Review/Finish action bounds.
+  // The separate diagnostic host/readiness deadline is not an action timeout.
+  const UINT messageBudget = phase == 1 ? 3000 : 1000;
+  SetLastError(ERROR_SUCCESS);
+  const auto recheck=[&](){
+    o->check();(void)setupRootFacts(o);need(!o->createdExitObserved,"SETUP_ACTION_ROOT_ENDED");
+    setupWindowIdentity(&scan,dialog,scan.thread);setupWindowIdentity(&scan,buttonWindow,button.thread);
+    need(IsWindowVisible(buttonWindow)&&IsWindowEnabled(buttonWindow)&&GetDlgCtrlID(buttonWindow)==1,"SETUP_NEXT_BUTTON_NOT_READY");
+    std::array<wchar_t,32> cap{};DWORD_PTR got=0;
+    need(SendMessageTimeoutW(buttonWindow,WM_GETTEXT,cap.size(),reinterpret_cast<LPARAM>(cap.data()),flags,30,&got)!=0&&got>0&&got<cap.size()-1&&cap[got]==0&&strcmp(setupLabel(cap.data()),"next")==0,"SETUP_NEXT_BUTTON_CHANGED");
+    need(locationFolder!=nullptr,"SETUP_NEXT_LOCATION_MISSING");setupWindowIdentity(&scan,locationFolder,locationFolderThread);
+    std::array<wchar_t,256> text{};got=0;need(SendMessageTimeoutW(locationFolder,WM_GETTEXT,text.size(),reinterpret_cast<LPARAM>(text.data()),flags,30,&got)!=0&&got>0&&got<text.size()-1&&text[got]==0&&std::wstring(text.data(),size_t(got))==o->setupInstallRoot,"SETUP_NEXT_LOCATION_CHANGED");
+    setupWindowIdentity(&scan,locationFolder,locationFolderThread);setupWindowIdentity(&scan,buttonWindow,button.thread);
+  };
+  const auto sent = phase==1 ? (need(location!=nullptr,"LOCATION_WITNESS_REQUIRED"), dispatchLocationOnce(o,*location,buttonWindow,flags,returned,recheck)) : SendMessageTimeoutW(buttonWindow, BM_CLICK, 0, 0, flags, messageBudget, &returned);
+  if (!sent) fail("SETUP_NEXT_MESSAGE_UNCONFIRMED", GetLastError()); // no retry / no inferred acknowledgement
+  o->check();
+  return "{\"action\":\"next\",\"phase\":" + std::to_string(phase) +
+    ",\"messageReturned\":true,\"root\":" + setupRootFacts(o) + (location ? ",\"locationWitness\":" + locationProjection(*location) : "") + "}";
 }
 std::wstring setupPrivateControlText(SetupScan& scan, const SetupControl& control, bool readonlyEdit) {
   HWND h = reinterpret_cast<HWND>(control.handle); setupWindowIdentity(&scan, h, control.thread);
@@ -762,9 +1135,34 @@ std::string setupActionFacts(Owner* o, std::vector<SetupControl>& controls, bool
 }
 std::string setupCallbackFacts(Owner* o) {
   need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED"); (void)drainStdio(o);
-  constexpr std::array<const char*, 3> tokens{{"DIAGNOSTIC_HUB_SETUP_REVIEW_LEAVE_V1\r\n", "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_OK_V1\r\n", "DIAGNOSTIC_HUB_SETUP_FINISH_LEAVE_V1\r\n"}};
-  constexpr std::array<const char*, 3> events{{"review-leave", "install-worker-ok", "finish-leave"}};
-  std::array<bool, 3> reported{}; bool unknown = o->standardOutput.overflow || o->standardOutput.readFailed;
+  constexpr std::array<const char*, 6> tokens{{"DIAGNOSTIC_HUB_SETUP_REVIEW_LEAVE_V1\r\n", "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_OK_V1\r\n", "DIAGNOSTIC_HUB_SETUP_FINISH_LEAVE_V1\r\n", "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_STATUS_NOT_ZERO_V1\r\n", "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_RESPONSE_NOT_OK_V1\r\n", "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_BOTH_V1\r\n"}};
+  constexpr std::array<const char*, 6> events{{"review-leave", "install-worker-ok", "finish-leave", "install-worker-status-not-zero", "install-worker-response-not-ok", "install-worker-both"}};
+  std::array<bool, 6> reported{}; bool unknown = o->standardOutput.overflow || o->standardOutput.readFailed;
+  constexpr const char* detailPrefix = "HUB_SETUP_WORKER_DETAIL_V1 ";
+  constexpr const char* detailPrefixBase = "HUB_SETUP_WORKER_DETAIL_V1";
+  constexpr std::array<const char*, 3> launchClasses{{"launch-error", "exit-zero", "exit-nonzero"}};
+  constexpr std::array<const char*, 8> responseClasses{{"unconfirmed", "not-visible", "unbound", "mismatch", "ambiguous", "current-invalid", "current-not-ok", "current-ok"}};
+  constexpr std::array<const char*, 20> stageClasses{{"unknown", "platform-elevation", "profile-singleton", "ready", "context", "transaction", "post-transaction", "response-write", "txn-review", "txn-lock", "txn-recheck", "txn-space", "txn-verify-source", "txn-uninstaller", "txn-stage-meta", "txn-copy", "txn-verify-stage", "txn-activate", "txn-integrate", "txn-release"}};
+  unsigned detailCount = 0; bool detailConflict = false, detailPartial = false;
+  const char* detailLaunch = "unknown"; const char* detailResponse = "unknown"; const char* detailStage = "unknown";
+  auto detailToken = [&](const std::string& frame, bool partial) {
+    bool recognized = false;
+    for (auto launch : launchClasses) for (size_t r = 0; r < responseClasses.size(); ++r)
+      for (size_t st = 0; st < stageClasses.size(); ++st) {
+        if (r < 6 && st != 0) continue; // Unknown stage for any unbound/invalid response.
+        const auto token = std::string(detailPrefix) + launch + " " + responseClasses[r] + " " + stageClasses[st] + "\r\n";
+        if (partial ? token.compare(0, frame.size(), frame) == 0 : token == frame) {
+          recognized = true;
+          if (!partial) {
+            ++detailCount;
+            if (detailCount != 1 || !(reported[3] || reported[4] || reported[5]) || reported[1] || reported[2])
+              detailConflict = true;
+            detailLaunch = launch; detailResponse = responseClasses[r]; detailStage = stageClasses[st];
+          }
+        }
+      }
+    return recognized;
+  };
   std::array<size_t, 3> frameEvents{}, frameOffsets{}, frameLengths{}; size_t frameCount = 0;
   const std::string bytes(reinterpret_cast<const char*>(o->standardOutput.bytes.data()), o->standardOutput.used);
   size_t at = 0;
@@ -773,21 +1171,41 @@ std::string setupCallbackFacts(Owner* o) {
     if (end == std::string::npos) {
       bool prefix = false; const auto tail = bytes.substr(at);
       for (const auto* token : tokens) prefix = prefix || std::string(token).compare(0, tail.size(), tail) == 0;
+      const auto detailPrefixText = std::string(detailPrefix);
+      if (detailPrefixText.compare(0, tail.size(), tail) == 0 || tail.compare(0, detailPrefixText.size(), detailPrefixText) == 0) {
+        detailPartial = true;
+        prefix = prefix || detailToken(tail, true);
+      }
       unknown = unknown || !prefix || o->standardOutput.eof; break;
     }
     bool recognized = false;
     for (size_t i = 0; i < tokens.size(); ++i) if (bytes.compare(at, end + 1 - at, tokens[i]) == 0) {
-      if (!reported[i]) { need(frameCount < frameEvents.size(), "SETUP_CALLBACK_FRAME_LIMIT"); frameEvents[frameCount] = i; frameOffsets[frameCount] = at; frameLengths[frameCount] = end + 1 - at; ++frameCount; }
+      if (!reported[i] && i < 3) { need(frameCount < frameEvents.size(), "SETUP_CALLBACK_FRAME_LIMIT"); frameEvents[frameCount] = i; frameOffsets[frameCount] = at; frameLengths[frameCount] = end + 1 - at; ++frameCount; }
       reported[i] = true; recognized = true;
+    }
+    if (!recognized && bytes.compare(at, std::string(detailPrefixBase).size(), detailPrefixBase) == 0) {
+      recognized = detailToken(bytes.substr(at, end + 1 - at), false);
+      if (!recognized) detailConflict = true;
     }
     unknown = unknown || !recognized; at = end + 1;
   }
-  const bool any = reported[0] || reported[1] || reported[2];
-  unknown = unknown || (o->standardOutput.eof && !any);
+  const unsigned failureCount = unsigned(reported[3]) + unsigned(reported[4]) + unsigned(reported[5]);
+  detailConflict = detailConflict || (detailCount && (failureCount != 1 || reported[1] || reported[2])) || (detailPartial && detailCount);
+  const char* detailStatus = detailConflict ? "conflicting" : detailPartial ? "pending" : detailCount == 1 ? (unknown ? "unconfirmed" : "reported") : "not-reported";
+  if (detailConflict || detailPartial || unknown) { detailLaunch = "unknown"; detailResponse = "unknown"; detailStage = "unknown"; }
+  const char* failureReport = detailConflict || failureCount > 1 || (failureCount && reported[1]) ? "conflicting" :
+    reported[3] ? "status-not-zero" : reported[4] ? "response-not-ok" : reported[5] ? "both" : "not-reported";
+  const bool any = reported[0] || reported[1] || reported[2] || failureCount != 0;
+  unknown = unknown || detailConflict || (o->standardOutput.eof && !any);
   std::ostringstream s; s << "{\"root\":" << setupRootFacts(o)
     << ",\"reviewMessageAttempted\":" << (o->setupReviewMessageAttempted ? "true" : "false") << ",\"reviewMessageReturned\":" << (o->setupReviewMessageReturned ? "true" : "false")
     << ",\"finishMessageAttempted\":" << (o->setupFinishMessageAttempted ? "true" : "false") << ",\"finishMessageReturned\":" << (o->setupFinishMessageReturned ? "true" : "false")
     << ",\"reviewLeaveReported\":" << (reported[0] ? "true" : "false") << ",\"installWorkerOkReported\":" << (reported[1] ? "true" : "false")
+    << ",\"installWorkerFailureReport\":\"" << failureReport << '"'
+    << ",\"installWorkerDetailStatus\":\"" << detailStatus << '"'
+    << ",\"installWorkerLaunchClass\":\"" << detailLaunch << '"'
+    << ",\"installWorkerResponseClass\":\"" << detailResponse << '"'
+    << ",\"installWorkerStageClass\":\"" << detailStage << '"'
     << ",\"finishLeaveReported\":" << (reported[2] ? "true" : "false") << ",\"streamStatus\":\"" << (unknown ? "unconfirmed" : any ? "reported" : "pending")
     << "\",\"stdoutEOF\":" << (o->standardOutput.eof ? "true" : "false") << ",\"stderrEOF\":" << (o->standardError.eof ? "true" : "false")
     << ",\"reporterAuthenticated\":false,\"consent\":\"unconfirmed\",\"finishActivation\":\"unconfirmed\",\"installationObserved\":false,\"reportedFrames\":[";
@@ -807,25 +1225,58 @@ void launchSetup(Owner* o) {
   std::array<wchar_t, 64> volume{}; if (!GetVolumeNameForVolumeMountPointW(o->root.substr(0, 3).c_str(), volume.data(), DWORD(volume.size()))) fail("SETUP_DRIVE_MAPPING");
   need(eq(volume.data(), o->volumeRoot), "SETUP_DRIVE_MAPPING_CHANGED");
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
-  const auto executable = o->rootGuid + L"\\Diagnostic-Hub-Windows-x64-Setup.exe";
-  const auto command = L"\"" + executable + L"\" /NOLAUNCH" + (o->setupInstallPlan ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
-  need(command.size() < 1024 && o->rootGuid.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
-  o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = o->rootGuid;
+  const auto guidExecutable = o->rootGuid + L"\\" + o->setupFile.relative;
+  const auto dosExecutable = o->root + L"\\" + o->setupFile.relative;
+  auto executable = guidExecutable;
+  auto cwd = o->rootGuid;
+  {
+    if (o->setupCanaryMode)
+      need(!o->setupInstallPlan && o->setupFile.relative == L"where.exe", "SETUP_CANARY_FIXED_IMAGE");
+    else
+      need(o->setupFile.relative == L"Diagnostic-Hub-Windows-x64-Setup.exe", "SETUP_FIXED_IMAGE");
+    // CreateProcessW rejected the volume-GUID image spelling with 87 in both
+    // observed cwd modes. Use the independently pinned DOS name for actual Setup.
+    need(o->rootGuid.size() > o->volumeRoot.size() && eq(o->rootGuid.substr(0, o->volumeRoot.size()), o->volumeRoot)
+      && o->rootGuid.substr(o->volumeRoot.size()) == o->root.substr(3), "SETUP_LAUNCH_PATH_ALIAS");
+    const auto dosRootHandle = openPinned(o, o->root, true);
+    const auto dosFileHandle = openPinned(o, dosExecutable, false);
+    need(eq(finalPath(dosRootHandle), o->rootGuid) && sameId(fileId(dosRootHandle, true), o->rootId)
+      && eq(finalPath(dosFileHandle), guidExecutable) && sameId(fileId(dosFileHandle, false), o->setupFile.id),
+      "SETUP_LAUNCH_DOS_IDENTITY");
+    if (!o->setupCanaryMode || o->setupCanaryMode == 3 || o->setupCanaryMode == 4) executable = dosExecutable;
+    if (o->setupCanaryMode == 2 || o->setupCanaryMode == 4) cwd = o->root;
+  }
+  const auto command = L"\"" + executable + L"\" /NOLAUNCH" +
+    (o->setupInstallPlan || o->setupCanaryMode ? L" /OBSERVEINSTALLROOT=\"" + o->setupInstallRoot + L"\"" : L"");
+  need(command.size() < 1024 && cwd.size() < MAX_PATH, "SETUP_COMMAND_BOUND");
+  o->launchCommand.assign(command.begin(), command.end()); o->launchCommand.push_back(0); o->launchCwd = cwd;
+  o->setupLaunchPhase = "environment";
   o->launchEnvironment.clear();
+  // The stock NSIS x64 check reads PROCESSOR_ARCHITEW6432, then
+  // PROCESSOR_ARCHITECTURE. This explicit environment has no automatic
+  // inheritance; include the actual checked x64 host architecture.
+  SYSTEM_INFO nativeSystem{};
+  GetNativeSystemInfo(&nativeSystem);
+  need(nativeSystem.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64, "SETUP_NATIVE_ARCHITECTURE_UNCONFIRMED");
   // Fixed inherited profile/system entries only; no Node/Electron mode or caller environment port.
-  for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
+  for (const auto* name : {L"APPDATA", L"LOCALAPPDATA", L"PROCESSOR_ARCHITECTURE", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE", L"WINDIR"}) {
     std::array<wchar_t, 1024> value{}; const auto size = GetEnvironmentVariableW(name, value.data(), DWORD(value.size()));
     need(size > 0 && size < value.size(), "SETUP_ENVIRONMENT_UNAVAILABLE");
+    if (wcscmp(name, L"PROCESSOR_ARCHITECTURE") == 0)
+      need(size == 5 && wcscmp(value.data(), L"AMD64") == 0, "SETUP_PARENT_ARCHITECTURE_UNCONFIRMED");
     o->launchEnvironment.insert(o->launchEnvironment.end(), name, name + wcslen(name)); o->launchEnvironment.push_back(L'=');
     o->launchEnvironment.insert(o->launchEnvironment.end(), value.data(), value.data() + size); o->launchEnvironment.push_back(0);
   }
   o->launchEnvironment.push_back(0); need(o->launchEnvironment.size() <= 8192, "SETUP_ENVIRONMENT_BOUND");
+  o->setupLaunchPhase = "token";
   need(o->handleSlots + 10 <= o->handles.size(), "HANDLE_SLOT_LIMIT"); fitToken(o);
+  o->setupLaunchPhase = "stdio";
   o->createdProcess = &o->slot(); o->createdThread = &o->slot(); prepareStdio(o);
   need(sameId(fileId(o->setupFile.handle, false), o->setupFile.id), "SETUP_PIN_CHANGED");
   STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup); startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
   startup.StartupInfo.hStdInput = o->stdinReader->handle; startup.StartupInfo.hStdOutput = o->standardOutput.writer->handle; startup.StartupInfo.hStdError = o->standardError.writer->handle; startup.lpAttributeList = o->attributes;
   o->check(); need(o->hostReferenceAcknowledged && !o->hostEnvironmentClosing.load(), "HOST_LIFETIME_REFERENCE_REQUIRED");
+  o->setupLaunchPhase = "win32-create";
   o->creationAttempted = true;
   const BOOL ok = CreateProcessW(executable.c_str(), o->launchCommand.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, o->launchEnvironment.data(), o->launchCwd.c_str(), &startup.StartupInfo, &o->launched);
   const auto error = ok ? 0 : GetLastError();
@@ -834,9 +1285,23 @@ void launchSetup(Owner* o) {
   o->createdThread->acquired = ok && o->launched.hThread && o->launched.hThread != INVALID_HANDLE_VALUE;
   o->creationReturned = true; o->creationSucceeded = ok != FALSE;
   if (!ok) o->note({"CREATE_PROCESS_FAILED_RETAINED", error});
+  if (ok) o->setupLaunchPhase = "handle-adoption";
   deleteAttributes(o); const bool in = closeLease(o, o->stdinReader), out = closeLease(o, o->standardOutput.writer), err = closeLease(o, o->standardError.writer);
   need(in && out && err, "STDIO_CHILD_COPY_CLOSE_UNCONFIRMED"); if (!ok) fail("CREATE_PROCESS_FAILED_RETAINED", error);
   need(o->createdProcess->acquired && o->createdThread->acquired, "CREATION_OUTPUT_UNCONFIRMED"); o->check();
+  if (!o->setupCanaryMode) {
+    // Verify the returned process's named image before driving any UI. This
+    // checks its current path and retained file identity, not loaded page bytes.
+    std::array<wchar_t, 1024> liveName{}; DWORD liveCapacity = DWORD(liveName.size());
+    if (!QueryFullProcessImageNameW(o->launched.hProcess, 0, liveName.data(), &liveCapacity))
+      fail("SETUP_CREATED_IMAGE_QUERY");
+    need(liveCapacity > 0 && liveCapacity < liveName.size()
+      && eq(std::wstring(liveName.data(), liveCapacity), dosExecutable), "SETUP_CREATED_IMAGE_PATH");
+    const auto liveNamedHandle = openPinned(o, dosExecutable, false);
+    need(eq(finalPath(liveNamedHandle), guidExecutable) && sameId(fileId(liveNamedHandle, false), o->setupFile.id),
+      "SETUP_CREATED_IMAGE_IDENTITY");
+  }
+  o->setupLaunchPhase = "root-sample";
 }
 struct OwnedWindowScan {
   Owner* o; DWORD pid; std::vector<OwnedWindow>* rows;
@@ -993,8 +1458,8 @@ std::string releaseHandles(Owner* o, bool owned = false) {
   o->releaseClosedCount = closed; o->releaseTotalCount = total;
   return releaseFacts(o, owned);
 }
-enum class Operation { Pin, Observe, ObserveInterfaceStatus, ReleaseRead, Launch, SampleOwned, ObserveOwnedWindows, DrainStdio, ReleaseOwned, SetupPin, SetupLaunch, SetupSample, SetupControls, SetupReviewApply, SetupFinish, SetupCallbacks };
-struct Work { Owner* o; napi_env env; napi_async_work work{}; napi_deferred deferred{}; napi_ref cap{}; bool referenceCreated = false, workCreated = false, queueSubmitted = false; Operation operation = Operation::Pin; const char* failure = nullptr; DWORD pid = 0; uint64_t creation = 0; std::wstring profile; std::string result; std::vector<OwnedWindow> ownedWindows; std::vector<SetupControl> setupControls; };
+enum class Operation { Pin, Observe, ObserveInterfaceStatus, ReleaseRead, Launch, SampleOwned, ObserveOwnedWindows, DrainStdio, ReleaseOwned, SetupPin, SetupLaunch, SetupSample, SetupControls, SetupStartupControls, SetupReviewApply, SetupFinish, SetupCallbacks, SetupNext };
+struct Work { Owner* o; napi_env env; Owner* locationPin=nullptr; napi_ref locationRef{}; bool locationRefCreated=false, locationBusy=false, locationReadReleased=false; std::unique_ptr<LocationDispatch> location; napi_async_work work{}; napi_deferred deferred{}; napi_ref cap{}; bool referenceCreated = false, workCreated = false, queueSubmitted = false; Operation operation = Operation::Pin; const char* failure = nullptr; DWORD pid = 0; uint64_t creation = 0; size_t setupPhase = 0; std::wstring profile; std::string result; std::vector<OwnedWindow> ownedWindows; std::vector<SetupControl> setupControls; };
 void hostCleanupMarker(void* data) noexcept {
   auto* o = static_cast<Owner*>(data); o->hostHookFired.store(true); o->hostEnvironmentClosing.store(true);
   // No close, release, process control, or successful retirement is inferred.
@@ -1044,10 +1509,25 @@ void execute(napi_env, void* raw) {
       case Operation::SetupPin: pinSetup(w->o); w->result = setupPinFacts(w->o); break;
       case Operation::SetupLaunch: launchSetup(w->o); w->result = setupRootFacts(w->o); break;
       case Operation::SetupSample: w->result = setupRootFacts(w->o); break;
-      case Operation::SetupControls: w->result = setupControlFacts(w->o, w->setupControls); break;
+      case Operation::SetupControls: w->result = setupControlFacts(w->o, w->setupControls, false, w->o->setupReviewMessageReturned && !w->o->setupFinishReserved); break;
+      case Operation::SetupStartupControls: w->result = setupControlFacts(w->o, w->setupControls, true); break;
       case Operation::SetupReviewApply: w->result = setupActionFacts(w->o, w->setupControls, false); break;
       case Operation::SetupFinish: w->result = setupActionFacts(w->o, w->setupControls, true); break;
       case Operation::SetupCallbacks: w->result = setupCallbackFacts(w->o); break;
+      case Operation::SetupNext: {
+        std::exception_ptr error;
+        try{w->result=setupNextFacts(w->o,w->setupControls,w->setupPhase,w->location.get());}catch(...){error=std::current_exception();}
+        if(w->location){
+          // Native consumes the distinct read capability exactly once, before any later input.
+          const bool observerClosed=(!w->location->thread||w->location->joinAcknowledged)&&w->location->ledger.settled()&&w->location->result.closeAcknowledged;
+          if(observerClosed){try{need(w->locationPin&&!w->locationPin->releaseSubmitted,"LOCATION_READ_RELEASE_RESERVED");w->locationPin->releaseSubmitted=true;(void)releaseHandles(w->locationPin,false);w->locationReadReleased=w->locationPin->released&&w->locationPin->releaseClosedCount==w->locationPin->releaseTotalCount;}catch(...){if(!error)error=std::current_exception();}}
+          if(!observerClosed||!w->locationReadReleased)fail("LOCATION_WITNESS_CUSTODY_UNCONFIRMED",0);
+          if(!error&&w->location->result.named&&(w->location->result.candidate==LocationCandidate::exitNonzero||w->location->result.candidate==LocationCandidate::liveAfterReturn))fail("LOCATION_CHILD_CONTRADICTION",0);
+          if(!error){need(!w->locationPin->cancelled.load(),"LOCATION_READ_CANCELLED");need(w->location->messageReturned,"LOCATION_MESSAGE_UNCONFIRMED");w->o->setupLocationReturnedAndClosed=true;}
+          if(!error){need(!w->result.empty()&&w->result.back()=='}',"LOCATION_RESULT_SHAPE");w->result.pop_back();w->result+=",\"locationReadClosed\":true}";}
+        }
+        if(error)std::rethrow_exception(error);break;
+      }
     }
   } catch (const Fault& f) { w->failure = f.code; w->o->note(f); }
   catch (...) { w->failure = "NATIVE_EXCEPTION_RETAINED"; if (!w->o->primaryException) w->o->primaryException = std::current_exception(); w->o->note({w->failure, 0}); }
@@ -1060,6 +1540,12 @@ void complete(napi_env e, napi_status status, void* raw) {
     // after deleting the strong reference, through the final settlement call.
     napi_value localCap; api(e, napi_get_reference_value(e, w->cap, &localCap));
     need(localCap != nullptr, "COMPLETION_CAP_MISSING");
+    napi_value localLocationCap=nullptr;
+    if(w->locationRefCreated){api(e,napi_get_reference_value(e,w->locationRef,&localLocationCap));need(localLocationCap!=nullptr,"LOCATION_CAP_REFERENCE_MISSING");}
+    if(w->location && ((!w->location->joinAcknowledged && w->location->thread) || !w->location->ledger.settled() || !w->location->result.closeAcknowledged || !w->locationReadReleased)){
+      w->o->note({"LOCATION_WITNESS_CUSTODY_UNCONFIRMED",0});w->o->hostLifetimeUnknown.store(true);
+      napi_value err;api(e,napi_create_error(e,nullptr,text(e,"WINDOWS_NATIVE_LOCATION_WITNESS_CUSTODY_UNCONFIRMED"),&err));api(e,napi_set_named_property(e,err,"locationWitness",text(e,locationProjection(*w->location))));napi_value closed;api(e,napi_get_boolean(e,false,&closed));api(e,napi_set_named_property(e,err,"locationReadClosed",closed));api(e,napi_reject_deferred(e,w->deferred,err));return;
+    }
     const bool terminal = w->operation == Operation::SampleOwned || w->operation == Operation::SetupSample || w->operation == Operation::SetupCallbacks || w->operation == Operation::DrainStdio || w->operation == Operation::ReleaseOwned || w->operation == Operation::ReleaseRead;
     const bool resolve = status == napi_ok && !w->failure && !w->result.empty() && (terminal || (!w->o->failure && !w->o->cancelled.load()));
     const bool joinHost = resolve && w->operation == Operation::ReleaseOwned && w->o->released &&
@@ -1068,11 +1554,46 @@ void complete(napi_env e, napi_status status, void* raw) {
       !w->o->hostLifetimeUnknown.load() && !w->o->hostFinalizerObserved.load() && !w->o->hostReleaseSubmitted.load();
     napi_value settlement = nullptr;
     if (resolve && !joinHost) settlement = text(e, w->result);
-    else if (!resolve) { auto message = text(e, std::string("WINDOWS_NATIVE_") + (w->o->failure ? w->o->failure : "CANCELLED_RETAINED")); api(e, napi_create_error(e, nullptr, message, &settlement)); }
+    else if (!resolve) {
+      auto message = text(e, std::string("WINDOWS_NATIVE_") + (w->o->failure ? w->o->failure : "CANCELLED_RETAINED"));
+      api(e, napi_create_error(e, nullptr, message, &settlement));
+      if(w->location){api(e,napi_set_named_property(e,settlement,"locationWitness",text(e,locationProjection(*w->location))));napi_value closed;api(e,napi_get_boolean(e,w->locationReadReleased,&closed));api(e,napi_set_named_property(e,settlement,"locationReadClosed",closed));}
+      if (w->operation == Operation::SetupLaunch) {
+        // Only scalar diagnostics from this observer's own bounded native operation.
+        api(e, napi_set_named_property(e, settlement, "setupLaunchPhase", text(e, w->o->setupLaunchPhase)));
+        napi_value code; api(e, napi_create_uint32(e, w->o->systemError, &code));
+        api(e, napi_set_named_property(e, settlement, "setupSystemError", code));
+      }
+      if ((w->operation == Operation::SetupControls || w->operation == Operation::SetupStartupControls) &&
+          w->o->failure && strcmp(w->o->failure, "SETUP_CONTROL_TEXT_UNCONFIRMED") == 0) {
+        const char* subtype = "other";
+        switch (w->o->systemError) {
+          case ERROR_SUCCESS: subtype = "zero-unconfirmed"; break;
+          case ERROR_TIMEOUT: subtype = "timeout"; break;
+          case ERROR_INVALID_WINDOW_HANDLE: subtype = "window-invalid"; break;
+          case ERROR_ACCESS_DENIED: subtype = "access-denied"; break;
+        }
+        api(e, napi_set_named_property(e, settlement, "setupTextError", text(e, subtype)));
+      }
+      if (w->operation == Operation::SetupNext && w->o->failure &&
+          strcmp(w->o->failure, "SETUP_NEXT_MESSAGE_UNCONFIRMED") == 0) {
+        const char* subtype = "other";
+        switch (w->o->systemError) {
+          case ERROR_SUCCESS: subtype = "zero-unconfirmed"; break;
+          case ERROR_TIMEOUT: subtype = "timeout"; break;
+          case ERROR_INVALID_WINDOW_HANDLE: subtype = "window-invalid"; break;
+          case ERROR_ACCESS_DENIED: subtype = "access-denied"; break;
+          case ERROR_INVALID_HANDLE: subtype = "handle-invalid"; break;
+          case ERROR_INVALID_PARAMETER: subtype = "parameter-invalid"; break;
+        }
+        api(e, napi_set_named_property(e, settlement, "setupNextMessageError", text(e, subtype)));
+      }
+    }
     // A successful release must not escape while async bookkeeping is unknown.
     // Mark only acknowledged deletes, and never repeat them after a later error.
     api(e, napi_delete_async_work(e, w->work));
     w->workCreated = false; w->work = nullptr;
+    if(w->locationRefCreated){api(e,napi_delete_reference(e,w->locationRef));w->locationRefCreated=false;w->locationRef=nullptr;}
     api(e, napi_delete_reference(e, w->cap));
     w->referenceCreated = false; w->cap = nullptr;
     if (joinHost) {
@@ -1091,7 +1612,7 @@ void complete(napi_env e, napi_status status, void* raw) {
       return; // No pool waiter: the finalizer alone can finish this deferred join.
     }
     api(e, resolve ? napi_resolve_deferred(e, w->deferred, settlement) : napi_reject_deferred(e, w->deferred, settlement));
-    w->o->pendingWork = nullptr; w->o->busy.store(false); delete w;
+    if(w->locationBusy){w->locationPin->pendingWork=nullptr;w->locationPin->busy.store(false);w->locationBusy=false;}w->o->pendingWork = nullptr; w->o->busy.store(false); delete w;
   } catch (...) {
     // No C++ exception crosses this callback. Keep work/reference/owner custody
     // and the busy fence when completion bookkeeping was not acknowledged.
@@ -1110,7 +1631,7 @@ napi_value prepare(napi_env e, napi_callback_info info) {
     return cap;
   } catch (const Fault& f) { napi_throw_error(e, f.code, f.code); return nullptr; } catch (...) { napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
 }
-napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPlan) {
+napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPlan, bool canary = false) {
   try {
     size_t n = 1; napi_value a[1]; api(e, napi_get_cb_info(e, info, &n, a, nullptr, nullptr)); need(n == 1, "SETUP_PREPARE_ARGUMENTS");
     Owner* o = nullptr; { std::lock_guard<std::mutex> lock(ownersMutex); need(owners.size() < 32, "OWNER_LIMIT"); auto provisional = std::make_unique<Owner>(); provisional->env = e; provisional->setupOnly = true; owners.insert(provisional.get()); o = provisional.release(); }
@@ -1120,11 +1641,21 @@ napi_value prepareSetupKind(napi_env e, napi_callback_info info, bool installPla
     auto& file = o->setupFile; file.relative = L"Diagnostic-Hub-Windows-x64-Setup.exe";
     double size; api(e, napi_get_value_double(e, prop(e, a[0], "bytes"), &size)); need(size > 0 && size <= 2147483648.0 && size == uint64_t(size), "SETUP_FILE_SIZE_BOUND"); file.size = uint64_t(size);
     file.expected = utf8(e, prop(e, a[0], "sha256"), 64); need(file.expected.size() == 64 && file.expected.find_first_not_of("0123456789abcdef") == std::string::npos, "DIGEST_INVALID");
+    if (canary) {
+      double value = 0;
+      api(e, napi_get_value_double(e, prop(e, a[0], "variant"), &value));
+      need(value >= 1 && value <= 4 && value == unsigned(value), "SETUP_CANARY_VARIANT");
+      o->setupCanaryMode = unsigned(value); file.relative = L"where.exe";
+      o->setupInstallRoot = wide(e, prop(e, a[0], "expectedInstallRoot"), 220);
+      rootSyntax(o->setupInstallRoot);
+      need(!eq(o->setupInstallRoot, o->root), "SETUP_INSTALL_TARGET_IS_STAGE");
+    }
     if (installPlan) { o->setupInstallRoot = wide(e, prop(e, a[0], "expectedInstallRoot"), 220); rootSyntax(o->setupInstallRoot); need(!eq(o->setupInstallRoot, o->root), "SETUP_INSTALL_TARGET_IS_STAGE"); o->setupInstallPlan = true; }
     return cap;
   } catch (const Fault& f) { napi_throw_error(e, f.code, f.code); return nullptr; } catch (...) { napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
 }
 napi_value prepareSetup(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, false); }
+napi_value prepareSetupCanary(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, false, true); }
 napi_value prepareSetupInstall(napi_env e, napi_callback_info i) { return prepareSetupKind(e, i, true); }
 napi_value acquireHostLifetimeKind(napi_env e, napi_callback_info info, bool setup) {
   Owner* o = nullptr;
@@ -1155,22 +1686,51 @@ void unqueuedFailure(Work* w, const Fault& original) noexcept {
   if (!w) return; w->o->note(original);
   if (w->queueSubmitted) return;
   bool acknowledged = true;
-  if ((w->cap && !w->referenceCreated) || (w->work && !w->workCreated)) acknowledged = false;
-  if (w->workCreated && napi_delete_async_work(w->env, w->work) != napi_ok) acknowledged = false;
-  if (w->referenceCreated && napi_delete_reference(w->env, w->cap) != napi_ok) acknowledged = false;
-  if (acknowledged) { w->o->pendingWork = nullptr; w->o->busy.store(false); delete w; }
+  if ((w->cap && !w->referenceCreated) || (w->work && !w->workCreated) || (w->locationRef && !w->locationRefCreated)) acknowledged = false;
+  if(w->locationRefCreated){if(napi_delete_reference(w->env,w->locationRef)!=napi_ok)acknowledged=false;else{w->locationRefCreated=false;w->locationRef=nullptr;}}
+  if(w->workCreated){if(napi_delete_async_work(w->env,w->work)!=napi_ok)acknowledged=false;else{w->workCreated=false;w->work=nullptr;}}
+  if(w->referenceCreated){if(napi_delete_reference(w->env,w->cap)!=napi_ok)acknowledged=false;else{w->referenceCreated=false;w->cap=nullptr;}}
+  if (acknowledged) { if(w->locationBusy){w->locationPin->pendingWork=nullptr;w->locationPin->busy.store(false);}w->o->pendingWork = nullptr; w->o->busy.store(false); delete w; }
+}
+uint64_t locationDeadlineArgument(napi_env e,napi_value value){auto raw=utf8(e,value,20);uint64_t result=0;need(!raw.empty()&&raw[0]!='0'&&raw.find_first_not_of("0123456789")==std::string::npos,"LOCATION_HOST_DEADLINE");for(char digit:raw){auto v=uint64_t(digit-'0');need(result<=(std::numeric_limits<uint64_t>::max()-v)/10,"LOCATION_HOST_DEADLINE");result=result*10+v;}return result;}
+napi_value checkSetupLocationBudget(napi_env e,napi_callback_info i){try{size_t n=2;napi_value a[2];api(e,napi_get_cb_info(e,i,&n,a,nullptr,nullptr));need(n==2,"LOCATION_BUDGET_ARGUMENTS");auto* o=setupOwner(e,a[0]);need(o->setupInstallPlan&&o->setupNextReserved==1&&!o->busy.load()&&!o->releaseSubmitted&&!o->failure&&!o->cancelled.load()&&!o->hostLifetimeUnknown.load()&&o->creationSucceeded&&!o->createdExitObserved,"LOCATION_BUDGET_NOT_ADMITTED");locationBudget(locationDeadlineArgument(e,a[1]));return text(e,"ready");}catch(const Fault& f){napi_throw_error(e,f.code,f.code);return nullptr;}catch(...){napi_throw_error(e,"LOCATION_BUDGET_UNCONFIRMED","LOCATION_BUDGET_UNCONFIRMED");return nullptr;}}
+void bindLocationInput(Work* w, Owner* pin, uint64_t deadline) {
+  need(pin && pin!=w->o && !pin->busy.load() && !pin->setupOnly && pin->pins && !pin->releaseSubmitted && !pin->launchReserved && !pin->hostAcquireSubmitted && !pin->processObserved && !pin->failure && !pin->cancelled.load(),"LOCATION_READ_CAP_INACTIVE");
+  auto envPath=[](const wchar_t* key){std::array<wchar_t,1024> value{};DWORD n=GetEnvironmentVariableW(key,value.data(),DWORD(value.size()));need(n>0&&n<value.size(),"LOCATION_TEMP_IDENTITY");return std::wstring(value.data(),n);};
+  const auto local=envPath(L"LOCALAPPDATA"),temp=envPath(L"TEMP"),tmp=envPath(L"TMP");
+  need(eq(temp,tmp)&&eq(temp,local+L"\\Temp"),"LOCATION_TEMP_IDENTITY");
+  const auto prefix=temp+L"\\";need(pin->root.size()>prefix.size()&&eq(pin->root.substr(0,prefix.size()),prefix),"LOCATION_TEMP_SCOPE");
+  const auto candidate=pin->root.substr(prefix.size());const auto split=candidate.find(L'\\');
+  need(split!=std::wstring::npos&&eq(candidate.substr(split),L"\\payload"),"LOCATION_PAYLOAD_SCOPE");
+  const auto directory=candidate.substr(0,split);need(directory.size()>6&&eq(directory.substr(0,2),L"ns")&&eq(directory.substr(directory.size()-4),L".tmp"),"LOCATION_PAYLOAD_SCOPE");
+  for(auto ch:directory.substr(2,directory.size()-6))need((ch>=L'A'&&ch<=L'Z')||(ch>=L'a'&&ch<=L'z')||(ch>=L'0'&&ch<=L'9'),"LOCATION_PAYLOAD_SCOPE");
+  need(pin->files[0].handle!=INVALID_HANDLE_VALUE&&pin->files[1].handle!=INVALID_HANDLE_VALUE,"LOCATION_READ_PIN_MISSING");
+  locationBudget(deadline);w->location=std::make_unique<LocationDispatch>();auto& d=*w->location;d.hostDeadline=deadline;
+  d.pinCancelled=&pin->cancelled;
+  d.input={w->o->launched.hProcess,w->o->launched.dwProcessId,w->o->createdTime,pin->files[0].handle,pin->files[0].id,pin->root+L"\\Diagnostic Hub.exe",pin->rootGuid+L"\\Diagnostic Hub.exe"};
+  w->locationPin=pin;
 }
 napi_value start(napi_env e, napi_callback_info info, Operation operation, bool setup = false) {
-  Work* w = nullptr;
+  Work* w = nullptr; Owner* candidateRead=nullptr;
+  auto knownRefusal=[&](const char* code){
+    // Only an exact idle retained read capability may be released by the caller.
+    if(candidateRead&&!candidateRead->busy.load()&&!candidateRead->pendingWork&&!candidateRead->releaseSubmitted&&candidateRead->pins&&!candidateRead->launchReserved&&!candidateRead->hostAcquireSubmitted){
+      napi_value error,yes; if(napi_create_error(e,nullptr,text(e,code),&error)==napi_ok&&napi_get_boolean(e,true,&yes)==napi_ok&&napi_set_named_property(e,error,"locationReleaseEligible",yes)==napi_ok){napi_throw(e,error);return;}
+    }
+    napi_throw_error(e,code,code);
+  };
   try {
     const bool observe = operation == Operation::Observe, launch = operation == Operation::Launch;
     const bool setupLaunch = operation == Operation::SetupLaunch;
     const bool setupAction = operation == Operation::SetupReviewApply || operation == Operation::SetupFinish;
+    const bool next = operation == Operation::SetupNext;
     const bool release = operation == Operation::ReleaseRead || operation == Operation::ReleaseOwned;
     const bool terminal = operation == Operation::SampleOwned || operation == Operation::SetupSample || operation == Operation::SetupCallbacks || operation == Operation::DrainStdio || operation == Operation::ReleaseOwned;
     size_t n = 3; napi_value a[3]; api(e, napi_get_cb_info(e, info, &n, a, nullptr, nullptr));
-    need(n == (observe ? 3u : launch ? 2u : 1u), "OP_ARGUMENTS"); auto* o = setup ? setupOwner(e, a[0]) : owner(e, a[0]);
+    need(next ? (n==1u||n==3u) : n == (observe ? 3u : launch ? 2u : 1u), "OP_ARGUMENTS"); auto* o = setup ? setupOwner(e, a[0]) : owner(e, a[0]);
     need(!o->busy.load() && !o->releaseSubmitted, "CAPABILITY_NOT_ACTIVE");
+    if(next)need(n==(o->setupNextReserved==1?3u:1u),"LOCATION_WITNESS_ARGUMENTS");
+    if(next&&o->setupNextReserved==2)need(o->setupLocationReturnedAndClosed,"LOCATION_TRANSITION_NOT_ACKNOWLEDGED");
     if (!terminal && !release) need(!o->failure && !o->cancelled.load() && !o->hostLifetimeUnknown.load(), "CAPABILITY_NOT_ACTIVE");
     if (operation == Operation::ObserveInterfaceStatus) { need(!o->interfaceSubmitted, "INTERFACE_OPERATION_ALREADY_SUBMITTED"); o->interfaceSubmitted = true; }
     if (operation == Operation::Pin || operation == Operation::SetupPin) need(!o->pins && !o->launchReserved, "OP_ALREADY_SUBMITTED");
@@ -1182,7 +1742,12 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     if (operation == Operation::SampleOwned || operation == Operation::SetupSample || operation == Operation::SetupCallbacks || operation == Operation::DrainStdio) need(o->pins, "FILE_PINS_REQUIRED");
     if (operation == Operation::SetupCallbacks) need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED");
     if (setupAction) { need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED"); need(!(operation == Operation::SetupFinish ? o->setupFinishReserved : o->setupReviewReserved), "SETUP_ACTION_ALREADY_SUBMITTED"); }
-    if (operation == Operation::SetupControls || setupAction) {
+    if (operation == Operation::SetupStartupControls)
+      need(o->setupInstallPlan && o->setupNextReserved == 0 && !o->setupReviewReserved &&
+        !o->setupFinishReserved && !o->createdExitObserved, "SETUP_STARTUP_NOT_ADMITTED");
+    if (next) need(o->setupInstallPlan && o->setupNextReserved < 3 &&
+      !o->setupReviewReserved && !o->setupFinishReserved, "SETUP_NEXT_NOT_ADMITTED");
+    if (operation == Operation::SetupControls || operation == Operation::SetupStartupControls || setupAction || next) {
       need(o->creationSucceeded && o->createdTime, "SETUP_CREATED_PROCESS_REQUIRED"); need(o->setupControlSamples < 32, "SETUP_CONTROL_SAMPLE_LIMIT"); ++o->setupControlSamples;
       if (setupAction) (operation == Operation::SetupFinish ? o->setupFinishReserved : o->setupReviewReserved) = true;
     }
@@ -1195,7 +1760,9 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
     if (setupLaunch) o->launchReserved = true;
     w = new Work{o, e}; w->operation = operation; w->profile = std::move(profile);
     if (operation == Operation::ObserveOwnedWindows) w->ownedWindows.reserve(128); // Before queueing or any window API.
-    if (operation == Operation::SetupControls || setupAction) w->setupControls.reserve(64);
+    if (operation == Operation::SetupControls || operation == Operation::SetupStartupControls || setupAction || next) w->setupControls.reserve(64);
+    if (next) w->setupPhase = o->setupNextReserved++; // Reserve before queue; never retry an uncertain click.
+    if(next&&w->setupPhase==1){auto* read=owner(e,a[1]);candidateRead=read;const auto deadline=locationDeadlineArgument(e,a[2]);bindLocationInput(w,read,deadline);read->pendingWork=w;read->busy.store(true);w->locationBusy=true;o->pendingWork=w;o->busy.store(true);api(e,napi_create_reference(e,a[1],1,&w->locationRef));w->locationRefCreated=true;}
     if (observe) { double rawPid; api(e, napi_get_value_double(e, a[1], &rawPid)); need(rawPid > 0 && rawPid <= 4294967295.0 && rawPid == uint32_t(rawPid), "PID_INVALID"); w->pid = uint32_t(rawPid); auto s = utf8(e, a[2], 20); need(s[0] != '0' && s.find_first_not_of("0123456789") == std::string::npos, "CREATION_INVALID"); w->creation = 0; for (char digit : s) { auto value = uint64_t(digit - '0'); need(w->creation <= (std::numeric_limits<uint64_t>::max() - value) / 10, "CREATION_OVERFLOW"); w->creation = w->creation * 10 + value; } }
     o->pendingWork = w; o->busy.store(true); if (release) o->releaseSubmitted = true;
     api(e, napi_create_reference(e, a[0], 1, &w->cap)); w->referenceCreated = true;
@@ -1207,8 +1774,8 @@ napi_value start(napi_env e, napi_callback_info info, Operation operation, bool 
       o->note({"ASYNC_QUEUE_UNCONFIRMED", 0}); napi_value error; api(e, napi_create_error(e, nullptr, text(e, "WINDOWS_NATIVE_ASYNC_QUEUE_UNCONFIRMED"), &error)); api(e, napi_reject_deferred(e, w->deferred, error));
     }
     return promise;
-  } catch (const Fault& f) { unqueuedFailure(w, f); napi_throw_error(e, f.code, f.code); return nullptr; }
-  catch (...) { unqueuedFailure(w, {"NATIVE_SETUP_EXCEPTION_RETAINED", 0}); napi_throw_error(e, "WINDOWS_NATIVE_EXCEPTION", "WINDOWS_NATIVE_EXCEPTION_RETAINED"); return nullptr; }
+  } catch (const Fault& f) { unqueuedFailure(w, f); try{knownRefusal(f.code);}catch(...){napi_throw_error(e,"LOCATION_ADMISSION_UNCONFIRMED","LOCATION_ADMISSION_UNCONFIRMED");} return nullptr; }
+  catch (...) { unqueuedFailure(w, {"NATIVE_SETUP_EXCEPTION_RETAINED", 0}); try{knownRefusal("WINDOWS_NATIVE_EXCEPTION_RETAINED");}catch(...){napi_throw_error(e,"LOCATION_ADMISSION_UNCONFIRMED","LOCATION_ADMISSION_UNCONFIRMED");} return nullptr; }
 }
 
 napi_value pinCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::Pin); }
@@ -1226,8 +1793,10 @@ napi_value setupPinCall(napi_env e, napi_callback_info i) { return start(e, i, O
 napi_value setupLaunchCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupLaunch, true); }
 napi_value setupSampleCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupSample, true); }
 napi_value setupControlsCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupControls, true); }
+napi_value setupStartupControlsCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupStartupControls, true); }
 napi_value setupReviewApplyCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupReviewApply, true); }
 napi_value setupFinishCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupFinish, true); }
+napi_value setupNextCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupNext, true); }
 napi_value setupCallbacksCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::SetupCallbacks, true); }
 napi_value setupDrainCall(napi_env e, napi_callback_info i) { return start(e, i, Operation::DrainStdio, true); }
 napi_value setupReleaseCall(napi_env e, napi_callback_info i) {
@@ -1262,14 +1831,18 @@ napi_value init(napi_env e, napi_value exports) {
     {"launchSetupProcess", nullptr, setupLaunchCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"sampleSetupProcess", nullptr, setupSampleCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"observeSetupControls", nullptr, setupControlsCall, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"observeSetupStartupControls", nullptr, setupStartupControlsCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"drainSetupStdio", nullptr, setupDrainCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"releaseSetupHandles", nullptr, setupReleaseCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancelSetup", nullptr, cancelSetup, nullptr, nullptr, nullptr, napi_default, nullptr}};
   napi_property_descriptor setupActions[] = {
+    {"prepareSetupCreatePathCanary", nullptr, prepareSetupCanary, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"prepareSetupInstall", nullptr, prepareSetupInstall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupReviewApply", nullptr, setupReviewApplyCall, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"requestSetupFinish", nullptr, setupFinishCall, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"observeSetupCallbacks", nullptr, setupCallbacksCall, nullptr, nullptr, nullptr, napi_default, nullptr}};
+    {"observeSetupCallbacks", nullptr, setupCallbacksCall, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"requestSetupNext", nullptr, setupNextCall, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"checkSetupLocationBudget", nullptr, checkSetupLocationBudget, nullptr, nullptr, nullptr, napi_default, nullptr}};
   if (napi_define_properties(e, exports, sizeof(props) / sizeof(props[0]), props) != napi_ok || napi_define_properties(e, exports, 1, &ownedWindows) != napi_ok || napi_define_properties(e, exports, 1, &interfaceStatus) != napi_ok || napi_define_properties(e, exports, sizeof(setupProps) / sizeof(setupProps[0]), setupProps) != napi_ok || napi_define_properties(e, exports, sizeof(setupActions) / sizeof(setupActions[0]), setupActions) != napi_ok) { napi_throw_error(e, "WINDOWS_NATIVE_EXPORTS", "WINDOWS_NATIVE_EXPORTS"); return nullptr; } return exports;
 }
 } // namespace
