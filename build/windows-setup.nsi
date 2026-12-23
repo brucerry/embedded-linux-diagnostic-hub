@@ -49,6 +49,16 @@ Var HubDialog
 Var HubObserverBoundMode
 Var HubObserverInstallRoot
 Var HubObserverInstallApplied
+Var HubObserverAttempt
+Var HubObserverDetailActive
+Var HubObserverLaunchClass
+Var HubObserverResponseClass
+Var HubObserverStageClass
+Var HubObserverEcho
+Var HubObserverStageEcho
+Var HubObserverSavedError
+Var HubObserverCorrelation
+Var HubObserverOkEcho
 
 !define MUI_ABORTWARNING
 !define MUI_CUSTOMFUNCTION_ABORT HubObserverAcceptedAbort
@@ -183,6 +193,10 @@ observerFinishRootMatches:
   ${EndIf}
 FunctionEnd
 
+!macro HubWorkerExec
+  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+!macroend
+
 !macro WorkerFunctions PREFIX
 Function ${PREFIX}ExtractWorker
   InitPluginsDir
@@ -204,10 +218,63 @@ Function ${PREFIX}CallWorker
   WriteINIStr "$HubRequest" setup desktop "$HubDesktop"
   WriteINIStr "$HubRequest" setup launch "$HubLaunch"
   WriteINIStr "$HubRequest" setup uninstaller "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
+  !if "installer${PREFIX}" S== "installer"
+    StrCpy $HubObserverDetailActive 0
+    ${If} $HubObserverBoundMode == 1
+    ${AndIf} $HubOperation == "install"
+    ${AndIf} $HubObserverAttempt < 9999
+      StrCpy $HubObserverDetailActive 1
+      StrCpy $HubObserverCorrelation 0
+      StrCpy $HubObserverSavedError 0
+      IfErrors observerWorkerRequestRemember observerWorkerRequestWrite
+observerWorkerRequestRemember:
+      StrCpy $HubObserverSavedError 1
+observerWorkerRequestWrite:
+      IntOp $HubObserverAttempt $HubObserverAttempt + 1
+      ClearErrors
+      WriteINIStr "$HubRequest" setup diagnosticAttempt "$HubObserverAttempt"
+      IfErrors observerWorkerRequestRestore
+      ClearErrors
+      ReadINIStr $HubObserverEcho "$HubRequest" setup diagnosticAttempt
+      IfErrors observerWorkerRequestRestore
+      StrCmpS "$HubObserverEcho" "$HubObserverAttempt" 0 observerWorkerRequestRestore
+      StrCpy $HubObserverCorrelation 1
+observerWorkerRequestRestore:
+      ${If} $HubObserverSavedError == 1
+        SetErrors
+      ${Else}
+        ClearErrors
+      ${EndIf}
+    ${EndIf}
+  !endif
   System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
-  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+  !if "installer${PREFIX}" S== "installer"
+    StrCmpS "$HubObserverDetailActive" "1" observerWorkerDiagnosticExec observerWorkerOrdinaryExec
+observerWorkerDiagnosticExec:
+    ClearErrors
+  !insertmacro HubWorkerExec
+    ; Capture ExecWait error immediately. On launch error $0 is undefined.
+    IfErrors observerWorkerLaunchError observerWorkerLaunched
+observerWorkerLaunchError:
+    StrCpy $HubObserverLaunchClass "launch-error"
+    SetErrors
+    Goto observerWorkerLaunchSampled
+observerWorkerLaunched:
+    ${If} $0 == 0
+      StrCpy $HubObserverLaunchClass "exit-zero"
+    ${Else}
+      StrCpy $HubObserverLaunchClass "exit-nonzero"
+    ${EndIf}
+    ClearErrors
+    Goto observerWorkerLaunchSampled
+observerWorkerOrdinaryExec:
+  !endif
+  !insertmacro HubWorkerExec
+  !if "installer${PREFIX}" S== "installer"
+observerWorkerLaunchSampled:
+  !endif
   ReadINIStr $1 "$HubResponse" setup ok
   ReadINIStr $HubResultText "$HubResponse" setup message
   ${If} $0 != 0
@@ -215,6 +282,105 @@ Function ${PREFIX}CallWorker
     ${If} $HubResultText == ""
       StrCpy $HubResultText "Setup could not verify this operation. The application and data have not been declared ready."
     ${EndIf}
+    ; Only the existing cooperating installer observer receives a fixed failure
+    ; branch token. ExecWait status can be undefined on launch failure; do not
+    ; describe $0 as an observed process exit or emit the response message.
+    !if "installer${PREFIX}" S== "installer"
+      ${If} $HubOperation == "install"
+        ${If} $0 != 0
+          ${If} $1 != "1"
+            Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_BOTH_V1$\r$\n"
+          ${Else}
+            Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_STATUS_NOT_ZERO_V1$\r$\n"
+          ${EndIf}
+        ${Else}
+          Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_RESPONSE_NOT_OK_V1$\r$\n"
+        ${EndIf}
+        Call HubObserverReport
+        ${If} $HubObserverDetailActive == 1
+          StrCpy $HubObserverSavedError 0
+          IfErrors observerWorkerRememberError observerWorkerResponseStart
+observerWorkerRememberError:
+          StrCpy $HubObserverSavedError 1
+observerWorkerResponseStart:
+          StrCpy $HubObserverResponseClass "unconfirmed"
+          StrCpy $HubObserverStageClass "unknown"
+          StrCmpS "$HubObserverCorrelation" "1" 0 observerWorkerDetail
+          StrCpy $HubObserverResponseClass "not-visible"
+          IfFileExists "$HubResponse" observerWorkerResponseExists observerWorkerDetail
+observerWorkerResponseExists:
+          StrCpy $HubObserverResponseClass "unbound"
+          ClearErrors
+          ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+          IfErrors observerWorkerDetail
+          StrCmpS "$HubObserverEcho" "" observerWorkerDetail
+          StrCmpS "$HubObserverEcho" "$HubObserverAttempt" observerWorkerResponseCurrent
+          StrCpy $HubObserverResponseClass "mismatch"
+          Goto observerWorkerDetail
+observerWorkerResponseCurrent:
+          StrCpy $HubObserverResponseClass "current-invalid"
+          ClearErrors
+          ReadINIStr $HubObserverOkEcho "$HubResponse" setup ok
+          IfErrors observerWorkerDetail
+          ClearErrors
+          ReadINIStr $HubObserverStageEcho "$HubResponse" setup diagnosticStage
+          IfErrors observerWorkerDetail
+          ClearErrors
+          ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+          IfErrors observerWorkerAmbiguous
+          StrCmpS "$HubObserverEcho" "$HubObserverAttempt" 0 observerWorkerAmbiguous
+          StrCmpS "$HubObserverOkEcho" "0" observerWorkerNotOk
+          StrCmpS "$HubObserverOkEcho" "1" observerWorkerOk observerWorkerDetail
+observerWorkerAmbiguous:
+          StrCpy $HubObserverResponseClass "ambiguous"
+          Goto observerWorkerDetail
+observerWorkerNotOk:
+          StrCpy $HubObserverResponseClass "current-not-ok"
+          Goto observerWorkerReadStage
+observerWorkerOk:
+          StrCpy $HubObserverResponseClass "current-ok"
+observerWorkerReadStage:
+            ; Compare exact stage tokens and emit only canonical literals.
+            StrCmpS "$HubObserverStageEcho" "platform-elevation" observerWorkerStage0
+            StrCmpS "$HubObserverStageEcho" "profile-singleton" observerWorkerStage1
+            StrCmpS "$HubObserverStageEcho" "ready" observerWorkerStage2
+            StrCmpS "$HubObserverStageEcho" "context" observerWorkerStage3
+            StrCmpS "$HubObserverStageEcho" "transaction" observerWorkerStage4
+            StrCmpS "$HubObserverStageEcho" "post-transaction" observerWorkerStage5
+            StrCmpS "$HubObserverStageEcho" "response-write" observerWorkerStage6
+            Goto observerWorkerDetail
+observerWorkerStage0:
+            StrCpy $HubObserverStageClass "platform-elevation"
+            Goto observerWorkerDetail
+observerWorkerStage1:
+            StrCpy $HubObserverStageClass "profile-singleton"
+            Goto observerWorkerDetail
+observerWorkerStage2:
+            StrCpy $HubObserverStageClass "ready"
+            Goto observerWorkerDetail
+observerWorkerStage3:
+            StrCpy $HubObserverStageClass "context"
+            Goto observerWorkerDetail
+observerWorkerStage4:
+            StrCpy $HubObserverStageClass "transaction"
+            Goto observerWorkerDetail
+observerWorkerStage5:
+            StrCpy $HubObserverStageClass "post-transaction"
+            Goto observerWorkerDetail
+observerWorkerStage6:
+            StrCpy $HubObserverStageClass "response-write"
+            Goto observerWorkerDetail
+observerWorkerDetail:
+          Push "HUB_SETUP_WORKER_DETAIL_V1 $HubObserverLaunchClass $HubObserverResponseClass $HubObserverStageClass$\r$\n"
+          Call HubObserverReport
+          ${If} $HubObserverSavedError == 1
+            SetErrors
+          ${Else}
+            ClearErrors
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    !endif
     MessageBox MB_OK|MB_ICONSTOP "$HubResultText"
     StrCpy $0 "failed"
   ${Else}
@@ -254,6 +420,7 @@ Function .onInit
   StrCpy $HubObserverBoundMode 0
   StrCpy $HubObserverInstallRoot ""
   StrCpy $HubObserverInstallApplied 0
+  StrCpy $HubObserverAttempt 0
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/allusers" $1
