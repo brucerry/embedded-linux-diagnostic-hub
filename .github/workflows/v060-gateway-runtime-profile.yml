@@ -1,0 +1,177 @@
+name: Gateway canonical build and same-job runtime replay
+
+on:
+    push:
+        branches: [ci/v060-gateway-runtime-replay-20261223]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: gateway-current-build-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    gateway_build:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-gateway-runtime-replay-20261223' && github.run_attempt == 1 }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Admit the original public hosted build job
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_REF" = refs/heads/ci/v060-gateway-runtime-replay-20261223
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -gt 0
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.0'
+                  cache: ''
+                  package-manager-cache: false
+            - name: Check actual source and fresh dependency inputs
+              run: |
+                  set -euo pipefail
+                  node --input-type=module <<'NODE'
+                  import assert from 'node:assert/strict';
+                  import { readFileSync, lstatSync, realpathSync } from 'node:fs';
+                  import { execFileSync } from 'node:child_process';
+                  import path from 'node:path';
+                  assert.equal(process.platform, 'linux');
+                  assert.equal(process.arch, 'x64');
+                  assert.equal(process.version, 'v24.22.0');
+                  assert.ok(process.getuid() > 0);
+                  for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'ESBUILD_BINARY_PATH'])
+                    assert.equal(process.env[name], undefined);
+                  const root = realpathSync(process.cwd());
+                  assert.equal(realpathSync(process.env.GITHUB_WORKSPACE), root);
+                  assert.match(process.env.GITHUB_SHA, /^[a-f0-9]{40}$/);
+                  const git = (...args) => execFileSync('/usr/bin/git', args, { encoding: 'utf8' }).trim();
+                  assert.equal(git('rev-parse', 'HEAD'), process.env.GITHUB_SHA);
+                  assert.equal(git('status', '--porcelain', '--untracked-files=all'), '');
+                  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+                  assert.equal(event.repository.full_name, process.env.GITHUB_REPOSITORY);
+                  assert.equal(event.repository.private, false);
+                  assert.equal(event.after, process.env.GITHUB_SHA);
+                  assert.equal(event.ref, process.env.GITHUB_REF);
+                  const node = realpathSync(process.execPath);
+                  assert.equal(node, process.execPath);
+                  const npmPackage = path.join(path.dirname(path.dirname(node)), 'lib/node_modules/npm/package.json');
+                  assert.equal(JSON.parse(readFileSync(npmPackage, 'utf8')).version, '11.19.1');
+                  for (const name of ['package.json', 'package-lock.json']) {
+                    const bytes = readFileSync(name);
+                    assert.ok(bytes.equals(execFileSync('/usr/bin/git', ['show', 'HEAD:' + name])));
+                    assert.equal(JSON.parse(bytes).version, '0.6.0');
+                  }
+                  for (const name of ['node_modules', 'validation', '.npmrc']) {
+                    try { lstatSync(name); assert.fail('Existing dependency/output/config slot.'); }
+                    catch (error) { if (error.code !== 'ENOENT') throw error; }
+                  }
+                  NODE
+
+            - name: Verify frozen candidate and exact diagnostic source
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-gateway-runtime-profile.yml scripts/ci/replay-current-gateway-runtime-profile.mjs scripts/lib/staged-gateway-product-runtime-profile.mjs)
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:scripts/lib/current-gateway-build.mjs)" = 21ec3e3c014b7bdfd62a53600a909fe59789b5c2
+                  test "$(git hash-object --no-filters -- scripts/lib/current-gateway-build.mjs)" = 21ec3e3c014b7bdfd62a53600a909fe59789b5c2
+                  test "$(git rev-parse HEAD:scripts/lib/current-gateway-health-runtime.mjs)" = 80cb3495059cb4275d2fd069c26f1cf10db615b1
+                  test "$(git hash-object --no-filters -- scripts/lib/current-gateway-health-runtime.mjs)" = 80cb3495059cb4275d2fd069c26f1cf10db615b1
+                  test "$(git rev-parse HEAD:scripts/lib/final-gateway-runtime.mjs)" = c64f2ffbd0631fe438cdaca9a501971ce277ae45
+                  test "$(git hash-object --no-filters -- scripts/lib/final-gateway-runtime.mjs)" = c64f2ffbd0631fe438cdaca9a501971ce277ae45
+                  test "$(git rev-parse HEAD:scripts/lib/gateway-dependency-bytes.mjs)" = aa41002a0ec481e1b9813df7a9b987e55e904905
+                  test "$(git hash-object --no-filters -- scripts/lib/gateway-dependency-bytes.mjs)" = aa41002a0ec481e1b9813df7a9b987e55e904905
+                  test "$(git rev-parse HEAD:scripts/lib/gateway-build-record.mjs)" = 00eb00737a7e684171688afdde9d7cb5cdb3cb26
+                  test "$(git hash-object --no-filters -- scripts/lib/gateway-build-record.mjs)" = 00eb00737a7e684171688afdde9d7cb5cdb3cb26
+                  test "$(git rev-parse HEAD:scripts/lib/gateway-lock-plan.mjs)" = 44049526cddfc082ee55673b1b2fd58f65998c2d
+                  test "$(git hash-object --no-filters -- scripts/lib/gateway-lock-plan.mjs)" = 44049526cddfc082ee55673b1b2fd58f65998c2d
+                  test "$(git rev-parse HEAD:scripts/lib/inner-archive-inspection.mjs)" = 1cb22dd3f1d02161a80231fd4bb2f7a324ad0f4f
+                  test "$(git hash-object --no-filters -- scripts/lib/inner-archive-inspection.mjs)" = 1cb22dd3f1d02161a80231fd4bb2f7a324ad0f4f
+                  test "$(git rev-parse HEAD:scripts/lib/owned-web-files.mjs)" = 930e08116ba12d7710d318534417e893689c7fb7
+                  test "$(git hash-object --no-filters -- scripts/lib/owned-web-files.mjs)" = 930e08116ba12d7710d318534417e893689c7fb7
+                  test "$(git rev-parse HEAD:scripts/lib/stable-artifact-file.mjs)" = 1416c3ced57c444cef6b0309300a7c9302dfbe0a
+                  test "$(git hash-object --no-filters -- scripts/lib/stable-artifact-file.mjs)" = 1416c3ced57c444cef6b0309300a7c9302dfbe0a
+                  test "$(git rev-parse HEAD:scripts/lib/diagnostic-gateway-install.mjs)" = bef09b6998fd3b810a7a990213f65994cb983770
+                  test "$(git hash-object --no-filters -- scripts/lib/diagnostic-gateway-install.mjs)" = bef09b6998fd3b810a7a990213f65994cb983770
+                  test "$(git rev-parse HEAD:scripts/lib/diagnostic-gateway-runtime.mjs)" = 193848221dae9a854cc19aec32170925c414daf3
+                  test "$(git hash-object --no-filters -- scripts/lib/diagnostic-gateway-runtime.mjs)" = 193848221dae9a854cc19aec32170925c414daf3
+                  test "$(git rev-parse HEAD:scripts/lib/diagnostic-gateway-command.mjs)" = 3f84acae5d15bf8baafee74d71b01068e0235f3c
+                  test "$(git hash-object --no-filters -- scripts/lib/diagnostic-gateway-command.mjs)" = 3f84acae5d15bf8baafee74d71b01068e0235f3c
+                  test "$(git rev-parse HEAD:scripts/lib/gateway-archive-producer.mjs)" = ecd0b6ae1eb786857dcb6a8f456edf3c51127a54
+                  test "$(git hash-object --no-filters -- scripts/lib/gateway-archive-producer.mjs)" = ecd0b6ae1eb786857dcb6a8f456edf3c51127a54
+                  test "$(git rev-parse HEAD:scripts/lib/gateway-archive-readback.mjs)" = 4716bf9a771010373a6ea8f4c1da3aecc4331bab
+                  test "$(git hash-object --no-filters -- scripts/lib/gateway-archive-readback.mjs)" = 4716bf9a771010373a6ea8f4c1da3aecc4331bab
+                  test "$(git rev-parse HEAD:scripts/build-gateway-archive.mjs)" = f8cbcd1abaf3b7ce29400814ad6f2bba36804752
+                  test "$(git hash-object --no-filters -- scripts/build-gateway-archive.mjs)" = f8cbcd1abaf3b7ce29400814ad6f2bba36804752
+                  test "$(git rev-parse HEAD:scripts/observe-gateway-current-install.mjs)" = ea0166b5d4340255ab6a15d97fed816dc25edbc3
+                  test "$(git hash-object --no-filters -- scripts/observe-gateway-current-install.mjs)" = ea0166b5d4340255ab6a15d97fed816dc25edbc3
+                  test "$(git rev-parse HEAD:scripts/ci/replay-current-gateway-runtime-profile.mjs)" = 8971b4ddfdabd062033281573f72b904c3768e82
+                  test "$(git hash-object --no-filters -- scripts/ci/replay-current-gateway-runtime-profile.mjs)" = 8971b4ddfdabd062033281573f72b904c3768e82
+                  test "$(git rev-parse HEAD:scripts/lib/staged-gateway-product-runtime-profile.mjs)" = 33e6e97873ac15c6d276eef58c3f21ee7893167a
+                  test "$(git hash-object --no-filters -- scripts/lib/staged-gateway-product-runtime-profile.mjs)" = 33e6e97873ac15c6d276eef58c3f21ee7893167a
+            - name: Install locked build tools without package lifecycle scripts
+              run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+            - name: Produce and reread the canonical Gateway archive and build record
+              run: |
+                  set -euo pipefail
+                  node -e "require('node:assert/strict').equal(process.version, 'v24.22.0')"
+                  umask 077
+                  node scripts/build-gateway-archive.mjs
+            - name: Pin same-job Gateway inputs before observer
+              id: select
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  git diff --quiet HEAD --
+                  node scripts/ci/replay-current-gateway-runtime-profile.mjs --select "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
+            - name:
+                  Install same-job canonical bytes, observe health/auth and normally close the owned
+                  CLI
+              run: |
+                  set -euo pipefail
+                  # One fresh install/cache only. The existing fixed npm ci plan follows the
+                  # original SRI lock's public npm/GitHub fetches; no auxiliary downloader.
+                  # Scripts/optional packages are disabled, fetch-retries=0, proxy/CA trust preserved.
+                  # Runtime uses a new RUNNER_TEMP namespace, a RAM-only loopback fixture key/token,
+                  # three local HTTP checks and one owned normal SIGTERM. No SSH client/session or GC.
+                  # Original records/installed inputs stay retained; no cleanup, retries or uploads.
+                  umask 077
+                  node scripts/observe-gateway-current-install.mjs --runtime
+            - name: Replay actual retained Gateway origin and direct-child evidence
+              env:
+                  EXPECTED_SELECTION_SHA256: ${{ steps.select.outputs.selection_sha256 }}
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  git diff --quiet HEAD --
+                  node scripts/ci/replay-current-gateway-runtime-profile.mjs --replay "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
