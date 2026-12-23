@@ -1,0 +1,151 @@
+name: Current Web archive launcher identity replay
+on:
+    push:
+        branches: [ci/v060-web-launcher-replay-20261223]
+permissions:
+    contents: read
+jobs:
+    archive:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' &&
+            github.ref == 'refs/heads/ci/v060-web-launcher-replay-20261223' &&
+            github.run_attempt == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.0'
+                  package-manager-cache: false
+            - name: Verify exact source and only diagnostic runner files differ
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-current-web-archive.yml scripts/ci/build-current-web-retirement.mjs scripts/ci/replay-current-web-launcher.mjs scripts/lib/staged-web-launcher-profile.mjs)
+                  test "$GITHUB_REF" = refs/heads/ci/v060-web-launcher-replay-20261223
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:vite.config.mts)" = 0bcc94569bdd60c81da7345b9c9ed6284b572728
+                  test "$(git hash-object --no-filters -- vite.config.mts)" = 0bcc94569bdd60c81da7345b9c9ed6284b572728
+                  test "$(git rev-parse HEAD:scripts/produce-web-archive.mjs)" = d9df12a77b3a5a4605e30e7d322dd3fc7e7cfe7d
+                  test "$(git hash-object --no-filters -- scripts/produce-web-archive.mjs)" = d9df12a77b3a5a4605e30e7d322dd3fc7e7cfe7d
+                  test "$(git rev-parse HEAD:scripts/ci/observe-final-web-linux-retirement.mjs)" = 18b85555d9f460cbb175b32da5ea943392faa2ee
+                  test "$(git hash-object --no-filters -- scripts/ci/observe-final-web-linux-retirement.mjs)" = 18b85555d9f460cbb175b32da5ea943392faa2ee
+                  test "$(git rev-parse HEAD:scripts/ci/observe-web-linux-pid1-reaper.py)" = 90c72ddb18d413f8649e88f59cf1401c825ec6be
+                  test "$(git hash-object --no-filters -- scripts/ci/observe-web-linux-pid1-reaper.py)" = 90c72ddb18d413f8649e88f59cf1401c825ec6be
+                  test "$(git rev-parse HEAD:scripts/lib/linux-web-namespace-retirement.mjs)" = 74dab81e9dbc6b4dca858d9fc1e71b46e68e5a32
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-web-namespace-retirement.mjs)" = 74dab81e9dbc6b4dca858d9fc1e71b46e68e5a32
+                  test "$(git rev-parse HEAD:scripts/lib/final-web-pid1-evidence.mjs)" = b6bb62c454ecac1a2d883ef2629a8ff8ddd8ef37
+                  test "$(git hash-object --no-filters -- scripts/lib/final-web-pid1-evidence.mjs)" = b6bb62c454ecac1a2d883ef2629a8ff8ddd8ef37
+                  test "$(git rev-parse HEAD:scripts/lib/final-web-startup-evidence.mjs)" = 7757e26477d076bff8a7a6b72fca4e59d1f561a9
+                  test "$(git hash-object --no-filters -- scripts/lib/final-web-startup-evidence.mjs)" = 7757e26477d076bff8a7a6b72fca4e59d1f561a9
+                  test "$(git rev-parse HEAD:scripts/lib/final-web-startup-producer.mjs)" = aabf82adb13857ac3adb9cc68b0a0a34ab2b97fc
+                  test "$(git hash-object --no-filters -- scripts/lib/final-web-startup-producer.mjs)" = aabf82adb13857ac3adb9cc68b0a0a34ab2b97fc
+                  test "$(git rev-parse HEAD:scripts/lib/final-web-runtime.mjs)" = 53de52fcf3167f1d5b1d70bda282d8f225916fb1
+                  test "$(git hash-object --no-filters -- scripts/lib/final-web-runtime.mjs)" = 53de52fcf3167f1d5b1d70bda282d8f225916fb1
+                  test "$(git rev-parse HEAD:scripts/lib/web-archive-producer.mjs)" = 88adb58d6be0f674a1702c52a0506b2fd076d7b5
+                  test "$(git hash-object --no-filters -- scripts/lib/web-archive-producer.mjs)" = 88adb58d6be0f674a1702c52a0506b2fd076d7b5
+                  test "$(git rev-parse HEAD:scripts/lib/inner-archive-inspection.mjs)" = 1cb22dd3f1d02161a80231fd4bb2f7a324ad0f4f
+                  test "$(git hash-object --no-filters -- scripts/lib/inner-archive-inspection.mjs)" = 1cb22dd3f1d02161a80231fd4bb2f7a324ad0f4f
+                  test "$(git rev-parse HEAD:scripts/lib/owned-web-files.mjs)" = 930e08116ba12d7710d318534417e893689c7fb7
+                  test "$(git hash-object --no-filters -- scripts/lib/owned-web-files.mjs)" = 930e08116ba12d7710d318534417e893689c7fb7
+                  test "$(git rev-parse HEAD:scripts/lib/stable-artifact-file.mjs)" = 1416c3ced57c444cef6b0309300a7c9302dfbe0a
+                  test "$(git hash-object --no-filters -- scripts/lib/stable-artifact-file.mjs)" = 1416c3ced57c444cef6b0309300a7c9302dfbe0a
+                  test "$(git rev-parse HEAD:scripts/lib/owned-web-capabilities.mjs)" = dec3a5159b0f055c49eaf56fd8a9545a778f3629
+                  test "$(git hash-object --no-filters -- scripts/lib/owned-web-capabilities.mjs)" = dec3a5159b0f055c49eaf56fd8a9545a778f3629
+                  test "$(git rev-parse HEAD:scripts/lib/owned-git-read.mjs)" = 06924ae8074cb0150377e88599f935b8b9c0a8fb
+                  test "$(git hash-object --no-filters -- scripts/lib/owned-git-read.mjs)" = 06924ae8074cb0150377e88599f935b8b9c0a8fb
+                  test "$(git rev-parse HEAD:scripts/lib/owned-web-build.mjs)" = b3ddf2ff23990e6f36f351db8aa55032b71043cf
+                  test "$(git hash-object --no-filters -- scripts/lib/owned-web-build.mjs)" = b3ddf2ff23990e6f36f351db8aa55032b71043cf
+                  test "$(git rev-parse HEAD:scripts/lib/committed-source-bridge.mjs)" = 806dee6d3710a50ea166446c1f6436de6b054c9e
+                  test "$(git hash-object --no-filters -- scripts/lib/committed-source-bridge.mjs)" = 806dee6d3710a50ea166446c1f6436de6b054c9e
+                  test "$(git rev-parse HEAD:scripts/lib/web-archive-limits.mjs)" = 711d0ba6cfd0f7a15fee6dff4b3ec93bd5bb8ec9
+                  test "$(git hash-object --no-filters -- scripts/lib/web-archive-limits.mjs)" = 711d0ba6cfd0f7a15fee6dff4b3ec93bd5bb8ec9
+                  test "$(git rev-parse HEAD:tests/linux-web-namespace-retirement-physical.mjs)" = f3c3d9439fade429e8b59bba1579f808f5999650
+                  test "$(git hash-object --no-filters -- tests/linux-web-namespace-retirement-physical.mjs)" = f3c3d9439fade429e8b59bba1579f808f5999650
+                  test "$(git rev-parse HEAD:tests/linux-web-namespace-retirement.test.mjs)" = b7a562619dc10634b62a0f10deb4bc3825dccf57
+                  test "$(git hash-object --no-filters -- tests/linux-web-namespace-retirement.test.mjs)" = b7a562619dc10634b62a0f10deb4bc3825dccf57
+                  test "$(git rev-parse HEAD:tests/linux-web-pid1-reaper-physical.py)" = 57d19067dd7d8fda82d3c230489a3461ee10a3bd
+                  test "$(git hash-object --no-filters -- tests/linux-web-pid1-reaper-physical.py)" = 57d19067dd7d8fda82d3c230489a3461ee10a3bd
+                  test "$(git rev-parse HEAD:scripts/ci/build-current-web-retirement.mjs)" = c3ad6a18e04a5255037cb3266aefbae421dd7260
+                  test "$(git hash-object --no-filters -- scripts/ci/build-current-web-retirement.mjs)" = c3ad6a18e04a5255037cb3266aefbae421dd7260
+                  test "$(git rev-parse HEAD:scripts/ci/replay-current-web-launcher.mjs)" = ae3ebacfd678c437917f758b746bef26a1075867
+                  test "$(git hash-object --no-filters -- scripts/ci/replay-current-web-launcher.mjs)" = ae3ebacfd678c437917f758b746bef26a1075867
+                  test "$(git rev-parse HEAD:scripts/lib/staged-web-launcher-profile.mjs)" = ea93245425d80b6179867e75429a97349f72dc00
+                  test "$(git hash-object --no-filters -- scripts/lib/staged-web-launcher-profile.mjs)" = ea93245425d80b6179867e75429a97349f72dc00
+                  test "$(node -p 'process.platform + ":" + process.arch')" = linux:x64
+                  test "$(id -u)" -gt 0
+                  test ! -e validation
+                  /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Verify retirement semantic controls
+              run: node --test tests/linux-web-namespace-retirement.test.mjs
+            - name: Verify physical wait-only reaper controls
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  node="$(realpath "$(command -v node)")"
+                  for mode in adopted-zombie live-overdue; do
+                    /usr/bin/timeout 10s /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
+                      /usr/bin/python3 -I -B tests/linux-web-pid1-reaper-physical.py "$node" "$mode"
+                  done
+            - name: Build current archive and pin pre-observer byte identities
+              id: build
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  git diff --quiet HEAD --
+                  mkdir -m 0700 validation
+                  tree="$(git rev-parse HEAD^{tree})"
+                  node scripts/ci/build-current-web-retirement.mjs "$GITHUB_SHA" "$tree"
+            - name: Install locked Playwright browser engines
+              run: npx playwright install --with-deps chromium firefox webkit
+            - name: Observe each actual archive in an independent ordinary private PID namespace
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  node="$(realpath "$(command -v node)")"
+                  for engine in chromium firefox webkit; do
+                    /usr/bin/timeout 90s /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
+                      /usr/bin/python3 -I -B scripts/ci/observe-web-linux-pid1-reaper.py "$node" "$engine" validation/web-startup-selection.json
+                  done
+            - name: Replay exact same-job wrapped startup and direct launchers
+              shell: bash
+              env:
+                  EXPECTED_OBSERVER_JOB_ID: ${{ steps.build.outputs.observer_job_id }}
+                  EXPECTED_SELECTION_SHA256: ${{ steps.build.outputs.selection_sha256 }}
+                  EXPECTED_ARCHIVE_SHA256: ${{ steps.build.outputs.archive_sha256 }}
+                  EXPECTED_CHECKSUM_SHA256: ${{ steps.build.outputs.checksum_sha256 }}
+                  EXPECTED_BUILD_SHA256: ${{ steps.build.outputs.build_sha256 }}
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  git diff --quiet HEAD --
+                  tree="$(git rev-parse HEAD^{tree})"
+                  node scripts/ci/replay-current-web-launcher.mjs "$GITHUB_SHA" "$tree"
