@@ -1,6 +1,7 @@
-param([switch]$ProbeOnly)
+param([switch]$ProbeOnly,[switch]$BusyOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-identity-detail-20261223' -or
+if ([bool]$ProbeOnly -eq [bool]$BusyOnly) { throw 'Select exactly one read-only hosted control.' }
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-native-busy-private-witness-20261223' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -12,8 +13,8 @@ $tree=(& git rev-parse 'HEAD^{tree}').Trim()
 if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Source tree unavailable.' }
 # Probe uses package-shaped sentinels and never stages or invokes Setup.
 $setupSha='0'*64; $size='1'; $addonSha='1'*64
-$mode=if($ProbeOnly){'probe'}else{'setup'}
-if (-not $ProbeOnly) {
+$mode=if($ProbeOnly){'probe'}else{'busy'}
+if (-not $ProbeOnly -and -not $BusyOnly) {
     $archive=Get-Item -LiteralPath "$PWD/release/$name"
     $setupSha=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     $size=[string]$archive.Length
@@ -71,7 +72,7 @@ try {
         'node.exe'=$node
         'driver.ps1'="$PSScriptRoot/driver.ps1"
     }
-    if (-not $ProbeOnly) {
+    if (-not $ProbeOnly -and -not $BusyOnly) {
         $sources.Add('install.cjs',"$PSScriptRoot/install.cjs")
         $sources.Add('integrations.ps1',"$PSScriptRoot/integrations.ps1")
         foreach($helper in @('location-prebind.cjs','location-probe-channel.cjs','location-pin-bridge.cjs','location-probe-response.cjs')) { $sources.Add($helper,"$PSScriptRoot/$helper") }
@@ -79,12 +80,19 @@ try {
         $sources.Add($name,$archive.FullName)
         $sources.Add($name+'.info.json',$archive.FullName+'.info.json')
     }
+    if ($BusyOnly) { $sources.Add('busy-only.cjs',"$PSScriptRoot/busy-only.cjs") }
     foreach($relative in $sources.Keys) {
         $item=Get-Item -LiteralPath $sources[$relative]
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Aliased input.' }
         $dest=Join-Path $root $relative
         Copy-Item -LiteralPath $item.FullName -Destination $dest
         if ((Get-FileHash -LiteralPath $dest).Hash -cne (Get-FileHash -LiteralPath $item.FullName).Hash) { throw 'Stage copy changed.' }
+    }
+    if ($BusyOnly) {
+        $stageDigest=@(& $node (Join-Path $root 'busy-only.cjs') stage $root)
+        if ($LASTEXITCODE -ne 0 -or $stageDigest.Count -ne 1 -or
+            $stageDigest[0] -cnotmatch '^[a-f0-9]{64}$') { throw 'Native busy package staging refused.' }
+        $setupSha=[string]$stageDigest[0]
     }
     $phase='start-child'
     $start=[Diagnostics.ProcessStartInfo]::new()
@@ -245,7 +253,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 Write-Output $line
             }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_FINISH_SAMPLE sample=[1-5] root=(?:live|exited|unknown|identity-mismatch) reason=(?:root-exited|no-root-dialog|ambiguous-root-dialog|sampled|sampling-failure|unknown) association=(?:owned-root-dialog|other) id1=(?:0|1|2plus) label=(?:finish|close|install|next|cancel|back|other) enabled=(?:yes|no|unknown) class=(?:button|other) progress=(?:yes|no) review=(?:yes|no) topology=(?:not-applicable|owner-linked-modal-like|owner-linked-other|no-pair-link-observed|many-unclassified|unstable)$' -or
-                $line -cmatch '^HUB_ASSISTED_SETUP_WORKER_DETAIL status=(?:reported|pending|unconfirmed|conflicting|not-reported|unknown) launch=(?:launch-error|exit-zero|exit-nonzero|unknown) response=(?:unconfirmed|not-visible|unbound|mismatch|ambiguous|current-invalid|current-not-ok|current-ok|unknown) stage=(?:unknown|platform-elevation|profile-singleton|ready|context|transaction|post-transaction|response-write|txn-review|txn-lock|txn-recheck|txn-space|txn-verify-source|txn-uninstaller|txn-stage-meta|txn-copy|txn-verify-stage|txn-activate|txn-integrate|txn-release|lock-parent|lock-work|lock-existing|lock-owner-live|lock-stale-remove|lock-identity|lock-create|lock-write|lock-sync|lock-close|identity-root|identity-image|identity-spawn|identity-timeout|identity-nonzero|identity-query|identity-module|identity-time|identity-serialize|identity-nonjson|identity-shape|identity-pid|identity-path|identity-time-reply|identity-absent|identity-self-path|identity-lock-serialize)$' -or
+                $line -cmatch '^HUB_ASSISTED_SETUP_WORKER_DETAIL status=(?:reported|pending|unconfirmed|conflicting|not-reported|unknown) launch=(?:launch-error|exit-zero|exit-nonzero|unknown) response=(?:unconfirmed|not-visible|unbound|mismatch|ambiguous|current-invalid|current-not-ok|current-ok|unknown) stage=(?:unknown|platform-elevation|profile-singleton|ready|context|transaction|post-transaction|response-write|txn-review|txn-lock|txn-recheck|txn-space|txn-verify-source|txn-uninstaller|txn-stage-meta|txn-copy|txn-verify-stage|txn-activate|txn-integrate|txn-release|lock-parent|lock-work|lock-existing|lock-owner-live|lock-stale-remove|lock-identity|lock-create|lock-write|lock-sync|lock-close|identity-root|identity-image|identity-spawn|identity-timeout|identity-nonzero|identity-query|identity-module|identity-time|identity-serialize|identity-nonjson|identity-shape|identity-pid|identity-path|identity-time-reply|identity-absent|identity-self-path|identity-lock-serialize|txn-recheck-busy-query|txn-recheck-busy-timeout|txn-recheck-busy-json|txn-recheck-busy-paths|txn-recheck-busy-uninspectable|txn-recheck-busy-compare|txn-recheck-busy-live|txn-recheck-probe|txn-recheck-token|txn-recheck-recovery|txn-recheck-owned|txn-recheck-inventory)$' -or
                 $line -cmatch '^HUB_ASSISTED_SETUP_FINISH_CALLBACKS reviewAttempted=(?:yes|no|unknown) reviewReturned=(?:yes|no|unknown) reviewLeave=(?:yes|no|unknown) installWorkerOk=(?:yes|no|unknown) finishAttempted=(?:yes|no|unknown) finishLeave=(?:yes|no|unknown) stream=(?:reported|pending|unconfirmed|unknown) workerFailure=(?:status-not-zero|response-not-ok|both|conflicting|not-reported|unknown)$' -or
                 $line -cmatch '^HUB_ASSISTED_SETUP_FINISH_PHASE (?:page-observed|callback-guard-passed|action-returned)$') {
                 Write-Output $line
@@ -265,7 +273,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified') { $configVerified=$true }
             }
             if ($i -eq 0 -and (($ProbeOnly -and $line -ceq 'HUB_ASSISTED_SETUP_DESKTOP_PREFLIGHT_VERIFIED') -or
-                (-not $ProbeOnly -and $line -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\}$'))) {
+                ($BusyOnly -and $line -ceq 'HUB_ASSISTED_SETUP_NATIVE_BUSY_OBSERVER_VERIFIED releaseAcceptance=false'))) {
                 $outcome++; Write-Output $line
             }
             $tasks[$i]=$channels[$i].ReadLineAsync()

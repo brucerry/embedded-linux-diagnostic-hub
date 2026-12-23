@@ -247,6 +247,17 @@ observerWorkerRequestRestore:
       ${EndIf}
     ${EndIf}
   !endif
+  !if "installer${PREFIX}" S== "installer"
+    ${If} $HubObserverBoundMode == 1
+    ${AndIf} $HubOperation == "install"
+      ${If} $HubObserverDetailActive != 1
+      ${OrIf} $HubObserverCorrelation != 1
+        StrCpy $HubResultText "Setup could not verify the current diagnostic request."
+        StrCpy $0 "failed"
+        Return
+      ${EndIf}
+    ${EndIf}
+  !endif
   System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
@@ -274,9 +285,37 @@ observerWorkerOrdinaryExec:
   !insertmacro HubWorkerExec
   !if "installer${PREFIX}" S== "installer"
 observerWorkerLaunchSampled:
+    ${If} $HubObserverDetailActive == 1
+    ${AndIf} $HubObserverLaunchClass != "exit-zero"
+      ; ExecWait need not define $0 on launch failure. The class is authoritative.
+      StrCpy $0 "1"
+    ${EndIf}
   !endif
   ReadINIStr $1 "$HubResponse" setup ok
   ReadINIStr $HubResultText "$HubResponse" setup message
+  !if "installer${PREFIX}" S== "installer"
+    ${If} $HubObserverDetailActive == 1
+    ${AndIf} $HubOperation == "install"
+    ${AndIf} $0 == 0
+    ${AndIf} $1 == "1"
+      ClearErrors
+      ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+      IfErrors observerNativeIdentityNotVerified
+      StrCmpS "$HubObserverEcho" "$HubObserverAttempt" 0 observerNativeIdentityNotVerified
+      ClearErrors
+      ReadINIStr $HubObserverStageEcho "$HubResponse" setup diagnosticStage
+      IfErrors observerNativeIdentityNotVerified
+      StrCmpS "$HubObserverStageEcho" "identity-native-verified" 0 observerNativeIdentityNotVerified
+      ClearErrors
+      ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+      IfErrors observerNativeIdentityNotVerified
+      StrCmpS "$HubObserverEcho" "$HubObserverAttempt" observerNativeIdentityFenceDone
+observerNativeIdentityNotVerified:
+      StrCpy $1 "0"
+      StrCpy $HubResultText "Setup could not verify the native identity of the current diagnostic request."
+observerNativeIdentityFenceDone:
+    ${EndIf}
+  !endif
   ${If} $0 != 0
   ${OrIf} $1 != "1"
     ${If} $HubResultText == ""
@@ -387,6 +426,18 @@ observerWorkerReadStage:
             StrCmpS "$HubObserverStageEcho" "identity-absent" observerWorkerStage43
             StrCmpS "$HubObserverStageEcho" "identity-self-path" observerWorkerStage44
             StrCmpS "$HubObserverStageEcho" "identity-lock-serialize" observerWorkerStage45
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-query" observerWorkerStage46
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-timeout" observerWorkerStage47
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-json" observerWorkerStage48
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-paths" observerWorkerStage49
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-uninspectable" observerWorkerStage50
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-compare" observerWorkerStage51
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-busy-live" observerWorkerStage52
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-probe" observerWorkerStage53
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-token" observerWorkerStage54
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-recovery" observerWorkerStage55
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-owned" observerWorkerStage56
+            StrCmpS "$HubObserverStageEcho" "txn-recheck-inventory" observerWorkerStage57
             Goto observerWorkerDetail
 observerWorkerStage0:
             StrCpy $HubObserverStageClass "platform-elevation"
@@ -525,6 +576,42 @@ observerWorkerStage44:
             Goto observerWorkerDetail
 observerWorkerStage45:
             StrCpy $HubObserverStageClass "identity-lock-serialize"
+            Goto observerWorkerDetail
+observerWorkerStage46:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-query"
+            Goto observerWorkerDetail
+observerWorkerStage47:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-timeout"
+            Goto observerWorkerDetail
+observerWorkerStage48:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-json"
+            Goto observerWorkerDetail
+observerWorkerStage49:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-paths"
+            Goto observerWorkerDetail
+observerWorkerStage50:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-uninspectable"
+            Goto observerWorkerDetail
+observerWorkerStage51:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-compare"
+            Goto observerWorkerDetail
+observerWorkerStage52:
+            StrCpy $HubObserverStageClass "txn-recheck-busy-live"
+            Goto observerWorkerDetail
+observerWorkerStage53:
+            StrCpy $HubObserverStageClass "txn-recheck-probe"
+            Goto observerWorkerDetail
+observerWorkerStage54:
+            StrCpy $HubObserverStageClass "txn-recheck-token"
+            Goto observerWorkerDetail
+observerWorkerStage55:
+            StrCpy $HubObserverStageClass "txn-recheck-recovery"
+            Goto observerWorkerDetail
+observerWorkerStage56:
+            StrCpy $HubObserverStageClass "txn-recheck-owned"
+            Goto observerWorkerDetail
+observerWorkerStage57:
+            StrCpy $HubObserverStageClass "txn-recheck-inventory"
             Goto observerWorkerDetail
 observerWorkerDetail:
           Push "HUB_SETUP_WORKER_DETAIL_V1 $HubObserverLaunchClass $HubObserverResponseClass $HubObserverStageClass$\r$\n"

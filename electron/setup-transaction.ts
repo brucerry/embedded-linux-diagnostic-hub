@@ -826,16 +826,26 @@ export class SetupTransaction {
         const release = await this.acquire(root, true);
         let journal: Journal | null = null;
         try {
-            this.installDiagnosticPhase = 'txn-recheck';
-            if (await this.context.busy(root))
+            this.installDiagnosticPhase = 'txn-recheck-busy-query';
+            if (await this.context.busy(root)) {
+                this.installDiagnosticPhase = 'txn-recheck-busy-live';
                 throw Error('Close this installation before setup; no process will be terminated.');
-            if ((await this.probe(root)).reviewToken !== token)
+            }
+            this.installDiagnosticPhase = 'txn-recheck-probe';
+            const rechecked = await this.probe(root);
+            this.installDiagnosticPhase = 'txn-recheck-token';
+            if (rechecked.reviewToken !== token)
                 throw Error(
                     'Reviewed installation changed while acquiring maintenance. Review again.',
                 );
+            this.installDiagnosticPhase = 'txn-recheck-recovery';
             await this.discardCompletedInitial(root);
+            this.installDiagnosticPhase = 'txn-recheck-owned';
             const current = probe.state === 'owned' ? await this.owned(root) : null;
-            if (current) await this.inventoryKnown(root, current.manifest);
+            if (current) {
+                this.installDiagnosticPhase = 'txn-recheck-inventory';
+                await this.inventoryKnown(root, current.manifest);
+            }
             this.installDiagnosticPhase = 'txn-space';
             const free = await statfs(path.dirname(root));
             const requested = candidate.files.reduce(
