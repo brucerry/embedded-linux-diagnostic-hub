@@ -1,0 +1,130 @@
+name: Stock AppImage private PID role observation preflight
+on:
+    push:
+        branches: [ci/v060-appimage-stock-role-redacted-20261223]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify independent non-root PID namespace and nested kernel capabilities
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(id -u)" -gt 0
+                  /usr/bin/unshare --user --map-current-user --pid --fork --mount-proc \
+                      /usr/bin/unshare --user --map-current-user --pid --fork --net /usr/bin/true
+            - name: Prepare pinned private Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify exact parent and install dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-stock-role-redacted-20261223
+                  test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse HEAD^^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  git diff-tree --no-commit-id --name-only -r HEAD | diff -u - <(printf '%s\n' .github/workflows/v060-appimage-stock-measured.yml scripts/ci/observe-stock-appimage-pid1.py scripts/ci/redact-stock-role-availability.py scripts/ci/test-stock-role-observation.py scripts/ci/test-stock-role-redaction.py tests/fixtures/appimage-stock-direct-ssh-peer.mts tests/fixtures/appimage-stock-mixed-workload.mts tests/native-appimage-stock-measured.diagnostic.mts)
+                  test "$(git rev-parse HEAD:electron/capture-export-owner.ts)" = 77679e044190df72a16aed0558e68e211352c2e8
+                  test "$(git rev-parse HEAD:electron/capture-host.ts)" = 59e92f32ecc0c83667733e51695b77c64675ef6a
+                  test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
+                  test "$(git rev-parse HEAD:electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git rev-parse HEAD:electron/native-export-ingress.ts)" = c7dc7fb3fe59f711e11f1e1cbb6512f29d28e7b1
+                  test "$(git rev-parse HEAD:electron/native-export-router.ts)" = dfead4a530d5a05fbc0d00f1759210de579ca3b2
+                  test "$(git rev-parse HEAD:electron/preload.ts)" = 50315e31d1b2d2d18f0c58d434ed02dfaf2916f9
+                  test "$(git rev-parse HEAD:scripts/verify-linux-package.mjs)" = 6c93da42a1761c6fdc20a6bb5e3bf5c11d9a1dbe
+                  test "$(git rev-parse HEAD:shared/capture-report.ts)" = 6520cc325d352349485fe7fd9bd048772e4dd4f8
+                  test "$(git rev-parse HEAD:shared/capture-rpc.ts)" = e3854da2f19a74733bdf9acaa78dc6a871d04f4c
+                  test "$(git rev-parse HEAD:shared/capture-writer.ts)" = 11e904048e3c1f6cfa92521fc20663beb2d5020a
+                  test "$(git rev-parse HEAD:src/features/automation/capture/StoredSerialResults.tsx)" = 6bc0905c91e30d71ac5c955f9f5f36aec706ab98
+                  test "$(git rev-parse HEAD:src/features/automation/capture/native-repository.ts)" = 218c86d6ec080337ad6b7cbc1085e8b363c26122
+                  test "$(git rev-parse HEAD:shared/capture-query.ts)" = 138f550a05b694f08e980b55b2a27d572873b2ea
+                  test "$(git rev-parse HEAD:shared/capture-search.ts)" = 36f1790a8c052171ce37f11cc1b1303f75706016
+                  test "$(git rev-parse HEAD:src/features/automation/AutomationPage.tsx)" = 6c0f2cce099bfab7af1d79daee044e726ad8db83
+                  test "$(git rev-parse HEAD:shared/capture-store.ts)" = 32c16aa7a8eadaf3c3129880a3163878e8268199
+                  test "$(git rev-parse HEAD:backend/ssh/session.ts)" = 3cb5b163c1d690979713bc72eda6d73c2c5b6da3
+                  test "$(git rev-parse HEAD:backend/ssh/monitor.ts)" = a69d7f121f7aa8ac0106914dbdb038d07ccc6ddd
+                  test "$(git rev-parse HEAD:tests/fixtures/shipping-gateway-probes.ts)" = a73834dec57d75e160a02933145d90910943bd66
+                  test "$(git rev-parse HEAD:scripts/ci/observe-stock-appimage-pid1.py)" = 6441383a13b07b680d2e056d691049455a4c4bae
+                  test "$(git hash-object --no-filters -- scripts/ci/observe-stock-appimage-pid1.py)" = 6441383a13b07b680d2e056d691049455a4c4bae
+                  test "$(git rev-parse HEAD:scripts/ci/redact-stock-role-availability.py)" = 179ca220210c15a17deccda1df8cbbc1762c4425
+                  test "$(git hash-object --no-filters -- scripts/ci/redact-stock-role-availability.py)" = 179ca220210c15a17deccda1df8cbbc1762c4425
+                  test "$(git rev-parse HEAD:scripts/ci/test-stock-role-observation.py)" = 5823667a06930274d3feed0e7d8a8dbb32a52708
+                  test "$(git hash-object --no-filters -- scripts/ci/test-stock-role-observation.py)" = 5823667a06930274d3feed0e7d8a8dbb32a52708
+                  test "$(git rev-parse HEAD:scripts/ci/test-stock-role-redaction.py)" = 03cf4c023470afcaf68fe5b2bd373ce5cd45d44a
+                  test "$(git hash-object --no-filters -- scripts/ci/test-stock-role-redaction.py)" = 03cf4c023470afcaf68fe5b2bd373ce5cd45d44a
+                  test "$(git rev-parse HEAD:tests/native-appimage-stock-measured.diagnostic.mts)" = 586c0f14f02e08a6160e650c23207e7af36d32b0
+                  test "$(git hash-object --no-filters -- tests/native-appimage-stock-measured.diagnostic.mts)" = 586c0f14f02e08a6160e650c23207e7af36d32b0
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-stock-direct-ssh-peer.mts)" = bb1d572a7bc6f0847fac3ff62d1e17dbbb3b2c0e
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-stock-direct-ssh-peer.mts)" = bb1d572a7bc6f0847fac3ff62d1e17dbbb3b2c0e
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-stock-mixed-workload.mts)" = a3156d158f0f50ca1e55e76579ffeaee163ebe18
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-stock-mixed-workload.mts)" = a3156d158f0f50ca1e55e76579ffeaee163ebe18
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-stock-linux-census.mjs)" = de3f3beeb591c2a64808f4049841efec0031384d
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-stock-linux-census.mjs)" = de3f3beeb591c2a64808f4049841efec0031384d
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-native-memory-observation.mjs)" = 5cd09ea6106da2989316a30abeb790a5b0dafac9
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-native-memory-observation.mjs)" = 5cd09ea6106da2989316a30abeb790a5b0dafac9
+                  test "$(git rev-parse HEAD:shared/types.ts)" = 32b3dedf6b65060d9da2ca0e27d7f48e30317344
+                  test "$(git hash-object --no-filters -- shared/types.ts)" = 32b3dedf6b65060d9da2ca0e27d7f48e30317344
+                  test "$(git rev-parse HEAD:scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git hash-object --no-filters -- scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" scripts/verify-shipping-ssh2.cjs
+            - name: Verify role identity and unknown refusal controls
+              run: |
+                  python3 -B -I scripts/ci/test-stock-role-observation.py
+                  python3 -B -I scripts/ci/test-stock-role-redaction.py
+            - name: Verify exact diagnostic type checking
+              run: |
+                  "$HUB_PRIVATE_NODE" ./node_modules/typescript/bin/tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --strict --skipLibCheck --allowJs --allowImportingTsExtensions --resolveJsonModule --jsx react-jsx --types node tests/native-appimage-stock-measured.diagnostic.mts
+            - name: Build and verify exact Linux delivery
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+            - name: Observe stock AppImage in independent private PID1 scope
+              id: role_summary
+              timeout-minutes: 10
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export HUB_TEST_STOCK_REPEAT_PROFILE=stock-appimage-role-observation-v1
+                  export HUB_TEST_SOURCE_TREE="$(git rev-parse HEAD^{tree})"
+                  export HUB_TEST_NATIVE_CANCEL_APPIMAGE_SHA256="$(sha256sum release/Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)"
+                  unset ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
+                  root="$(mktemp -d "$RUNNER_TEMP/.hub-native-cancel-XXXXXXXX")"
+                  custody="$(mktemp -d "$RUNNER_TEMP/.hub-pid1-custody-XXXXXXXX")"
+                  xvfb-run -a /usr/bin/python3 -B -I scripts/ci/observe-stock-appimage-pid1.py --role-preflight "$root" "$custody"
+                  summary="$(mktemp -d "$RUNNER_TEMP/.hub-redacted-role-XXXXXXXX")"
+                  /usr/bin/python3 -B -I scripts/ci/redact-stock-role-availability.py "$root" "$custody" "$summary"
+                  test -f "$summary/role-availability.json"
+                  printf 'summary=%s/role-availability.json\n' "$summary" >> "$GITHUB_OUTPUT"
+                  printf '%s\n' HUB_STOCK_APPIMAGE_ROLE_OBSERVATION_DIAGNOSTIC_PASSED
+            - name: Upload the approved redacted aggregate only
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+              with:
+                  name: stock-linux-role-availability-summary
+                  path: ${{ steps.role_summary.outputs.summary }}
+                  if-no-files-found: error
+                  retention-days: 1
+                  compression-level: 9
