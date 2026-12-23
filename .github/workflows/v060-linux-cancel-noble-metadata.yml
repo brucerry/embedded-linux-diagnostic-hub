@@ -1,0 +1,393 @@
+name: v0.6.0 Linux Cancel signed Noble metadata only
+
+on:
+  push:
+    branches:
+      - ci/v060-linux-cancel-noble-metadata-20261223
+
+permissions: {}
+
+jobs:
+  signed-noble-metadata:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.event.repository.private == false && toJSON(github.event.repository.private) == 'false' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-linux-cancel-noble-metadata-20261223' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Hosted Ubuntu 24.04 x64 and immutable scope
+        id: host
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && runner.arch == 'X64' }}
+        run: |
+          exec >/dev/null 2>&1
+          [[ "${GITHUB_REPOSITORY_ID:-}" == 1405501450 && "$EUID" -ne 0 ]]
+          /usr/bin/grep -Fxq 'ID=ubuntu' /etc/os-release
+          /usr/bin/grep -Fxq 'VERSION_ID="24.04"' /etc/os-release
+          [[ "$(/usr/bin/uname -m)" == x86_64 ]]
+
+      - name: Official signed Release indexes and offline APT only
+        id: metadata
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 TZ=UTC RUNNER_TEMP="$RUNNER_TEMP" \
+            /usr/bin/python3 -IB - <<'PY'
+          """Stage A: fixed Noble Release/Packages only. No package/catalog/solver authority."""
+          import calendar
+          import hashlib
+          import lzma
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+          import time
+
+          STAMP = "20261223T140000Z"
+          ORIGIN = "https://snapshot.ubuntu.com/ubuntu/" + STAMP + "/"
+          SUITES = ("noble", "noble-security", "noble-updates")
+          ARCHES = ("amd64", "all")
+          MIB = 1024 * 1024
+          REL_MAX, IX_Z_MAX, IX_MAX = 512 * 1024, 16 * MIB, 64 * MIB
+          WIRE_MAX, DECODE_MAX = 98 * MIB, 240 * MIB
+          ARCHIVE_KEY = Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+          METHOD_ROOT = Path("/usr/lib/apt/methods")
+          METHODS = ("file", "copy", "gpgv", "store")
+          END = 0.0
+
+
+          class Refusal(ValueError):
+              pass
+
+
+          def need(ok):
+              if not ok:
+                  raise Refusal("fixed stock snapshot metadata refused")
+
+
+          def wanted_url(suite, name):
+              need(suite in SUITES and name in ("InRelease",) + tuple(
+                  "main/binary-" + a + "/Packages.xz" for a in ARCHES))
+              return ORIGIN + "dists/" + suite + "/" + name
+
+
+          def h(data):
+              return hashlib.sha256(data).hexdigest()
+
+
+          def decimal(field, upper):
+              need(re.fullmatch(r"[1-9][0-9]{0,9}", field))
+              n = int(field)
+              need(n <= upper)
+              return n
+
+
+          def release_table(raw, suite):
+              need(type(raw) is bytes and 0 < len(raw) <= REL_MAX and suite in SUITES)
+              txt = raw.decode("ascii")
+              need("\r" not in txt and "\0" not in txt and txt.endswith("\n"))
+              scalars, rows, key = {}, [], None
+              for line in txt.splitlines():
+                  if not line:
+                      continue
+                  if line.startswith((" ", "\t")):
+                      need(key is not None)
+                      if key == "SHA256":
+                          match = re.fullmatch(r"[ \t]+([0-9a-f]{64})[ \t]+([1-9][0-9]{0,12})[ \t]+([!-~]{1,240})", line)
+                          need(match is not None)
+                          rows.append(match.groups())
+                      continue
+                  f = re.fullmatch(r"([A-Za-z][A-Za-z0-9-]{0,63}):(?: (.*))?", line)
+                  need(f is not None)
+                  key, value = f.groups()
+                  need(key not in scalars)
+                  scalars[key] = value or ""
+              need(scalars.get("Origin") == "Ubuntu" and scalars.get("Label") == "Ubuntu" and
+                   scalars.get("Suite") == suite and scalars.get("Codename") == "noble" and
+                   "main" in scalars.get("Components", "").split() and
+                   "amd64" in scalars.get("Architectures", "").split() and
+                   bool(scalars.get("Date")) and len(rows) <= 4000)
+              seen = {}
+              for sha, length, path in rows:
+                  need(path not in seen)
+                  seen[path] = (length, sha)
+              out = {}
+              for arch in ARCHES:
+                  name = "main/binary-" + arch + "/Packages"
+                  if arch == "all" and (name not in seen and name + ".xz" not in seen):
+                      continue
+                  need(name in seen and name + ".xz" in seen)
+                  packed, plain = seen[name + ".xz"], seen[name]
+                  out[arch] = ((decimal(packed[0], IX_Z_MAX), packed[1]),
+                               (decimal(plain[0], IX_MAX), plain[1]))
+              return out
+
+
+          def actual_bytes(path, maximum, expected=None):
+              fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+              try:
+                  st = os.fstat(fd)
+                  need(stat.S_ISREG(st.st_mode) and 1 <= st.st_size <= maximum)
+                  with os.fdopen(fd, "rb", closefd=False) as f:
+                      data = f.read(maximum + 1)
+                  need(len(data) == st.st_size)
+                  if expected is not None:
+                      need((len(data), h(data)) == expected)
+                  return data
+              finally:
+                  os.close(fd)
+
+
+          def get_exact(suite, path, out, limit, env):
+              # Exactly one fixed URL invocation; -q disables curl config and no response
+              # path, URL, headers, diagnostics or bytes are emitted outside this process.
+              need(not out.exists() and not out.is_symlink())
+              argv = ("/usr/bin/curl", "-q", "--globoff", "--proto", "=https", "--noproxy", "*",
+                      "--retry", "0", "--max-redirs", "0", "--connect-timeout", "8",
+                      "--max-time", "20", "--max-filesize", str(limit + 1), "--fail",
+                      "--silent", "--header", "Accept-Encoding: identity", "--request", "GET",
+                      "--output", str(out), "--write-out", "%{http_code}", "--url", wanted_url(suite, path))
+              p = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, timeout=remain(21), check=True)
+              need(p.stdout == b"200")
+              return actual_bytes(out, limit)
+
+
+          def remain(cap):
+              seconds = END - time.monotonic()
+              need(seconds >= 1)
+              return min(cap, seconds)
+
+
+          def call(argv, env, cap=25):
+              subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, check=True, timeout=remain(cap))
+
+
+          def stock_file(path):
+              st = path.lstat()
+              need(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and (st.st_mode & 0o022) == 0)
+              return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+          def exclusive_write(path, data):
+              with path.open("xb") as f:
+                  need(f.write(data) == len(data))
+
+
+          def unpack(packed, both):
+              ((zip_n, zip_sha), (n, sha)) = both
+              need((len(packed), h(packed)) == (zip_n, zip_sha))
+              xz = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=96 * MIB)
+              clear = xz.decompress(packed, max_length=n + 1)
+              need(xz.eof and not xz.unused_data and (len(clear), h(clear)) == (n, sha))
+              return clear
+
+
+          def pinned_layout(root):
+              for name in ("mirror", "home", "gnupg", "conf", "empty", "methods", "state", "lists",
+                           "cache", "archives", "temporary"):
+                  (root / name).mkdir(mode=0o700)
+              (root / "lists/partial").mkdir(mode=0o700)
+              (root / "archives/partial").mkdir(mode=0o700)
+              for name in METHODS:
+                  src = METHOD_ROOT / name
+                  stock_file(src)
+                  (root / "methods" / name).symlink_to(src)
+              for name in ("conf/empty.conf", "state/status", "state/extended_states"):
+                  exclusive_write(root / name, b"")
+
+
+          def config_source(root):
+              uri = (root / "mirror").as_uri()
+              s = ("Types: deb\nURIs: " + uri + "\nSuites: " + " ".join(SUITES) +
+                   "\nComponents: main\nArchitectures: amd64\nTargets: Packages"
+                   "\nPDiffs: no\nSigned-By: " + str(ARCHIVE_KEY) + "\n")
+              base = {
+                  "Dir::Etc::Main": "conf/empty.conf", "Dir::Etc::Parts": "empty",
+                  "Dir::Etc::SourceList": "conf/local.sources", "Dir::Etc::SourceParts": "empty",
+                  "Dir::Etc::Trusted": "conf/empty.conf", "Dir::Etc::TrustedParts": "empty",
+                  "Dir::Etc::Preferences": "conf/empty.conf", "Dir::Etc::PreferencesParts": "empty",
+                  "Dir::State": "state", "Dir::State::Lists": "lists",
+                  "Dir::State::Status": "state/status", "Dir::State::ExtendedStates": "state/extended_states",
+                  "Dir::Cache": "cache", "Dir::Cache::Archives": "archives", "Dir::Log": "temporary",
+                  "Dir::Bin::Methods": "methods",
+              }
+              flag = {
+                  "APT::Architecture": "amd64", "APT::Get::AllowUnauthenticated": "false",
+                  "APT::Update::Error-Mode": "any", "Acquire::Languages": "none",
+                  "Acquire::AllowInsecureRepositories": "false", "Acquire::AllowDowngradeToInsecureRepositories": "false",
+                  "Acquire::Check-Date": "true", "Acquire::Check-Valid-Until": "true",
+                  "Acquire::Retries": "0", "Acquire::PDiffs": "false",
+                  "Dir::Cache::PkgCache": "", "Dir::Cache::SrcPkgCache": "",
+              }
+              fmt = lambda rows: "".join(k + ' "' + str(v) + '";\n' for k, v in rows.items())
+              conf = fmt({k: root / v for k, v in base.items()}) + fmt(flag)
+              conf += 'Acquire::CompressionTypes::Order { "xz"; };\n'
+              return s.encode("ascii"), conf.encode("ascii")
+
+
+          def check_apt_index(path, entry, env):
+              # If APT optimizes file: acquisition into a symlink, it must be the exact
+              # held local Packages file (or exact held compressed copy) of this entry.
+              targets, expected = entry
+              if path.is_symlink():
+                  need(path.resolve(strict=True) in targets)
+              else:
+                  st = path.lstat()
+                  need(stat.S_ISREG(st.st_mode) and 1 <= st.st_size <= IX_MAX)
+              # Bounded uncompressed proof, not assumptions about APT's local compression.
+              # Consume at most one declared clear index length plus one detection byte.
+              limit, _ = expected
+              if path.is_symlink() and path.resolve(strict=True).suffix == ".xz":
+                  raw = actual_bytes(path.resolve(strict=True), IX_Z_MAX)
+                  clear = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=96*MIB)
+                  data = clear.decompress(raw, max_length=limit + 1)
+                  need(clear.eof and not clear.unused_data and (len(data), h(data)) == expected)
+              else:
+                  # Stock APT accepted the private preimages. Its own helper decodes any
+                  # supported cache compressor; it cannot access a network method.
+                  with subprocess.Popen(("/usr/lib/apt/apt-helper", "cat-file", str(path)),
+                                        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL) as proc:
+                      n, sha = 0, hashlib.sha256()
+                      try:
+                          # Pipes carry only signed local bounded preimages. An expiry
+                          # or excess terminates the helper, never any app or service.
+                          import select
+                          while True:
+                              left = remain(20)
+                              ready, _, _ = select.select([proc.stdout], [], [], left)
+                              need(bool(ready))
+                              b = os.read(proc.stdout.fileno(), min(65536, limit + 1 - n))
+                              if not b:
+                                  break
+                              n += len(b)
+                              need(n <= limit)
+                              sha.update(b)
+                          need(proc.wait(timeout=remain(3)) == 0 and (n, sha.hexdigest()) == expected)
+                      finally:
+                          if proc.poll() is None:
+                              proc.kill()
+                              proc.wait(timeout=3)
+
+
+          def run(root):
+              pinned_layout(root)
+              env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8", "TZ": "UTC",
+                     "HOME": str(root / "home"), "GNUPGHOME": str(root / "gnupg"),
+                     "TMPDIR": str(root / "temporary")}
+              tools = (ARCHIVE_KEY, *(Path(x) for x in ("/usr/bin/curl", "/usr/bin/gpgv", "/usr/bin/apt-get",
+                         "/usr/lib/apt/apt-helper")), *(METHOD_ROOT / name for name in METHODS))
+              admitted = {p: stock_file(p) for p in tools}
+              key = admitted[ARCHIVE_KEY]
+              v = subprocess.run(("/usr/bin/curl", "-q", "--version"), env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=remain(5), check=True)
+              m = re.match(rb"curl ([0-9]+)\.([0-9]+)\.[0-9]+ ", v.stdout)
+              need(len(v.stdout) <= 4096 and m is not None and tuple(map(int, m.groups())) >= (8, 4))
+
+              total_wire, total_clear = 0, 0
+              release_stamps, held = {}, {}
+              for suite in SUITES:
+                  d = root / "mirror/dists" / suite
+                  d.mkdir(mode=0o700, parents=True)
+                  signed = d / "InRelease"
+                  data = get_exact(suite, "InRelease", signed, REL_MAX, env)
+                  need(data.startswith(b"-----BEGIN PGP SIGNED MESSAGE-----\n") and
+                       data.endswith(b"-----END PGP SIGNATURE-----\n"))
+                  signature = (len(data), h(data))
+                  release_stamps[suite] = (signed, signature)
+                  total_wire += len(data)
+                  plain = root / ("clear-" + suite)
+                  call(("/usr/bin/gpgv", "--homedir", env["GNUPGHOME"], "--keyring", str(ARCHIVE_KEY),
+                        "--output", str(plain), "--", str(signed)), env)
+                  table = release_table(actual_bytes(plain, REL_MAX), suite)
+                  need(stock_file(ARCHIVE_KEY) == key)
+                  for arch, budget in table.items():
+                      relative = "main/binary-" + arch + "/Packages"
+                      packed, clear = budget
+                      total_wire += packed[0]
+                      total_clear += clear[0]
+                      need(total_wire <= WIRE_MAX and total_clear <= DECODE_MAX)
+                      compressed = d / (relative + ".xz")
+                      compressed.parent.mkdir(mode=0o700, parents=True)
+                      content = get_exact(suite, relative + ".xz", compressed, packed[0], env)
+                      truth = unpack(content, budget)
+                      raw = d / relative
+                      exclusive_write(raw, truth)
+                      aliases = compressed.parent / "by-hash/SHA256"
+                      aliases.mkdir(mode=0o700, parents=True)
+                      z_alias, c_alias = aliases / packed[1], aliases / clear[1]
+                      os.link(compressed, z_alias)
+                      os.link(raw, c_alias)
+                      held[(suite, arch)] = ((raw, compressed, z_alias, c_alias), clear)
+                      del content, truth
+
+              s, conf = config_source(root)
+              exclusive_write(root / "conf/local.sources", s)
+              aptconf = root / "conf/apt.conf"
+              exclusive_write(aptconf, conf)
+              env["APT_CONFIG"] = str(aptconf)
+              call(("/usr/bin/apt-get", "update"), env, 35)
+
+              seen_r, seen_i = set(), set()
+              for p in (root / "lists").iterdir():
+                  name = p.name
+                  if name in ("lock", "partial", "auxfiles"):
+                      continue
+                  r = re.fullmatch(r".*_dists_(noble|noble-security|noble-updates)_InRelease", name)
+                  i = re.fullmatch(r".*_dists_(noble|noble-security|noble-updates)_main_binary-(amd64|all)_Packages(?:\.(?:lz4|xz|gz))?", name)
+                  if r:
+                      suite = r.group(1)
+                      need(suite not in seen_r)
+                      target, proof = release_stamps[suite]
+                      if p.is_symlink():
+                          need(p.resolve(strict=True) == target)
+                          p = target
+                      actual_bytes(p, REL_MAX, proof)
+                      seen_r.add(suite)
+                  elif i:
+                      id_ = tuple(i.groups())
+                      need(id_ in held and id_ not in seen_i)
+                      check_apt_index(p, held[id_], env)
+                      seen_i.add(id_)
+                  else:
+                      need(False)
+              need(seen_r == set(SUITES) and {(s, "amd64") for s in SUITES} <= seen_i and
+                   all(stock_file(path) == expected for path, expected in admitted.items()))
+
+
+          def main():
+              global END
+              os.umask(0o077)
+              try:
+                  END = time.monotonic() + 160.0
+                  base = Path(os.environ["RUNNER_TEMP"])
+                  need(os.geteuid() != 0 and base.is_absolute() and base.resolve(strict=True) == base and
+                       re.fullmatch(r"/[a-zA-Z0-9_./-]{1,176}", str(base)) and
+                       stat.S_ISDIR(base.stat().st_mode) and base.stat().st_uid == os.geteuid() and
+                       (base.stat().st_mode & 0o022) == 0)
+                  stamp = calendar.timegm(time.strptime(STAMP, "%Y%m%dT%H%M%SZ"))
+                  need(0 <= time.time() - stamp <= 24*3600)
+                  with tempfile.TemporaryDirectory(prefix="hub-noble-meta-", dir=base) as tmp:
+                      run(Path(tmp))
+              except Exception:
+                  return 2
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY
+
+      - name: Signed metadata status only
+        if: ${{ !cancelled() }}
+        env:
+          HOST_STATUS: ${{ steps.host.outcome }}
+          METADATA_STATUS: ${{ steps.metadata.outcome }}
+        run: |
+          exec >/dev/null 2>&1
+          [[ "$HOST_STATUS" == success && "$METADATA_STATUS" == success ]]
