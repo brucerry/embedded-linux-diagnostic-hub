@@ -1,0 +1,80 @@
+name: Frozen A9 unseeded app bytes diagnostic
+on:
+  push:
+    branches: [ci/v060-a9-cancel-unseeded-npm-stage-20261223]
+permissions:
+  contents: read
+jobs:
+  unseeded-app-bytes:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.repository_id == '1405501450' && github.event.repository.private == false &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/v060-a9-cancel-unseeded-npm-stage-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify standard GitHub-hosted Linux x64 runner
+        shell: bash --noprofile --norc -eo pipefail {0}
+        run: |
+          [[ "${RUNNER_ENVIRONMENT-}" == 'github-hosted' && "${RUNNER_OS-}" == 'Linux' &&
+             "${RUNNER_ARCH-}" == 'X64' && "${GITHUB_REPOSITORY_ID-}" == '1405501450' ]] || {
+            printf '%s\n' 'HUB_A9_UNSEEDED_APP_BYTES_REFUSED phase=workflow-guard' >&2; exit 1;
+          }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Pin exact independent diagnostic source
+        shell: bash --noprofile --norc -eo pipefail {0}
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+          CHECKED_REPOSITORY: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          fail() { printf '%s\n' 'HUB_A9_UNSEEDED_APP_BYTES_REFUSED phase=workflow-guard' >&2; exit 1; }
+          g() { /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 /usr/bin/git "$@" 2>/dev/null; }
+          cd -- "$CHECKED_REPOSITORY" 2>/dev/null || fail
+          [[ "$(pwd -P)" == "$CHECKED_REPOSITORY" && "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]] || fail
+          [[ "$(g rev-parse HEAD)" == "$EXPECTED_HEAD" ]] || fail
+          parent="$(g rev-parse HEAD^1)" || fail
+          [[ "$(g rev-list --parents -n 1 HEAD)" == "$EXPECTED_HEAD $parent" ]] || fail
+          [[ "$(g rev-parse "$parent^{tree}")" == 'e5a65b154e2b1aeab36a4fd8c4dad3a62dda9086' ]] || fail
+          expected="$(printf 'A\t%s\n' \
+            '.github/workflows/v060-a9-cancel-unseeded-app-bytes.yml' \
+            'scripts/ci/electron4451_linux_existing_bytes.py' \
+            'scripts/ci/frozen-cancel-compile/app-bytes-desktop-compiler.ts' \
+            'scripts/ci/frozen-cancel-compile/app-bytes-driver.py' \
+            'scripts/ci/frozen-cancel-compile/app-bytes-entry.ts' \
+            'scripts/ci/frozen-cancel-compile/app-bytes-replay.py' \
+            'scripts/ci/frozen-cancel-compile/frozen_cancel_checkout.py')"
+          [[ "$(g diff-tree --no-commit-id --no-renames --name-status -r "$parent" HEAD)" == "$expected" ]] || fail
+          [[ -z "$(g status --porcelain=v1 --untracked-files=all 2>/dev/null)" ]] || fail
+          check() {
+            [[ -f "$1" && ! -L "$1" ]] || fail
+            [[ "$(g ls-tree HEAD -- "$1")" == "100644 blob $2"$'\t'"$1" ]] || fail
+            [[ "$(g hash-object --no-filters -- "$1")" == "$2" ]] || fail
+          }
+          check 'scripts/ci/electron4451_linux_existing_bytes.py' '88d13afff3710172badf23d4b2745e04083315eb'
+          check 'scripts/ci/frozen-cancel-compile/app-bytes-desktop-compiler.ts' '13006d2a5f95b5c7f008018ac463c079334d0525'
+          check 'scripts/ci/frozen-cancel-compile/app-bytes-driver.py' 'c63141083d25ad219e8783161032aa2ad45e0807'
+          check 'scripts/ci/frozen-cancel-compile/app-bytes-entry.ts' '06c72321397d7a92d1809e46e4dbb5a5231e6fa8'
+          check 'scripts/ci/frozen-cancel-compile/app-bytes-replay.py' '3c180507762e82da39952eba98ee40965eb67940'
+          check 'scripts/ci/frozen-cancel-compile/frozen_cancel_checkout.py' '4aa72dbc74950fdc8b3c1a4eedbed704f288c85f'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Build and re-read private unseeded app bytes
+        shell: bash --noprofile --norc -eo pipefail {0}
+        env:
+          CHECKED_REPOSITORY: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TOOL_CACHE/node/24.22.0/x64/bin"
+          [[ -x "$t/node" && -x "$t/npm" ]] || {
+            printf '%s %s\n' 'HUB_A9_UNSEEDED_APP_BYTES_REFUSED' 'phase=workflow-tool-path' >&2; exit 1;
+          }
+          /usr/bin/env -i PATH="$t:/usr/bin:/bin" /usr/bin/python3 -I -B \
+            "$CHECKED_REPOSITORY/scripts/ci/frozen-cancel-compile/app-bytes-driver.py" \
+            "$CHECKED_REPOSITORY" "$RUNNER_TEMP" "$t"
