@@ -1,0 +1,49 @@
+name: v0.6.0 one-shot Electron vendor byte check
+on:
+  push:
+    branches:
+      - ci/v060-electron4451-official-byte-only-20261223
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-electron4451-official-byte-only-20261223' && github.run_attempt == '1' && !github.event.deleted && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Check out exact diagnostic commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Check the approved public archive bytes once
+        shell: bash --noprofile --norc -e -o pipefail {0}
+        run: |
+          fail() { printf '%s\n' 'HUB_ELECTRON_BYTES_REFUSED phase=hosted-source'; exit 2; }
+          export PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$GITHUB_REF" == refs/heads/ci/v060-electron4451-official-byte-only-20261223 &&
+             "$GITHUB_WORKFLOW_REF" == brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-electron4451-official-byte-only.yml@refs/heads/ci/v060-electron4451-official-byte-only-20261223 &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]] || fail
+          cd -- "$GITHUB_WORKSPACE" 2>/dev/null || fail
+          [[ "$(/usr/bin/git rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA" &&
+             "$(/usr/bin/git rev-parse HEAD^ 2>/dev/null)" == 25940ec4a53b9fc16b681b75ffb31ee156298476 &&
+             "$(/usr/bin/git rev-parse 'HEAD^^{tree}' 2>/dev/null)" == 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9 ]] || fail
+          expected=$'A\t.github/workflows/v060-electron4451-official-byte-only.yml\nA\tscripts/ci/electron4451_linux_existing_bytes.py\nA\tscripts/ci/electron4451_official_byte_only.py'
+          [[ "$(/usr/bin/git diff --no-renames --name-status HEAD^ HEAD 2>/dev/null)" == "$expected" ]] || fail
+          [[ "$(/usr/bin/git status --porcelain --untracked-files=all 2>/dev/null)" == '' ]] || fail
+          pin() {
+            local file="$1" oid="$2"
+            [[ "$(/usr/bin/git rev-parse "HEAD:$file" 2>/dev/null)" == "$oid" &&
+               "$(/usr/bin/git hash-object --no-filters -- "$file" 2>/dev/null)" == "$oid" ]] || fail
+          }
+          pin scripts/ci/electron4451_linux_existing_bytes.py 8a44fd79c89855b047b862ba3e6036361051f354
+          pin scripts/ci/electron4451_official_byte_only.py 886a78f335561c11e2e5dd43352d066d69fdfb63
+          set +e
+          /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 /usr/bin/python3 -IB scripts/ci/electron4451_official_byte_only.py 2>/dev/null
+          code=$?
+          case "$code" in 0|2) exit "$code";; *) fail;; esac
