@@ -1,0 +1,496 @@
+name: Windows assisted Setup namespace kind diagnostic
+
+# Diagnostic only. Fresh hosted standard user and the actual committed assisted installer.
+on:
+    push:
+        branches: [ci/v060-windows-assisted-setup-namespace-kind-20261223]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: windows-assisted-setup-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    compile:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-assisted-setup-namespace-kind-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 37
+        defaults:
+            run:
+                shell: pwsh
+                working-directory:
+                    authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
+        env:
+            HUB_COMPILE_ROOT:
+                ${{ github.workspace }}/authority-compile-${{ github.run_id }}-${{
+                github.run_attempt }}
+        steps:
+            - name: Admit the standard x64 runner and fresh compile prefix
+              working-directory: ${{ github.workspace }}
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  try {
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-assisted-setup-namespace-kind-20261223' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
+                    if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
+                    foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_','ELECTRON_BUILDER_NSIS_DIR')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
+                    $expected = Join-Path $env:GITHUB_WORKSPACE ('authority-compile-' + $env:GITHUB_RUN_ID + '-1')
+                    if ([IO.Path]::GetFullPath($env:HUB_COMPILE_ROOT) -cne [IO.Path]::GetFullPath($expected) -or (Test-Path -LiteralPath $expected)) { throw 'Prefix' }
+                    if ($expected -match '[\s% !&|<>^"\r\n]') { throw 'Command path' }
+                    [IO.Directory]::CreateDirectory($expected) | Out-Null
+                    foreach ($name in @('inputs','include','build','logs','tmp')) { [IO.Directory]::CreateDirectory((Join-Path $expected $name)) | Out-Null }
+                  } catch { Write-Output '::error title=Windows authority compile::Runner and owned-prefix admission failed; compile only.'; exit 1 }
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (v6)
+              with:
+                  ref: ${{ github.sha }}
+                  path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (v7)
+              with:
+                  node-version: '24.22.0'
+                  architecture: x64
+                  cache: ''
+                  package-manager-cache: false
+            - name: Verify diagnostic delta and frozen product parent
+              shell: bash
+              run: |
+                  set -Eeuo pipefail
+                  predicate=initial
+                  trap 'printf "%s\n" "HUB_ASSISTED_SETUP_SOURCE_FAILURE=$predicate" >&2' ERR
+                  predicate=event-sha
+                  [[ ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ ]]
+                  test "${GITHUB_WORKFLOW_SHA:-}" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  predicate=single-parent
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  predicate=parent
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  predicate=authority-common-baseline
+                  test "$(git rev-parse HEAD^:tests/native/windows-installer-authority/authority.cc)" = 8e0abfdf5ae4a6aa177f61bba59e709674b25216
+                  predicate=source-1-committed
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  predicate=source-1-raw
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  predicate=source-2-committed
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  predicate=source-2-raw
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  predicate=source-3-committed
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  predicate=source-3-raw
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  predicate=source-4-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-installer-authority/binding.gyp)" = e8169042d1a2c7e2a472cc5f362dd5a5ae24b277
+                  predicate=source-4-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-installer-authority/binding.gyp)" = e8169042d1a2c7e2a472cc5f362dd5a5ae24b277
+                  predicate=source-5-committed
+                  test "$(git rev-parse HEAD:.github/scripts/windows-compile-diagnostic.py)" = 9189cea83d57bd2327a2ac7538335b41f893166d
+                  predicate=source-5-raw
+                  test "$(git hash-object --no-filters -- .github/scripts/windows-compile-diagnostic.py)" = 9189cea83d57bd2327a2ac7538335b41f893166d
+                  predicate=source-6-committed
+                  test "$(git rev-parse HEAD:scripts/package-windows-portable.mjs)" = 939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2
+                  predicate=source-6-raw
+                  test "$(git hash-object --no-filters -- scripts/package-windows-portable.mjs)" = 939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2
+                  predicate=source-7-committed
+                  test "$(git rev-parse HEAD:scripts/staged-artifact-gate.mjs)" = adb073b6e661eccb13a697a2b925f8dd9f7e9b2b
+                  predicate=source-7-raw
+                  test "$(git hash-object --no-filters -- scripts/staged-artifact-gate.mjs)" = adb073b6e661eccb13a697a2b925f8dd9f7e9b2b
+                  predicate=source-8-committed
+                  test "$(git rev-parse HEAD:backend/ssh/session.ts)" = 3cb5b163c1d690979713bc72eda6d73c2c5b6da3
+                  predicate=source-8-raw
+                  test "$(git hash-object --no-filters -- backend/ssh/session.ts)" = 3cb5b163c1d690979713bc72eda6d73c2c5b6da3
+                  predicate=source-9-committed
+                  test "$(git rev-parse HEAD:gateway/server.ts)" = 1bcbb04834eb3b49a2f8b78112e5a4e2c69313cd
+                  predicate=source-9-raw
+                  test "$(git hash-object --no-filters -- gateway/server.ts)" = 1bcbb04834eb3b49a2f8b78112e5a4e2c69313cd
+                  predicate=source-10-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-installer-authority/authority.cc)" = 2640ae28771fd08e09292f9a797eaea34bcefa7d
+                  predicate=source-10-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-installer-authority/authority.cc)" = 2640ae28771fd08e09292f9a797eaea34bcefa7d
+                  predicate=source-11-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/install.cjs)" = 8c04a4d4a7e4bd6609411c68c2a758bee3635a70
+                  predicate=source-11-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/install.cjs)" = 8c04a4d4a7e4bd6609411c68c2a758bee3635a70
+                  predicate=source-12-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/driver.ps1)" = 8fefeb72428f6e7d64051aa2b6c0ee2ffd83eb44
+                  predicate=source-12-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/driver.ps1)" = 8fefeb72428f6e7d64051aa2b6c0ee2ffd83eb44
+                  predicate=source-13-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/integrations.ps1)" = dcad906eabafa83aad1fa042cd68f2bcd8a18f13
+                  predicate=source-13-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/integrations.ps1)" = dcad906eabafa83aad1fa042cd68f2bcd8a18f13
+                  predicate=source-14-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/run.ps1)" = df31717417939f8575f7effd79691e7fc85bae5c
+                  predicate=source-14-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/run.ps1)" = df31717417939f8575f7effd79691e7fc85bae5c
+                  predicate=stock-nsis-script
+                  test "$(git rev-parse HEAD:build/windows-setup.nsi)" = dd999e38ea1e9a0f998ff71717e9adec0e2b3419
+                  test "$(git hash-object --no-filters -- build/windows-setup.nsi)" = dd999e38ea1e9a0f998ff71717e9adec0e2b3419
+                  predicate=absolute-worker-setup-worker.ts
+                  test "$(git rev-parse HEAD:electron/setup-worker.ts)" = f9b6269797f8aea275fb8fd17a7d7a7a8091c1e3
+                  test "$(git hash-object --no-filters -- electron/setup-worker.ts)" = f9b6269797f8aea275fb8fd17a7d7a7a8091c1e3
+                  predicate=absolute-worker-windows-powershell.ts
+                  test "$(git rev-parse HEAD:electron/windows-powershell.ts)" = c177c04447bf110b9f1efed8ef7ca04722268ea9
+                  test "$(git hash-object --no-filters -- electron/windows-powershell.ts)" = c177c04447bf110b9f1efed8ef7ca04722268ea9
+                  predicate=absolute-worker-windows-powershell-path.test.ts
+                  test "$(git rev-parse HEAD:tests/windows-powershell-path.test.ts)" = db981c7d2b3db49c543826e454e3085896602e21
+                  test "$(git hash-object --no-filters -- tests/windows-powershell-path.test.ts)" = db981c7d2b3db49c543826e454e3085896602e21
+                  predicate=source-location-pin-bridge.cjs-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/location-pin-bridge.cjs)" = 6a22a7b6295739309dcbe10656e8863328b9727d
+                  predicate=source-location-pin-bridge.cjs-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/location-pin-bridge.cjs)" = 6a22a7b6295739309dcbe10656e8863328b9727d
+                  predicate=source-location-prebind.cjs-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/location-prebind.cjs)" = 28dc8b4ae5b01a09086f871a13989b3981432f23
+                  predicate=source-location-prebind.cjs-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/location-prebind.cjs)" = 28dc8b4ae5b01a09086f871a13989b3981432f23
+                  predicate=source-location-probe-channel.cjs-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/location-probe-channel.cjs)" = 48774c8687ac55dd3e7bc3462d2940553fbc718c
+                  predicate=source-location-probe-channel.cjs-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/location-probe-channel.cjs)" = 48774c8687ac55dd3e7bc3462d2940553fbc718c
+                  predicate=source-location-probe-response.cjs-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/location-probe-response.cjs)" = ac9f61c112fe163e7ade221bc24ca0f4a7d1851d
+                  predicate=source-location-probe-response.cjs-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/location-probe-response.cjs)" = ac9f61c112fe163e7ade221bc24ca0f4a7d1851d
+                  predicate=diagnostic-delta
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -q - <(printf '%s\t%s\n' \
+                    A .github/workflows/v060-windows-assisted-setup-diagnostic.yml \
+                    A tests/hosted-windows-setup/driver.ps1 \
+                    A tests/hosted-windows-setup/install.cjs \
+                    A tests/hosted-windows-setup/integrations.ps1 \
+                    A tests/hosted-windows-setup/location-pin-bridge.cjs \
+                    A tests/hosted-windows-setup/location-prebind.cjs \
+                    A tests/hosted-windows-setup/location-probe-channel.cjs \
+                    A tests/hosted-windows-setup/location-probe-response.cjs \
+                    A tests/hosted-windows-setup/run.ps1 \
+                    M tests/native/windows-installer-authority/authority.cc) >/dev/null
+                  predicate=entry-syntax
+                  for f in tests/hosted-windows-setup/*.cjs; do node --check "$f"; done
+                  trap - ERR
+            - name: Parse all reviewed Setup scripts before compiling or building
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  foreach ($name in @('run','driver','integrations')) {
+                    $tokens = $null
+                    $errors = $null
+                    $script = (Get-Item -LiteralPath "tests/hosted-windows-setup/$name.ps1").FullName
+                    [void][System.Management.Automation.Language.Parser]::ParseFile($script,[ref]$tokens,[ref]$errors)
+                    if (@($errors).Count -gt 0) { throw "Setup script parse failure: $name" }
+                  }
+            - name: Bind committed source and select existing build tools without installation
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $false
+                  $stage = 'source'; $reason = 'prepare'
+                  try {
+                    $program = @'
+                  import assert from 'node:assert/strict';
+                  import {readFileSync,writeFileSync,lstatSync,realpathSync} from 'node:fs';
+                  import {createHash} from 'node:crypto';
+                  import {execFileSync} from 'node:child_process';
+                  import path from 'node:path';
+                  const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+                  assert.equal(process.platform,'win32'); assert.equal(process.arch,'x64');
+                  assert.equal(process.version,'v24.22.0');
+                  assert.equal(git('rev-parse','HEAD'),process.env.GITHUB_SHA);
+                  assert.equal(git('status','--porcelain','--untracked-files=all'),'');
+                  const sourceCommit=process.env.GITHUB_SHA,sourceTree=git('rev-parse','HEAD^{tree}');
+                  assert.match(sourceTree,/^[a-f0-9]{40}$/);
+                  const source={};
+                  for(const name of ['package.json','tests/native/windows-installer-authority/authority.cc','tests/native/windows-installer-authority/binding.gyp','.github/scripts/windows-compile-diagnostic.py']){
+                    const bytes=readFileSync(name);assert.ok(bytes.equals(execFileSync('git',['show','HEAD:'+name])));
+                    source[name]=createHash('sha256').update(bytes).digest('hex');
+                  }
+                  assert.equal(JSON.parse(readFileSync('package.json')).version,'0.6.0');
+                  const nodePath=realpathSync.native(process.execPath);
+                  const declared=path.join(process.env.RUNNER_TOOL_CACHE,'node','24.22.0','x64','node.exe');
+                  assert.equal(path.resolve(declared).toLowerCase(),nodePath.toLowerCase());
+                  const stat=lstatSync(nodePath);
+                  assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size>0&&stat.size<=268435456);
+                  const bytes=readFileSync(nodePath);assert.equal(bytes.length,stat.size);
+                  const nodeExecutable={path:nodePath,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),platform:process.platform,arch:process.arch};
+                  const record={sourceCommit,sourceTree,nodeExecutable,selectedNode:process.version,source,compileOnly:true,addonLoaded:false,releaseAcceptance:false};
+                  writeFileSync(path.join(process.env.HUB_COMPILE_ROOT,'source-identity.json'),JSON.stringify(record),{flag:'wx'});
+                  const text=JSON.stringify(record);assert.ok(text.length<2048&&!/[\r\n%]/.test(text));
+                  console.log('::notice title=Windows authority source::'+text);
+                  '@
+                    $stage = 'source'; $reason = 'invoke'
+                    $program | node --input-type=module 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/source-error.log')
+                    $reason = 'exit'
+                    if ($LASTEXITCODE -ne 0) { throw 'Source' }
+                    $stage = 'vs-discovery'; $reason = 'locate'
+                    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    $reason = 'invoke'
+                    $installed = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/vswhere-error.log')
+                    $reason = 'exit'
+                    if ($LASTEXITCODE -ne 0) { throw 'MSVC discovery' }
+                    $stage = 'vs-json-shape'; $reason = 'parse'
+                    $instances = @($installed | ConvertFrom-Json)
+                    $reason = 'count'
+                    if ($instances.Count -ne 1) { throw 'MSVC selection' }
+                    $reason = 'canonical-path'
+                    $vs = [IO.Path]::GetFullPath($instances[0].installationPath)
+                    $stage = 'vs-version'; $reason = 'read'
+                    $vcVersion = [IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    $reason = 'version-format'
+                    if ($vcVersion -cnotmatch '^14\.\d+\.\d+$') { throw 'MSVC version' }
+                    $stage = 'compiler-path'; $reason = 'construct'
+                    $cl = Join-Path $vs ('VC/Tools/MSVC/' + $vcVersion + '/bin/Hostx64/x64/cl.exe')
+                    $stage = 'linker-path'
+                    $link = Join-Path $vs ('VC/Tools/MSVC/' + $vcVersion + '/bin/Hostx64/x64/link.exe')
+                    $stage = 'devcmd-path'
+                    $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+                    $stage = 'python-selection'; $reason = 'enumerate'
+                    $pythonCandidates = @(Get-Command python.exe -CommandType Application -All -TotalCount 33)
+                    $reason = 'candidate-count'
+                    if ($pythonCandidates.Count -lt 1 -or $pythonCandidates.Count -gt 32) { throw 'Python selection' }
+                    $python = $null
+                    $reason = 'candidate-metadata'
+                    foreach ($candidate in $pythonCandidates) {
+                      if ($candidate -isnot [System.Management.Automation.ApplicationInfo]) { throw 'Python metadata' }
+                      $candidatePath = $candidate.Path
+                      if ($candidatePath -isnot [string] -or [string]::IsNullOrWhiteSpace($candidatePath)) { throw 'Python metadata' }
+                      if (-not [IO.Path]::IsPathFullyQualified($candidatePath)) { continue }
+                      if (-not [IO.File]::Exists($candidatePath)) { continue }
+                      if ($candidatePath -match '[%!&|<>^"\r\n]' -or $candidatePath -match '\\WindowsApps\\') { continue }
+                      $python = $candidatePath
+                      break
+                    }
+                    $reason = 'no-eligible'
+                    if ($python -isnot [string]) { throw 'Python selection' }
+                    $pathStages = @('compiler-path','linker-path','devcmd-path','python-path')
+                    $pathIndex = 0
+                    foreach ($file in @($cl,$link,$devcmd,$python)) {
+                      $stage = $pathStages[[Math]::Min($pathIndex,3)]; $pathIndex++
+                      $reason = 'fully-qualified'
+                      if (-not [IO.Path]::IsPathFullyQualified($file)) { throw 'Tool path' }
+                      $reason = 'file-exists'
+                      if (-not [IO.File]::Exists($file)) { throw 'Tool path' }
+                      $reason = 'metacharacters'
+                      if ($file -match '[%!&|<>^"\r\n]') { throw 'Tool path' }
+                      $reason = 'windows-app-alias'
+                      if ($file -match '\\WindowsApps\\') { throw 'Tool path' }
+                    }
+                    $stage = 'python-version'; $reason = 'invoke'
+                    $pythonVersion = & $python -I -c 'import sys; assert sys.version_info >= (3, 11); print(".".join(map(str,sys.version_info[:3])))' 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/python-error.log')
+                    $reason = 'version-exit'
+                    if ($LASTEXITCODE -ne 0 -or $pythonVersion -cnotmatch '^3\.\d+\.\d+$') { throw 'Python' }
+                    $stage = 'probe-record'; $reason = 'serialize'
+                    $tools = @{ cl=$cl; link=$link; devcmd=$devcmd; python=$python; vcVersion=$vcVersion; pythonVersion=$pythonVersion }
+                    $toolsJSON = $tools | ConvertTo-Json -Compress
+                    $reason = 'write'
+                    [IO.File]::WriteAllText((Join-Path $env:HUB_COMPILE_ROOT 'tools.json'),$toolsJSON)
+                  } catch {
+                    $allowedStages = @('source','vs-discovery','vs-json-shape','vs-version','compiler-path','linker-path','devcmd-path','python-selection','python-path','python-version','probe-record','tool-admission')
+                    $allowedReasons = @('prepare','invoke','exit','locate','parse','count','canonical-path','read','version-format','construct','select','enumerate','candidate-count','candidate-metadata','no-eligible','fully-qualified','file-exists','metacharacters','windows-app-alias','version-exit','serialize','write','unknown-category')
+                    if ($stage -cnotin $allowedStages -or $reason -cnotin $allowedReasons) { $stage = 'tool-admission'; $reason = 'unknown-category' }
+                    $category = '{"stage":"' + $stage + '","reason":"' + $reason + '"}'
+                    Write-Output ('::error title=Windows authority tool admission::' + $category)
+                    exit 1
+                  }
+            - name: Verify actual controller config and ordinary-user desktop handshake without a package
+              timeout-minutes: 2
+              run: ./tests/hosted-windows-setup/run.ps1 -ProbeOnly
+            - name: Acquire only verified official Node headers and x64 import library
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $false
+                  try {
+                    $tools = Get-Content -LiteralPath (Join-Path $env:HUB_COMPILE_ROOT 'tools.json') -Raw | ConvertFrom-Json
+                    $program = @'
+                  import hashlib,json,os,pathlib,re,ssl,tarfile,time,urllib.request,urllib.error
+                  root=pathlib.Path(os.environ['HUB_COMPILE_ROOT']); target=root/'inputs'
+                  expected={'SHASUMS256.txt':('8912ada1431af8390bb3e30328d30bca701b59c7a6d5396b491293515c092c46',65536),
+                    'node-v24.22.0-headers.tar.gz':('00e9f08b9057f9f5428387a5ffd496e53f274565b40b144b7ba876700755352a',67108864),
+                    'win-x64/node.lib':('a0a84aa03917b578d286010b7521837e9ff1136ffb2e4a406c14316c33fd06f7',67108864)}
+                  class NoRedirect(urllib.request.HTTPRedirectHandler):
+                    def redirect_request(self,*args,**kwargs): raise RuntimeError('Redirect refused')
+                  opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+                  deadline=time.monotonic()+180
+                  observed={}
+                  for name,(sha,maximum) in expected.items():
+                    request=urllib.request.Request('https://nodejs.org/dist/v24.22.0/'+name,headers={'User-Agent':'diagnostic-hub-compile-only'})
+                    destination=target/pathlib.PurePosixPath(name).name
+                    size=0; digest=hashlib.sha256()
+                    with opener.open(request,timeout=30) as response,destination.open('xb') as out:
+                      assert response.status==200
+                      length=response.headers.get('Content-Length')
+                      if length is not None: assert length.isdecimal() and int(length)<=maximum
+                      while True:
+                        assert time.monotonic()<deadline
+                        chunk=response.read(65536)
+                        if not chunk: break
+                        size+=len(chunk); assert size<=maximum
+                        digest.update(chunk); out.write(chunk)
+                    assert size>0 and digest.hexdigest()==sha
+                    observed[name]={'bytes':size,'sha256':sha}
+                  sums={line.split()[1]:line.split()[0] for line in (target/'SHASUMS256.txt').read_text('ascii').splitlines() if len(line.split())==2}
+                  for name in ['node-v24.22.0-headers.tar.gz','win-x64/node.lib']: assert sums[name]==expected[name][0]
+                  headers={'node_api.h':'2d4560831e525b47b060ec8a0864ab73993df9e20215ce9f0fe7b24cd31af32a',
+                    'js_native_api.h':'82d3708ce120f8000ec34d72e1aa70b0d7d8a43027986293681374a71b2cb840',
+                    'node_api_types.h':'a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00',
+                    'js_native_api_types.h':'4f19cb90d240765cc0961d92a1ee20f65fdc50db7de1ab0a5cb6bc227224e1a0'}
+                  wanted={'node-v24.22.0/include/node/'+name:name for name in headers}; found=set(); members=0
+                  with tarfile.open(target/'node-v24.22.0-headers.tar.gz','r:gz') as archive:
+                    for member in archive:
+                      members+=1; assert members<=20000
+                      if member.name not in wanted: continue
+                      name=wanted[member.name]; assert name not in found and member.isfile() and 0<member.size<=1048576
+                      with archive.extractfile(member) as stream: body=stream.read(1048577)
+                      assert len(body)==member.size and hashlib.sha256(body).hexdigest()==headers[name]
+                      for include in re.findall(rb'^\s*#\s*include\s*"([^"]+)"',body,re.M): assert include.decode('ascii') in headers
+                      with (root/'include'/name).open('xb') as out: out.write(body)
+                      found.add(name)
+                  assert found==set(headers)
+                  record={'nodeVersion':'24.22.0','officialInputs':observed,'headers':headers,'checksumBasis':'official Node SHASUMS over HTTPS; no PGP signature claim','compileOnly':True,'releaseAcceptance':False}
+                  (root/'input-identity.json').write_text(json.dumps(record),'ascii')
+                  text=json.dumps(record,separators=(',',':')); assert len(text.encode())<2048 and not re.search(r'[\r\n%]',text)
+                  print('::notice title=Windows authority inputs::'+text)
+                  '@
+                    $program | & $tools.python -I - 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/input-error.log')
+                    if ($LASTEXITCODE -ne 0) { throw 'Inputs' }
+                  } catch { Write-Output '::error title=Windows authority compile::One-attempt official build-input verification failed; no retry or addon load.'; exit 1 }
+            - name: Compile and link the addon without loading it
+              id: native_compile
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $false
+                  $compileFailed = $false
+                  $diagnosticStage = 'preparation'
+                  try {
+                    $diagnosticStage = 'tools-record'
+                    $tools = Get-Content -LiteralPath (Join-Path $env:HUB_COMPILE_ROOT 'tools.json') -Raw | ConvertFrom-Json
+                    $root = [IO.Path]::GetFullPath($env:HUB_COMPILE_ROOT)
+                    $source = Join-Path (Get-Location) 'tests/native/windows-installer-authority/authority.cc'
+                    $output = Join-Path $root 'build/windows_installer_authority.node'
+                    if (Test-Path -LiteralPath $output) { throw 'Existing output' }
+                    $versionProgram = @'
+                  import json,os,re,pathlib
+                  root=pathlib.Path(os.environ['HUB_COMPILE_ROOT'])
+                  selected=json.loads((root/'tools.json').read_text())
+                  vc=os.environ['VCToolsVersion'].rstrip('\\/')
+                  sdk=os.environ['WindowsSDKVersion'].rstrip('\\/')
+                  assert vc==selected['vcVersion'] and re.fullmatch(r'14\.\d+\.\d+',vc)
+                  assert re.fullmatch(r'10\.\d+\.\d+\.\d+',sdk)
+                  assert os.environ['VSCMD_ARG_TGT_ARCH']=='x64' and os.environ['VSCMD_ARG_HOST_ARCH']=='x64'
+                  print(json.dumps({'msvcVersion':vc,'windowsSDKVersion':sdk}))
+                  '@
+                    $versionFile = Join-Path $root 'tool-versions.py'
+                    [IO.File]::WriteAllText($versionFile,$versionProgram,[Text.Encoding]::ASCII)
+                    $diagnosticStage = 'command-write'
+                    $command = @(
+                      '@echo off',
+                      ('echo devcmd>"' + (Join-Path $root 'build-stage.txt') + '"'),
+                      ('call "' + $tools.devcmd + '" -no_logo -arch=x64 -host_arch=x64 >"' + (Join-Path $root 'logs/devcmd.log') + '" 2>&1'),
+                      'if errorlevel 1 exit /b 1',
+                      ('echo tool-versions>"' + (Join-Path $root 'build-stage.txt') + '"'),
+                      ('"' + $tools.python + '" -I "' + $versionFile + '" >"' + (Join-Path $root 'tool-versions.json') + '" 2>"' + (Join-Path $root 'logs/tool-version-error.log') + '"'),
+                      'if errorlevel 1 exit /b 1',
+                      ('echo compile-link>"' + (Join-Path $root 'build-stage.txt') + '"'),
+                      ('"' + $tools.cl + '" /nologo /TP /std:c++17 /EHsc /MD /LD /DNAPI_VERSION=8 /DNODE_GYP_MODULE_NAME=windows_installer_authority /DUNICODE /D_UNICODE /I"' + (Join-Path $root 'include') + '" /Fo"' + (Join-Path $root 'build/authority.obj') + '" /Fd"' + (Join-Path $root 'build/authority.pdb') + '" "' + $source + '" /link /OUT:"' + $output + '" /IMPLIB:"' + (Join-Path $root 'build/windows_installer_authority.lib') + '" "' + (Join-Path $root 'inputs/node.lib') + '" bcrypt.lib advapi32.lib user32.lib iphlpapi.lib'),
+                      'exit /b %errorlevel%'
+                    ) -join "`r`n"
+                    $commandFile = Join-Path $root 'compile.cmd'
+                    [IO.File]::WriteAllText($commandFile,$command,[Text.Encoding]::ASCII)
+                    $diagnosticStage = 'build-command'
+                    Push-Location (Join-Path $root 'build')
+                    & $env:ComSpec /d /v:off /c $commandFile *> (Join-Path $root 'logs/compile.log')
+                    $buildExit = $LASTEXITCODE
+                    Pop-Location
+                    $diagnosticStage = 'tool-metadata'
+                    $versions = Get-Content -LiteralPath (Join-Path $root 'tool-versions.json') -Raw | ConvertFrom-Json
+                    if ($versions.msvcVersion -cnotmatch '^14\.\d+\.\d+$' -or $versions.windowsSDKVersion -cnotmatch '^10\.\d+\.\d+\.\d+$') { throw 'Tool metadata' }
+                    $toolIdentity = @{msvcVersion=$versions.msvcVersion;windowsSDKVersion=$versions.windowsSDKVersion;pythonVersion=$tools.pythonVersion;clSHA256=(Get-FileHash -LiteralPath $tools.cl -Algorithm SHA256).Hash.ToLowerInvariant();linkSHA256=(Get-FileHash -LiteralPath $tools.link -Algorithm SHA256).Hash.ToLowerInvariant();compileOnly=$true;releaseAcceptance=$false} | ConvertTo-Json -Compress
+                    if ([Text.Encoding]::UTF8.GetByteCount($toolIdentity) -ge 2048 -or $toolIdentity -match '[\r\n%]') { throw 'Tool metadata bound' }
+                    Write-Output ('::notice title=Windows authority compiler::' + $toolIdentity)
+                    if ($buildExit -ne 0) {
+                      $diagnosticStage = 'build-command'
+                      Write-Output ('::error title=Windows authority compile::' + (@{stage='compile-link';buildExit=$buildExit;compileOnly=$true;addonLoaded=$false;releaseAcceptance=$false} | ConvertTo-Json -Compress))
+                      $compileFailed = $true
+                    } else {
+                      [IO.File]::WriteAllText((Join-Path $root 'build-exit.txt'),'0')
+                    }
+                  } catch {
+                    Write-Output '::error title=Windows authority compile::Compile/link did not establish a normal successful return; addon not loaded.'
+                    $compileFailed = $true
+                  }
+                  if ($compileFailed) {
+                    # Literal fallback survives an unavailable classifier/interpreter.
+                    try { Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value @('diag_phase=unclassified','diag_status=unknown','diag_code=unknown','diag_line=unknown') } catch { }
+                    $env:HUB_COMPILE_DIAGNOSTIC_STAGE = $diagnosticStage
+                    try {
+                      if ($null -ne $tools -and $tools.python -is [string]) {
+                        & $tools.python -I (Join-Path $env:HUB_COMPILE_ROOT 'source/.github/scripts/windows-compile-diagnostic.py') 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/diagnostic-error.log')
+                      }
+                    } catch { }
+                    exit 1
+                  }
+            - name: >-
+                  Compile diagnostic phase=${{ steps.native_compile.outputs.diag_phase ||
+                  'unclassified' }} status=${{ steps.native_compile.outputs.diag_status || 'unknown'
+                  }} code=${{ steps.native_compile.outputs.diag_code || 'unknown' }} line=${{
+                  steps.native_compile.outputs.diag_line || 'unknown' }}
+              if: ${{ failure() && steps.native_compile.outcome == 'failure' }}
+              run:
+                  Write-Output 'Finite compile-only diagnostic labels are in this step name. No raw
+                  compiler text is published.'
+            - name: Inspect PE bytes and announce compile-only provenance
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $false
+                  try {
+                    $program = @'
+                  import assert from 'node:assert/strict';
+                  import {readFileSync,lstatSync} from 'node:fs';
+                  import {createHash} from 'node:crypto';
+                  import {execFileSync} from 'node:child_process';
+                  import path from 'node:path';
+                  const root=process.env.HUB_COMPILE_ROOT;
+                  const source=JSON.parse(readFileSync(path.join(root,'source-identity.json')));
+                  assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),source.sourceCommit);
+                  assert.equal(source.sourceCommit,process.env.GITHUB_SHA);
+                  for(const [name,expected] of Object.entries(source.source)){
+                    const bytes=readFileSync(name);assert.ok(bytes.equals(execFileSync('git',['show','HEAD:'+name])));
+                    assert.equal(createHash('sha256').update(bytes).digest('hex'),expected);
+                  }
+                  assert.equal(readFileSync(path.join(root,'build-exit.txt'),'ascii'),'0');
+                  const file=path.join(root,'build/windows_installer_authority.node'),stat=lstatSync(file);
+                  assert.ok(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size>=256&&stat.size<=67108864);
+                  const bytes=readFileSync(file);assert.equal(bytes.length,stat.size);
+                  assert.equal(bytes.readUInt16LE(0),0x5a4d);
+                  const pe=bytes.readUInt32LE(0x3c);assert.ok(pe>=64&&pe<=1048576&&pe+26<=bytes.length);
+                  assert.equal(bytes.readUInt32LE(pe),0x00004550);
+                  assert.equal(bytes.readUInt16LE(pe+4),0x8664);
+                  assert.equal(bytes.readUInt16LE(pe+24),0x20b);
+                  assert.ok((bytes.readUInt16LE(pe+22)&0x2000)!==0);
+                  const result={sourceCommit:source.sourceCommit,sourceTree:source.sourceTree,output:'windows_installer_authority.node',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),machine:'AMD64',format:'PE32+ DLL',buildExit:0,compileOnly:true,addonLoaded:false,nativeExportsInvoked:false,hostEligibilityObserved:false,releaseAcceptance:false};
+                  const text=JSON.stringify(result);assert.ok(text.length<2048&&!/[\r\n%]/.test(text));
+                  console.log('::notice title=Windows authority compile result::'+text);
+                  '@
+                    $program | node --input-type=module 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/output-error.log')
+                    if ($LASTEXITCODE -ne 0) { throw 'Output' }
+                    Write-Output '::notice title=Windows authority compile scope::Compilation, linking and data-only PE/hash inspection only. No addon import, export invocation, native observation, app/installer, security or account change, artifact upload, cache save or release acceptance.'
+                  } catch { Write-Output '::error title=Windows authority compile::Data-only output verification failed; no addon was loaded.'; exit 1 }
+
+            - name: Build exact unpacked payload and actual assisted Setup
+              run: |
+                  npm ci --ignore-scripts
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  npm run build
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  node scripts/package-windows-portable.mjs --dir
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  node scripts/staged-artifact-gate.mjs build-setup
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+            - name: Observe real reviewed Setup install, Finish and independent postimage
+              run: ./tests/hosted-windows-setup/run.ps1
