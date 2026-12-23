@@ -1,0 +1,154 @@
+name: Windows KTM controller AST and managed compile-only preflight
+on:
+    push:
+        branches: [ci/v060-windows-ktm-generation-controller-preflight-20261223]
+permissions:
+    contents: read
+concurrency:
+    group: windows-ktm-generation-fixture-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ktm-generation-controller-preflight.yml@refs/heads/ci/v060-windows-ktm-generation-controller-preflight-20261223' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-ktm-generation-controller-preflight-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 5
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ktm-generation-controller-preflight-20261223' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ktm-generation-controller-preflight.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('ktm-generation-controller-preflight-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: ktm-generation-controller-preflight-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact four-file preflight overlay
+              shell: bash
+              working-directory: ktm-generation-controller-preflight-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_KTM_CONTROLLER_PREFLIGHT_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-ktm-generation-controller-preflight-20261223
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-ktm-generation-controller-preflight.yml' 'tests/native/windows-ktm-generation-fixture/KtmCustody.cs' 'tests/native/windows-ktm-generation-fixture/driver.ps1' 'tests/native/windows-ktm-generation-fixture/run.ps1')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git ls-tree HEAD -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = "$(printf '100644 blob %s\t%s' d6c0664988e18ac96849bcdf5cac09a94a452c8b tests/hosted-windows-standard-downloader/TargetToken.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/KtmCustody.cs)" = 9e3e3233feb618517943c24e59d0b05ace5770c0
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/KtmCustody.cs)" = 9e3e3233feb618517943c24e59d0b05ace5770c0
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/KtmCustody.cs)" = "$(printf '100644 blob %s\t%s' 9e3e3233feb618517943c24e59d0b05ace5770c0 tests/native/windows-ktm-generation-fixture/KtmCustody.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/driver.ps1)" = 4aaa6e81a2f49a5b202e626be1720ce58db18a25
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/driver.ps1)" = 4aaa6e81a2f49a5b202e626be1720ce58db18a25
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/driver.ps1)" = "$(printf '100644 blob %s\t%s' 4aaa6e81a2f49a5b202e626be1720ce58db18a25 tests/native/windows-ktm-generation-fixture/driver.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/run.ps1)" = 5c712922db5f0679af1dc8eecc625f014b561e7b
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/run.ps1)" = 5c712922db5f0679af1dc8eecc625f014b561e7b
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/run.ps1)" = "$(printf '100644 blob %s\t%s' 5c712922db5f0679af1dc8eecc625f014b561e7b tests/native/windows-ktm-generation-fixture/run.ps1)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-ktm-generation-controller-preflight.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-ktm-generation-controller-preflight.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-ktm-generation-controller-preflight.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-ktm-generation-controller-preflight.yml)" .github/workflows/v060-windows-ktm-generation-controller-preflight.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Parse exact run and driver, compile exact managed definitions and pure parser
+              id: preflight
+              timeout-minutes: 2
+              working-directory: ktm-generation-controller-preflight-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$phase='admission'
+                  try{
+                    if($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ktm-generation-controller-preflight-20261223' -or $env:GITHUB_REPOSITORY_ID -cne '1405501450' -or
+                       $env:GITHUB_RUN_ATTEMPT -cne '1' -or $PSVersionTable.PSVersion.Major -lt 7){throw 'Preflight context'}
+                    function Held([string]$path,[string]$blob){
+                      $item=Get-Item -LiteralPath $path -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -lt 1 -or $item.Length -gt 65536){throw 'Source'}
+                      $fd=[IO.File]::Open($item.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      try{
+                        if($fd.Length -ne $item.Length){throw 'Length'}
+                        $ms=[IO.MemoryStream]::new()
+                        try{$fd.CopyTo($ms);$data=$ms.ToArray()}finally{$ms.Dispose()}
+                        if($data.Length -ne $item.Length -or $fd.Length -ne $item.Length){throw 'Read'}
+                        $prefix=[Text.Encoding]::ASCII.GetBytes("blob "+$data.Length+[char]0)
+                        $actual=[Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]($prefix+$data))).ToLowerInvariant()
+                        if($actual -cne $blob){throw 'Blob'}
+                        return [Text.UTF8Encoding]::new($false,$true).GetString($data)
+                      }finally{$fd.Dispose()}
+                    }
+                    $phase='ast-run'
+                    $source=Held 'tests/native/windows-ktm-generation-fixture/run.ps1' '5c712922db5f0679af1dc8eecc625f014b561e7b'
+                    $tokens=$null;$errors=$null
+                    $ast=[System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
+                    if($null -eq $ast -or @($errors).Count -ne 0 -or $null -eq $ast.ParamBlock -or @($ast.ParamBlock.Parameters).Count -ne 4){throw 'Run AST'}
+                    $phase='ast-driver'
+                    $source=Held 'tests/native/windows-ktm-generation-fixture/driver.ps1' '4aaa6e81a2f49a5b202e626be1720ce58db18a25'
+                    $tokens=$null;$errors=$null
+                    $ast=[System.Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)
+                    if($null -eq $ast -or @($errors).Count -ne 0 -or $null -eq $ast.ParamBlock -or @($ast.ParamBlock.Parameters).Count -ne 3){throw 'Driver AST'}
+                    $phase='managed-custody'
+                    $source=Held 'tests/native/windows-ktm-generation-fixture/KtmCustody.cs' '9e3e3233feb618517943c24e59d0b05ace5770c0'
+                    Add-Type -TypeDefinition $source
+                    $phase='managed-token'
+                    $source=Held 'tests/hosted-windows-standard-downloader/TargetToken.cs' 'd6c0664988e18ac96849bcdf5cac09a94a452c8b'
+                    Add-Type -TypeDefinition $source
+                    $phase='pure-parser'
+                    [KtmFixturePipe]::SelfTest()
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_PASS noAccount=true noRegistry=true noNative=true'
+                  }catch{
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_KTM_CONTROLLER_PREFLIGHT_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Observed controller preflight admission
+              if: ${{ always() && steps.preflight.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
+            - name: Observed controller preflight ast-run
+              if: ${{ always() && steps.preflight.outputs.phase == 'ast-run' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
+            - name: Observed controller preflight ast-driver
+              if: ${{ always() && steps.preflight.outputs.phase == 'ast-driver' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
+            - name: Observed controller preflight managed-custody
+              if: ${{ always() && steps.preflight.outputs.phase == 'managed-custody' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
+            - name: Observed controller preflight managed-token
+              if: ${{ always() && steps.preflight.outputs.phase == 'managed-token' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
+            - name: Observed controller preflight pure-parser
+              if: ${{ always() && steps.preflight.outputs.phase == 'pure-parser' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
+            - name: Observed controller preflight pass
+              if: ${{ always() && steps.preflight.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_KTM_CONTROLLER_PREFLIGHT_STATUS_MATCH'
