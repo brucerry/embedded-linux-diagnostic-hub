@@ -1,0 +1,64 @@
+name: Frozen native Cancel compile-only diagnostic
+on:
+  push:
+    branches: [ci/v060-a9-native-cancel-compile-only-20261223]
+permissions:
+  contents: read
+jobs:
+  compile-only:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/ci/v060-a9-native-cancel-compile-only-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - name: Verify ancestry and compile privately
+        shell: bash --noprofile --norc -eo pipefail {0}
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+          CHECKED_REPOSITORY: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          g() { /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null /usr/bin/git "$@" 2>/dev/null; }
+          fail() { printf '%s\n' 'HUB_FROZEN_CANCEL_COMPILE_ONLY_REFUSED phase=workflow-guard' >&2; exit 1; }
+          selected='c877527d6415f3eed00039232f27265467f049d3'
+          frozen='25940ec4a53b9fc16b681b75ffb31ee156298476'
+          fixture='scripts/ci/frozen-cancel-compile'
+          [[ $EXPECTED_HEAD =~ ^[0-9a-f]{40}$ && $selected =~ ^[0-9a-f]{40}$ ]] || fail
+          cd -- "$CHECKED_REPOSITORY" 2>/dev/null || fail
+          if ! physical="$(/usr/bin/pwd -P 2>/dev/null)"; then fail; fi
+          [[ "$physical" == "$CHECKED_REPOSITORY" ]] || fail
+          [[ "$(g rev-list --parents -n 1 HEAD)" == "$EXPECTED_HEAD $selected" ]] || fail
+          [[ "$(g rev-list --parents -n 1 "$selected")" == "$selected $frozen" ]] || fail
+          [[ "$(g rev-parse "$selected^{tree}")" == '67fe9a14219bae0e79e55d27921ea4a1357cb821' ]] || fail
+          [[ "$(g rev-parse "$frozen^{tree}")" == '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9' ]] || fail
+          expected="$(printf 'A\t%s\n' \
+            '.github/workflows/v060-a9-native-cancel-compile-only.yml' \
+            "$fixture/compile-entry.ts" \
+            "$fixture/desktop-compiler.ts" \
+            "$fixture/frozen_cancel_checkout.py" \
+            "$fixture/run-compile.py")"
+          [[ "$(g diff-tree --no-commit-id --no-renames --name-status -r "$selected" HEAD)" == "$expected" ]] || fail
+          check() {
+            [[ "$2" =~ ^[0-9a-f]{40}$ && -f "$1" && ! -L "$1" ]] || fail
+            [[ "$(g ls-tree HEAD -- "$1")" == "100644 blob $2"$'\t'"$1" ]] || fail
+            [[ "$(g hash-object --no-filters -- "$1")" == "$2" ]] || fail
+          }
+          check "$fixture/compile-entry.ts" '35a730a9a366f717bb86023678c037ffa7967578'
+          check "$fixture/desktop-compiler.ts" '05539a1b0d4ecdc54e1875f1540b077cb7afcef4'
+          check "$fixture/frozen_cancel_checkout.py" '4aa72dbc74950fdc8b3c1a4eedbed704f288c85f'
+          check "$fixture/run-compile.py" '1033ae8591020e28ee1ddfc136a5783566c48d6a'
+          tool_path="$RUNNER_TOOL_CACHE/node/24.22.0/x64/bin:/usr/bin:/bin"
+          [[ -x "$RUNNER_TOOL_CACHE/node/24.22.0/x64/bin/node" &&
+             -x "$RUNNER_TOOL_CACHE/node/24.22.0/x64/bin/npm" ]] || fail
+          /usr/bin/env -i PATH="$tool_path" /usr/bin/python3 -I -B \
+            "$fixture/run-compile.py" "$CHECKED_REPOSITORY" "$RUNNER_TEMP" "$tool_path"
