@@ -216,6 +216,20 @@ function emitLocationAdmission(stage,problem){
     console.log('HUB_ASSISTED_SETUP_LOCATION_ADMISSION stage='+safeStage+' reason='+reason);
 }
 let phase;
+let finishDetail;
+const finishDetails = new Set([
+    'FINISH_PAGE_WAIT','FINISH_PAGE_SAMPLE','FINISH_PAGE_TRACE','FINISH_PAGE_ROOT',
+    'FINISH_PAGE_AMBIGUOUS','FINISH_PAGE_ASSOCIATION','FINISH_PAGE_WINDOW',
+    'FINISH_PAGE_BUTTON_COUNT','FINISH_PAGE_CAPTION_COUNT','FINISH_PAGE_NOT_OBSERVED',
+    'FINISH_MID_CALL','FINISH_MID_REPORT','FINISH_MID_ROOT','FINISH_MID_REVIEW_RETURN',
+    'FINISH_MID_REVIEW_LEAVE','FINISH_MID_WORKER_OK','FINISH_MID_WORKER_FAILURE',
+    'FINISH_MID_WORKER_DETAIL','FINISH_MID_FINISH_LEAVE','FINISH_ACTION_CALL',
+    'FINISH_ACTION_REPORT','FINISH_ACTION_ROOT','FINISH_ACTION_NAME','FINISH_ACTION_RETURN',
+]);
+function finishFailureCode(currentPhase, detail, code) {
+    return currentPhase === 'finish' && finishDetails.has(detail) &&
+        (code === 'ERR_ASSERTION' || code === 'OTHER') ? detail : code;
+}
 function enter(value) {
     phase = value;
     console.log('HUB_ASSISTED_SETUP_NODE_PHASE ' + value);
@@ -332,7 +346,7 @@ async function main() {
         const detailField=(value, allowed)=>detailStatus==='reported' && allowed.includes(value)?value:'unknown';
         const detailLaunch=detailField(snapshot?.installWorkerLaunchClass,['launch-error','exit-zero','exit-nonzero']);
         const detailResponse=detailField(snapshot?.installWorkerResponseClass,['unconfirmed','not-visible','unbound','mismatch','ambiguous','current-invalid','current-not-ok','current-ok']);
-        const detailStage=detailField(snapshot?.installWorkerStageClass,['unknown','platform-elevation','profile-singleton','ready','context','transaction','post-transaction','response-write','txn-review','txn-lock','txn-recheck','txn-space','txn-verify-source','txn-uninstaller','txn-stage-meta','txn-copy','txn-verify-stage','txn-activate','txn-integrate','txn-release','lock-parent','lock-work','lock-existing','lock-owner-live','lock-stale-remove','lock-identity','lock-create','lock-write','lock-sync','lock-close','identity-root','identity-image','identity-spawn','identity-timeout','identity-nonzero','identity-query','identity-module','identity-time','identity-serialize','identity-nonjson','identity-shape','identity-pid','identity-path','identity-time-reply','identity-absent','identity-self-path','identity-lock-serialize']);
+        const detailStage=detailField(snapshot?.installWorkerStageClass,['unknown','platform-elevation','profile-singleton','ready','context','transaction','post-transaction','response-write','txn-review','txn-lock','txn-recheck','txn-space','txn-verify-source','txn-uninstaller','txn-stage-meta','txn-copy','txn-verify-stage','txn-activate','txn-integrate','txn-release','lock-parent','lock-work','lock-existing','lock-owner-live','lock-stale-remove','lock-identity','lock-create','lock-write','lock-sync','lock-close','identity-root','identity-image','identity-spawn','identity-timeout','identity-nonzero','identity-query','identity-module','identity-time','identity-serialize','identity-nonjson','identity-shape','identity-pid','identity-path','identity-time-reply','identity-absent','identity-self-path','identity-lock-serialize','txn-recheck-busy-query','txn-recheck-busy-timeout','txn-recheck-busy-json','txn-recheck-busy-paths','txn-recheck-busy-uninspectable','txn-recheck-busy-compare','txn-recheck-busy-live','txn-recheck-probe','txn-recheck-token','txn-recheck-recovery','txn-recheck-owned','txn-recheck-inventory']);
         console.log('HUB_ASSISTED_SETUP_WORKER_DETAIL status='+detailStatus+' launch='+detailLaunch+' response='+detailResponse+' stage='+detailStage);
         console.log('HUB_ASSISTED_SETUP_FINISH_CALLBACKS reviewAttempted='+bool(snapshot?.reviewMessageAttempted)+
             ' reviewReturned='+bool(snapshot?.reviewMessageReturned)+' reviewLeave='+bool(snapshot?.reviewLeaveReported)+
@@ -340,8 +354,10 @@ async function main() {
             ' finishLeave='+bool(snapshot?.finishLeaveReported)+' stream='+stream+' workerFailure='+workerFailure);
     }
     async function observePage(marker, button) {
+        const isFinish = marker===null && button==='finish';
         for (let attempt = 0; attempt < 5 && samples < 25; attempt++) {
             await sleep(600); samples++;
+            if (isFinish) finishDetail='FINISH_PAGE_SAMPLE';
             let s;
             try { s = await invoke('observeSetupControls'); }
             catch (problem) {
@@ -349,7 +365,11 @@ async function main() {
                 if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=sampling-failure nextId=0 nextMatch=0 captionMatch=0');
                 throw problem;
             }
-            if (marker===null && button==='finish') finishTrace(s,attempt+1);
+            if (isFinish) {
+                finishDetail='FINISH_PAGE_TRACE';
+                finishTrace(s,attempt+1);
+                finishDetail='FINISH_PAGE_ROOT';
+            }
             try { bound(s.root); }
             catch (problem) {
                 if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=identity-mismatch nextId=0 nextMatch=0 captionMatch=0');
@@ -374,9 +394,10 @@ async function main() {
                     ' nextId='+count(nextId)+' nextMatch='+count(next)+' captionMatch='+count(caption)+' startup='+startup);
             }
             if (s.reason === 'no-root-dialog') continue;
-            if (marker===null && button==='finish' && s.reason==='ambiguous-root-dialog' &&
+            const ambiguousFinish = isFinish && s.reason==='ambiguous-root-dialog' &&
                 s.association==='unassociated' && s.rootWindow===null &&
-                Array.isArray(s.controls) && s.controls.length===0) {
+                Array.isArray(s.controls) && s.controls.length===0;
+            if (ambiguousFinish) {
                 try {
                     const outcome=await invoke('observeSetupCallbacks');
                     bound(outcome.root);
@@ -388,14 +409,20 @@ async function main() {
                 }
                 // Terminal regardless of the report; no action, retry or promotion.
             }
-            assert.equal(s.association,'owned-root-dialog'); assert.equal(s.rootWindow.pid,root.pid);
+            if (isFinish) finishDetail=ambiguousFinish?'FINISH_PAGE_AMBIGUOUS':'FINISH_PAGE_ASSOCIATION';
+            assert.equal(s.association,'owned-root-dialog');
+            if (isFinish) finishDetail='FINISH_PAGE_WINDOW';
+            assert.equal(s.rootWindow.pid,root.pid);
+            if (isFinish) finishDetail='FINISH_PAGE_BUTTON_COUNT';
             const b = s.controls.filter(x=>x.visible && x.controlId === 1);
             assert.ok(b.length <= 1);
+            if (isFinish) finishDetail='FINISH_PAGE_CAPTION_COUNT';
             const captions = s.controls.filter(x=>x.visible && x.className === 'static' && x.label === marker);
             assert.ok(captions.length <= 1);
             if (b.length === 1 && b[0].enabled && b[0].label === button && b[0].className === 'button' &&
                 (!marker || captions.length === 1)) return;
         }
+        if (isFinish) finishDetail='FINISH_PAGE_NOT_OBSERVED';
         throw Error(marker === 'welcome-body' ? 'SETUP_WELCOME_NOT_OBSERVED' : 'Owned expected page not observed');
     }
     for (const [i, marker] of ['welcome-body','application-location','options-maintenance'].entries()) {
@@ -468,17 +495,39 @@ async function main() {
     assert.equal(install.action,'review-install'); assert.equal(install.messageReturned,true);
     enter('finish');
     // Worker copying may legitimately need much longer than a page transition.
+    finishDetail='FINISH_PAGE_WAIT';
     await sleep(30000);
     await observePage(null,'finish');
+    finishDetail='FINISH_MID_CALL';
     console.log('HUB_ASSISTED_SETUP_FINISH_PHASE page-observed');
     const mid = await invoke('observeSetupCallbacks');
-    finishCallbacks(mid); bound(mid.root);
-    assert.ok(mid.reviewMessageReturned && mid.reviewLeaveReported && mid.installWorkerOkReported && mid.installWorkerFailureReport==='not-reported' && mid.installWorkerDetailStatus==='not-reported' && !mid.finishLeaveReported);
+    finishDetail='FINISH_MID_REPORT';
+    finishCallbacks(mid);
+    finishDetail='FINISH_MID_ROOT';
+    bound(mid.root);
+    finishDetail='FINISH_MID_REVIEW_RETURN';
+    assert.ok(mid.reviewMessageReturned);
+    finishDetail='FINISH_MID_REVIEW_LEAVE';
+    assert.ok(mid.reviewLeaveReported);
+    finishDetail='FINISH_MID_WORKER_OK';
+    assert.ok(mid.installWorkerOkReported);
+    finishDetail='FINISH_MID_WORKER_FAILURE';
+    assert.ok(mid.installWorkerFailureReport==='not-reported');
+    finishDetail='FINISH_MID_WORKER_DETAIL';
+    assert.ok(mid.installWorkerDetailStatus==='not-reported');
+    finishDetail='FINISH_MID_FINISH_LEAVE';
+    assert.ok(!mid.finishLeaveReported);
     console.log('HUB_ASSISTED_SETUP_FINISH_PHASE callback-guard-passed');
+    finishDetail='FINISH_ACTION_CALL';
     const finish = await invoke('requestSetupFinish');
+    finishDetail='FINISH_ACTION_REPORT';
     console.log('HUB_ASSISTED_SETUP_FINISH_PHASE action-returned');
+    finishDetail='FINISH_ACTION_ROOT';
     bound(finish.root,!finish.root.processExitObserved);
-    assert.equal(finish.action,'finish'); assert.equal(finish.messageReturned,true);
+    finishDetail='FINISH_ACTION_NAME';
+    assert.equal(finish.action,'finish');
+    finishDetail='FINISH_ACTION_RETURN';
+    assert.equal(finish.messageReturned,true);
     enter('normal-exit');
     let closed;
     for (let i = 0; i < 20; i++) {
@@ -536,6 +585,6 @@ main().catch((problem)=>{
     const nativeCode = /^(?:WINDOWS_NATIVE_)?(?:CAP|SETUP|NATIVE|HOST|CREATE|CREATED|STDIO|HANDLE|CANCELLED|ASYNC|TOKEN|PIPE|DRIVE|LAUNCH|PROCESS|VOLUME|ATTR|WAIT)_[A-Z0-9_]{1,80}$/;
     const code = [problem?.code,problem?.message].find(value => typeof value === 'string' && nativeCode.test(value))
         ?? (problem?.code === 'ERR_ASSERTION' ? 'ERR_ASSERTION' : 'OTHER');
-    console.error('HUB_ASSISTED_SETUP_FAILURE phase='+phase+' code='+code);
+    console.error('HUB_ASSISTED_SETUP_FAILURE phase='+phase+' code='+finishFailureCode(phase,finishDetail,code));
     process.exitCode=1;
 });
