@@ -215,6 +215,23 @@ Function ${PREFIX}CallWorker
     ${If} $HubResultText == ""
       StrCpy $HubResultText "Setup could not verify this operation. The application and data have not been declared ready."
     ${EndIf}
+    ; Only the existing cooperating installer observer receives a fixed failure
+    ; branch token. ExecWait status can be undefined on launch failure; do not
+    ; describe $0 as an observed process exit or emit the response message.
+    !if "installer${PREFIX}" S== "installer"
+      ${If} $HubOperation == "install"
+        ${If} $0 != 0
+          ${If} $1 != "1"
+            Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_BOTH_V1$\r$\n"
+          ${Else}
+            Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_STATUS_NOT_ZERO_V1$\r$\n"
+          ${EndIf}
+        ${Else}
+          Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_RESPONSE_NOT_OK_V1$\r$\n"
+        ${EndIf}
+        Call HubObserverReport
+      ${EndIf}
+    !endif
     MessageBox MB_OK|MB_ICONSTOP "$HubResultText"
     StrCpy $0 "failed"
   ${Else}
