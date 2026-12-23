@@ -1,0 +1,254 @@
+name: v060 Noble canonical keyring prerequisites only
+
+on:
+  push:
+    branches:
+      - ci/v060-linux-cancel-noble-keyring-preflight-20261224
+
+permissions: {}
+
+jobs:
+  bounded-keyring-facts:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.repository_id == '1405501450' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.created) == 'true' &&
+      toJSON(github.event.deleted) == 'false' &&
+      github.ref == 'refs/heads/ci/v060-linux-cancel-noble-keyring-preflight-20261224' &&
+      github.sha == github.event.after && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Exact fresh hosted Noble amd64 keyring-only source
+        id: identity
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && runner.arch == 'X64' }}
+        run: |
+          exec >/dev/null 2>&1
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted &&
+             "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$GITHUB_REPOSITORY" == "brucerry/embedded-linux-diagnostic-hub" &&
+             "$GITHUB_REPOSITORY_ID" == 1405501450 &&
+             "$GITHUB_REF" == "refs/heads/ci/v060-linux-cancel-noble-keyring-preflight-20261224" &&
+             "$GITHUB_WORKFLOW_REF" == "brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-linux-cancel-noble-keyring-preflight.yml@refs/heads/ci/v060-linux-cancel-noble-keyring-preflight-20261224" &&
+             "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,20}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          /usr/bin/grep -Fxq 'ID=ubuntu' /etc/os-release
+          /usr/bin/grep -Fxq 'VERSION_ID="24.04"' /etc/os-release
+          /usr/bin/grep -Fxq 'VERSION_CODENAME=noble' /etc/os-release
+          [[ "$(/usr/bin/uname -m)" == x86_64 ]]
+          [[ "$UID" =~ ^[1-9][0-9]{0,6}$ && "$EUID" == "$UID" ]]
+      - name: Local stock package name architecture and installed state
+        id: package
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+
+          import subprocess
+          q=Path("/usr/bin/dpkg-query")
+          qs=q.lstat()
+          assert stat.S_ISREG(qs.st_mode) and qs.st_uid==0 and qs.st_mode & 0o022==0
+          env={"PATH":"/usr/bin:/bin","HOME":"/nonexistent","LANG":"C","LC_ALL":"C","TZ":"UTC"}
+          def query(*args,limit=1024):
+              r=subprocess.run([str(q),*args],env=env,stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6,check=True)
+              assert len(r.stdout)<=limit
+              return r.stdout
+
+          assert query("-W","-f=${binary:Package}\t${Architecture}\t${db:Status-Status}\n","ubuntu-keyring")==b"ubuntu-keyring\tall\tinstalled\n"
+          PY
+      - name: Canonical file listed by installed package
+        id: manifest
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+
+          import subprocess
+          q=Path("/usr/bin/dpkg-query")
+          qs=q.lstat()
+          assert stat.S_ISREG(qs.st_mode) and qs.st_uid==0 and qs.st_mode & 0o022==0
+          env={"PATH":"/usr/bin:/bin","HOME":"/nonexistent","LANG":"C","LC_ALL":"C","TZ":"UTC"}
+          def query(*args,limit=1024):
+              r=subprocess.run([str(q),*args],env=env,stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6,check=True)
+              assert len(r.stdout)<=limit
+              return r.stdout
+
+          rows=query("-L","ubuntu-keyring",limit=16*1024).splitlines()
+          assert rows.count(str(p).encode("ascii"))==1
+          PY
+      - name: Exact single canonical dpkg file owner
+        id: owner
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+
+          import subprocess
+          q=Path("/usr/bin/dpkg-query")
+          qs=q.lstat()
+          assert stat.S_ISREG(qs.st_mode) and qs.st_uid==0 and qs.st_mode & 0o022==0
+          env={"PATH":"/usr/bin:/bin","HOME":"/nonexistent","LANG":"C","LC_ALL":"C","TZ":"UTC"}
+          def query(*args,limit=1024):
+              r=subprocess.run([str(q),*args],env=env,stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6,check=True)
+              assert len(r.stdout)<=limit
+              return r.stdout
+
+          assert query("-S",str(p)).decode().strip()=="ubuntu-keyring: "+str(p)
+          PY
+      - name: Canonical pathname exists without following links
+        id: exists
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          from pathlib import Path
+          Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg").lstat()
+          PY
+      - name: Canonical leaf is not a symbolic link
+        id: no_symlink
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import stat
+          from pathlib import Path
+          assert not stat.S_ISLNK(Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg").lstat().st_mode)
+          PY
+      - name: Canonical leaf regular without following links
+        id: regular
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+          assert stat.S_ISREG(p.lstat().st_mode)
+          PY
+      - name: Canonical leaf UID zero
+        id: uid
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+          assert p.lstat().st_uid==0
+          PY
+      - name: Canonical leaf not group or world writable
+        id: mode
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+          assert p.lstat().st_mode & 0o022==0
+          PY
+      - name: Canonical leaf has one name
+        id: links
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+          assert p.lstat().st_nlink==1
+          PY
+      - name: Canonical key has nonzero bounded size
+        id: size
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+          assert 0<p.lstat().st_size<=256*1024
+          PY
+      - name: Canonical pathname root-safe ancestors
+        id: parents
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+
+          for d in p.parents:
+              st=d.lstat()
+              assert stat.S_ISDIR(st.st_mode) and st.st_uid==0 and st.st_mode & 0o022==0
+          PY
+      - name: Canonical key stable no-follow bounded FD read
+        id: held
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.package.outcome == 'success' && steps.manifest.outcome == 'success' && steps.owner.outcome == 'success' && steps.exists.outcome == 'success' && steps.no_symlink.outcome == 'success' && steps.regular.outcome == 'success' && steps.uid.outcome == 'success' && steps.mode.outcome == 'success' && steps.links.outcome == 'success' && steps.size.outcome == 'success' && steps.parents.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/python3 -IB - <<'PY'
+          import os, stat
+          from pathlib import Path
+          p=Path("/usr/share/keyrings/ubuntu-archive-keyring.gpg")
+
+          def admit(st):
+              assert stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_mode & 0o022==0
+              assert st.st_nlink==1 and 0<st.st_size<=256*1024
+          def stamp(st):
+              return st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+          for d in p.parents:
+              st=d.lstat()
+              assert stat.S_ISDIR(st.st_mode) and st.st_uid==0 and st.st_mode & 0o022==0
+          before=p.lstat()
+          admit(before)
+          assert os.getuid()==os.geteuid()!=0
+          with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC),"rb") as f:
+              current=os.fstat(f.fileno())
+              admit(current)
+              assert stamp(before)==stamp(current)
+              body=f.read(256*1024+1)
+              after=os.fstat(f.fileno())
+              assert len(body)==current.st_size and stamp(current)==stamp(after)==stamp(p.lstat())
+          PY
+      - name: Keyring prerequisites union only - no provisioning
+        if: ${{ !cancelled() }}
+        env:
+          RESULTS: >-
+            ${{ steps.identity.outcome }}
+            ${{ steps.package.outcome }}
+            ${{ steps.manifest.outcome }}
+            ${{ steps.owner.outcome }}
+            ${{ steps.exists.outcome }}
+            ${{ steps.no_symlink.outcome }}
+            ${{ steps.regular.outcome }}
+            ${{ steps.uid.outcome }}
+            ${{ steps.mode.outcome }}
+            ${{ steps.links.outcome }}
+            ${{ steps.size.outcome }}
+            ${{ steps.parents.outcome }}
+            ${{ steps.held.outcome }}
+        run: |
+          exec >/dev/null 2>&1
+          read -r -a outcomes <<< "$RESULTS"
+          [[ "${#outcomes[@]}" == "13" ]]
+          for outcome in "${outcomes[@]}"; do
+            [[ "$outcome" == success ]]
+          done
