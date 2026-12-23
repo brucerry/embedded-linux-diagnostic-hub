@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $phase='standard-token'
 try {
     [Console]::WriteLine('HUB_ASSISTED_SETUP_CHILD_PHASE entered')
-    if ($Mode -cnotin @('probe','setup')) { throw 'Invalid driver mode.' }
+    if ($Mode -cnotin @('probe','busy')) { throw 'Invalid driver mode.' }
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     $principal=[Security.Principal.WindowsPrincipal]::new($identity)
     if (-not [Environment]::UserInteractive -or $identity.User.Value -cne $Sid -or
@@ -74,6 +74,7 @@ public static class HubInstallerDesktopProbe {
     }
     $phase='node-start'
     [Console]::WriteLine('HUB_ASSISTED_SETUP_CHILD_PHASE node-start')
-    & "$PSScriptRoot/node.exe" "$PSScriptRoot/install.cjs" $Commit $Tree $Run $Sid $SetupSha $SetupBytes $AddonSha $Version ($deadline.ToString([Globalization.CultureInfo]::InvariantCulture))
+    if ($Mode -cne 'busy' -or $SetupSha -cnotmatch '^[a-f0-9]{64}$') { throw 'Native busy package admission refused.' }
+    & "$PSScriptRoot/node.exe" "$PSScriptRoot/busy-only.cjs" observe $SetupSha
     exit $LASTEXITCODE
 } catch { [Console]::Error.WriteLine('HUB_ASSISTED_SETUP_FAILURE phase='+$phase+' code=OTHER'); exit 1 }
