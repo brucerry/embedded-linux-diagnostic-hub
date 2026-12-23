@@ -10,6 +10,7 @@ import {
 } from './setup-paths';
 import { matchesSetupSuccessor } from './setup-successor';
 import { setupChannel } from './setup-channel';
+import { windowsPowerShellPath } from './windows-powershell';
 import type { App, Shell, Dialog } from 'electron';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -27,9 +28,15 @@ import { SETUP_UNINSTALLER } from './installation-maintenance';
 const product = 'DiagnosticHub';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
-const ps = (script: string) =>
-    execFileSync(
-        'powershell.exe',
+const ps = (script: string) => {
+    const executable = windowsPowerShellPath(process.env.SystemRoot, process.env.WINDIR);
+    if (
+        physicalFS.realpathSync.native(executable).toLowerCase() !== executable.toLowerCase() ||
+        !physicalFS.statSync(executable).isFile()
+    )
+        throw Error('Windows PowerShell executable is unavailable or invalid.');
+    return execFileSync(
+        executable,
         [
             '-NoProfile',
             '-NonInteractive',
@@ -39,6 +46,7 @@ const ps = (script: string) =>
         ],
         { encoding: 'utf8', windowsHide: true, timeout: 15000 },
     ).trim();
+};
 const digest = async (file: string) =>
     createHash('sha256')
         .update(await readFile(file))
