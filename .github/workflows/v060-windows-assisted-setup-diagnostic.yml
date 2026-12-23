@@ -1,9 +1,9 @@
-name: Windows assisted Setup Welcome window diagnostic
+name: Windows packaged busy observer controls (no installer authority)
 
 # Diagnostic only. Fresh hosted standard user and the actual committed assisted installer.
 on:
     push:
-        branches: [ci/v060-windows-assisted-setup-identity-detail-20261223]
+        branches: [ci/v060-windows-assisted-native-busy-approved-startup-crlf-20261223]
 
 permissions:
     contents: read
@@ -17,7 +17,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-assisted-setup-identity-detail-20261223' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-assisted-native-busy-approved-startup-crlf-20261223' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         defaults:
@@ -35,7 +35,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-assisted-setup-identity-detail-20261223' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-assisted-native-busy-approved-startup-crlf-20261223' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_','ELECTRON_BUILDER_NSIS_DIR')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -49,7 +49,7 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -74,10 +74,13 @@ jobs:
                   predicate=single-parent
                   test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
                   predicate=parent
-                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git rev-parse HEAD^)" = 1760d8da3c5466028410481712532dfc6209b361
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 3daec7ae999c7908dcaea670e5f0f9538c339f2b
+                  predicate=frozen-grandparent
+                  test "$(git rev-parse HEAD^^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
                   predicate=authority-common-baseline
-                  test "$(git rev-parse HEAD^:tests/native/windows-installer-authority/authority.cc)" = 8e0abfdf5ae4a6aa177f61bba59e709674b25216
+                  test "$(git rev-parse HEAD^^:tests/native/windows-installer-authority/authority.cc)" = 8e0abfdf5ae4a6aa177f61bba59e709674b25216
                   predicate=source-1-committed
                   test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
                   predicate=source-1-raw
@@ -115,31 +118,31 @@ jobs:
                   predicate=source-9-raw
                   test "$(git hash-object --no-filters -- gateway/server.ts)" = 1bcbb04834eb3b49a2f8b78112e5a4e2c69313cd
                   predicate=source-10-committed
-                  test "$(git rev-parse HEAD:tests/native/windows-installer-authority/authority.cc)" = ab3507fc33902a4068f309994bfbb52629e8e1e0
+                  test "$(git rev-parse HEAD:tests/native/windows-installer-authority/authority.cc)" = 6cfd47900382c8e52f98347cc2e81d154fec90d6
                   predicate=source-10-raw
-                  test "$(git hash-object --no-filters -- tests/native/windows-installer-authority/authority.cc)" = ab3507fc33902a4068f309994bfbb52629e8e1e0
+                  test "$(git hash-object --no-filters -- tests/native/windows-installer-authority/authority.cc)" = 6cfd47900382c8e52f98347cc2e81d154fec90d6
                   predicate=source-11-committed
-                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/install.cjs)" = b3f6f6853b39117caed87fd6946c5ca39c33136e
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/install.cjs)" = 7d445e9397e1d1ae6196fa36e79dca35736fa67b
                   predicate=source-11-raw
-                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/install.cjs)" = b3f6f6853b39117caed87fd6946c5ca39c33136e
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/install.cjs)" = 7d445e9397e1d1ae6196fa36e79dca35736fa67b
                   predicate=source-12-committed
-                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/driver.ps1)" = 22a18c65159f3494fbd7249cd5b4168a4ad27699
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/driver.ps1)" = 090001ab9956b1074bb071a1cc0ed56de85d66ca
                   predicate=source-12-raw
-                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/driver.ps1)" = 22a18c65159f3494fbd7249cd5b4168a4ad27699
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/driver.ps1)" = 090001ab9956b1074bb071a1cc0ed56de85d66ca
                   predicate=source-13-committed
                   test "$(git rev-parse HEAD:tests/hosted-windows-setup/integrations.ps1)" = dcad906eabafa83aad1fa042cd68f2bcd8a18f13
                   predicate=source-13-raw
                   test "$(git hash-object --no-filters -- tests/hosted-windows-setup/integrations.ps1)" = dcad906eabafa83aad1fa042cd68f2bcd8a18f13
                   predicate=source-14-committed
-                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/run.ps1)" = bc458e288848cbe937cb61e1b80675aa3198d20d
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/run.ps1)" = 79cd95bba8f52c8a23fbb02742486ca9fc758356
                   predicate=source-14-raw
-                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/run.ps1)" = bc458e288848cbe937cb61e1b80675aa3198d20d
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/run.ps1)" = 79cd95bba8f52c8a23fbb02742486ca9fc758356
                   predicate=stock-nsis-script
-                  test "$(git rev-parse HEAD:build/windows-setup.nsi)" = c687a70e9b7cc7399fbd5b90cd0376e735d66eaf
-                  test "$(git hash-object --no-filters -- build/windows-setup.nsi)" = c687a70e9b7cc7399fbd5b90cd0376e735d66eaf
+                  test "$(git rev-parse HEAD:build/windows-setup.nsi)" = d2c4900a7d89115ec9f04adcc33c1f514a018eda
+                  test "$(git hash-object --no-filters -- build/windows-setup.nsi)" = d2c4900a7d89115ec9f04adcc33c1f514a018eda
                   predicate=absolute-worker-setup-worker.ts
-                  test "$(git rev-parse HEAD:electron/setup-worker.ts)" = a69e9724bc0cdfba15935242be5ac2c45011e5a7
-                  test "$(git hash-object --no-filters -- electron/setup-worker.ts)" = a69e9724bc0cdfba15935242be5ac2c45011e5a7
+                  test "$(git rev-parse HEAD:electron/setup-worker.ts)" = 8d695de06dbc78551162d3af28a30e7e88d2713e
+                  test "$(git hash-object --no-filters -- electron/setup-worker.ts)" = 8d695de06dbc78551162d3af28a30e7e88d2713e
                   predicate=absolute-worker-windows-powershell.ts
                   test "$(git rev-parse HEAD:electron/windows-powershell.ts)" = 1dead197043817594843e4afecb5bde1873c2e36
                   test "$(git hash-object --no-filters -- electron/windows-powershell.ts)" = 1dead197043817594843e4afecb5bde1873c2e36
@@ -163,31 +166,102 @@ jobs:
                   predicate=source-location-probe-response.cjs-raw
                   test "$(git hash-object --no-filters -- tests/hosted-windows-setup/location-probe-response.cjs)" = ac9f61c112fe163e7ade221bc24ca0f4a7d1851d
                   predicate=source-transaction-committed
-                  test "$(git rev-parse HEAD:electron/setup-transaction.ts)" = b4ec03494a150208e95bfe28668450c872f7f448
+                  test "$(git rev-parse HEAD:electron/setup-transaction.ts)" = 265ede60dc20ef8f8891e798c02517af8adecb31
                   predicate=source-transaction-raw
-                  test "$(git hash-object --no-filters -- electron/setup-transaction.ts)" = b4ec03494a150208e95bfe28668450c872f7f448
+                  test "$(git hash-object --no-filters -- electron/setup-transaction.ts)" = 265ede60dc20ef8f8891e798c02517af8adecb31
                   predicate=source-lock-regression-committed
                   test "$(git rev-parse HEAD:tests/setup-transaction.test.ts)" = d6d9f6c940ef3395c28275eda9a20823de91c6c2
                   predicate=source-lock-regression-raw
                   test "$(git hash-object --no-filters -- tests/setup-transaction.test.ts)" = d6d9f6c940ef3395c28275eda9a20823de91c6c2
+                  predicate=native-self-input-1-committed
+                  test "$(git rev-parse HEAD:electron/windows-diagnostic-identity.ts)" = b3cb344fbf30212f12b5786201f8434fe5f9f4f6
+                  predicate=native-self-input-1-raw
+                  test "$(git hash-object --no-filters -- electron/windows-diagnostic-identity.ts)" = b3cb344fbf30212f12b5786201f8434fe5f9f4f6
+                  predicate=native-self-input-2-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-identity-probe/identity-probe.cc)" = e32be16c3547097e2f1f435422ccbd00b7cd00ee
+                  predicate=native-self-input-2-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-identity-probe/identity-probe.cc)" = e32be16c3547097e2f1f435422ccbd00b7cd00ee
+                  predicate=native-self-input-3-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-identity-probe/identity-protocol.mjs)" = 5597139a780a1bedab3c17f36e3f3c797805d183
+                  predicate=native-self-input-3-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-identity-probe/identity-protocol.mjs)" = 5597139a780a1bedab3c17f36e3f3c797805d183
+                  predicate=native-self-input-4-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-identity-probe/identity-protocol.test.mjs)" = 035785b890df2a6b89ef394dec2da7826fc2dcf5
+                  predicate=native-self-input-4-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-identity-probe/identity-protocol.test.mjs)" = 035785b890df2a6b89ef394dec2da7826fc2dcf5
+                  predicate=native-self-input-5-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-identity-probe/stage-packaged-setup.mjs)" = ef502475089bb66d1c95f62f8dabf085a9d4156b
+                  predicate=native-self-input-5-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-identity-probe/stage-packaged-setup.mjs)" = ef502475089bb66d1c95f62f8dabf085a9d4156b
+                  predicate=native-self-input-6-committed
+                  test "$(git rev-parse HEAD:scripts/package-windows-setup.mts)" = 5664d9f3e60d1e22cf0f61f62d5b1ee4466dd628
+                  predicate=native-self-input-6-raw
+                  test "$(git hash-object --no-filters -- scripts/package-windows-setup.mts)" = 5664d9f3e60d1e22cf0f61f62d5b1ee4466dd628
+                  predicate=native-self-input-7-committed
+                  test "$(git rev-parse HEAD:scripts/lib/windows-setup-input.mjs)" = 6b348ab14855a014e92f45c6a0be2170c4ce4dda
+                  predicate=native-self-input-7-raw
+                  test "$(git hash-object --no-filters -- scripts/lib/windows-setup-input.mjs)" = 6b348ab14855a014e92f45c6a0be2170c4ce4dda
+                  predicate=native-self-input-8-committed
+                  test "$(git rev-parse HEAD:scripts/lib/desktop-package-bundles.mjs)" = fbd9a036b2d8b13e11e36439347948a871049dcf
+                  predicate=native-self-input-8-raw
+                  test "$(git hash-object --no-filters -- scripts/lib/desktop-package-bundles.mjs)" = fbd9a036b2d8b13e11e36439347948a871049dcf
+                  predicate=native-self-input-9-committed
+                  test "$(git rev-parse HEAD:electron/setup-paths.ts)" = e5409f220c2826345de690af9be8b2bbbedf10ae
+                  predicate=native-self-input-9-raw
+                  test "$(git hash-object --no-filters -- electron/setup-paths.ts)" = e5409f220c2826345de690af9be8b2bbbedf10ae
+                  predicate=native-self-input-10-committed
+                  test "$(git rev-parse HEAD:electron/physical-fs.ts)" = 79d931b1f80e2e4392857f8f5af0301c2e26e2d3
+                  predicate=native-self-input-10-raw
+                  test "$(git hash-object --no-filters -- electron/physical-fs.ts)" = 79d931b1f80e2e4392857f8f5af0301c2e26e2d3
+                  predicate=native-self-input-11-committed
+                  test "$(git rev-parse HEAD:scripts/lib/windows-setup-release.mjs)" = 815d956250c875d737c0653dcfe245153a14397c
+                  predicate=native-self-input-11-raw
+                  test "$(git hash-object --no-filters -- scripts/lib/windows-setup-release.mjs)" = 815d956250c875d737c0653dcfe245153a14397c
+                  predicate=busy-reader-1-committed
+                  test "$(git rev-parse HEAD:electron/main.ts)" = 645b4ab29fea861ae9b3366dcf8e061991683f61
+                  predicate=busy-reader-1-raw
+                  test "$(git hash-object --no-filters -- electron/main.ts)" = 645b4ab29fea861ae9b3366dcf8e061991683f61
+                  predicate=busy-reader-2-committed
+                  test "$(git rev-parse HEAD:electron/windows-busy-observer-only.ts)" = ddddbac4778cecb8e79ec92563002a494fe26198
+                  predicate=busy-reader-2-raw
+                  test "$(git hash-object --no-filters -- electron/windows-busy-observer-only.ts)" = ddddbac4778cecb8e79ec92563002a494fe26198
+                  predicate=busy-reader-3-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/busy-only.cjs)" = a4dc64dc31a1b87728cbc126b57c017b600ea929
+                  predicate=busy-reader-3-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/busy-only.cjs)" = a4dc64dc31a1b87728cbc126b57c017b600ea929
+                  predicate=busy-protocol-1-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-identity-probe/busy-protocol.mjs)" = 563dbe05a826faa9ae2c24d084a8d9ce55c874d5
+                  predicate=busy-protocol-1-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-identity-probe/busy-protocol.mjs)" = 563dbe05a826faa9ae2c24d084a8d9ce55c874d5
+                  predicate=busy-protocol-2-committed
+                  test "$(git rev-parse HEAD:tests/native/windows-identity-probe/busy-protocol.test.mjs)" = 587add768be070e3bb2ed105f1d86bb44125068e
+                  predicate=busy-protocol-2-raw
+                  test "$(git hash-object --no-filters -- tests/native/windows-identity-probe/busy-protocol.test.mjs)" = 587add768be070e3bb2ed105f1d86bb44125068e
+                  predicate=busy-terminal-controls-committed
+                  test "$(git rev-parse HEAD:tests/hosted-windows-setup/busy-only.test.cjs)" = 9e8d6ec26c0b714595aa1225e546519ab477d4bc
+                  predicate=busy-terminal-controls-raw
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-setup/busy-only.test.cjs)" = 9e8d6ec26c0b714595aa1225e546519ab477d4bc
                   predicate=diagnostic-delta
-                  git diff-tree --no-commit-id --name-status -r HEAD | diff -q - <(printf '%s\t%s\n' \
-                    A .github/workflows/v060-windows-assisted-setup-diagnostic.yml \
+                  git diff-tree --no-commit-id --name-status --no-renames -r HEAD | diff -q - <(printf '%s\t%s\n' \
+                    M .github/workflows/v060-windows-assisted-setup-diagnostic.yml \
                     M build/windows-setup.nsi \
+                    M electron/main.ts \
                     M electron/setup-transaction.ts \
                     M electron/setup-worker.ts \
-                    M electron/windows-powershell.ts \
-                    A tests/hosted-windows-setup/driver.ps1 \
-                    A tests/hosted-windows-setup/install.cjs \
-                    A tests/hosted-windows-setup/integrations.ps1 \
-                    A tests/hosted-windows-setup/location-pin-bridge.cjs \
-                    A tests/hosted-windows-setup/location-prebind.cjs \
-                    A tests/hosted-windows-setup/location-probe-channel.cjs \
-                    A tests/hosted-windows-setup/location-probe-response.cjs \
-                    A tests/hosted-windows-setup/run.ps1 \
-                    M tests/native/windows-installer-authority/authority.cc \
-                    M tests/setup-transaction.test.ts \
-                    M tests/windows-powershell-path.test.ts) >/dev/null
+                    A electron/windows-busy-observer-only.ts \
+                    A electron/windows-diagnostic-identity.ts \
+                    A tests/hosted-windows-setup/busy-only.cjs \
+                    A tests/hosted-windows-setup/busy-only.test.cjs \
+                    M tests/hosted-windows-setup/driver.ps1 \
+                    M tests/hosted-windows-setup/install.cjs \
+                    M tests/hosted-windows-setup/run.ps1 \
+                    A tests/native/windows-identity-probe/busy-protocol.mjs \
+                    A tests/native/windows-identity-probe/busy-protocol.test.mjs \
+                    A tests/native/windows-identity-probe/identity-probe.cc \
+                    A tests/native/windows-identity-probe/identity-protocol.mjs \
+                    A tests/native/windows-identity-probe/identity-protocol.test.mjs \
+                    A tests/native/windows-identity-probe/stage-packaged-setup.mjs \
+                    M tests/native/windows-installer-authority/authority.cc) >/dev/null
                   predicate=entry-syntax
                   for f in tests/hosted-windows-setup/*.cjs; do node --check "$f"; done
                   trap - ERR
@@ -374,7 +448,7 @@ jobs:
                     $program | & $tools.python -I - 2> (Join-Path $env:HUB_COMPILE_ROOT 'logs/input-error.log')
                     if ($LASTEXITCODE -ne 0) { throw 'Inputs' }
                   } catch { Write-Output '::error title=Windows authority compile::One-attempt official build-input verification failed; no retry or addon load.'; exit 1 }
-            - name: Compile and link the addon without loading it
+            - name: Compile and link the addon and bounded identity helper without executing either
               id: native_compile
               run: |
                   $ErrorActionPreference = 'Stop'
@@ -388,6 +462,10 @@ jobs:
                     $source = Join-Path (Get-Location) 'tests/native/windows-installer-authority/authority.cc'
                     $output = Join-Path $root 'build/windows_installer_authority.node'
                     if (Test-Path -LiteralPath $output) { throw 'Existing output' }
+                    $identitySource = Join-Path (Get-Location) 'tests/native/windows-identity-probe/identity-probe.cc'
+                    $identityOutput = Join-Path $root 'build/windows-setup-process-identity.exe'
+                    $identityObject = Join-Path $root 'build/windows-setup-process-identity.obj'
+                    if ((Test-Path -LiteralPath $identityOutput) -or (Test-Path -LiteralPath $identityObject)) { throw 'Existing identity output' }
                     $versionProgram = @'
                   import json,os,re,pathlib
                   root=pathlib.Path(os.environ['HUB_COMPILE_ROOT'])
@@ -412,6 +490,8 @@ jobs:
                       'if errorlevel 1 exit /b 1',
                       ('echo compile-link>"' + (Join-Path $root 'build-stage.txt') + '"'),
                       ('"' + $tools.cl + '" /nologo /TP /std:c++17 /EHsc /MD /LD /DNAPI_VERSION=8 /DNODE_GYP_MODULE_NAME=windows_installer_authority /DUNICODE /D_UNICODE /I"' + (Join-Path $root 'include') + '" /Fo"' + (Join-Path $root 'build/authority.obj') + '" /Fd"' + (Join-Path $root 'build/authority.pdb') + '" "' + $source + '" /link /OUT:"' + $output + '" /IMPLIB:"' + (Join-Path $root 'build/windows_installer_authority.lib') + '" "' + (Join-Path $root 'inputs/node.lib') + '" bcrypt.lib advapi32.lib user32.lib iphlpapi.lib'),
+                      'if errorlevel 1 exit /b 1',
+                      ('"' + $tools.cl + '" /nologo /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"' + $identityObject + '" /Fe"' + $identityOutput + '" "' + $identitySource + '" /link /MACHINE:X64 /SUBSYSTEM:CONSOLE'),
                       'exit /b %errorlevel%'
                     ) -join "`r`n"
                     $commandFile = Join-Path $root 'compile.cmd'
@@ -496,17 +576,21 @@ jobs:
                     Write-Output '::notice title=Windows authority compile scope::Compilation, linking and data-only PE/hash inspection only. No addon import, export invocation, native observation, app/installer, security or account change, artifact upload, cache save or release acceptance.'
                   } catch { Write-Output '::error title=Windows authority compile::Data-only output verification failed; no addon was loaded.'; exit 1 }
 
-            - name: Build exact unpacked payload and actual assisted Setup
+            - name: Build exact non-installing packaged worker
               run: |
                   npm ci --ignore-scripts
                   if ($LASTEXITCODE -ne 0) { exit 1 }
                   node --import tsx --test tests/windows-powershell-path.test.ts
                   if ($LASTEXITCODE -ne 0) { exit 1 }
+                  node --test tests/native/windows-identity-probe/identity-protocol.test.mjs tests/native/windows-identity-probe/busy-protocol.test.mjs tests/hosted-windows-setup/busy-only.test.cjs
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
                   npm run build
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  node tests/native/windows-identity-probe/stage-packaged-setup.mjs bundle
                   if ($LASTEXITCODE -ne 0) { exit 1 }
                   node scripts/package-windows-portable.mjs --dir
                   if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node scripts/staged-artifact-gate.mjs build-setup
+                  node tests/native/windows-identity-probe/stage-packaged-setup.mjs stage
                   if ($LASTEXITCODE -ne 0) { exit 1 }
-            - name: Observe real reviewed Setup install, Finish and independent postimage
-              run: ./tests/hosted-windows-setup/run.ps1
+            - name: Observe ordinary-user packaged worker positive and negative controls
+              run: ./tests/hosted-windows-setup/run.ps1 -BusyOnly
