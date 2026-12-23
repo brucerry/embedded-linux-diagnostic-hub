@@ -15,6 +15,7 @@ import * as reportFileSystem from 'node:fs/promises';
 import { storageError } from '../shared/capture-store';
 import { consoleRpcRequest } from '../shared/console-rpc';
 import { setupWorkerMain } from './setup-worker';
+import { busyObserverArg, observePackagedWin32BusyOnly } from './windows-busy-observer-only';
 import { acknowledgeSetupBoot } from './installation-maintenance';
 import { observeLinuxSetupReadiness } from './linux-setup-readiness';
 import {
@@ -77,7 +78,22 @@ if (launchTiming) {
     launchTiming.mark('main-module-body');
 }
 
-if (process.argv.includes('--diagnostic-hub-setup-worker')) {
+declare const HUB_DIAGNOSTIC_NATIVE_BUSY_ONLY: boolean | undefined;
+if (typeof HUB_DIAGNOSTIC_NATIVE_BUSY_ONLY === 'boolean' &&
+    HUB_DIAGNOSTIC_NATIVE_BUSY_ONLY === true) {
+    // A purpose-built diagnostic bundle cannot enter regular UI or any Setup operation.
+    const quit = () => { app.quit(); };
+    if (process.argv.includes(busyObserverArg) &&
+        !process.argv.includes('--diagnostic-hub-setup-worker')) {
+        void observePackagedWin32BusyOnly(app).then(quit, quietBusyObserverFailure);
+    } else {
+        void app.whenReady().then(quietBusyObserverFailure, quietBusyObserverFailure);
+    }
+    function quietBusyObserverFailure() {
+        process.exitCode = 1;
+        quit();
+    }
+} else if (process.argv.includes('--diagnostic-hub-setup-worker')) {
     void setupWorkerMain(app, shell, dialog)
         .then((code) => app.exit(code))
         .catch((error) => {
