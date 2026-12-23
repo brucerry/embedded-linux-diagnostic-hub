@@ -1,0 +1,169 @@
+name: v0.6.0 Linux Cancel Ubuntu 26.04 stock component presence
+
+on:
+  push:
+    branches:
+      - ci/v060-linux-cancel-stock-groups-ubuntu26-20261223
+
+permissions: {}
+
+jobs:
+  stock-groups:
+    if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.event.repository.private == false && toJSON(github.event.repository.private) == 'false' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-linux-cancel-stock-groups-ubuntu26-20261223' && github.run_attempt == '1' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Hosted Ubuntu 26.04 x64
+        id: expected-runner
+        if: ${{ runner.environment == 'github-hosted' && runner.os == 'Linux' && runner.arch == 'X64' }}
+        run: |
+          exec >/dev/null 2>&1
+          [[ "${GITHUB_REPOSITORY_ID:-}" == 1405501450 ]]
+          /usr/bin/grep -Fxq 'ID=ubuntu' /etc/os-release
+          /usr/bin/grep -Fxq 'VERSION_ID="26.04"' /etc/os-release
+          /usr/bin/grep -Fxq 'VERSION_CODENAME=resolute' /etc/os-release
+          [[ "$(/usr/bin/uname -m)" == x86_64 ]]
+
+      - name: Linked GLib 2.80 plus stock PyGObject and GIO
+        id: glib
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C.UTF-8 /usr/bin/python3 -IB - <<'PY'
+          import gi
+          gi.require_version("GLib", "2.0")
+          gi.require_version("Gio", "2.0")
+          from gi.repository import Gio, GLib
+          if GLib.check_version(2, 80, 0) is not None:
+              raise SystemExit(1)
+          methods = (
+              Gio.SocketClient.new, Gio.UnixSocketAddress.new, Gio.DBusAuthObserver.new,
+              Gio.SimpleIOStream.new, Gio.DBusConnection.new_sync, Gio.DBusConnection.call_sync,
+              Gio.DBusConnection.get_capabilities, Gio.Socket.get_credentials, Gio.Credentials.get_unix_pid,
+              Gio.Credentials.get_unix_user, GLib.Variant, GLib.VariantType.new,
+          )
+          flags = (
+              Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT,
+              Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+              Gio.DBusConnectionFlags.CROSS_NAMESPACE, Gio.DBusCallFlags.NO_AUTO_START,
+          )
+          if not all(map(callable, methods)) or min(map(int, flags)) <= 0 or int(Gio.DBusCapabilityFlags.NONE) != 0:
+              raise SystemExit(1)
+          PY
+
+      - name: GTK3 and ATK bridge packages
+        id: gtk
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          for pkg in libgtk-3-0t64 libatk-bridge2.0-0t64; do
+            [[ "$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg")" == installed ]]
+          done
+          [[ "$(/usr/bin/dpkg-query -W -f='${Version}' libgtk-3-0t64)" == 3.24.52-* ]]
+          [[ "$(/usr/bin/dpkg-query -W -f='${Version}' libatk-bridge2.0-0t64)" == 2.60.0-* ]]
+          [[ -f /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 && -r /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 ]]
+
+      - name: AT-SPI2 package and stock launchers
+        id: atspi
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          for pkg in at-spi2-core; do
+            [[ "$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg")" == installed ]]
+          done
+          [[ "$(/usr/bin/dpkg-query -W -f='${Version}' at-spi2-core)" == 2.60.0-* ]]
+          [[ -f /usr/libexec/at-spi-bus-launcher && -x /usr/libexec/at-spi-bus-launcher ]]
+          [[ -f /usr/libexec/at-spi2-registryd && -x /usr/libexec/at-spi2-registryd ]]
+
+      - name: D-Bus daemon package and stock binary
+        id: dbus
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          for pkg in dbus-daemon; do
+            [[ "$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg")" == installed ]]
+          done
+          [[ -f /usr/bin/dbus-daemon && -x /usr/bin/dbus-daemon ]]
+
+      - name: Xvfb package and stock binary
+        id: xvfb
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          for pkg in xvfb; do
+            [[ "$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg")" == installed ]]
+          done
+          [[ -f /usr/bin/Xvfb && -x /usr/bin/Xvfb ]]
+
+      - name: Xauth package and stock binary
+        id: xauth
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          for pkg in xauth; do
+            [[ "$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg")" == installed ]]
+          done
+          [[ -f /usr/bin/xauth && -x /usr/bin/xauth ]]
+
+      - name: X11 and XRes development packages
+        id: xres-packages
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          for pkg in libx11-dev libxres1 libxres-dev; do
+            [[ "$(/usr/bin/dpkg-query -W -f='${db:Status-Status}' "$pkg")" == installed ]]
+          done
+
+      - name: Stock compiler and pkg-config paths
+        id: build-tools
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          [[ -f /usr/bin/cc && -x /usr/bin/cc ]]
+          [[ -f /usr/bin/pkg-config && -x /usr/bin/pkg-config ]]
+
+      - name: Stock X11 and XRes metadata and declarations
+        id: xres-headers
+        if: ${{ !cancelled() && steps.expected-runner.outcome == 'success' && steps.xres-packages.outcome == 'success' && steps.build-tools.outcome == 'success' }}
+        run: |
+          exec >/dev/null 2>&1
+          /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C.UTF-8 \
+            /usr/bin/pkg-config --exists x11 'xres >= 1.2'
+          /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent LC_ALL=C.UTF-8 \
+            /usr/bin/cc -std=c11 -pedantic-errors -Werror -fsyntax-only -x c - <<'C'
+          #include <X11/Xlib.h>
+          #include <X11/Xutil.h>
+          #include <X11/extensions/XRes.h>
+          static void stock_declarations(void) {
+              (void)&XGetTransientForHint;
+              (void)&XGetWindowAttributes;
+              (void)&XResQueryVersion;
+              (void)&XResQueryClientIds;
+              (void)&XResGetClientPid;
+              (void)&XResClientIdsDestroy;
+              XResClientIdSpec exact = {.client = 0, .mask = XRES_CLIENT_ID_PID_MASK};
+              (void)exact;
+          }
+          C
+
+      - name: Stock groups status only
+        if: ${{ !cancelled() }}
+        env:
+          EXPECTED_RUNNER_RESULT: ${{ steps.expected-runner.outcome }}
+          GLIB_RESULT: ${{ steps.glib.outcome }}
+          GTK_RESULT: ${{ steps.gtk.outcome }}
+          ATSPI_RESULT: ${{ steps.atspi.outcome }}
+          DBUS_RESULT: ${{ steps.dbus.outcome }}
+          XVFB_RESULT: ${{ steps.xvfb.outcome }}
+          XAUTH_RESULT: ${{ steps.xauth.outcome }}
+          XRES_PACKAGES_RESULT: ${{ steps.xres-packages.outcome }}
+          BUILD_TOOLS_RESULT: ${{ steps.build-tools.outcome }}
+          XRES_HEADERS_RESULT: ${{ steps.xres-headers.outcome }}
+        run: |
+          exec >/dev/null 2>&1
+          for result in "$EXPECTED_RUNNER_RESULT" "$GLIB_RESULT" "$GTK_RESULT" "$ATSPI_RESULT" "$DBUS_RESULT" "$XVFB_RESULT" "$XAUTH_RESULT" "$XRES_PACKAGES_RESULT" "$BUILD_TOOLS_RESULT" "$XRES_HEADERS_RESULT"; do
+            [[ "$result" == success ]]
+          done
