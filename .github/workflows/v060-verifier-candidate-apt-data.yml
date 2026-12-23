@@ -1,0 +1,55 @@
+name: GitHub CLI candidate signed-vendor bytes (data only)
+on:
+  push:
+    branches:
+      - ci/v060-verifier-candidate-apt-description-20261223
+permissions:
+  contents: read
+jobs:
+  static-vendor-bytes:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-verifier-candidate-apt-description-20261223' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind three exact data-only diagnostic sources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" -ne 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+          test "$(git rev-parse HEAD^^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git diff-tree --no-commit-id --name-status -r HEAD |
+            diff -u - <(printf 'A\t%s\n' .github/workflows/v060-verifier-candidate-apt-data.yml tests/verifier-candidate-apt-data.diagnostic.py tests/verifier-candidate-apt-data.test.py)
+          test "$(git rev-parse HEAD:tests/verifier-candidate-apt-data.diagnostic.py)" = 1b4044cd2429df9e54a22b16b6dc92668f71d1b1
+          test "$(git hash-object --no-filters -- tests/verifier-candidate-apt-data.diagnostic.py)" = 1b4044cd2429df9e54a22b16b6dc92668f71d1b1
+          test "$(git rev-parse HEAD:tests/verifier-candidate-apt-data.test.py)" = bb7b09501d6baad34b95de6441516493ef1fb9c4
+          test "$(git hash-object --no-filters -- tests/verifier-candidate-apt-data.test.py)" = bb7b09501d6baad34b95de6441516493ef1fb9c4
+      - name: Verify pure input and archive refusal controls
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          /usr/bin/env -i LANG=C LC_ALL=C PATH=/usr/bin:/bin \
+            /usr/bin/python3 -I -B tests/verifier-candidate-apt-data.test.py
+      - name: Compare signed-vendor binary as data without running it
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git hash-object --no-filters -- tests/verifier-candidate-apt-data.diagnostic.py)" = 1b4044cd2429df9e54a22b16b6dc92668f71d1b1
+          exec /usr/bin/env -i LANG=C LC_ALL=C PATH=/usr/bin:/bin \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" RUNNER_TEMP="$RUNNER_TEMP" \
+            HUB_CANDIDATE_PARENT=25940ec4a53b9fc16b681b75ffb31ee156298476 \
+            /usr/bin/python3 -I -B tests/verifier-candidate-apt-data.diagnostic.py
