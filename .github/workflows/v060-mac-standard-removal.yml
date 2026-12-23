@@ -1,0 +1,204 @@
+name: Mac standard owned Trash restoration (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-mac-standard-removal-phases-20261223]
+permissions:
+    contents: read
+jobs:
+    mac:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      appDir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      appDir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Verify immutable source and observer-only delta
+              shell: bash
+              env:
+                  NATIVE_ARCH: ${{ matrix.arch }}
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = macOS
+                  test "$RUNNER_ARCH" = "$(printf '%s' "$NATIVE_ARCH" | tr '[:lower:]' '[:upper:]')"
+                  test "$(id -u)" -ne 0
+                  test "$GITHUB_REF" = refs/heads/ci/v060-mac-standard-removal-phases-20261223
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(node -p 'process.platform + "-" + process.arch')" = "darwin-$NATIVE_ARCH"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-mac-standard-removal.yml tests/fixtures/macos-standard-trash.swift; printf 'M\t%s\n' tests/macos-installer-smoke.mjs)
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:scripts/package-macos.mjs)" = 6fdd3f15d2b6ebfbee370047357f597fcc1d5147
+                  test "$(git hash-object --no-filters -- scripts/package-macos.mjs)" = 6fdd3f15d2b6ebfbee370047357f597fcc1d5147
+                  test "$(git rev-parse HEAD:scripts/verify-macos-package.mjs)" = 63db6870cc666917faffbbf31fa429448ca34e93
+                  test "$(git hash-object --no-filters -- scripts/verify-macos-package.mjs)" = 63db6870cc666917faffbbf31fa429448ca34e93
+                  test "$(git rev-parse HEAD:scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git hash-object --no-filters -- scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git rev-parse HEAD:scripts/generate-macos-icon.mjs)" = eb921f6a16ebd63337b899730c301991133e80c9
+                  test "$(git hash-object --no-filters -- scripts/generate-macos-icon.mjs)" = eb921f6a16ebd63337b899730c301991133e80c9
+                  test "$(git rev-parse HEAD:public/download-run-macos.sh)" = 1bcbfc3f233f6ed7bcb6ab99aacbe941d1a29406
+                  test "$(git hash-object --no-filters -- public/download-run-macos.sh)" = 1bcbfc3f233f6ed7bcb6ab99aacbe941d1a29406
+                  test "$(git rev-parse HEAD:scripts/lib/macos-installer-observation.mjs)" = 978684dd9fb542d11ad4ddfef425f3290eea034c
+                  test "$(git hash-object --no-filters -- scripts/lib/macos-installer-observation.mjs)" = 978684dd9fb542d11ad4ddfef425f3290eea034c
+                  test "$(git rev-parse HEAD:scripts/lib/macos-install-payload-evidence.mjs)" = 6a27a2e44534b0938117ba639e343a8ecab6221a
+                  test "$(git hash-object --no-filters -- scripts/lib/macos-install-payload-evidence.mjs)" = 6a27a2e44534b0938117ba639e343a8ecab6221a
+                  test "$(git rev-parse HEAD:scripts/lib/macos-payload-identity.mjs)" = fbd60dd0b60fbc50980d48978581dac7bdd427af
+                  test "$(git hash-object --no-filters -- scripts/lib/macos-payload-identity.mjs)" = fbd60dd0b60fbc50980d48978581dac7bdd427af
+                  test "$(git rev-parse HEAD:scripts/lib/staged-artifact-gate.mjs)" = 2bf93067e1f17b6adde60ad7c9a6987807675092
+                  test "$(git hash-object --no-filters -- scripts/lib/staged-artifact-gate.mjs)" = 2bf93067e1f17b6adde60ad7c9a6987807675092
+                  test "$(git rev-parse HEAD:tests/macos-install-payload-evidence.test.mjs)" = 50ac88d0d32a1e8c959185ed92bd2ba501afe7b3
+                  test "$(git hash-object --no-filters -- tests/macos-install-payload-evidence.test.mjs)" = 50ac88d0d32a1e8c959185ed92bd2ba501afe7b3
+                  test "$(git rev-parse HEAD:tests/ui/fixtures/report-import-data.ts)" = 59bcac630560753022fcb32d3f469fa10cbd740f
+                  test "$(git hash-object --no-filters -- tests/ui/fixtures/report-import-data.ts)" = 59bcac630560753022fcb32d3f469fa10cbd740f
+                  test "$(git rev-parse HEAD:tests/fixtures/macos-standard-trash.swift)" = f3c85e811eb4ac35f28b6382b05bc60ecc1b74bf
+                  test "$(git hash-object --no-filters -- tests/fixtures/macos-standard-trash.swift)" = f3c85e811eb4ac35f28b6382b05bc60ecc1b74bf
+                  test "$(git rev-parse HEAD:tests/fixtures/macos-native-owned.ts)" = 6f966b36cdbe834e8a072b94f2e77a6c4bf0aab0
+                  test "$(git hash-object --no-filters -- tests/fixtures/macos-native-owned.ts)" = 6f966b36cdbe834e8a072b94f2e77a6c4bf0aab0
+                  test "$(git rev-parse HEAD:tests/macos-installer-smoke.mjs)" = a43281651772925b5c793f243e11ed4139b29d50
+                  test "$(git hash-object --no-filters -- tests/macos-installer-smoke.mjs)" = a43281651772925b5c793f243e11ed4139b29d50
+            - name: Compile native single-item Trash helper
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  d="$(mktemp -d "$RUNNER_TEMP/hub-standard-trash.XXXXXXXX")"
+                  helper="$(cd "$d" && pwd -P)/trash-helper"
+                  xcrun --sdk macosx swiftc -swift-version 5 -framework AppKit tests/fixtures/macos-standard-trash.swift -o "$helper"
+                  printf 'HUB_MAC_TRASH_HELPER=%s\nHUB_MAC_TRASH_HELPER_SHA256=%s\n' "$helper" "$(shasum -a 256 "$helper" | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: node --test tests/macos-install-payload-evidence.test.mjs
+            - run: npm run build
+            - run: npx playwright install chromium
+            - run: node scripts/generate-macos-icon.mjs
+            - name: Build and validate complete native package
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+                  NATIVE_ARCH: ${{ matrix.arch }}
+                  APP_DIR: ${{ matrix.appDir }}
+              run: |
+                  set -euo pipefail
+                  npx electron-builder --mac dir "--$NATIVE_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/package-macos.mjs "release/$APP_DIR/Diagnostic Hub.app" "$NATIVE_ARCH"
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  cd release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+                  shasum -a 256 -c download-run-macos.sh.sha256
+
+            - name: Build and separately select version-only future fixture
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+                  NATIVE_ARCH: ${{ matrix.arch }}
+                  APP_DIR: ${{ matrix.appDir }}
+              run: |
+                  set -euo pipefail
+                  future_dir="$(mktemp -d "$RUNNER_TEMP/hub-mac-future.XXXXXXXX")"
+                  git worktree add --detach "$future_dir" "$GITHUB_SHA"
+                  (
+                    cd "$future_dir"
+                    test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                    npm ci --ignore-scripts
+                    node scripts/verify-shipping-ssh2.cjs
+                    node --input-type=module <<'NODE'
+                  import { readFileSync, writeFileSync } from 'node:fs';
+                  import assert from 'node:assert/strict';
+                  import { inc } from 'semver';
+                  const file = 'package.json', before = readFileSync(file, 'utf8');
+                  const old = JSON.parse(before);
+                  assert.match(old.version, /^\d+\.\d+\.\d+$/);
+                  const next = inc(old.version, 'patch');
+                  const pattern = new RegExp('"version"\\s*:\\s*"' + old.version.replaceAll('.', '\\.') + '"', 'g');
+                  assert.equal([...before.matchAll(pattern)].length, 1);
+                  const changed = before.replace(pattern, (row) => row.replace(old.version, next));
+                  assert.deepEqual(JSON.parse(changed), { ...old, version: next });
+                  writeFileSync(file, changed);
+                  NODE
+                    test "$(git diff --name-only)" = package.json
+                    npm run build
+                    node scripts/generate-macos-icon.mjs
+                    npx electron-builder --mac dir "--$NATIVE_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                    node scripts/package-macos.mjs "release/$APP_DIR/Diagnostic Hub.app" "$NATIVE_ARCH"
+                    test "$(git diff --name-only)" = package.json
+                  )
+                  mkdir release/update-fixture
+                  cp "$future_dir/release/Diagnostic-Hub-macos-$NATIVE_ARCH.zip" "$future_dir/release/Diagnostic-Hub-macos-$NATIVE_ARCH.zip.sha256" "$future_dir/release/macos-build-info-$NATIVE_ARCH.json" release/update-fixture/
+                  cmp package.json <(git show HEAD:package.json)
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  node --input-type=module <<'NODE'
+                  import { execFileSync } from 'node:child_process';
+                  import { readFile, writeFile } from 'node:fs/promises';
+                  import { hashFile } from './scripts/lib/staged-artifact-gate.mjs';
+                  import { inc } from 'semver';
+                  import assert from 'node:assert/strict';
+                  const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+                  const dir = 'release/update-fixture/';
+                  const sourceCommit = git('rev-parse', 'HEAD');
+                  const sourceTree = git('rev-parse', 'HEAD^{tree}');
+                  const baseVersion = JSON.parse(await readFile('package.json')).version;
+                  const futureVersion = inc(baseVersion, 'patch');
+                  const asset = 'Diagnostic-Hub-macos-' + process.arch + '.zip';
+                  const archive = await hashFile(dir + asset, asset);
+                  const infoName = 'macos-build-info-' + process.arch + '.json';
+                  const manifest = await hashFile(dir + infoName, infoName);
+                  const original = JSON.parse(await readFile('release/' + infoName));
+                  const future = JSON.parse(await readFile(dir + manifest.name));
+                  assert.equal(original.commit, sourceCommit);
+                  assert.equal(original.version, baseVersion);
+                  assert.equal(future.commit, sourceCommit);
+                  assert.equal(future.version, futureVersion);
+                  assert.equal(future.sha256, archive.sha256);
+                  assert.notEqual(future.sha256, original.sha256);
+                  assert.equal(await readFile(dir + archive.name + '.sha256', 'utf8'),
+                    archive.sha256 + '  ' + archive.name + '\n');
+                  await writeFile(dir + 'selection.json', JSON.stringify({
+                    sourceCommit, sourceTree, baseVersion, futureVersion,
+                    sourceMode: 'same-source-version-only-diagnostic', archive, manifest,
+                  }) + '\n', { flag: 'wx' });
+                  NODE
+            - name: Verify actual stock update and read preserved synthetic report
+              shell: bash
+              env:
+                  HUB_MAC_UPDATE_WITNESS: '1'
+                  HUB_MAC_REPORT_PRESERVATION: '1'
+                  HUB_MAC_STANDARD_REMOVAL: '1'
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  raw="$(mktemp "$RUNNER_TEMP/hub-report-log.XXXXXXXX")"
+                  marker="$(mktemp "$RUNNER_TEMP/hub-report-env.XXXXXXXX")"
+                  status=0
+                  exec 3> >(LC_ALL=C /usr/bin/awk '/^HUB_MAC_STANDARD_TRASH_REFUSED phase=(entry|fixture-allocation|initial-install|future-selection|update-install|update-readback|reader-prepare|reader-launch|reader-attach|reader-identity|reader-window|report-import|report-readback|reader-close|trash-helper-admission|trash-move|trash-move-readback|trash-restore|trash-restore-readback|evidence) disposition=(failed|app-retained|trash-retained)$/ { if (!sent++) { print; fflush() } }')
+                  GITHUB_ENV="$marker" HUB_MAC_STANDARD_STATUS_FD=3 node --import tsx tests/macos-installer-smoke.mjs > "$raw" 2>&1 || status=$?
+                  exec 3>&-
+                  grep -Ex 'HUB_MAC_STANDARD_TRASH_CORRELATED releaseAcceptance=false' "$raw" || true
+                  test "$status" = 0
+                  grep -qx 'HUB_MAC_STANDARD_TRASH_CORRELATED releaseAcceptance=false' "$raw"

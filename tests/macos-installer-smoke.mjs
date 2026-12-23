@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { constants, write as writeControlStatus } from 'node:fs';
 import { inc } from 'semver';
 import {
     mkdtemp,
@@ -49,6 +50,62 @@ import path from 'node:path';
 import http from 'node:http';
 import { chromium, expect } from '@playwright/test';
 import { zipSync, strToU8 } from 'fflate';
+const standardFailureBranch = 'refs/heads/ci/v060-mac-standard-removal-phases-20261223';
+const standardFailurePhases = new Set([
+    'entry',
+    'fixture-allocation',
+    'initial-install',
+    'future-selection',
+    'update-install',
+    'update-readback',
+    'reader-prepare',
+    'reader-launch',
+    'reader-attach',
+    'reader-identity',
+    'reader-window',
+    'report-import',
+    'report-readback',
+    'reader-close',
+    'trash-helper-admission',
+    'trash-move',
+    'trash-move-readback',
+    'trash-restore',
+    'trash-restore-readback',
+    'evidence',
+]);
+const standardFailureDispositions = new Set(['failed', 'app-retained', 'trash-retained']);
+let standardFailurePhase = 'entry';
+let standardFailureSent = false;
+function markMacStandardPhase(phase) {
+    if (standardFailurePhases.has(phase)) standardFailurePhase = phase;
+}
+async function reportMacStandardFailure(disposition) {
+    const env = process.env;
+    if (standardFailureSent || !standardFailureDispositions.has(disposition) ||
+        process.platform !== 'darwin' || env.HUB_MAC_STANDARD_REMOVAL !== '1' ||
+        env.HUB_MAC_STANDARD_STATUS_FD !== '3' || env.GITHUB_REF !== standardFailureBranch ||
+        env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_RUN_ATTEMPT !== '1' ||
+        env.GITHUB_REPOSITORY !== 'brucerry/embedded-linux-diagnostic-hub' ||
+        env.RUNNER_ENVIRONMENT !== 'github-hosted' || env.RUNNER_OS !== 'macOS')
+        return;
+    standardFailureSent = true; // No repeat even after a reporting failure or timeout.
+    const bytes = Buffer.from('HUB_MAC_STANDARD_TRASH_REFUSED phase=' + standardFailurePhase +
+        ' disposition=' + disposition + '\n', 'ascii');
+    if (bytes.length > 128) return;
+    await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 200);
+        try {
+            // Control FD only. No raw fixture errors, paths, stacks, streams or receipts.
+            writeControlStatus(3, bytes, 0, bytes.length, null, () => {
+                clearTimeout(timer);
+                resolve();
+            });
+        } catch {
+            clearTimeout(timer);
+            resolve();
+        }
+    });
+}
 // Retained publication handles belong to this one invocation; failures do not delete files.
 const publicationHandles = [];
 const fixtureAllocations = [];
@@ -75,6 +132,17 @@ export async function runMacInstallerSmoke() {
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
     const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
     const updateWitness = process.env.HUB_MAC_UPDATE_WITNESS === '1';
+    const reportPreservation = process.env.HUB_MAC_REPORT_PRESERVATION === '1';
+    const standardRemoval = process.env.HUB_MAC_STANDARD_REMOVAL === '1';
+    if (standardRemoval) {
+        assert.ok(reportPreservation);
+        assert.equal(process.env.GITHUB_REF, standardFailureBranch);
+    }
+    if(reportPreservation){
+        assert.ok(updateWitness);
+        assert.equal(process.env.GITHUB_REF, standardRemoval ? standardFailureBranch : 'refs/heads/ci/v060-mac-report-preservation-20261223');
+        assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
+    }
     const offlineBusy = process.env.HUB_MAC_BUSY_WITNESS === '1';
     const ordinaryBusy = process.env.HUB_MAC_ORDINARY_BUSY_WITNESS === '1';
     const memoryWitness = process.env.HUB_MAC_STOCK_MEMORY_WITNESS === '1';
@@ -151,6 +219,7 @@ export async function runMacInstallerSmoke() {
     const verified = () => observation.verify(new Date().toISOString());
     try {
         // The helper resolves its installation directory with pwd -P. Match that native contract.
+        markMacStandardPhase('fixture-allocation');
         root = await allocateMacInstallerFixture(
             path.join(tmpdir(), 'hub-mac-installer-'),
             allocation,
@@ -345,6 +414,7 @@ export async function runMacInstallerSmoke() {
                 ? await observeInputs()
                 : null;
         if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
+        markMacStandardPhase('initial-install');
         result = run();
         assert.equal(result.status, 0, result.stderr + result.stdout);
         const previous = await readFile(path.join(target, 'Contents/Resources/app.asar'));
@@ -421,6 +491,7 @@ export async function runMacInstallerSmoke() {
         await writeFile(path.join(userData, 'preserved.txt'), 'user data');
 
         if (updateWitness) {
+            markMacStandardPhase('future-selection');
             verified(); // Only the full-smoke initial-install stage was run.
             const { extractFile } = await import('@electron/asar');
             const futureRoot = path.resolve('release/update-fixture');
@@ -506,6 +577,36 @@ export async function runMacInstallerSmoke() {
                     assert.equal(st[key], end[key]);
                 return { token: token(st), bytes: bytes.length, sha256: digest(bytes) };
             };
+            // Only a synthetic archived diagnostic, never a user report or a new device request.
+            const reportDirectory=path.join(root,'reports');
+            const reportFile=path.join(reportDirectory,'preserved-diagnostic.json');
+            let reportFixture,reportBefore,reportWitnessBytes;
+            const sampleReport=async()=>{
+                assert.equal(await realpath(reportFile),reportFile);
+                const start=await lstat(reportFile,{bigint:true});
+                assert.ok(start.isFile()&&!start.isSymbolicLink()&&start.uid===BigInt(process.getuid())&&
+                    start.nlink===1n&&(start.mode&0o777n)===0o600n&&start.size>0n&&start.size<=65536n);
+                const fd=await open(reportFile, constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+                try {
+                    const info=await fd.stat({bigint:true});
+                    const stable=x=>[x.dev,x.ino,x.mode,x.uid,x.nlink,x.size,x.mtimeNs,x.ctimeNs];
+                    assert.deepEqual(stable(info),stable(start));
+                    const bytes=Buffer.alloc(Number(start.size)+1);
+                    let n=0;
+                    while(n<bytes.length){const {bytesRead}=await fd.read(bytes,n,bytes.length-n,n);n+=bytesRead;if(!bytesRead)break;}
+                    assert.equal(n,Number(start.size));
+                    assert.deepEqual(stable(await fd.stat({bigint:true})),stable(start));
+                    assert.deepEqual(stable(await lstat(reportFile,{bigint:true})),stable(start));
+                    return {token:token(start),bytes:n,sha256:digest(bytes.subarray(0,n)),mode:Number(start.mode&0o777n),mtimeNs:String(start.mtimeNs),ctimeNs:String(start.ctimeNs)};
+                }finally{await fd.close();}
+            };
+            if(reportPreservation){
+                ({REPORT_IMPORT_A:reportFixture}=await import('./ui/fixtures/report-import-data.ts'));
+                await mkdir(reportDirectory,{mode:0o700});
+                assert.equal(await realpath(reportDirectory),reportDirectory);
+                await writeFile(reportFile,JSON.stringify(reportFixture),{flag:'wx',mode:0o600});
+                reportBefore=await sampleReport();
+            }
             const first = await snapshotBundle();
             assert.deepEqual(macPayloadIdentity(first.rows), original.payloadIdentity);
             const beforeProfile = await sampleProfile();
@@ -552,11 +653,214 @@ export async function runMacInstallerSmoke() {
             };
             const futureInputs = await observeFuture();
             assert.equal(futureInputs.shippingBuildInfo.version, selected.futureVersion);
+            markMacStandardPhase('update-install');
             const upgraded = run({}, ['--no-launch'], 'success', false, selected.futureVersion);
             assert.deepEqual(status(upgraded), { exitCode: 0, signal: null, error: null });
             assert.match(upgraded.stdout, /^No launch requested\.$/m);
+            markMacStandardPhase('update-readback');
             assert.deepEqual(await observeFuture(), futureInputs);
             const second = await snapshotBundle();
+            if(reportPreservation){
+                assert.deepEqual(await sampleReport(),reportBefore);
+                assert.deepEqual(await sampleProfile(),beforeProfile);
+                markMacStandardPhase('reader-prepare');
+                const { _electron, expect: check }=await import('@playwright/test');
+                const executable=path.join(target,'Contents/MacOS/Diagnostic Hub');
+                const asar=path.join(target,'Contents/Resources/app.asar');
+                const readerHome=path.join(root,'report-reader-home');
+                await mkdir(readerHome,{mode:0o700});
+                const allowed=new Set(['PATH','TMPDIR','USER','LOGNAME','LANG','LC_ALL']);
+                const appEnv=Object.fromEntries(Object.entries(process.env).filter(([k,v])=>allowed.has(k)&&typeof v==='string'));
+                const ownedAPI = standardRemoval ? await import('./fixtures/macos-native-owned.ts') : null;
+                const captures = path.join(root, 'standard-removal-observer');
+                if (ownedAPI) await mkdir(captures,{mode:0o700});
+                const ownedDesktop = ownedAPI ? new ownedAPI.OwnedDesktop({
+                    executable,
+                    profile:userData,
+                    artifactsDir:captures,
+                    offline:false,
+                    env:{...appEnv,HOME:readerHome},
+                    deadline:performance.now()+180000,
+                }) : null;
+                let owned=false,quitRequests=0,possibleOwnedApp=false;
+                let normalClose;
+                try{
+                markMacStandardPhase('reader-launch');
+                const desktop=ownedDesktop ?? await _electron.launch({executablePath:executable,args:['--user-data-dir='+userData],env:{...appEnv,HOME:readerHome},chromiumSandbox:true,timeout:30000});
+                if (ownedDesktop) possibleOwnedApp=true; // Set before any possible process acquisition.
+                const child=ownedDesktop ? ownedDesktop.launch() : desktop.process();
+                const exited=ownedDesktop ? null : new Promise(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
+                const closed=ownedDesktop ? null : new Promise(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
+                markMacStandardPhase('reader-attach');
+                if (ownedDesktop) await ownedDesktop.attach();
+                normalClose=async()=>{
+                    assert.ok(owned && quitRequests===0);quitRequests++;
+                    if (ownedDesktop) {
+                        const prequit=ownedDesktop.snapshot();
+                        assert.equal(prequit.pid, child.pid);
+                        assert.equal(prequit.reason,null);
+                        assert.equal(prequit.attachReturned,true);
+                        for (const key of ['quitIntent','exitObserved','closeObserved']) assert.equal(prequit[key],false);
+                        for (const key of ['genericPending','shutdownPending','mainPendingCount','publicationFDCount','mainPending']) assert.equal(prequit[key],0);
+                        const receipt=path.join(captures,'standard-removal-prequit.json');
+                        const bytes=Buffer.from(JSON.stringify({kind:'standard-removal-prequit',...context,runId,runAttempt,pid:child.pid})+'\n');
+                        await writeFile(receipt,bytes,{flag:'wx',mode:0o600});
+                        assert.equal(await realpath(receipt),receipt);
+                        const first=await lstat(receipt,{bigint:true});
+                        assert.ok(first.isFile()&&first.nlink===1n);
+                        assert.deepEqual(await readFile(receipt),bytes);
+                        const after=await lstat(receipt,{bigint:true});
+                        for(const key of ['dev','ino','mode','size','mtimeNs','ctimeNs']) assert.equal(first[key],after[key]);
+                        ownedDesktop.owner.preQuitReceiptVerified=true;
+                        await ownedDesktop.normalQuit({disconnectRendererFirst:true});
+                        const state=ownedDesktop.snapshot();
+                        assert.equal(state.pid,child.pid);
+                        assert.equal(state.reason,null);
+                        assert.equal(state.exitCode,0);
+                        assert.equal(state.signal,null);
+                        assert.ok(state.exitObserved&&state.closeObserved&&state.quitScheduledAck&&state.quitComplete);
+                        return;
+                    }
+                    let timer;
+                    try{
+                        const result=await Promise.race([(async()=>{
+                            await desktop.evaluate(({app})=>{setImmediate(()=>app.quit());});
+                            return {exit:await exited,close:await closed,quitRequests};
+                        })(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('normal-close-unverified')),15000);})]);
+                        assert.deepEqual(result,{exit:{code:0,signal:null},close:{code:0,signal:null},quitRequests:1});
+                        return result;
+                    }finally{clearTimeout(timer);}
+                };
+                    markMacStandardPhase('reader-identity');
+                    const live=await desktop.evaluate(({app})=>({pid:process.pid,packaged:app.isPackaged,version:app.getVersion(),profile:app.getPath('userData'),executable:process.execPath,asar:app.getAppPath(),noSandbox:app.commandLine.hasSwitch('no-sandbox'),home:process.env.HOME}));
+                    assert.ok(Number.isSafeInteger(child.pid)&&child.pid>0&&live.pid===child.pid);
+                    assert.equal(live.packaged,true);assert.equal(live.version,selected.futureVersion);assert.equal(live.home,readerHome);
+                    assert.equal(live.profile,userData);assert.equal(await realpath(live.profile),userData);
+                    assert.equal(live.executable,executable);assert.equal(await realpath(executable),executable);
+                    assert.equal(live.asar,asar);assert.equal(await realpath(asar),asar);assert.equal(live.noSandbox,false);
+                    owned=true;
+                    markMacStandardPhase('reader-window');
+                    const page=ownedDesktop ? await ownedDesktop.firstWindow() : await desktop.firstWindow({timeout:30000});
+                    page.setDefaultTimeout(10000);
+                    await check(page.getByText('NOT CONNECTED',{exact:true})).toBeVisible({timeout:30000});
+                    markMacStandardPhase('report-import');
+                    await page.getByLabel('Import diagnostic report',{exact:true}).setInputFiles(reportFile);
+                    await check(page.getByText('IMPORTED REPORT',{exact:true})).toBeVisible();
+                    await check(page.getByText('Snapshot: '+reportFixture.endpoint,{exact:true})).toBeVisible();
+                    markMacStandardPhase('report-readback');
+                    await page.locator('.primary-nav').getByRole('button',{name:/^Diagnostics \d+$/}).click();
+                    await page.locator('.probe-card').filter({has:page.getByRole('heading',{name:'Kernel & architecture',exact:true})}).click();
+                    const dialog=page.getByRole('dialog',{name:'Kernel & architecture',exact:true});
+                    await check(dialog.getByText('Imported evidence',{exact:true})).toBeVisible();
+                    assert.equal(await dialog.locator('.evidence-output').textContent(),reportFixture.results[0].stdout);
+                    await check(dialog.getByText('Output was truncated. This report contains only the retained output.',{exact:true})).toBeVisible();
+                    markMacStandardPhase('reader-close');
+                    await normalClose();
+                    if (standardRemoval) {
+                        markMacStandardPhase('trash-helper-admission');
+                        const helperPath = process.env.HUB_MAC_TRASH_HELPER;
+                        assert.ok(helperPath && path.isAbsolute(helperPath));
+                        assert.equal(await realpath(helperPath), helperPath);
+                        const helperBefore = await hashFile(helperPath);
+                        assert.equal(helperBefore.sha256, process.env.HUB_MAC_TRASH_HELPER_SHA256);
+                        const token = (s) => String(BigInt.asUintN(32, s.dev)) + ':' + s.ino;
+                        const originalParent = path.dirname(target);
+                        const parentBefore = await lstat(originalParent, {bigint:true});
+                        const bundleBefore = await lstat(target, {bigint:true});
+                        const exactRows = await inventoryMacPayload(target);
+                        const invoke = async (mode, extra=[]) => {
+                            let timer, helper, observedClose=false;
+                            try {
+                                const bytes = await new Promise((resolve, reject) => {
+                                    helper = spawn(helperPath, [
+                                        mode, root, target, token(bundleBefore), token(parentBefore), ...extra,
+                                    ], {shell:false, stdio:['ignore','pipe','ignore']});
+                                    const chunks=[];
+                                    let bytes=0;
+                                    helper.stdout.on('data', (b) => {
+                                        bytes += b.length;
+                                        if (bytes > 4096) reject(Error('trash-helper-output-bound'));
+                                        else chunks.push(b);
+                                    });
+                                    helper.stdout.once('error', () => reject(Error('trash-helper-output')));
+                                    helper.once('error', () => reject(Error('trash-helper-spawn')));
+                                    helper.once('close', (code,signal) => {
+                                        observedClose=true;
+                                        if (code === 0 && signal === null && bytes <= 4096) resolve(Buffer.concat(chunks));
+                                        else reject(Error('trash-helper-close'));
+                                    });
+                                    timer=setTimeout(() => reject(Error('trash-helper-deadline')),15000);
+                                });
+                                return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+                            } catch (error) {
+                                if (helper && !observedClose) {
+                                    clearTimeout(timer);
+                                    try {
+                                        await reportMacStandardFailure('trash-retained');
+                                        console.error('HUB_MAC_STANDARD_TRASH_RETAINED_UNCONFIRMED');
+                                    } finally {
+                                        await ownedAPI.parkRetained({helper,root,target,mode});
+                                    }
+                                }
+                                throw error;
+                            } finally {
+                                clearTimeout(timer);
+                            }
+                        };
+                        markMacStandardPhase('trash-move');
+                        const moved = await invoke('trash');
+                        markMacStandardPhase('trash-move-readback');
+                        assert.deepEqual(Object.keys(moved).sort(), ['kind','path','token','trashRootToken']);
+                        assert.equal(moved.kind, 'owned-trash');
+                        assert.equal(moved.token, token(bundleBefore));
+                        assert.match(moved.trashRootToken,/^[0-9]+:[1-9][0-9]*$/);
+                        assert.ok(path.isAbsolute(moved.path));
+                        assert.equal(await realpath(moved.path), moved.path);
+                        await assert.rejects(lstat(target), {code:'ENOENT'});
+                        assert.equal(token(await lstat(moved.path,{bigint:true})), token(bundleBefore));
+                        assert.deepEqual(await inventoryMacPayload(moved.path), exactRows);
+                        assert.deepEqual(await sampleReport(), reportBefore);
+                        assert.deepEqual(await sampleProfile(), beforeProfile);
+                        markMacStandardPhase('trash-restore');
+                        const restored = await invoke('restore',[moved.path,moved.trashRootToken]);
+                        markMacStandardPhase('trash-restore-readback');
+                        assert.deepEqual(restored,{kind:'owned-restore',token:token(bundleBefore)});
+                        await assert.rejects(lstat(moved.path), {code:'ENOENT'});
+                        assert.equal(token(await lstat(target,{bigint:true})), token(bundleBefore));
+                        assert.equal(token(await lstat(originalParent,{bigint:true})), token(parentBefore));
+                        assert.deepEqual(await inventoryMacPayload(target), exactRows);
+                        assert.deepEqual(await hashFile(helperPath), helperBefore);
+                    }
+                    assert.deepEqual(await sampleReport(),reportBefore);
+                    assert.deepEqual(await sampleProfile(),beforeProfile);
+                    markMacStandardPhase('evidence');
+                    const witness={kind:'mac-report-preservation-diagnostic',version,sourceCommit,sourceTree,runId,runAttempt,
+                        baseArchive:archive,futureArchive:selected.archive,report:reportBefore,profile:beforeProfile,
+                        stockReader:true,ordinaryClose:true,...(standardRemoval?{standardTrashRoundTrip:true}:{}),releaseAcceptance:false};
+                    const out=Buffer.from(JSON.stringify(witness)+'\n');
+                    assert.ok(out.length<=65536);
+                    reportWitnessBytes=out;
+                }catch(error){
+                    if (standardRemoval && possibleOwnedApp) {
+                        let retired=false;
+                        try {
+                            const state=ownedDesktop.snapshot();
+                            retired=state.reason===null&&state.exitObserved===true&&state.closeObserved===true&&
+                                state.exitCode===0&&state.signal===null&&state.quitScheduledAck===true&&state.quitComplete===true;
+                        } catch {/* Unknown observation remains retained. */}
+                        if (!retired) {
+                            try {
+                                await reportMacStandardFailure('app-retained');
+                                console.error('HUB_MAC_STANDARD_APP_RETAINED_UNCONFIRMED');
+                            } finally {
+                                await ownedAPI.parkRetained({ownedDesktop,root,target});
+                            }
+                        }
+                    }
+                    if(!standardRemoval&&owned&&quitRequests===0)try{await normalClose();}catch{/* no force or second quit */}
+                    throw error;
+                }
+            }
             const localRetainedStages = (await readdir(directory)).filter(
                 (name) => name.startsWith('.DiagnosticHub-stage.') || name === 'previous.app',
             );
@@ -622,6 +926,13 @@ export async function runMacInstallerSmoke() {
                     releaseAcceptance: false,
                 }),
             );
+            if(reportPreservation){
+                assert.ok(reportWitnessBytes);
+                const file=path.join(root,'report-preservation.json');
+                await writeFile(file,reportWitnessBytes,{flag:'wx',mode:0o600});
+                assert.deepEqual(await readFile(file),reportWitnessBytes);
+                console.log(standardRemoval ? 'HUB_MAC_STANDARD_TRASH_CORRELATED releaseAcceptance=false' : 'HUB_MAC_REPORT_PRESERVATION_CORRELATED releaseAcceptance=false');
+            }
             return;
         }
 
@@ -1432,6 +1743,7 @@ export async function runMacInstallerSmoke() {
         verified();
         observation.complete(new Date().toISOString());
     } catch (error) {
+        if (standardRemoval) throw error; // Never publish generic evidence or touch retained fixture.
         failure = error;
         observation.fail(new Date().toISOString());
     }
@@ -1479,5 +1791,11 @@ export async function runMacInstallerSmoke() {
     if (failure) throw failure;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-    await runMacInstallerSmoke();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    try {
+        await runMacInstallerSmoke();
+    } catch (error) {
+        try { await reportMacStandardFailure('failed'); } catch { /* Keep the original refusal. */ }
+        throw error;
+    }
+}
