@@ -72,6 +72,12 @@ export async function runMacInstallerSmoke() {
     assert.equal(original.version, version);
     if (process.env.GITHUB_SHA) assert.equal(process.env.GITHUB_SHA, sourceCommit);
     const context = { version, sourceCommit, sourceTree };
+    const runtimeReplay = process.env.HUB_MAC_RUNTIME_REPLAY === '1';
+    if (runtimeReplay) {
+        assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-macos-runtime-replay-20261223');
+        assert.equal(process.env.GITHUB_RUN_ATTEMPT, '1');
+        assert.ok(process.env.GITHUB_ENV);
+    }
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
     const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
     const updateWitness = process.env.HUB_MAC_UPDATE_WITNESS === '1';
@@ -86,6 +92,7 @@ export async function runMacInstallerSmoke() {
     const busyWitness = offlineBusy || ordinaryBusy;
     assert.ok(
         [
+            runtimeReplay,
             repairWitness,
             witnessEnabled,
             updateWitness,
@@ -97,7 +104,7 @@ export async function runMacInstallerSmoke() {
     );
     const runId = process.env.GITHUB_RUN_ID;
     const runAttempt = process.env.GITHUB_RUN_ATTEMPT;
-    if (witnessEnabled || repairWitness || updateWitness || busyWitness || memoryWitness) {
+    if (runtimeReplay || witnessEnabled || repairWitness || updateWitness || busyWitness || memoryWitness) {
         assert.match(runId ?? '', /^[1-9][0-9]{0,31}$/);
         assert.match(runAttempt ?? '', /^[1-9][0-9]{0,31}$/);
     }
@@ -341,12 +348,44 @@ export async function runMacInstallerSmoke() {
             return { archiveInput, helper: helperInput };
         };
         const inputs =
-            witnessEnabled || repairWitness || updateWitness || busyWitness || memoryWitness
+            runtimeReplay || witnessEnabled || repairWitness || updateWitness || busyWitness || memoryWitness
                 ? await observeInputs()
                 : null;
         if (inputs) await assert.rejects(lstat(target), { code: 'ENOENT' });
         result = run();
         assert.equal(result.status, 0, result.stderr + result.stdout);
+        if (runtimeReplay) {
+            // Narrow real stock install only; do not enter legacy destructive/busy fixtures.
+            assert.equal(result.signal, null);
+            assert.equal(result.error, undefined);
+            assert.deepEqual(await observeInputs(), inputs);
+            const lane = 'darwin-' + arch;
+            const payloadIdentity = macPayloadIdentity(await inventoryMacPayload(target));
+            inspectMacInstallPayload({
+                kind: 'macos-helper-install-payload/v1',
+                initialBundleAbsent: true,
+                installMode: 'fixture-mediated-no-launch',
+                ...inputs,
+                helperReturn: { exitCode: result.status, signal: result.signal, error: null },
+                shippingBuildInfo: original,
+                installedPayload: {
+                    schemaVersion: 1,
+                    kind: 'macos-installed-payload-sample',
+                    caseId: initialInstallCase,
+                    ...context,
+                    archive,
+                    payloadIdentity,
+                    qualification: false,
+                },
+            }, { id: initialInstallCase }, { ...context, lane, artifacts });
+            assert.equal(await realpath(target), target);
+            await writeFile(process.env.GITHUB_ENV,
+                'HUB_TEST_EXECUTABLE=' + target + '/Contents/MacOS/Diagnostic Hub\n' +
+                'HUB_MAC_INSTALLED_APP=' + target + '\n',
+                { flag: 'wx', mode: 0o600 });
+            verified();
+            return; // Keep only the owned installed bundle for the separate native identity child.
+        }
         const previous = await readFile(path.join(target, 'Contents/Resources/app.asar'));
         if (witnessEnabled) {
             assert.deepEqual(

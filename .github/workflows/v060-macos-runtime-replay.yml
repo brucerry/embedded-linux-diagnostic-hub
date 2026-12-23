@@ -1,0 +1,84 @@
+name: Mac same-job runtime replay (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-macos-runtime-replay-20261223]
+permissions:
+    contents: read
+jobs:
+    native:
+        if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      appDir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      appDir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Bind diagnostic source, product parent and architecture
+              shell: bash
+              env:
+                  NATIVE_ARCH: ${{ matrix.arch }}
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-runtime-replay-20261223
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(node -p 'process.platform + "-" + process.arch')" = "darwin-$NATIVE_ARCH"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n'                     .github/workflows/v060-macos-runtime-replay.yml                     scripts/lib/staged-mac-product-runtime-profile.mjs                     scripts/macos-diagnostic-runtime-replay.mjs; printf 'M\t%s\n' tests/macos-installer-smoke.mjs)
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:scripts/package-macos.mjs)" = 6fdd3f15d2b6ebfbee370047357f597fcc1d5147
+                  test "$(git rev-parse HEAD:scripts/verify-macos-package.mjs)" = 63db6870cc666917faffbbf31fa429448ca34e93
+                  test "$(git rev-parse HEAD:scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git rev-parse HEAD:scripts/generate-macos-icon.mjs)" = eb921f6a16ebd63337b899730c301991133e80c9
+                  test "$(git rev-parse HEAD:tests/macos-installer-smoke.mjs)" = 768937a6f370609ea54892fbe53e7813864b987e
+                  test "$(git rev-parse HEAD:tests/staged-artifact-native.mts)" = 6aef2d38c21f5df172292be02102ddce6ab95ef6
+                  test "$(git rev-parse HEAD:scripts/lib/staged-artifact-gate.mjs)" = 2bf93067e1f17b6adde60ad7c9a6987807675092
+                  test "$(git rev-parse HEAD:scripts/lib/staged-mac-runtime.mjs)" = aee0b6ddb5d022882ab2d7baee0bf364e29a3dad
+                  test "$(git rev-parse HEAD:scripts/lib/bounded-receipt-json.mjs)" = 917bcd960b79205f6de8462d09eb3b36335f3cf9
+                  test "$(git rev-parse HEAD:scripts/lib/macos-release.mjs)" = 0ad8e8c99bd7db6c19e5becb415d6b339e9f4aef
+                  test "$(git rev-parse HEAD:public/download-run-macos.sh)" = 1bcbfc3f233f6ed7bcb6ab99aacbe941d1a29406
+                  test "$(git rev-parse HEAD:scripts/lib/macos-installer-observation.mjs)" = 978684dd9fb542d11ad4ddfef425f3290eea034c
+                  test "$(git rev-parse HEAD:scripts/lib/macos-install-payload-evidence.mjs)" = 6a27a2e44534b0938117ba639e343a8ecab6221a
+                  test "$(git rev-parse HEAD:scripts/lib/macos-payload-identity.mjs)" = fbd60dd0b60fbc50980d48978581dac7bdd427af
+                  test "$(git rev-parse HEAD:scripts/macos-diagnostic-runtime-replay.mjs)" = 466733d0f7187b228e6aedb95020d91939fd48b2
+                  test "$(git rev-parse HEAD:scripts/lib/staged-mac-product-runtime-profile.mjs)" = 482e572725bd8ddafe56e0da2c6fdedea5321550
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run build
+            - run: npx playwright install chromium
+            - run: node scripts/generate-macos-icon.mjs
+            - name: Build the actual native archive and helper
+              shell: bash
+              env:
+                  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+                  NATIVE_ARCH: ${{ matrix.arch }}
+                  APP_DIR: ${{ matrix.appDir }}
+              run: |
+                  set -euo pipefail
+                  npx electron-builder --mac dir "--$NATIVE_ARCH" --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.icon=release/macos-icon.png
+                  node scripts/package-macos.mjs "release/$APP_DIR/Diagnostic Hub.app" "$NATIVE_ARCH"
+                  npm run package:launchers
+                  cmp public/download-run-macos.sh release/download-run-macos.sh
+                  cd release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+                  shasum -a 256 -c download-run-macos.sh.sha256
+            - name: Observe narrow stock installation and separate actual installed runtime, then replay
+              shell: bash
+              run: node scripts/macos-diagnostic-runtime-replay.mjs
