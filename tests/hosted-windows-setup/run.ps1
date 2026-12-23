@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-setup-identity-detail-20261223' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-assisted-native-recheck-phases-20261223' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -245,7 +245,59 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 Write-Output $line
             }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_FINISH_SAMPLE sample=[1-5] root=(?:live|exited|unknown|identity-mismatch) reason=(?:root-exited|no-root-dialog|ambiguous-root-dialog|sampled|sampling-failure|unknown) association=(?:owned-root-dialog|other) id1=(?:0|1|2plus) label=(?:finish|close|install|next|cancel|back|other) enabled=(?:yes|no|unknown) class=(?:button|other) progress=(?:yes|no) review=(?:yes|no) topology=(?:not-applicable|owner-linked-modal-like|owner-linked-other|no-pair-link-observed|many-unclassified|unstable)$' -or
-                $line -cmatch '^HUB_ASSISTED_SETUP_WORKER_DETAIL status=(?:reported|pending|unconfirmed|conflicting|not-reported|unknown) launch=(?:launch-error|exit-zero|exit-nonzero|unknown) response=(?:unconfirmed|not-visible|unbound|mismatch|ambiguous|current-invalid|current-not-ok|current-ok|unknown) stage=(?:unknown|platform-elevation|profile-singleton|ready|context|transaction|post-transaction|response-write|txn-review|txn-lock|txn-recheck|txn-space|txn-verify-source|txn-uninstaller|txn-stage-meta|txn-copy|txn-verify-stage|txn-activate|txn-integrate|txn-release|lock-parent|lock-work|lock-existing|lock-owner-live|lock-stale-remove|lock-identity|lock-create|lock-write|lock-sync|lock-close|identity-root|identity-image|identity-spawn|identity-timeout|identity-nonzero|identity-query|identity-module|identity-time|identity-serialize|identity-nonjson|identity-shape|identity-pid|identity-path|identity-time-reply|identity-absent|identity-self-path|identity-lock-serialize)$' -or
+                $line -cmatch '^HUB_ASSISTED_SETUP_WORKER_DETAIL status=(?:reported|pending|unconfirmed|conflicting|not-reported|unknown) launch=(?:launch-error|exit-zero|exit-nonzero|unknown) response=(?:unconfirmed|not-visible|unbound|mismatch|ambiguous|current-invalid|current-not-ok|current-ok|unknown) stage=(?:unknown|platform-elevation|profile-singleton|ready|context|transaction|post-transaction|response-write|txn-review|txn-lock|txn-recheck|txn-space|txn-verify-source|txn-uninstaller|txn-stage-meta|txn-copy|txn-verify-stage|txn-activate|txn-integrate|txn-release|lock-parent|lock-work|lock-existing|lock-owner-live|lock-stale-remove|lock-identity|lock-create|lock-write|lock-sync|lock-close|identity-root|identity-image|identity-spawn|identity-timeout|identity-nonzero|identity-query|identity-module|identity-time|identity-serialize|identity-nonjson|identity-shape|identity-pid|identity-path|identity-time-reply|identity-absent|identity-self-path|identity-lock-serialize|txn-recheck-busy-query|txn-recheck-busy-timeout|txn-recheck-busy-json|txn-recheck-busy-paths|txn-recheck-busy-uninspectable|txn-recheck-busy-compare|txn-recheck-busy-live|txn-recheck-probe|txn-recheck-token|txn-recheck-recovery|txn-recheck-owned|txn-recheck-inventory) -or
+                $line -cmatch '^HUB_ASSISTED_SETUP_FINISH_CALLBACKS reviewAttempted=(?:yes|no|unknown) reviewReturned=(?:yes|no|unknown) reviewLeave=(?:yes|no|unknown) installWorkerOk=(?:yes|no|unknown) finishAttempted=(?:yes|no|unknown) finishLeave=(?:yes|no|unknown) stream=(?:reported|pending|unconfirmed|unknown) workerFailure=(?:status-not-zero|response-not-ok|both|conflicting|not-reported|unknown)$' -or
+                $line -cmatch '^HUB_ASSISTED_SETUP_FINISH_PHASE (?:page-observed|callback-guard-passed|action-returned)$') {
+                Write-Output $line
+            }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_STARTUP_TEXT subtype=(?:zero-unconfirmed|timeout|window-invalid|access-denied|other)$') { Write-Output $line }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_STARTUP (?:sample=(?:[1-9]|10) category=(?:absent|welcome|owned-unclassified|nsis-verifying|nsis-unpacking|text-timeout)|fault=(?:SETUP_CREATED_PROCESS_REQUIRED|SETUP_CAPABILITY_REQUIRED|SETUP_CONTROL_STORAGE_REQUIRED|SETUP_WINDOW_ENUMERATION_LIMIT|SETUP_DIALOG_CHANGED|SETUP_CLASS_UNCONFIRMED|SETUP_CALLBACK_UNCONFIRMED|SETUP_CONTROL_CHANGED|SETUP_CONTROL_LIMIT|SETUP_CONTROL_PROCESS_CHANGED|SETUP_CONTROL_REPEATED|SETUP_CONTROL_ID_BOUND|SETUP_CONTROL_STYLE_UNCONFIRMED|SETUP_CONTROL_TEXT_UNCONFIRMED|SETUP_CONTROL_TEXT_BOUND|SETUP_DIALOG_ENUMERATION_UNCONFIRMED|SETUP_ROOT_ENDED_DURING_SAMPLE|SETUP_CONTROL_SAMPLE_LIMIT|CANCELLED_RETAINED|ERR_ASSERTION|OTHER))$') {
+                Write-Output $line
+            }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_(?:CHILD_PHASE (?:entered|standard-profile|desktop|desktop-verified|node-start)|NODE_PHASE (?:preflight|native-pin|native-launch|welcome-body|application-location|options-maintenance|review|finish|normal-exit|callback-retirement|handle-release|postimage|integrations)|FAILURE phase=[a-z-]{1,32} code=[A-Z0-9_]{1,88})$') {
+                Write-Output $line
+            }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_BOOTSTRAP (?:entered|script-entered|staged-source-visible|child-parser-refused|child-parser-passed|staged-config-verified|PSSecurityException|UnauthorizedAccessException|ParseException|ParameterBindingException|ItemNotFoundException|source-unavailable|Other)$') {
+                Write-Output $line
+                if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP entered') { $bootEntered=$true }
+                if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP script-entered') { $scriptEntered=$true }
+                if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP child-parser-passed') { $bootParsed=$true }
+                if ($i -eq 0 -and $line -ceq 'HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified') { $configVerified=$true }
+            }
+            if ($i -eq 0 -and (($ProbeOnly -and $line -ceq 'HUB_ASSISTED_SETUP_DESKTOP_PREFLIGHT_VERIFIED') -or
+                (-not $ProbeOnly -and $line -cmatch '^HUB_ASSISTED_SETUP_DIAGNOSTIC \{[a-zA-Z0-9{}:"_. ,-]{100,1600}\}$'))) {
+                $outcome++; Write-Output $line
+            }
+            $tasks[$i]=$channels[$i].ReadLineAsync()
+        }
+        if ($done[0] -and $done[1] -and $child.HasExited) { break }
+        Start-Sleep -Milliseconds 80
+    }
+    $phase='observe-terminal'
+    if (-not $child.HasExited -or $child.Id -ne $pidObserved -or
+        $child.StartTime.ToUniversalTime().Ticks -ne $birth) {
+        Write-Output 'HUB_ASSISTED_SETUP_HOST_PHASE child-exit-unverified'
+        throw 'Owned observation deadline; no forced termination.'
+    }
+    $cleanExit=$done[0] -and $done[1]
+    Write-Output ('HUB_ASSISTED_SETUP_HOST_EXIT code='+$child.ExitCode+' streamsClosed='+[int]$cleanExit)
+    if (-not $cleanExit -or $child.ExitCode -ne 0 -or $unexpectedError -or $outcome -ne 1 -or
+        -not $bootEntered -or -not $scriptEntered -or -not $bootParsed -or -not $configVerified) {
+        throw 'No successful observation.'
+    }
+    if ($ProbeOnly) { Write-Output 'HUB_ASSISTED_SETUP_CONFIG_HANDSHAKE_PREFLIGHT_VERIFIED_NO_PACKAGE' }
+} catch {
+    Write-Output ('HUB_ASSISTED_SETUP_HOST_FAILURE stage='+$phase)
+    throw 'Assisted setup diagnostic did not pass.'
+} finally {
+    if ($null -ne $child) { $child.Dispose() }
+    if ($null -ne $account -and ($cleanExit -or $null -eq $child)) {
+        Remove-LocalUser -SID $account.SID -ErrorAction Stop
+    }
+    # Unknown live effects are retained on disposable host until expiry; no kill or deletion.
+    $password.Dispose()
+}
+ -or
                 $line -cmatch '^HUB_ASSISTED_SETUP_FINISH_CALLBACKS reviewAttempted=(?:yes|no|unknown) reviewReturned=(?:yes|no|unknown) reviewLeave=(?:yes|no|unknown) installWorkerOk=(?:yes|no|unknown) finishAttempted=(?:yes|no|unknown) finishLeave=(?:yes|no|unknown) stream=(?:reported|pending|unconfirmed|unknown) workerFailure=(?:status-not-zero|response-not-ok|both|conflicting|not-reported|unknown)$' -or
                 $line -cmatch '^HUB_ASSISTED_SETUP_FINISH_PHASE (?:page-observed|callback-guard-passed|action-returned)$') {
                 Write-Output $line
