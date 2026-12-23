@@ -1,0 +1,582 @@
+"""Two directly launched, isolated AppImage opens. Diagnostic only; never kill an app."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import time
+
+NAME = "Diagnostic-Hub-linux-x64.AppImage"
+PARENT = "25940ec4a53b9fc16b681b75ffb31ee156298476"
+BRANCH = "refs/heads/ci/v060-appimage-offline-reopen-xres-20261223"
+PID = re.compile(rb"[1-9][0-9]{0,8}")
+BIRTH = re.compile(rb"[1-9][0-9]{0,19}")
+WINDOW = re.compile(rb"[1-9][0-9]{0,19}\n")
+NETNS = re.compile(r"net:\[[1-9][0-9]{0,19}\]")
+OID = re.compile(r"[0-9a-f]{40}")
+DIGEST = re.compile(r"[0-9a-f]{64}")
+FILE_FIELDS = ("st_dev", "st_ino", "st_uid", "st_mode", "st_nlink",
+               "st_size", "st_mtime_ns", "st_ctime_ns")
+UID = os.getuid()
+phase = "admission"
+escrow = []
+native_started = False
+native_retired = False
+
+
+def retain(item):
+    escrow.append(item)
+    return item
+
+
+def drop(item):
+    escrow.remove(item)
+
+
+def close_fd(fd):
+    os.close(fd)
+    drop(fd)
+
+
+def need(ok):
+    if not ok:
+        raise ValueError("offline AppImage observation refused")
+
+
+def stamp(s, fields=FILE_FIELDS):
+    return tuple(getattr(s, field) for field in fields)
+
+
+def stable_file(file, maximum, retain=False):
+    need(file.resolve(strict=True) == file)
+    before = file.lstat()
+    need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and
+         before.st_uid == UID and 0 < before.st_size <= maximum)
+    fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    h = hashlib.sha256()
+    body = bytearray()
+    count = 0
+    try:
+        need(stamp(os.fstat(fd)) == stamp(before))
+        while count < before.st_size:
+            block = os.read(fd, min(65536, before.st_size - count))
+            need(bool(block))
+            count += len(block)
+            h.update(block)
+            if retain:
+                body.extend(block)
+        need(not os.read(fd, 1) and stamp(os.fstat(fd)) == stamp(before))
+        need(stamp(file.lstat()) == stamp(before) and file.resolve(strict=True) == file)
+    finally:
+        os.close(fd)
+    return {"name": file.name, "bytes": count, "sha256": h.hexdigest()}, bytes(body)
+
+
+def private_dir(p):
+    s = p.lstat()
+    need(p.is_absolute() and p.resolve(strict=True) == p and
+         stat.S_ISDIR(s.st_mode) and s.st_uid == UID and s.st_mode & 0o077 == 0)
+    return (s.st_dev, s.st_ino)
+
+
+def bounded_proc(file, maximum):
+    fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    b = bytearray()
+    try:
+        while len(b) <= maximum:
+            part = os.read(fd, min(4096, maximum + 1 - len(b)))
+            if not part:
+                return bytes(b)
+            b.extend(part)
+        need(False)
+    finally:
+        os.close(fd)
+
+
+def ns_identity(ns):
+    s = os.stat(ns)
+    return s.st_dev, s.st_ino
+
+
+class Offline:
+    def __init__(self, host, expected):
+        name = "/proc/self/ns/net"
+        need(NETNS.fullmatch(host) and NETNS.fullmatch(expected) and host != expected)
+        need(os.readlink(name) == expected)
+        self.fd = retain(os.open(name, os.O_RDONLY | os.O_CLOEXEC))
+        self.identity = ns_identity(self.fd)
+        need(self.identity[1] == int(expected[5:-1]))
+        self.member(os.getpid())
+
+    def member(self, pid):
+        need(ns_identity(f"/proc/{pid}/ns/net") == self.identity ==
+             ns_identity(self.fd))
+
+    def verify(self):
+        self.member(os.getpid())
+        devices = bounded_proc("/proc/net/dev", 8192).splitlines()[2:]
+        need([row.split(b":", 1)[0].strip() for row in devices] == [b"lo"])
+        routes4 = bounded_proc("/proc/net/route", 8192).splitlines()
+        need(len(routes4) == 1 and routes4[0].split()[:4] ==
+             [b"Iface", b"Destination", b"Gateway", b"Flags"])
+        self.ipv6()
+
+    @staticmethod
+    def ipv6():
+        zero, loop = b"0" * 32, b"0" * 31 + b"1"
+        addresses = bounded_proc("/proc/net/if_inet6", 8192).splitlines()
+        need(len(addresses) <= 1)
+        for line in addresses:
+            val = line.split()
+            need(len(val) == 6 and val[0] == loop and val[2:4] == [b"80", b"10"]
+                 and val[5] == b"lo")
+        for line in bounded_proc("/proc/net/ipv6_route", 8192).splitlines():
+            val = line.split()
+            need(len(val) == 10 and val[2:5] == [zero, b"00", zero] and val[9] == b"lo")
+            need(re.fullmatch(rb"[0-9a-f]{8}", val[8]))
+            flags = int(val[8], 16)
+            local = val[0:2] == [loop, b"80"] and flags == 0x80200001
+            unreachable = val[0:2] == [zero, b"00"] and flags == 0x00200200
+            need(local or unreachable)
+
+
+def process(pid):
+    p = Path("/proc") / str(pid)
+    before = p.lstat()
+    need(stat.S_ISDIR(before.st_mode) and before.st_uid == UID)
+
+    def parse():
+        b = bounded_proc(p / "stat", 8192)
+        need(b.startswith(str(pid).encode() + b" (") and b") " in b)
+        v = b.rsplit(b") ", 1)[1].split()
+        need(len(v) >= 20 and v[0] not in (b"Z", b"X", b"x") and BIRTH.fullmatch(v[19]))
+        return int(v[1]), v[19]
+
+    identity = parse()
+    exe = os.readlink(p / "exe")
+    argv = bounded_proc(p / "cmdline", 32768).split(b"\0")
+    need(parse() == identity and stamp(p.lstat(), FILE_FIELDS[:3]) ==
+         stamp(before, FILE_FIELDS[:3]))
+    return (pid, identity[0], identity[1], exe, argv)
+
+
+def descendants(root):
+    found = {}
+    queue = [(root, None)]
+    while queue:
+        pid, parent = queue.pop()
+        need(pid not in found and len(found) < 96)
+        try:
+            p = process(pid)
+        except FileNotFoundError:
+            if parent is None:
+                raise
+            continue
+        need(parent is None or p[1] == parent)
+        found[pid] = p
+        tasks = Path(f"/proc/{pid}/task")
+        tids = os.listdir(tasks)
+        need(0 < len(tids) <= 128)
+        for tid in tids:
+            need(PID.fullmatch(tid.encode()))
+            try:
+                raw = bounded_proc(tasks / tid / "children", 8192)
+            except FileNotFoundError:
+                continue
+            for child in raw.split():
+                need(PID.fullmatch(child))
+                queue.append((int(child), pid))
+    return list(found.values())
+
+
+def pid_custody(row, net, wrapper=False):
+    fd = retain(os.pidfd_open(row[0], 0))
+    net.member(row[0])
+    end = 3 if wrapper else 4
+    need(process(row[0])[:end] == row[:end] and not exited(fd))
+    return fd
+
+
+def exited(fd):
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+    events = poller.poll(0)
+    if not events:
+        return False
+    need(len(events) == 1 and events[0][0] == fd)
+    mask = events[0][1]
+    need(mask & select.POLLIN and not mask & ~(select.POLLIN | select.POLLHUP))
+    return True
+
+
+def main_of(root, profile, image, net):
+    wanted = b"--user-data-dir=" + os.fsencode(profile)
+    choices = [p for p in descendants(root)
+               if Path(p[3]).name == "diagnostic-hub" and p[4].count(wanted) == 1 and
+               not any(a.startswith(b"--type=") for a in p[4])]
+    if not choices:
+        return None
+    need(len(choices) == 1)
+    p = choices[0]
+    data = bounded_proc(f"/proc/{p[0]}/environ", 32768).split(b"\0")
+    need([a[9:] for a in data if a.startswith(b"APPIMAGE=")] == [os.fsencode(image)])
+    need(not any(a == b"--no-sandbox" or a.startswith(b"--no-sandbox=") for a in p[4]))
+    need(not any(a.startswith(b"ELECTRON_DISABLE_SANDBOX=") for a in data))
+    net.member(p[0])
+    need(process(p[0])[:4] == p[:4])
+    return p
+
+
+def sandboxed_renderer(main, net):
+    for p in descendants(main[0]):
+        if p[0] == main[0] or b"--type=renderer" not in p[4]:
+            continue
+        status = bounded_proc(f"/proc/{p[0]}/status", 16384)
+        if not re.search(rb"^NoNewPrivs:[ \t]+1$", status, re.M):
+            continue
+        if not re.search(rb"^Seccomp:[ \t]+2$", status, re.M):
+            continue
+        net.member(p[0])
+        need(process(p[0])[:4] == p[:4])
+        return p
+    return None
+
+
+def spawn_helper(helper, helper_pin, env, args, *, keeper=False):
+    before = helper.lstat()
+    need(stat.S_ISREG(before.st_mode) and before.st_uid == UID and
+         before.st_nlink == 1 and before.st_mode & 0o100 and
+         0 < before.st_size == helper_pin["bytes"] <= 4 * 1024**2)
+    fd = retain(os.open(helper, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
+    need(stamp(os.fstat(fd)) == stamp(before))
+    h = hashlib.sha256()
+    offset = 0
+    while offset < before.st_size:
+        chunk = os.read(fd, min(65536, before.st_size - offset))
+        need(bool(chunk))
+        h.update(chunk)
+        offset += len(chunk)
+    need(not os.read(fd, 1) and h.hexdigest() == helper_pin["sha256"])
+    need(stamp(os.fstat(fd)) == stamp(before) == stamp(helper.lstat()))
+    proc = retain(subprocess.Popen([f"/proc/self/fd/{fd}", *args], env=env,
+                   stdin=subprocess.PIPE if keeper else subprocess.DEVNULL, pass_fds=(fd,),
+                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL))
+    return proc, fd, stamp(before)
+
+
+def finish_helper(helper, handle):
+    proc, fd, identity = handle
+    need(proc.returncode == 0)
+    need(stamp(os.fstat(fd)) == identity == stamp(helper.lstat()))
+    close_fd(fd)
+    drop(proc)
+
+
+class DisplayOwner:
+    def __init__(self, fixture, env, helper, helper_pin, net, run_id):
+        global native_started
+        self.net, self.helper, self.helper_pin = net, helper, helper_pin
+        self.authority = fixture / "Xauthority"
+        self.fixture = fixture
+        self.fixture_id = private_dir(fixture)
+        num = str(30000 + int(run_id) % 30000)
+        self.env = {**env, "DISPLAY": f":{num}", "XAUTHORITY": str(self.authority)}
+        self.socket = Path(f"/tmp/.X11-unix/X{num}")
+        self.lock = Path(f"/tmp/.X{num}-lock")
+        need(not os.path.lexists(self.socket) and not os.path.lexists(self.lock))
+        hostname = socket.gethostname().encode("ascii")
+        need(re.fullmatch(rb"[a-zA-Z0-9_.-]{1,255}", hostname))
+        fields = (hostname, num.encode("ascii"), b"MIT-MAGIC-COOKIE-1", os.urandom(16))
+        with self.authority.open("xb") as f:
+            f.write(struct.pack("!H", 256) + b"".join(
+                struct.pack("!H", len(field)) + field for field in fields))
+        self.auth_pin = stable_file(self.authority, 16384)[0]
+        auth = self.authority.lstat()
+        need(stat.S_IMODE(auth.st_mode) == 0o600)
+        self.auth_id = stamp(auth)
+        exe = Path("/usr/bin/Xvfb")
+        sys = exe.resolve(strict=True).lstat()
+        need(stat.S_ISREG(sys.st_mode) and sys.st_uid == 0 and not sys.st_mode & 0o022)
+        net.verify()
+        # No xvfb-run, shell exit trap, display PID signal or implicit process-group kill.
+        native_started = True
+        self.server = retain(subprocess.Popen(
+            [str(exe), self.env["DISPLAY"], "-screen", "0", "1280x800x24",
+             "-nolisten", "tcp", "-terminate", "-auth", str(self.authority)],
+            env=env, cwd=fixture, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True))
+        self.server_row = process(self.server.pid)
+        need(self.server_row[1] == os.getpid() and self.server_row[3] ==
+             str(exe.resolve(strict=True)))
+        self.server_fd = pid_custody(self.server_row, net)
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            need(not exited(self.server_fd))
+            try:
+                entry = self.socket.lstat()
+            except FileNotFoundError:
+                time.sleep(0.1)
+                continue
+            need(stat.S_ISSOCK(entry.st_mode) and entry.st_uid == UID)
+            self.socket_id = stamp(entry, FILE_FIELDS[:4])
+            break
+        else:
+            need(False)
+        self.check()
+        self.keeper = spawn_helper(helper, helper_pin, self.env,
+                                   ["hold", *self.arguments()], keeper=True)
+        keeper = self.keeper[0]
+        self.net.member(keeper.pid)
+        p = select.poll()
+        p.register(keeper.stdout.fileno(), select.POLLIN)
+        received = p.poll(7000)
+        need(received == [(keeper.stdout.fileno(), select.POLLIN)])
+        need(os.read(keeper.stdout.fileno(), 7) == b"ready\n" and keeper.poll() is None)
+        self.check()
+
+    def arguments(self):
+        return [str(self.server.pid), *map(str, self.net.identity)]
+
+    def check(self):
+        self.net.verify()
+        self.net.member(self.server.pid)
+        need(not exited(self.server_fd) and process(self.server.pid)[:4] == self.server_row[:4])
+        need(private_dir(self.fixture) == self.fixture_id)
+        need(self.auth_id == stamp(self.authority.lstat()) and
+             stable_file(self.authority, 16384)[0] == self.auth_pin)
+        need(self.socket_id == stamp(self.socket.lstat(), FILE_FIELDS[:4]))
+        if hasattr(self, "keeper"):
+            self.net.member(self.keeper[0].pid)
+            need(self.keeper[0].poll() is None)
+
+    def observe(self, main, action, chosen=None):
+        self.check()
+        self.net.member(main[0])
+        need(process(main[0])[:4] == main[:4])
+        args = [action, str(main[0]), main[2].decode("ascii"), *self.arguments()]
+        if chosen is not None:
+            args.append(chosen.decode("ascii").strip())
+        handle = spawn_helper(self.helper, self.helper_pin, self.env, args)
+        observer, fd, identity = handle
+        # An elapsed helper timeout or self-watchdog 124 is terminal. The supervisor
+        # keeps its descriptor, child handle, keeper and AppImage process custody.
+        output, _ = observer.communicate(timeout=6)
+        if action == "probe" and observer.returncode == 1 and not output:
+            need(stamp(os.fstat(fd)) == identity == stamp(self.helper.lstat()))
+            close_fd(fd)
+            drop(observer)
+            return None
+        finish_helper(self.helper, handle)
+        need(WINDOW.fullmatch(output))
+        return output
+
+    def retire(self):
+        global native_retired
+        self.check()
+        keeper = self.keeper[0]
+        # All selected AppImage processes and helpers have finished before this method.
+        need(keeper.stdin.write(b"R") == 1)
+        keeper.stdin.close()
+        need(keeper.wait(timeout=8) == 0)
+        finish_helper(self.helper, self.keeper)
+        keeper.stdout.close()
+        need(self.server.wait(timeout=12) == 0 and exited(self.server_fd))
+        close_fd(self.server_fd)
+        drop(self.server)
+        need(not os.path.lexists(self.socket) and not os.path.lexists(self.lock))
+        native_retired = True
+
+
+def observe_once(image, archive_stamp, expected, profile, display):
+    global phase
+    phase = "offline-launch"
+    net = display.net
+    display.check()
+    need(stamp(image.lstat()) == archive_stamp)
+    child = retain(subprocess.Popen([str(image), "--user-data-dir=" + str(profile)],
+                    env=display.env, cwd=profile.parent, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True))
+    wrapper = process(child.pid)
+    need(wrapper[1] == os.getpid())
+    wrapperfd = pid_custody(wrapper, net, wrapper=True)
+    phase = "window-owner-sandbox"
+    until = time.monotonic() + 35
+    selected = None
+    while time.monotonic() < until:
+        need(child.poll() is None and not exited(wrapperfd))
+        net.member(child.pid)
+        need(process(child.pid)[:3] == wrapper[:3])
+        try:
+            main = main_of(child.pid, profile, image, net)
+        except FileNotFoundError:
+            # Transient descendant before any observer or action is started.
+            main = None
+        if main is not None:
+            owned = display.observe(main, "probe")
+            if owned is not None:
+                renderer = sandboxed_renderer(main, net)
+                if renderer is not None:
+                    selected = main, renderer, owned
+                    break
+        time.sleep(0.25)
+    need(selected is not None and time.monotonic() < until)
+    main, renderer, owned = selected
+    mainfd = pid_custody(main, net)
+    renderfd = pid_custody(renderer, net)
+    phase = "runtime-members"
+    elf = Path(main[3])
+    need(elf.is_absolute() and elf.name == "diagnostic-hub")
+    asar = elf.parent / "resources" / "app.asar"
+    got = [stable_file(elf, 512 * 1024**2)[0], stable_file(asar, 512 * 1024**2)[0]]
+    got[1]["name"] = "resources/app.asar"
+    need(got == expected and stamp(image.lstat()) == archive_stamp)
+    net.member(child.pid)
+    net.member(renderer[0])
+    need(main_of(child.pid, profile, image, net)[:4] == main[:4])
+    need(process(renderer[0])[:4] == renderer[:4])
+    need(not exited(wrapperfd) and not exited(mainfd) and not exited(renderfd))
+    phase = "ordinary-close"
+    need(display.observe(main, "close", owned) == owned)
+    until = time.monotonic() + 20
+    while time.monotonic() < until:
+        code = child.poll()
+        need(code is None or code == 0)
+        if code == 0 and exited(wrapperfd) and exited(mainfd) and exited(renderfd):
+            display.check()
+            for fd in (wrapperfd, mainfd, renderfd):
+                close_fd(fd)
+            drop(child)
+            return (main[0], main[2])
+        time.sleep(0.2)
+    need(False)
+
+
+def parse(raw):
+    def unique(items):
+        fields = dict(items)
+        need(len(fields) == len(items))
+        return fields
+    def non_json(_):
+        need(False)
+    return json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=unique,
+                      parse_constant=non_json)
+
+
+def main():
+    global phase
+    need(os.uname().sysname == "Linux" and os.uname().machine == "x86_64")
+    need(UID > 0 and os.geteuid() == UID and hasattr(os, "pidfd_open"))
+    os.umask(0o077)
+    need(os.environ["GITHUB_ACTIONS"] == "true" and os.environ["RUNNER_ENVIRONMENT"] == "github-hosted")
+    need(os.environ["GITHUB_REPOSITORY"] == "brucerry/embedded-linux-diagnostic-hub" and
+         os.environ["GITHUB_REF"] == BRANCH and os.environ["GITHUB_RUN_ATTEMPT"] == "1")
+
+    def git(ref):
+        return subprocess.check_output(["/usr/bin/git", "rev-parse", ref],
+                                       stderr=subprocess.DEVNULL, text=True, timeout=5).strip()
+
+    commit, tree = git("HEAD"), git("HEAD^{tree}")
+    need(OID.fullmatch(commit) and OID.fullmatch(tree))
+    need(os.environ["GITHUB_SHA"] == commit == os.environ["GITHUB_WORKFLOW_SHA"] and
+         git("HEAD^") == PARENT)
+    root = Path(os.environ["HUB_APPIMAGE_RUNTIME_SELECT"])
+    net = Offline(os.environ["HUB_APPIMAGE_OFFLINE_HOST_NETNS"],
+                  os.environ["HUB_APPIMAGE_OFFLINE_EXPECTED_NETNS"])
+    net.verify()
+    root_id = private_dir(root)
+    runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    need(root.parent == runner_temp)
+    fixture = root / "offline"
+    fixture.mkdir(mode=0o700)
+    home, config, data, run, temporary, profile = (fixture / name for name in
+                                                  ("home", "config", "data", "run", "tmp", "profile"))
+    for p in (home, config, data, run, temporary, profile):
+        p.mkdir(mode=0o700)
+        private_dir(p)
+    profile_id = private_dir(profile)
+    seed = profile / "known-hosts.json"
+    with seed.open("xb") as f:
+        f.write(b'{"diagnostic.invalid:22":"offline-fixture-profile-marker"}\n')
+    seed_pin = stable_file(seed, 1024)[0]
+
+    phase = "named-inputs"
+    release = Path.cwd().resolve(strict=True) / "release"
+    image = release / NAME
+    side = release / (NAME + ".sha256")
+    build = release / "linux-build-info.json"
+    static = root / "static-selection.json"
+    helper = root / "offline-x11-owner"
+    archive_stamp = stamp(image.lstat())
+    archive = stable_file(image, 2 * 1024**3)[0]
+    need(stamp(image.lstat()) == archive_stamp)
+    side_pin, side_value = stable_file(side, 1024, True)
+    build_pin, build_value = stable_file(build, 65536, True)
+    static_pin, static_value = stable_file(static, 65536, True)
+    helper_pin = stable_file(helper, 4 * 1024**2)[0]
+    need(DIGEST.fullmatch(os.environ["HUB_APPIMAGE_OFFLINE_HELPER_SHA256"]) and
+         helper_pin["sha256"] == os.environ["HUB_APPIMAGE_OFFLINE_HELPER_SHA256"])
+    need(side_value == f"{archive['sha256']}  {NAME}\n".encode())
+    b, s = parse(build_value), parse(static_value)
+    need((b["version"], b["commit"], b["platform"], b["arch"], b["assets"][NAME]) ==
+         ("0.6.0", commit, "linux", "x64", archive["sha256"]))
+    need(BIRTH.fullmatch(os.environ["GITHUB_RUN_ID"].encode("ascii")) and
+         type(s["schemaVersion"]) is int)
+    need(set(s) == {"schemaVersion", "kind", "version", "sourceCommit", "sourceTree",
+                    "runId", "runAttempt", "archive", "members"})
+    need((s["schemaVersion"], s["kind"], s["version"], s["sourceCommit"], s["sourceTree"],
+          s["runId"], s["runAttempt"], s["archive"]) ==
+         (1, "appimage-static-extraction-selection", "0.6.0", commit, tree,
+          os.environ["GITHUB_RUN_ID"], "1", archive))
+    need([item["name"] for item in s["members"]] == ["diagnostic-hub", "resources/app.asar"])
+    for item in s["members"]:
+        need(set(item) == {"name", "bytes", "sha256"} and DIGEST.fullmatch(item["sha256"]) and
+             type(item["bytes"]) is int and 0 < item["bytes"] <= 512 * 1024**2)
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": str(home),
+           "XDG_CONFIG_HOME": str(config), "XDG_DATA_HOME": str(data),
+           "XDG_RUNTIME_DIR": str(run), "TMPDIR": str(temporary),
+           "APPIMAGE_EXTRACT_AND_RUN": "1"}
+    phase = "display-start"
+    display = DisplayOwner(fixture, env, helper, helper_pin, net,
+                           os.environ["GITHUB_RUN_ID"])
+    first = observe_once(image, archive_stamp, s["members"], profile, display)
+    phase = "reopen-baseline"
+    need(stable_file(image, 2 * 1024**3)[0] == archive and private_dir(profile) == profile_id)
+    need(stable_file(seed, 1024)[0] == seed_pin)
+    second = observe_once(image, archive_stamp, s["members"], profile, display)
+    phase = "offline-reopen-readback"
+    need(first != second and private_dir(root) == root_id and private_dir(profile) == profile_id)
+    need(stable_file(seed, 1024)[0] == seed_pin)
+    for file, maximum, expected in ((image, 2 * 1024**3, archive), (side, 1024, side_pin),
+                                    (build, 65536, build_pin), (static, 65536, static_pin)):
+        need(stable_file(file, maximum)[0] == expected)
+    need(stamp(image.lstat()) == archive_stamp)
+    phase = "display-retirement"
+    display.retire()
+    phase = "namespace-closure"
+    net.verify()
+    close_fd(net.fd)
+    need(not escrow)
+    print("HUB_APPIMAGE_OFFLINE_REOPEN_DIAGNOSTIC releaseAcceptance=false", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Exception, KeyboardInterrupt):
+        custody = "retired" if native_retired else "retained" if native_started else "not-started"
+        print("HUB_APPIMAGE_OFFLINE_REOPEN_REFUSED phase=" + phase +
+              " custody=" + custody, flush=True)
+        if native_started and not native_retired:
+            # Keep live references, observation descriptors and the keeper input pipe.
+            # There is no second app action or cleanup trap. Only disposable CI runner
+            # containment ends this terminal uncertainty; it is never product closure.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            while True:
+                signal.pause()
+        raise SystemExit(1) from None

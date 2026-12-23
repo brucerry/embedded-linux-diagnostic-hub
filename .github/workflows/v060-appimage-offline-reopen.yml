@@ -1,0 +1,160 @@
+name: Stock AppImage private offline reopening (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-appimage-offline-reopen-xres-20261223]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Require ordinary unprivileged user namespace
+              run: /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - name: Verify exact source and parent before SDK preparation
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-offline-reopen-xres-20261223
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-appimage-offline-reopen.yml scripts/lib/appimage-runtime-replay.mjs; printf 'M\t%s\n' scripts/verify-linux-package.mjs; printf 'A\t%s\n' tests/appimage-runtime-replay.test.mjs tests/fixtures/appimage-offline-x11-owner.c tests/fixtures/prepare-jammy-xres.py tests/native-appimage-offline-reopen.diagnostic.py tests/prepare-jammy-xres.test.py)
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:scripts/prepare-linux-private-sdk.py)" = 135033835db81e740d68860be3e515527e0ed737
+                  test "$(git hash-object --no-filters -- scripts/prepare-linux-private-sdk.py)" = 135033835db81e740d68860be3e515527e0ed737
+                  test "$(git rev-parse HEAD:scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git hash-object --no-filters -- scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git rev-parse HEAD:scripts/lib/linux-review-package.mjs)" = e65b2a1f9f8ac8a02f16c571a082df71da629937
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-review-package.mjs)" = e65b2a1f9f8ac8a02f16c571a082df71da629937
+                  test "$(git rev-parse HEAD:scripts/lib/release-assets.mjs)" = 74f96ee937b351738302111426b48a309f031db7
+                  test "$(git hash-object --no-filters -- scripts/lib/release-assets.mjs)" = 74f96ee937b351738302111426b48a309f031db7
+                  test "$(git rev-parse HEAD:scripts/lib/desktop-package-bundles.mjs)" = fbd9a036b2d8b13e11e36439347948a871049dcf
+                  test "$(git hash-object --no-filters -- scripts/lib/desktop-package-bundles.mjs)" = fbd9a036b2d8b13e11e36439347948a871049dcf
+                  test "$(git rev-parse HEAD:scripts/lib/linux-permanent-member-modes.mjs)" = d535caee5e1c66a3270614b4d3ccb85c16026a23
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-permanent-member-modes.mjs)" = d535caee5e1c66a3270614b4d3ccb85c16026a23
+                  test "$(git rev-parse HEAD:scripts/linux-launcher.sh)" = 77924404260eba4665be8f01d785606a7713ced6
+                  test "$(git hash-object --no-filters -- scripts/linux-launcher.sh)" = 77924404260eba4665be8f01d785606a7713ced6
+                  test "$(git rev-parse HEAD:scripts/lib/bounded-receipt-json.mjs)" = 917bcd960b79205f6de8462d09eb3b36335f3cf9
+                  test "$(git hash-object --no-filters -- scripts/lib/bounded-receipt-json.mjs)" = 917bcd960b79205f6de8462d09eb3b36335f3cf9
+                  test "$(git rev-parse HEAD:scripts/record-linux-build.mjs)" = c044a0048699a7659d8166399b03e9e68512d1db
+                  test "$(git hash-object --no-filters -- scripts/record-linux-build.mjs)" = c044a0048699a7659d8166399b03e9e68512d1db
+                  test "$(git rev-parse HEAD:scripts/lib/linux-build-record.mjs)" = 38c318452f773e574a14fc2740d59e2dcf9f4d2d
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-build-record.mjs)" = 38c318452f773e574a14fc2740d59e2dcf9f4d2d
+                  test "$(git rev-parse HEAD:electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object --no-filters -- electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git rev-parse HEAD:scripts/desktop-after-pack.cjs)" = 668fbc4f98d3a77a0dfc09d4c1895fd4597be1a2
+                  test "$(git hash-object --no-filters -- scripts/desktop-after-pack.cjs)" = 668fbc4f98d3a77a0dfc09d4c1895fd4597be1a2
+                  test "$(git rev-parse HEAD:scripts/verify-linux-package.mjs)" = 4d19f4b6f2e8e6aa3a14acc46180706add40f816
+                  test "$(git hash-object --no-filters -- scripts/verify-linux-package.mjs)" = 4d19f4b6f2e8e6aa3a14acc46180706add40f816
+                  test "$(git rev-parse HEAD:scripts/lib/appimage-runtime-replay.mjs)" = 78dc3a1b11931ae63120b8597b8e36f01e234d74
+                  test "$(git hash-object --no-filters -- scripts/lib/appimage-runtime-replay.mjs)" = 78dc3a1b11931ae63120b8597b8e36f01e234d74
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(git rev-parse HEAD:tests/native-appimage-offline-reopen.diagnostic.py)" = ae52922c3cc54ccdc891f2116a0ea07777c31bf9
+                  test "$(git hash-object --no-filters -- tests/native-appimage-offline-reopen.diagnostic.py)" = ae52922c3cc54ccdc891f2116a0ea07777c31bf9
+                  test "$(git rev-parse HEAD:tests/appimage-runtime-replay.test.mjs)" = f85be2c81413522694e57b94c445a13a349b24f7
+                  test "$(git hash-object --no-filters -- tests/appimage-runtime-replay.test.mjs)" = f85be2c81413522694e57b94c445a13a349b24f7
+                  test "$(git rev-parse HEAD:tests/fixtures/prepare-jammy-xres.py)" = 2d1b8dd962081dbc93f006f35e4afe72571be4c8
+                  test "$(git hash-object --no-filters -- tests/fixtures/prepare-jammy-xres.py)" = 2d1b8dd962081dbc93f006f35e4afe72571be4c8
+                  test "$(git rev-parse HEAD:tests/prepare-jammy-xres.test.py)" = 564c62e78d8b26668b8825d42249babb97b5818f
+                  test "$(git hash-object --no-filters -- tests/prepare-jammy-xres.test.py)" = 564c62e78d8b26668b8825d42249babb97b5818f
+            - name: Preflight native isolated display observer without launching Hub
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test -x /usr/bin/Xvfb
+                  test -x /usr/sbin/ip
+                  test -x /usr/bin/cc
+                  /usr/bin/unshare --user --map-current-user --net /usr/bin/true
+                  /usr/bin/python3 -I -B -c 'import ast,pathlib; ast.parse(pathlib.Path("tests/native-appimage-offline-reopen.diagnostic.py").read_text())'
+                  native=$(mktemp -d "$RUNNER_TEMP/hub-offline-preflight.XXXXXXXX")
+                  /usr/bin/python3 -I -B tests/prepare-jammy-xres.test.py tests/fixtures/prepare-jammy-xres.py
+                  temp="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  xres="$(mktemp -d "$temp/hub-jammy-xres.XXXXXXXX")"
+                  rmdir -- "$xres"
+                  /usr/bin/python3 -I -B tests/fixtures/prepare-jammy-xres.py "$xres"
+                  /usr/bin/cc -std=c11 -Wall -Wextra -Werror -O2 -I "$xres/usr/include" tests/fixtures/appimage-offline-x11-owner.c "$xres/usr/lib/x86_64-linux-gnu/libXRes.a" -o "$native/offline-x11-owner" -lXext -lX11
+                  /usr/bin/readelf -h "$native/offline-x11-owner" | grep -q 'ELF64'
+                  /usr/bin/readelf -h "$native/offline-x11-owner" | grep -q 'Advanced Micro Devices X86-64'
+                  /usr/bin/readelf -d "$native/offline-x11-owner" > "$native/helper-dynamic.txt"
+                  ! grep -Eq '\((RPATH|RUNPATH)\)' "$native/helper-dynamic.txt"
+                  /usr/bin/python3 -I -B - "$native/helper-dynamic.txt" <<'PYVERIFY'
+                  import pathlib, re, sys
+                  dependencies = re.findall(r"\(NEEDED\).*?\[(.*?)\]", pathlib.Path(sys.argv[1]).read_text())
+                  assert set(dependencies) <= {"libX11.so.6", "libXext.so.6", "libc.so.6"}
+                  assert {"libX11.so.6", "libc.so.6"} <= set(dependencies)
+                  PYVERIFY
+                  test -f "$native/offline-x11-owner" && test ! -L "$native/offline-x11-owner"
+                  printf 'HUB_OFFLINE_HELPER=%s\nHUB_OFFLINE_HELPER_SHA256=%s\n' "$native/offline-x11-owner" "$(sha256sum "$native/offline-x11-owner" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+            - name: Prepare pinned private Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Install verified dependencies and test replay contract
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" scripts/verify-shipping-ssh2.cjs
+                  "$HUB_PRIVATE_NODE" --test tests/appimage-runtime-replay.test.mjs
+            - name: Build and verify exact Linux delivery
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  test ! -e release/linux-build-info.json
+                  "$HUB_PRIVATE_NODE" scripts/record-linux-build.mjs
+                  (cd release && set -C && sha256sum Diagnostic-Hub-linux-x64.AppImage > Diagnostic-Hub-linux-x64.AppImage.sha256)
+                  umask 077
+                  export HUB_APPIMAGE_RUNTIME_SELECT="$(mktemp -d "$RUNNER_TEMP/hub-appimage-runtime.XXXXXXXX")"
+                  printf 'HUB_APPIMAGE_RUNTIME_SELECT=%s\n' "$HUB_APPIMAGE_RUNTIME_SELECT" >> "$GITHUB_ENV"
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+            - name: Observe two owned AppImage cold launches in private network namespace
+              timeout-minutes: 4
+              shell: bash
+              run: |
+                  set -Eeuo pipefail
+                  umask 077
+                  test -d "$HUB_APPIMAGE_RUNTIME_SELECT" && test ! -L "$HUB_APPIMAGE_RUNTIME_SELECT"
+                  test "$(stat -c %a "$HUB_APPIMAGE_RUNTIME_SELECT")" = 700
+                  test "$(stat -c %u "$HUB_APPIMAGE_RUNTIME_SELECT")" = "$(id -u)"
+                  test ! -e "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner"
+                  test ! -L "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner"
+                  test -f "$HUB_OFFLINE_HELPER" && test ! -L "$HUB_OFFLINE_HELPER"
+                  test "$(sha256sum "$HUB_OFFLINE_HELPER" | cut -d' ' -f1)" = "$HUB_OFFLINE_HELPER_SHA256"
+                  install -m 0700 -- "$HUB_OFFLINE_HELPER" "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner"
+                  export HUB_APPIMAGE_OFFLINE_HELPER_SHA256="$(sha256sum "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner" | cut -d' ' -f1)"
+                  test "$HUB_APPIMAGE_OFFLINE_HELPER_SHA256" = "$HUB_OFFLINE_HELPER_SHA256"
+                  export HUB_APPIMAGE_OFFLINE_HOST_NETNS="$(readlink "/proc/$$/ns/net")"
+                  exec /usr/bin/unshare --user --map-current-user --net -- /bin/bash -ec '
+                      export HUB_APPIMAGE_OFFLINE_EXPECTED_NETNS="$(readlink "/proc/$$/ns/net")"
+                      test "$HUB_APPIMAGE_OFFLINE_EXPECTED_NETNS" != "$HUB_APPIMAGE_OFFLINE_HOST_NETNS"
+                      /usr/sbin/ip link set dev lo up
+                      exec /usr/bin/python3 -I -B tests/native-appimage-offline-reopen.diagnostic.py
+                  '
