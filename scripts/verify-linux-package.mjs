@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile, mkdir, mkdtemp, rm, readdir } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, rm, readdir, writeFile, realpath } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { listPackage, extractFile } from '@electron/asar';
+import { execFileSync } from 'node:child_process';
+import { pinAppImageNamedFile, appImageRuntimePrivateRoot, validateAppImageSelection } from './lib/appimage-runtime-replay.mjs';
 import { validateLinuxReviewCapability, reviewBundleHash } from './lib/linux-review-package.mjs';
 import { LINUX_ASSET, LINUX_ARCHIVE } from './lib/release-assets.mjs';
 import { verifyDesktopPackageBundles } from './lib/desktop-package-bundles.mjs';
@@ -98,6 +100,20 @@ try {
     });
     mark('appimage_extract');
     const image = path.join(directory, LINUX_ASSET);
+    const selectionRoot=process.env.HUB_APPIMAGE_RUNTIME_SELECT;
+    let expected;
+    if(selectionRoot){
+        assert.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-appimage-offline-reopen-xres-bound-20261223');
+        assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
+        await appImageRuntimePrivateRoot(selectionRoot);
+        const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+        const sourceCommit=git('rev-parse','HEAD'),sourceTree=git('rev-parse','HEAD^{tree}');
+        assert.equal(sourceCommit,process.env.GITHUB_SHA);
+        assert.equal(git('rev-parse','HEAD^'),'25940ec4a53b9fc16b681b75ffb31ee156298476');
+        const {version}=JSON.parse(await readFile('package.json','utf8'));
+        const archive=await pinAppImageNamedFile(image,LINUX_ASSET,2*1024**3);
+        expected={version,sourceCommit,sourceTree,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,archive};
+    }
     const extraction = spawnSync(image, ['--appimage-extract'], {
         cwd: temporary,
         encoding: 'utf8',
@@ -111,6 +127,14 @@ try {
     );
     await verifyLinuxPermanentDirectoryModes(appdir);
     await verifyBundle(appdir);
+    if(expected){
+        const canonical=await realpath(appdir);
+        const members=await Promise.all(['diagnostic-hub','resources/app.asar'].map(name=>pinAppImageNamedFile(path.join(canonical,name),name,512*1024**2)));
+        assert.deepEqual(await pinAppImageNamedFile(image,LINUX_ASSET,2*1024**3),expected.archive);
+        const selected={schemaVersion:1,kind:'appimage-static-extraction-selection',...expected,members};
+        validateAppImageSelection(selected,expected);
+        await writeFile(path.join(selectionRoot,'static-selection.json'),JSON.stringify(selected)+'\n',{flag:'wx',mode:0o600});
+    }
     console.log(
         'Linux AppImage/archive verified: current renderer/backend/icons, ELF64 architecture, permanent-installer modes and sandbox-preserving launcher.',
     );
