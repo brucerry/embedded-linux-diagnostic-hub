@@ -1,0 +1,118 @@
+name: Windows inert output-to-step-status transport diagnostic
+on:
+    push:
+        branches: [ci/v060-windows-registry-output-status-20261223]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registry-output-status-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registry-output-status-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 6
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh hosted x64 source-only push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registry-output-status-20261223' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registry-output-status-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_OUTPUT_STATUS_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_OUTPUT_STATUS_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registry-output-status-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact one-file frozen overlay
+              shell: bash
+              working-directory: registry-output-status-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_REGISTRY_OUTPUT_STATUS_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registry-output-status-20261223
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\n' '.github/workflows/v060-windows-registry-output-status.yml')"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registry-output-status.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-output-status.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registry-output-status.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-output-status.yml)" .github/workflows/v060-windows-registry-output-status.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  printf '%s\n' HUB_REGISTRY_OUTPUT_STATUS_SOURCE_MATCH
+            - name: Inert written phase then deliberate refusal
+              id: normal
+              timeout-minutes: 1
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference='Stop'
+                  if(-not $env:GITHUB_OUTPUT){exit 2}
+                  [IO.File]::AppendAllText($env:GITHUB_OUTPUT,"phase=admission`n",[Text.UTF8Encoding]::new($false))
+                  exit 1
+            - name: Normal refusal phase transported
+              id: normal_seen
+              if: ${{ failure() && !cancelled() && steps.normal.outcome == 'failure' && steps.normal.outputs.phase == 'admission' }}
+              shell: pwsh
+              run: exit 0
+            - name: Normal refusal phase not transported
+              if: ${{ failure() && !cancelled() && steps.normal.outcome == 'failure' && steps.normal.outputs.phase != 'admission' }}
+              shell: pwsh
+              run: exit 1
+            - name: Inert absent-output negative control
+              id: absent
+              if: ${{ failure() && !cancelled() && steps.normal_seen.outcome == 'success' }}
+              shell: pwsh
+              run: exit 1
+            - name: Negative control correctly has no phase
+              id: absent_seen
+              if: ${{ failure() && !cancelled() && steps.absent.outcome == 'failure' && steps.absent.outputs.phase == '' }}
+              shell: pwsh
+              run: exit 0
+            - name: Negative control unexpectedly has a phase
+              if: ${{ failure() && !cancelled() && steps.absent.outcome == 'failure' && steps.absent.outputs.phase != '' }}
+              shell: pwsh
+              run: exit 1
+            - name: Inert written phase then step timeout
+              id: bounded
+              if: ${{ failure() && !cancelled() && steps.absent_seen.outcome == 'success' }}
+              timeout-minutes: 1
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference='Stop'
+                  if(-not $env:GITHUB_OUTPUT){exit 2}
+                  [IO.File]::AppendAllText($env:GITHUB_OUTPUT,"phase=driver-closure`n",[Text.UTF8Encoding]::new($false))
+                  Start-Sleep -Seconds 90
+                  [IO.File]::AppendAllText($env:GITHUB_OUTPUT,"returned=true`n",[Text.UTF8Encoding]::new($false))
+                  exit 2
+            - name: Timeout phase transported after failing step
+              if: ${{ failure() && !cancelled() && steps.bounded.outcome == 'failure' && steps.bounded.outputs.phase == 'driver-closure' && steps.bounded.outputs.returned == '' }}
+              shell: pwsh
+              run: exit 0
+            - name: Timeout phase not transported after failing step
+              if: ${{ failure() && !cancelled() && steps.bounded.outcome == 'failure' && (steps.bounded.outputs.phase != 'driver-closure' || steps.bounded.outputs.returned != '') }}
+              shell: pwsh
+              run: exit 1
