@@ -247,6 +247,17 @@ observerWorkerRequestRestore:
       ${EndIf}
     ${EndIf}
   !endif
+  !if "installer${PREFIX}" S== "installer"
+    ${If} $HubObserverBoundMode == 1
+    ${AndIf} $HubOperation == "install"
+      ${If} $HubObserverDetailActive != 1
+      ${OrIf} $HubObserverCorrelation != 1
+        StrCpy $HubResultText "Setup could not verify the current diagnostic request."
+        StrCpy $0 "failed"
+        Return
+      ${EndIf}
+    ${EndIf}
+  !endif
   System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
@@ -274,9 +285,37 @@ observerWorkerOrdinaryExec:
   !insertmacro HubWorkerExec
   !if "installer${PREFIX}" S== "installer"
 observerWorkerLaunchSampled:
+    ${If} $HubObserverDetailActive == 1
+    ${AndIf} $HubObserverLaunchClass != "exit-zero"
+      ; ExecWait need not define $0 on launch failure. The class is authoritative.
+      StrCpy $0 "1"
+    ${EndIf}
   !endif
   ReadINIStr $1 "$HubResponse" setup ok
   ReadINIStr $HubResultText "$HubResponse" setup message
+  !if "installer${PREFIX}" S== "installer"
+    ${If} $HubObserverDetailActive == 1
+    ${AndIf} $HubOperation == "install"
+    ${AndIf} $0 == 0
+    ${AndIf} $1 == "1"
+      ClearErrors
+      ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+      IfErrors observerNativeIdentityNotVerified
+      StrCmpS "$HubObserverEcho" "$HubObserverAttempt" 0 observerNativeIdentityNotVerified
+      ClearErrors
+      ReadINIStr $HubObserverStageEcho "$HubResponse" setup diagnosticStage
+      IfErrors observerNativeIdentityNotVerified
+      StrCmpS "$HubObserverStageEcho" "identity-native-verified" 0 observerNativeIdentityNotVerified
+      ClearErrors
+      ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+      IfErrors observerNativeIdentityNotVerified
+      StrCmpS "$HubObserverEcho" "$HubObserverAttempt" observerNativeIdentityFenceDone
+observerNativeIdentityNotVerified:
+      StrCpy $1 "0"
+      StrCpy $HubResultText "Setup could not verify the native identity of the current diagnostic request."
+observerNativeIdentityFenceDone:
+    ${EndIf}
+  !endif
   ${If} $0 != 0
   ${OrIf} $1 != "1"
     ${If} $HubResultText == ""
