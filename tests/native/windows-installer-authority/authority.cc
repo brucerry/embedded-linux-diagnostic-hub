@@ -34,6 +34,10 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+#include <tlhelp32.h>
+#include <thread>
+#include <chrono>
+#include <set>
 
 namespace {
 struct Fault { const char* code; DWORD system; };
@@ -206,6 +210,180 @@ void fitToken(Owner* o) {
   auto* sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(level.data())->Label.Sid; need(IsValidSid(sid), "HOST_INTEGRITY_SID");
   auto count = *GetSidSubAuthorityCount(sid); need(count > 0 && *GetSidSubAuthority(sid, count - 1) == SECURITY_MANDATORY_MEDIUM_RID, "HOST_INTEGRITY");
 }
+// COMPILE-ONLY prototype: not exported or invoked by any operation.
+// Source-only Windows diagnostic draft. Intended for the same translation unit
+// as authority.cc (reuses Fault, need, ticks, tokenInfo, fileId/sameId/finalPath).
+// No launch, write, kill, window operation, external PID, or raw process output.
+// Caller must own the Setup parent and retain immutable native named-file witness.
+
+struct LocationWitnessInput {
+    HANDLE root; DWORD rootPid; uint64_t rootBirth;
+    HANDLE namedImage; FILE_ID_INFO imageId;
+    std::wstring imageDos, imageGuid;
+};
+enum class LocationCandidate { unseen, ambiguous, refused, liveAfterReturn, exitZero, exitNonzero, unknown };
+struct LocationWitnessResult {
+    LocationCandidate candidate = LocationCandidate::unknown;
+    bool named = false, closeAcknowledged = true;
+};
+// Retain failures conservatively; each successfully acquired handle has exactly
+// one explicit close attempt. Never retry an uncertain close or label it closed.
+struct LocationLease {
+    HANDLE h = nullptr; bool acquired = false, attempted = false, closed = false;
+    void adopt(HANDLE v) { need(!acquired && v && v != INVALID_HANDLE_VALUE, "LOCATION_HANDLE"); h=v; acquired=true; }
+    bool close() noexcept { if(!acquired) return h==nullptr||h==INVALID_HANDLE_VALUE; if(attempted) return closed; attempted=true; closed=CloseHandle(h)!=FALSE; return closed; }
+};
+// This object belongs to retained Work state, NOT the watcher stack. If a
+// close or API acquisition is unknown, callers must keep Work/pins retained;
+// never mark release complete or advance the Setup action on that basis.
+struct LocationLedger {
+    std::array<LocationLease,32> leases{}; size_t count=0;
+    LocationLease& slot(){need(count<leases.size(),"LOCATION_LEDGER_BOUND");return leases[count++];}
+    bool settled() const noexcept { for(size_t i=0;i<count;++i){const auto& x=leases[i];if(x.acquired&&!x.closed)return false;if(!x.acquired&&x.h&&x.h!=INVALID_HANDLE_VALUE)return false;}return true; }
+};
+uint64_t locationBirth(HANDLE h) {
+    FILETIME create{},exit{},kernel{},user{};
+    need(GetProcessTimes(h,&create,&exit,&kernel,&user)!=FALSE,"LOCATION_PROCESS_TIMES"); return ticks(create);
+}
+void locationRoot(const LocationWitnessInput& in) {
+    need(GetProcessId(in.root)==in.rootPid && locationBirth(in.root)==in.rootBirth &&
+        WaitForSingleObject(in.root,0)==WAIT_TIMEOUT,"LOCATION_ROOT_REFUSED");
+}
+// Toolhelp provides candidate parent IDs only; pair with retained birth/handle.
+std::set<DWORD> locationChildren(const LocationWitnessInput& in, bool& closure,LocationLedger& ledger) {
+    locationRoot(in); auto& snapshot=ledger.slot(); std::set<DWORD> out;
+    try {
+        snapshot.adopt(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
+        PROCESSENTRY32W row{}; row.dwSize=sizeof(row); DWORD n=0;
+        need(Process32FirstW(snapshot.h,&row)!=FALSE,"LOCATION_SNAPSHOT_FIRST");
+        do { need(++n<=4096,"LOCATION_SNAPSHOT_BOUND");
+             if(row.th32ParentProcessID==in.rootPid && row.th32ProcessID!=in.rootPid)
+                 need(out.insert(row.th32ProcessID).second,"LOCATION_DUPLICATE_PROCESS");
+        } while(Process32NextW(snapshot.h,&row));
+        need(GetLastError()==ERROR_NO_MORE_FILES,"LOCATION_SNAPSHOT_END");
+        locationRoot(in);
+    } catch(...) { closure=snapshot.close()&&closure; throw; }
+    closure=snapshot.close()&&closure; need(closure,"LOCATION_SNAPSHOT_CLOSE"); return out;
+}
+// Private candidate token contents stay within function; only boolean exits.
+void locationStandardToken(HANDLE parent,HANDLE child,bool& closure,LocationLedger& ledger) {
+    auto& a=ledger.slot(); auto& b=ledger.slot();
+    try {
+        need(OpenProcessToken(parent,TOKEN_QUERY,&a.h)!=FALSE,"LOCATION_PARENT_TOKEN"); a.adopt(a.h);
+        need(OpenProcessToken(child,TOKEN_QUERY,&b.h)!=FALSE,"LOCATION_CHILD_TOKEN"); b.adopt(b.h);
+        auto u=tokenInfo(a.h,TokenUser),v=tokenInfo(b.h,TokenUser),sa=tokenInfo(a.h,TokenSessionId),sb=tokenInfo(b.h,TokenSessionId);
+        auto* x=reinterpret_cast<TOKEN_USER*>(u.data())->User.Sid; auto* y=reinterpret_cast<TOKEN_USER*>(v.data())->User.Sid;
+        need(IsValidSid(x)&&IsValidSid(y)&&EqualSid(x,y)&&sa.size()>=sizeof(DWORD)&&sb.size()>=sizeof(DWORD)&&
+            *reinterpret_cast<DWORD*>(sa.data())==*reinterpret_cast<DWORD*>(sb.data()),"LOCATION_TOKEN_IDENTITY");
+        for(HANDLE h:{a.h,b.h}){
+            auto e=tokenInfo(h,TokenElevation),t=tokenInfo(h,TokenElevationType),l=tokenInfo(h,TokenIntegrityLevel),g=tokenInfo(h,TokenGroups);
+            need(!reinterpret_cast<TOKEN_ELEVATION*>(e.data())->TokenIsElevated && *reinterpret_cast<TOKEN_ELEVATION_TYPE*>(t.data())==TokenElevationTypeDefault,"LOCATION_TOKEN_ELEVATION");
+            auto* s=reinterpret_cast<TOKEN_MANDATORY_LABEL*>(l.data())->Label.Sid;
+            need(IsValidSid(s)&&*GetSidSubAuthorityCount(s)>0&&*GetSidSubAuthority(s,*GetSidSubAuthorityCount(s)-1)==SECURITY_MANDATORY_MEDIUM_RID,"LOCATION_TOKEN_INTEGRITY");
+            BYTE admin[SECURITY_MAX_SID_SIZE]; DWORD bytes=sizeof(admin); need(CreateWellKnownSid(WinBuiltinAdministratorsSid,nullptr,admin,&bytes)!=FALSE,"LOCATION_ADMIN_SID");
+            auto* groups=reinterpret_cast<TOKEN_GROUPS*>(g.data());need(groups->GroupCount<=4096,"LOCATION_GROUP_BOUND");
+            for(DWORD i=0;i<groups->GroupCount;i++)need(!EqualSid(groups->Groups[i].Sid,admin),"LOCATION_ADMIN_MEMBER");
+        }
+    } catch(...) { bool ca=a.close(),cb=b.close(); closure=closure&&ca&&cb; throw; }
+    bool ca=a.close(),cb=b.close(); closure=closure&&ca&&cb; need(closure,"LOCATION_TOKEN_CLOSE");
+}
+void locationImage(const LocationWitnessInput& in,HANDLE child,bool& closure,LocationLedger& ledger) {
+    std::array<wchar_t,1024> name{}; DWORD n=DWORD(name.size());
+    need(QueryFullProcessImageNameW(child,0,name.data(),&n)!=FALSE && n>0&&n<name.size(),"LOCATION_IMAGE_NAME");
+    const std::wstring reported(name.data(),n);
+    need(eq(reported,in.imageDos)||eq(reported,in.imageGuid),"LOCATION_IMAGE_REFUSED");
+    need(sameId(fileId(in.namedImage,false),in.imageId)&&eq(finalPath(in.namedImage),in.imageGuid),"LOCATION_PIN_CHANGED");
+    auto& current=ledger.slot();
+    try { current.adopt(CreateFileW(in.imageGuid.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+          need(sameId(fileId(current.h,false),in.imageId)&&eq(finalPath(current.h),in.imageGuid),"LOCATION_CURRENT_IMAGE_REFUSED"); }
+    catch(...) { closure=current.close()&&closure; throw; }
+    closure=current.close()&&closure; need(closure,"LOCATION_IMAGE_CLOSE");
+}
+// Worker sampling only. No observer thread may call Owner/NAPI/stdio while
+// the click is outstanding. The actual message return remains the sole ack.
+LocationWitnessResult locationWatch(const LocationWitnessInput& in,const std::set<DWORD>& baseline,
+        uint64_t dispatchBirth,std::atomic<bool>& returned,std::atomic<bool>& cancelled,LocationLedger& ledger) noexcept {
+    LocationWitnessResult result; LocationLease* child=nullptr; DWORD selected=0; uint64_t selectedBirth=0;
+    try {
+        for(unsigned i=0;i<16 && !returned.load() && !cancelled.load();++i){
+            const auto current=locationChildren(in,result.closeAcknowledged,ledger); std::set<DWORD> fresh;
+            for(DWORD pid:current)if(!baseline.count(pid))fresh.insert(pid);
+            if(fresh.size()>1 || (selected && !fresh.empty() && !fresh.count(selected))){result.candidate=LocationCandidate::ambiguous;break;}
+            if(!selected && fresh.size()==1){
+                selected=*fresh.begin(); child=&ledger.slot(); child->adopt(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,selected));
+                selectedBirth=locationBirth(child->h); need(GetProcessId(child->h)==selected && selectedBirth>=dispatchBirth && selectedBirth>in.rootBirth,"LOCATION_CHILD_BIRTH");
+                need(WaitForSingleObject(child->h,0)==WAIT_TIMEOUT,"LOCATION_CHILD_NOT_LIVE");
+                const auto second=locationChildren(in,result.closeAcknowledged,ledger); need(second.count(selected)==1,"LOCATION_CHILD_PARENT_UNCONFIRMED");
+                locationStandardToken(in.root,child->h,result.closeAcknowledged,ledger); locationImage(in,child->h,result.closeAcknowledged,ledger);
+                need(GetProcessId(child->h)==selected&&locationBirth(child->h)==selectedBirth,"LOCATION_CHILD_CHANGED"); result.named=true;
+            }
+            if(i<15)std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        if(result.candidate!=LocationCandidate::ambiguous){
+            if(!returned.load()||cancelled.load())result.candidate=LocationCandidate::unknown;
+            else if(!selected)result.candidate=LocationCandidate::unseen;
+            else if(!result.named)result.candidate=LocationCandidate::refused;
+            else { need(GetProcessId(child->h)==selected&&locationBirth(child->h)==selectedBirth,"LOCATION_CHILD_CHANGED");
+                const auto wait=WaitForSingleObject(child->h,0);
+                if(wait==WAIT_TIMEOUT)result.candidate=LocationCandidate::liveAfterReturn;
+                else if(wait==WAIT_OBJECT_0){DWORD code=0;need(GetExitCodeProcess(child->h,&code)!=FALSE,"LOCATION_CHILD_EXIT");result.candidate=code==0?LocationCandidate::exitZero:LocationCandidate::exitNonzero;}
+                else result.candidate=LocationCandidate::unknown;
+            }
+        }
+    } catch(...) { result.candidate=LocationCandidate::refused; }
+    result.closeAcknowledged=(!child||child->close())&&result.closeAcknowledged&&ledger.settled();
+    if(!result.closeAcknowledged)result.candidate=LocationCandidate::unknown;
+    return result;
+}
+// Diagnostic prototype: exact main callback may invoke only this existing one
+// message. The Work owns all fields and must retain itself if join/close is unknown.
+struct LocationDispatch {
+    LocationWitnessInput input{};
+    LocationLedger ledger{};
+    std::set<DWORD> baseline;
+    std::unique_ptr<std::thread> thread;
+    std::atomic<bool> ready{false}, go{false}, returned{false}, abort{false};
+    uint64_t dispatchBirth=0;
+    LocationWitnessResult result{};
+    bool joinAcknowledged=false, attempted=false, messageReturned=false;
+    DWORD lastError=ERROR_SUCCESS;
+};
+void joinLocationDispatch(LocationDispatch& state) {
+    if(!state.thread){state.joinAcknowledged=true;return;}
+    if(state.thread->joinable())state.thread->join();
+    state.joinAcknowledged=true;
+}
+const char* locationCandidateLabel(const LocationWitnessResult& r) {
+    if(!r.closeAcknowledged)return "unknown";
+    switch(r.candidate){case LocationCandidate::unseen:return "unseen";case LocationCandidate::ambiguous:return "ambiguous";case LocationCandidate::refused:return "identity-refused";case LocationCandidate::liveAfterReturn:return "live-after-return";case LocationCandidate::exitZero:return "exit-zero";case LocationCandidate::exitNonzero:return "exit-nonzero";default:return "unknown";}
+}
+std::string locationProjection(const LocationDispatch& d){
+    const char* click=d.messageReturned?"returned":d.attempted&&d.lastError==ERROR_TIMEOUT?"timeout":"unconfirmed";
+    const bool closed=d.joinAcknowledged&&d.ledger.settled()&&d.result.closeAcknowledged;
+    return std::string("{\"click\":\"")+click+"\",\"candidate\":\""+(closed?locationCandidateLabel(d.result):"unknown")+"\",\"named\":\""+(closed&&d.result.named?"verified":"unverified")+"\",\"ini\":\"unverified\",\"observationClosed\":"+(closed?"true":"false")+"}";
+}
+LRESULT dispatchLocationOnce(Owner* o,LocationDispatch& d,HWND button,UINT flags,DWORD_PTR& returned){
+    // Keep parent and pre-bound named read-owner strongly retained and frozen.
+    bool closure=true;d.baseline=locationChildren(d.input,closure,d.ledger);need(closure,"LOCATION_BASELINE_REFUSED");
+    d.thread=std::make_unique<std::thread>([&d](){
+        d.ready.store(true);while(!d.go.load()&&!d.abort.load())std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if(d.abort.load())return;
+        d.result=locationWatch(d.input,d.baseline,d.dispatchBirth,d.returned,d.abort,d.ledger);
+    });
+    // Handshake guard, not a message timeout or wall-clock qualification.
+    try{for(unsigned i=0;i<100&&!d.ready.load();++i)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        need(d.ready.load(),"LOCATION_WATCHER_NOT_ARMED");o->check();locationRoot(d.input);
+        FILETIME now{};GetSystemTimeAsFileTime(&now);d.dispatchBirth=ticks(now);d.go.store(true);
+        d.attempted=true;SetLastError(ERROR_SUCCESS);
+        const auto sent=SendMessageTimeoutW(button,BM_CLICK,0,0,flags,3000,&returned);
+        d.lastError=GetLastError();d.messageReturned=sent!=0;d.returned.store(true);
+        joinLocationDispatch(d);need(d.ledger.settled()&&d.result.closeAcknowledged,"LOCATION_WATCHER_RELEASE_UNCONFIRMED");
+        // Even a validated retained child outcome is not an acknowledgement of a zero result.
+        if(!sent)fail("SETUP_NEXT_MESSAGE_UNCONFIRMED",d.lastError);
+        return sent;
+    }catch(...){d.abort.store(true);d.returned.store(true);if(!d.joinAcknowledged)joinLocationDispatch(d);throw;}
+}
+
 std::string digest(Owner* o, File& f) {
   auto c = std::make_unique<Crypto>(); Crypto* state = c.get(); o->crypto.push_back(std::move(c));
   nt(BCryptOpenAlgorithmProvider(&state->algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0), "HASH_PROVIDER"); state->providerAcquired = true;
