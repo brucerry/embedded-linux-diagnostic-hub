@@ -29,7 +29,13 @@ import {
     type SetupIntegration,
     type SetupOptions,
 } from './setup-transaction';
-import { SETUP_UNINSTALLER } from './installation-maintenance';
+import { maintenancePaths, SETUP_UNINSTALLER } from './installation-maintenance';
+import { diagnosticWin32SelfIdentity, diagnosticWin32SetupBusy } from './windows-diagnostic-identity';
+import { setupBusyScope } from '../tests/native/windows-identity-probe/busy-protocol.mjs';
+
+declare const HUB_DIAGNOSTIC_IDENTITY_SHA: string | undefined;
+declare const HUB_DIAGNOSTIC_SETUP_NATIVE_BUSY: boolean | undefined;
+declare const HUB_DIAGNOSTIC_SETUP_RUN: string | undefined;
 
 const product = 'DiagnosticHub';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -299,6 +305,37 @@ export async function setupWorkerMain(
     // in the worker's transaction authority or front-door acceptance.
     let diagnosticStage = 'platform-elevation';
     let maintenanceStage: MaintenanceIdentityStage | undefined;
+    let diagnosticNativeSelfVerified = false;
+    let diagnosticNativeSelf: Awaited<ReturnType<typeof diagnosticWin32SelfIdentity>> | undefined;
+    // Fixed diagnostics only; preserve the first forward integration attempt across rollback.
+    type IntegrationStage =
+        | 'txn-int-prior'
+        | 'txn-int-shortcut-read'
+        | 'txn-int-shortcut-remove'
+        | 'txn-int-shortcut-parent'
+        | 'txn-int-shortcut-ancestry'
+        | 'txn-int-shortcut-write'
+        | 'txn-int-shortcut-digest'
+        | 'txn-int-shortcut-save'
+        | 'txn-int-reg-read'
+        | 'txn-int-reg-write'
+        | 'txn-int-reg-save'
+        | 'txn-int-final-owner';
+    let integrationStage: IntegrationStage | undefined;
+    let integrationObserved = false;
+    let completedNativeRootBusy = 0;
+    let completedNativeStageBusy = false;
+    let completedNativePreviousBusy = false;
+    const useNativeBusy = request.diagnosticAttempt !== undefined;
+    let recheckBusyStage: undefined
+        | 'txn-recheck-busy-query'
+        | 'txn-recheck-busy-timeout'
+        | 'txn-recheck-busy-json'
+        | 'txn-recheck-busy-paths'
+        | 'txn-recheck-busy-uninspectable'
+        | 'txn-recheck-busy-compare';
+    const diagnosticNativePin =
+        typeof HUB_DIAGNOSTIC_IDENTITY_SHA === 'string' ? HUB_DIAGNOSTIC_IDENTITY_SHA : undefined;
     const respond = (values: Record<string, unknown>) =>
         channel.write(
             request.diagnosticAttempt === undefined
@@ -308,6 +345,15 @@ export async function setupWorkerMain(
     try {
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
+        if (useNativeBusy &&
+            (typeof HUB_DIAGNOSTIC_SETUP_NATIVE_BUSY !== 'boolean' || !HUB_DIAGNOSTIC_SETUP_NATIVE_BUSY ||
+                typeof HUB_DIAGNOSTIC_SETUP_RUN !== 'string' || !/^[1-9][0-9]{0,20}$/.test(HUB_DIAGNOSTIC_SETUP_RUN) ||
+                !app.isPackaged || process.versions.electron !== '44.5.1' ||
+                request.operation !== 'install' || request.launch !== '0' || request.consent !== '1' ||
+                diagnosticNativePin === undefined || !/^[0-9a-f]{64}$/.test(diagnosticNativePin))) {
+            diagnosticStage = 'identity-image';
+            throw Error('Native identity fixture not admitted.');
+        }
         const elevated = ps(
             '$principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent());$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
         );
@@ -317,6 +363,26 @@ export async function setupWorkerMain(
         const appData = await realpath(app.getPath('appData')),
             home = await realpath(app.getPath('home')),
             desktop = app.getPath('desktop');
+        let busyScope: ReturnType<typeof setupBusyScope> | undefined;
+        if (useNativeBusy) {
+            const local = path.win32.join(home, 'AppData', 'Local');
+            if (!same(await realpath(local), local)) throw Error('Native busy fixture not admitted.');
+            const selected = path.win32.join(local, 'HubObservedSetup-' + HUB_DIAGNOSTIC_SETUP_RUN);
+            if (path.win32.normalize(request.root) !== request.root || !same(request.root, selected))
+                throw Error('Native busy fixture not admitted.');
+            const work = maintenancePaths(selected).work;
+            await assertPlainAncestors(selected);
+            for (const candidate of [selected, work]) {
+                try {
+                    await lstat(candidate);
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+                    throw Error('Native busy fixture not admitted.');
+                }
+                throw Error('Native busy fixture not admitted.');
+            }
+            busyScope = setupBusyScope(selected, work);
+        }
         await assertPlainAncestors(path.join(path.dirname(requestPath), 'worker-state-'));
         const scratch = await mkdtemp(path.join(path.dirname(requestPath), 'worker-state-'));
         if (!['probe', 'launch'].includes(request.operation)) {
@@ -412,17 +478,58 @@ export async function setupWorkerMain(
             platform: process.platform,
             arch: process.arch,
             busy: async (root) => {
-                const items = JSON.parse(
-                    ps(
+                if (useNativeBusy) {
+                    recheckBusyStage = 'txn-recheck-busy-uninspectable';
+                    if (!busyScope || !diagnosticNativeSelf || !diagnosticNativeSelfVerified ||
+                        diagnosticNativePin === undefined)
+                        throw Error('Native busy fixture not admitted.');
+                    const target = busyScope(root);
+                    const busy = await diagnosticWin32SetupBusy(
+                        diagnosticNativePin,
+                        diagnosticNativeSelf,
+                        target,
+                        (stage) => {
+                            recheckBusyStage = stage === 'identity-timeout'
+                                ? 'txn-recheck-busy-timeout' : stage === 'identity-shape'
+                                    ? 'txn-recheck-busy-json' : 'txn-recheck-busy-uninspectable';
+                        },
+                    );
+                    recheckBusyStage = 'txn-recheck-busy-compare';
+                    if (!busy) {
+                        if (same(root, request.root))
+                            completedNativeRootBusy = Math.min(2, completedNativeRootBusy + 1);
+                        else if (path.win32.basename(root).startsWith('stage-'))
+                            completedNativeStageBusy = true;
+                        else if (path.win32.basename(root).startsWith('previous-'))
+                            completedNativePreviousBusy = true;
+                    }
+                    return busy;
+                }
+                const observed = request.diagnosticAttempt !== undefined;
+                if (observed) recheckBusyStage = 'txn-recheck-busy-query';
+                let reply: string;
+                try {
+                    reply = ps(
                         '$owned=@(Get-CimInstance Win32_Process -Filter ' +
                             quote("Name='Diagnostic Hub.exe'") +
                             ' | Select-Object ProcessId,ExecutablePath);ConvertTo-Json -InputObject $owned -Compress;exit 0',
-                    ),
-                ) as { ProcessId: number; ExecutablePath: string | null }[];
-                if (items.some((item) => !item.ExecutablePath))
+                    );
+                } catch (error) {
+                    if (observed && error && typeof error === 'object' &&
+                        (error as NodeJS.ErrnoException).code === 'ETIMEDOUT')
+                        recheckBusyStage = 'txn-recheck-busy-timeout';
+                    throw error;
+                }
+                if (observed) recheckBusyStage = 'txn-recheck-busy-json';
+                const items = JSON.parse(reply) as { ProcessId: number; ExecutablePath: string | null }[];
+                if (observed) recheckBusyStage = 'txn-recheck-busy-paths';
+                if (items.some((item) => !item.ExecutablePath)) {
+                    if (observed) recheckBusyStage = 'txn-recheck-busy-uninspectable';
                     throw Error(
                         'A Diagnostic Hub process cannot be inspected; close it before setup.',
                     );
+                }
+                if (observed) recheckBusyStage = 'txn-recheck-busy-compare';
                 return items.some((item) =>
                     same(item.ExecutablePath!, path.join(root, 'Diagnostic Hub.exe')),
                 );
@@ -442,7 +549,11 @@ export async function setupWorkerMain(
                         : (stage: MaintenanceIdentityStage) => {
                               maintenanceStage = stage;
                           };
-                const current = maintenanceIdentity(process.pid, mark);
+                if (mark && diagnosticNativePin === undefined)
+                    throw Error('Native identity fixture not admitted.');
+                const current = mark
+                    ? await diagnosticWin32SelfIdentity(diagnosticNativePin!, mark)
+                    : maintenanceIdentity(process.pid);
                 if (!current) {
                     mark?.('identity-absent');
                     throw Error('Cannot attest setup process.');
@@ -451,6 +562,10 @@ export async function setupWorkerMain(
                 if (!same(current.executable, process.execPath))
                     throw Error('Cannot attest setup process.');
                 mark?.('identity-lock-serialize');
+                if (mark) {
+                    diagnosticNativeSelf = current;
+                    diagnosticNativeSelfVerified = true;
+                }
                 return current;
             },
             successorObserved: async (root, expected, version) =>
@@ -483,6 +598,12 @@ export async function setupWorkerMain(
             },
             removeIntegrations,
             integrate: async (root, id, version, selected, previous, save) => {
+                const observeIntegration = request.diagnosticAttempt !== undefined && !integrationObserved;
+                if (observeIntegration) integrationObserved = true;
+                const markIntegration = (stage: IntegrationStage) => {
+                    if (observeIntegration) integrationStage = stage;
+                };
+                markIntegration('txn-int-prior');
                 for (const item of previous) validateIntegration(root, id, item);
                 const owned: SetupIntegration[] = [],
                     locations = shortcuts(id);
@@ -492,10 +613,13 @@ export async function setupWorkerMain(
                             (item) => item.kind === 'shortcut' && same(item.path, filename),
                         );
                     if (!selected[name] && !prior) continue;
+                    markIntegration('txn-int-shortcut-read');
                     const current = await currentFile(filename);
                     if (!selected[name]) {
-                        if (prior && current === prior.sha256) await unlinkOwnedFile(filename);
-                        else if (current && prior) {
+                        if (prior && current === prior.sha256) {
+                            markIntegration('txn-int-shortcut-remove');
+                            await unlinkOwnedFile(filename);
+                        } else if (current && prior) {
                             owned.push(prior);
                             warnings.push('A customized shortcut was retained.');
                         }
@@ -506,8 +630,11 @@ export async function setupWorkerMain(
                         warnings.push('An existing customized shortcut was retained.');
                         continue;
                     }
+                    markIntegration('txn-int-shortcut-parent');
                     await ensurePlainDirectory(path.dirname(filename));
+                    markIntegration('txn-int-shortcut-ancestry');
                     await assertPlainAncestors(filename);
+                    markIntegration('txn-int-shortcut-write');
                     if (
                         !shell.writeShortcutLink(filename, current ? 'update' : 'create', {
                             target: path.join(root, 'Diagnostic Hub.exe'),
@@ -518,13 +645,16 @@ export async function setupWorkerMain(
                         })
                     )
                         throw Error('Could not create the selected user shortcut.');
+                    markIntegration('txn-int-shortcut-digest');
                     owned.push({
                         kind: 'shortcut',
                         path: filename,
                         sha256: await digest(filename),
                     });
+                    markIntegration('txn-int-shortcut-save');
                     await save([...owned]);
                 }
+                markIntegration('txn-int-reg-read');
                 const existing = readRegistration(id);
                 if (existing && existing.InstallLocation !== root)
                     throw Error('The user uninstall registration belongs to a different location.');
@@ -539,6 +669,7 @@ export async function setupWorkerMain(
                     NoModify: '1',
                     NoRepair: '1',
                 };
+                markIntegration('txn-int-reg-write');
                 ps(
                     '$owned=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(' +
                         quote(key(id)) +
@@ -556,7 +687,10 @@ export async function setupWorkerMain(
                         '$owned.Close();exit 0',
                 );
                 owned.push({ kind: 'registry', path: key(id), values });
+                markIntegration('txn-int-reg-save');
                 await save([...owned]);
+                // On first forward return, unchanged install immediately commits final owner metadata.
+                markIntegration('txn-int-final-owner');
                 return owned;
             },
         };
@@ -611,7 +745,12 @@ export async function setupWorkerMain(
                     diagnosticStage =
                         engine.lastInstallDiagnosticPhase === 'lock-identity' && maintenanceStage
                             ? maintenanceStage
-                            : engine.lastInstallDiagnosticPhase;
+                            : engine.lastInstallDiagnosticPhase === 'txn-recheck-busy-query' &&
+                                  recheckBusyStage
+                              ? recheckBusyStage
+                              : engine.lastInstallDiagnosticPhase === 'txn-integrate' && integrationStage
+                                ? integrationStage
+                                : engine.lastInstallDiagnosticPhase;
                 throw error;
             }
         } else if (request.operation === 'rollback')
@@ -652,7 +791,12 @@ export async function setupWorkerMain(
                     'Launch was requested; the new native window has not yet been confirmed. Recovery copy was retained.',
                 );
         }
-        diagnosticStage = 'response-write';
+        if (useNativeBusy && (completedNativeRootBusy !== 2 || !completedNativeStageBusy ||
+            !completedNativePreviousBusy || !diagnosticNativeSelfVerified))
+            throw Error('Native busy fixture did not complete.');
+        diagnosticStage = diagnosticNativeSelfVerified
+            ? 'identity-native-verified'
+            : 'response-write';
         await respond({
             ok: 1,
             ...result,
