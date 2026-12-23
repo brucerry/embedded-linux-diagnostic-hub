@@ -30,6 +30,9 @@ import {
     type SetupOptions,
 } from './setup-transaction';
 import { SETUP_UNINSTALLER } from './installation-maintenance';
+import { diagnosticWin32SelfIdentity } from './windows-diagnostic-identity';
+
+declare const HUB_DIAGNOSTIC_IDENTITY_SHA: string | undefined;
 
 const product = 'DiagnosticHub';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -299,6 +302,16 @@ export async function setupWorkerMain(
     // in the worker's transaction authority or front-door acceptance.
     let diagnosticStage = 'platform-elevation';
     let maintenanceStage: MaintenanceIdentityStage | undefined;
+    let diagnosticNativeSelfVerified = false;
+    let recheckBusyStage: undefined
+        | 'txn-recheck-busy-query'
+        | 'txn-recheck-busy-timeout'
+        | 'txn-recheck-busy-json'
+        | 'txn-recheck-busy-paths'
+        | 'txn-recheck-busy-uninspectable'
+        | 'txn-recheck-busy-compare';
+    const diagnosticNativePin =
+        typeof HUB_DIAGNOSTIC_IDENTITY_SHA === 'string' ? HUB_DIAGNOSTIC_IDENTITY_SHA : undefined;
     const respond = (values: Record<string, unknown>) =>
         channel.write(
             request.diagnosticAttempt === undefined
@@ -308,6 +321,11 @@ export async function setupWorkerMain(
     try {
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
+        if (request.diagnosticAttempt !== undefined &&
+            (diagnosticNativePin === undefined || !/^[0-9a-f]{64}$/.test(diagnosticNativePin))) {
+            diagnosticStage = 'identity-image';
+            throw Error('Native identity fixture not admitted.');
+        }
         const elevated = ps(
             '$principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent());$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
         );
@@ -412,17 +430,31 @@ export async function setupWorkerMain(
             platform: process.platform,
             arch: process.arch,
             busy: async (root) => {
-                const items = JSON.parse(
-                    ps(
+                const observed = request.diagnosticAttempt !== undefined;
+                if (observed) recheckBusyStage = 'txn-recheck-busy-query';
+                let reply: string;
+                try {
+                    reply = ps(
                         '$owned=@(Get-CimInstance Win32_Process -Filter ' +
                             quote("Name='Diagnostic Hub.exe'") +
                             ' | Select-Object ProcessId,ExecutablePath);ConvertTo-Json -InputObject $owned -Compress;exit 0',
-                    ),
-                ) as { ProcessId: number; ExecutablePath: string | null }[];
-                if (items.some((item) => !item.ExecutablePath))
+                    );
+                } catch (error) {
+                    if (observed && error && typeof error === 'object' &&
+                        (error as NodeJS.ErrnoException).code === 'ETIMEDOUT')
+                        recheckBusyStage = 'txn-recheck-busy-timeout';
+                    throw error;
+                }
+                if (observed) recheckBusyStage = 'txn-recheck-busy-json';
+                const items = JSON.parse(reply) as { ProcessId: number; ExecutablePath: string | null }[];
+                if (observed) recheckBusyStage = 'txn-recheck-busy-paths';
+                if (items.some((item) => !item.ExecutablePath)) {
+                    if (observed) recheckBusyStage = 'txn-recheck-busy-uninspectable';
                     throw Error(
                         'A Diagnostic Hub process cannot be inspected; close it before setup.',
                     );
+                }
+                if (observed) recheckBusyStage = 'txn-recheck-busy-compare';
                 return items.some((item) =>
                     same(item.ExecutablePath!, path.join(root, 'Diagnostic Hub.exe')),
                 );
@@ -442,7 +474,11 @@ export async function setupWorkerMain(
                         : (stage: MaintenanceIdentityStage) => {
                               maintenanceStage = stage;
                           };
-                const current = maintenanceIdentity(process.pid, mark);
+                if (mark && diagnosticNativePin === undefined)
+                    throw Error('Native identity fixture not admitted.');
+                const current = mark
+                    ? await diagnosticWin32SelfIdentity(diagnosticNativePin!, mark)
+                    : maintenanceIdentity(process.pid);
                 if (!current) {
                     mark?.('identity-absent');
                     throw Error('Cannot attest setup process.');
@@ -451,6 +487,7 @@ export async function setupWorkerMain(
                 if (!same(current.executable, process.execPath))
                     throw Error('Cannot attest setup process.');
                 mark?.('identity-lock-serialize');
+                if (mark) diagnosticNativeSelfVerified = true;
                 return current;
             },
             successorObserved: async (root, expected, version) =>
@@ -611,7 +648,10 @@ export async function setupWorkerMain(
                     diagnosticStage =
                         engine.lastInstallDiagnosticPhase === 'lock-identity' && maintenanceStage
                             ? maintenanceStage
-                            : engine.lastInstallDiagnosticPhase;
+                            : engine.lastInstallDiagnosticPhase === 'txn-recheck-busy-query' &&
+                                  recheckBusyStage
+                              ? recheckBusyStage
+                              : engine.lastInstallDiagnosticPhase;
                 throw error;
             }
         } else if (request.operation === 'rollback')
@@ -652,7 +692,9 @@ export async function setupWorkerMain(
                     'Launch was requested; the new native window has not yet been confirmed. Recovery copy was retained.',
                 );
         }
-        diagnosticStage = 'response-write';
+        diagnosticStage = diagnosticNativeSelfVerified
+            ? 'identity-native-verified'
+            : 'response-write';
         await respond({
             ok: 1,
             ...result,
