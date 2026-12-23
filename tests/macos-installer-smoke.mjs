@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
 import { inc } from 'semver';
 import {
     mkdtemp,
@@ -75,6 +76,12 @@ export async function runMacInstallerSmoke() {
     const witnessEnabled = process.env.HUB_MAC_INITIAL_INSTALL_WITNESS === '1';
     const repairWitness = process.env.HUB_MAC_REPAIR_WITNESS === '1';
     const updateWitness = process.env.HUB_MAC_UPDATE_WITNESS === '1';
+    const reportPreservation = process.env.HUB_MAC_REPORT_PRESERVATION === '1';
+    if(reportPreservation){
+        assert.ok(updateWitness);
+        assert.equal(process.env.GITHUB_REF,'refs/heads/ci/v060-mac-report-preservation-20261223');
+        assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
+    }
     const offlineBusy = process.env.HUB_MAC_BUSY_WITNESS === '1';
     const ordinaryBusy = process.env.HUB_MAC_ORDINARY_BUSY_WITNESS === '1';
     const memoryWitness = process.env.HUB_MAC_STOCK_MEMORY_WITNESS === '1';
@@ -506,6 +513,36 @@ export async function runMacInstallerSmoke() {
                     assert.equal(st[key], end[key]);
                 return { token: token(st), bytes: bytes.length, sha256: digest(bytes) };
             };
+            // Only a synthetic archived diagnostic, never a user report or a new device request.
+            const reportDirectory=path.join(root,'reports');
+            const reportFile=path.join(reportDirectory,'preserved-diagnostic.json');
+            let reportFixture,reportBefore,reportWitnessBytes;
+            const sampleReport=async()=>{
+                assert.equal(await realpath(reportFile),reportFile);
+                const start=await lstat(reportFile,{bigint:true});
+                assert.ok(start.isFile()&&!start.isSymbolicLink()&&start.uid===BigInt(process.getuid())&&
+                    start.nlink===1n&&(start.mode&0o777n)===0o600n&&start.size>0n&&start.size<=65536n);
+                const fd=await open(reportFile, constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+                try {
+                    const info=await fd.stat({bigint:true});
+                    const stable=x=>[x.dev,x.ino,x.mode,x.uid,x.nlink,x.size,x.mtimeNs,x.ctimeNs];
+                    assert.deepEqual(stable(info),stable(start));
+                    const bytes=Buffer.alloc(Number(start.size)+1);
+                    let n=0;
+                    while(n<bytes.length){const {bytesRead}=await fd.read(bytes,n,bytes.length-n,n);n+=bytesRead;if(!bytesRead)break;}
+                    assert.equal(n,Number(start.size));
+                    assert.deepEqual(stable(await fd.stat({bigint:true})),stable(start));
+                    assert.deepEqual(stable(await lstat(reportFile,{bigint:true})),stable(start));
+                    return {token:token(start),bytes:n,sha256:digest(bytes.subarray(0,n)),mode:Number(start.mode&0o777n),mtimeNs:String(start.mtimeNs),ctimeNs:String(start.ctimeNs)};
+                }finally{await fd.close();}
+            };
+            if(reportPreservation){
+                ({REPORT_IMPORT_A:reportFixture}=await import('./ui/fixtures/report-import-data.ts'));
+                await mkdir(reportDirectory,{mode:0o700});
+                assert.equal(await realpath(reportDirectory),reportDirectory);
+                await writeFile(reportFile,JSON.stringify(reportFixture),{flag:'wx',mode:0o600});
+                reportBefore=await sampleReport();
+            }
             const first = await snapshotBundle();
             assert.deepEqual(macPayloadIdentity(first.rows), original.payloadIdentity);
             const beforeProfile = await sampleProfile();
@@ -557,6 +594,67 @@ export async function runMacInstallerSmoke() {
             assert.match(upgraded.stdout, /^No launch requested\.$/m);
             assert.deepEqual(await observeFuture(), futureInputs);
             const second = await snapshotBundle();
+            if(reportPreservation){
+                assert.deepEqual(await sampleReport(),reportBefore);
+                assert.deepEqual(await sampleProfile(),beforeProfile);
+                const { _electron, expect: check }=await import('@playwright/test');
+                const executable=path.join(target,'Contents/MacOS/Diagnostic Hub');
+                const asar=path.join(target,'Contents/Resources/app.asar');
+                const readerHome=path.join(root,'report-reader-home');
+                await mkdir(readerHome,{mode:0o700});
+                const allowed=new Set(['PATH','TMPDIR','USER','LOGNAME','LANG','LC_ALL']);
+                const appEnv=Object.fromEntries(Object.entries(process.env).filter(([k,v])=>allowed.has(k)&&typeof v==='string'));
+                const desktop=await _electron.launch({executablePath:executable,args:['--user-data-dir='+userData],env:{...appEnv,HOME:readerHome},chromiumSandbox:true,timeout:30000});
+                const child=desktop.process();
+                const exited=new Promise(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
+                const closed=new Promise(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
+                let owned=false,quitRequests=0;
+                const normalClose=async()=>{
+                    assert.ok(owned && quitRequests===0);quitRequests++;
+                    let timer;
+                    try{
+                        const result=await Promise.race([(async()=>{
+                            await desktop.evaluate(({app})=>{setImmediate(()=>app.quit());});
+                            return {exit:await exited,close:await closed,quitRequests};
+                        })(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('normal-close-unverified')),15000);})]);
+                        assert.deepEqual(result,{exit:{code:0,signal:null},close:{code:0,signal:null},quitRequests:1});
+                        return result;
+                    }finally{clearTimeout(timer);}
+                };
+                try{
+                    const live=await desktop.evaluate(({app})=>({pid:process.pid,packaged:app.isPackaged,version:app.getVersion(),profile:app.getPath('userData'),executable:process.execPath,asar:app.getAppPath(),noSandbox:app.commandLine.hasSwitch('no-sandbox'),home:process.env.HOME}));
+                    assert.ok(Number.isSafeInteger(child.pid)&&child.pid>0&&live.pid===child.pid);
+                    assert.equal(live.packaged,true);assert.equal(live.version,selected.futureVersion);assert.equal(live.home,readerHome);
+                    assert.equal(live.profile,userData);assert.equal(await realpath(live.profile),userData);
+                    assert.equal(live.executable,executable);assert.equal(await realpath(executable),executable);
+                    assert.equal(live.asar,asar);assert.equal(await realpath(asar),asar);assert.equal(live.noSandbox,false);
+                    owned=true;
+                    const page=await desktop.firstWindow({timeout:30000});
+                    page.setDefaultTimeout(10000);
+                    await check(page.getByText('NOT CONNECTED',{exact:true})).toBeVisible({timeout:30000});
+                    await page.getByLabel('Import diagnostic report',{exact:true}).setInputFiles(reportFile);
+                    await check(page.getByText('IMPORTED REPORT',{exact:true})).toBeVisible();
+                    await check(page.getByText('Snapshot: '+reportFixture.endpoint,{exact:true})).toBeVisible();
+                    await page.locator('.primary-nav').getByRole('button',{name:/^Diagnostics \d+$/}).click();
+                    await page.locator('.probe-card').filter({has:page.getByRole('heading',{name:'Kernel & architecture',exact:true})}).click();
+                    const dialog=page.getByRole('dialog',{name:'Kernel & architecture',exact:true});
+                    await check(dialog.getByText('Imported evidence',{exact:true})).toBeVisible();
+                    assert.equal(await dialog.locator('.evidence-output').textContent(),reportFixture.results[0].stdout);
+                    await check(dialog.getByText('Output was truncated. This report contains only the retained output.',{exact:true})).toBeVisible();
+                    await normalClose();
+                    assert.deepEqual(await sampleReport(),reportBefore);
+                    assert.deepEqual(await sampleProfile(),beforeProfile);
+                    const witness={kind:'mac-report-preservation-diagnostic',version,sourceCommit,sourceTree,runId,runAttempt,
+                        baseArchive:archive,futureArchive:selected.archive,report:reportBefore,profile:beforeProfile,
+                        stockReader:true,ordinaryClose:true,releaseAcceptance:false};
+                    const out=Buffer.from(JSON.stringify(witness)+'\n');
+                    assert.ok(out.length<=65536);
+                    reportWitnessBytes=out;
+                }catch(error){
+                    if(owned&&quitRequests===0)try{await normalClose();}catch{/* no force or second quit */}
+                    throw error;
+                }
+            }
             const localRetainedStages = (await readdir(directory)).filter(
                 (name) => name.startsWith('.DiagnosticHub-stage.') || name === 'previous.app',
             );
@@ -622,6 +720,13 @@ export async function runMacInstallerSmoke() {
                     releaseAcceptance: false,
                 }),
             );
+            if(reportPreservation){
+                assert.ok(reportWitnessBytes);
+                const file=path.join(root,'report-preservation.json');
+                await writeFile(file,reportWitnessBytes,{flag:'wx',mode:0o600});
+                assert.deepEqual(await readFile(file),reportWitnessBytes);
+                console.log('HUB_MAC_REPORT_PRESERVATION_CORRELATED releaseAcceptance=false');
+            }
             return;
         }
 
