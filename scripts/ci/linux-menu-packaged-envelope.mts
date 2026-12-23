@@ -37,6 +37,9 @@ import {
 import { prepareLinuxPermanentEnvelope } from '../lib/linux-setup-envelope.ts';
 import { inspectLinuxFolderInstaller } from '../lib/linux-folder-installer-lifecycle.mjs';
 import { _electron, expect } from '@playwright/test';
+import { replayLinuxInstalledRuntimeProfile } from '../lib/linux-installed-runtime-profile.mjs';
+import { readBoundedReceiptBytes } from '../lib/bounded-receipt-json.mjs';
+import { verifyPackagedSsh } from '../verify-shipping-ssh2.cjs';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
 import type {} from '../../shared/types.ts';
@@ -234,6 +237,11 @@ async function main() {
                     mode === '--same-run-repair' ||
                     mode === '--distinct-update-only')),
     );
+    const runtimeReplay = process.env.HUB_LINUX_RUNTIME_REPLAY === '1';
+    if (runtimeReplay) {
+        assert.equal(mode, undefined);
+        assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/v060-linux-installed-runtime-20261223');
+    }
     const repairOnly = mode === '--repair-only' || mode === '--same-run-repair';
     const updateOnly = mode === '--distinct-update-only';
     const batchRole =
@@ -264,6 +272,14 @@ async function main() {
     const home = await mkdtemp(path.join(await realpath(homedir()), '.hub-package-'));
     await chmod(home, 0o700);
     const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
+    const imageAsset = 'Diagnostic-Hub-linux-x64.AppImage';
+    const selectAssets = async () => Promise.all([imageAsset, asset].map(async name => {
+        const file=path.resolve('release',name), stat=await lstat(file);
+        assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.uid===uid && stat.nlink===1 &&
+            stat.size>0 && stat.size<=2*1024**3);
+        return {name,...await artifactDigest(file)};
+    }));
+    const selectedAssets = runtimeReplay ? await selectAssets() : null;
     async function prepareInput(original: string, version: string, label: 'initial' | 'successor') {
         const archiveDirectory = path.join(home, label + '-package-input');
         await mkdir(archiveDirectory, { mode: 0o700 });
@@ -379,6 +395,7 @@ async function main() {
         version,
         'initial',
     );
+    if (runtimeReplay) assert.deepEqual(selectedAssets!.find(x=>x.name===asset),{name:asset,...originalDigest});
     // Explicit runner-only fresh scratch profile. Precreate XDG applications;
     // first-use discovery and automatic launch are separate checks.
     await mkdir(path.join(home, 'config'), { mode: 0o700 });
@@ -774,6 +791,26 @@ async function main() {
         });
         return; // Distinct fixture: no damage, cleanup, Finalize, or app launch is claimed.
     }
+    // The archive-derived descriptor and actual installed manifest already matched.
+    const runtimePaths=['app/AppRun','app/diagnostic-hub','app/resources/app.asar'];
+    const expectedMembers = runtimeReplay ? runtimePaths.map(relative=>{
+        const rows=normalized.files.filter(f=>f.path===relative);
+        assert.equal(rows.length,1);
+        const f=rows[0];assert.equal(f.kind,'file');assert.ok(f.bytes>0 && f.bytes<=512*1024**2);
+        return {path:relative,bytes:f.bytes,sha256:f.sha256};
+    }) : null;
+    const runtimeFileIdentity = async () => Promise.all(runtimePaths.map(async relative=>{
+        const file=path.join(installed,relative);
+        const before=await lstat(file,{bigint:true});
+        assert.ok(before.isFile() && !before.isSymbolicLink() && before.uid===BigInt(uid) &&
+            before.nlink===1n && before.size>0n && before.size<=512n*1024n**2n);
+        if(relative==='app/AppRun')assert.ok(before.size<=1024n*1024n);
+        const measured=await artifactDigest(file);
+        const after=await lstat(file,{bigint:true});
+        const stable=(x:typeof before)=>[x.dev,x.ino,x.mode,x.uid,x.nlink,x.size,x.mtimeNs,x.ctimeNs];
+        assert.deepEqual(stable(after),stable(before));
+        return {pin:{path:relative,...measured},identity:stable(before)};
+    }));
     // Real installed launch with only loopback in the runner-owned network namespace.
     const devices = (await readFile('/proc/net/dev', 'utf8'))
         .split('\n')
@@ -801,6 +838,7 @@ async function main() {
     });
     const child = desktop.process();
     let busy: Record<string, unknown> | undefined;
+    let runtimeProfile: Record<string, unknown> | undefined;
     try {
         process.stdout.write('PACKAGED_OFFLINE_LAUNCHED_WAITING_WINDOW\n');
         const page = await desktop.firstWindow({ timeout: 30_000 });
@@ -822,6 +860,32 @@ async function main() {
         assert.equal(readiness.window.visible, true);
         // Actual separate setup must refuse a running installed application, before approval.
         const applicationProcessBefore = await installedProcessIdentity(child.pid, uid, installed);
+        if(runtimeReplay) process.stdout.write('HUB_LINUX_RUNTIME_PHASE live-before\n');
+        const liveBefore=runtimeReplay ? await runtimeFileIdentity() : null;
+        let runtime: Record<string, unknown> | undefined;
+        if (runtimeReplay) {
+            assert.deepEqual(liveBefore!.map(x=>x.pin),expectedMembers);
+            const actual=await desktop.evaluate(({app})=>{
+                const module=process.getBuiltinModule('node:module');
+                if(!module)throw Error('Node module observer unavailable.');
+                const asar=app.getAppPath(),target=asar+'/node_modules/ssh2/lib/index.js';
+                const req=module.createRequire(asar+'/package.json');
+                const found=req.resolve('ssh2'), entry=req.cache[found];
+                return {platform:process.platform,arch:process.arch,version:app.getVersion(),
+                    packaged:app.isPackaged,executable:process.execPath,asar,
+                    electron:process.versions.electron,chrome:process.versions.chrome,node:process.versions.node,
+                    ssh2Entry:found===target && entry?.filename===target && entry.loaded?'node_modules/ssh2/lib/index.js':null,
+                    optionalSshCacheAbsent:!Object.keys(req.cache).some(k=>k.includes('/node_modules/cpu-features/') ||
+                        (k.includes('/node_modules/ssh2/')&&k.endsWith('.node')))};
+            });
+            const {executable,asar,...reported}=actual;
+            assert.equal(executable,path.join(installed,'app/diagnostic-hub'));
+            assert.equal(asar,path.join(installed,'app/resources/app.asar'));
+            assert.equal(await realpath(executable),executable);assert.equal(await realpath(asar),asar);
+            verifyPackagedSsh(asar);
+            process.stdout.write('HUB_LINUX_RUNTIME_PHASE live-loader\n');
+            runtime={...reported,executableMatched:true,asarMatched:true,packedSshPinsVerified:true};
+        }
         process.stdout.write('PACKAGED_OFFLINE_BUSY_REFUSAL_START\n');
         const refusal = spawnSync(
             '/usr/bin/python3',
@@ -844,6 +908,16 @@ async function main() {
         assert.match(refusal.stdout, /^PACKAGED_BUSY_UNINSTALL_REFUSED_BEFORE_CONFIRMATION$/m);
         const applicationProcessAfter = await installedProcessIdentity(child.pid, uid, installed);
         assert.deepEqual(applicationProcessAfter, applicationProcessBefore);
+        if (runtimeReplay) {
+            process.stdout.write('HUB_LINUX_RUNTIME_PHASE live-after\n');
+            const liveAfter=await runtimeFileIdentity();
+            assert.deepEqual(liveAfter,liveBefore);
+            assert.deepEqual(await installedProcessIdentity(child.pid,uid,installed),applicationProcessBefore);
+            runtimeProfile={schemaVersion:1,kind:'linux-installed-runtime-profile',scope:'tar.gz-installed',
+                version,sourceCommit,sourceTree,runId,runAttempt,assets:selectedAssets,
+                before:liveBefore!.map(x=>x.pin),after:liveAfter.map(x=>x.pin),runtime,
+                processBefore:applicationProcessBefore,processAfter:applicationProcessAfter};
+        }
         const protectedAfter = {
             owner: await artifactDigest(path.join(installed, SETUP_OWNER)),
             manifest: await artifactDigest(path.join(installed, INSTALLATION_MANIFEST)),
@@ -898,6 +972,23 @@ async function main() {
     );
     assert.equal(retired.signal, null);
     assert.match(retired.stdout, /^PACKAGED_POST_CLOSE_INVENTORY_CLEAR$/m);
+    if (runtimeReplay) {
+        process.stdout.write('HUB_LINUX_RUNTIME_PHASE retired-replay\n');
+        assert.ok(runtimeProfile && expectedMembers && selectedAssets);
+        const p={...runtimeProfile,normalClose:{exitCode:child.exitCode,signal:child.signalCode},postCloseInstalledInventoryClear:true};
+        const f=path.join(evidenceRoot,'linux-installed-runtime-profile.json');
+        const raw=Buffer.from(JSON.stringify(p)+'\n');
+        assert.ok(raw.length<=128*1024);
+        await writeFile(f,raw,{flag:'wx',mode:0o600});
+        const reread=await readBoundedReceiptBytes(f,128*1024);
+        assert.deepEqual(reread,raw);
+        const result=replayLinuxInstalledRuntimeProfile(JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(reread)),
+            {version,sourceCommit,sourceTree,runId,runAttempt,assets:selectedAssets,members:expectedMembers});
+        assert.equal(result.releaseAcceptance,false);
+        assert.equal(result.appImageRuntimeObserved,false);
+        assert.deepEqual(await selectAssets(),selectedAssets);
+        process.stdout.write('HUB_LINUX_INSTALLED_RUNTIME_CORRELATED releaseAcceptance=false\n');
+    }
     assert.ok(busy);
     await mainCase(evidenceRoot, expected, 'busy-refusal', {
         kind: 'linux-native-folder-busy-refusal/v1',
@@ -942,6 +1033,7 @@ async function main() {
     await assert.rejects(lstat(path.join(removal, 'menu.desktop')), { code: 'ENOENT' });
     process.stdout.write('PACKAGED_MENU_UNINSTALL_OWNED_PAYLOAD_AND_SHORTCUT_ONLY_OK\n');
     assert.deepEqual(await artifactDigest(original), originalDigest);
+    if (runtimeReplay) assert.deepEqual(await selectAssets(),selectedAssets);
     await mainCase(evidenceRoot, expected, 'remove', {
         kind: 'linux-native-folder-remove/v1',
         archiveInput,
