@@ -1,0 +1,118 @@
+name: Pinned private Xvfb and keeper lifecycle (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-appimage-display-lifecycle-20261223]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Require ordinary unprivileged user namespace
+              run: /usr/bin/unshare --user --map-root-user /usr/bin/true
+            - name: Verify exact source and parent before display-only preparation
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-display-lifecycle-20261223
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-appimage-offline-reopen.yml tests/fixtures/appimage-offline-x11-owner.c tests/fixtures/prepare-jammy-xres.py tests/native-appimage-offline-reopen.diagnostic.py tests/prepare-jammy-xres.test.py)
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(git rev-parse HEAD:tests/native-appimage-offline-reopen.diagnostic.py)" = b2bb41acb63a9f6fa92efd84bca515509e491e51
+                  test "$(git hash-object --no-filters -- tests/native-appimage-offline-reopen.diagnostic.py)" = b2bb41acb63a9f6fa92efd84bca515509e491e51
+                  test "$(git rev-parse HEAD:tests/fixtures/prepare-jammy-xres.py)" = dbfa45b47d6e41d67f922a337c6a4d6567b4e168
+                  test "$(git hash-object --no-filters -- tests/fixtures/prepare-jammy-xres.py)" = dbfa45b47d6e41d67f922a337c6a4d6567b4e168
+                  test "$(git rev-parse HEAD:tests/prepare-jammy-xres.test.py)" = c732020ec03ad65bc1496fe485dcc94e2df81e46
+                  test "$(git hash-object --no-filters -- tests/prepare-jammy-xres.test.py)" = c732020ec03ad65bc1496fe485dcc94e2df81e46
+            - name: Preflight native isolated display observer without launching Hub
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test -x /usr/bin/Xvfb
+                  test -x /usr/sbin/ip
+                  test -x /usr/bin/cc
+                  /usr/bin/unshare --user --map-current-user --net /usr/bin/true
+                  /usr/bin/python3 -I -B -c 'import ast,pathlib; ast.parse(pathlib.Path("tests/native-appimage-offline-reopen.diagnostic.py").read_text())'
+                  native=$(mktemp -d "$RUNNER_TEMP/hub-offline-preflight.XXXXXXXX")
+                  /usr/bin/python3 -I -B tests/prepare-jammy-xres.test.py tests/fixtures/prepare-jammy-xres.py
+                  temp="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  xres="$(mktemp -d "$temp/hub-jammy-xres.XXXXXXXX")"
+                  rmdir -- "$xres"
+                  /usr/bin/python3 -I -B tests/fixtures/prepare-jammy-xres.py "$xres"
+                  /usr/bin/cc -std=c11 -Wall -Wextra -Werror -O2 -I "$xres/usr/include" tests/fixtures/appimage-offline-x11-owner.c "$xres/usr/lib/x86_64-linux-gnu/libXRes.a" -o "$native/offline-x11-owner" -lXext -lX11
+                  /usr/bin/readelf -h "$native/offline-x11-owner" | grep -q 'ELF64'
+                  /usr/bin/readelf -h "$native/offline-x11-owner" | grep -q 'Advanced Micro Devices X86-64'
+                  /usr/bin/readelf -d "$native/offline-x11-owner" > "$native/helper-dynamic.txt"
+                  ! grep -Eq '\((RPATH|RUNPATH)\)' "$native/helper-dynamic.txt"
+                  /usr/bin/python3 -I -B - "$native/helper-dynamic.txt" <<'PYVERIFY'
+                  import pathlib, re, sys
+                  dependencies = re.findall(r"\(NEEDED\).*?\[(.*?)\]", pathlib.Path(sys.argv[1]).read_text())
+                  assert set(dependencies) <= {"libX11.so.6", "libXext.so.6", "libc.so.6"}
+                  assert {"libX11.so.6", "libc.so.6"} <= set(dependencies)
+                  PYVERIFY
+                  test -f "$native/offline-x11-owner" && test ! -L "$native/offline-x11-owner"
+                  printf 'HUB_OFFLINE_HELPER=%s\nHUB_OFFLINE_HELPER_SHA256=%s\n' "$native/offline-x11-owner" "$(sha256sum "$native/offline-x11-owner" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+            - name: Observe only owned Xvfb and keeper normal retirement
+              timeout-minutes: 4
+              shell: bash
+              run: |
+                  set -Eeuo pipefail
+                  umask 077
+                  export HUB_APPIMAGE_RUNTIME_SELECT="$(mktemp -d "$RUNNER_TEMP/hub-appimage-display.XXXXXXXX")"
+                  launch_phase=selection_directory
+                  test -d "$HUB_APPIMAGE_RUNTIME_SELECT" && test ! -L "$HUB_APPIMAGE_RUNTIME_SELECT"
+                  launch_phase=selection_mode
+                  test "$(stat -c %a "$HUB_APPIMAGE_RUNTIME_SELECT")" = 700
+                  launch_phase=selection_owner
+                  test "$(stat -c %u "$HUB_APPIMAGE_RUNTIME_SELECT")" = "$(id -u)"
+                  launch_phase=helper_target_absent
+                  test ! -e "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner"
+                  launch_phase=helper_target_not_symlink
+                  test ! -L "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner"
+                  launch_phase=helper_source_type
+                  test -f "$HUB_OFFLINE_HELPER" && test ! -L "$HUB_OFFLINE_HELPER"
+                  launch_phase=helper_source_digest
+                  test "$(sha256sum "$HUB_OFFLINE_HELPER" | cut -d' ' -f1)" = "$HUB_OFFLINE_HELPER_SHA256"
+                  launch_phase=helper_install
+                  install -m 0700 -- "$HUB_OFFLINE_HELPER" "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner"
+                  launch_phase=helper_installed_digest
+                  export HUB_APPIMAGE_OFFLINE_HELPER_SHA256="$(sha256sum "$HUB_APPIMAGE_RUNTIME_SELECT/offline-x11-owner" | cut -d' ' -f1)"
+                  launch_phase=helper_installed_match
+                  test "$HUB_APPIMAGE_OFFLINE_HELPER_SHA256" = "$HUB_OFFLINE_HELPER_SHA256"
+                  launch_phase=host_netns_capture
+                  export HUB_APPIMAGE_OFFLINE_HOST_NETNS="$(readlink "/proc/$$/ns/net")"
+                  launch_phase=host_xvfb_proof
+                  test "$(git hash-object --no-filters -- tests/native-appimage-offline-reopen.diagnostic.py)" = b2bb41acb63a9f6fa92efd84bca515509e491e51
+                  HUB_APPIMAGE_HOST_XVFB_PROOF_SHA256="$(/usr/bin/python3 -I -B tests/native-appimage-offline-reopen.diagnostic.py --host-xvfb-proof)"
+                  [[ "$HUB_APPIMAGE_HOST_XVFB_PROOF_SHA256" =~ ^[0-9a-f]{64}$ ]]
+                  export HUB_APPIMAGE_HOST_XVFB_PROOF_SHA256
+                  launch_phase=unshare_exec
+                  exec /usr/bin/unshare --user --map-current-user --net -- /bin/bash -ec '
+                      launch_phase=private_netns_capture
+                      export HUB_APPIMAGE_OFFLINE_EXPECTED_NETNS="$(readlink "/proc/$$/ns/net")"
+                      launch_phase=private_netns_compare
+                      test "$HUB_APPIMAGE_OFFLINE_EXPECTED_NETNS" != "$HUB_APPIMAGE_OFFLINE_HOST_NETNS"
+                      launch_phase=loopback_left_down
+                      launch_phase=python_exec
+                      exec /usr/bin/python3 -I -B tests/native-appimage-offline-reopen.diagnostic.py
+                  '
