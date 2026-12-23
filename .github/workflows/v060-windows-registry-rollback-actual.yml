@@ -1,0 +1,250 @@
+name: Windows registry rollback native disposable proof
+on:
+    push:
+        branches: [ci/v060-windows-registry-rollback-actual-pwsh-name-20261223]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registry-rollback-actual-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    compile:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registry-rollback-actual-pwsh-name-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 30
+        env:
+            HUB_PROOF_ROOT: ${{ github.workspace }}/registry-rollback-actual-${{ github.run_id }}-1
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Admit hosted x64 and fresh compile prefix
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  try {
+                    if ($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
+                        $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
+                        $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registry-rollback-actual-pwsh-name-20261223' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$') { throw 'Context' }
+                    if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Runner' }
+                    $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+                    if ($event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                        $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                        $event.after -cne $env:GITHUB_SHA) { throw 'Event' }
+                    foreach ($name in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')) {
+                      if (Test-Path ('Env:' + $name)) { throw 'Compiler override' }
+                    }
+                    $expected = Join-Path $env:GITHUB_WORKSPACE ('registry-rollback-actual-' + $env:GITHUB_RUN_ID + '-1')
+                    if ([IO.Path]::GetFullPath($env:HUB_PROOF_ROOT) -cne [IO.Path]::GetFullPath($expected) -or
+                        (Test-Path -LiteralPath $expected) -or $expected -match '[\s%!&|<>^"\r\n]') { throw 'Prefix' }
+                    $workspace = Get-Item -LiteralPath $env:GITHUB_WORKSPACE -Force
+                    if (-not $workspace.PSIsContainer -or ($workspace.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Workspace' }
+                    [IO.Directory]::CreateDirectory($expected) | Out-Null
+                    foreach ($name in @('build','logs')) { [IO.Directory]::CreateDirectory((Join-Path $expected $name)) | Out-Null }
+                    Write-Output 'HUB_REGISTRY_ROLLBACK_COMPILE_ADMITTED'
+                  } catch { Write-Output 'HUB_REGISTRY_ROLLBACK_COMPILE_REFUSED phase=admission'; exit 1 }
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ github.sha }}
+                  path: registry-rollback-actual-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact overlay
+              shell: bash
+              working-directory: registry-rollback-actual-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_REGISTRY_ROLLBACK_COMPILE_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registry-rollback-actual-pwsh-name-20261223
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registry-rollback-actual.yml' 'electron/registry-rollback-proof-main.ts' 'electron/windows-diagnostic-registry.ts' 'tests/native/windows-registry-fixture/RegistryProofPins.cs' 'tests/native/windows-registry-fixture/driver.ps1' 'tests/native/windows-registry-fixture/registry-protocol.mjs' 'tests/native/windows-registry-fixture/registry.cc' 'tests/native/windows-registry-fixture/run.ps1' 'tests/native/windows-registry-fixture/stage.mjs')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/registry.cc)" = 88805ab05bda9bd9b7027855800d35fc75a3dd6a
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/registry.cc)" = "$(printf '100644 blob %s\t%s' 88805ab05bda9bd9b7027855800d35fc75a3dd6a tests/native/windows-registry-fixture/registry.cc)"
+                  test "$(git rev-parse HEAD:electron/registry-rollback-proof-main.ts)" = b2db0c021e09781435aa0468d1ba665e8f8d03e9
+                  test "$(git hash-object --no-filters -- electron/registry-rollback-proof-main.ts)" = b2db0c021e09781435aa0468d1ba665e8f8d03e9
+                  test "$(git ls-tree HEAD -- electron/registry-rollback-proof-main.ts)" = "$(printf '100644 blob %s\t%s' b2db0c021e09781435aa0468d1ba665e8f8d03e9 electron/registry-rollback-proof-main.ts)"
+                  test "$(git rev-parse HEAD:electron/windows-diagnostic-registry.ts)" = e4e0c7a68b3b011bed686d1fd7fe0f2dbaff67eb
+                  test "$(git hash-object --no-filters -- electron/windows-diagnostic-registry.ts)" = e4e0c7a68b3b011bed686d1fd7fe0f2dbaff67eb
+                  test "$(git ls-tree HEAD -- electron/windows-diagnostic-registry.ts)" = "$(printf '100644 blob %s\t%s' e4e0c7a68b3b011bed686d1fd7fe0f2dbaff67eb electron/windows-diagnostic-registry.ts)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/RegistryProofPins.cs)" = 77ad480ec3abc6aaee93d80e69b0b0bb4d2fdc53
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/RegistryProofPins.cs)" = 77ad480ec3abc6aaee93d80e69b0b0bb4d2fdc53
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/RegistryProofPins.cs)" = "$(printf '100644 blob %s\t%s' 77ad480ec3abc6aaee93d80e69b0b0bb4d2fdc53 tests/native/windows-registry-fixture/RegistryProofPins.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/driver.ps1)" = 5b8229b38ca18343df8df19e2d5307c24b3ddfb2
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/driver.ps1)" = 5b8229b38ca18343df8df19e2d5307c24b3ddfb2
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/driver.ps1)" = "$(printf '100644 blob %s\t%s' 5b8229b38ca18343df8df19e2d5307c24b3ddfb2 tests/native/windows-registry-fixture/driver.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/registry-protocol.mjs)" = 4b27d0627bdbf511b672699567f85c067e36e425
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/registry-protocol.mjs)" = 4b27d0627bdbf511b672699567f85c067e36e425
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/registry-protocol.mjs)" = "$(printf '100644 blob %s\t%s' 4b27d0627bdbf511b672699567f85c067e36e425 tests/native/windows-registry-fixture/registry-protocol.mjs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/run.ps1)" = d557632be688a34c229ab099570879028c15b77d
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/run.ps1)" = d557632be688a34c229ab099570879028c15b77d
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/run.ps1)" = "$(printf '100644 blob %s\t%s' d557632be688a34c229ab099570879028c15b77d tests/native/windows-registry-fixture/run.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/stage.mjs)" = 2fd7ccb8aa7b54e0be957d44d676bb41bfac701a
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/stage.mjs)" = 2fd7ccb8aa7b54e0be957d44d676bb41bfac701a
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/stage.mjs)" = "$(printf '100644 blob %s\t%s' 2fd7ccb8aa7b54e0be957d44d676bb41bfac701a tests/native/windows-registry-fixture/stage.mjs)"
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:scripts/package-windows-portable.mjs)" = 939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2
+                  test "$(git hash-object --no-filters -- scripts/package-windows-portable.mjs)" = 939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2
+                  test "$(git rev-parse HEAD:scripts/desktop-after-pack.cjs)" = 668fbc4f98d3a77a0dfc09d4c1895fd4597be1a2
+                  test "$(git hash-object --no-filters -- scripts/desktop-after-pack.cjs)" = 668fbc4f98d3a77a0dfc09d4c1895fd4597be1a2
+                  test "$(git rev-parse HEAD:scripts/linux-after-pack.cjs)" = 20a11bf3236c572fcf05076d964eee7bc30dccdd
+                  test "$(git hash-object --no-filters -- scripts/linux-after-pack.cjs)" = 20a11bf3236c572fcf05076d964eee7bc30dccdd
+                  test "$(git rev-parse HEAD:scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git hash-object --no-filters -- scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git rev-parse HEAD:tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/registry.cc)" = 88805ab05bda9bd9b7027855800d35fc75a3dd6a
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registry-rollback-actual.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-rollback-actual.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registry-rollback-actual.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-rollback-actual.yml)" .github/workflows/v060-windows-registry-rollback-actual.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  printf '%s\n' HUB_REGISTRY_ROLLBACK_COMPILE_SOURCE_MATCH
+            - name: Compile and inspect PE only (never execute helper)
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $false
+                  $stage = 'tools'
+                  try {
+                    $root = [IO.Path]::GetFullPath($env:HUB_PROOF_ROOT)
+                    $build = Join-Path $root 'build'
+                    $logs = Join-Path $root 'logs'
+                    $source = Join-Path $root 'source/tests/native/windows-registry-fixture/registry.cc'
+                    function PlainFile([string]$path) {
+                      if (-not [IO.Path]::IsPathFullyQualified($path) -or $path -match '[%!&|<>^"\r\n]') { throw 'Path' }
+                      $item = Get-Item -LiteralPath $path -Force
+                      if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'File' }
+                    }
+                    foreach ($directory in @($root,$build,$logs,(Join-Path $root 'source'))) {
+                      $item = Get-Item -LiteralPath $directory -Force
+                      if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Directory' }
+                    }
+                    if (@(Get-ChildItem -LiteralPath $build -Force).Count -ne 0) { throw 'Build not fresh' }
+                    $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    PlainFile $vswhere
+                    $installed = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $logs 'vswhere-error.log')
+                    if ($LASTEXITCODE -ne 0) { throw 'VS selection' }
+                    $instances = @($installed | ConvertFrom-Json)
+                    if ($instances.Count -ne 1) { throw 'VS selection' }
+                    $vs = [IO.Path]::GetFullPath($instances[0].installationPath)
+                    $vc = [IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if ($vc -cnotmatch '^14\.\d+\.\d+$') { throw 'VC version' }
+                    $bin = Join-Path $vs ('VC/Tools/MSVC/' + $vc + '/bin/Hostx64/x64')
+                    $cl = Join-Path $bin 'cl.exe'
+                    $link = Join-Path $bin 'link.exe'
+                    $dumpbin = Join-Path $bin 'dumpbin.exe'
+                    $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
+                    $cmd = Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if ([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)) { throw 'CMD' }
+                    foreach ($file in @($cl,$link,$dumpbin,$devcmd,$cmd,$source)) { PlainFile $file }
+                    $stage = 'header'
+                    $header = Join-Path $build 'run-pin.h'
+                    $pin = '#define HUB_DIAGNOSTIC_SETUP_RUN "' + $env:GITHUB_RUN_ID + '"' + [Environment]::NewLine
+                    [IO.File]::WriteAllText($header,$pin,[Text.Encoding]::ASCII)
+                    if ([IO.File]::ReadAllText($header,[Text.Encoding]::ASCII) -cne $pin) { throw 'Header' }
+                    $output = Join-Path $build 'windows-setup-registry.exe'
+                    $object = Join-Path $build 'registry.obj'
+                    $commandFile = Join-Path $build 'compile.cmd'
+                    $commands = @(
+                      '@echo off',
+                      ('call "' + $devcmd + '" -no_logo -arch=x64 -host_arch=x64 >"' + (Join-Path $logs 'devcmd.log') + '" 2>&1'),
+                      'if errorlevel 1 exit /b 1',
+                      'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1',
+                      'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                      ('"' + $cl + '" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /FI"' + $header + '" /Fo"' + $object + '" "' + $source + '"'),
+                      'if errorlevel 1 exit /b 1',
+                      ('"' + $link + '" /nologo /WX /OUT:"' + $output + '" /MACHINE:X64 /SUBSYSTEM:CONSOLE "' + $object + '" Advapi32.lib Shell32.lib Ole32.lib Uuid.lib Ktmw32.lib Bcrypt.lib'),
+                      'if errorlevel 1 exit /b 1',
+                      ('"' + $dumpbin + '" /nologo /imports "' + $output + '" >"' + (Join-Path $logs 'imports.txt') + '" 2>&1'),
+                      'exit /b %errorlevel%'
+                    ) -join [Environment]::NewLine
+                    [IO.File]::WriteAllText($commandFile,$commands,[Text.Encoding]::ASCII)
+                    $stage = 'compile-link'
+                    Push-Location $build
+                    try { & $cmd /d /v:off /c $commandFile *> (Join-Path $logs 'compile.log'); $code = $LASTEXITCODE }
+                    finally { Pop-Location }
+                    if ($code -ne 0) { throw 'Compile' }
+                    $stage = 'pe-headers'
+                    PlainFile $output
+                    PlainFile $object
+                    $n = (Get-Item -LiteralPath $output).Length
+                    if ($n -lt 256 -or $n -gt 1048576) { throw 'PE size' }
+                    $bytes = [IO.File]::ReadAllBytes($output)
+                    if ($bytes.Length -ne $n -or $bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'PE DOS' }
+                    $pe = [BitConverter]::ToInt32($bytes,60)
+                    if ($pe -lt 64 -or $pe -gt ($bytes.Length - 96) -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550) { throw 'PE signature' }
+                    $characteristics = [BitConverter]::ToUInt16($bytes,($pe + 22))
+                    $optionalSize = [BitConverter]::ToUInt16($bytes,($pe + 20))
+                    if ([BitConverter]::ToUInt16($bytes,($pe + 4)) -ne 0x8664 -or
+                        ($characteristics -band 0x0002) -eq 0 -or ($characteristics -band 0x2000) -ne 0 -or
+                        $optionalSize -lt 70 -or ($pe + 24 + $optionalSize) -gt $bytes.Length -or
+                        [BitConverter]::ToUInt16($bytes,($pe + 24)) -ne 0x20b -or
+                        [BitConverter]::ToUInt16($bytes,($pe + 24 + 68)) -ne 3) { throw 'PE x64 console' }
+                    $stage = 'imports'
+                    $imports = Join-Path $logs 'imports.txt'
+                    PlainFile $imports
+                    if ((Get-Item -LiteralPath $imports).Length -gt 1048576) { throw 'Imports size' }
+                    $text = [IO.File]::ReadAllText($imports)
+                    foreach ($symbol in @('RegOpenKeyTransactedW','RegCreateKeyTransactedW','RegSetValueExW','BCryptGenRandom','CreateTransaction','RollbackTransaction','GetTransactionInformation','K32GetMappedFileNameW','GetFinalPathNameByHandleW')) {
+                      if ($text -cnotmatch ('(?m)\b' + [regex]::Escape($symbol) + '\b')) { throw 'Missing import' }
+                    }
+                    if ($text -match '\b(?:CommitTransaction(?:Async)?|RegDelete\w+|NtDeleteKey|ZwDeleteKey)\b') { throw 'Unexpected mutation import' }
+                    $stage = 'source-readback'
+                    $post = & git -C (Join-Path $root 'source') hash-object --no-filters -- tests/native/windows-registry-fixture/registry.cc 2> (Join-Path $logs 'source-error.log')
+                    if ($LASTEXITCODE -ne 0 -or $post -cne '88805ab05bda9bd9b7027855800d35fc75a3dd6a') { throw 'Source changed' }
+                    Write-Output 'HUB_REGISTRY_ROLLBACK_COMPILE_PASS compileOnly=true helperExecuted=false registryMutation=false releaseAcceptance=false'
+                  } catch {
+                    if ($stage -cnotin @('tools','header','compile-link','pe-headers','imports','source-readback')) { $stage = 'tools' }
+                    Write-Output ('HUB_REGISTRY_ROLLBACK_COMPILE_REFUSED phase=' + $stage); exit 1
+                  }
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.0'
+                  architecture: x64
+                  cache: ''
+                  package-manager-cache: false
+            - name: Build frozen unpacked application with isolated proof-only entry
+              working-directory: registry-rollback-actual-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $PSNativeCommandUseErrorActionPreference=$false
+                  $phase='dependencies'
+                  try {
+                    if(@(Get-ChildItem -LiteralPath (Join-Path $PWD 'release') -Force -ErrorAction SilentlyContinue).Count -ne 0){throw 'Release prefix'}
+                    npm ci --ignore-scripts *> (Join-Path $env:HUB_PROOF_ROOT 'logs/npm.log')
+                    if($LASTEXITCODE -ne 0){throw 'Dependencies'}
+                    $phase='build'
+                    npm run build *> (Join-Path $env:HUB_PROOF_ROOT 'logs/build.log')
+                    if($LASTEXITCODE -ne 0){throw 'Build'}
+                    $phase='proof-bundle'
+                    node tests/native/windows-registry-fixture/stage.mjs bundle *> (Join-Path $env:HUB_PROOF_ROOT 'logs/bundle.log')
+                    if($LASTEXITCODE -ne 0){throw 'Bundle'}
+                    $phase='package-dir'
+                    node tests/native/windows-registry-fixture/stage.mjs package *> (Join-Path $env:HUB_PROOF_ROOT 'logs/package.log')
+                    if($LASTEXITCODE -ne 0){throw 'Package'}
+                    $phase='stage-helper'
+                    node tests/native/windows-registry-fixture/stage.mjs stage *> (Join-Path $env:HUB_PROOF_ROOT 'logs/stage.log')
+                    if($LASTEXITCODE -ne 0){throw 'Stage'}
+                    Write-Output 'HUB_REGISTRY_ROLLBACK_ACTUAL_PAYLOAD_READY installerBuilt=false helperExecuted=false'
+                  } catch {
+                    if($phase -cnotin @('dependencies','build','proof-bundle','package-dir','stage-helper')){$phase='dependencies'}
+                    Write-Output ('HUB_REGISTRY_ROLLBACK_ACTUAL_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Observe rollback-only registration in fresh standard-user proof
+              timeout-minutes: 4
+              working-directory: registry-rollback-actual-${{ github.run_id }}-1/source
+              run: ./tests/native/windows-registry-fixture/run.ps1
