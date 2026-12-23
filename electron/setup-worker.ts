@@ -10,7 +10,13 @@ import {
 } from './setup-paths';
 import { matchesSetupSuccessor } from './setup-successor';
 import { setupChannel } from './setup-channel';
-import { windowsPowerShellPath } from './windows-powershell';
+import {
+    windowsPowerShellPath,
+    windowsMaintenanceIdentityScript,
+    parseWindowsMaintenanceIdentity,
+    maintenanceIdentityFailure,
+    type MaintenanceIdentityStage,
+} from './windows-powershell';
 import type { App, Shell, Dialog } from 'electron';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -28,24 +34,50 @@ import { SETUP_UNINSTALLER } from './installation-maintenance';
 const product = 'DiagnosticHub';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
-const ps = (script: string) => {
+const ps = (script: string, mark?: (stage: MaintenanceIdentityStage) => void) => {
+    mark?.('identity-root');
     const executable = windowsPowerShellPath(process.env.SystemRoot, process.env.WINDIR);
+    mark?.('identity-image');
     if (
         physicalFS.realpathSync.native(executable).toLowerCase() !== executable.toLowerCase() ||
         !physicalFS.statSync(executable).isFile()
     )
         throw Error('Windows PowerShell executable is unavailable or invalid.');
-    return execFileSync(
-        executable,
-        [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;' +
-                script,
-        ],
-        { encoding: 'utf8', windowsHide: true, timeout: 15000 },
-    ).trim();
+    mark?.('identity-spawn');
+    try {
+        return execFileSync(
+            executable,
+            [
+                '-NoProfile',
+                '-NonInteractive',
+                '-Command',
+                '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;' +
+                    script,
+            ],
+            {
+                encoding: 'utf8',
+                windowsHide: true,
+                timeout: 15000,
+                ...(mark
+                    ? {
+                          stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+                          maxBuffer: 16384,
+                      }
+                    : {}),
+            },
+        ).trim();
+    } catch (error) {
+        if (!mark) throw error;
+        const result = error as { code?: unknown; status?: unknown };
+        mark(
+            result.code === 'ETIMEDOUT'
+                ? 'identity-timeout'
+                : typeof result.status === 'number' && result.status !== 0
+                  ? 'identity-nonzero'
+                  : 'identity-spawn',
+        );
+        throw Error('Cannot attest setup process.');
+    }
 };
 const digest = async (file: string) =>
     createHash('sha256')
@@ -56,6 +88,21 @@ const same = (a: string, b: string) =>
 function key(id: string) {
     if (!uuid.test(id)) throw Error('Invalid registration identity.');
     return 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DiagnosticHub-' + id;
+}
+function maintenanceIdentity(pid: number, mark?: (stage: MaintenanceIdentityStage) => void) {
+    if (!mark)
+        return parseWindowsMaintenanceIdentity(ps(windowsMaintenanceIdentityScript(pid)), pid);
+    try {
+        const reply = ps(windowsMaintenanceIdentityScript(pid, true), mark);
+        const failure = maintenanceIdentityFailure(reply);
+        if (failure) {
+            mark(failure);
+            throw Error('Cannot attest setup process.');
+        }
+        return parseWindowsMaintenanceIdentity(reply, pid, mark);
+    } catch {
+        throw Error('Cannot attest setup process.');
+    }
 }
 function identity(pid: number) {
     if (!Number.isInteger(pid) || pid < 1) throw Error('Invalid native process identity.');
@@ -128,6 +175,7 @@ function readRequest(text: string) {
                     'desktop',
                     'launch',
                     'uninstaller',
+                    'diagnosticAttempt',
                 ].includes(name),
         )
     )
@@ -151,6 +199,11 @@ function readRequest(text: string) {
     for (const name of ['consent', 'startMenu', 'desktop', 'launch'])
         if (fields[name] !== undefined && !['0', '1'].includes(fields[name]))
             throw Error('Invalid setup choice.');
+    if (
+        fields.diagnosticAttempt !== undefined &&
+        (fields.operation !== 'install' || !/^[1-9][0-9]{0,3}$/.test(fields.diagnosticAttempt))
+    )
+        throw Error('Invalid setup diagnostic attempt.');
     return fields;
 }
 export async function setupWorkerMain(
@@ -242,7 +295,16 @@ export async function setupWorkerMain(
         responsePath = app.commandLine.getSwitchValue('response');
     const channel = await setupChannel(requestPath, responsePath);
     const request = readRequest(channel.request);
-    const respond = channel.write;
+    // Optional diagnostic-only response correlation. Neither field participates
+    // in the worker's transaction authority or front-door acceptance.
+    let diagnosticStage = 'platform-elevation';
+    let maintenanceStage: MaintenanceIdentityStage | undefined;
+    const respond = (values: Record<string, unknown>) =>
+        channel.write(
+            request.diagnosticAttempt === undefined
+                ? values
+                : { ...values, diagnosticAttempt: request.diagnosticAttempt, diagnosticStage },
+        );
     try {
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
@@ -251,6 +313,7 @@ export async function setupWorkerMain(
         );
         if (elevated.toLowerCase() !== 'false')
             throw Error('Run setup as your ordinary user, without administrator elevation.');
+        diagnosticStage = 'profile-singleton';
         const appData = await realpath(app.getPath('appData')),
             home = await realpath(app.getPath('home')),
             desktop = app.getPath('desktop');
@@ -269,7 +332,9 @@ export async function setupWorkerMain(
                 throw Error('Another setup worker is using this installation.');
         } else app.setPath('userData', scratch);
         app.setPath('sessionData', scratch);
+        diagnosticStage = 'ready';
         await app.whenReady();
+        diagnosticStage = 'context';
         const warnings: string[] = [];
         const shortcuts = (id: string) => ({
             startMenu: path.join(
@@ -363,7 +428,7 @@ export async function setupWorkerMain(
                 );
             },
             ownerAlive: async (owner) => {
-                const current = identity(owner.pid);
+                const current = maintenanceIdentity(owner.pid);
                 return Boolean(
                     current &&
                     same(current.executable, owner.executable) &&
@@ -371,8 +436,21 @@ export async function setupWorkerMain(
                 );
             },
             processIdentity: async () => {
-                const current = identity(process.pid);
-                if (!current) throw Error('Cannot attest setup process.');
+                const mark =
+                    request.diagnosticAttempt === undefined
+                        ? undefined
+                        : (stage: MaintenanceIdentityStage) => {
+                              maintenanceStage = stage;
+                          };
+                const current = maintenanceIdentity(process.pid, mark);
+                if (!current) {
+                    mark?.('identity-absent');
+                    throw Error('Cannot attest setup process.');
+                }
+                mark?.('identity-self-path');
+                if (!same(current.executable, process.execPath))
+                    throw Error('Cannot attest setup process.');
+                mark?.('identity-lock-serialize');
                 return current;
             },
             successorObserved: async (root, expected, version) =>
@@ -513,20 +591,30 @@ export async function setupWorkerMain(
             return 0;
         }
         let result: Record<string, unknown>;
-        if (['install', 'repair', 'update'].includes(request.operation))
-            result = await engine.install(
-                request.root,
-                request.operation as 'install' | 'repair' | 'update',
-                {
-                    startMenu: request.startMenu === '1',
-                    desktop: request.desktop === '1',
-                    launch: request.launch === '1',
-                },
-                request.token ?? '',
-                request.consent === '1',
-                request.uninstaller ?? '',
-            );
-        else if (request.operation === 'rollback')
+        diagnosticStage = 'transaction';
+        if (['install', 'repair', 'update'].includes(request.operation)) {
+            try {
+                result = await engine.install(
+                    request.root,
+                    request.operation as 'install' | 'repair' | 'update',
+                    {
+                        startMenu: request.startMenu === '1',
+                        desktop: request.desktop === '1',
+                        launch: request.launch === '1',
+                    },
+                    request.token ?? '',
+                    request.consent === '1',
+                    request.uninstaller ?? '',
+                );
+            } catch (error) {
+                if (request.diagnosticAttempt !== undefined)
+                    diagnosticStage =
+                        engine.lastInstallDiagnosticPhase === 'lock-identity' && maintenanceStage
+                            ? maintenanceStage
+                            : engine.lastInstallDiagnosticPhase;
+                throw error;
+            }
+        } else if (request.operation === 'rollback')
             result = await engine.rollback(
                 request.root,
                 request.token ?? '',
@@ -540,6 +628,7 @@ export async function setupWorkerMain(
             );
         else if (request.operation === 'finalize') result = await engine.finalize(request.root);
         else result = await engine.launch(request.root);
+        diagnosticStage = 'post-transaction';
         if (request.launch === '1' && ['install', 'repair', 'update'].includes(request.operation)) {
             await engine.launch(request.root);
             result.launchRequested = true;
@@ -563,6 +652,7 @@ export async function setupWorkerMain(
                     'Launch was requested; the new native window has not yet been confirmed. Recovery copy was retained.',
                 );
         }
+        diagnosticStage = 'response-write';
         await respond({
             ok: 1,
             ...result,

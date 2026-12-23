@@ -1063,3 +1063,36 @@ test('incomplete setup identities get actionable refusal without changing files 
         await assert.rejects(access(f.appData), { code: 'ENOENT' });
     }
 });
+
+test('maintenance identity failure leaves no newly created lock', async () => {
+    const f = await fixture();
+    const ctx = await f.source('0.6.0');
+    const engine = new SetupTransaction(ctx);
+    const original = ctx.processIdentity;
+    const problem = new Error('synthetic identity failure');
+    ctx.processIdentity = async () => { throw problem; };
+    await assert.rejects(f.install(engine), (error) => error === problem);
+    assert.equal(engine.lastInstallDiagnosticPhase, 'lock-identity');
+    await assert.rejects(access(maintenancePaths(f.root).lock), { code: 'ENOENT' });
+    await assert.rejects(access(f.root), { code: 'ENOENT' });
+    ctx.processIdentity = original;
+    await f.install(engine);
+    assert.equal(await readFile(path.join(f.root, 'Diagnostic Hub.exe'), 'utf8'), 'fixture app 0.6.0');
+});
+
+test('maintenance exclusive creation preserves a concurrent lock', async () => {
+    const f = await fixture();
+    const ctx = await f.source('0.6.0');
+    const engine = new SetupTransaction(ctx);
+    const original = ctx.processIdentity;
+    const lock = maintenancePaths(f.root).lock;
+    ctx.processIdentity = async () => {
+        const identity = await original();
+        await writeFile(lock, 'synthetic concurrent lock', { flag: 'wx' });
+        return identity;
+    };
+    await assert.rejects(f.install(engine), { code: 'EEXIST' });
+    assert.equal(engine.lastInstallDiagnosticPhase, 'lock-create');
+    assert.equal(await readFile(lock, 'utf8'), 'synthetic concurrent lock');
+    await assert.rejects(access(f.root), { code: 'ENOENT' });
+});

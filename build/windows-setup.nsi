@@ -49,6 +49,16 @@ Var HubDialog
 Var HubObserverBoundMode
 Var HubObserverInstallRoot
 Var HubObserverInstallApplied
+Var HubObserverAttempt
+Var HubObserverDetailActive
+Var HubObserverLaunchClass
+Var HubObserverResponseClass
+Var HubObserverStageClass
+Var HubObserverEcho
+Var HubObserverStageEcho
+Var HubObserverSavedError
+Var HubObserverCorrelation
+Var HubObserverOkEcho
 
 !define MUI_ABORTWARNING
 !define MUI_CUSTOMFUNCTION_ABORT HubObserverAcceptedAbort
@@ -183,6 +193,10 @@ observerFinishRootMatches:
   ${EndIf}
 FunctionEnd
 
+!macro HubWorkerExec
+  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+!macroend
+
 !macro WorkerFunctions PREFIX
 Function ${PREFIX}ExtractWorker
   InitPluginsDir
@@ -204,10 +218,63 @@ Function ${PREFIX}CallWorker
   WriteINIStr "$HubRequest" setup desktop "$HubDesktop"
   WriteINIStr "$HubRequest" setup launch "$HubLaunch"
   WriteINIStr "$HubRequest" setup uninstaller "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
+  !if "installer${PREFIX}" S== "installer"
+    StrCpy $HubObserverDetailActive 0
+    ${If} $HubObserverBoundMode == 1
+    ${AndIf} $HubOperation == "install"
+    ${AndIf} $HubObserverAttempt < 9999
+      StrCpy $HubObserverDetailActive 1
+      StrCpy $HubObserverCorrelation 0
+      StrCpy $HubObserverSavedError 0
+      IfErrors observerWorkerRequestRemember observerWorkerRequestWrite
+observerWorkerRequestRemember:
+      StrCpy $HubObserverSavedError 1
+observerWorkerRequestWrite:
+      IntOp $HubObserverAttempt $HubObserverAttempt + 1
+      ClearErrors
+      WriteINIStr "$HubRequest" setup diagnosticAttempt "$HubObserverAttempt"
+      IfErrors observerWorkerRequestRestore
+      ClearErrors
+      ReadINIStr $HubObserverEcho "$HubRequest" setup diagnosticAttempt
+      IfErrors observerWorkerRequestRestore
+      StrCmpS "$HubObserverEcho" "$HubObserverAttempt" 0 observerWorkerRequestRestore
+      StrCpy $HubObserverCorrelation 1
+observerWorkerRequestRestore:
+      ${If} $HubObserverSavedError == 1
+        SetErrors
+      ${Else}
+        ClearErrors
+      ${EndIf}
+    ${EndIf}
+  !endif
   System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
-  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+  !if "installer${PREFIX}" S== "installer"
+    StrCmpS "$HubObserverDetailActive" "1" observerWorkerDiagnosticExec observerWorkerOrdinaryExec
+observerWorkerDiagnosticExec:
+    ClearErrors
+  !insertmacro HubWorkerExec
+    ; Capture ExecWait error immediately. On launch error $0 is undefined.
+    IfErrors observerWorkerLaunchError observerWorkerLaunched
+observerWorkerLaunchError:
+    StrCpy $HubObserverLaunchClass "launch-error"
+    SetErrors
+    Goto observerWorkerLaunchSampled
+observerWorkerLaunched:
+    ${If} $0 == 0
+      StrCpy $HubObserverLaunchClass "exit-zero"
+    ${Else}
+      StrCpy $HubObserverLaunchClass "exit-nonzero"
+    ${EndIf}
+    ClearErrors
+    Goto observerWorkerLaunchSampled
+observerWorkerOrdinaryExec:
+  !endif
+  !insertmacro HubWorkerExec
+  !if "installer${PREFIX}" S== "installer"
+observerWorkerLaunchSampled:
+  !endif
   ReadINIStr $1 "$HubResponse" setup ok
   ReadINIStr $HubResultText "$HubResponse" setup message
   ${If} $0 != 0
@@ -215,6 +282,261 @@ Function ${PREFIX}CallWorker
     ${If} $HubResultText == ""
       StrCpy $HubResultText "Setup could not verify this operation. The application and data have not been declared ready."
     ${EndIf}
+    ; Only the existing cooperating installer observer receives a fixed failure
+    ; branch token. ExecWait status can be undefined on launch failure; do not
+    ; describe $0 as an observed process exit or emit the response message.
+    !if "installer${PREFIX}" S== "installer"
+      ${If} $HubOperation == "install"
+        ${If} $0 != 0
+          ${If} $1 != "1"
+            Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_BOTH_V1$\r$\n"
+          ${Else}
+            Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_STATUS_NOT_ZERO_V1$\r$\n"
+          ${EndIf}
+        ${Else}
+          Push "DIAGNOSTIC_HUB_SETUP_INSTALL_WORKER_RESPONSE_NOT_OK_V1$\r$\n"
+        ${EndIf}
+        Call HubObserverReport
+        ${If} $HubObserverDetailActive == 1
+          StrCpy $HubObserverSavedError 0
+          IfErrors observerWorkerRememberError observerWorkerResponseStart
+observerWorkerRememberError:
+          StrCpy $HubObserverSavedError 1
+observerWorkerResponseStart:
+          StrCpy $HubObserverResponseClass "unconfirmed"
+          StrCpy $HubObserverStageClass "unknown"
+          StrCmpS "$HubObserverCorrelation" "1" 0 observerWorkerDetail
+          StrCpy $HubObserverResponseClass "not-visible"
+          IfFileExists "$HubResponse" observerWorkerResponseExists observerWorkerDetail
+observerWorkerResponseExists:
+          StrCpy $HubObserverResponseClass "unbound"
+          ClearErrors
+          ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+          IfErrors observerWorkerDetail
+          StrCmpS "$HubObserverEcho" "" observerWorkerDetail
+          StrCmpS "$HubObserverEcho" "$HubObserverAttempt" observerWorkerResponseCurrent
+          StrCpy $HubObserverResponseClass "mismatch"
+          Goto observerWorkerDetail
+observerWorkerResponseCurrent:
+          StrCpy $HubObserverResponseClass "current-invalid"
+          ClearErrors
+          ReadINIStr $HubObserverOkEcho "$HubResponse" setup ok
+          IfErrors observerWorkerDetail
+          ClearErrors
+          ReadINIStr $HubObserverStageEcho "$HubResponse" setup diagnosticStage
+          IfErrors observerWorkerDetail
+          ClearErrors
+          ReadINIStr $HubObserverEcho "$HubResponse" setup diagnosticAttempt
+          IfErrors observerWorkerAmbiguous
+          StrCmpS "$HubObserverEcho" "$HubObserverAttempt" 0 observerWorkerAmbiguous
+          StrCmpS "$HubObserverOkEcho" "0" observerWorkerNotOk
+          StrCmpS "$HubObserverOkEcho" "1" observerWorkerOk observerWorkerDetail
+observerWorkerAmbiguous:
+          StrCpy $HubObserverResponseClass "ambiguous"
+          Goto observerWorkerDetail
+observerWorkerNotOk:
+          StrCpy $HubObserverResponseClass "current-not-ok"
+          Goto observerWorkerReadStage
+observerWorkerOk:
+          StrCpy $HubObserverResponseClass "current-ok"
+observerWorkerReadStage:
+            ; Compare exact stage tokens and emit only canonical literals.
+            StrCmpS "$HubObserverStageEcho" "platform-elevation" observerWorkerStage0
+            StrCmpS "$HubObserverStageEcho" "profile-singleton" observerWorkerStage1
+            StrCmpS "$HubObserverStageEcho" "ready" observerWorkerStage2
+            StrCmpS "$HubObserverStageEcho" "context" observerWorkerStage3
+            StrCmpS "$HubObserverStageEcho" "transaction" observerWorkerStage4
+            StrCmpS "$HubObserverStageEcho" "post-transaction" observerWorkerStage5
+            StrCmpS "$HubObserverStageEcho" "response-write" observerWorkerStage6
+            StrCmpS "$HubObserverStageEcho" "txn-review" observerWorkerStage7
+            StrCmpS "$HubObserverStageEcho" "txn-lock" observerWorkerStage8
+            StrCmpS "$HubObserverStageEcho" "txn-recheck" observerWorkerStage9
+            StrCmpS "$HubObserverStageEcho" "txn-space" observerWorkerStage10
+            StrCmpS "$HubObserverStageEcho" "txn-verify-source" observerWorkerStage11
+            StrCmpS "$HubObserverStageEcho" "txn-uninstaller" observerWorkerStage12
+            StrCmpS "$HubObserverStageEcho" "txn-stage-meta" observerWorkerStage13
+            StrCmpS "$HubObserverStageEcho" "txn-copy" observerWorkerStage14
+            StrCmpS "$HubObserverStageEcho" "txn-verify-stage" observerWorkerStage15
+            StrCmpS "$HubObserverStageEcho" "txn-activate" observerWorkerStage16
+            StrCmpS "$HubObserverStageEcho" "txn-integrate" observerWorkerStage17
+            StrCmpS "$HubObserverStageEcho" "txn-release" observerWorkerStage18
+            StrCmpS "$HubObserverStageEcho" "lock-parent" observerWorkerStage19
+            StrCmpS "$HubObserverStageEcho" "lock-work" observerWorkerStage20
+            StrCmpS "$HubObserverStageEcho" "lock-existing" observerWorkerStage21
+            StrCmpS "$HubObserverStageEcho" "lock-owner-live" observerWorkerStage22
+            StrCmpS "$HubObserverStageEcho" "lock-stale-remove" observerWorkerStage23
+            StrCmpS "$HubObserverStageEcho" "lock-identity" observerWorkerStage24
+            StrCmpS "$HubObserverStageEcho" "lock-create" observerWorkerStage25
+            StrCmpS "$HubObserverStageEcho" "lock-write" observerWorkerStage26
+            StrCmpS "$HubObserverStageEcho" "lock-sync" observerWorkerStage27
+            StrCmpS "$HubObserverStageEcho" "lock-close" observerWorkerStage28
+            StrCmpS "$HubObserverStageEcho" "identity-root" observerWorkerStage29
+            StrCmpS "$HubObserverStageEcho" "identity-image" observerWorkerStage30
+            StrCmpS "$HubObserverStageEcho" "identity-spawn" observerWorkerStage31
+            StrCmpS "$HubObserverStageEcho" "identity-timeout" observerWorkerStage32
+            StrCmpS "$HubObserverStageEcho" "identity-nonzero" observerWorkerStage33
+            StrCmpS "$HubObserverStageEcho" "identity-query" observerWorkerStage34
+            StrCmpS "$HubObserverStageEcho" "identity-module" observerWorkerStage35
+            StrCmpS "$HubObserverStageEcho" "identity-time" observerWorkerStage36
+            StrCmpS "$HubObserverStageEcho" "identity-serialize" observerWorkerStage37
+            StrCmpS "$HubObserverStageEcho" "identity-nonjson" observerWorkerStage38
+            StrCmpS "$HubObserverStageEcho" "identity-shape" observerWorkerStage39
+            StrCmpS "$HubObserverStageEcho" "identity-pid" observerWorkerStage40
+            StrCmpS "$HubObserverStageEcho" "identity-path" observerWorkerStage41
+            StrCmpS "$HubObserverStageEcho" "identity-time-reply" observerWorkerStage42
+            StrCmpS "$HubObserverStageEcho" "identity-absent" observerWorkerStage43
+            StrCmpS "$HubObserverStageEcho" "identity-self-path" observerWorkerStage44
+            StrCmpS "$HubObserverStageEcho" "identity-lock-serialize" observerWorkerStage45
+            Goto observerWorkerDetail
+observerWorkerStage0:
+            StrCpy $HubObserverStageClass "platform-elevation"
+            Goto observerWorkerDetail
+observerWorkerStage1:
+            StrCpy $HubObserverStageClass "profile-singleton"
+            Goto observerWorkerDetail
+observerWorkerStage2:
+            StrCpy $HubObserverStageClass "ready"
+            Goto observerWorkerDetail
+observerWorkerStage3:
+            StrCpy $HubObserverStageClass "context"
+            Goto observerWorkerDetail
+observerWorkerStage4:
+            StrCpy $HubObserverStageClass "transaction"
+            Goto observerWorkerDetail
+observerWorkerStage5:
+            StrCpy $HubObserverStageClass "post-transaction"
+            Goto observerWorkerDetail
+observerWorkerStage6:
+            StrCpy $HubObserverStageClass "response-write"
+            Goto observerWorkerDetail
+observerWorkerStage7:
+            StrCpy $HubObserverStageClass "txn-review"
+            Goto observerWorkerDetail
+observerWorkerStage8:
+            StrCpy $HubObserverStageClass "txn-lock"
+            Goto observerWorkerDetail
+observerWorkerStage9:
+            StrCpy $HubObserverStageClass "txn-recheck"
+            Goto observerWorkerDetail
+observerWorkerStage10:
+            StrCpy $HubObserverStageClass "txn-space"
+            Goto observerWorkerDetail
+observerWorkerStage11:
+            StrCpy $HubObserverStageClass "txn-verify-source"
+            Goto observerWorkerDetail
+observerWorkerStage12:
+            StrCpy $HubObserverStageClass "txn-uninstaller"
+            Goto observerWorkerDetail
+observerWorkerStage13:
+            StrCpy $HubObserverStageClass "txn-stage-meta"
+            Goto observerWorkerDetail
+observerWorkerStage14:
+            StrCpy $HubObserverStageClass "txn-copy"
+            Goto observerWorkerDetail
+observerWorkerStage15:
+            StrCpy $HubObserverStageClass "txn-verify-stage"
+            Goto observerWorkerDetail
+observerWorkerStage16:
+            StrCpy $HubObserverStageClass "txn-activate"
+            Goto observerWorkerDetail
+observerWorkerStage17:
+            StrCpy $HubObserverStageClass "txn-integrate"
+            Goto observerWorkerDetail
+observerWorkerStage18:
+            StrCpy $HubObserverStageClass "txn-release"
+            Goto observerWorkerDetail
+observerWorkerStage19:
+            StrCpy $HubObserverStageClass "lock-parent"
+            Goto observerWorkerDetail
+observerWorkerStage20:
+            StrCpy $HubObserverStageClass "lock-work"
+            Goto observerWorkerDetail
+observerWorkerStage21:
+            StrCpy $HubObserverStageClass "lock-existing"
+            Goto observerWorkerDetail
+observerWorkerStage22:
+            StrCpy $HubObserverStageClass "lock-owner-live"
+            Goto observerWorkerDetail
+observerWorkerStage23:
+            StrCpy $HubObserverStageClass "lock-stale-remove"
+            Goto observerWorkerDetail
+observerWorkerStage24:
+            StrCpy $HubObserverStageClass "lock-identity"
+            Goto observerWorkerDetail
+observerWorkerStage25:
+            StrCpy $HubObserverStageClass "lock-create"
+            Goto observerWorkerDetail
+observerWorkerStage26:
+            StrCpy $HubObserverStageClass "lock-write"
+            Goto observerWorkerDetail
+observerWorkerStage27:
+            StrCpy $HubObserverStageClass "lock-sync"
+            Goto observerWorkerDetail
+observerWorkerStage28:
+            StrCpy $HubObserverStageClass "lock-close"
+            Goto observerWorkerDetail
+observerWorkerStage29:
+            StrCpy $HubObserverStageClass "identity-root"
+            Goto observerWorkerDetail
+observerWorkerStage30:
+            StrCpy $HubObserverStageClass "identity-image"
+            Goto observerWorkerDetail
+observerWorkerStage31:
+            StrCpy $HubObserverStageClass "identity-spawn"
+            Goto observerWorkerDetail
+observerWorkerStage32:
+            StrCpy $HubObserverStageClass "identity-timeout"
+            Goto observerWorkerDetail
+observerWorkerStage33:
+            StrCpy $HubObserverStageClass "identity-nonzero"
+            Goto observerWorkerDetail
+observerWorkerStage34:
+            StrCpy $HubObserverStageClass "identity-query"
+            Goto observerWorkerDetail
+observerWorkerStage35:
+            StrCpy $HubObserverStageClass "identity-module"
+            Goto observerWorkerDetail
+observerWorkerStage36:
+            StrCpy $HubObserverStageClass "identity-time"
+            Goto observerWorkerDetail
+observerWorkerStage37:
+            StrCpy $HubObserverStageClass "identity-serialize"
+            Goto observerWorkerDetail
+observerWorkerStage38:
+            StrCpy $HubObserverStageClass "identity-nonjson"
+            Goto observerWorkerDetail
+observerWorkerStage39:
+            StrCpy $HubObserverStageClass "identity-shape"
+            Goto observerWorkerDetail
+observerWorkerStage40:
+            StrCpy $HubObserverStageClass "identity-pid"
+            Goto observerWorkerDetail
+observerWorkerStage41:
+            StrCpy $HubObserverStageClass "identity-path"
+            Goto observerWorkerDetail
+observerWorkerStage42:
+            StrCpy $HubObserverStageClass "identity-time-reply"
+            Goto observerWorkerDetail
+observerWorkerStage43:
+            StrCpy $HubObserverStageClass "identity-absent"
+            Goto observerWorkerDetail
+observerWorkerStage44:
+            StrCpy $HubObserverStageClass "identity-self-path"
+            Goto observerWorkerDetail
+observerWorkerStage45:
+            StrCpy $HubObserverStageClass "identity-lock-serialize"
+            Goto observerWorkerDetail
+observerWorkerDetail:
+          Push "HUB_SETUP_WORKER_DETAIL_V1 $HubObserverLaunchClass $HubObserverResponseClass $HubObserverStageClass$\r$\n"
+          Call HubObserverReport
+          ${If} $HubObserverSavedError == 1
+            SetErrors
+          ${Else}
+            ClearErrors
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    !endif
     MessageBox MB_OK|MB_ICONSTOP "$HubResultText"
     StrCpy $0 "failed"
   ${Else}
@@ -254,6 +576,7 @@ Function .onInit
   StrCpy $HubObserverBoundMode 0
   StrCpy $HubObserverInstallRoot ""
   StrCpy $HubObserverInstallApplied 0
+  StrCpy $HubObserverAttempt 0
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/allusers" $1
