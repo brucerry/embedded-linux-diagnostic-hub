@@ -1,0 +1,136 @@
+name: Windows rollback proof source AST and managed preflight
+on:
+    push:
+        branches: [ci/v060-windows-registry-rollback-ast-20261223]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registry-rollback-ast-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registry-rollback-ast-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 6
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh hosted x64 source-only push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registry-rollback-ast-20261223' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registry-rollback-ast-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_ROLLBACK_AST_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_ROLLBACK_AST_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registry-rollback-ast-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent exact four-file overlay and source mode
+              shell: bash
+              working-directory: registry-rollback-ast-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_REGISTRY_ROLLBACK_AST_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registry-rollback-ast-20261223
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registry-rollback-ast.yml' 'tests/native/windows-registry-fixture/RegistryProofPins.cs' 'tests/native/windows-registry-fixture/driver.ps1' 'tests/native/windows-registry-fixture/run.ps1')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/RegistryProofPins.cs)" = 6c6b0b01f5bba492c463d060713cb8b6caaef061
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/RegistryProofPins.cs)" = 6c6b0b01f5bba492c463d060713cb8b6caaef061
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/RegistryProofPins.cs)" = "$(printf '100644 blob %s\t%s' 6c6b0b01f5bba492c463d060713cb8b6caaef061 tests/native/windows-registry-fixture/RegistryProofPins.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/driver.ps1)" = 89c63cadda384b2896769d5e19ba02e5d2e17269
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/driver.ps1)" = 89c63cadda384b2896769d5e19ba02e5d2e17269
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/driver.ps1)" = "$(printf '100644 blob %s\t%s' 89c63cadda384b2896769d5e19ba02e5d2e17269 tests/native/windows-registry-fixture/driver.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/run.ps1)" = 79c4a9fcc020f300fbe430c4c91a02df2c8bb0e8
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/run.ps1)" = 79c4a9fcc020f300fbe430c4c91a02df2c8bb0e8
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/run.ps1)" = "$(printf '100644 blob %s\t%s' 79c4a9fcc020f300fbe430c4c91a02df2c8bb0e8 tests/native/windows-registry-fixture/run.ps1)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registry-rollback-ast.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-rollback-ast.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registry-rollback-ast.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-rollback-ast.yml)" .github/workflows/v060-windows-registry-rollback-ast.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  printf '%s\n' HUB_REGISTRY_ROLLBACK_AST_SOURCE_MATCH
+            - name: Parse exact scripts and direct invocation without executing
+              shell: pwsh
+              working-directory: registry-rollback-ast-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $phase='run-parse'
+                  try{
+                    $runPath=(Get-Item -LiteralPath 'tests/native/windows-registry-fixture/run.ps1').FullName
+                    $driverPath=(Get-Item -LiteralPath 'tests/native/windows-registry-fixture/driver.ps1').FullName
+                    $tokens=$null;$errors=$null
+                    $r=[System.Management.Automation.Language.Parser]::ParseFile($runPath,[ref]$tokens,[ref]$errors)
+                    if($null -eq $r -or @($errors).Count -ne 0){throw 'Parse'}
+                    $phase='driver-parse'
+                    $tokens=$null;$errors=$null
+                    $d=[System.Management.Automation.Language.Parser]::ParseFile($driverPath,[ref]$tokens,[ref]$errors)
+                    if($null -eq $d -or @($errors).Count -ne 0){throw 'Parse'}
+                    $phase='first-progress'
+                    $outerTry=@($r.EndBlock.Statements | Where-Object {$_ -is [System.Management.Automation.Language.TryStatementAst]})
+                    if($outerTry.Count -ne 1 -or $outerTry[0].Body.Statements.Count -lt 1 -or
+                       $outerTry[0].Body.Statements[0].Extent.Text -cne "Progress 'admission'"){throw 'Progress shape'}
+                    $progress=$r.EndBlock.Statements | Where-Object {$_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq 'Progress'}
+                    if(@($progress).Count -ne 1 -or $progress.Body.Extent.Text -cne '{Write-Output (''HUB_REGISTRY_ROLLBACK_ACTUAL_PROGRESS phase=''+$p)}'){throw 'Progress function'}
+                    $phase='bootstrap'
+                    $params=@($d.ParamBlock.Parameters | ForEach-Object {$_.Name.VariablePath.UserPath})
+                    if(($params -join ',') -cne 'ConfigPath,ConfigHash,ExpectedSid'){throw 'Driver params'}
+                    $boot=@($r.FindAll({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'bootstrap'},$false))
+                    $expected='& ''$driver'' -ConfigPath ''$config'' -ConfigHash ''$digest'' -ExpectedSid ''$sid'''
+                    if($boot.Count -ne 1 -or $boot[0].Right.Extent.Text -cne ('"'+$expected+'"')){throw 'Bootstrap shape'}
+                    $launch=@($r.FindAll({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Extent.Text -ceq '$child=[Diagnostics.Process]::Start($start)'},$false))
+                    if($launch.Count -ne 1){throw 'Launch shape'}
+                    $phase='workflow-invocation'
+                    $tokens=$null;$errors=$null
+                    $wrapper=[System.Management.Automation.Language.Parser]::ParseInput('./tests/native/windows-registry-fixture/run.ps1',[ref]$tokens,[ref]$errors)
+                    if($null -eq $wrapper -or @($errors).Count -ne 0 -or $wrapper.EndBlock.Statements.Count -ne 1){throw 'Wrapper parse'}
+                    $command=$wrapper.EndBlock.Statements[0]
+                    if($command -isnot [System.Management.Automation.Language.PipelineAst] -or $command.PipelineElements.Count -ne 1 -or
+                       $command.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandAst] -or
+                       $command.PipelineElements[0].GetCommandName() -cne './tests/native/windows-registry-fixture/run.ps1'){throw 'Wrapper shape'}
+                    Write-Output 'HUB_REGISTRY_ROLLBACK_AST_PASS scripts=2 invocationParsed=true scriptExecuted=false'
+                  }catch{
+                    if($phase -cnotin @('run-parse','driver-parse','first-progress','bootstrap','workflow-invocation')){$phase='run-parse'}
+                    Write-Output ('HUB_REGISTRY_ROLLBACK_AST_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Compile exact managed pins and run pure observer controls only
+              shell: pwsh
+              working-directory: registry-rollback-ast-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $phase='pins-compile'
+                  try{
+                    Add-Type -LiteralPath 'tests/native/windows-registry-fixture/RegistryProofPins.cs' -ErrorAction Stop *> $null
+                    $phase='pure-selftest'
+                    [RegistryProofDriverLine]::SelfTest()
+                    Write-Output 'HUB_REGISTRY_ROLLBACK_AST_MANAGED_PASS pureSelfTest=true pureCases=7 nativeMethodsCalled=false scriptExecuted=false'
+                  }catch{
+                    if($phase -cnotin @('pins-compile','pure-selftest')){$phase='pins-compile'}
+                    Write-Output ('HUB_REGISTRY_ROLLBACK_AST_REFUSED phase='+$phase);exit 1
+                  }
