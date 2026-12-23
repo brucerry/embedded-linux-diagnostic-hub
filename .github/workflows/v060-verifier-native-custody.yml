@@ -1,0 +1,82 @@
+name: Native inert process custody precursor (diagnostic only)
+on:
+  push:
+    branches:
+      - ci/v060-verifier-native-custody-ipv4-rows-20261223
+permissions:
+  contents: read
+jobs:
+  custody:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref == 'refs/heads/ci/v060-verifier-native-custody-ipv4-rows-20261223' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Bind exact inert source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" -ne 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+          test "$(git rev-parse HEAD^^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-verifier-native-custody.yml tests/fixtures/verifier-native-custody-fixture.c tests/fixtures/verifier-native-stdio-exec.py tests/native-verifier-process-custody.diagnostic.py)
+          test "$(git rev-parse HEAD:tests/fixtures/verifier-native-custody-fixture.c)" = bff0965a31d51f7b1b87f1dce595daaa720b8cd3
+          test "$(git hash-object --no-filters -- tests/fixtures/verifier-native-custody-fixture.c)" = bff0965a31d51f7b1b87f1dce595daaa720b8cd3
+          test "$(git rev-parse HEAD:tests/fixtures/verifier-native-stdio-exec.py)" = 3306ebc9b4236d35bb4459973dada7ae518dbe6e
+          test "$(git hash-object --no-filters -- tests/fixtures/verifier-native-stdio-exec.py)" = 3306ebc9b4236d35bb4459973dada7ae518dbe6e
+          test "$(git rev-parse HEAD:tests/native-verifier-process-custody.diagnostic.py)" = d85d7f92de044a39778a4d8fcafe0981134b92a2
+          test "$(git hash-object --no-filters -- tests/native-verifier-process-custody.diagnostic.py)" = d85d7f92de044a39778a4d8fcafe0981134b92a2
+      - name: Compile private inert static fixture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          runner_temp="$(cd "$RUNNER_TEMP" && pwd -P)"
+          root="$(mktemp -d "$runner_temp/hub-custody.XXXXXXXX")"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -static -no-pie -Wl,--build-id=none tests/fixtures/verifier-native-custody-fixture.c -o "$root/verifier-native-custody-fixture"
+          chmod 0500 "$root/verifier-native-custody-fixture"
+          hash="$(sha256sum "$root/verifier-native-custody-fixture" | cut -d' ' -f1)"
+          printf 'HUB_CUSTODY_PRIVATE_ROOT=%s\nHUB_CUSTODY_EXE_SHA256=%s\n' "$root" "$hash" >> "$GITHUB_ENV"
+      - name: Observe real inert children and adopted grandchild
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -p "/proc/$$/fd/1"
+          test -f /usr/bin/python3
+          test "$(stat -Lc %u /usr/bin/python3)" = 0
+          python_mode="$(stat -Lc %a /usr/bin/python3)"
+          test "$((8#$python_mode & 022))" = 0
+          python_object="$(stat -Lc '%d:%i:%f:%s' /usr/bin/python3)"
+          test "$(git hash-object --no-filters -- tests/fixtures/verifier-native-stdio-exec.py)" = 3306ebc9b4236d35bb4459973dada7ae518dbe6e
+          test "$(git hash-object --no-filters -- tests/native-verifier-process-custody.diagnostic.py)" = d85d7f92de044a39778a4d8fcafe0981134b92a2
+          test "$(sha256sum "$HUB_CUSTODY_PRIVATE_ROOT/verifier-native-custody-fixture" | cut -d' ' -f1)" = "$HUB_CUSTODY_EXE_SHA256"
+          outer_pid="$(readlink "/proc/$$/ns/pid")"
+          outer_net="$(readlink "/proc/$$/ns/net")"
+          exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" \
+            GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" RUNNER_TEMP="$RUNNER_TEMP" \
+            HUB_CUSTODY_PARENT=25940ec4a53b9fc16b681b75ffb31ee156298476 \
+            HUB_CUSTODY_PRIVATE_ROOT="$HUB_CUSTODY_PRIVATE_ROOT" HUB_CUSTODY_EXE_SHA256="$HUB_CUSTODY_EXE_SHA256" \
+            HUB_CUSTODY_OUTER_PID="$outer_pid" HUB_CUSTODY_OUTER_NET="$outer_net" \
+            HUB_CUSTODY_INTERPRETER_PIN="$python_object" \
+            /usr/bin/unshare --user --map-current-user --mount --pid --net --fork --propagation private --mount-proc -- /bin/bash -ec '
+              test "$$" -eq 1
+              export HUB_CUSTODY_INNER_PID="$(readlink "/proc/$$/ns/pid")"
+              export HUB_CUSTODY_INNER_NET="$(readlink "/proc/$$/ns/net")"
+              test "$HUB_CUSTODY_INNER_PID" != "$HUB_CUSTODY_OUTER_PID"
+              test "$HUB_CUSTODY_INNER_NET" != "$HUB_CUSTODY_OUTER_NET"
+              exec /usr/bin/python3 -I -B -S tests/fixtures/verifier-native-stdio-exec.py
+            '
