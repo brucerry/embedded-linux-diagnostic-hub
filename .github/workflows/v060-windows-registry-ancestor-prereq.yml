@@ -1,0 +1,242 @@
+name: Windows standard-user read-only HKCU ancestor prerequisite
+on:
+    push:
+        branches: [ci/v060-windows-registry-ancestor-prereq-20261223]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registry-standard-probe-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registry-ancestor-prereq-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 6
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registry-ancestor-prereq-20261223' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registry-standard-probe-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_ANCESTOR_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_ANCESTOR_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registry-standard-probe-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact six-file overlay
+              shell: bash
+              working-directory: registry-standard-probe-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_REGISTRY_ANCESTOR_PROBE_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registry-ancestor-prereq-20261223
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registry-ancestor-prereq.yml' 'tests/native/windows-registry-fixture/RegistryProofPins.cs' 'tests/native/windows-registry-standard-probe/ProbePipe.cs' 'tests/native/windows-registry-standard-probe/RegistryAncestorPrereq.cs' 'tests/native/windows-registry-standard-probe/driver.ps1' 'tests/native/windows-registry-standard-probe/run.ps1')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git rev-parse HEAD:tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-fixture/RegistryProofPins.cs)" = 77ad480ec3abc6aaee93d80e69b0b0bb4d2fdc53
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-fixture/RegistryProofPins.cs)" = 77ad480ec3abc6aaee93d80e69b0b0bb4d2fdc53
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-fixture/RegistryProofPins.cs)" = "$(printf '100644 blob %s\t%s' 77ad480ec3abc6aaee93d80e69b0b0bb4d2fdc53 tests/native/windows-registry-fixture/RegistryProofPins.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-standard-probe/ProbePipe.cs)" = 17e33030814eaa26964179f7ee6c4ee44cc82269
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-standard-probe/ProbePipe.cs)" = 17e33030814eaa26964179f7ee6c4ee44cc82269
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-standard-probe/ProbePipe.cs)" = "$(printf '100644 blob %s\t%s' 17e33030814eaa26964179f7ee6c4ee44cc82269 tests/native/windows-registry-standard-probe/ProbePipe.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-standard-probe/RegistryAncestorPrereq.cs)" = 7146055b12dc2bef9e54ce53ee3d744b26052629
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-standard-probe/RegistryAncestorPrereq.cs)" = 7146055b12dc2bef9e54ce53ee3d744b26052629
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-standard-probe/RegistryAncestorPrereq.cs)" = "$(printf '100644 blob %s\t%s' 7146055b12dc2bef9e54ce53ee3d744b26052629 tests/native/windows-registry-standard-probe/RegistryAncestorPrereq.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-standard-probe/driver.ps1)" = ba04f43a1a26f8bf3b5519e857a9c9ceca99a548
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-standard-probe/driver.ps1)" = ba04f43a1a26f8bf3b5519e857a9c9ceca99a548
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-standard-probe/driver.ps1)" = "$(printf '100644 blob %s\t%s' ba04f43a1a26f8bf3b5519e857a9c9ceca99a548 tests/native/windows-registry-standard-probe/driver.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registry-standard-probe/run.ps1)" = f5b24a8854a244b18515c578de8a2deed81a117a
+                  test "$(git hash-object --no-filters -- tests/native/windows-registry-standard-probe/run.ps1)" = f5b24a8854a244b18515c578de8a2deed81a117a
+                  test "$(git ls-tree HEAD -- tests/native/windows-registry-standard-probe/run.ps1)" = "$(printf '100644 blob %s\t%s' f5b24a8854a244b18515c578de8a2deed81a117a tests/native/windows-registry-standard-probe/run.ps1)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registry-ancestor-prereq.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-ancestor-prereq.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registry-ancestor-prereq.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registry-ancestor-prereq.yml)" .github/workflows/v060-windows-registry-ancestor-prereq.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  printf '%s\n' HUB_REGISTRY_ANCESTOR_PROBE_SOURCE_MATCH
+            - name: Fresh standard-user ordinary HKCU ancestor metadata only
+              id: probe
+              timeout-minutes: 3
+              working-directory: registry-standard-probe-${{ github.run_id }}-1/source
+              run: ./tests/native/windows-registry-standard-probe/run.ps1
+            - name: Standard-user prerequisite registry-compile
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-compile' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-probe
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-probe' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-hkcu-open-missing
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-hkcu-open-missing' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-hkcu-open-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-hkcu-open-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-hkcu-open-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-hkcu-open-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor1-open-missing
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor1-open-missing' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor1-open-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor1-open-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor1-open-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor1-open-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor1-link-present
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor1-link-present' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor1-link-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor1-link-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor1-link-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor1-link-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor2-open-missing
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor2-open-missing' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor2-open-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor2-open-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor2-open-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor2-open-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor2-link-present
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor2-link-present' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor2-link-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor2-link-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor2-link-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor2-link-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor3-open-missing
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor3-open-missing' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor3-open-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor3-open-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor3-open-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor3-open-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor3-link-present
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor3-link-present' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor3-link-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor3-link-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor3-link-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor3-link-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor4-open-missing
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor4-open-missing' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor4-open-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor4-open-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor4-open-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor4-open-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor4-link-present
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor4-link-present' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor4-link-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor4-link-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor4-link-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor4-link-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor5-open-missing
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor5-open-missing' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor5-open-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor5-open-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor5-open-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor5-open-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor5-link-present
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor5-link-present' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor5-link-denied
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor5-link-denied' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-ancestor5-link-other
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-ancestor5-link-other' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-close
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-close' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-transport
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-transport' }}
+              shell: pwsh
+              run: exit 0
+            - name: Standard-user prerequisite registry-repeat
+              if: ${{ failure() && !cancelled() && steps.probe.outcome == 'failure' && steps.probe.outputs.category == 'refused-registry-repeat' }}
+              shell: pwsh
+              run: exit 0
