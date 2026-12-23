@@ -1,0 +1,75 @@
+name: Inert nested private user PID and network namespace (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-appimage-nested-namespace-inert-20261223]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt
+            == 1 }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 8
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact inert-only source and parent
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" -ne 0
+                  test "$(id -g)" -ne 0
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-nested-namespace-inert-20261223
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-appimage-nested-namespace-inert.yml tests/fixtures/nested-namespace-clone.c tests/native-nested-namespace-inert.diagnostic.py)
+                  test "$(git rev-parse HEAD:tests/fixtures/nested-namespace-clone.c)" = f5a62308222aeb9682761a748662e3e7b950b9d4
+                  test "$(git hash-object --no-filters -- tests/fixtures/nested-namespace-clone.c)" = f5a62308222aeb9682761a748662e3e7b950b9d4
+                  test "$(git rev-parse HEAD:tests/native-nested-namespace-inert.diagnostic.py)" = ac38bdc65eb0238f89822388e2fbc71f1be65579
+                  test "$(git hash-object --no-filters -- tests/native-nested-namespace-inert.diagnostic.py)" = ac38bdc65eb0238f89822388e2fbc71f1be65579
+            - name: Compile only fixed native clone fixture
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  temp="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  root="$(mktemp -d "$temp/hub-nested-inert.XXXXXXXX")"
+                  test -d "$root" && test ! -L "$root"
+                  test "$(stat -c %a "$root")" = 700
+                  test "$(stat -c %u "$root")" = "$(id -u)"
+                  test ! -e "$root/nested-clone" && test ! -L "$root/nested-clone"
+                  /usr/bin/cc -std=c11 -Wall -Wextra -Werror -O2 tests/fixtures/nested-namespace-clone.c -o "$root/nested-clone"
+                  /usr/bin/readelf -h "$root/nested-clone" | grep -q 'ELF64'
+                  /usr/bin/readelf -h "$root/nested-clone" | grep -q 'Advanced Micro Devices X86-64'
+                  /usr/bin/readelf -d "$root/nested-clone" > "$root/dependencies"
+                  ! grep -Eq '\((RPATH|RUNPATH)\)' "$root/dependencies"
+                  /usr/bin/python3 -I -B -c 'import pathlib,re,sys; assert re.findall(r"\(NEEDED\).*?\[(.*?)\]",pathlib.Path(sys.argv[1]).read_text())==["libc.so.6"]' "$root/dependencies"
+                  test -f "$root/nested-clone" && test ! -L "$root/nested-clone"
+                  test "$(stat -c %a "$root/nested-clone")" = 700
+                  printf 'HUB_NESTED_ROOT=%s\nHUB_NESTED_HELPER_SHA256=%s\n' "$root" "$(sha256sum "$root/nested-clone" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+            - name: Observe inert nested namespaces and natural child retirement
+              timeout-minutes: 4
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$(git hash-object --no-filters -- tests/native-nested-namespace-inert.diagnostic.py)" = ac38bdc65eb0238f89822388e2fbc71f1be65579
+                  export HUB_NESTED_SOURCE_SHA256=45290b51541fcdfdf6b998fe78fce6ea407d405ce21b79d6b9d26b13c12c55b1
+                  test "$(sha256sum tests/native-nested-namespace-inert.diagnostic.py | cut -d' ' -f1)" = "$HUB_NESTED_SOURCE_SHA256"
+                  export HUB_NESTED_HOST_NET="$(readlink "/proc/$$/ns/net")"
+                  exec /usr/bin/unshare --user --map-current-user --net -- /bin/bash -ec '
+                      export HUB_NESTED_OUTER_NET="$(readlink "/proc/$$/ns/net")"
+                      test "$HUB_NESTED_OUTER_NET" != "$HUB_NESTED_HOST_NET"
+                      exec /usr/bin/python3 -I -B tests/native-nested-namespace-inert.diagnostic.py
+                  '
