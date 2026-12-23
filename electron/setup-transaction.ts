@@ -181,6 +181,12 @@ async function plainDirectory(directory: string) {
         throw Error('Unsafe installation directory alias.');
 }
 export class SetupTransaction {
+    // Diagnostic-only, fixed labels for the surfaced failure of one install.
+    // Never used for transaction authority, cleanup, or recovery decisions.
+    private installDiagnosticPhase = 'txn-review';
+    get lastInstallDiagnosticPhase() {
+        return this.installDiagnosticPhase;
+    }
     constructor(private context: SetupContext) {}
     private async requireInactive(...roots: string[]) {
         for (const root of roots)
@@ -478,15 +484,21 @@ export class SetupTransaction {
             ),
         };
     }
-    private async acquire(root: string) {
+    private async acquire(root: string, observeInstall = false) {
+        const stage = (value: string) => {
+            if (observeInstall) this.installDiagnosticPhase = value;
+        };
+        stage('lock-parent');
         const files = maintenancePaths(root);
         await ensurePlainDirectory(path.dirname(root));
+        stage('lock-work');
         if (await exists(files.work)) {
             const stat = await lstat(files.work);
             if (!stat.isDirectory() || stat.isSymbolicLink())
                 throw Error('Unsafe maintenance location.');
         }
         await ensurePlainDirectory(files.work);
+        stage('lock-existing');
         if (await exists(files.lock)) {
             const old = (await boundedSetupJSON(files.lock)) as {
                 product: string;
@@ -504,18 +516,33 @@ export class SetupTransaction {
                 typeof old.createdAt !== 'string'
             )
                 throw Error('Invalid maintenance owner; preserve its state.');
+            stage('lock-owner-live');
             if (await this.context.ownerAlive(old))
                 throw Error('Another verified setup is using this location.');
+            stage('lock-stale-remove');
             await unlinkOwnedFile(files.lock);
         }
-        await assertPlainAncestors(files.lock);
-        const handle = await open(files.lock, 'wx', 0o600);
+        // Resolve and serialize the same owner identity before creating a lock.
+        // If identity acquisition fails, no incomplete lock is left behind.
+        stage('lock-identity');
         const identity = await this.context.processIdentity();
         const token = randomUUID();
-        await handle.writeFile(
-            JSON.stringify({ product: INSTALLATION_PRODUCT, root, token, ...identity }),
-        );
-        await handle.sync();
+        const record = JSON.stringify({ product: INSTALLATION_PRODUCT, root, token, ...identity });
+        stage('lock-create');
+        await assertPlainAncestors(files.lock);
+        const handle = await open(files.lock, 'wx', 0o600);
+        try {
+            stage('lock-write');
+            await handle.writeFile(record);
+            stage('lock-sync');
+            await handle.sync();
+        } catch (error) {
+            // Preserve the original error and any incomplete lock. No implicit
+            // removal or retry, even if closing the handle also fails.
+            await handle.close().catch(() => {});
+            throw error;
+        }
+        stage('lock-close');
         await handle.close();
         return async () => {
             const current = (await boundedSetupJSON(files.lock)) as { token: string };
@@ -781,6 +808,7 @@ export class SetupTransaction {
         consent: boolean,
         uninstaller: string,
     ) {
+        this.installDiagnosticPhase = 'txn-review';
         if (consent !== true) throw Error('Review and confirm the selected setup operation.');
         if (this.context.platform === 'linux')
             throw Error(
@@ -794,9 +822,11 @@ export class SetupTransaction {
         const root = probe.root,
             selected = options(choices),
             candidate = await this.payload();
-        const release = await this.acquire(root);
+        this.installDiagnosticPhase = 'txn-lock';
+        const release = await this.acquire(root, true);
         let journal: Journal | null = null;
         try {
+            this.installDiagnosticPhase = 'txn-recheck';
             if (await this.context.busy(root))
                 throw Error('Close this installation before setup; no process will be terminated.');
             if ((await this.probe(root)).reviewToken !== token)
@@ -806,6 +836,7 @@ export class SetupTransaction {
             await this.discardCompletedInitial(root);
             const current = probe.state === 'owned' ? await this.owned(root) : null;
             if (current) await this.inventoryKnown(root, current.manifest);
+            this.installDiagnosticPhase = 'txn-space';
             const free = await statfs(path.dirname(root));
             const requested = candidate.files.reduce(
                 (total, item) => total + (item.kind === 'file' ? item.bytes : 0),
@@ -813,10 +844,12 @@ export class SetupTransaction {
             );
             if (Number(free.bavail) * Number(free.bsize) < requested * 3 + 64 * 1024 ** 2)
                 throw Error('Insufficient space for verified staging and recovery.');
+            this.installDiagnosticPhase = 'txn-verify-source';
             await this.verify(this.context.sourceRoot, candidate);
             const id = current?.record.installationId ?? randomUUID(),
                 transactionId = randomUUID(),
                 files = this.places(root, transactionId);
+            this.installDiagnosticPhase = 'txn-uninstaller';
             const sourceBytes = await readFile(path.join(this.context.sourceRoot, SETUP_PAYLOAD));
             const uninstallStat = await regular(uninstaller);
             if (
@@ -860,6 +893,7 @@ export class SetupTransaction {
                 options: selected,
                 integrations: [],
             };
+            this.installDiagnosticPhase = 'txn-stage-meta';
             await ensurePlainDirectory(files.stage, true);
             // Metadata gives a partially copied stage a bounded owned inventory for recovery.
             await writeOwnedFile(path.join(files.stage, INSTALLATION_MANIFEST), manifestBytes, {
@@ -887,6 +921,7 @@ export class SetupTransaction {
                 phase: 'copying',
             };
             await this.savePhase(files, journal, 'copying');
+            this.installDiagnosticPhase = 'txn-copy';
             for (const item of candidate.files) {
                 const destination = path.join(files.stage, ...item.path.split('/'));
                 await ensurePlainDirectory(path.dirname(destination));
@@ -900,9 +935,11 @@ export class SetupTransaction {
                 path.join(files.stage, SETUP_PAYLOAD),
             );
             await copyOwnedFile(uninstaller, path.join(files.stage, SETUP_UNINSTALLER));
+            this.installDiagnosticPhase = 'txn-verify-stage';
             await this.verify(files.stage, manifest);
             await this.inventoryKnown(files.stage, manifest);
             await this.savePhase(files, journal, 'prepared');
+            this.installDiagnosticPhase = 'txn-activate';
             if (await this.context.busy(root))
                 throw Error('The app became active during setup. Close it and review again.');
             if (current) {
@@ -922,6 +959,7 @@ export class SetupTransaction {
             await this.requireInactive(root, files.stage, files.previous);
             await moveOwnedDirectory(files.stage, root);
             await this.savePhase(files, journal, 'candidate-active');
+            this.installDiagnosticPhase = 'txn-integrate';
             owner.integrations = await this.context.integrate(
                 root,
                 id,
@@ -947,7 +985,12 @@ export class SetupTransaction {
             if (journal) await this.rollbackLocked(root, journal).catch(() => {});
             throw error;
         } finally {
+            // Preserve the surfaced transaction stage when release succeeds.
+            // A release failure supersedes the earlier throw exactly as before.
+            const priorPhase = this.installDiagnosticPhase;
+            this.installDiagnosticPhase = 'txn-release';
             await release();
+            this.installDiagnosticPhase = priorPhase;
         }
     }
     private async rollbackLocked(root: string, journal: Journal) {
