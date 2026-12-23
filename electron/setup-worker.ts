@@ -128,6 +128,7 @@ function readRequest(text: string) {
                     'desktop',
                     'launch',
                     'uninstaller',
+                    'diagnosticAttempt',
                 ].includes(name),
         )
     )
@@ -151,6 +152,11 @@ function readRequest(text: string) {
     for (const name of ['consent', 'startMenu', 'desktop', 'launch'])
         if (fields[name] !== undefined && !['0', '1'].includes(fields[name]))
             throw Error('Invalid setup choice.');
+    if (
+        fields.diagnosticAttempt !== undefined &&
+        (fields.operation !== 'install' || !/^[1-9][0-9]{0,3}$/.test(fields.diagnosticAttempt))
+    )
+        throw Error('Invalid setup diagnostic attempt.');
     return fields;
 }
 export async function setupWorkerMain(
@@ -242,7 +248,15 @@ export async function setupWorkerMain(
         responsePath = app.commandLine.getSwitchValue('response');
     const channel = await setupChannel(requestPath, responsePath);
     const request = readRequest(channel.request);
-    const respond = channel.write;
+    // Optional diagnostic-only response correlation. Neither field participates
+    // in the worker's transaction authority or front-door acceptance.
+    let diagnosticStage = 'platform-elevation';
+    const respond = (values: Record<string, unknown>) =>
+        channel.write(
+            request.diagnosticAttempt === undefined
+                ? values
+                : { ...values, diagnosticAttempt: request.diagnosticAttempt, diagnosticStage },
+        );
     try {
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
@@ -251,6 +265,7 @@ export async function setupWorkerMain(
         );
         if (elevated.toLowerCase() !== 'false')
             throw Error('Run setup as your ordinary user, without administrator elevation.');
+        diagnosticStage = 'profile-singleton';
         const appData = await realpath(app.getPath('appData')),
             home = await realpath(app.getPath('home')),
             desktop = app.getPath('desktop');
@@ -269,7 +284,9 @@ export async function setupWorkerMain(
                 throw Error('Another setup worker is using this installation.');
         } else app.setPath('userData', scratch);
         app.setPath('sessionData', scratch);
+        diagnosticStage = 'ready';
         await app.whenReady();
+        diagnosticStage = 'context';
         const warnings: string[] = [];
         const shortcuts = (id: string) => ({
             startMenu: path.join(
@@ -513,6 +530,7 @@ export async function setupWorkerMain(
             return 0;
         }
         let result: Record<string, unknown>;
+        diagnosticStage = 'transaction';
         if (['install', 'repair', 'update'].includes(request.operation))
             result = await engine.install(
                 request.root,
@@ -540,6 +558,7 @@ export async function setupWorkerMain(
             );
         else if (request.operation === 'finalize') result = await engine.finalize(request.root);
         else result = await engine.launch(request.root);
+        diagnosticStage = 'post-transaction';
         if (request.launch === '1' && ['install', 'repair', 'update'].includes(request.operation)) {
             await engine.launch(request.root);
             result.launchRequested = true;
@@ -563,6 +582,7 @@ export async function setupWorkerMain(
                     'Launch was requested; the new native window has not yet been confirmed. Recovery copy was retained.',
                 );
         }
+        diagnosticStage = 'response-write';
         await respond({
             ok: 1,
             ...result,
