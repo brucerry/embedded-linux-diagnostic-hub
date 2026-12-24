@@ -1,0 +1,632 @@
+name: Windows registration journal role policy pure controls
+on:
+    push:
+        branches: [ci/v060-windows-registration-journal-policy-pure-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-journal-policy-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    node_pure:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 &&
+            github.event.repository.private == false && github.event.created == true &&
+            github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-journal-policy-pure.yml@refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224' &&
+            github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224' && github.run_attempt == 1 }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Admit fresh public hosted Linux push and stock Node
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-journal-policy-pure.yml@refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" != 0
+                  [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+                  [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,20}$ ]]
+                  test ! -e "$GITHUB_WORKSPACE/windows-registration-journal-policy-node-$GITHUB_RUN_ID-1"
+                  test ! -L "$GITHUB_WORKSPACE/windows-registration-journal-policy-node-$GITHUB_RUN_ID-1"
+                  command -v node >/dev/null
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --input-type=module -e '
+                    import fs from "node:fs";
+                    const p=process.env.GITHUB_EVENT_PATH;
+                    const stat=fs.lstatSync(p);
+                    if(!stat.isFile()||stat.isSymbolicLink()||stat.size<1||stat.size>1048576)process.exit(1);
+                    const e=JSON.parse(fs.readFileSync(p,"utf8"));
+                    const major=Number(process.versions.node.split(".")[0]);
+                    if(!Number.isSafeInteger(major)||major<20||
+                      e.repository?.id!==1405501450||e.repository?.private!==false||
+                      e.repository?.full_name!==process.env.GITHUB_REPOSITORY||
+                      e.created!==true||e.deleted!==false||e.before!=="0".repeat(40)||
+                      e.ref!==process.env.GITHUB_REF||e.after!==process.env.GITHUB_SHA)process.exit(1);
+                  ' >/dev/null 2>&1
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: windows-registration-journal-policy-node-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact frozen parent and exact nine-file pure overlay
+              working-directory: windows-registration-journal-policy-node-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_REFUSED" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-journal-policy-pure.yml' 'electron/windows-registration-generation.mjs' 'electron/windows-registration-intent.mjs' 'electron/windows-registration-journal-policy.mjs' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-registration-journal-policy.test.mjs' 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:electron/windows-registration-generation.mjs)" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-generation.mjs')" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-generation.mjs')" = "$(printf '100644 blob %s\t%s' 8f10da4546faa1a63997ad78cd64b055c2e7b47f 'electron/windows-registration-generation.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-generation.mjs' | awk '{print $1}')" = 9a3cbaa1d12353de0ea389e2d85c25f739160b08ee5327f6cd0a67376771644b
+                  test "$(g rev-parse HEAD:electron/windows-registration-intent.mjs)" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-intent.mjs')" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-intent.mjs')" = "$(printf '100644 blob %s\t%s' 149cce3f8fce5f28c2131827935b033a4e3ac3ef 'electron/windows-registration-intent.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-intent.mjs' | awk '{print $1}')" = 6a4d5ef1077facaeda241ca24dbe2b60ba1030cf42547370dcd9e49b29ae044d
+                  test "$(g rev-parse HEAD:electron/windows-registration-journal-policy.mjs)" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-journal-policy.mjs')" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-journal-policy.mjs')" = "$(printf '100644 blob %s\t%s' bcaf3719f31d300d4b790a75d728044375b2058b 'electron/windows-registration-journal-policy.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-journal-policy.mjs' | awk '{print $1}')" = a7cb005e94e9a036278afc9c51556973acea1f0cd9ca1a5c2f39e93867be7d7d
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-contract.h')" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-contract.h')" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 'native/windows-setup-registration/private-generation-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-contract.h' | awk '{print $1}')" = acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 'native/windows-setup-registration/private-generation-journal-policy.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-journal-policy.h' | awk '{print $1}')" = 925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-registration-journal-policy.test.mjs)" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-registration-journal-policy.test.mjs')" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-registration-journal-policy.test.mjs')" = "$(printf '100644 blob %s\t%s' ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47 'tests/native/windows-registration-journal-policy.test.mjs')"
+                  test "$(sha256sum -- 'tests/native/windows-registration-journal-policy.test.mjs' | awk '{print $1}')" = a33631120252003dafcb623b969f5a0d269a81f5ddf8c041c4f1de6f45047662
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp)" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = "$(printf '100644 blob %s\t%s' d07e6fa1e8faf5a0134632750a34d3810c2e8c10 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp' | awk '{print $1}')" = 06464954d07e047dd7ed0104bd93477ea7354ffa61d926aee4e6ad1cca19c786
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)" '.github/workflows/v060-windows-registration-journal-policy-pure.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_OK'
+            - name: Check exact transitive dormant source and role test syntax
+              working-directory: windows-registration-journal-policy-node-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --check electron/windows-registration-intent.mjs >/dev/null 2>&1
+                  node --check electron/windows-registration-generation.mjs >/dev/null 2>&1
+                  node --check electron/windows-registration-journal-policy.mjs >/dev/null 2>&1
+                  node --check tests/native/windows-registration-journal-policy.test.mjs >/dev/null 2>&1
+            - name: Verify all 49 exact journal role policy controls
+              working-directory: windows-registration-journal-policy-node-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  result="$(node tests/native/windows-registration-journal-policy.test.mjs 2>/dev/null)"
+                  test "$result" = '49 pure journal role controls'
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NODE_PURE_PASS controls=49 product=false registry=false'
+            - name: Recheck exact frozen parent and nine-file pure overlay
+              working-directory: windows-registration-journal-policy-node-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_REFUSED" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-journal-policy-pure.yml' 'electron/windows-registration-generation.mjs' 'electron/windows-registration-intent.mjs' 'electron/windows-registration-journal-policy.mjs' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-registration-journal-policy.test.mjs' 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:electron/windows-registration-generation.mjs)" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-generation.mjs')" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-generation.mjs')" = "$(printf '100644 blob %s\t%s' 8f10da4546faa1a63997ad78cd64b055c2e7b47f 'electron/windows-registration-generation.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-generation.mjs' | awk '{print $1}')" = 9a3cbaa1d12353de0ea389e2d85c25f739160b08ee5327f6cd0a67376771644b
+                  test "$(g rev-parse HEAD:electron/windows-registration-intent.mjs)" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-intent.mjs')" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-intent.mjs')" = "$(printf '100644 blob %s\t%s' 149cce3f8fce5f28c2131827935b033a4e3ac3ef 'electron/windows-registration-intent.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-intent.mjs' | awk '{print $1}')" = 6a4d5ef1077facaeda241ca24dbe2b60ba1030cf42547370dcd9e49b29ae044d
+                  test "$(g rev-parse HEAD:electron/windows-registration-journal-policy.mjs)" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-journal-policy.mjs')" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-journal-policy.mjs')" = "$(printf '100644 blob %s\t%s' bcaf3719f31d300d4b790a75d728044375b2058b 'electron/windows-registration-journal-policy.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-journal-policy.mjs' | awk '{print $1}')" = a7cb005e94e9a036278afc9c51556973acea1f0cd9ca1a5c2f39e93867be7d7d
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-contract.h')" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-contract.h')" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 'native/windows-setup-registration/private-generation-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-contract.h' | awk '{print $1}')" = acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 'native/windows-setup-registration/private-generation-journal-policy.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-journal-policy.h' | awk '{print $1}')" = 925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-registration-journal-policy.test.mjs)" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-registration-journal-policy.test.mjs')" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-registration-journal-policy.test.mjs')" = "$(printf '100644 blob %s\t%s' ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47 'tests/native/windows-registration-journal-policy.test.mjs')"
+                  test "$(sha256sum -- 'tests/native/windows-registration-journal-policy.test.mjs' | awk '{print $1}')" = a33631120252003dafcb623b969f5a0d269a81f5ddf8c041c4f1de6f45047662
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp)" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = "$(printf '100644 blob %s\t%s' d07e6fa1e8faf5a0134632750a34d3810c2e8c10 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp' | awk '{print $1}')" = 06464954d07e047dd7ed0104bd93477ea7354ffa61d926aee4e6ad1cca19c786
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)" '.github/workflows/v060-windows-registration-journal-policy-pure.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_OK'
+    native_pure:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-journal-policy-pure.yml@refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-journal-policy-pure.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('windows-registration-journal-policy-native-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: windows-registration-journal-policy-native-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact nine-file pure overlay
+              shell: bash
+              working-directory: windows-registration-journal-policy-native-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_REFUSED" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-journal-policy-pure.yml' 'electron/windows-registration-generation.mjs' 'electron/windows-registration-intent.mjs' 'electron/windows-registration-journal-policy.mjs' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-registration-journal-policy.test.mjs' 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:electron/windows-registration-generation.mjs)" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-generation.mjs')" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-generation.mjs')" = "$(printf '100644 blob %s\t%s' 8f10da4546faa1a63997ad78cd64b055c2e7b47f 'electron/windows-registration-generation.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-generation.mjs' | awk '{print $1}')" = 9a3cbaa1d12353de0ea389e2d85c25f739160b08ee5327f6cd0a67376771644b
+                  test "$(g rev-parse HEAD:electron/windows-registration-intent.mjs)" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-intent.mjs')" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-intent.mjs')" = "$(printf '100644 blob %s\t%s' 149cce3f8fce5f28c2131827935b033a4e3ac3ef 'electron/windows-registration-intent.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-intent.mjs' | awk '{print $1}')" = 6a4d5ef1077facaeda241ca24dbe2b60ba1030cf42547370dcd9e49b29ae044d
+                  test "$(g rev-parse HEAD:electron/windows-registration-journal-policy.mjs)" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-journal-policy.mjs')" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-journal-policy.mjs')" = "$(printf '100644 blob %s\t%s' bcaf3719f31d300d4b790a75d728044375b2058b 'electron/windows-registration-journal-policy.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-journal-policy.mjs' | awk '{print $1}')" = a7cb005e94e9a036278afc9c51556973acea1f0cd9ca1a5c2f39e93867be7d7d
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-contract.h')" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-contract.h')" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 'native/windows-setup-registration/private-generation-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-contract.h' | awk '{print $1}')" = acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 'native/windows-setup-registration/private-generation-journal-policy.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-journal-policy.h' | awk '{print $1}')" = 925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-registration-journal-policy.test.mjs)" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-registration-journal-policy.test.mjs')" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-registration-journal-policy.test.mjs')" = "$(printf '100644 blob %s\t%s' ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47 'tests/native/windows-registration-journal-policy.test.mjs')"
+                  test "$(sha256sum -- 'tests/native/windows-registration-journal-policy.test.mjs' | awk '{print $1}')" = a33631120252003dafcb623b969f5a0d269a81f5ddf8c041c4f1de6f45047662
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp)" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = "$(printf '100644 blob %s\t%s' d07e6fa1e8faf5a0134632750a34d3810c2e8c10 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp' | awk '{print $1}')" = 06464954d07e047dd7ed0104bd93477ea7354ffa61d926aee4e6ad1cca19c786
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)" '.github/workflows/v060-windows-registration-journal-policy-pure.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_OK'
+            - name: Compile link and run exact pure 20 journal role controls once
+              id: pure
+              timeout-minutes: 3
+              shell: pwsh
+              working-directory: windows-registration-journal-policy-native-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try {
+                    foreach($name in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$name)){throw 'Compiler override'}
+                    }
+                    function Same([string]$a,[string]$b){
+                      return [String]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)
+                    }
+                    function FixedPath([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[^\x20-\x7e]|[%!&|<>^"*?]'){throw 'Path'}
+                      $full=[IO.Path]::GetFullPath($p)
+                      if(-not (Same $full ($p.Replace('/','\')))){throw 'Path'}
+                      return $full
+                    }
+                    function PlainDirectory([string]$p){
+                      $full=FixedPath $p
+                      $current=$full
+                      while($true){
+                        $item=Get-Item -LiteralPath $current -Force
+                        if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                           -not (Same $item.FullName $current)){throw 'Directory'}
+                        $up=[IO.Path]::GetDirectoryName($current)
+                        if([String]::IsNullOrEmpty($up)){break}
+                        if(Same $up $current){throw 'Parent'}
+                        $current=$up
+                      }
+                      return $full
+                    }
+                    function PlainFile([string]$p){
+                      $full=FixedPath $p
+                      [void](PlainDirectory ([IO.Path]::GetDirectoryName($full)))
+                      $item=Get-Item -LiteralPath $full -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $full) -or $item.Length -lt 1){throw 'File'}
+                      return $item
+                    }
+                    $root=PlainDirectory ([IO.Path]::GetFullPath($PWD.Path))
+                    $chosen=FixedPath (Join-Path $env:GITHUB_WORKSPACE ('windows-registration-journal-policy-native-'+$env:GITHUB_RUN_ID+'-1/source'))
+                    if(-not (Same $root $chosen)){throw 'Source'}
+                    $temp=PlainDirectory $env:RUNNER_TEMP
+                    $build=FixedPath (Join-Path $temp ('HubJournalRolePolicyPure-'+$env:GITHUB_RUN_ID+'-1'))
+                    if(Test-Path -LiteralPath $build){throw 'Build exists'}
+                    New-Item -ItemType Directory -Path $build -ErrorAction Stop|Out-Null
+                    [void](PlainDirectory $build)
+
+                    # Read an ordinary newly-created named file with held read-only streams.
+                    # No numeric NTFS file-ID/loaded-image claim. No native helper, P/Invoke,
+                    # compiled-object execution, or new process authority beyond stock compiler.
+                    function ReadBody([IO.FileStream]$s,[long]$limit){
+                      $length=$s.Length
+                      if($length -lt 1 -or $length -gt $limit){throw 'Bound'}
+                      $bytes=[byte[]]::new([int]$length)
+                      $got=0
+                      while($got -lt $bytes.Length){
+                        $n=$s.Read($bytes,$got,($bytes.Length-$got))
+                        if($n -le 0){throw 'Read'}
+                        $got+=$n
+                      }
+                      if($s.ReadByte() -ne -1 -or $s.Length -ne $length){throw 'Read changed'}
+                      return ,$bytes
+                    }
+                    function Digest([byte[]]$bytes){
+                      $sha=[Security.Cryptography.SHA256]::Create()
+                      try{return [Convert]::ToHexString($sha.ComputeHash($bytes)).ToLowerInvariant()}
+                      finally{$sha.Dispose()}
+                    }
+                    function SameItem($a,$b){
+                      return ((Same $a.FullName $b.FullName) -and $a.Length -eq $b.Length -and
+                             $a.CreationTimeUtc -eq $b.CreationTimeUtc -and $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc -and
+                             $a.Attributes -eq $b.Attributes)
+                    }
+                    function HeldBytes([string]$path,[long]$limit){
+                      $before=PlainFile $path
+                      if($before.Length -gt $limit){throw 'Bound'}
+                      $held=[IO.File]::Open($before.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      try{
+                        [byte[]]$first=ReadBody $held $limit
+                        $resample=PlainFile $path
+                        if(-not (SameItem $before $resample) -or $first.Length -ne $before.Length -or
+                           $held.Length -ne $before.Length){throw 'Named changed'}
+                        $named=[IO.File]::Open($resample.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                        try{
+                          [byte[]]$second=ReadBody $named $limit
+                          $last=PlainFile $path
+                          if(-not (SameItem $before $last) -or $second.Length -ne $first.Length -or
+                             (Digest $first) -cne (Digest $second) -or $named.Length -ne $before.Length -or
+                             $held.Length -ne $before.Length){throw 'Readback changed'}
+                          return ,$first
+                        }finally{$named.Dispose()}
+                      }finally{$held.Dispose()}
+                    }
+                    $phase='tools'
+                    $vswhere=(PlainFile (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe')).FullName
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0 -or ($v -join [Environment]::NewLine).Length -gt 65536){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json)
+                    if($instances.Count -ne 1 -or [string]::IsNullOrEmpty($instances[0].installationPath)){throw 'VS'}
+                    $vs=PlainDirectory ([IO.Path]::GetFullPath($instances[0].installationPath))
+                    $versionFile=(PlainFile (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).FullName
+                    if((Get-Item -LiteralPath $versionFile).Length -gt 64){throw 'VC'}
+                    $version=[IO.File]::ReadAllText($versionFile).Trim()
+                    if($version -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=PlainDirectory (Join-Path $vs ('VC/Tools/MSVC/'+$version+'/bin/Hostx64/x64'))
+                    $cl=(PlainFile (Join-Path $bin 'cl.exe')).FullName
+                    $link=(PlainFile (Join-Path $bin 'link.exe')).FullName
+                    $dev=(PlainFile (Join-Path $vs 'Common7/Tools/VsDevCmd.bat')).FullName
+                    $cmd=(PlainFile (Join-Path $env:SystemRoot 'System32/cmd.exe')).FullName
+                    if(-not (Same ([IO.Path]::GetFullPath($env:ComSpec)) $cmd)){throw 'CMD'}
+
+                    $source=(PlainFile (Join-Path $root 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')).FullName
+                    $header=(PlainFile (Join-Path $root 'native/windows-setup-registration/public-record-contract.h')).FullName
+                    $privateHeader=(PlainFile (Join-Path $root 'native/windows-setup-registration/private-generation-contract.h')).FullName
+                    $policyHeader=(PlainFile (Join-Path $root 'native/windows-setup-registration/private-generation-journal-policy.h')).FullName
+                    $sourceSha='06464954d07e047dd7ed0104bd93477ea7354ffa61d926aee4e6ad1cca19c786'
+                    $headerSha='bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56'
+                    $privateHeaderSha='acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1'
+                    $policyHeaderSha='925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8'
+                    function SourceReadback{
+                      if((Digest (HeldBytes $source 1048576)) -cne $sourceSha -or
+                         (Digest (HeldBytes $header 1048576)) -cne $headerSha -or
+                         (Digest (HeldBytes $privateHeader 1048576)) -cne $privateHeaderSha -or
+                         (Digest (HeldBytes $policyHeader 1048576)) -cne $policyHeaderSha){throw 'Source'}
+                    }
+                    $phase='source'
+                    SourceReadback
+                    $object=FixedPath (Join-Path $build 'contract.obj')
+                    $exe=FixedPath (Join-Path $build 'contract.exe')
+                    $commandFile=FixedPath (Join-Path $build 'contract.cmd')
+                    $privateOutput=FixedPath (Join-Path $build 'contract.compile')
+                    $devOutput=FixedPath (Join-Path $build 'contract.devcmd')
+                    foreach($p in @($object,$exe,$commandFile,$privateOutput,$devOutput)){
+                      if(Test-Path -LiteralPath $p){throw 'Output exists'}
+                    }
+                    $commands=@('@echo off',
+                      ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+$devOutput+'" 2>&1'),
+                      'if errorlevel 1 exit /b 11',
+                      'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12',
+                      'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                      'if defined CL exit /b 14','if defined _CL_ exit /b 14',
+                      'if defined LINK exit /b 14','if defined _LINK_ exit /b 14',
+                      ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$object+'" "'+$source+'"'),
+                      'if errorlevel 1 exit /b 21',
+                      ('"'+$link+'" /nologo /WX /MACHINE:X64 /SUBSYSTEM:CONSOLE /OUT:"'+$exe+'" "'+$object+'"'),
+                      'if errorlevel 1 exit /b 31','exit /b 0') -join [Environment]::NewLine
+                    $commandBytes=[Text.Encoding]::ASCII.GetBytes($commands)
+                    $commandHandle=[IO.File]::Open($commandFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                    try{$commandHandle.Write($commandBytes,0,$commandBytes.Length);$commandHandle.Flush($true)}
+                    finally{$commandHandle.Dispose()}
+                    if((Digest (HeldBytes $commandFile 16384)) -cne (Digest $commandBytes)){throw 'Command changed'}
+                    $phase='command'
+                    Push-Location $build
+                    try{& $cmd /d /v:off /c $commandFile *> $privateOutput;$code=$LASTEXITCODE}
+                    finally{Pop-Location}
+                    if($code -ne 0){
+                      switch($code){11{$phase='devcmd'}12{$phase='devcmd-target'}13{$phase='devcmd-host'}14{$phase='override'}21{$phase='cl'}31{$phase='link'}}
+                      throw 'Compile or link'
+                    }
+                    $phase='object'
+                    [byte[]]$body=HeldBytes $object 16777216
+                    if($body.Length -lt 20 -or [BitConverter]::ToUInt16($body,0) -ne 0x8664 -or
+                      [BitConverter]::ToUInt16($body,2) -eq 0 -or [BitConverter]::ToUInt16($body,16) -ne 0 -or
+                      ([BitConverter]::ToUInt16($body,18) -band 0x2002) -ne 0){throw 'COFF'}
+                    $phase='pe'
+                    [byte[]]$image=HeldBytes $exe 16777216
+                    if(-not [BitConverter]::IsLittleEndian -or $image.Length -lt 256 -or $image[0] -ne 77 -or $image[1] -ne 90){throw 'DOS'}
+                    $pe=[BitConverter]::ToInt32($image,60)
+                    if($pe -lt 64 -or $pe -gt ($image.Length-96) -or [BitConverter]::ToUInt32($image,$pe) -ne 0x4550){throw 'PE'}
+                    $flags=[BitConverter]::ToUInt16($image,$pe+22);$opt=[BitConverter]::ToUInt16($image,$pe+20)
+                    if([BitConverter]::ToUInt16($image,$pe+4) -ne 0x8664 -or ($flags -band 2) -eq 0 -or ($flags -band 0x2000) -ne 0 -or
+                      $opt -lt 70 -or ($pe+24+$opt) -gt $image.Length -or [BitConverter]::ToUInt16($image,$pe+24) -ne 0x20b -or
+                      [BitConverter]::ToUInt16($image,$pe+24+68) -ne 3){throw 'Console'}
+                    $exeSha=Digest $image
+                    $phase='pre-run'
+                    SourceReadback
+                    $expected=@('vswhere.err','contract.obj','contract.exe','contract.cmd','contract.compile','contract.devcmd')
+                    function CheckInventory{
+                      $seen=@(Get-ChildItem -LiteralPath $build -Force)
+                      if($seen.Count -ne $expected.Count){throw 'Inventory'}
+                      foreach($entry in $seen){
+                        if($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                           $entry.Name -cnotin $expected){throw 'Inventory'}
+                      }
+                    }
+                    CheckInventory
+                    $held=[IO.File]::Open($exe,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    try{
+                      if((Digest (ReadBody $held 16777216)) -cne $exeSha){throw 'Executable changed'}
+                      # Only the independently reviewed pure projection test main.
+                      # It has no Windows headers, registry, filesystem or subprocess operations.
+                      # No command shell or arguments; exact executable, no interactive input.
+                      $psi=[Diagnostics.ProcessStartInfo]::new()
+                      $psi.FileName=$exe;$psi.WorkingDirectory=$build;$psi.UseShellExecute=$false
+                      $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+                      $p=[Diagnostics.Process]::new();$p.StartInfo=$psi
+                      $phase='test-start'
+                      if(-not $p.Start()){throw 'Start'}
+                      $p.StandardInput.Close()
+                      # Only one byte at each stream; no raw text or unbounded capture.
+                      $stdout=[byte[]]::new(1);$stderr=[byte[]]::new(1)
+                      $outTask=$p.StandardOutput.BaseStream.ReadAsync($stdout,0,1)
+                      $errTask=$p.StandardError.BaseStream.ReadAsync($stderr,0,1)
+                      $phase='test-exit'
+                      if(-not $p.WaitForExit(10000)){throw 'Timeout'}
+                      if($p.ExitCode -ne 0){throw 'Control refusal'}
+                      $phase='test-streams'
+                      if(-not $outTask.Wait(1000) -or -not $errTask.Wait(1000) -or
+                        $outTask.Result -ne 0 -or $errTask.Result -ne 0){throw 'Unexpected stream'}
+                      $p.Dispose()
+                      $phase='readback'
+                      $held.Position=0
+                      if((Digest (ReadBody $held 16777216)) -cne $exeSha -or
+                        (Digest (HeldBytes $exe 16777216)) -cne $exeSha){throw 'Executable changed'}
+                    }finally{$held.Dispose()}
+                    SourceReadback
+                    CheckInventory
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_PURE_PASS controls=20 product=false registry=false'
+                  }catch{
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Recheck frozen parent and exact nine-file pure overlay
+              shell: bash
+              working-directory: windows-registration-journal-policy-native-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_REFUSED" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-journal-policy-pure-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-journal-policy-pure.yml' 'electron/windows-registration-generation.mjs' 'electron/windows-registration-intent.mjs' 'electron/windows-registration-journal-policy.mjs' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-registration-journal-policy.test.mjs' 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:electron/windows-registration-generation.mjs)" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-generation.mjs')" = 8f10da4546faa1a63997ad78cd64b055c2e7b47f
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-generation.mjs')" = "$(printf '100644 blob %s\t%s' 8f10da4546faa1a63997ad78cd64b055c2e7b47f 'electron/windows-registration-generation.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-generation.mjs' | awk '{print $1}')" = 9a3cbaa1d12353de0ea389e2d85c25f739160b08ee5327f6cd0a67376771644b
+                  test "$(g rev-parse HEAD:electron/windows-registration-intent.mjs)" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-intent.mjs')" = 149cce3f8fce5f28c2131827935b033a4e3ac3ef
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-intent.mjs')" = "$(printf '100644 blob %s\t%s' 149cce3f8fce5f28c2131827935b033a4e3ac3ef 'electron/windows-registration-intent.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-intent.mjs' | awk '{print $1}')" = 6a4d5ef1077facaeda241ca24dbe2b60ba1030cf42547370dcd9e49b29ae044d
+                  test "$(g rev-parse HEAD:electron/windows-registration-journal-policy.mjs)" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g hash-object --no-filters -- 'electron/windows-registration-journal-policy.mjs')" = bcaf3719f31d300d4b790a75d728044375b2058b
+                  test "$(g ls-tree HEAD -- 'electron/windows-registration-journal-policy.mjs')" = "$(printf '100644 blob %s\t%s' bcaf3719f31d300d4b790a75d728044375b2058b 'electron/windows-registration-journal-policy.mjs')"
+                  test "$(sha256sum -- 'electron/windows-registration-journal-policy.mjs' | awk '{print $1}')" = a7cb005e94e9a036278afc9c51556973acea1f0cd9ca1a5c2f39e93867be7d7d
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-contract.h')" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-contract.h')" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 'native/windows-setup-registration/private-generation-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-contract.h' | awk '{print $1}')" = acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 'native/windows-setup-registration/private-generation-journal-policy.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-journal-policy.h' | awk '{print $1}')" = 925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-registration-journal-policy.test.mjs)" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-registration-journal-policy.test.mjs')" = ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-registration-journal-policy.test.mjs')" = "$(printf '100644 blob %s\t%s' ac5d9c57fbfb7994171cd7f9e8e79b118cd01d47 'tests/native/windows-registration-journal-policy.test.mjs')"
+                  test "$(sha256sum -- 'tests/native/windows-registration-journal-policy.test.mjs' | awk '{print $1}')" = a33631120252003dafcb623b969f5a0d269a81f5ddf8c041c4f1de6f45047662
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp)" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = d07e6fa1e8faf5a0134632750a34d3810c2e8c10
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')" = "$(printf '100644 blob %s\t%s' d07e6fa1e8faf5a0134632750a34d3810c2e8c10 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/private-generation-journal-policy.test.cpp' | awk '{print $1}')" = 06464954d07e047dd7ed0104bd93477ea7354ffa61d926aee4e6ad1cca19c786
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-registration-journal-policy-pure.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-journal-policy-pure.yml)" '.github/workflows/v060-windows-registration-journal-policy-pure.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_SOURCE_OK'
+            - name: Observed pure journal role contract admission
+              if: ${{ always() && steps.pure.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract tools
+              if: ${{ always() && steps.pure.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract source
+              if: ${{ always() && steps.pure.outputs.phase == 'source' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract command
+              if: ${{ always() && steps.pure.outputs.phase == 'command' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract devcmd
+              if: ${{ always() && steps.pure.outputs.phase == 'devcmd' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract devcmd-target
+              if: ${{ always() && steps.pure.outputs.phase == 'devcmd-target' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract devcmd-host
+              if: ${{ always() && steps.pure.outputs.phase == 'devcmd-host' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract override
+              if: ${{ always() && steps.pure.outputs.phase == 'override' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract cl
+              if: ${{ always() && steps.pure.outputs.phase == 'cl' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract link
+              if: ${{ always() && steps.pure.outputs.phase == 'link' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract object
+              if: ${{ always() && steps.pure.outputs.phase == 'object' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract pe
+              if: ${{ always() && steps.pure.outputs.phase == 'pe' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract pre-run
+              if: ${{ always() && steps.pure.outputs.phase == 'pre-run' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract test-start
+              if: ${{ always() && steps.pure.outputs.phase == 'test-start' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract test-exit
+              if: ${{ always() && steps.pure.outputs.phase == 'test-exit' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract test-streams
+              if: ${{ always() && steps.pure.outputs.phase == 'test-streams' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract readback
+              if: ${{ always() && steps.pure.outputs.phase == 'readback' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
+            - name: Observed pure journal role contract pass
+              if: ${{ always() && steps.pure.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_WINDOWS_REGISTRATION_JOURNAL_POLICY_NATIVE_STATUS_MATCH'
