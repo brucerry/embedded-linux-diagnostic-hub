@@ -1,0 +1,188 @@
+name: Windows registration original worker witness object-only compile
+on:
+    push:
+        branches: [ci/v060-windows-registration-original-worker-witness-compile-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-original-worker-witness-compile-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-original-worker-witness-compile.yml@refs/heads/ci/v060-windows-registration-original-worker-witness-compile-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-original-worker-witness-compile-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 6
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-original-worker-witness-compile-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-original-worker-witness-compile.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registration-original-worker-witness-compile-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-original-worker-witness-compile-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact two-file dormant overlay
+              shell: bash
+              working-directory: registration-original-worker-witness-compile-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-original-worker-witness-compile-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-original-worker-witness-compile.yml' 'tests/native/windows-registration-original-worker-witness-dormant.h')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-original-worker-witness-dormant.h)" = 583f2af22c6850ebd70ce2ece98b3ec504379e86
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-original-worker-witness-dormant.h)" = 583f2af22c6850ebd70ce2ece98b3ec504379e86
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-original-worker-witness-dormant.h)" = "$(printf '100644 blob %s\t%s' 583f2af22c6850ebd70ce2ece98b3ec504379e86 tests/native/windows-registration-original-worker-witness-dormant.h)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registration-original-worker-witness-compile.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-original-worker-witness-compile.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registration-original-worker-witness-compile.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-original-worker-witness-compile.yml)" .github/workflows/v060-windows-registration-original-worker-witness-compile.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Compile exact original worker witness object only (never link or execute)
+              id: compile
+              timeout-minutes: 3
+              working-directory: registration-original-worker-witness-compile-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try{
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$n)){throw 'Compiler override'}
+                    }
+                    $build=Join-Path $env:RUNNER_TEMP ('HubOriginalWorkerWitnessObject-'+$env:GITHUB_RUN_ID)
+                    if((Test-Path -LiteralPath $build) -or $build -match '[%!&|<>^"\r\n]'){throw 'Build'}
+                    $parent=Get-Item -LiteralPath $env:RUNNER_TEMP -Force
+                    if(-not $parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Build parent'}
+                    [IO.Directory]::CreateDirectory($build)|Out-Null
+                    function Plain([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File'}
+                    }
+                    $phase='tools'
+                    $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $cl=Join-Path $vs ('VC/Tools/MSVC/'+$vc+'/bin/Hostx64/x64/cl.exe')
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    $source=Join-Path $PWD 'tests/native/windows-registration-original-worker-witness-dormant.h'
+                    foreach($p in @($cl,$dev,$cmd,$source)){Plain $p}
+                    $phase='source'
+                    if((& git hash-object --no-filters -- 'tests/native/windows-registration-original-worker-witness-dormant.h').Trim() -cne '583f2af22c6850ebd70ce2ece98b3ec504379e86' -or $LASTEXITCODE -ne 0){throw 'Source'}
+                    $object=Join-Path $build 'worker-witness.obj';$command=Join-Path $build 'compile.cmd'
+                    $commands=@('@echo off',
+                      ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $build 'devcmd.log')+'" 2>&1'),
+                      'if errorlevel 1 exit /b 11','if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12','if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                      ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$object+'" "'+$source+'"'),
+                      'if errorlevel 1 exit /b 21','exit /b 0') -join [Environment]::NewLine
+                    [IO.File]::WriteAllText($command,$commands,[Text.Encoding]::ASCII)
+                    $phase='command';Push-Location $build
+                    try{& $cmd /d /v:off /c $command *> (Join-Path $build 'compile.log');$code=$LASTEXITCODE}finally{Pop-Location}
+                    if($code -ne 0){
+                      switch($code){11{$phase='devcmd'}12{$phase='devcmd-target'}13{$phase='devcmd-host'}21{$phase='cl'}}
+                      throw 'Compile'
+                    }
+                    $phase='object';Plain $object;$length=(Get-Item -LiteralPath $object).Length
+                    if($length -lt 20 -or $length -gt 16777216){throw 'Object size'}
+                    $head=[IO.File]::OpenRead($object)
+                    try{
+                      if($head.Length -ne $length){throw 'Object changed'}
+                      $header=New-Object byte[] 20
+                      if($head.Read($header,0,20) -ne 20 -or [BitConverter]::ToUInt16($header,0) -ne 0x8664 -or
+                         [BitConverter]::ToUInt16($header,16) -ne 0){throw 'COFF x64'}
+                      $sections=[uint64][BitConverter]::ToUInt16($header,2)
+                      $sectionEnd=20L+40L*$sections
+                      if($sections -lt 1 -or $sections -gt 65279 -or $sectionEnd -gt $length){throw 'COFF section table'}
+                      $symbolsAt=[uint64][BitConverter]::ToUInt32($header,8)
+                      $symbols=[uint64][BitConverter]::ToUInt32($header,12)
+                      $symbolEnd=$symbolsAt+18L*$symbols
+                      if($symbols -lt 1 -or $symbolsAt -lt $sectionEnd -or $symbolEnd+4L -gt $length){throw 'COFF symbol table'}
+                      $head.Position=[long]$symbolEnd
+                      $sizeRaw=New-Object byte[] 4
+                      if($head.Read($sizeRaw,0,4) -ne 4){throw 'COFF string table'}
+                      $size=[uint64][BitConverter]::ToUInt32($sizeRaw,0)
+                      if($size -lt 4 -or $symbolEnd+$size -gt $length -or $head.Length -ne $length){throw 'COFF string table'}
+                    }finally{$head.Dispose()}
+                    $phase='source-readback'
+                    if((& git hash-object --no-filters -- 'tests/native/windows-registration-original-worker-witness-dormant.h').Trim() -cne '583f2af22c6850ebd70ce2ece98b3ec504379e86' -or $LASTEXITCODE -ne 0){throw 'Source changed'}
+                    if(@(Get-ChildItem -LiteralPath $build -File -Filter '*.exe').Count -ne 0){throw 'Unexpected executable'}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_PASS compileOnly=true linked=false executed=false'
+                  }catch{
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Observed object-only admission
+              if: ${{ always() && steps.compile.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only tools
+              if: ${{ always() && steps.compile.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only source
+              if: ${{ always() && steps.compile.outputs.phase == 'source' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only command
+              if: ${{ always() && steps.compile.outputs.phase == 'command' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only devcmd-target
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd-target' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only devcmd-host
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd-host' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only cl
+              if: ${{ always() && steps.compile.outputs.phase == 'cl' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only object
+              if: ${{ always() && steps.compile.outputs.phase == 'object' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only source-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'source-readback' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
+            - name: Observed object-only pass
+              if: ${{ always() && steps.compile.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_REGISTRATION_ORIGINAL_WORKER_WITNESS_OBJECT_STATUS_MATCH'
