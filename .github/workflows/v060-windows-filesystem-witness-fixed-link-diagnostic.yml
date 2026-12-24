@@ -1,0 +1,598 @@
+name: Windows fixed-buffer witness exact link diagnostic
+on:
+    push:
+        branches: [ci/v060-windows-filesystem-witness-fixed-link-diagnostic-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-filesystem-fixture-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml@refs/heads/ci/v060-windows-filesystem-witness-fixed-link-diagnostic-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-filesystem-witness-fixed-link-diagnostic-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-filesystem-witness-fixed-link-diagnostic-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('filesystem-fixture-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: filesystem-fixture-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact two-file overlay
+              shell: bash
+              working-directory: filesystem-fixture-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_FILESYSTEM_FIXTURE_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-filesystem-witness-fixed-link-diagnostic-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\n' '.github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml' 'tests/native/windows-filesystem-fixture/witness.cc')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/witness.cc)" = ba64ec33cdec9ed24f6e4b13d90a951b20c79aa0
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/witness.cc)" = ba64ec33cdec9ed24f6e4b13d90a951b20c79aa0
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/witness.cc)" = "$(printf '100644 blob %s\t%s' ba64ec33cdec9ed24f6e4b13d90a951b20c79aa0 tests/native/windows-filesystem-fixture/witness.cc)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml)" .github/workflows/v060-windows-filesystem-witness-fixed-link-diagnostic.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Compile and inspect fixed-buffer witness, never execute
+              id: compile
+              timeout-minutes: 3
+              working-directory: filesystem-fixture-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try {
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$n)){throw 'Compiler override'}
+                    }
+                    $build=Join-Path $env:RUNNER_TEMP ('HubFsBuild-'+$env:GITHUB_RUN_ID)
+                    if((Test-Path -LiteralPath $build) -or $build -match '[%!&|<>^"\r\n]'){throw 'Build path'}
+                    $parent=Get-Item -LiteralPath $env:RUNNER_TEMP -Force
+                    if(-not $parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Build parent'}
+                    [IO.Directory]::CreateDirectory($build)|Out-Null
+                    function Plain([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File'}
+                    }
+                    $phase='tools'
+                    $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=Join-Path $vs ('VC/Tools/MSVC/'+$vc+'/bin/Hostx64/x64')
+                    $cl=Join-Path $bin 'cl.exe';$link=Join-Path $bin 'link.exe';$dump=Join-Path $bin 'dumpbin.exe'
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    foreach($p in @($cl,$link,$dump,$dev,$cmd)){Plain $p}
+                    $phase='compile'
+                    foreach($kind in @('witness')){
+                      $phase=$kind+'-source';$source=Join-Path $PWD ('tests/native/windows-filesystem-fixture/'+$kind+'.cc');Plain $source
+                      $name='fs-witness'
+                      $exe=Join-Path $build ($name+'.exe');$obj=Join-Path $build ($name+'.obj');$imports=Join-Path $build ($name+'.imports');$symbols=Join-Path $build ($name+'.symbols');$map=Join-Path $build ($name+'.map')
+                      $support=Join-Path $vs ('VC/Tools/MSVC/'+$vc+'/lib/x64/libvcruntime.lib');Plain $support
+                      $libs='kernel32.lib Advapi32.lib Userenv.lib Shell32.lib "'+$support+'"'
+                      $commands=@('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $build ($name+'.devcmd'))+'" 2>&1'),
+                        'if errorlevel 1 exit /b 11','if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12','if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                        ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /GS /Zl /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$obj+'" "'+$source+'"'),
+                        'if errorlevel 1 exit /b 21',('"'+$dump+'" /nologo /symbols "'+$obj+'" >"'+$symbols+'" 2>&1'),'if errorlevel 1 exit /b 42',
+                        ('"'+$link+'" /nologo /WX /NODEFAULTLIB /ENTRY:WitnessEntry /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /MAP:"'+$map+'" /OUT:"'+$exe+'" /MACHINE:X64 /SUBSYSTEM:CONSOLE "'+$obj+'" '+$libs),
+                        'if errorlevel 1 exit /b 31',('"'+$dump+'" /nologo /imports "'+$exe+'" >"'+$imports+'" 2>&1'),'if errorlevel 1 exit /b 41','exit /b 0') -join [Environment]::NewLine
+                      $phase=$kind+'-command';$commandFile=Join-Path $build ($name+'.cmd');[IO.File]::WriteAllText($commandFile,$commands,[Text.Encoding]::ASCII)
+                      Push-Location $build;try{& $cmd /d /v:off /c $commandFile *> (Join-Path $build ($name+'.compile'));$code=$LASTEXITCODE}finally{Pop-Location}
+                      if($code -ne 0){
+                        $phase=$kind+'-command-unknown'
+                        switch($code){
+                          11 {$phase=$kind+'-devcmd'}
+                          12 {$phase=$kind+'-devcmd-target'}
+                          13 {$phase=$kind+'-devcmd-host'}
+                          21 {$phase=$kind+'-cl'}
+                          31 {$phase=$kind+'-link'}
+                          41 {$phase=$kind+'-dumpbin'}
+                          42 {$phase=$kind+'-symbols'}
+                        }
+                        if($code -in @(21,31)){
+                          $diagnostic='unknown';$local=Join-Path $build ($name+'.compile')
+                          if(Test-Path -LiteralPath $local){
+                            Plain $local;$li=Get-Item -LiteralPath $local
+                            if($li.Length -ge 1 -and $li.Length -le 1048576){
+                              $allowed=@('C2039','C2059','C2061','C2062','C2064','C2065','C2079','C2143','C2146','C2220','C2297','C2371','C2440','C2660','C2664','C2665','C2672','C2784','C2872','C3861','C3867','C4005','C4018','C4100','C4189','C4244','C4267','C4324','C4456','C4457','C4458','C4459','C4702','C4703','C4706','C4715','C4834','C4996','LNK1104','LNK1120','LNK1169','LNK2001','LNK2019','LNK2038','LNK4098','LNK4217','LNK4254')
+                              $raw=[IO.File]::ReadAllText($local)
+                              $ids=@([regex]::Matches($raw,'(?m)\b(?:fatal error|error|warning)\s+(C[0-9]{4}|LNK[0-9]{4}):')|ForEach-Object {$_.Groups[1].Value}|Select-Object -Unique)
+                              $known=@($ids|Where-Object {$_ -cin $allowed -and $_ -cne 'C2220' -and $_ -cne 'LNK1120'})
+                              if($known.Count -eq 1 -and @($ids|Where-Object {$_ -cnotin $allowed}).Count -eq 0){$diagnostic=$known[0]}
+                              elseif($ids.Count -gt 1){$diagnostic='multiple'}
+                              elseif($ids.Count -eq 1 -and $ids[0] -cin $allowed){$diagnostic=$ids[0]}
+                              if($code -eq 31){
+                                # Bounded private local linker rows only. Never emit symbols,
+                                # paths, member names, messages or unrestricted compiler text.
+                                $linkCodes=@('LNK1104','LNK1120','LNK1169','LNK2001','LNK2019','LNK2038','LNK4098','LNK4217','LNK4254')
+                                foreach($idCode in $linkCodes){
+                                  if($idCode -cin $ids){[IO.File]::AppendAllText($env:GITHUB_OUTPUT,('code_'+$idCode+'=observed'+[Environment]::NewLine))}
+                                }
+                                $memory=@('memset','memcpy','memmove','memcmp')
+                                $stack=@('__chkstk','_chkstk','__alloca_probe')
+                                $security=@('__security_init_cookie','__security_check_cookie','__security_cookie','__report_gsfailure','__GSHandlerCheck','__GSHandlerCheck_EH','__GSHandlerCheck_SEH')
+                                $unwind=@('_C_specific_handler','__C_specific_handler','__CxxFrameHandler3','__CxxFrameHandler4','_CxxThrowException','__std_terminate','__std_exception_copy','__std_exception_destroy')
+                                $runtime=@('abort','_exit','exit','terminate','_fltused','_initialize_narrow_environment','_initialize_wide_environment','__acrt_iob_func','__scrt_initialize_crt','__scrt_uninitialize_crt')
+                                $win32=@('GetFileInformationByHandleEx','GetVolumeInformationByHandleW','GetFileType','GetFinalPathNameByHandleW','GetDriveTypeW','GetUserProfileDirectoryW','OpenProcessToken','GetCurrentProcess','ConvertStringSidToSidW','IsValidSid','GetTokenInformation','EqualSid','CreateWellKnownSid','LocalFree','CloseHandle','SetFilePointerEx','ReadFile','WriteFile','GetStdHandle','CreateFileW','Sleep','GetLastError','GetCommandLineW','CommandLineToArgvW','ExitProcess','SetLastError')
+                                function Classify([string]$symbol){
+                                  if($symbol -cin $memory){return 'memory'}
+                                  if($symbol -cin $stack){return 'stack'}
+                                  if($symbol -cin $security){return 'cookie'}
+                                  if($symbol -cin $unwind){return 'unwind'}
+                                  if($symbol -cin $runtime){return 'runtime'}
+                                  if($symbol -cin $win32){return 'win32'}
+                                  if($symbol.StartsWith('__imp_',[StringComparison]::Ordinal) -and $symbol.Substring(6) -cin $win32){return 'win32'}
+                                  return 'unknown'
+                                }
+                                if((Classify 'memcpy') -cne 'memory' -or (Classify '__chkstk') -cne 'stack' -or
+                                   (Classify '__security_init_cookie') -cne 'cookie' -or (Classify '__imp_CreateFileW') -cne 'win32' -or
+                                   (Classify 'memcpy_extra') -cne 'unknown' -or (Classify '?unexpected@@') -cne 'unknown'){throw 'Projection controls'}
+                                $classes=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                                $observed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                                $rows=@([regex]::Matches($raw,'(?m)\b(?:fatal error|error)\s+LNK(?:2001|2019):[ \t]+unresolved external symbol[ \t]+([^ \t\r\n]{1,128})(?=[ \t]|\r?$)'))
+                                $expectedRows=@([regex]::Matches($raw,'(?m)\b(?:fatal error|error)\s+LNK(?:2001|2019):'))
+                                if($rows.Count -ne $expectedRows.Count -or $rows.Count -gt 256){[void]$classes.Add('unknown')}
+                                if($rows.Count -le 256){foreach($row in $rows){
+                                  $symbol=$row.Groups[1].Value
+                                  if($symbol.Length -ge 2 -and $symbol[0] -eq '"' -and $symbol[$symbol.Length-1] -eq '"'){$symbol=$symbol.Substring(1,$symbol.Length-2)}
+                                  $class=Classify $symbol;[void]$classes.Add($class)
+                                  if($class -cne 'unknown'){[void]$observed.Add($symbol)}
+                                }}
+                                if($classes.Count -eq 0){[void]$classes.Add('none-observed')}
+                                foreach($class in @('memory','stack','cookie','unwind','runtime','win32','unknown','none-observed')){
+                                  if($classes.Contains($class)){[IO.File]::AppendAllText($env:GITHUB_OUTPUT,('unresolved_'+$class+'=observed'+[Environment]::NewLine))}
+                                }
+                                # Fixed names only; no raw user/tool-provided symbol gets emitted.
+                                $exactNames=@('memset','memcpy','memmove','memcmp','__chkstk','_chkstk','__alloca_probe','__security_init_cookie','__security_check_cookie','__security_cookie','__report_gsfailure','__GSHandlerCheck','__GSHandlerCheck_EH','__GSHandlerCheck_SEH','_C_specific_handler','__C_specific_handler','__CxxFrameHandler3','__CxxFrameHandler4','_CxxThrowException','__std_terminate','__std_exception_copy','__std_exception_destroy','abort','_exit','exit','terminate','_fltused','_initialize_narrow_environment','_initialize_wide_environment','__acrt_iob_func','__scrt_initialize_crt','__scrt_uninitialize_crt')
+                                foreach($sym in $exactNames){if($observed.Contains($sym)){[IO.File]::AppendAllText($env:GITHUB_OUTPUT,('symbol_'+$sym+'=observed'+[Environment]::NewLine))}}
+                                $objectLocal=$null
+                                try{
+                                  Plain $symbols;$sl=(Get-Item -LiteralPath $symbols).Length
+                                  if($sl -ge 1 -and $sl -le 8388608){$objectLocal=[IO.File]::ReadAllText($symbols)}
+                                }catch{$objectLocal=$null}
+                                if($null -ne $objectLocal -and $objectLocal -cmatch '(?m)^\s*COFF SYMBOL TABLE\s*\r?$'){
+                                  foreach($sym in $exactNames){
+                                    if($observed.Contains($sym) -and $objectLocal -cmatch ('(?m)^\s*[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+UNDEF\b[^\r\n]*\bExternal\s+\|\s+(?:__imp_)?'+[regex]::Escape($sym)+'\s*\r?$')){
+                                      [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('direct_'+$sym+'=observed'+[Environment]::NewLine))
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('diagnostic='+$diagnostic+[Environment]::NewLine))
+                        }
+                        throw 'Compile'
+                      }
+                      $phase=$kind+'-outputs';Plain $exe;Plain $obj;Plain $imports;Plain $symbols;Plain $map
+                      $phase=$kind+'-pe';$n=(Get-Item -LiteralPath $exe).Length;if($n -lt 256 -or $n -gt 1048576){throw 'PE size'}
+                      $bytes=[IO.File]::ReadAllBytes($exe)
+                      if($bytes.Length -ne $n -or $bytes[0] -ne 77 -or $bytes[1] -ne 90){throw 'DOS'}
+                      $pe=[BitConverter]::ToInt32($bytes,60)
+                      if($pe -lt 64 -or $pe -gt ($bytes.Length-96) -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550){throw 'PE'}
+                      $flags=[BitConverter]::ToUInt16($bytes,$pe+22);$opt=[BitConverter]::ToUInt16($bytes,$pe+20)
+                      if([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or ($flags -band 2) -eq 0 -or ($flags -band 0x2000) -ne 0 -or
+                        $opt -lt 70 -or ($pe+24+$opt) -gt $bytes.Length -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b -or
+                        [BitConverter]::ToUInt16($bytes,$pe+24+68) -ne 3){throw 'x64 console'}
+                      $phase='witness-pe-security'
+                      $oh=$pe+24;$dll=[BitConverter]::ToUInt16($bytes,$oh+70)
+                      if(($dll -band 0x160) -ne 0x160 -or $opt -lt 200 -or [BitConverter]::ToUInt32($bytes,$oh+108) -lt 11){throw 'PE security'}
+                      $entry=[uint64][BitConverter]::ToUInt32($bytes,$oh+16);$base=[BitConverter]::ToUInt64($bytes,$oh+24)
+                      $image=[uint64][BitConverter]::ToUInt32($bytes,$oh+56)
+                      $loadRva=[uint64][BitConverter]::ToUInt32($bytes,$oh+192);$loadSize=[uint64][BitConverter]::ToUInt32($bytes,$oh+196)
+                      $count=[BitConverter]::ToUInt16($bytes,$pe+6);$sections=$oh+$opt
+                      if($count -lt 1 -or $count -gt 96 -or $sections+40*$count -gt $bytes.Length -or
+                         $loadRva -eq 0 -or $loadSize -lt 96 -or $loadRva -ge $image -or $loadSize -gt $image-$loadRva -or
+                         $entry -eq 0 -or $entry -ge $image){throw 'PE directories'}
+                      function SectionFor([uint64]$rva,[uint64]$need,[bool]$rawRequired){
+                        $matches=@()
+                        for($i=0;$i -lt $count;$i++){
+                          $at=$sections+40*$i
+                          $virtualSize=[uint64][BitConverter]::ToUInt32($bytes,$at+8);$virtualAddress=[uint64][BitConverter]::ToUInt32($bytes,$at+12)
+                          $rawSize=[uint64][BitConverter]::ToUInt32($bytes,$at+16);$rawOffset=[uint64][BitConverter]::ToUInt32($bytes,$at+20)
+                          $flags=[BitConverter]::ToUInt32($bytes,$at+36)
+                          $extent=if($rawRequired){$rawSize}else{[Math]::Max($virtualSize,$rawSize)}
+                          if($rva -ge $virtualAddress){
+                            $delta=$rva-$virtualAddress
+                            if($delta -le $extent -and $need -le $extent-$delta){
+                              if($rawRequired -and ($rawOffset -gt $bytes.Length -or $rawSize -gt $bytes.Length-$rawOffset -or $delta+$need -gt $rawSize)){throw 'Raw section'}
+                              $matches+=[pscustomobject]@{Offset=($rawOffset+$delta);Flags=$flags}
+                            }
+                          }
+                        }
+                        if($matches.Count -ne 1){throw 'Section'}
+                        return $matches[0]
+                      }
+                      $entrySection=SectionFor $entry 1 $true
+                      if(($entrySection.Flags -band 0x20000000) -eq 0){throw 'Entry not executable'}
+                      $load=SectionFor $loadRva 96 $true;$offset=[int]$load.Offset
+                      $declared=[uint64][BitConverter]::ToUInt32($bytes,$offset)
+                      if($declared -lt 96 -or $declared -gt $loadSize){throw 'Load config'}
+                      $cookie=[BitConverter]::ToUInt64($bytes,$offset+88)
+                      if($cookie -lt $base -or $cookie-$base -ge $image -or $image-($cookie-$base) -lt 8){throw 'Security cookie'}
+                      $cookieSection=SectionFor ($cookie-$base) 8 $true
+                      if(($cookieSection.Flags -band [uint32]2147483648) -eq 0){throw 'Cookie not writable'}
+                      $phase='witness-import-dll-allowlist'
+                      # Direct PE import descriptors, not regex guesses about CRT DLL families.
+                      # All four explicitly linked Win32 import libraries must be the complete
+                      # direct DLL set; unknown names and delay imports fail closed.
+                      function DllAllowed([string]$name){
+                        foreach($known in @('kernel32.dll','advapi32.dll','userenv.dll','shell32.dll')){
+                          if([string]::Equals($name,$known,[StringComparison]::OrdinalIgnoreCase)){return $true}
+                        }
+                        return $false
+                      }
+                      foreach($yes in @('KERNEL32.DLL','aDvApI32.dll','USERENV.dll','shell32.dll')){
+                        if(-not (DllAllowed $yes)){throw 'DLL projection control'}
+                      }
+                      foreach($no in @('msvcr120.dll','msvcp140_atomic_wait.dll','vcruntime140d.dll','ucrtbased.dll','api-ms-win-crt-runtime-l1-1-0.dll','api-ms-win-core-file-l1-1-0.dll','kernelbase.dll','..\kernel32.dll','kernel32.dll.extra')){
+                        if(DllAllowed $no){throw 'DLL projection control'}
+                      }
+                      if($opt -lt 224 -or [BitConverter]::ToUInt32($bytes,$oh+108) -lt 14 -or
+                         [BitConverter]::ToUInt32($bytes,$oh+216) -ne 0 -or [BitConverter]::ToUInt32($bytes,$oh+220) -ne 0){throw 'Delay imports'}
+                      $importRva=[uint64][BitConverter]::ToUInt32($bytes,$oh+120);$importSize=[uint64][BitConverter]::ToUInt32($bytes,$oh+124)
+                      if($importRva -eq 0 -or $importSize -lt 20 -or $importSize -gt 65536 -or
+                         $importRva -ge $image -or $importSize -gt $image-$importRva){throw 'Import directory'}
+                      $dlls=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                      $terminated=$false
+                      for($desc=0;$desc -le 16;$desc++){
+                        $delta=[uint64](20*$desc)
+                        if($delta -gt $importSize-20){throw 'Import descriptor bounds'}
+                        $row=SectionFor ($importRva+$delta) 20 $true;$at=[int]$row.Offset
+                        $zero=$true
+                        for($j=0;$j -lt 20;$j++){if($bytes[$at+$j] -ne 0){$zero=$false;break}}
+                        if($zero){$terminated=$true;break}
+                        $nameRva=[uint64][BitConverter]::ToUInt32($bytes,$at+12)
+                        $thunk=[BitConverter]::ToUInt32($bytes,$at+16)
+                        if($nameRva -eq 0 -or $nameRva -ge $image -or $thunk -eq 0){throw 'Import descriptor'}
+                        $name=[Text.StringBuilder]::new(128);$nameEnd=$false
+                        for($j=0;$j -lt 128;$j++){
+                          if($nameRva+[uint64]$j -ge $image){throw 'DLL name bounds'}
+                          $record=SectionFor ($nameRva+[uint64]$j) 1 $true;$v=$bytes[[int]$record.Offset]
+                          if($v -eq 0){$nameEnd=$true;break}
+                          if(-not (($v -ge 48 -and $v -le 57) -or ($v -ge 65 -and $v -le 90) -or
+                            ($v -ge 97 -and $v -le 122) -or $v -in @(45,46,95))){throw 'DLL name character'}
+                          [void]$name.Append([char]$v)
+                        }
+                        $dllName=$name.ToString()
+                        if(-not $nameEnd -or -not (DllAllowed $dllName) -or -not $dlls.Add($dllName)){throw 'Unexpected direct DLL'}
+                      }
+                      if(-not $terminated -or $dlls.Count -ne 4){throw 'Incomplete direct DLL inventory'}
+                      $phase='witness-entry-cookie-symbols'
+                      if((Get-Item -LiteralPath $symbols).Length -gt 8388608 -or (Get-Item -LiteralPath $map).Length -gt 8388608){throw 'Metadata size'}
+                      $symbolText=[IO.File]::ReadAllText($symbols);$mapText=[IO.File]::ReadAllText($map)
+                      foreach($needle in @('__security_init_cookie','__security_check_cookie')){
+                        if($symbolText -cnotmatch ('(?m)^\s*[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+UNDEF\b[^\r\n]*\bExternal\s+\|\s+'+[regex]::Escape($needle)+'\s*\r?$')){throw 'Cookie symbol'}
+                      }
+                      $entries=@([regex]::Matches($mapText,'(?im)^[ \t]*entry point at[ \t]+([0-9a-f]{4}:[0-9a-f]{8})[ \t]*\r?$'))
+                      $entrySymbols=@([regex]::Matches($mapText,'(?im)^[ \t]*([0-9a-f]{4}:[0-9a-f]{8})[ \t]+WitnessEntry[ \t]+([0-9a-f]{16})\b[^\r\n]*'))
+                      if($entries.Count -ne 1 -or $entrySymbols.Count -ne 1 -or
+                         $entries[0].Groups[1].Value -ine $entrySymbols[0].Groups[1].Value -or
+                         [Convert]::ToUInt64($entrySymbols[0].Groups[2].Value,16) -ne $base+$entry){throw 'Entry map'}
+                      $phase='witness-imports-size'
+                      if((Get-Item -LiteralPath $imports).Length -gt 1048576){throw 'Imports'}
+                      $text=[IO.File]::ReadAllText($imports)
+                      $phase='witness-imports-required'
+                      foreach($symbol in @('GetTokenInformation','GetUserProfileDirectoryW','ConvertStringSidToSidW','GetCommandLineW','CommandLineToArgvW','LocalFree','ExitProcess','CreateFileW','GetFileInformationByHandleEx','ReadFile','WriteFile','GetFinalPathNameByHandleW')){
+                        if($text -cnotmatch ('(?m)\b'+[regex]::Escape($symbol)+'\b')){throw 'Import'}
+                      }
+                      $phase='witness-imports-forbidden'
+                      if($text -match '\b(?:Reg(?:Create|Set|Delete|Open|Load)\w*|NtDeleteKey|ZwDeleteKey|CreateTransaction|CommitTransaction\w*|RollbackTransaction\w*|DeleteFile[AW]|MoveFile\w*|SetFileInformationByHandle|NtCreateFile|CreateDirectory[AW]|FlushFileBuffers|LoadLibrary(?:Ex)?[AW]|GetProcAddress)\b'){throw 'Unexpected authority'}
+                      if($text -match '(?im)\b(?:ucrtbase|msvcrt|vcruntime[0-9_]*|msvcp[0-9_]*|api-ms-win-crt-[a-z0-9-]+)\.dll\b'){throw 'Unexpected runtime dependency'}
+                      $phase='witness-source-readback'
+                      if((& git hash-object --no-filters -- 'tests/native/windows-filesystem-fixture/witness.cc').Trim() -cne 'ba64ec33cdec9ed24f6e4b13d90a951b20c79aa0' -or $LASTEXITCODE -ne 0){throw 'Source changed'}
+                    }
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_COMPILE_ONLY_PASS'
+                  }catch{[IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine));Write-Output ('HUB_FILESYSTEM_FIXED_WITNESS_REFUSED phase='+$phase);exit 1}
+            - name: Observed fixed witness phase admission
+              if: ${{ always() && steps.compile.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase tools
+              if: ${{ always() && steps.compile.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase compile
+              if: ${{ always() && steps.compile.outputs.phase == 'compile' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase pass
+              if: ${{ always() && steps.compile.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-source
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-source' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-command
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-command' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-command-unknown
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-command-unknown' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-devcmd' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-devcmd-target
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-devcmd-target' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-devcmd-host
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-devcmd-host' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-cl
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-cl' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-link
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-link' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-dumpbin
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-dumpbin' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-symbols' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-outputs
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-outputs' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-pe
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-pe' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-pe-security
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-pe-security' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-import-dll-allowlist
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-import-dll-allowlist' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-entry-cookie-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-entry-cookie-symbols' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-imports-size
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-size' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-imports-required
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-required' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-imports-forbidden
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-forbidden' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness phase witness-source-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-source-readback' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_STATUS_MATCH'
+            - name: Observed fixed witness diagnostic unknown
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'unknown' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_DIAGNOSTIC_MATCH'
+            - name: Observed fixed witness diagnostic multiple
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'multiple' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_DIAGNOSTIC_MATCH'
+            - name: Observed linker code LNK1104
+              if: ${{ always() && steps.compile.outputs.code_LNK1104 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK1120
+              if: ${{ always() && steps.compile.outputs.code_LNK1120 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK1169
+              if: ${{ always() && steps.compile.outputs.code_LNK1169 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK2001
+              if: ${{ always() && steps.compile.outputs.code_LNK2001 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK2019
+              if: ${{ always() && steps.compile.outputs.code_LNK2019 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK2038
+              if: ${{ always() && steps.compile.outputs.code_LNK2038 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK4098
+              if: ${{ always() && steps.compile.outputs.code_LNK4098 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK4217
+              if: ${{ always() && steps.compile.outputs.code_LNK4217 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed linker code LNK4254
+              if: ${{ always() && steps.compile.outputs.code_LNK4254 == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class memory
+              if: ${{ always() && steps.compile.outputs['unresolved_memory'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class stack
+              if: ${{ always() && steps.compile.outputs['unresolved_stack'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class cookie
+              if: ${{ always() && steps.compile.outputs['unresolved_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class unwind
+              if: ${{ always() && steps.compile.outputs['unresolved_unwind'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class runtime
+              if: ${{ always() && steps.compile.outputs['unresolved_runtime'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class win32
+              if: ${{ always() && steps.compile.outputs['unresolved_win32'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class unknown
+              if: ${{ always() && steps.compile.outputs['unresolved_unknown'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved class none-observed
+              if: ${{ always() && steps.compile.outputs['unresolved_none-observed'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol memset
+              if: ${{ always() && steps.compile.outputs['symbol_memset'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol memcpy
+              if: ${{ always() && steps.compile.outputs['symbol_memcpy'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol memmove
+              if: ${{ always() && steps.compile.outputs['symbol_memmove'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol memcmp
+              if: ${{ always() && steps.compile.outputs['symbol_memcmp'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __chkstk
+              if: ${{ always() && steps.compile.outputs['symbol___chkstk'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _chkstk
+              if: ${{ always() && steps.compile.outputs['symbol__chkstk'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __alloca_probe
+              if: ${{ always() && steps.compile.outputs['symbol___alloca_probe'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __security_init_cookie
+              if: ${{ always() && steps.compile.outputs['symbol___security_init_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __security_check_cookie
+              if: ${{ always() && steps.compile.outputs['symbol___security_check_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __security_cookie
+              if: ${{ always() && steps.compile.outputs['symbol___security_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __report_gsfailure
+              if: ${{ always() && steps.compile.outputs['symbol___report_gsfailure'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __GSHandlerCheck
+              if: ${{ always() && steps.compile.outputs['symbol___GSHandlerCheck'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __GSHandlerCheck_EH
+              if: ${{ always() && steps.compile.outputs['symbol___GSHandlerCheck_EH'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __GSHandlerCheck_SEH
+              if: ${{ always() && steps.compile.outputs['symbol___GSHandlerCheck_SEH'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _C_specific_handler
+              if: ${{ always() && steps.compile.outputs['symbol__C_specific_handler'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __C_specific_handler
+              if: ${{ always() && steps.compile.outputs['symbol___C_specific_handler'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __CxxFrameHandler3
+              if: ${{ always() && steps.compile.outputs['symbol___CxxFrameHandler3'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __CxxFrameHandler4
+              if: ${{ always() && steps.compile.outputs['symbol___CxxFrameHandler4'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _CxxThrowException
+              if: ${{ always() && steps.compile.outputs['symbol__CxxThrowException'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __std_terminate
+              if: ${{ always() && steps.compile.outputs['symbol___std_terminate'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __std_exception_copy
+              if: ${{ always() && steps.compile.outputs['symbol___std_exception_copy'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __std_exception_destroy
+              if: ${{ always() && steps.compile.outputs['symbol___std_exception_destroy'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol abort
+              if: ${{ always() && steps.compile.outputs['symbol_abort'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _exit
+              if: ${{ always() && steps.compile.outputs['symbol__exit'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol exit
+              if: ${{ always() && steps.compile.outputs['symbol_exit'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol terminate
+              if: ${{ always() && steps.compile.outputs['symbol_terminate'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _fltused
+              if: ${{ always() && steps.compile.outputs['symbol__fltused'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _initialize_narrow_environment
+              if: ${{ always() && steps.compile.outputs['symbol__initialize_narrow_environment'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol _initialize_wide_environment
+              if: ${{ always() && steps.compile.outputs['symbol__initialize_wide_environment'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __acrt_iob_func
+              if: ${{ always() && steps.compile.outputs['symbol___acrt_iob_func'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __scrt_initialize_crt
+              if: ${{ always() && steps.compile.outputs['symbol___scrt_initialize_crt'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed unresolved symbol __scrt_uninitialize_crt
+              if: ${{ always() && steps.compile.outputs['symbol___scrt_uninitialize_crt'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference memset
+              if: ${{ always() && steps.compile.outputs['direct_memset'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference memcpy
+              if: ${{ always() && steps.compile.outputs['direct_memcpy'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference memmove
+              if: ${{ always() && steps.compile.outputs['direct_memmove'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference memcmp
+              if: ${{ always() && steps.compile.outputs['direct_memcmp'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __chkstk
+              if: ${{ always() && steps.compile.outputs['direct___chkstk'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference _chkstk
+              if: ${{ always() && steps.compile.outputs['direct__chkstk'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __alloca_probe
+              if: ${{ always() && steps.compile.outputs['direct___alloca_probe'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __security_init_cookie
+              if: ${{ always() && steps.compile.outputs['direct___security_init_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __security_check_cookie
+              if: ${{ always() && steps.compile.outputs['direct___security_check_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __security_cookie
+              if: ${{ always() && steps.compile.outputs['direct___security_cookie'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __report_gsfailure
+              if: ${{ always() && steps.compile.outputs['direct___report_gsfailure'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __GSHandlerCheck
+              if: ${{ always() && steps.compile.outputs['direct___GSHandlerCheck'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __GSHandlerCheck_EH
+              if: ${{ always() && steps.compile.outputs['direct___GSHandlerCheck_EH'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
+            - name: Observed direct object reference __GSHandlerCheck_SEH
+              if: ${{ always() && steps.compile.outputs['direct___GSHandlerCheck_SEH'] == 'observed' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXED_WITNESS_LINK_MATCH'
