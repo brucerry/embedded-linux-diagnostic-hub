@@ -1,0 +1,403 @@
+name: Windows registration guardian child transport compile only
+on:
+    push:
+        branches: [ci/v060-windows-registration-guardian-child-transport-compile-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-guardian-child-transport-compile-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml@refs/heads/ci/v060-windows-registration-guardian-child-transport-compile-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-guardian-child-transport-compile-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-guardian-child-transport-compile-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('windows-registration-guardian-child-transport-compile-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: windows-registration-guardian-child-transport-compile-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact two-file guardian transport overlay
+              shell: bash
+              working-directory: windows-registration-guardian-child-transport-compile-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-guardian-child-transport-compile-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml' 'native/windows-setup-registration/guardian-child-transport-core.cc')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/guardian-child-transport-core.cc)" = f8dabd03a763c599da631f6b83549fb46b0bb59b
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/guardian-child-transport-core.cc')" = f8dabd03a763c599da631f6b83549fb46b0bb59b
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/guardian-child-transport-core.cc')" = "$(printf '100644 blob %s\t%s' f8dabd03a763c599da631f6b83549fb46b0bb59b 'native/windows-setup-registration/guardian-child-transport-core.cc')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/guardian-child-transport-core.cc' | awk '{print $1}')" = db1c8c5135691ae7566085cad9655255688984ff8b290b9c24f1a34b4c168e14
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml)" '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_SOURCE_OK'
+            - name: Compile only the exact dormant guardian transport TU
+              timeout-minutes: 3
+              shell: pwsh
+              working-directory: windows-registration-guardian-child-transport-compile-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission';$script:coffTrace=$false;$script:coffDetail='none'
+                  try {
+                    foreach($name in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$name)){throw 'Compiler override'}
+                    }
+                    function Same([string]$a,[string]$b){
+                      return [String]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)
+                    }
+                    function FixedPath([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[^\x20-\x7e]|[%!&|<>^"*?]'){throw 'Path'}
+                      $full=[IO.Path]::GetFullPath($p)
+                      if(-not (Same $full ($p.Replace('/','\')))){throw 'Path'}
+                      return $full
+                    }
+                    function PlainDirectory([string]$p){
+                      $full=FixedPath $p
+                      $current=$full
+                      while($true){
+                        $item=Get-Item -LiteralPath $current -Force
+                        if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                           -not (Same $item.FullName $current)){throw 'Directory'}
+                        $up=[IO.Path]::GetDirectoryName($current)
+                        if([String]::IsNullOrEmpty($up)){break}
+                        if(Same $up $current){throw 'Parent'}
+                        $current=$up
+                      }
+                      return $full
+                    }
+                    function PlainFile([string]$p){
+                      $full=FixedPath $p
+                      [void](PlainDirectory ([IO.Path]::GetDirectoryName($full)))
+                      $item=Get-Item -LiteralPath $full -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $full) -or $item.Length -lt 1){throw 'File'}
+                      return $item
+                    }
+                    $root=PlainDirectory ([IO.Path]::GetFullPath($PWD.Path))
+                    $chosen=FixedPath (Join-Path $env:GITHUB_WORKSPACE ('windows-registration-guardian-child-transport-compile-'+$env:GITHUB_RUN_ID+'-1/source'))
+                    if(-not (Same $root $chosen)){throw 'Source'}
+                    $temp=PlainDirectory $env:RUNNER_TEMP
+                    $build=FixedPath (Join-Path $temp ('HubGenerationDispatchCngCoffDetail-'+$env:GITHUB_RUN_ID+'-1'))
+                    if(Test-Path -LiteralPath $build){throw 'Build exists'}
+                    New-Item -ItemType Directory -Path $build -ErrorAction Stop|Out-Null
+                    [void](PlainDirectory $build)
+
+                    # Read an ordinary newly-created named file with held read-only streams.
+                    # No numeric NTFS file-ID/loaded-image claim. No native helper, P/Invoke,
+                    # target execution, link, native child transport or product/registry operation.
+                    function ReadBody([IO.FileStream]$s,[long]$limit){
+                      $length=$s.Length
+                      if($length -lt 1 -or $length -gt $limit){throw 'Bound'}
+                      $bytes=[byte[]]::new([int]$length)
+                      $got=0
+                      while($got -lt $bytes.Length){
+                        $n=$s.Read($bytes,$got,($bytes.Length-$got))
+                        if($n -le 0){throw 'Read'}
+                        $got+=$n
+                      }
+                      if($s.ReadByte() -ne -1 -or $s.Length -ne $length){throw 'Read changed'}
+                      return ,$bytes
+                    }
+                    function Digest([byte[]]$bytes){
+                      $sha=[Security.Cryptography.SHA256]::Create()
+                      try{return [Convert]::ToHexString($sha.ComputeHash($bytes)).ToLowerInvariant()}
+                      finally{$sha.Dispose()}
+                    }
+                    function SameItem($a,$b){
+                      return ((Same $a.FullName $b.FullName) -and $a.Length -eq $b.Length -and
+                             $a.CreationTimeUtc -eq $b.CreationTimeUtc -and $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc -and
+                             $a.Attributes -eq $b.Attributes)
+                    }
+                    function HeldBytes([string]$path,[long]$limit){
+                      if($script:coffTrace){$script:coffDetail='held-name'}
+                      $before=PlainFile $path
+                      if($script:coffTrace){$script:coffDetail='held-size'}
+                      if($before.Length -gt $limit){throw 'Bound'}
+                      if($script:coffTrace){$script:coffDetail='held-open'}
+                      $held=[IO.File]::Open($before.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      try{
+                        if($script:coffTrace){$script:coffDetail='held-read'}
+                        [byte[]]$first=ReadBody $held $limit
+                        if($script:coffTrace){$script:coffDetail='held-name-recheck'}
+                        $resample=PlainFile $path
+                        if(-not (SameItem $before $resample) -or $first.Length -ne $before.Length -or
+                           $held.Length -ne $before.Length){throw 'Named changed'}
+                        if($script:coffTrace){$script:coffDetail='held-named-open'}
+                        $named=[IO.File]::Open($resample.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                        try{
+                          if($script:coffTrace){$script:coffDetail='held-named-read'}
+                          [byte[]]$second=ReadBody $named $limit
+                          if($script:coffTrace){$script:coffDetail='held-final'}
+                          $last=PlainFile $path
+                          if(-not (SameItem $before $last) -or $second.Length -ne $first.Length -or
+                             (Digest $first) -cne (Digest $second) -or $named.Length -ne $before.Length -or
+                             $held.Length -ne $before.Length){throw 'Readback changed'}
+                          return ,$first
+                        }finally{
+                          try{$named.Dispose()}catch{if($script:coffTrace){$script:coffDetail='held-named-close'};throw}
+                        }
+                      }finally{
+                        try{$held.Dispose()}catch{if($script:coffTrace){$script:coffDetail='held-close'};throw}
+                      }
+                    }
+                    function CoffObject([string]$path){
+                      $script:coffTrace=$true
+                      try{
+                        [byte[]]$body=HeldBytes $path 16777216
+                      }finally{$script:coffTrace=$false}
+                      $script:coffDetail='endianness'
+                      if(-not [BitConverter]::IsLittleEndian){throw 'COFF'}
+                      $script:coffDetail='header-short'
+                      if($body.Length -lt 20){throw 'COFF'}
+                      $script:coffDetail='machine'
+                      if([BitConverter]::ToUInt16($body,0) -ne 0x8664){throw 'COFF'}
+                      $sections=[int][BitConverter]::ToUInt16($body,2)
+                      $optional=[BitConverter]::ToUInt16($body,16)
+                      $flags=[BitConverter]::ToUInt16($body,18)
+                      $sectionEnd=[long]20+40*[long]$sections
+                      $script:coffDetail='sections-zero'
+                      if($sections -lt 1){throw 'COFF'}
+                      $script:coffDetail='sections-over-cap'
+                      if($sections -gt 65279){throw 'COFF'}
+                      $script:coffDetail='optional'
+                      if($optional -ne 0){throw 'COFF'}
+                      $script:coffDetail='executable-flag'
+                      if(($flags -band 0x0002) -ne 0){throw 'COFF'}
+                      $script:coffDetail='dll-flag'
+                      if(($flags -band 0x2000) -ne 0){throw 'COFF'}
+                      $script:coffDetail='section-table'
+                      if($sectionEnd -gt $body.Length){throw 'COFF'}
+                      $symbols=[long][BitConverter]::ToUInt32($body,12)
+                      $symbolStart=[long][BitConverter]::ToUInt32($body,8)
+                      $script:coffDetail='symbols-no-start'
+                      if($symbolStart -eq 0 -and $symbols -ne 0){throw 'COFF'}
+                      if($symbolStart -ne 0){
+                        $script:coffDetail='symbols-before-table'
+                        if($symbolStart -lt $sectionEnd){throw 'COFF'}
+                        $script:coffDetail='symbols-range'
+                        if($symbolStart+18*$symbols -gt $body.Length){throw 'COFF'}
+                      }
+                      for($j=0;$j -lt $sections;$j++){
+                        $start=20+40*$j
+                        $rawSize=[long][BitConverter]::ToUInt32($body,$start+16)
+                        $rawStart=[long][BitConverter]::ToUInt32($body,$start+20)
+                        $sectionFlags=[BitConverter]::ToUInt32($body,$start+36)
+                        if($rawStart -ne 0){
+                          $script:coffDetail='raw-before-table'
+                          if($rawStart -lt $sectionEnd){throw 'COFF'}
+                          $script:coffDetail='raw-range'
+                          if($rawStart+$rawSize -gt $body.Length){throw 'COFF'}
+                        }else{
+                          $script:coffDetail='raw-zero-not-bss'
+                          if($rawSize -ne 0 -and ($sectionFlags -band 0x80) -eq 0){throw 'COFF'}
+                        }
+                      }
+                      # Same exact byte/machine/header/range predicates, now finite split.
+                      $script:coffDetail='digest'
+                      $digest=Digest $body
+                      $script:coffDetail='complete'
+                      return [pscustomobject]@{bytes=$body.Length;sha=$digest}
+                    }
+
+                    $phase='tools'
+                    $vswhere=(PlainFile (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe')).FullName
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0 -or ($v -join [Environment]::NewLine).Length -gt 65536){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json)
+                    if($instances.Count -ne 1 -or [string]::IsNullOrEmpty($instances[0].installationPath)){throw 'VS'}
+                    $vs=PlainDirectory ([IO.Path]::GetFullPath($instances[0].installationPath))
+                    $versionFile=(PlainFile (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).FullName
+                    if((Get-Item -LiteralPath $versionFile).Length -gt 64){throw 'VC'}
+                    $version=[IO.File]::ReadAllText($versionFile).Trim()
+                    if($version -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=PlainDirectory (Join-Path $vs ('VC/Tools/MSVC/'+$version+'/bin/Hostx64/x64'))
+                    $cl=(PlainFile (Join-Path $bin 'cl.exe')).FullName
+                    $dev=(PlainFile (Join-Path $vs 'Common7/Tools/VsDevCmd.bat')).FullName
+                    $cmd=(PlainFile (Join-Path $env:SystemRoot 'System32/cmd.exe')).FullName
+                    if(-not (Same ([IO.Path]::GetFullPath($env:ComSpec)) $cmd)){throw 'CMD'}
+
+                    $known=@(
+                      @{kind='transport';file='native/windows-setup-registration/guardian-child-transport-core.cc';sha='db1c8c5135691ae7566085cad9655255688984ff8b290b9c24f1a34b4c168e14'}
+                    )
+                    $allSources=@(
+                      @{file='native/windows-setup-registration/guardian-child-transport-core.cc';sha='db1c8c5135691ae7566085cad9655255688984ff8b290b9c24f1a34b4c168e14'}
+                    )
+                    function RecheckInputs {
+                      foreach($entry in $allSources){
+                        $physical=(PlainFile (Join-Path $root $entry.file)).FullName
+                        if((Digest (HeldBytes $physical 1048576)) -cne $entry.sha){throw 'Source changed'}
+                      }
+                    }
+                    function SelectedSdk([string]$proof){
+                      [byte[]]$bytes=HeldBytes $proof 2048
+                      foreach($b in $bytes){if($b -gt 0x7f){throw 'SDK encoding'}}
+                      $text=[Text.Encoding]::ASCII.GetString($bytes)
+                      $sdkMatch=[regex]::Match($text,'\AWindowsSdkDir=([ -~]+)\r\nWindowsSDKLibVersion=(10\.[0-9]{1,5}\.[0-9]{1,6}\.[0-9]{1,6}\\?)\r\n\z',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+                      if(-not $sdkMatch.Success){throw 'SDK selection'}
+                      $rawRoot=$sdkMatch.Groups[1].Value;$rawVersion=$sdkMatch.Groups[2].Value
+                      if($rawRoot.EndsWith('\')){$rawRoot=$rawRoot.Substring(0,$rawRoot.Length-1)}
+                      if($rawVersion.EndsWith('\')){$rawVersion=$rawVersion.Substring(0,$rawVersion.Length-1)}
+                      $sdkRoot=PlainDirectory $rawRoot
+                      $stockRoot=PlainDirectory (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Windows Kits/10')
+                      if(-not (Same $sdkRoot $stockRoot)){throw 'SDK root'}
+                      $um=PlainDirectory (Join-Path $sdkRoot ('Lib/'+$rawVersion+'/um/x64'))
+                      $bcrypt=(PlainFile (Join-Path $um 'bcrypt.lib')).FullName
+                      $kernel=(PlainFile (Join-Path $um 'kernel32.lib')).FullName
+                      return [pscustomobject]@{proof=(Digest $bytes);bcrypt=$bcrypt;kernel=$kernel}
+                    }
+                    $observed=@{}
+                    $sdkSelected=$null
+                    foreach($unit in $known){
+                      $phase='source-'+$unit.kind
+                      $source=(PlainFile (Join-Path $root $unit.file)).FullName
+                      RecheckInputs
+                      $name='guardian-'+$unit.kind
+                      $object=FixedPath (Join-Path $build ($name+'.obj'))
+                      $commandFile=FixedPath (Join-Path $build ($name+'.cmd'))
+                      $privateOutput=FixedPath (Join-Path $build ($name+'.compile'))
+                      $devOutput=FixedPath (Join-Path $build ($name+'.devcmd'))
+                      $sdkOutput=FixedPath (Join-Path $build ($name+'.sdk'))
+                      foreach($p in @($object,$commandFile,$privateOutput,$devOutput,$sdkOutput)){
+                        if(Test-Path -LiteralPath $p){throw 'Output exists'}
+                      }
+                      $commands=@('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+$devOutput+'" 2>&1'),
+                        'if errorlevel 1 exit /b 1',
+                        'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1',
+                        'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                        'if defined CL exit /b 1','if defined _CL_ exit /b 1',
+                        'if defined LINK exit /b 1','if defined _LINK_ exit /b 1',
+                        ('set WindowsSdkDir >"'+$sdkOutput+'"'),
+                        'if errorlevel 1 exit /b 1',
+                        ('set WindowsSDKLibVersion >>"'+$sdkOutput+'"'),
+                        'if errorlevel 1 exit /b 1',
+                        ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$object+'" "'+$source+'"'),
+                        'exit /b %errorlevel%') -join [Environment]::NewLine
+                      $commandBytes=[Text.Encoding]::ASCII.GetBytes($commands)
+                      $commandHandle=[IO.File]::Open($commandFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                      try{$commandHandle.Write($commandBytes,0,$commandBytes.Length);$commandHandle.Flush($true)}
+                      finally{$commandHandle.Dispose()}
+                      if((Digest (HeldBytes $commandFile 16384)) -cne (Digest $commandBytes)){throw 'Command changed'}
+                      $phase='compile-'+$unit.kind
+                      Push-Location $build
+                      try{
+                        & $cmd /d /v:off /c $commandFile *> $privateOutput
+                        $code=$LASTEXITCODE
+                      }finally{Pop-Location}
+                      if($code -ne 0){throw 'Compile'}
+                      $phase='sdk-'+$unit.kind
+                      $selectedSdk=SelectedSdk $sdkOutput
+                      if($null -eq $sdkSelected){$sdkSelected=$selectedSdk}
+                      elseif($selectedSdk.proof -cne $sdkSelected.proof -or
+                             -not (Same $selectedSdk.bcrypt $sdkSelected.bcrypt) -or
+                             -not (Same $selectedSdk.kernel $sdkSelected.kernel)){throw 'SDK changed'}
+                      $phase='object-'+$unit.kind
+                      $observed[$unit.kind]=CoffObject $object
+                      $phase='readback-'+$unit.kind
+                      RecheckInputs
+                    }
+
+                    $phase='inventory'
+                    if($observed.Count -ne 1 -or $null -eq $sdkSelected){throw 'Count'}
+                    foreach($unit in $known){
+                      $current=CoffObject (Join-Path $build ('guardian-'+$unit.kind+'.obj'))
+                      if($current.bytes -ne $observed[$unit.kind].bytes -or $current.sha -cne $observed[$unit.kind].sha){throw 'Object changed'}
+                    }
+                    $expected=@('vswhere.err')
+                    foreach($unit in $known){
+                      foreach($ext in @('.obj','.cmd','.compile','.devcmd','.sdk')){$expected+=('guardian-'+$unit.kind+$ext)}
+                    }
+                    $seen=@(Get-ChildItem -LiteralPath $build -Force)
+                    if($seen.Count -ne $expected.Count){throw 'Inventory'}
+                    foreach($entry in $seen){
+                      if($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         $entry.Name -cnotin $expected){throw 'Inventory'}
+                    }
+                    RecheckInputs
+                    Write-Output 'HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_ONLY_OK object=complete link=false execution=false product=false'
+                  }catch{
+                    $finite=@('held-name','held-size','held-open','held-read','held-name-recheck','held-named-open',
+                      'held-named-read','held-final','held-named-close','held-close','endianness','header-short','machine',
+                      'sections-zero','sections-over-cap','optional','executable-flag','dll-flag','section-table',
+                      'symbols-no-start','symbols-before-table','symbols-range','raw-before-table','raw-range',
+                      'raw-zero-not-bss','digest','complete')
+                    $detail='none'
+                    if($phase -cin @('object-transport','inventory') -and $script:coffDetail -cin $finite){$detail=$script:coffDetail}
+                    Write-Output ('HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_REFUSED phase='+$phase+' object='+$detail)
+                    exit 1
+                  }
+            - name: Recheck exact source and absence of checkout changes
+              shell: bash
+              working-directory: windows-registration-guardian-child-transport-compile-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-guardian-child-transport-compile-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml' 'native/windows-setup-registration/guardian-child-transport-core.cc')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/guardian-child-transport-core.cc)" = f8dabd03a763c599da631f6b83549fb46b0bb59b
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/guardian-child-transport-core.cc')" = f8dabd03a763c599da631f6b83549fb46b0bb59b
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/guardian-child-transport-core.cc')" = "$(printf '100644 blob %s\t%s' f8dabd03a763c599da631f6b83549fb46b0bb59b 'native/windows-setup-registration/guardian-child-transport-core.cc')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/guardian-child-transport-core.cc' | awk '{print $1}')" = db1c8c5135691ae7566085cad9655255688984ff8b290b9c24f1a34b4c168e14
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml)" '.github/workflows/v060-windows-registration-guardian-child-transport-compile.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_REGISTRATION_GUARDIAN_CHILD_TRANSPORT_SOURCE_OK'
