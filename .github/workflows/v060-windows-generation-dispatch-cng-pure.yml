@@ -1,0 +1,619 @@
+name: Windows registration dispatch native CNG byte vectors
+on:
+    push:
+        branches: [ci/v060-windows-generation-dispatch-cng-pure-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-generation-dispatch-cng-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-generation-dispatch-cng-pure.yml@refs/heads/ci/v060-windows-generation-dispatch-cng-pure-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-generation-dispatch-cng-pure-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-generation-dispatch-cng-pure-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-generation-dispatch-cng-pure.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('windows-generation-dispatch-cng-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_WINDOWS_GENERATION_DISPATCH_CNG_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_WINDOWS_GENERATION_DISPATCH_CNG_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: windows-generation-dispatch-cng-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact eight-file CNG-only overlay
+              shell: bash
+              working-directory: windows-generation-dispatch-cng-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_GENERATION_DISPATCH_CNG_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-generation-dispatch-cng-pure-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-decoder.h' 'native/windows-setup-registration/private-generation-digest.h' 'native/windows-setup-registration/private-generation-dispatch-bytes.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-contract.h')" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-contract.h')" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 'native/windows-setup-registration/private-generation-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-contract.h' | awk '{print $1}')" = acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-decoder.h)" = fc464c0945372a8128a38359ddbfe9f8dacd680a
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-decoder.h')" = fc464c0945372a8128a38359ddbfe9f8dacd680a
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-decoder.h')" = "$(printf '100644 blob %s\t%s' fc464c0945372a8128a38359ddbfe9f8dacd680a 'native/windows-setup-registration/private-generation-decoder.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-decoder.h' | awk '{print $1}')" = 8d7731f5a1fa3976db5f165e24adb0751f7ae7e22f268c85b7dd686e88e5aa60
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-digest.h)" = 0ed0c883af16120a4c874860e9f102dc796e3bb9
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-digest.h')" = 0ed0c883af16120a4c874860e9f102dc796e3bb9
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-digest.h')" = "$(printf '100644 blob %s\t%s' 0ed0c883af16120a4c874860e9f102dc796e3bb9 'native/windows-setup-registration/private-generation-digest.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-digest.h' | awk '{print $1}')" = 2899ff1305b7daea24817cb7fc1f2d7cf226b12593429307512a38efb665710f
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-dispatch-bytes.h)" = e002aa2ea6037bbddbd957cec03573fb07075cae
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-dispatch-bytes.h')" = e002aa2ea6037bbddbd957cec03573fb07075cae
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-dispatch-bytes.h')" = "$(printf '100644 blob %s\t%s' e002aa2ea6037bbddbd957cec03573fb07075cae 'native/windows-setup-registration/private-generation-dispatch-bytes.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-dispatch-bytes.h' | awk '{print $1}')" = 34873bfa466253671f44de40c2f4774e5fd8be2130cbfd27814646b8097764b6
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 'native/windows-setup-registration/private-generation-journal-policy.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-journal-policy.h' | awk '{print $1}')" = 925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp)" = a36c9be91af45ec4d8aa5695f2f446b994d010d1
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')" = a36c9be91af45ec4d8aa5695f2f446b994d010d1
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')" = "$(printf '100644 blob %s\t%s' a36c9be91af45ec4d8aa5695f2f446b994d010d1 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp' | awk '{print $1}')" = 837a7e73f1c55a82beb04b09491b6a8aec94a5a8d7eb3b0f7ba50d76731dc2b9
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-generation-dispatch-cng-pure.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-generation-dispatch-cng-pure.yml)" '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_GENERATION_DISPATCH_CNG_SOURCE_OK'
+            - name: Compile link and run one exact CNG-only byte-vector main
+              timeout-minutes: 3
+              shell: pwsh
+              working-directory: windows-generation-dispatch-cng-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try {
+                    foreach($name in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$name)){throw 'Compiler override'}
+                    }
+                    function Same([string]$a,[string]$b){
+                      return [String]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)
+                    }
+                    function FixedPath([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[^\x20-\x7e]|[%!&|<>^"*?]'){throw 'Path'}
+                      $full=[IO.Path]::GetFullPath($p)
+                      if(-not (Same $full ($p.Replace('/','\')))){throw 'Path'}
+                      return $full
+                    }
+                    function PlainDirectory([string]$p){
+                      $full=FixedPath $p
+                      $current=$full
+                      while($true){
+                        $item=Get-Item -LiteralPath $current -Force
+                        if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                           -not (Same $item.FullName $current)){throw 'Directory'}
+                        $up=[IO.Path]::GetDirectoryName($current)
+                        if([String]::IsNullOrEmpty($up)){break}
+                        if(Same $up $current){throw 'Parent'}
+                        $current=$up
+                      }
+                      return $full
+                    }
+                    function PlainFile([string]$p){
+                      $full=FixedPath $p
+                      [void](PlainDirectory ([IO.Path]::GetDirectoryName($full)))
+                      $item=Get-Item -LiteralPath $full -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $full) -or $item.Length -lt 1){throw 'File'}
+                      return $item
+                    }
+                    $root=PlainDirectory ([IO.Path]::GetFullPath($PWD.Path))
+                    $chosen=FixedPath (Join-Path $env:GITHUB_WORKSPACE ('windows-generation-dispatch-cng-'+$env:GITHUB_RUN_ID+'-1/source'))
+                    if(-not (Same $root $chosen)){throw 'Source'}
+                    $temp=PlainDirectory $env:RUNNER_TEMP
+                    $build=FixedPath (Join-Path $temp ('HubGenerationDispatchCng-'+$env:GITHUB_RUN_ID+'-1'))
+                    if(Test-Path -LiteralPath $build){throw 'Build exists'}
+                    New-Item -ItemType Directory -Path $build -ErrorAction Stop|Out-Null
+                    [void](PlainDirectory $build)
+
+                    # Read an ordinary newly-created named file with held read-only streams.
+                    # No numeric NTFS file-ID/loaded-image claim. No native helper, P/Invoke,
+                    # product/native registry operations; one later independently checked CNG-only test main.
+                    function ReadBody([IO.FileStream]$s,[long]$limit){
+                      $length=$s.Length
+                      if($length -lt 1 -or $length -gt $limit){throw 'Bound'}
+                      $bytes=[byte[]]::new([int]$length)
+                      $got=0
+                      while($got -lt $bytes.Length){
+                        $n=$s.Read($bytes,$got,($bytes.Length-$got))
+                        if($n -le 0){throw 'Read'}
+                        $got+=$n
+                      }
+                      if($s.ReadByte() -ne -1 -or $s.Length -ne $length){throw 'Read changed'}
+                      return ,$bytes
+                    }
+                    function Digest([byte[]]$bytes){
+                      $sha=[Security.Cryptography.SHA256]::Create()
+                      try{return [Convert]::ToHexString($sha.ComputeHash($bytes)).ToLowerInvariant()}
+                      finally{$sha.Dispose()}
+                    }
+                    function SameItem($a,$b){
+                      return ((Same $a.FullName $b.FullName) -and $a.Length -eq $b.Length -and
+                             $a.CreationTimeUtc -eq $b.CreationTimeUtc -and $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc -and
+                             $a.Attributes -eq $b.Attributes)
+                    }
+                    function HeldBytes([string]$path,[long]$limit){
+                      $before=PlainFile $path
+                      if($before.Length -gt $limit){throw 'Bound'}
+                      $held=[IO.File]::Open($before.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      try{
+                        [byte[]]$first=ReadBody $held $limit
+                        $resample=PlainFile $path
+                        if(-not (SameItem $before $resample) -or $first.Length -ne $before.Length -or
+                           $held.Length -ne $before.Length){throw 'Named changed'}
+                        $named=[IO.File]::Open($resample.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                        try{
+                          [byte[]]$second=ReadBody $named $limit
+                          $last=PlainFile $path
+                          if(-not (SameItem $before $last) -or $second.Length -ne $first.Length -or
+                             (Digest $first) -cne (Digest $second) -or $named.Length -ne $before.Length -or
+                             $held.Length -ne $before.Length){throw 'Readback changed'}
+                          return ,$first
+                        }finally{$named.Dispose()}
+                      }finally{$held.Dispose()}
+                    }
+                    function CoffObject([string]$path){
+                      [byte[]]$body=HeldBytes $path 16777216
+                      if(-not [BitConverter]::IsLittleEndian -or $body.Length -lt 20 -or
+                         [BitConverter]::ToUInt16($body,0) -ne 0x8664){throw 'COFF x64'}
+                      $sections=[int][BitConverter]::ToUInt16($body,2)
+                      $optional=[BitConverter]::ToUInt16($body,16)
+                      $flags=[BitConverter]::ToUInt16($body,18)
+                      $sectionEnd=[long]20+40*[long]$sections
+                      if($sections -lt 1 -or $sections -gt 1024 -or $optional -ne 0 -or
+                         ($flags -band 0x0002) -ne 0 -or ($flags -band 0x2000) -ne 0 -or
+                         $sectionEnd -gt $body.Length){throw 'COFF header'}
+                      $symbols=[long][BitConverter]::ToUInt32($body,12)
+                      $symbolStart=[long][BitConverter]::ToUInt32($body,8)
+                      if(($symbolStart -eq 0 -and $symbols -ne 0) -or
+                         ($symbolStart -ne 0 -and ($symbolStart -lt $sectionEnd -or
+                            $symbolStart+18*$symbols -gt $body.Length))){throw 'COFF symbols'}
+                      for($j=0;$j -lt $sections;$j++){
+                        $start=20+40*$j
+                        $rawSize=[long][BitConverter]::ToUInt32($body,$start+16)
+                        $rawStart=[long][BitConverter]::ToUInt32($body,$start+20)
+                        $sectionFlags=[BitConverter]::ToUInt32($body,$start+36)
+                        if(($rawStart -ne 0 -and ($rawStart -lt $sectionEnd -or $rawStart+$rawSize -gt $body.Length)) -or
+                           ($rawStart -eq 0 -and $rawSize -ne 0 -and ($sectionFlags -band 0x80) -eq 0)){throw 'COFF section'}
+                      }
+                      # Bytes only; a COFF machine/header does not prove runtime authority,
+                      # emitted code surface, import resolution, final PE/load or registry observation.
+                      return [pscustomobject]@{bytes=$body.Length;sha=(Digest $body)}
+                    }
+
+                    # Data-only bounded PE32+ import reader. No image loader or target invocation.
+                    # Microsoft PE format: DOS/COFF, optional directory 1/12, 20-byte import
+                    # descriptors, 64-bit lookup/address thunks, bounded ASCII hint/name.
+                    function PeImportReport([string]$path){
+                      [byte[]]$body=HeldBytes $path 16777216
+                      function P16([long]$o){if($o -lt 0 -or $o+2 -gt $body.Length){throw 'PE bounds'};return [BitConverter]::ToUInt16($body,[int]$o)}
+                      function P32([long]$o){if($o -lt 0 -or $o+4 -gt $body.Length){throw 'PE bounds'};return [long][BitConverter]::ToUInt32($body,[int]$o)}
+                      function P64([long]$o){if($o -lt 0 -or $o+8 -gt $body.Length){throw 'PE bounds'};return [BitConverter]::ToUInt64($body,[int]$o)}
+                      if(-not [BitConverter]::IsLittleEndian -or $body.Length -lt 512 -or (P16 0) -ne 0x5a4d){throw 'DOS'}
+                      $nt=P32 0x3c
+                      if($nt -lt 64 -or $nt+24 -gt $body.Length -or (P32 $nt) -ne 0x4550 -or (P16 ($nt+4)) -ne 0x8664){throw 'PE x64'}
+                      $count=P16 ($nt+6);$optional=P16 ($nt+20);$flags=P16 ($nt+22);$opt=$nt+24
+                      if($count -lt 1 -or $count -gt 96 -or $optional -ne 240 -or $opt+$optional+40*[long]$count -gt $body.Length -or
+                         ($flags -band 0x0002) -eq 0 -or ($flags -band 0x2000) -ne 0 -or (P16 $opt) -ne 0x20b -or (P32 ($opt+108)) -ne 16){throw 'PE32+'}
+                      $sizeImage=P32 ($opt+56);$sizeHeaders=P32 ($opt+60);$dllFlags=P16 ($opt+70)
+                      $sectionStart=$opt+$optional
+                      if($sizeImage -lt 4096 -or $sizeImage -gt 268435456 -or $sizeHeaders -lt $sectionStart+40*[long]$count -or
+                         $sizeHeaders -gt $body.Length -or ($dllFlags -band 0x140) -ne 0x140 -or (P32 ($opt+16)) -eq 0){throw 'PE image'}
+                      $peSections=@()
+                      for($si=0;$si -lt $count;$si++){
+                        $sh=$sectionStart+40*$si
+                        $vs=P32 ($sh+8);$va=P32 ($sh+12);$rs=P32 ($sh+16);$rp=P32 ($sh+20)
+                        if($va -eq 0 -or $vs -eq 0 -or $va+$vs -gt $sizeImage -or
+                           ($rs -ne 0 -and ($rp -lt $sizeHeaders -or $rp+$rs -gt $body.Length)) -or ($rs -eq 0 -and $rp -ne 0)){throw 'PE section'}
+                        $peSections+=@{va=$va;vs=$vs;rs=$rs;rp=$rp}
+                      }
+                      function Rva([long]$r,[long]$n){
+                        if($r -le 0 -or $n -le 0 -or $r+$n -gt $sizeImage){throw 'PE RVA'}
+                        $hits=0;$raw=-1
+                        foreach($sec in $peSections){
+                          $delta=$r-$sec.va
+                          if($delta -ge 0 -and $delta+$n -le $sec.vs -and $delta+$n -le $sec.rs){
+                            $hits++;$raw=$sec.rp+$delta
+                          }
+                        }
+                        if($hits -ne 1 -or $raw -lt $sizeHeaders -or $raw+$n -gt $body.Length){throw 'PE mapping'}
+                        return $raw
+                      }
+                      function NameAt([long]$r){
+                        $s=[Text.StringBuilder]::new()
+                        for($k=0;$k -lt 256;$k++){
+                          $b=$body[[int](Rva ($r+$k) 1)]
+                          if($b -eq 0){
+                            if($s.Length -eq 0){throw 'PE empty name'}
+                            [void](Rva $r ($k+1))
+                            return $s.ToString()
+                          }
+                          if($b -lt 0x21 -or $b -gt 0x7e){throw 'PE name'}
+                          [void]$s.Append([char]$b)
+                        }
+                        throw 'PE name bound'
+                      }
+                      foreach($directory in @(11,13,14)){
+                        $d=$opt+112+8*$directory
+                        if((P32 $d) -ne 0 -or (P32 ($d+4)) -ne 0){throw 'PE bound/delay/CLR'}
+                      }
+                      $ir=P32 ($opt+120);$is=P32 ($opt+124);$ar=P32 ($opt+208);$as=P32 ($opt+212)
+                      if($is -lt 40 -or $is -gt 1280 -or $as -lt 8 -or $as -gt 65536 -or $as%8 -ne 0){throw 'PE import directory'}
+                      $desc=Rva $ir $is
+                      [void](Rva $ar $as)
+                      $seenModules=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                      $expectedCng=@('BCryptOpenAlgorithmProvider','BCryptGetProperty','BCryptCreateHash','BCryptHashData',
+                                     'BCryptFinishHash','BCryptDestroyHash','BCryptCloseAlgorithmProvider')
+                      $seenCng=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                      $ended=$false;$total=0
+                      for($di=0;$di+20 -le $is;$di+=20){
+                        $row=$desc+$di
+                        $ilt=P32 $row;$stamp=P32 ($row+4);$forward=P32 ($row+8);$nr=P32 ($row+12);$iat=P32 ($row+16)
+                        if($ilt -eq 0 -and $stamp -eq 0 -and $forward -eq 0 -and $nr -eq 0 -and $iat -eq 0){
+                          for($z=$di;$z -lt $is;$z++){if($body[[int]($desc+$z)] -ne 0){throw 'PE import tail'}}
+                          $ended=$true;break
+                        }
+                        if($ilt -eq 0 -or $nr -eq 0 -or $iat -eq 0 -or $stamp -ne 0 -or ($forward -ne 0 -and $forward -ne 4294967295)){throw 'PE import descriptor'}
+                        $dll=NameAt $nr
+                        if($dll -notmatch '^[A-Za-z0-9_.-]+[.]dll$' -or -not $seenModules.Add($dll) -or (Same $dll 'ktmw32.dll')){throw 'PE DLL'}
+                        $thunkEnded=$false
+                        for($ti=0;$ti -lt 4096;$ti++){
+                          $lr=$ilt+8*[long]$ti;$tr=$iat+8*[long]$ti
+                          if($tr -lt $ar -or $tr+8 -gt $ar+$as){throw 'PE IAT range'}
+                          $left=P64 (Rva $lr 8);$right=P64 (Rva $tr 8)
+                          if($left -ne $right){throw 'PE bound thunk'}
+                          if($left -eq 0){$thunkEnded=$true;break}
+                          if($left -gt [uint64]4294967295 -or $total -ge 4096){throw 'PE ordinal/bound'}
+                          $total++
+                          $nameRva=[long]$left
+                          [void](Rva $nameRva 2)
+                          $symbol=NameAt ($nameRva+2)
+                          if(Same $dll 'bcrypt.dll'){
+                            if($symbol -cnotin $expectedCng -or -not $seenCng.Add($symbol)){throw 'PE CNG import'}
+                          }elseif($symbol -match '^BCrypt'){throw 'PE wrong CNG DLL'}
+                          elseif($symbol -match '^(Reg(Open|Create|Set|Delete|Close|Query|Enum|Flush|Rename|Replace|Restore|Load|Unload|Save|Connect|Copy|Notify|Override|Disable|EnableReflection|Get)|((Nt|Zw).*(Key|RegistryTransaction|Transaction))|((Rtl|SH).*(Registry|RegKey|RegValue))|(Create|Commit|Rollback)Transaction)'){
+                            throw 'PE forbidden registry/transaction import'
+                          }
+                        }
+                        if(-not $thunkEnded -or $ti -eq 0){throw 'PE thunk end'}
+                      }
+                      if(-not $ended -or $seenModules.Count -lt 1 -or $total -lt 7 -or $seenCng.Count -ne $expectedCng.Count){throw 'PE fixed CNG imports'}
+                      return [pscustomobject]@{bytes=$body.Length;sha=(Digest $body);imports=$total}
+                    }
+
+                    $phase='tools'
+                    $vswhere=(PlainFile (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe')).FullName
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0 -or ($v -join [Environment]::NewLine).Length -gt 65536){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json)
+                    if($instances.Count -ne 1 -or [string]::IsNullOrEmpty($instances[0].installationPath)){throw 'VS'}
+                    $vs=PlainDirectory ([IO.Path]::GetFullPath($instances[0].installationPath))
+                    $versionFile=(PlainFile (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).FullName
+                    if((Get-Item -LiteralPath $versionFile).Length -gt 64){throw 'VC'}
+                    $version=[IO.File]::ReadAllText($versionFile).Trim()
+                    if($version -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=PlainDirectory (Join-Path $vs ('VC/Tools/MSVC/'+$version+'/bin/Hostx64/x64'))
+                    $cl=(PlainFile (Join-Path $bin 'cl.exe')).FullName
+                    $linker=(PlainFile (Join-Path $bin 'link.exe')).FullName
+                    $dev=(PlainFile (Join-Path $vs 'Common7/Tools/VsDevCmd.bat')).FullName
+                    $cmd=(PlainFile (Join-Path $env:SystemRoot 'System32/cmd.exe')).FullName
+                    if(-not (Same ([IO.Path]::GetFullPath($env:ComSpec)) $cmd)){throw 'CMD'}
+
+                    $known=@(
+                      @{kind='pure';file='tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp';sha='837a7e73f1c55a82beb04b09491b6a8aec94a5a8d7eb3b0f7ba50d76731dc2b9'}
+                    )
+                    $allSources=@(
+                      @{file='native/windows-setup-registration/private-generation-contract.h';sha='acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1'},
+                      @{file='native/windows-setup-registration/private-generation-decoder.h';sha='8d7731f5a1fa3976db5f165e24adb0751f7ae7e22f268c85b7dd686e88e5aa60'},
+                      @{file='native/windows-setup-registration/private-generation-digest.h';sha='2899ff1305b7daea24817cb7fc1f2d7cf226b12593429307512a38efb665710f'},
+                      @{file='native/windows-setup-registration/private-generation-dispatch-bytes.h';sha='34873bfa466253671f44de40c2f4774e5fd8be2130cbfd27814646b8097764b6'},
+                      @{file='native/windows-setup-registration/private-generation-journal-policy.h';sha='925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8'},
+                      @{file='native/windows-setup-registration/public-record-contract.h';sha='bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56'},
+                      @{file='tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp';sha='837a7e73f1c55a82beb04b09491b6a8aec94a5a8d7eb3b0f7ba50d76731dc2b9'}
+                    )
+                    function RecheckInputs {
+                      foreach($entry in $allSources){
+                        $physical=(PlainFile (Join-Path $root $entry.file)).FullName
+                        if((Digest (HeldBytes $physical 1048576)) -cne $entry.sha){throw 'Source changed'}
+                      }
+                    }
+                    function SelectedSdk([string]$proof){
+                      [byte[]]$bytes=HeldBytes $proof 2048
+                      foreach($b in $bytes){if($b -gt 0x7f){throw 'SDK encoding'}}
+                      $text=[Text.Encoding]::ASCII.GetString($bytes)
+                      $sdkMatch=[regex]::Match($text,'\AWindowsSdkDir=([ -~]+)\r\nWindowsSDKLibVersion=(10\.[0-9]{1,5}\.[0-9]{1,6}\.[0-9]{1,6}\\?)\r\n\z',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+                      if(-not $sdkMatch.Success){throw 'SDK selection'}
+                      $rawRoot=$sdkMatch.Groups[1].Value;$rawVersion=$sdkMatch.Groups[2].Value
+                      if($rawRoot.EndsWith('\')){$rawRoot=$rawRoot.Substring(0,$rawRoot.Length-1)}
+                      if($rawVersion.EndsWith('\')){$rawVersion=$rawVersion.Substring(0,$rawVersion.Length-1)}
+                      $sdkRoot=PlainDirectory $rawRoot
+                      $stockRoot=PlainDirectory (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Windows Kits/10')
+                      if(-not (Same $sdkRoot $stockRoot)){throw 'SDK root'}
+                      $um=PlainDirectory (Join-Path $sdkRoot ('Lib/'+$rawVersion+'/um/x64'))
+                      $bcrypt=(PlainFile (Join-Path $um 'bcrypt.lib')).FullName
+                      $kernel=(PlainFile (Join-Path $um 'kernel32.lib')).FullName
+                      return [pscustomobject]@{proof=(Digest $bytes);bcrypt=$bcrypt;kernel=$kernel}
+                    }
+                    $observed=@{}
+                    $sdkSelected=$null
+                    foreach($unit in $known){
+                      $phase='source-'+$unit.kind
+                      $source=(PlainFile (Join-Path $root $unit.file)).FullName
+                      RecheckInputs
+                      $name='cng-'+$unit.kind
+                      $object=FixedPath (Join-Path $build ($name+'.obj'))
+                      $commandFile=FixedPath (Join-Path $build ($name+'.cmd'))
+                      $privateOutput=FixedPath (Join-Path $build ($name+'.compile'))
+                      $devOutput=FixedPath (Join-Path $build ($name+'.devcmd'))
+                      $sdkOutput=FixedPath (Join-Path $build ($name+'.sdk'))
+                      foreach($p in @($object,$commandFile,$privateOutput,$devOutput,$sdkOutput)){
+                        if(Test-Path -LiteralPath $p){throw 'Output exists'}
+                      }
+                      $commands=@('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+$devOutput+'" 2>&1'),
+                        'if errorlevel 1 exit /b 1',
+                        'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1',
+                        'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                        'if defined CL exit /b 1','if defined _CL_ exit /b 1',
+                        'if defined LINK exit /b 1','if defined _LINK_ exit /b 1',
+                        ('set WindowsSdkDir >"'+$sdkOutput+'"'),
+                        'if errorlevel 1 exit /b 1',
+                        ('set WindowsSDKLibVersion >>"'+$sdkOutput+'"'),
+                        'if errorlevel 1 exit /b 1',
+                        ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$object+'" "'+$source+'"'),
+                        'exit /b %errorlevel%') -join [Environment]::NewLine
+                      $commandBytes=[Text.Encoding]::ASCII.GetBytes($commands)
+                      $commandHandle=[IO.File]::Open($commandFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                      try{$commandHandle.Write($commandBytes,0,$commandBytes.Length);$commandHandle.Flush($true)}
+                      finally{$commandHandle.Dispose()}
+                      if((Digest (HeldBytes $commandFile 16384)) -cne (Digest $commandBytes)){throw 'Command changed'}
+                      $phase='compile-'+$unit.kind
+                      Push-Location $build
+                      try{
+                        & $cmd /d /v:off /c $commandFile *> $privateOutput
+                        $code=$LASTEXITCODE
+                      }finally{Pop-Location}
+                      if($code -ne 0){throw 'Compile'}
+                      $phase='sdk-'+$unit.kind
+                      $selectedSdk=SelectedSdk $sdkOutput
+                      if($null -eq $sdkSelected){$sdkSelected=$selectedSdk}
+                      elseif($selectedSdk.proof -cne $sdkSelected.proof -or
+                             -not (Same $selectedSdk.bcrypt $sdkSelected.bcrypt) -or
+                             -not (Same $selectedSdk.kernel $sdkSelected.kernel)){throw 'SDK changed'}
+                      $phase='object-'+$unit.kind
+                      $observed[$unit.kind]=CoffObject $object
+                      $phase='readback-'+$unit.kind
+                      RecheckInputs
+                    }
+
+                    $phase='link-admission'
+                    RecheckInputs
+                    if($observed.Count -ne 1 -or $null -eq $sdkSelected){throw 'Object/SDK'}
+                    $pureObj=FixedPath (Join-Path $build 'cng-pure.obj')
+                    foreach($unit in $known){
+                      $current=CoffObject (Join-Path $build ('cng-'+$unit.kind+'.obj'))
+                      if($current.bytes -ne $observed[$unit.kind].bytes -or $current.sha -cne $observed[$unit.kind].sha){throw 'Object changed'}
+                    }
+                    # Compile and link inside the same fresh selected SDK. Exact named
+                    # SDK import library readbacks, not vendor/signature/loaded-image proof.
+                    [byte[]]$bcryptBytes=HeldBytes $sdkSelected.bcrypt 67108864
+                    [byte[]]$kernelBytes=HeldBytes $sdkSelected.kernel 67108864
+                    $bcryptDigest=Digest $bcryptBytes;$kernelDigest=Digest $kernelBytes
+                    $image=FixedPath (Join-Path $build 'cng-contract.exe')
+                    $linkCommand=FixedPath (Join-Path $build 'cng-link.cmd')
+                    $linkOutput=FixedPath (Join-Path $build 'cng-link.out')
+                    $linkDev=FixedPath (Join-Path $build 'cng-link.devcmd')
+                    $linkSdk=FixedPath (Join-Path $build 'cng-link.sdk')
+                    foreach($output in @($image,$linkCommand,$linkOutput,$linkDev,$linkSdk)){
+                      if(Test-Path -LiteralPath $output){throw 'Output exists'}
+                    }
+                    $linkCommands=@('@echo off',
+                      ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+$linkDev+'" 2>&1'),
+                      'if errorlevel 1 exit /b 1',
+                      'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1',
+                      'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                      'if defined CL exit /b 1','if defined _CL_ exit /b 1',
+                      'if defined LINK exit /b 1','if defined _LINK_ exit /b 1',
+                      ('set WindowsSdkDir >"'+$linkSdk+'"'),
+                      'if errorlevel 1 exit /b 1',
+                      ('set WindowsSDKLibVersion >>"'+$linkSdk+'"'),
+                      'if errorlevel 1 exit /b 1',
+                      ('"'+$linker+'" /NOLOGO /WX /MACHINE:X64 /SUBSYSTEM:CONSOLE /INCREMENTAL:NO /OPT:REF /DYNAMICBASE /NXCOMPAT /MANIFEST:EMBED /OUT:"'+$image+'" "'+$pureObj+'" "'+$sdkSelected.bcrypt+'" "'+$sdkSelected.kernel+'"'),
+                      'exit /b %errorlevel%') -join [Environment]::NewLine
+                    $linkBytes=[Text.Encoding]::ASCII.GetBytes($linkCommands)
+                    $linkHandle=[IO.File]::Open($linkCommand,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                    try{$linkHandle.Write($linkBytes,0,$linkBytes.Length);$linkHandle.Flush($true)}
+                    finally{$linkHandle.Dispose()}
+                    if((Digest (HeldBytes $linkCommand 16384)) -cne (Digest $linkBytes)){throw 'Link command changed'}
+                    $phase='link'
+                    Push-Location $build
+                    try{
+                      & $cmd /d /v:off /c $linkCommand *> $linkOutput
+                      $linkCode=$LASTEXITCODE
+                    }finally{Pop-Location}
+                    if($linkCode -ne 0){throw 'Link'}
+                    $phase='link-readback'
+                    $linkSelected=SelectedSdk $linkSdk
+                    if($linkSelected.proof -cne $sdkSelected.proof -or
+                       -not (Same $linkSelected.bcrypt $sdkSelected.bcrypt) -or
+                       -not (Same $linkSelected.kernel $sdkSelected.kernel) -or
+                       (Digest (HeldBytes $sdkSelected.bcrypt 67108864)) -cne $bcryptDigest -or
+                       (Digest (HeldBytes $sdkSelected.kernel 67108864)) -cne $kernelDigest){throw 'Link SDK changed'}
+                    RecheckInputs
+                    $phase='pe-import'
+                    $peResult=PeImportReport $image
+
+                    $phase='inventory'
+                    if($observed.Count -ne 1){throw 'Count'}
+                    $peAgain=PeImportReport $image
+                    if($peAgain.bytes -ne $peResult.bytes -or $peAgain.sha -cne $peResult.sha -or $peAgain.imports -ne $peResult.imports){throw 'PE changed'}
+                    foreach($unit in $known){
+                      $current=CoffObject (Join-Path $build ('cng-'+$unit.kind+'.obj'))
+                      if($current.bytes -ne $observed[$unit.kind].bytes -or $current.sha -cne $observed[$unit.kind].sha){throw 'Object changed'}
+                    }
+                    $expected=@('vswhere.err','cng-contract.exe','cng-link.cmd','cng-link.out','cng-link.devcmd','cng-link.sdk')
+                    foreach($unit in $known){
+                      foreach($ext in @('.obj','.cmd','.compile','.devcmd','.sdk')){$expected+=('cng-'+$unit.kind+$ext)}
+                    }
+                    function CheckInventory{
+                      $seen=@(Get-ChildItem -LiteralPath $build -Force)
+                      if($seen.Count -ne $expected.Count){throw 'Inventory'}
+                      foreach($entry in $seen){
+                        if($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                           $entry.Name -cnotin $expected){throw 'Inventory'}
+                      }
+                    }
+                    CheckInventory
+                    # One private exact pure CNG main, no registry/product/account.
+                    # On uncertain process/stream state retain holders without a
+                    # force, retry or implicit Dispose; disposable runner boundary
+                    # is separate containment, never an ordinary closure pass.
+                    function ParkPureUnknown([string]$at){
+                      Write-Output ('HUB_WINDOWS_GENERATION_DISPATCH_CNG_REFUSED phase='+$at+' custody=retained')
+                      while($true){Start-Sleep -Seconds 60}
+                    }
+                    $phase='pre-run'
+                    RecheckInputs
+                    $held=[IO.File]::Open($image,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    $issued=$false;$retired=$false;$heldCloseIssued=$false
+                    try{
+                      if((Digest (ReadBody $held 16777216)) -cne $peResult.sha){throw 'Executable changed'}
+                      $psi=[Diagnostics.ProcessStartInfo]::new()
+                      $psi.FileName=$image;$psi.WorkingDirectory=$build;$psi.UseShellExecute=$false
+                      $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+                      $process=[Diagnostics.Process]::new();$process.StartInfo=$psi
+                      $phase='test-start';$issued=$true
+                      if(-not $process.Start()){ParkPureUnknown $phase}
+                      $process.StandardInput.Close()
+                      $stdout=[byte[]]::new(1);$stderr=[byte[]]::new(1)
+                      $outTask=$process.StandardOutput.BaseStream.ReadAsync($stdout,0,1)
+                      $errTask=$process.StandardError.BaseStream.ReadAsync($stderr,0,1)
+                      $phase='test-exit'
+                      if(-not $process.WaitForExit(10000)){ParkPureUnknown $phase}
+                      $testCode=$process.ExitCode
+                      $phase='test-streams'
+                      if(-not $outTask.Wait(1000) -or -not $errTask.Wait(1000) -or
+                         $outTask.Result -ne 0 -or $errTask.Result -ne 0){ParkPureUnknown $phase}
+                      $process.Dispose();$retired=$true
+                      $phase='test-readback'
+                      $held.Position=0
+                      if((Digest (ReadBody $held 16777216)) -cne $peResult.sha -or
+                         (Digest (HeldBytes $image 16777216)) -cne $peResult.sha){throw 'Executable changed'}
+                      $heldCloseIssued=$true
+                      $held.Dispose();$held=$null
+                      if($testCode -ne 0){$phase='test-control';throw 'Vector refusal'}
+                    }catch{
+                      if($issued -and -not $retired){ParkPureUnknown $phase}
+                      if($null -ne $held){
+                        if($heldCloseIssued){ParkPureUnknown 'held-close'}
+                        $heldCloseIssued=$true
+                        try{$held.Dispose();$held=$null}catch{ParkPureUnknown 'held-close'}
+                      }
+                      throw
+                    }
+                    RecheckInputs
+                    CheckInventory
+                    Write-Output 'HUB_WINDOWS_GENERATION_DISPATCH_CNG_PURE_PASS controls=39 registry=false product=false'
+                  }catch{
+                    Write-Output ('HUB_WINDOWS_GENERATION_DISPATCH_CNG_REFUSED phase='+$phase)
+                    exit 1
+                  }
+            - name: Recheck exact source and absence of checkout changes
+              shell: bash
+              working-directory: windows-generation-dispatch-cng-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_GENERATION_DISPATCH_CNG_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-generation-dispatch-cng-pure-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-decoder.h' 'native/windows-setup-registration/private-generation-digest.h' 'native/windows-setup-registration/private-generation-dispatch-bytes.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-contract.h')" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-contract.h')" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 'native/windows-setup-registration/private-generation-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-contract.h' | awk '{print $1}')" = acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-decoder.h)" = fc464c0945372a8128a38359ddbfe9f8dacd680a
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-decoder.h')" = fc464c0945372a8128a38359ddbfe9f8dacd680a
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-decoder.h')" = "$(printf '100644 blob %s\t%s' fc464c0945372a8128a38359ddbfe9f8dacd680a 'native/windows-setup-registration/private-generation-decoder.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-decoder.h' | awk '{print $1}')" = 8d7731f5a1fa3976db5f165e24adb0751f7ae7e22f268c85b7dd686e88e5aa60
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-digest.h)" = 0ed0c883af16120a4c874860e9f102dc796e3bb9
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-digest.h')" = 0ed0c883af16120a4c874860e9f102dc796e3bb9
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-digest.h')" = "$(printf '100644 blob %s\t%s' 0ed0c883af16120a4c874860e9f102dc796e3bb9 'native/windows-setup-registration/private-generation-digest.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-digest.h' | awk '{print $1}')" = 2899ff1305b7daea24817cb7fc1f2d7cf226b12593429307512a38efb665710f
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-dispatch-bytes.h)" = e002aa2ea6037bbddbd957cec03573fb07075cae
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-dispatch-bytes.h')" = e002aa2ea6037bbddbd957cec03573fb07075cae
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-dispatch-bytes.h')" = "$(printf '100644 blob %s\t%s' e002aa2ea6037bbddbd957cec03573fb07075cae 'native/windows-setup-registration/private-generation-dispatch-bytes.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-dispatch-bytes.h' | awk '{print $1}')" = 34873bfa466253671f44de40c2f4774e5fd8be2130cbfd27814646b8097764b6
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/private-generation-journal-policy.h')" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 'native/windows-setup-registration/private-generation-journal-policy.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/private-generation-journal-policy.h' | awk '{print $1}')" = 925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp)" = a36c9be91af45ec4d8aa5695f2f446b994d010d1
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')" = a36c9be91af45ec4d8aa5695f2f446b994d010d1
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')" = "$(printf '100644 blob %s\t%s' a36c9be91af45ec4d8aa5695f2f446b994d010d1 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/private-generation-dispatch-bytes.test.cpp' | awk '{print $1}')" = 837a7e73f1c55a82beb04b09491b6a8aec94a5a8d7eb3b0f7ba50d76731dc2b9
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-generation-dispatch-cng-pure.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-generation-dispatch-cng-pure.yml)" '.github/workflows/v060-windows-generation-dispatch-cng-pure.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_GENERATION_DISPATCH_CNG_SOURCE_OK'
