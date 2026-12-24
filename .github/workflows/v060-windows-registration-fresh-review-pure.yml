@@ -1,0 +1,208 @@
+name: Windows registration fresh review pure Node checks
+on:
+    push:
+        branches: [ci/v060-windows-registration-fresh-review-pure-strip-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-fresh-review-pure-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    pure:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 &&
+            github.event.repository.private == false && github.event.created == true &&
+            github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-fresh-review-pure.yml@refs/heads/ci/v060-windows-registration-fresh-review-pure-strip-20261224' &&
+            github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-registration-fresh-review-pure-strip-20261224' && github.run_attempt == 1 }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Admit fresh public hosted Linux push and stock Node 22.13 or newer
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-fresh-review-pure-strip-20261224
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-fresh-review-pure.yml@refs/heads/ci/v060-windows-registration-fresh-review-pure-strip-20261224'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" != 0
+                  [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+                  [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,20}$ ]]
+                  test ! -e "$GITHUB_WORKSPACE/registration-fresh-review-pure-$GITHUB_RUN_ID-1"
+                  test ! -L "$GITHUB_WORKSPACE/registration-fresh-review-pure-$GITHUB_RUN_ID-1"
+                  command -v node >/dev/null
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --input-type=module -e '
+                    import fs from "node:fs";
+                    const p=process.env.GITHUB_EVENT_PATH;
+                    const stat=fs.lstatSync(p);
+                    if(!stat.isFile()||stat.isSymbolicLink()||stat.size<1||stat.size>1048576)process.exit(1);
+                    const e=JSON.parse(fs.readFileSync(p,"utf8"));
+                    const [major,minor]=process.versions.node.split(".").map(Number);
+                    if(!Number.isSafeInteger(major)||!Number.isSafeInteger(minor)||major<22||(major===22&&minor<13)||
+                      e.repository?.id!==1405501450||e.repository?.private!==false||
+                      e.repository?.full_name!==process.env.GITHUB_REPOSITORY||
+                      e.created!==true||e.deleted!==false||e.before!=="0".repeat(40)||
+                      e.ref!==process.env.GITHUB_REF||e.after!==process.env.GITHUB_SHA)process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Admit stock built-in TypeScript strip and syntax-only VM parser
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    if(typeof stripTypeScriptTypes!=="function"||typeof SourceTextModule!=="function")process.exit(1);
+                  ' >/dev/null 2>&1
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-fresh-review-pure-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact frozen parent and diagnostic-only six-file source overlay
+              working-directory: registration-fresh-review-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nM\t%s\nM\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-fresh-review-pure.yml' 'electron/setup-transaction.ts' 'electron/setup-worker.ts' 'tests/native/windows-registration-fresh-review-dormant.test.ts' 'tests/native/windows-registration-fresh-review-dormant.ts' 'tests/native/windows-registration-original-worker-input-dormant.ts')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:electron/setup-transaction.ts)" = 1565624186b958969ee5434206ea55759757db3c
+                  test "$(git hash-object --no-filters -- electron/setup-transaction.ts)" = 1565624186b958969ee5434206ea55759757db3c
+                  test "$(git ls-tree HEAD -- electron/setup-transaction.ts)" = "$(printf '100644 blob %s\t%s' 1565624186b958969ee5434206ea55759757db3c electron/setup-transaction.ts)"
+                  test "$(git rev-parse HEAD:electron/setup-worker.ts)" = 8b3d5f69f2f56fa3b6bc4b79144ff7de6fbd6c25
+                  test "$(git hash-object --no-filters -- electron/setup-worker.ts)" = 8b3d5f69f2f56fa3b6bc4b79144ff7de6fbd6c25
+                  test "$(git ls-tree HEAD -- electron/setup-worker.ts)" = "$(printf '100644 blob %s\t%s' 8b3d5f69f2f56fa3b6bc4b79144ff7de6fbd6c25 electron/setup-worker.ts)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-fresh-review-dormant.test.ts)" = 0e3e114eb5f8369e7ef15d520c69769359b7a713
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-fresh-review-dormant.test.ts)" = 0e3e114eb5f8369e7ef15d520c69769359b7a713
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-fresh-review-dormant.test.ts)" = "$(printf '100644 blob %s\t%s' 0e3e114eb5f8369e7ef15d520c69769359b7a713 tests/native/windows-registration-fresh-review-dormant.test.ts)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-fresh-review-dormant.ts)" = 674eca79943d3afed2781e23965b907c524db6ce
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-fresh-review-dormant.ts)" = 674eca79943d3afed2781e23965b907c524db6ce
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-fresh-review-dormant.ts)" = "$(printf '100644 blob %s\t%s' 674eca79943d3afed2781e23965b907c524db6ce tests/native/windows-registration-fresh-review-dormant.ts)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-original-worker-input-dormant.ts)" = b3d2c47d722ddae935a60cb2ca82d102ce29bc16
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-original-worker-input-dormant.ts)" = b3d2c47d722ddae935a60cb2ca82d102ce29bc16
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-original-worker-input-dormant.ts)" = "$(printf '100644 blob %s\t%s' b3d2c47d722ddae935a60cb2ca82d102ce29bc16 tests/native/windows-registration-original-worker-input-dormant.ts)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registration-fresh-review-pure.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-fresh-review-pure.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registration-fresh-review-pure.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-fresh-review-pure.yml)" .github/workflows/v060-windows-registration-fresh-review-pure.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Check exact fresh review adapter TypeScript syntax
+              working-directory: registration-fresh-review-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import fs from "node:fs";
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    const raw=fs.readFileSync("tests/native/windows-registration-fresh-review-dormant.ts");
+                    if(raw.byteLength!==8139)process.exit(1);
+                    const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);
+                    const stripped=stripTypeScriptTypes(text,{mode:"strip"});
+                    if(typeof stripped!=="string"||!stripped)process.exit(1);
+                    const module=new SourceTextModule(stripped);
+                    if(module.status!=="unlinked")process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Check exact fresh review test TypeScript syntax
+              working-directory: registration-fresh-review-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import fs from "node:fs";
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    const raw=fs.readFileSync("tests/native/windows-registration-fresh-review-dormant.test.ts");
+                    if(raw.byteLength!==6726)process.exit(1);
+                    const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);
+                    const stripped=stripTypeScriptTypes(text,{mode:"strip"});
+                    if(typeof stripped!=="string"||!stripped)process.exit(1);
+                    const module=new SourceTextModule(stripped);
+                    if(module.status!=="unlinked")process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Check exact original lock projection TypeScript syntax
+              working-directory: registration-fresh-review-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import fs from "node:fs";
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    const raw=fs.readFileSync("tests/native/windows-registration-original-worker-input-dormant.ts");
+                    if(raw.byteLength!==3904)process.exit(1);
+                    const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);
+                    const stripped=stripTypeScriptTypes(text,{mode:"strip"});
+                    if(typeof stripped!=="string"||!stripped)process.exit(1);
+                    const module=new SourceTextModule(stripped);
+                    if(module.status!=="unlinked")process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Check exact inactive engine overlay source predicates
+              working-directory: registration-fresh-review-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  # Only read text of diagnostic engine overlays; NEVER import or run them.
+                  node --input-type=module -e '
+                    import fs from "node:fs";
+                    import assert from "node:assert/strict";
+                    const tx=fs.readFileSync("electron/setup-transaction.ts","utf8"),wk=fs.readFileSync("electron/setup-worker.ts","utf8");
+                    const anchor=tx.indexOf("candidate = await this.payload();");
+                    const accepted=tx.indexOf("const accepted = this.guardianFreshCapture.accept(",anchor);
+                    const recheck=tx.indexOf("this.guardianFreshCapture.recheck(",accepted);
+                    const blocked=tx.indexOf("throw Error(\x27SETUP_GUARDIAN_SDK_PROVENANCE_HELD\x27);",recheck);
+                    const legacy=tx.indexOf("const release = await this.acquire(root);",blocked);
+                    assert(anchor>=0&&accepted>anchor&&recheck>accepted&&blocked>recheck&&legacy>blocked);
+                    assert(tx.includes("this.guardianFreshCapture.rememberOriginalProbe(exactProbe, originalReviewPreimage);"));
+                    assert(wk.includes("if (![\x27probe\x27, \x27install\x27].includes(request.operation))"));
+                    assert(wk.includes("app.hasSingleInstanceLock()")&&wk.includes("app.getPath(\x27userData\x27)"));
+                  ' >/dev/null 2>&1
+            - name: Verify pure fresh review tests on actual stock Node
+              working-directory: registration-fresh-review-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  umask 077
+                  result="$(mktemp "$RUNNER_TEMP/guardian-fresh-review-pure-XXXXXX")"
+                  if ! (ulimit -f 256; node --experimental-strip-types --test --test-reporter=tap tests/native/windows-registration-fresh-review-dormant.test.ts >"$result" 2>&1); then
+                      exit 1
+                  fi
+                  test "$(stat -c%s "$result")" -le 131072
+                  grep -Fxq '# tests 11' "$result"
+                  grep -Fxq '# pass 11' "$result"
+                  grep -Fxq '# fail 0' "$result"
+                  grep -Fxq '# cancelled 0' "$result"
+                  grep -Fxq '# skipped 0' "$result"
+                  test "$(git hash-object --no-filters -- electron/setup-transaction.ts)" = 1565624186b958969ee5434206ea55759757db3c
+                  test "$(git hash-object --no-filters -- electron/setup-worker.ts)" = 8b3d5f69f2f56fa3b6bc4b79144ff7de6fbd6c25
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-fresh-review-dormant.test.ts)" = 0e3e114eb5f8369e7ef15d520c69769359b7a713
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-fresh-review-dormant.ts)" = 674eca79943d3afed2781e23965b907c524db6ce
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-original-worker-input-dormant.ts)" = b3d2c47d722ddae935a60cb2ca82d102ce29bc16
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  printf '%s\n' HUB_WINDOWS_REGISTRATION_FRESH_REVIEW_PURE_PASS
