@@ -1,0 +1,283 @@
+name: Windows synthetic KTM generation fixture
+on:
+    push:
+        branches: [ci/v060-windows-ktm-generation-fixture-arity-20261223]
+permissions:
+    contents: read
+concurrency:
+    group: windows-ktm-generation-fixture-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ktm-generation-fixture.yml@refs/heads/ci/v060-windows-ktm-generation-fixture-arity-20261223' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-ktm-generation-fixture-arity-20261223' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ktm-generation-fixture-arity-20261223' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ktm-generation-fixture.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('ktm-generation-fixture-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: ktm-generation-fixture-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact six-file overlay
+              shell: bash
+              working-directory: ktm-generation-fixture-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_KTM_GENERATION_FIXTURE_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-ktm-generation-fixture-arity-20261223
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-ktm-generation-fixture.yml' 'tests/native/windows-ktm-generation-fixture/KtmCustody.cs' 'tests/native/windows-ktm-generation-fixture/coordinator.cc' 'tests/native/windows-ktm-generation-fixture/driver.ps1' 'tests/native/windows-ktm-generation-fixture/run.ps1' 'tests/native/windows-ktm-generation-fixture/witness.cc')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git ls-tree HEAD -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = "$(printf '100644 blob %s\t%s' d6c0664988e18ac96849bcdf5cac09a94a452c8b tests/hosted-windows-standard-downloader/TargetToken.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/coordinator.cc)" = c5345a01b1236d4002fb31ddf672469cf6454dbd
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/coordinator.cc)" = c5345a01b1236d4002fb31ddf672469cf6454dbd
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/coordinator.cc)" = "$(printf '100644 blob %s\t%s' c5345a01b1236d4002fb31ddf672469cf6454dbd tests/native/windows-ktm-generation-fixture/coordinator.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/witness.cc)" = a203498d84fd02d5bd9c763d8ee4bcdcaf39e56d
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/witness.cc)" = a203498d84fd02d5bd9c763d8ee4bcdcaf39e56d
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/witness.cc)" = "$(printf '100644 blob %s\t%s' a203498d84fd02d5bd9c763d8ee4bcdcaf39e56d tests/native/windows-ktm-generation-fixture/witness.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/KtmCustody.cs)" = 9e3e3233feb618517943c24e59d0b05ace5770c0
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/KtmCustody.cs)" = 9e3e3233feb618517943c24e59d0b05ace5770c0
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/KtmCustody.cs)" = "$(printf '100644 blob %s\t%s' 9e3e3233feb618517943c24e59d0b05ace5770c0 tests/native/windows-ktm-generation-fixture/KtmCustody.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/driver.ps1)" = 4aaa6e81a2f49a5b202e626be1720ce58db18a25
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/driver.ps1)" = 4aaa6e81a2f49a5b202e626be1720ce58db18a25
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/driver.ps1)" = "$(printf '100644 blob %s\t%s' 4aaa6e81a2f49a5b202e626be1720ce58db18a25 tests/native/windows-ktm-generation-fixture/driver.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-ktm-generation-fixture/run.ps1)" = 5c712922db5f0679af1dc8eecc625f014b561e7b
+                  test "$(git hash-object --no-filters -- tests/native/windows-ktm-generation-fixture/run.ps1)" = 5c712922db5f0679af1dc8eecc625f014b561e7b
+                  test "$(git ls-tree HEAD -- tests/native/windows-ktm-generation-fixture/run.ps1)" = "$(printf '100644 blob %s\t%s' 5c712922db5f0679af1dc8eecc625f014b561e7b tests/native/windows-ktm-generation-fixture/run.ps1)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-ktm-generation-fixture.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-ktm-generation-fixture.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-ktm-generation-fixture.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-ktm-generation-fixture.yml)" .github/workflows/v060-windows-ktm-generation-fixture.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Compile and inspect separate proof-only x64 executables
+              id: compile
+              timeout-minutes: 3
+              working-directory: ktm-generation-fixture-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try {
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$n)){throw 'Compiler override'}
+                    }
+                    $build=Join-Path $env:RUNNER_TEMP ('HubKtmBuild-'+$env:GITHUB_RUN_ID)
+                    if((Test-Path -LiteralPath $build) -or $build -match '[%!&|<>^"\r\n]'){throw 'Build path'}
+                    $parent=Get-Item -LiteralPath $env:RUNNER_TEMP -Force
+                    if(-not $parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Build parent'}
+                    [IO.Directory]::CreateDirectory($build)|Out-Null
+                    function Plain([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File'}
+                    }
+                    $phase='tools'
+                    $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=Join-Path $vs ('VC/Tools/MSVC/'+$vc+'/bin/Hostx64/x64')
+                    $cl=Join-Path $bin 'cl.exe';$link=Join-Path $bin 'link.exe';$dump=Join-Path $bin 'dumpbin.exe'
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    foreach($p in @($cl,$link,$dump,$dev,$cmd)){Plain $p}
+                    $phase='compile'
+                    foreach($kind in @('coordinator','witness')){
+                      $source=Join-Path $PWD ('tests/native/windows-ktm-generation-fixture/'+$kind+'.cc');Plain $source
+                      $name=if($kind -ceq 'coordinator'){'ktm-fixture'}else{'ktm-witness'}
+                      $exe=Join-Path $build ($name+'.exe');$obj=Join-Path $build ($name+'.obj');$imports=Join-Path $build ($name+'.imports')
+                      $libs='Advapi32.lib Shell32.lib Ole32.lib Uuid.lib Userenv.lib'
+                      if($kind -ceq 'coordinator'){$libs+=' Ktmw32.lib'}
+                      $commands=@('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $build ($name+'.devcmd'))+'" 2>&1'),
+                        'if errorlevel 1 exit /b 1','if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1','if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                        ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$obj+'" "'+$source+'"'),
+                        'if errorlevel 1 exit /b 1',
+                        ('"'+$link+'" /nologo /WX /OUT:"'+$exe+'" /MACHINE:X64 /SUBSYSTEM:CONSOLE "'+$obj+'" '+$libs),
+                        'if errorlevel 1 exit /b 1',('"'+$dump+'" /nologo /imports "'+$exe+'" >"'+$imports+'" 2>&1'),'exit /b %errorlevel%') -join [Environment]::NewLine
+                      $commandFile=Join-Path $build ($name+'.cmd');[IO.File]::WriteAllText($commandFile,$commands,[Text.Encoding]::ASCII)
+                      Push-Location $build;try{& $cmd /d /v:off /c $commandFile *> (Join-Path $build ($name+'.compile'));$code=$LASTEXITCODE}finally{Pop-Location}
+                      if($code -ne 0){throw 'Compile'}
+                      Plain $exe;Plain $obj;Plain $imports
+                      $n=(Get-Item -LiteralPath $exe).Length;if($n -lt 256 -or $n -gt 1048576){throw 'PE size'}
+                      $bytes=[IO.File]::ReadAllBytes($exe)
+                      if($bytes.Length -ne $n -or $bytes[0] -ne 77 -or $bytes[1] -ne 90){throw 'DOS'}
+                      $pe=[BitConverter]::ToInt32($bytes,60)
+                      if($pe -lt 64 -or $pe -gt ($bytes.Length-96) -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550){throw 'PE'}
+                      $flags=[BitConverter]::ToUInt16($bytes,$pe+22);$opt=[BitConverter]::ToUInt16($bytes,$pe+20)
+                      if([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or ($flags -band 2) -eq 0 -or ($flags -band 0x2000) -ne 0 -or
+                        $opt -lt 70 -or ($pe+24+$opt) -gt $bytes.Length -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b -or
+                        [BitConverter]::ToUInt16($bytes,$pe+24+68) -ne 3){throw 'x64 console'}
+                      if((Get-Item -LiteralPath $imports).Length -gt 1048576){throw 'Imports'}
+                      $text=[IO.File]::ReadAllText($imports)
+                      foreach($symbol in @('RegOpenKeyExW','RegQueryValueExW','GetTokenInformation','K32GetMappedFileNameW','GetUserProfileDirectoryW','ConvertSidToStringSidW')){
+                        if($text -cnotmatch ('(?m)\b'+[regex]::Escape($symbol)+'\b')){throw 'Import'}
+                      }
+                      if($text -match '\b(?:RegDelete\w+|NtDeleteKey|ZwDeleteKey|RegOpenCurrentUser|RegLoadKey\w*)\b'){throw 'Unexpected authority'}
+                      if($kind -ceq 'coordinator'){
+                        foreach($symbol in @('RegOpenKeyTransactedW','RegCreateKeyTransactedW','RegSetValueExW','CreateTransaction','GetTransactionId','CommitTransaction','RollbackTransaction','GetTransactionInformation')){
+                          if($text -cnotmatch ('(?m)\b'+[regex]::Escape($symbol)+'\b')){throw 'Missing transaction import'}
+                        }
+                      }elseif($text -match '\b(?:RegCreateKey\w*|RegSetValue\w*|CreateTransaction|CommitTransaction\w*|RollbackTransaction\w*|RegOpenKeyTransactedW)\b'){throw 'Witness mutation import'}
+                      $expected=if($kind -ceq 'coordinator'){'c5345a01b1236d4002fb31ddf672469cf6454dbd'}else{'a203498d84fd02d5bd9c763d8ee4bcdcaf39e56d'}
+                      $post=(& git hash-object --no-filters -- ('tests/native/windows-ktm-generation-fixture/'+$kind+'.cc')).Trim()
+                      if($LASTEXITCODE -ne 0 -or $post -cne $expected){throw 'Source changed'}
+                      $digest=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+                      [IO.File]::AppendAllText($env:GITHUB_OUTPUT,($kind+'_sha='+$digest+[Environment]::NewLine))
+                    }
+                    Write-Output 'HUB_KTM_GENERATION_FIXTURE_COMPILE_ONLY_PASS'
+                  }catch{Write-Output ('HUB_KTM_GENERATION_FIXTURE_REFUSED phase='+$phase);exit 1}
+            - name: One approved synthetic hosted persistent fixture pair
+              id: proof
+              timeout-minutes: 4
+              working-directory: ktm-generation-fixture-${{ github.run_id }}-1/source
+              env:
+                  FIXTURE_SHA: ${{ steps.compile.outputs.coordinator_sha }}
+                  WITNESS_SHA: ${{ steps.compile.outputs.witness_sha }}
+              run: |
+                  $ErrorActionPreference='Stop'
+                  if((& git hash-object --no-filters -- 'tests/native/windows-ktm-generation-fixture/coordinator.cc').Trim() -cne 'c5345a01b1236d4002fb31ddf672469cf6454dbd' -or $LASTEXITCODE -ne 0){throw 'Source readback'}
+                  if((& git hash-object --no-filters -- 'tests/native/windows-ktm-generation-fixture/witness.cc').Trim() -cne 'a203498d84fd02d5bd9c763d8ee4bcdcaf39e56d' -or $LASTEXITCODE -ne 0){throw 'Source readback'}
+                  if((& git hash-object --no-filters -- 'tests/native/windows-ktm-generation-fixture/KtmCustody.cs').Trim() -cne '9e3e3233feb618517943c24e59d0b05ace5770c0' -or $LASTEXITCODE -ne 0){throw 'Source readback'}
+                  if((& git hash-object --no-filters -- 'tests/native/windows-ktm-generation-fixture/driver.ps1').Trim() -cne '4aaa6e81a2f49a5b202e626be1720ce58db18a25' -or $LASTEXITCODE -ne 0){throw 'Source readback'}
+                  if((& git hash-object --no-filters -- 'tests/native/windows-ktm-generation-fixture/run.ps1').Trim() -cne '5c712922db5f0679af1dc8eecc625f014b561e7b' -or $LASTEXITCODE -ne 0){throw 'Source readback'}
+                  $build=Join-Path $env:RUNNER_TEMP ('HubKtmBuild-'+$env:GITHUB_RUN_ID)
+                  if((& git hash-object --no-filters -- 'tests/hosted-windows-standard-downloader/TargetToken.cs').Trim() -cne 'd6c0664988e18ac96849bcdf5cac09a94a452c8b' -or $LASTEXITCODE -ne 0){throw 'Token source readback'}
+                  & './tests/native/windows-ktm-generation-fixture/run.ps1' -FixtureExe (Join-Path $build 'ktm-fixture.exe') -WitnessExe (Join-Path $build 'ktm-witness.exe') -FixtureHash $env:FIXTURE_SHA -WitnessHash $env:WITNESS_SHA
+                  exit $LASTEXITCODE
+            - name: Observed terminal known-driver-refusal
+              if: ${{ always() && steps.proof.outputs.result == 'known-driver-refusal' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-stale
+              if: ${{ always() && steps.proof.outputs.result == 'a-stale' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-stale
+              if: ${{ always() && steps.proof.outputs.result == 'b-stale' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-ancestor-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-ancestor-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-ancestor-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-ancestor-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-head-open-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-head-open-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-head-open-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-head-open-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-head-read-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-head-read-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-head-read-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-head-read-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-head-write-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-head-write-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-head-write-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-head-write-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-effect-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-effect-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-effect-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-effect-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-receipt-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-receipt-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-receipt-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-receipt-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-commit-both
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-commit-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal a-conflict-commit-one
+              if: ${{ always() && steps.proof.outputs.result == 'a-conflict-commit-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-ancestor-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-ancestor-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-ancestor-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-ancestor-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-head-open-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-head-open-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-head-open-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-head-open-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-head-read-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-head-read-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-head-read-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-head-read-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-head-write-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-head-write-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-head-write-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-head-write-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-effect-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-effect-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-effect-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-effect-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-receipt-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-receipt-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-receipt-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-receipt-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-commit-both
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-commit-both' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
+            - name: Observed terminal b-conflict-commit-one
+              if: ${{ always() && steps.proof.outputs.result == 'b-conflict-commit-one' }}
+              run: Write-Output 'HUB_KTM_GENERATION_FIXTURE_STATUS_MATCH'
