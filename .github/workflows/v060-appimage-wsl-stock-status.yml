@@ -1,0 +1,246 @@
+name: Hosted stock WSL version and status only
+on:
+    push:
+        branches: [ci/v060-appimage-wsl-stock-status-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: appimage-wsl-stock-status-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-appimage-wsl-stock-status.yml@refs/heads/ci/v060-appimage-wsl-stock-status-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-appimage-wsl-stock-status-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-2025
+        timeout-minutes: 4
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-appimage-wsl-stock-status-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-appimage-wsl-stock-status.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('appimage-wsl-stock-status-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_WSL_STOCK_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_WSL_STOCK_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: appimage-wsl-stock-status-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact frozen parent and sole inert workflow
+              shell: bash
+              working-directory: appimage-wsl-stock-status-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WSL_STOCK_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-wsl-stock-status-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  file=.github/workflows/v060-appimage-wsl-stock-status.yml
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\n' "$file")"
+                  test "$(g hash-object --no-filters -- "$file")" = "$(g rev-parse "HEAD:$file")"
+                  test "$(g ls-tree HEAD -- "$file")" = "$(printf '100644 blob %s\t%s' "$(g rev-parse "HEAD:$file")" "$file")"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WSL_STOCK_SOURCE_OK'
+            - name: Observe signed stock WSL command version and status only
+              id: observe
+              timeout-minutes: 2
+              working-directory: appimage-wsl-stock-status-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $phase='provenance';$held=$null
+                  $script:child=$null;$script:io=$null;$script:startAttempt=$false;$script:closed=$true
+                  function Park{while($true){Start-Sleep -Seconds 5}}
+                  function Same([string]$a,[string]$b){return [string]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)}
+                  function PlainDirectory([string]$p){
+                    if(-not [IO.Path]::IsPathFullyQualified($p)){throw 'Directory'}
+                    $full=[IO.Path]::GetFullPath($p);$current=$full
+                    while($true){
+                      $item=Get-Item -LiteralPath $current -Force
+                      if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $current)){throw 'Directory'}
+                      $up=[IO.Path]::GetDirectoryName($current)
+                      if([string]::IsNullOrEmpty($up)){break}
+                      if(Same $up $current){throw 'Parent'}
+                      $current=$up
+                    }
+                    return $full
+                  }
+                  function SignedNamed([string]$p){
+                    $item=Get-Item -LiteralPath $p -Force
+                    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                       -not (Same $item.FullName $p) -or $item.Length -lt 512 -or $item.Length -gt 33554432){throw 'File'}
+                    $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $p
+                    if($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate){throw 'Signature'}
+                    $publisher=$sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false)
+                    if($publisher -cnotin @('Microsoft Corporation','Microsoft Windows','Microsoft Windows Publisher')){throw 'Publisher'}
+                    return $item
+                  }
+                  function RawDigest([IO.FileStream]$stream,[long]$length){
+                    if($stream.Length -ne $length){throw 'Size'}
+                    $stream.Position=0
+                    $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant()
+                    if($stream.ReadByte() -ne -1 -or $stream.Length -ne $length -or $digest -cnotmatch '^[a-f0-9]{64}$'){throw 'Body'}
+                    return $digest
+                  }
+                  function SameItem($a,$b){
+                    return ((Same $a.FullName $b.FullName) -and $a.Length -eq $b.Length -and
+                      $a.Attributes -eq $b.Attributes -and $a.CreationTimeUtc -eq $b.CreationTimeUtc -and
+                      $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc)
+                  }
+                  function RecheckStock {
+                    [void](PlainDirectory ([IO.Path]::GetDirectoryName($exe)))
+                    $again=SignedNamed $exe
+                    if(-not (SameItem $original $again) -or (RawDigest $held $original.Length) -cne $digest -or
+                       (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest){throw 'Stock changed'}
+                  }
+                  function DecodeBytes([byte[]]$bytes){
+                    if($bytes.Length -lt 1 -or $bytes.Length -gt 16384){throw 'Stream shape'}
+                    $offset=0;$encoding=[Text.UTF8Encoding]::new($false,$true)
+                    if($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254){
+                      $offset=2;$encoding=[Text.UnicodeEncoding]::new($false,$false,$true)
+                    }elseif($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191){
+                      $offset=3
+                    }elseif($bytes.Length%2 -eq 0 -and $bytes[1] -eq 0){
+                      for($i=1;$i -lt $bytes.Length;$i+=2){if($bytes[$i] -ne 0){throw 'Encoding'}}
+                      $encoding=[Text.UnicodeEncoding]::new($false,$false,$true)
+                    }
+                    $text=$encoding.GetString($bytes,$offset,$bytes.Length-$offset)
+                    if($text -match '[^\x20-\x7e\r\n]' -or $text -match '\r(?!\n)'){throw 'Encoding'}
+                    return $text.Replace("`r`n","`n").TrimEnd([char]10)
+                  }
+                  function InvokeStock([string]$option){
+                    if($option -cnotin @('--version','--status')){throw 'Fixed option'}
+                    RecheckStock
+                    $psi=[Diagnostics.ProcessStartInfo]::new()
+                    $psi.FileName=$exe;$psi.ArgumentList.Add($option)
+                    $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
+                    $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+                    $psi.StandardInputEncoding=[Text.UTF8Encoding]::new($false,$true)
+                    $psi.WorkingDirectory=$stock
+                    $psi.Environment.Clear()
+                    foreach($key in @('SystemRoot','WINDIR','SystemDrive','ProgramFiles','ProgramData','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP')){
+                      $value=[Environment]::GetEnvironmentVariable($key)
+                      if(-not [string]::IsNullOrEmpty($value)){$psi.Environment[$key]=$value}
+                    }
+                    $psi.Environment['PATH']=Join-Path $windows 'System32'
+                    $clock=[Diagnostics.Stopwatch]::StartNew()
+                    if($null -ne $script:child -or $null -ne $script:io -or -not $script:closed){throw 'Outstanding custody'}
+                    $script:startAttempt=$true;$script:closed=$false
+                    $script:child=[Diagnostics.Process]::Start($psi)
+                    if($null -eq $script:child){throw 'Launch'}
+                    $script:child.StandardInput.Close()
+                    $streams=@($script:child.StandardOutput.BaseStream,$script:child.StandardError.BaseStream)
+                    $buffers=@(([byte[]]::new(16385)),([byte[]]::new(16385)))
+                    $used=@(0,0);$eof=@($false,$false);$pending=@($null,$null)
+                    # Keep all actual stream/task/buffer owners retained if closure is unknown.
+                    $script:io=@{streams=$streams;buffers=$buffers;pending=$pending;used=$used;eof=$eof}
+                    for($i=0;$i -lt 2;$i++){$pending[$i]=$streams[$i].ReadAsync($buffers[$i],0,$buffers[$i].Length)}
+                    while($clock.ElapsedMilliseconds -lt 8000){
+                      for($i=0;$i -lt 2;$i++){
+                        if(-not $eof[$i] -and $pending[$i].IsCompleted){
+                          if(-not $pending[$i].IsCompletedSuccessfully){throw 'Read uncertainty'}
+                          $n=$pending[$i].GetAwaiter().GetResult()
+                          if($n -eq 0){$eof[$i]=$true;continue}
+                          if($n -lt 0 -or $n -gt $buffers[$i].Length-$used[$i]){throw 'Read count'}
+                          $used[$i]+=$n
+                          if($used[$i] -gt 16384){throw 'Stream bound'}
+                          $pending[$i]=$streams[$i].ReadAsync($buffers[$i],$used[$i],$buffers[$i].Length-$used[$i])
+                        }
+                      }
+                      if($eof[0] -and $eof[1] -and $script:child.HasExited){break}
+                      Start-Sleep -Milliseconds 20
+                    }
+                    if(-not $eof[0] -or -not $eof[1] -or -not $script:child.HasExited){throw 'Closure uncertainty'}
+                    $script:child.WaitForExit();$code=$script:child.ExitCode
+                    $timely=$clock.ElapsedMilliseconds -lt 8000
+                    $script:child.Dispose();$script:child=$null;$script:closed=$true;$script:io=$null
+                    if(-not $timely -or $clock.ElapsedMilliseconds -ge 8000 -or $code -ne 0 -or $used[1] -ne 0 -or $used[0] -lt 1){throw 'Command refusal'}
+                    RecheckStock
+                    $data=[byte[]]::new($used[0]);[Array]::Copy($buffers[0],$data,$used[0])
+                    return (DecodeBytes $data)
+                  }
+                  try{
+                    $windows=PlainDirectory ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows))
+                    $programs=PlainDirectory ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles))
+                    if(-not (Same $windows $env:SystemRoot) -or -not (Same $programs $env:ProgramFiles)){throw 'Stock root'}
+                    $stock=PlainDirectory (Join-Path $programs 'WSL')
+                    $exe=Join-Path $stock 'wsl.exe'
+                    $original=SignedNamed $exe
+                    $held=[IO.File]::Open($exe,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    $digest=RawDigest $held $original.Length
+                    $held.Position=0;$header=[byte[]]::new(64)
+                    if($held.Read($header,0,$header.Length) -ne $header.Length -or [BitConverter]::ToUInt16($header,0) -ne 0x5a4d){throw 'PE'}
+                    $offset=[long][BitConverter]::ToUInt32($header,0x3c)
+                    if($offset -lt 64 -or $offset+26 -gt $original.Length){throw 'PE'}
+                    $held.Position=$offset;$pe=[byte[]]::new(26)
+                    if($held.Read($pe,0,$pe.Length) -ne $pe.Length -or [BitConverter]::ToUInt32($pe,0) -ne 0x4550 -or
+                       [BitConverter]::ToUInt16($pe,4) -ne 0x8664 -or [BitConverter]::ToUInt16($pe,24) -ne 0x20b){throw 'PE'}
+                    RecheckStock
+                    $phase='version-command'
+                    $versionText=InvokeStock '--version'
+                    $phase='version-shape'
+                    $versionLines=@($versionText -split "`n")
+                    $versionRows=@($versionLines|Where-Object {$_ -cmatch '^WSL version: [0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'})
+                    if($versionRows.Count -ne 1 -or $versionLines.Count -gt 8){throw 'Version'}
+                    foreach($line in $versionLines){
+                      if($line -cnotmatch '^(WSL|Kernel|WSLg|MSRDC|Direct3D|DXCore|Windows) version: [0-9A-Za-z][0-9A-Za-z. _+-]{0,95}$'){throw 'Version lines'}
+                    }
+                    $version=$versionRows[0].Substring(13)
+                    if([version]$version -lt [version]'2.4.4.0'){throw 'Version minimum'}
+                    $phase='status-command'
+                    $statusText=InvokeStock '--status'
+                    $phase='status-shape'
+                    $statusLines=@($statusText -split "`n")
+                    if($statusLines.Count -gt 4 -or @($statusLines|Where-Object {$_ -ceq 'Default Version: 2'}).Count -ne 1){throw 'Status'}
+                    foreach($line in $statusLines){
+                      if($line -cnotmatch '^(Default Version: 2|Default Distribution: [A-Za-z0-9._-]{1,128}|Kernel version: [0-9A-Za-z][0-9A-Za-z. _+-]{0,95})$'){throw 'Status lines'}
+                    }
+                    $phase='postpin'
+                    RecheckStock;$held.Dispose();$held=$null
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,("version="+$version+[Environment]::NewLine+"result=stock-status-v2"+[Environment]::NewLine))
+                    Write-Output ('HUB_WSL_STOCK_AVAILABLE version='+$version+' default=2 guest=false')
+                  }catch{
+                    Write-Output ('HUB_WSL_STOCK_REFUSED phase='+$phase)
+                    if($script:startAttempt -and -not $script:closed){Park}
+                    if($null -ne $held){try{$held.Dispose()}catch{Park}}
+                    exit 1
+                  }
+            - name: Confirm bounded stock metadata receipt only
+              env:
+                  RESULT: ${{ steps.observe.outputs.result }}
+                  VERSION: ${{ steps.observe.outputs.version }}
+              run: |
+                  if($env:RESULT -cne 'stock-status-v2' -or $env:VERSION -cnotmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'){exit 1}
+                  Write-Output 'HUB_WSL_STOCK_METADATA_ONLY_OK guest=false sandbox=false'
