@@ -1,0 +1,144 @@
+name: Attested private AppImage handoff (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-appimage-attested-handoff-20261224]
+permissions:
+    contents: read
+    id-token: write
+    attestations: write
+jobs:
+    linux:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.run_attempt == 1 &&
+            github.event.created == true && github.event.deleted == false &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-appimage-attested-handoff-20261224' &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-appimage-attested-handoff.yml@refs/heads/ci/v060-appimage-attested-handoff-20261224' }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact source and parent before SDK preparation
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-attested-handoff-20261224
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-appimage-attested-handoff.yml scripts/lib/appimage-runtime-replay.mjs; printf 'M\t%s\n' scripts/verify-linux-package.mjs; printf 'A\t%s\n' tests/fixtures/appimage-handoff-recipient.pem tests/fixtures/appimage-handoff-producer.py | LC_ALL=C sort)
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git rev-parse HEAD:scripts/prepare-linux-private-sdk.py)" = 135033835db81e740d68860be3e515527e0ed737
+                  test "$(git hash-object --no-filters -- scripts/prepare-linux-private-sdk.py)" = 135033835db81e740d68860be3e515527e0ed737
+                  test "$(git rev-parse HEAD:scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git hash-object --no-filters -- scripts/verify-shipping-ssh2.cjs)" = db1cb4041692c07ab2e80efda0678117a833b57e
+                  test "$(git rev-parse HEAD:scripts/lib/linux-review-package.mjs)" = e65b2a1f9f8ac8a02f16c571a082df71da629937
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-review-package.mjs)" = e65b2a1f9f8ac8a02f16c571a082df71da629937
+                  test "$(git rev-parse HEAD:scripts/lib/release-assets.mjs)" = 74f96ee937b351738302111426b48a309f031db7
+                  test "$(git hash-object --no-filters -- scripts/lib/release-assets.mjs)" = 74f96ee937b351738302111426b48a309f031db7
+                  test "$(git rev-parse HEAD:scripts/lib/desktop-package-bundles.mjs)" = fbd9a036b2d8b13e11e36439347948a871049dcf
+                  test "$(git hash-object --no-filters -- scripts/lib/desktop-package-bundles.mjs)" = fbd9a036b2d8b13e11e36439347948a871049dcf
+                  test "$(git rev-parse HEAD:scripts/lib/linux-permanent-member-modes.mjs)" = d535caee5e1c66a3270614b4d3ccb85c16026a23
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-permanent-member-modes.mjs)" = d535caee5e1c66a3270614b4d3ccb85c16026a23
+                  test "$(git rev-parse HEAD:scripts/linux-launcher.sh)" = 77924404260eba4665be8f01d785606a7713ced6
+                  test "$(git hash-object --no-filters -- scripts/linux-launcher.sh)" = 77924404260eba4665be8f01d785606a7713ced6
+                  test "$(git rev-parse HEAD:scripts/lib/bounded-receipt-json.mjs)" = 917bcd960b79205f6de8462d09eb3b36335f3cf9
+                  test "$(git hash-object --no-filters -- scripts/lib/bounded-receipt-json.mjs)" = 917bcd960b79205f6de8462d09eb3b36335f3cf9
+                  test "$(git rev-parse HEAD:scripts/record-linux-build.mjs)" = c044a0048699a7659d8166399b03e9e68512d1db
+                  test "$(git hash-object --no-filters -- scripts/record-linux-build.mjs)" = c044a0048699a7659d8166399b03e9e68512d1db
+                  test "$(git rev-parse HEAD:scripts/lib/linux-build-record.mjs)" = 38c318452f773e574a14fc2740d59e2dcf9f4d2d
+                  test "$(git hash-object --no-filters -- scripts/lib/linux-build-record.mjs)" = 38c318452f773e574a14fc2740d59e2dcf9f4d2d
+                  test "$(git rev-parse HEAD:electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git hash-object --no-filters -- electron/main.ts)" = c5817a5af0fca82b3118e726fbdc14fe9d009ec6
+                  test "$(git rev-parse HEAD:scripts/desktop-after-pack.cjs)" = 668fbc4f98d3a77a0dfc09d4c1895fd4597be1a2
+                  test "$(git hash-object --no-filters -- scripts/desktop-after-pack.cjs)" = 668fbc4f98d3a77a0dfc09d4c1895fd4597be1a2
+                  test "$(git rev-parse HEAD:scripts/verify-linux-package.mjs)" = d61c757c8a596e7874deac3521c8afe0f7404497
+                  test "$(git hash-object --no-filters -- scripts/verify-linux-package.mjs)" = d61c757c8a596e7874deac3521c8afe0f7404497
+                  test "$(git rev-parse HEAD:scripts/lib/appimage-runtime-replay.mjs)" = 78dc3a1b11931ae63120b8597b8e36f01e234d74
+                  test "$(git hash-object --no-filters -- scripts/lib/appimage-runtime-replay.mjs)" = 78dc3a1b11931ae63120b8597b8e36f01e234d74
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-handoff-producer.py)" = 9c3ec2a1dbc96cb51aa9039e297f39f62eab0269
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-handoff-producer.py)" = 9c3ec2a1dbc96cb51aa9039e297f39f62eab0269
+                  test "$(git rev-parse HEAD:tests/fixtures/appimage-handoff-recipient.pem)" = c6fe2baa01ab99c41194bcb510c2a703c2b4f3ac
+                  test "$(git hash-object --no-filters -- tests/fixtures/appimage-handoff-recipient.pem)" = c6fe2baa01ab99c41194bcb510c2a703c2b4f3ac
+                  test "$(sha256sum tests/fixtures/appimage-handoff-recipient.pem | cut -d' ' -f1)" = 1a1dd60b70522f7a81e432a0ce5fa688c68aa94390ec9e284f6a2bcf2452c4ae
+                  test "$(wc -c < tests/fixtures/appimage-handoff-recipient.pem)" = 1521
+                  for file in .github/workflows/v060-appimage-attested-handoff.yml scripts/lib/appimage-runtime-replay.mjs scripts/verify-linux-package.mjs tests/fixtures/appimage-handoff-producer.py tests/fixtures/appimage-handoff-recipient.pem; do
+                      test "$(git ls-tree HEAD -- "$file" | cut -d' ' -f1)" = 100644
+                  done
+            - name: Admit exact recipient and private source tree
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  export HUB_HANDOFF_ROOT="$(mktemp -d "$RUNNER_TEMP/hub-appimage-handoff.XXXXXXXX")"
+                  printf 'HUB_HANDOFF_ROOT=%s\n' "$HUB_HANDOFF_ROOT" >> "$GITHUB_ENV"
+                  /usr/bin/python3 -I -B tests/fixtures/appimage-handoff-producer.py source
+            - name: Prepare pinned private Node SDK
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Install verified dependencies and verify shipping SSH
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-smoke-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" scripts/verify-shipping-ssh2.cjs
+            - name: Build and verify exact Linux delivery
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export XDG_CACHE_HOME="$(mktemp -d "$RUNNER_TEMP/hub-package-cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  test ! -e release/linux-build-info.json
+                  source_sha="$(sha256sum "$HUB_HANDOFF_ROOT/private-source.json" | cut -d' ' -f1)"
+                  "$HUB_PRIVATE_NODE" scripts/record-linux-build.mjs --mode=private-build --source-record="$HUB_HANDOFF_ROOT/private-source.json" --source-record-sha256="$source_sha"
+                  (cd release && set -C && sha256sum Diagnostic-Hub-linux-x64.AppImage > Diagnostic-Hub-linux-x64.AppImage.sha256)
+                  umask 077
+                  export HUB_APPIMAGE_RUNTIME_SELECT="$(mktemp -d "$RUNNER_TEMP/hub-appimage-runtime.XXXXXXXX")"
+                  printf 'HUB_APPIMAGE_RUNTIME_SELECT=%s\n' "$HUB_APPIMAGE_RUNTIME_SELECT" >> "$GITHUB_ENV"
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+            - name: Collect exact private AppImage and manifest
+              run: /usr/bin/python3 -I -B tests/fixtures/appimage-handoff-producer.py collect
+            - name: Attest two exact diagnostic subjects
+              id: provenance
+              uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+              with:
+                  subject-path: |
+                      ${{ env.HUB_HANDOFF_ROOT }}/Diagnostic-Hub-linux-x64.AppImage
+                      ${{ env.HUB_HANDOFF_ROOT }}/handoff-manifest.json
+                  push-to-registry: false
+                  create-storage-record: false
+                  show-summary: false
+            - name: Encrypt exact handoff to independently admitted recipient
+              env:
+                  HUB_ATTEST_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+              run: /usr/bin/python3 -I -B tests/fixtures/appimage-handoff-producer.py seal
+            - name: Upload only short-retention ciphertext
+              id: transport
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                  name: hub-appimage-attested-handoff
+                  path: ${{ env.HUB_HANDOFF_ROOT }}/hub-appimage-handoff.cms
+                  retention-days: 1
+                  if-no-files-found: error
+                  overwrite: false
+                  compression-level: 0
+                  include-hidden-files: false
+                  archive: true
