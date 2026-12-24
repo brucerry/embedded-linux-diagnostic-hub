@@ -1,0 +1,199 @@
+name: Hosted stock Hyper-V local WMI metadata only
+on:
+    push:
+        branches: [ci/v060-appimage-hyperv-wmi-status-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: appimage-hyperv-wmi-status-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-appimage-hyperv-wmi-status.yml@refs/heads/ci/v060-appimage-hyperv-wmi-status-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-appimage-hyperv-wmi-status-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-2025
+        timeout-minutes: 4
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-appimage-hyperv-wmi-status-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-appimage-hyperv-wmi-status.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('appimage-hyperv-wmi-status-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_HYPERV_WMI_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_HYPERV_WMI_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: appimage-hyperv-wmi-status-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact frozen parent and sole inert workflow
+              shell: bash
+              working-directory: appimage-hyperv-wmi-status-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_HYPERV_WMI_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-hyperv-wmi-status-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  file=.github/workflows/v060-appimage-hyperv-wmi-status.yml
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\n' "$file")"
+                  test "$(g hash-object --no-filters -- "$file")" = "$(g rev-parse "HEAD:$file")"
+                  test "$(g ls-tree HEAD -- "$file")" = "$(printf '100644 blob %s\t%s' "$(g rev-parse "HEAD:$file")" "$file")"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_HYPERV_WMI_SOURCE_OK'
+            - name: Observe stock local WMI virtualization provider metadata only
+              id: observe
+              timeout-minutes: 2
+              shell: powershell
+              working-directory: appimage-hyperv-wmi-status-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $ProgressPreference='SilentlyContinue'
+                  $WarningPreference='SilentlyContinue'
+                  $InformationPreference='SilentlyContinue'
+                  $VerbosePreference='SilentlyContinue'
+                  $DebugPreference='SilentlyContinue'
+                  $PSDefaultParameterValues=@{}
+                  $phase='provenance'
+                  $clock=[Diagnostics.Stopwatch]::StartNew()
+                  $held=[Collections.Generic.List[IO.FileStream]]::new()
+                  function Same([string]$a,[string]$b){return [string]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)}
+                  function PlainDirectory([string]$p){
+                    if(-not [IO.Path]::IsPathRooted($p)){throw 'Directory'}
+                    $full=[IO.Path]::GetFullPath($p);$current=$full
+                    while($true){
+                      $item=Get-Item -LiteralPath $current -Force
+                      if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $current)){throw 'Directory'}
+                      $up=[IO.Path]::GetDirectoryName($current)
+                      if([string]::IsNullOrEmpty($up)){break}
+                      if(Same $up $current){throw 'Parent'}
+                      $current=$up
+                    }
+                    return $full
+                  }
+                  function MicrosoftFile([string]$p){
+                    [void](PlainDirectory ([IO.Path]::GetDirectoryName($p)))
+                    $item=Get-Item -LiteralPath $p -Force
+                    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                       -not (Same $item.FullName $p) -or $item.Length -lt 1 -or $item.Length -gt 67108864){throw 'File'}
+                    $file=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    $held.Add($file)
+                    if($file.Length -ne $item.Length){throw 'Size'}
+                    $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $p
+                    if($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate){throw 'Signature'}
+                    $publisher=$sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false)
+                    if($publisher -cnotin @('Microsoft Corporation','Microsoft Windows','Microsoft Windows Publisher')){throw 'Publisher'}
+                  }
+                  $serviceRows=@();$capabilityRows=@()
+                  try{
+                    if($PSVersionTable.PSEdition -cne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or
+                       -not [Environment]::Is64BitProcess -or -not [Environment]::Is64BitOperatingSystem){throw 'Shell'}
+                    $windows=PlainDirectory ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows))
+                    if(-not (Same $windows $env:SystemRoot)){throw 'Root'}
+                    $shellRoot=PlainDirectory (Join-Path $windows 'System32\WindowsPowerShell\v1.0')
+                    if(-not (Same $PSHOME $shellRoot)){throw 'Shell root'}
+                    $shellFile=Join-Path $shellRoot 'powershell.exe'
+                    $actualProcess=Get-Process -Id $PID
+                    if(-not (Same $actualProcess.Path $shellFile)){throw 'Shell image'}
+                    MicrosoftFile $shellFile
+                    $phase='service'
+                    MicrosoftFile (Join-Path $windows 'System32\vmms.exe')
+                    if((Get-Service -Name vmms).Status -ne [ServiceProcess.ServiceControllerStatus]::Running -or
+                       (Get-Service -Name Winmgmt).Status -ne [ServiceProcess.ServiceControllerStatus]::Running){throw 'Service'}
+                    $phase='wmi-command'
+                    # The stock Management module already supplied Get-Item/Get-Service.
+                    # Do not load the Hyper-V module or any other compatibility module.
+                    if(@(Get-Module -Name Microsoft.PowerShell.Management).Count -ne 1 -or
+                       @(Get-Module -Name Hyper-V).Count -ne 0){throw 'Module'}
+                    $queryCmd=Get-Command -Name 'Microsoft.PowerShell.Management\Get-WmiObject' -CommandType Cmdlet -ErrorAction Stop
+                    if($queryCmd.Name -cne 'Get-WmiObject' -or $queryCmd.ModuleName -cne 'Microsoft.PowerShell.Management' -or
+                       $null -eq $queryCmd.ImplementingType -or $null -eq $queryCmd.ImplementingType.Assembly){throw 'Command'}
+                    $dll=$queryCmd.ImplementingType.Assembly.Location
+                    if([string]::IsNullOrEmpty($dll) -or
+                       -not (Same ([IO.Path]::GetFileName($dll)) 'Microsoft.PowerShell.Commands.Management.dll') -or
+                       -not ($dll.StartsWith($shellRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or
+                         $dll.StartsWith($windows+'\Microsoft.NET\assembly\GAC_MSIL\Microsoft.PowerShell.Commands.Management\',[StringComparison]::OrdinalIgnoreCase))){throw 'Command assembly'}
+                    MicrosoftFile $dll
+                    $phase='provider-service'
+                    # Fixed local WQL SELECT only; no method invocation, instance/VM inventory,
+                    # credentials, remote endpoint, or service start. Each class is a host-level
+                    # singleton; only the documented selected properties are requested.
+                    $serviceRows=@(& $queryCmd -ComputerName '.' -Namespace 'root\virtualization\v2' -Query "SELECT Name,SystemName,EnabledState,OperationalStatus,Started FROM Msvm_VirtualSystemManagementService WHERE Name='vmms'")
+                    if($serviceRows.Count -ne 1 -or $serviceRows[0] -isnot [System.Management.ManagementObject]){throw 'Provider rows'}
+                    $row=$serviceRows[0]
+                    if($row.__CLASS -cne 'Msvm_VirtualSystemManagementService' -or
+                       -not (Same $row.__SERVER $env:COMPUTERNAME) -or -not (Same $row.__NAMESPACE 'root\virtualization\v2') -or
+                       $row.Name -cne 'vmms' -or -not (Same $row.SystemName $env:COMPUTERNAME) -or
+                       $row.EnabledState -isnot [uint16] -or $row.EnabledState -ne 2 -or
+                       $row.Started -isnot [bool] -or -not $row.Started -or
+                       $row.OperationalStatus -isnot [uint16[]] -or $row.OperationalStatus.Count -ne 1 -or
+                       $row.OperationalStatus[0] -ne 2){throw 'Provider service shape'}
+                    $phase='provider-capability'
+                    $capabilityRows=@(& $queryCmd -ComputerName '.' -Namespace 'root\virtualization\v2' -Query 'SELECT VirtualSystemTypesSupported FROM Msvm_VirtualSystemManagementCapabilities')
+                    if($capabilityRows.Count -ne 1 -or $capabilityRows[0] -isnot [System.Management.ManagementObject]){throw 'Capability rows'}
+                    $row=$capabilityRows[0]
+                    if($row.__CLASS -cne 'Msvm_VirtualSystemManagementCapabilities' -or
+                       -not (Same $row.__SERVER $env:COMPUTERNAME) -or -not (Same $row.__NAMESPACE 'root\virtualization\v2') -or
+                       $row.VirtualSystemTypesSupported -isnot [string[]] -or $row.VirtualSystemTypesSupported.Count -lt 1 -or
+                       $row.VirtualSystemTypesSupported.Count -gt 32 -or
+                       $row.VirtualSystemTypesSupported -cnotcontains 'Microsoft:Hyper-V:System:Realized'){throw 'Capability shape'}
+                    # Actual provider capability metadata, not a VM creation/boot or nested
+                    # kernel test, and not a Generation 2 support or isolation claim.
+                    $phase='retirement'
+                    foreach($item in $serviceRows){$item.Dispose()}
+                    $serviceRows=@()
+                    foreach($item in $capabilityRows){$item.Dispose()}
+                    $capabilityRows=@()
+                    if((Get-Service -Name vmms).Status -ne [ServiceProcess.ServiceControllerStatus]::Running -or
+                       @(Get-Module -Name Hyper-V).Count -ne 0){throw 'Service changed'}
+                    foreach($handle in $held){$handle.Dispose()}
+                    $held.Clear()
+                    if($clock.ElapsedMilliseconds -ge 30000){throw 'Deadline'}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,("result=local-wmi-provider-metadata"+[Environment]::NewLine))
+                    Write-Output 'HUB_HYPERV_WMI_AVAILABLE local=true realizedType=true vm=false'
+                  }catch{
+                    Write-Output ('HUB_HYPERV_WMI_REFUSED phase='+$phase)
+                    foreach($item in $serviceRows){try{$item.Dispose()}catch{}}
+                    foreach($item in $capabilityRows){try{$item.Dispose()}catch{}}
+                    foreach($handle in $held){try{$handle.Dispose()}catch{}}
+                    exit 1
+                  }
+            - name: Confirm bounded local WMI provider metadata receipt only
+              env:
+                  RESULT: ${{ steps.observe.outputs.result }}
+              run: |
+                  if($env:RESULT -cne 'local-wmi-provider-metadata'){exit 1}
+                  Write-Output 'HUB_HYPERV_WMI_METADATA_ONLY_OK vm=false boot=false'
