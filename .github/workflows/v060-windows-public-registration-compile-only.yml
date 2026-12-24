@@ -1,0 +1,345 @@
+name: Windows public registration compile-only
+on:
+    push:
+        branches: [ci/v060-windows-public-registration-compile-only-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-public-registration-compile-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-public-registration-compile-only.yml@refs/heads/ci/v060-windows-public-registration-compile-only-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-public-registration-compile-only-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-public-registration-compile-only-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-public-registration-compile-only.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('windows-public-registration-compile-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: windows-public-registration-compile-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact five-file overlay
+              shell: bash
+              working-directory: windows-public-registration-compile-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-public-registration-compile-only-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-public-registration-compile-only.yml' 'native/windows-setup-registration/public-effect-core.cc' 'native/windows-setup-registration/public-readback-witness.cc' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-setup-registration/public-record-contract.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-effect-core.cc)" = 64bafd2e2631da18e3c2b44ac7aa531354245185
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-effect-core.cc')" = 64bafd2e2631da18e3c2b44ac7aa531354245185
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-effect-core.cc')" = "$(printf '100644 blob %s\t%s' 64bafd2e2631da18e3c2b44ac7aa531354245185 'native/windows-setup-registration/public-effect-core.cc')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-effect-core.cc' | awk '{print $1}')" = 84e4f0b49b109c613885b3107afda0d841aef098fd912c632c29401383bf47f2
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-readback-witness.cc)" = e398d8a2d16b741f6da0d0d40b12c858656a7423
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-readback-witness.cc')" = e398d8a2d16b741f6da0d0d40b12c858656a7423
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-readback-witness.cc')" = "$(printf '100644 blob %s\t%s' e398d8a2d16b741f6da0d0d40b12c858656a7423 'native/windows-setup-registration/public-readback-witness.cc')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-readback-witness.cc' | awk '{print $1}')" = 4f0793d7d89f7df65eb6b31452431777f06477cc774b632d32808d7f346c6aca
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/public-record-contract.test.cpp)" = 1b427635d5d3b36c7aa39af7579799624f78c1b3
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/public-record-contract.test.cpp')" = 1b427635d5d3b36c7aa39af7579799624f78c1b3
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/public-record-contract.test.cpp')" = "$(printf '100644 blob %s\t%s' 1b427635d5d3b36c7aa39af7579799624f78c1b3 'tests/native/windows-setup-registration/public-record-contract.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/public-record-contract.test.cpp' | awk '{print $1}')" = 93a5cf3d4be30509dd2b1b7c8d916fdafa2735ed6893276710cbd6617441fd82
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-public-registration-compile-only.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-public-registration-compile-only.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-public-registration-compile-only.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-public-registration-compile-only.yml)" '.github/workflows/v060-windows-public-registration-compile-only.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_SOURCE_OK'
+            - name: Compile and inspect three dormant Windows x64 COFF objects
+              timeout-minutes: 3
+              shell: pwsh
+              working-directory: windows-public-registration-compile-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try {
+                    foreach($name in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$name)){throw 'Compiler override'}
+                    }
+                    function Same([string]$a,[string]$b){
+                      return [String]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)
+                    }
+                    function FixedPath([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[^\x20-\x7e]|[%!&|<>^"*?]'){throw 'Path'}
+                      $full=[IO.Path]::GetFullPath($p)
+                      if(-not (Same $full ($p.Replace('/','\')))){throw 'Path'}
+                      return $full
+                    }
+                    function PlainDirectory([string]$p){
+                      $full=FixedPath $p
+                      $current=$full
+                      while($true){
+                        $item=Get-Item -LiteralPath $current -Force
+                        if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                           -not (Same $item.FullName $current)){throw 'Directory'}
+                        $up=[IO.Path]::GetDirectoryName($current)
+                        if([String]::IsNullOrEmpty($up)){break}
+                        if(Same $up $current){throw 'Parent'}
+                        $current=$up
+                      }
+                      return $full
+                    }
+                    function PlainFile([string]$p){
+                      $full=FixedPath $p
+                      [void](PlainDirectory ([IO.Path]::GetDirectoryName($full)))
+                      $item=Get-Item -LiteralPath $full -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $full) -or $item.Length -lt 1){throw 'File'}
+                      return $item
+                    }
+                    $root=PlainDirectory ([IO.Path]::GetFullPath($PWD.Path))
+                    $chosen=FixedPath (Join-Path $env:GITHUB_WORKSPACE ('windows-public-registration-compile-'+$env:GITHUB_RUN_ID+'-1/source'))
+                    if(-not (Same $root $chosen)){throw 'Source'}
+                    $temp=PlainDirectory $env:RUNNER_TEMP
+                    $build=FixedPath (Join-Path $temp ('HubPublicRegistryCompile-'+$env:GITHUB_RUN_ID+'-1'))
+                    if(Test-Path -LiteralPath $build){throw 'Build exists'}
+                    New-Item -ItemType Directory -Path $build -ErrorAction Stop|Out-Null
+                    [void](PlainDirectory $build)
+
+                    # Read an ordinary newly-created named file with held read-only streams.
+                    # No numeric NTFS file-ID/loaded-image claim. No native helper, P/Invoke,
+                    # compiled-object execution, or new process authority beyond stock compiler.
+                    function ReadBody([IO.FileStream]$s,[long]$limit){
+                      $length=$s.Length
+                      if($length -lt 1 -or $length -gt $limit){throw 'Bound'}
+                      $bytes=[byte[]]::new([int]$length)
+                      $got=0
+                      while($got -lt $bytes.Length){
+                        $n=$s.Read($bytes,$got,($bytes.Length-$got))
+                        if($n -le 0){throw 'Read'}
+                        $got+=$n
+                      }
+                      if($s.ReadByte() -ne -1 -or $s.Length -ne $length){throw 'Read changed'}
+                      return ,$bytes
+                    }
+                    function Digest([byte[]]$bytes){
+                      $sha=[Security.Cryptography.SHA256]::Create()
+                      try{return [Convert]::ToHexString($sha.ComputeHash($bytes)).ToLowerInvariant()}
+                      finally{$sha.Dispose()}
+                    }
+                    function SameItem($a,$b){
+                      return ((Same $a.FullName $b.FullName) -and $a.Length -eq $b.Length -and
+                             $a.CreationTimeUtc -eq $b.CreationTimeUtc -and $a.LastWriteTimeUtc -eq $b.LastWriteTimeUtc -and
+                             $a.Attributes -eq $b.Attributes)
+                    }
+                    function HeldBytes([string]$path,[long]$limit){
+                      $before=PlainFile $path
+                      if($before.Length -gt $limit){throw 'Bound'}
+                      $held=[IO.File]::Open($before.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      try{
+                        [byte[]]$first=ReadBody $held $limit
+                        $resample=PlainFile $path
+                        if(-not (SameItem $before $resample) -or $first.Length -ne $before.Length -or
+                           $held.Length -ne $before.Length){throw 'Named changed'}
+                        $named=[IO.File]::Open($resample.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                        try{
+                          [byte[]]$second=ReadBody $named $limit
+                          $last=PlainFile $path
+                          if(-not (SameItem $before $last) -or $second.Length -ne $first.Length -or
+                             (Digest $first) -cne (Digest $second) -or $named.Length -ne $before.Length -or
+                             $held.Length -ne $before.Length){throw 'Readback changed'}
+                          return ,$first
+                        }finally{$named.Dispose()}
+                      }finally{$held.Dispose()}
+                    }
+                    function CoffObject([string]$path){
+                      [byte[]]$body=HeldBytes $path 16777216
+                      if(-not [BitConverter]::IsLittleEndian -or $body.Length -lt 20 -or
+                         [BitConverter]::ToUInt16($body,0) -ne 0x8664){throw 'COFF x64'}
+                      $sections=[int][BitConverter]::ToUInt16($body,2)
+                      $optional=[BitConverter]::ToUInt16($body,16)
+                      $flags=[BitConverter]::ToUInt16($body,18)
+                      $sectionEnd=[long]20+40*[long]$sections
+                      if($sections -lt 1 -or $sections -gt 1024 -or $optional -ne 0 -or
+                         ($flags -band 0x0002) -ne 0 -or ($flags -band 0x2000) -ne 0 -or
+                         $sectionEnd -gt $body.Length){throw 'COFF header'}
+                      $symbols=[long][BitConverter]::ToUInt32($body,12)
+                      $symbolStart=[long][BitConverter]::ToUInt32($body,8)
+                      if(($symbolStart -eq 0 -and $symbols -ne 0) -or
+                         ($symbolStart -ne 0 -and ($symbolStart -lt $sectionEnd -or
+                            $symbolStart+18*$symbols -gt $body.Length))){throw 'COFF symbols'}
+                      for($j=0;$j -lt $sections;$j++){
+                        $start=20+40*$j
+                        $rawSize=[long][BitConverter]::ToUInt32($body,$start+16)
+                        $rawStart=[long][BitConverter]::ToUInt32($body,$start+20)
+                        $sectionFlags=[BitConverter]::ToUInt32($body,$start+36)
+                        if(($rawStart -ne 0 -and ($rawStart -lt $sectionEnd -or $rawStart+$rawSize -gt $body.Length)) -or
+                           ($rawStart -eq 0 -and $rawSize -ne 0 -and ($sectionFlags -band 0x80) -eq 0)){throw 'COFF section'}
+                      }
+                      # Bytes only; a COFF machine/header does not prove runtime authority,
+                      # emitted code surface, final PE/load, or successful pure test execution.
+                      return [pscustomobject]@{bytes=$body.Length;sha=(Digest $body)}
+                    }
+
+                    $phase='tools'
+                    $vswhere=(PlainFile (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe')).FullName
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0 -or ($v -join [Environment]::NewLine).Length -gt 65536){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json)
+                    if($instances.Count -ne 1 -or [string]::IsNullOrEmpty($instances[0].installationPath)){throw 'VS'}
+                    $vs=PlainDirectory ([IO.Path]::GetFullPath($instances[0].installationPath))
+                    $versionFile=(PlainFile (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).FullName
+                    if((Get-Item -LiteralPath $versionFile).Length -gt 64){throw 'VC'}
+                    $version=[IO.File]::ReadAllText($versionFile).Trim()
+                    if($version -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=PlainDirectory (Join-Path $vs ('VC/Tools/MSVC/'+$version+'/bin/Hostx64/x64'))
+                    $cl=(PlainFile (Join-Path $bin 'cl.exe')).FullName
+                    $dev=(PlainFile (Join-Path $vs 'Common7/Tools/VsDevCmd.bat')).FullName
+                    $cmd=(PlainFile (Join-Path $env:SystemRoot 'System32/cmd.exe')).FullName
+                    if(-not (Same ([IO.Path]::GetFullPath($env:ComSpec)) $cmd)){throw 'CMD'}
+
+                    $known=@(
+                      @{kind='effect';file='native/windows-setup-registration/public-effect-core.cc';sha='84e4f0b49b109c613885b3107afda0d841aef098fd912c632c29401383bf47f2'},
+                      @{kind='witness';file='native/windows-setup-registration/public-readback-witness.cc';sha='4f0793d7d89f7df65eb6b31452431777f06477cc774b632d32808d7f346c6aca'},
+                      @{kind='controls';file='tests/native/windows-setup-registration/public-record-contract.test.cpp';sha='93a5cf3d4be30509dd2b1b7c8d916fdafa2735ed6893276710cbd6617441fd82'}
+                    )
+                    $header=(PlainFile (Join-Path $root 'native/windows-setup-registration/public-record-contract.h')).FullName
+                    $headerSha='bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56'
+                    $observed=@{}
+                    foreach($unit in $known){
+                      $phase='source-'+$unit.kind
+                      $source=(PlainFile (Join-Path $root $unit.file)).FullName
+                      if((Digest (HeldBytes $source 1048576)) -cne $unit.sha -or
+                         (Digest (HeldBytes $header 1048576)) -cne $headerSha){throw 'Source'}
+                      $name='public-'+$unit.kind
+                      $object=FixedPath (Join-Path $build ($name+'.obj'))
+                      $commandFile=FixedPath (Join-Path $build ($name+'.cmd'))
+                      $privateOutput=FixedPath (Join-Path $build ($name+'.compile'))
+                      $devOutput=FixedPath (Join-Path $build ($name+'.devcmd'))
+                      foreach($p in @($object,$commandFile,$privateOutput,$devOutput)){
+                        if(Test-Path -LiteralPath $p){throw 'Output exists'}
+                      }
+                      $commands=@('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+$devOutput+'" 2>&1'),
+                        'if errorlevel 1 exit /b 1',
+                        'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1',
+                        'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 1',
+                        'if defined CL exit /b 1','if defined _CL_ exit /b 1',
+                        'if defined LINK exit /b 1','if defined _LINK_ exit /b 1',
+                        ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$object+'" "'+$source+'"'),
+                        'exit /b %errorlevel%') -join [Environment]::NewLine
+                      $commandBytes=[Text.Encoding]::ASCII.GetBytes($commands)
+                      $commandHandle=[IO.File]::Open($commandFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                      try{$commandHandle.Write($commandBytes,0,$commandBytes.Length);$commandHandle.Flush($true)}
+                      finally{$commandHandle.Dispose()}
+                      if((Digest (HeldBytes $commandFile 16384)) -cne (Digest $commandBytes)){throw 'Command changed'}
+                      $phase='compile-'+$unit.kind
+                      Push-Location $build
+                      try{
+                        & $cmd /d /v:off /c $commandFile *> $privateOutput
+                        $code=$LASTEXITCODE
+                      }finally{Pop-Location}
+                      if($code -ne 0){throw 'Compile'}
+                      $phase='object-'+$unit.kind
+                      $observed[$unit.kind]=CoffObject $object
+                      $phase='readback-'+$unit.kind
+                      if((Digest (HeldBytes $source 1048576)) -cne $unit.sha -or
+                         (Digest (HeldBytes $header 1048576)) -cne $headerSha){throw 'Source changed'}
+                    }
+
+                    $phase='inventory'
+                    if($observed.Count -ne 3){throw 'Count'}
+                    foreach($unit in $known){
+                      $current=CoffObject (Join-Path $build ('public-'+$unit.kind+'.obj'))
+                      if($current.bytes -ne $observed[$unit.kind].bytes -or $current.sha -cne $observed[$unit.kind].sha){throw 'Object changed'}
+                    }
+                    $expected=@('vswhere.err')
+                    foreach($unit in $known){
+                      foreach($ext in @('.obj','.cmd','.compile','.devcmd')){$expected+=('public-'+$unit.kind+$ext)}
+                    }
+                    $seen=@(Get-ChildItem -LiteralPath $build -Force)
+                    if($seen.Count -ne $expected.Count){throw 'Inventory'}
+                    foreach($entry in $seen){
+                      if($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         $entry.Name -cnotin $expected){throw 'Inventory'}
+                    }
+                    Write-Output 'HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_ONLY_OK objects=3 pureControlsRun=false product=false'
+                  }catch{
+                    Write-Output ('HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_REFUSED phase='+$phase)
+                    exit 1
+                  }
+            - name: Recheck exact source and absence of checkout changes
+              shell: bash
+              working-directory: windows-public-registration-compile-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-public-registration-compile-only-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-public-registration-compile-only.yml' 'native/windows-setup-registration/public-effect-core.cc' 'native/windows-setup-registration/public-readback-witness.cc' 'native/windows-setup-registration/public-record-contract.h' 'tests/native/windows-setup-registration/public-record-contract.test.cpp')"
+                  test "$(g rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g hash-object --no-filters -- '.gitattributes')" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(g ls-tree HEAD -- '.gitattributes')" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec '.gitattributes')"
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-effect-core.cc)" = 64bafd2e2631da18e3c2b44ac7aa531354245185
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-effect-core.cc')" = 64bafd2e2631da18e3c2b44ac7aa531354245185
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-effect-core.cc')" = "$(printf '100644 blob %s\t%s' 64bafd2e2631da18e3c2b44ac7aa531354245185 'native/windows-setup-registration/public-effect-core.cc')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-effect-core.cc' | awk '{print $1}')" = 84e4f0b49b109c613885b3107afda0d841aef098fd912c632c29401383bf47f2
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-readback-witness.cc)" = e398d8a2d16b741f6da0d0d40b12c858656a7423
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-readback-witness.cc')" = e398d8a2d16b741f6da0d0d40b12c858656a7423
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-readback-witness.cc')" = "$(printf '100644 blob %s\t%s' e398d8a2d16b741f6da0d0d40b12c858656a7423 'native/windows-setup-registration/public-readback-witness.cc')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-readback-witness.cc' | awk '{print $1}')" = 4f0793d7d89f7df65eb6b31452431777f06477cc774b632d32808d7f346c6aca
+                  test "$(g rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g hash-object --no-filters -- 'native/windows-setup-registration/public-record-contract.h')" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(g ls-tree HEAD -- 'native/windows-setup-registration/public-record-contract.h')" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 'native/windows-setup-registration/public-record-contract.h')"
+                  test "$(sha256sum -- 'native/windows-setup-registration/public-record-contract.h' | awk '{print $1}')" = bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56
+                  test "$(g rev-parse HEAD:tests/native/windows-setup-registration/public-record-contract.test.cpp)" = 1b427635d5d3b36c7aa39af7579799624f78c1b3
+                  test "$(g hash-object --no-filters -- 'tests/native/windows-setup-registration/public-record-contract.test.cpp')" = 1b427635d5d3b36c7aa39af7579799624f78c1b3
+                  test "$(g ls-tree HEAD -- 'tests/native/windows-setup-registration/public-record-contract.test.cpp')" = "$(printf '100644 blob %s\t%s' 1b427635d5d3b36c7aa39af7579799624f78c1b3 'tests/native/windows-setup-registration/public-record-contract.test.cpp')"
+                  test "$(sha256sum -- 'tests/native/windows-setup-registration/public-record-contract.test.cpp' | awk '{print $1}')" = 93a5cf3d4be30509dd2b1b7c8d916fdafa2735ed6893276710cbd6617441fd82
+                  test "$(g hash-object --no-filters -- '.github/workflows/v060-windows-public-registration-compile-only.yml')" = "$(g rev-parse HEAD:.github/workflows/v060-windows-public-registration-compile-only.yml)"
+                  test "$(g ls-tree HEAD -- '.github/workflows/v060-windows-public-registration-compile-only.yml')" = "$(printf '100644 blob %s\t%s' "$(g rev-parse HEAD:.github/workflows/v060-windows-public-registration-compile-only.yml)" '.github/workflows/v060-windows-public-registration-compile-only.yml')"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_WINDOWS_PUBLIC_REGISTRATION_COMPILE_SOURCE_OK'
