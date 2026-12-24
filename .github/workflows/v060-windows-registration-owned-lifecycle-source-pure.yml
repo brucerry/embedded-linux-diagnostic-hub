@@ -1,0 +1,157 @@
+name: Windows registration owned lifecycle source pure Node checks
+on:
+    push:
+        branches: [ci/v060-windows-registration-owned-lifecycle-source-pure-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-owned-lifecycle-source-pure-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    pure:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 &&
+            github.event.repository.private == false && github.event.created == true &&
+            github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml@refs/heads/ci/v060-windows-registration-owned-lifecycle-source-pure-20261224' &&
+            github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-registration-owned-lifecycle-source-pure-20261224' && github.run_attempt == 1 }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Admit fresh public hosted Linux push and stock Node 22.13 or newer
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-owned-lifecycle-source-pure-20261224
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml@refs/heads/ci/v060-windows-registration-owned-lifecycle-source-pure-20261224'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$(id -u)" != 0
+                  [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+                  [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,20}$ ]]
+                  test ! -e "$GITHUB_WORKSPACE/registration-owned-lifecycle-source-pure-$GITHUB_RUN_ID-1"
+                  test ! -L "$GITHUB_WORKSPACE/registration-owned-lifecycle-source-pure-$GITHUB_RUN_ID-1"
+                  command -v node >/dev/null
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --input-type=module -e '
+                    import fs from "node:fs";
+                    const p=process.env.GITHUB_EVENT_PATH;
+                    const stat=fs.lstatSync(p);
+                    if(!stat.isFile()||stat.isSymbolicLink()||stat.size<1||stat.size>1048576)process.exit(1);
+                    const e=JSON.parse(fs.readFileSync(p,"utf8"));
+                    const [major,minor]=process.versions.node.split(".").map(Number);
+                    if(!Number.isSafeInteger(major)||!Number.isSafeInteger(minor)||major<22||(major===22&&minor<13)||
+                      e.repository?.id!==1405501450||e.repository?.private!==false||
+                      e.repository?.full_name!==process.env.GITHUB_REPOSITORY||
+                      e.created!==true||e.deleted!==false||e.before!=="0".repeat(40)||
+                      e.ref!==process.env.GITHUB_REF||e.after!==process.env.GITHUB_SHA)process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Admit stock built-in TypeScript strip and syntax-only VM parser
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    if(typeof stripTypeScriptTypes!=="function"||typeof SourceTextModule!=="function")process.exit(1);
+                  ' >/dev/null 2>&1
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-owned-lifecycle-source-pure-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact frozen parent and diagnostic-only three-file pure source overlay
+              working-directory: registration-owned-lifecycle-source-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml' 'tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts' 'tests/native/windows-registration-owned-lifecycle-source-dormant.ts')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts)" = 386935bb521bd5534bd0495cbb753ed9372f8bb7
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts)" = 386935bb521bd5534bd0495cbb753ed9372f8bb7
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts)" = "$(printf '100644 blob %s\t%s' 386935bb521bd5534bd0495cbb753ed9372f8bb7 tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-owned-lifecycle-source-dormant.ts)" = a53ba94cf0ba7cdeda1e89005a1b432840283d4d
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-owned-lifecycle-source-dormant.ts)" = a53ba94cf0ba7cdeda1e89005a1b432840283d4d
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-owned-lifecycle-source-dormant.ts)" = "$(printf '100644 blob %s\t%s' a53ba94cf0ba7cdeda1e89005a1b432840283d4d tests/native/windows-registration-owned-lifecycle-source-dormant.ts)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml)" .github/workflows/v060-windows-registration-owned-lifecycle-source-pure.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Check exact owned lifecycle source adapter TypeScript syntax
+              working-directory: registration-owned-lifecycle-source-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import fs from "node:fs";
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    const raw=fs.readFileSync("tests/native/windows-registration-owned-lifecycle-source-dormant.ts");
+                    if(raw.byteLength!==22047)process.exit(1);
+                    const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);
+                    const stripped=stripTypeScriptTypes(text,{mode:"strip"});
+                    if(typeof stripped!=="string"||!stripped)process.exit(1);
+                    const module=new SourceTextModule(stripped);
+                    if(module.status!=="unlinked")process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Check exact owned lifecycle source test TypeScript syntax
+              working-directory: registration-owned-lifecycle-source-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  node --experimental-vm-modules --input-type=module -e '
+                    import fs from "node:fs";
+                    import {stripTypeScriptTypes} from "node:module";
+                    import {SourceTextModule} from "node:vm";
+                    const raw=fs.readFileSync("tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts");
+                    if(raw.byteLength!==15100)process.exit(1);
+                    const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);
+                    const stripped=stripTypeScriptTypes(text,{mode:"strip"});
+                    if(typeof stripped!=="string"||!stripped)process.exit(1);
+                    const module=new SourceTextModule(stripped);
+                    if(module.status!=="unlinked")process.exit(1);
+                  ' >/dev/null 2>&1
+            - name: Verify eight new owned lifecycle source pure test groups on actual stock Node
+              working-directory: registration-owned-lifecycle-source-pure-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test -z "${NODE_OPTIONS:-}"
+                  test -z "${NODE_PATH:-}"
+                  umask 077
+                  result="$(mktemp "$RUNNER_TEMP/guardian-owned-lifecycle-source-pure-XXXXXX")"
+                  if ! (ulimit -f 256; node --experimental-strip-types --test --test-reporter=tap tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts >"$result" 2>&1); then
+                      exit 1
+                  fi
+                  test "$(stat -c%s "$result")" -le 131072
+                  grep -Fxq '# tests 8' "$result"
+                  grep -Fxq '# pass 8' "$result"
+                  grep -Fxq '# fail 0' "$result"
+                  grep -Fxq '# cancelled 0' "$result"
+                  grep -Fxq '# skipped 0' "$result"
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-owned-lifecycle-source-dormant.test.ts)" = 386935bb521bd5534bd0495cbb753ed9372f8bb7
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-owned-lifecycle-source-dormant.ts)" = a53ba94cf0ba7cdeda1e89005a1b432840283d4d
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  printf '%s\n' HUB_WINDOWS_REGISTRATION_OWNED_LIFECYCLE_SOURCE_PURE_PASS
