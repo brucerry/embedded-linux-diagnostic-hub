@@ -1,0 +1,270 @@
+name: Hosted stock Hyper-V availability metadata only
+on:
+    push:
+        branches: [ci/v060-appimage-hyperv-stock-status-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: appimage-hyperv-stock-status-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-appimage-hyperv-stock-status.yml@refs/heads/ci/v060-appimage-hyperv-stock-status-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-appimage-hyperv-stock-status-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-2025
+        timeout-minutes: 4
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-appimage-hyperv-stock-status-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-appimage-hyperv-stock-status.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('appimage-hyperv-stock-status-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_HYPERV_STOCK_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_HYPERV_STOCK_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: appimage-hyperv-stock-status-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact frozen parent and sole inert workflow
+              shell: bash
+              working-directory: appimage-hyperv-stock-status-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_HYPERV_STOCK_REFUSED phase=source" >&2' ERR
+                  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+                  g() { git "$@" 2>/dev/null; }
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-hyperv-stock-status-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(g rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(g rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(g rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(g rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  file=.github/workflows/v060-appimage-hyperv-stock-status.yml
+                  test "$(g diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\n' "$file")"
+                  test "$(g hash-object --no-filters -- "$file")" = "$(g rev-parse "HEAD:$file")"
+                  test "$(g ls-tree HEAD -- "$file")" = "$(printf '100644 blob %s\t%s' "$(g rev-parse "HEAD:$file")" "$file")"
+                  test -z "$(g status --porcelain --untracked-files=all)"
+                  test -z "$(g ls-files --others --ignored --exclude-standard)"
+                  printf '%s\n' 'HUB_HYPERV_STOCK_SOURCE_OK'
+            - name: Observe signed stock local Hyper-V provider metadata only
+              id: observe
+              timeout-minutes: 2
+              shell: powershell
+              working-directory: appimage-hyperv-stock-status-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  $ProgressPreference='SilentlyContinue'
+                  $WarningPreference='SilentlyContinue'
+                  $InformationPreference='SilentlyContinue'
+                  $VerbosePreference='SilentlyContinue'
+                  $DebugPreference='SilentlyContinue'
+                  $PSDefaultParameterValues=@{}
+                  $phase='provenance'
+                  $clock=[Diagnostics.Stopwatch]::StartNew()
+                  $held=[Collections.Generic.List[IO.FileStream]]::new()
+                  function Same([string]$a,[string]$b){return [string]::Equals($a,$b,[StringComparison]::OrdinalIgnoreCase)}
+                  function PlainDirectory([string]$p){
+                    if(-not [IO.Path]::IsPathRooted($p)){throw 'Directory'}
+                    $full=[IO.Path]::GetFullPath($p);$current=$full
+                    while($true){
+                      $item=Get-Item -LiteralPath $current -Force
+                      if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                         -not (Same $item.FullName $current)){throw 'Directory'}
+                      $up=[IO.Path]::GetDirectoryName($current)
+                      if([string]::IsNullOrEmpty($up)){break}
+                      if(Same $up $current){throw 'Parent'}
+                      $current=$up
+                    }
+                    return $full
+                  }
+                  function MicrosoftFile([string]$p){
+                    [void](PlainDirectory ([IO.Path]::GetDirectoryName($p)))
+                    $item=Get-Item -LiteralPath $p -Force
+                    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                       -not (Same $item.FullName $p) -or $item.Length -lt 1 -or $item.Length -gt 67108864){throw 'File'}
+                    $file=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    $held.Add($file)
+                    if($file.Length -ne $item.Length){throw 'Size'}
+                    $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $p
+                    if($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate){throw 'Signature'}
+                    $publisher=$sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false)
+                    if($publisher -cnotin @('Microsoft Corporation','Microsoft Windows','Microsoft Windows Publisher')){throw 'Publisher'}
+                  }
+                  function AdmitXml([string]$path){
+                    # Reject executable type/format metadata, not just script modules.
+                    $inputFile=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    $xml=$null
+                    try{
+                      if($inputFile.Length -lt 1 -or $inputFile.Length -gt 2097152){throw 'Metadata bound'}
+                      $settings=[Xml.XmlReaderSettings]::new()
+                      $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
+                      $settings.XmlResolver=$null
+                      $settings.MaxCharactersInDocument=2097152
+                      $xml=[Xml.XmlReader]::Create($inputFile,$settings)
+                      $nodes=0
+                      while($xml.Read()){
+                        if(++$nodes -gt 65536){throw 'Metadata node bound'}
+                        if($xml.NodeType -eq [Xml.XmlNodeType]::Element -and
+                           $xml.LocalName -in @('ScriptBlock','ScriptProperty','ScriptMethod','CodeProperty','CodeMethod')){throw 'Executable metadata'}
+                      }
+                    }finally{
+                      if($null -ne $xml){$xml.Dispose()}
+                      $inputFile.Dispose()
+                    }
+                  }
+                  function AdmitManifest([string]$path){
+                    # The manifest has already been signed and is retained without write/delete share.
+                    # Import-PowerShellDataFile parses constants, not code; no Test-ModuleManifest.
+                    $data=Microsoft.PowerShell.Utility\Import-PowerShellDataFile -LiteralPath $path
+                    if($data -isnot [hashtable] -or $data.Count -gt 64){throw 'Manifest shape'}
+                    $allowed=@('RootModule','ModuleToProcess','ModuleVersion','GUID','Author','CompanyName','Copyright',
+                      'Description','PowerShellVersion','PowerShellHostName','PowerShellHostVersion','DotNetFrameworkVersion',
+                      'CLRVersion','ProcessorArchitecture','CompatiblePSEditions','RequiredModules','RequiredAssemblies',
+                      'ScriptsToProcess','TypesToProcess','FormatsToProcess','NestedModules','FunctionsToExport',
+                      'CmdletsToExport','VariablesToExport','AliasesToExport','DscResourcesToExport','ModuleList','FileList',
+                      'PrivateData','HelpInfoURI','DefaultCommandPrefix')
+                    foreach($key in $data.Keys){if($key -isnot [string] -or $key -notin $allowed){throw 'Manifest field'}}
+                    foreach($key in @('ScriptsToProcess','RequiredModules','ModuleList')){
+                      if($data.ContainsKey($key) -and $null -ne $data[$key] -and @($data[$key]).Count -ne 0){throw 'External or script module'}
+                    }
+                    if($data.ContainsKey('RootModule') -and $data.ContainsKey('ModuleToProcess')){throw 'Ambiguous module root'}
+                    $base=[IO.Path]::GetDirectoryName($path)
+                    $admitted=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    $binary=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    $moduleBinary=0
+                    foreach($key in @('RootModule','ModuleToProcess','NestedModules','RequiredAssemblies','TypesToProcess','FormatsToProcess')){
+                      if(-not $data.ContainsKey($key) -or $null -eq $data[$key]){continue}
+                      $rows=@($data[$key])
+                      if($rows.Count -gt 32){throw 'Manifest list'}
+                      if($key -in @('RootModule','ModuleToProcess') -and $rows.Count -ne 1){throw 'Manifest root'}
+                      foreach($row in $rows){
+                        if($row -is [string] -and $row.Length -eq 0 -and $key -in @('RootModule','ModuleToProcess')){continue}
+                        if($row -isnot [string] -or $row.Length -gt 128 -or
+                           $row -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*(\\[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*)*$'){throw 'Manifest relative file'}
+                        foreach($piece in ($row -split '\\')){if($piece -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)'){throw 'Device name'}}
+                        $isMetadata=$key -in @('TypesToProcess','FormatsToProcess')
+                        $ext=[IO.Path]::GetExtension($row)
+                        if(($isMetadata -and $ext -ine '.ps1xml') -or (-not $isMetadata -and $ext -ine '.dll')){throw 'Manifest executable class'}
+                        $selected=[IO.Path]::GetFullPath((Join-Path $base $row))
+                        if(-not $selected.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Manifest file scope'}
+                        if($admitted.Add($selected)){
+                          if($admitted.Count -gt 64){throw 'Manifest file count'}
+                          MicrosoftFile $selected
+                          if($isMetadata){AdmitXml $selected}
+                        }
+                        if(-not $isMetadata){[void]$binary.Add($selected)}
+                        if($key -in @('RootModule','ModuleToProcess','NestedModules')){$moduleBinary++}
+                      }
+                    }
+                    if($binary.Count -lt 1 -or $moduleBinary -lt 1 -or $admitted.Count -gt 64){throw 'Manifest binary set'}
+                    # All declared binary modules/assemblies and type/format data are now
+                    # selected signed local files, held without write/delete share.
+                    # PS1XML has no admitted script/code elements or DTD; no formatting is requested.
+                    # OS loader transitive dependency closure is not established here.
+                    return ,$binary
+                  }
+                  function LocalCommand([string]$name){
+                    $cmd=Get-Command -Name ('Hyper-V\'+$name) -CommandType Cmdlet -ErrorAction Stop
+                    if($cmd.Name -cne $name -or $cmd.ModuleName -cne 'Hyper-V' -or
+                       $null -eq $cmd.ImplementingType -or $null -eq $cmd.ImplementingType.Assembly){throw 'Cmdlet'}
+                    $dll=$cmd.ImplementingType.Assembly.Location
+                    if([string]::IsNullOrEmpty($dll) -or -not [IO.Path]::IsPathRooted($dll)){throw 'Assembly'}
+                    if(-not $dll.StartsWith($moduleRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Assembly root'}
+                    if(-not $declaredBinary.Contains($dll)){throw 'Undeclared cmdlet assembly'}
+                    MicrosoftFile $dll
+                    return $cmd
+                  }
+                  try{
+                    if($PSVersionTable.PSEdition -cne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or
+                       -not [Environment]::Is64BitProcess -or -not [Environment]::Is64BitOperatingSystem){throw 'Shell'}
+                    $windows=PlainDirectory ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows))
+                    if(-not (Same $windows $env:SystemRoot)){throw 'Root'}
+                    $shellRoot=PlainDirectory (Join-Path $windows 'System32\WindowsPowerShell\v1.0')
+                    if(-not (Same $PSHOME $shellRoot)){throw 'Shell root'}
+                    $shellFile=Join-Path $shellRoot 'powershell.exe'
+                    $actualProcess=Get-Process -Id $PID
+                    if(-not (Same $actualProcess.Path $shellFile)){throw 'Shell image'}
+                    MicrosoftFile $shellFile
+                    $phase='service'
+                    MicrosoftFile (Join-Path $windows 'System32\vmms.exe')
+                    $vmms=Get-Service -Name vmms
+                    if($vmms.Name -cne 'vmms' -or $vmms.Status -ne [ServiceProcess.ServiceControllerStatus]::Running){throw 'Service'}
+                    $phase='module'
+                    $moduleRoot=PlainDirectory (Join-Path $shellRoot 'Modules\Hyper-V')
+                    $candidates=@((Join-Path $moduleRoot '2.0.0.0\Hyper-V.psd1'),(Join-Path $moduleRoot 'Hyper-V.psd1'))
+                    $present=@($candidates|Where-Object {Test-Path -LiteralPath $_})
+                    if($present.Count -ne 1 -or @(Get-Module -Name Hyper-V).Count -ne 0){throw 'Module selection'}
+                    $manifest=$present[0]
+                    MicrosoftFile $manifest
+                    $phase='manifest'
+                    $declaredBinary=AdmitManifest $manifest
+                    $phase='module-load'
+                    $module=@(Import-Module -Name $manifest -PassThru -ErrorAction Stop)
+                    if($module.Count -ne 1 -or $module[0].Name -cne 'Hyper-V' -or
+                       -not (Same $module[0].ModuleBase ([IO.Path]::GetDirectoryName($manifest)))){throw 'Module'}
+                    $hostCmd=LocalCommand 'Get-VMHost'
+                    $versionCmd=LocalCommand 'Get-VMHostSupportedVersion'
+                    # Metadata only: New-VM is never invoked.
+                    $generationCmd=LocalCommand 'New-VM'
+                    if(-not $generationCmd.Parameters.ContainsKey('Generation')){throw 'Generation metadata'}
+                    $phase='host'
+                    $hostReply=@(& $hostCmd -ComputerName '.')
+                    if($hostReply.Count -ne 1 -or
+                       $hostReply[0].GetType().FullName -cne 'Microsoft.HyperV.PowerShell.VMHost'){throw 'Host'}
+                    $phase='configuration'
+                    $versions=@(& $versionCmd -ComputerName '.')
+                    if($versions.Count -lt 1 -or $versions.Count -gt 64){throw 'Configuration count'}
+                    $configuration=@()
+                    foreach($row in $versions){
+                      if($row.GetType().FullName -cne 'Microsoft.HyperV.PowerShell.VMHostSupportedVersion' -or
+                         ([string]$row.Version) -cnotmatch '^[0-9]{1,2}\.[0-9]{1,2}$'){throw 'Configuration'}
+                      $configuration+=[version]([string]$row.Version)
+                    }
+                    # Generation 2 is documented for Server 2025; these are
+                    # supported configuration versions, not an actual boot.
+                    if(@($configuration|Where-Object {$_ -ge [version]'9.0'}).Count -lt 1){throw 'Configuration minimum'}
+                    $phase='retirement'
+                    if((Get-Service -Name vmms).Status -ne [ServiceProcess.ServiceControllerStatus]::Running){throw 'Service changed'}
+                    foreach($handle in $held){$handle.Dispose()}
+                    $held.Clear()
+                    if($clock.ElapsedMilliseconds -ge 30000){throw 'Deadline'}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,("result=stock-hyperv-metadata"+[Environment]::NewLine))
+                    Write-Output 'HUB_HYPERV_STOCK_AVAILABLE local=true generationMetadata=true vm=false'
+                  }catch{
+                    Write-Output ('HUB_HYPERV_STOCK_REFUSED phase='+$phase)
+                    foreach($handle in $held){try{$handle.Dispose()}catch{}}
+                    exit 1
+                  }
+            - name: Confirm bounded stock Hyper-V metadata receipt only
+              env:
+                  RESULT: ${{ steps.observe.outputs.result }}
+              run: |
+                  if($env:RESULT -cne 'stock-hyperv-metadata'){exit 1}
+                  Write-Output 'HUB_HYPERV_STOCK_METADATA_ONLY_OK vm=false boot=false'
