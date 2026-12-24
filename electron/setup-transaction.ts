@@ -10,6 +10,9 @@ import {
     assertPlainAncestors,
 } from './setup-paths';
 import { createHash, randomUUID } from 'node:crypto';
+import { FreshReviewCapture, type ActualSingletonObservation } from '../tests/native/windows-registration-fresh-review-dormant';
+import { captureOriginalSetupLockText } from '../tests/native/windows-registration-original-worker-input-dormant';
+import { projectOriginalDescriptor, projectOriginalActive } from '../tests/native/windows-registration-active-source-dormant';
 const { lstat, open, readFile, readdir, realpath, statfs } = physicalFS.promises;
 import path from 'node:path';
 import { matchesSetupBootIdentity } from '../shared/setup-boot-identity';
@@ -181,7 +184,13 @@ async function plainDirectory(directory: string) {
         throw Error('Unsafe installation directory alias.');
 }
 export class SetupTransaction {
-    constructor(private context: SetupContext) {}
+    private readonly guardianFreshCapture = new FreshReviewCapture();
+    // Diagnostic source variant only. Actual original worker binds this
+    // closure to its real successful per-root Electron singleton.
+    constructor(
+        private context: SetupContext,
+        private readonly guardianSingletonObservation?: (acceptedRoot: string) => ActualSingletonObservation,
+    ) {}
     private async requireInactive(...roots: string[]) {
         for (const root of roots)
             if (await this.context.busy(root))
@@ -450,16 +459,15 @@ export class SetupTransaction {
                       installed?.manifest.version ?? null,
                       candidate.version,
                   ).filter((action) => action !== 'launch' || entryPresent);
-        const reviewToken = hash(
-            JSON.stringify({
-                root,
-                digest: installed?.digest ?? null,
-                id: installed?.record.installationId ?? null,
-                candidate: hash(JSON.stringify(candidate)),
-                journal,
-            }),
-        );
-        return {
+        const originalReviewPreimage = JSON.stringify({
+            root,
+            digest: installed?.digest ?? null,
+            id: installed?.record.installationId ?? null,
+            candidate: hash(JSON.stringify(candidate)),
+            journal,
+        });
+        const reviewToken = hash(originalReviewPreimage);
+        const exactProbe: SetupProbe = {
             root,
             state,
             installedVersion: installed?.manifest.version ?? null,
@@ -477,6 +485,8 @@ export class SetupTransaction {
                 installed && !(await exists(path.join(root, installed.manifest.entryPoint))),
             ),
         };
+        this.guardianFreshCapture.rememberOriginalProbe(exactProbe, originalReviewPreimage);
+        return exactProbe;
     }
     private async acquire(root: string) {
         const files = maintenancePaths(root);
@@ -794,6 +804,30 @@ export class SetupTransaction {
         const root = probe.root,
             selected = options(choices),
             candidate = await this.payload();
+        // Isolated source-only diagnostic variant. SDK/native capability is
+        // unavailable. Stop before ALL legacy acquire/install effects; no
+        // fallback and no normal Setup success. Original source not patched
+        // into shipping product.
+        if (!this.guardianSingletonObservation)
+            throw Error('SETUP_GUARDIAN_FRESH_REVIEW_REFUSED');
+        const accepted = this.guardianFreshCapture.accept(
+            probe, action, token, consent, candidate, selected,
+            this.guardianSingletonObservation(root),
+        );
+        const originalIdentity = await this.context.processIdentity();
+        const originalLockToken = randomUUID();
+        const originalLockText = captureOriginalSetupLockText(
+            accepted.root, originalLockToken, originalIdentity,
+        );
+        const current = await this.probe(root);
+        const actualCandidateNow = await this.payload();
+        this.guardianFreshCapture.recheck(
+            accepted, current, actualCandidateNow, this.guardianSingletonObservation(root),
+        );
+        // Captured original immutable bytes for the future fixed private
+        // addon only; do not log, write, launch or expose them. No SDK yet.
+        void originalLockText;
+        throw Error('SETUP_GUARDIAN_SDK_PROVENANCE_HELD');
         const release = await this.acquire(root);
         let journal: Journal | null = null;
         try {
@@ -818,6 +852,13 @@ export class SetupTransaction {
                 transactionId = randomUUID(),
                 files = this.places(root, transactionId);
             const sourceBytes = await readFile(path.join(this.context.sourceRoot, SETUP_PAYLOAD));
+            // Dormant: the original validated, privately accepted candidate must
+            // match validation of the exact actual source descriptor read.
+            const originalDescriptor = projectOriginalDescriptor(
+                accepted, candidate, validateInstallationManifest(JSON.parse(
+                    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(sourceBytes),
+                )), sourceBytes,
+            );
             const uninstallStat = await regular(uninstaller);
             if (
                 !same(path.dirname(uninstaller), path.dirname(this.context.sourceRoot)) ||
@@ -922,6 +963,13 @@ export class SetupTransaction {
             await this.requireInactive(root, files.stage, files.previous);
             await moveOwnedDirectory(files.stage, root);
             await this.savePhase(files, journal, 'candidate-active');
+            // Dormant expected source projection at the actual save boundary.
+            // Native must independently admit and retain physical source/active
+            // directories and exact journal descriptor and compare raw bytes.
+            const originalActiveExpected = projectOriginalActive(
+                accepted, originalDescriptor, journal, manifestBytes, transactionId, id,
+            );
+            void originalActiveExpected;
             owner.integrations = await this.context.integrate(
                 root,
                 id,
