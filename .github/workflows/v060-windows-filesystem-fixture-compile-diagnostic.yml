@@ -1,0 +1,500 @@
+name: Windows filesystem-only fixture compile diagnostics and controller preflight
+on:
+    push:
+        branches: [ci/v060-windows-filesystem-fixture-compile-diagnostic-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-filesystem-fixture-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml@refs/heads/ci/v060-windows-filesystem-fixture-compile-diagnostic-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-filesystem-fixture-compile-diagnostic-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-filesystem-fixture-compile-diagnostic-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('filesystem-fixture-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: filesystem-fixture-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact nine-file overlay
+              shell: bash
+              working-directory: filesystem-fixture-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  trap 'printf "%s\n" "HUB_FILESYSTEM_FIXTURE_REFUSED phase=source" >&2' ERR
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-filesystem-fixture-compile-diagnostic-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml' 'tests/native/windows-filesystem-fixture/FsCustody.cs' 'tests/native/windows-filesystem-fixture/Protocol.h' 'tests/native/windows-filesystem-fixture/driver.ps1' 'tests/native/windows-filesystem-fixture/fixture.cc' 'tests/native/windows-filesystem-fixture/run.ps1' 'tests/native/windows-filesystem-fixture/witness.cc' 'tests/native/windows-registration-directory-fileid-dormant.cc' 'tests/native/windows-registration-intent-physical-core.cc')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git hash-object --no-filters -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = d6c0664988e18ac96849bcdf5cac09a94a452c8b
+                  test "$(git ls-tree HEAD -- tests/hosted-windows-standard-downloader/TargetToken.cs)" = "$(printf '100644 blob %s\t%s' d6c0664988e18ac96849bcdf5cac09a94a452c8b tests/hosted-windows-standard-downloader/TargetToken.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/FsCustody.cs)" = 898b7b561ec799b3162b0ac16b3b11ba5148a3ba
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/FsCustody.cs)" = 898b7b561ec799b3162b0ac16b3b11ba5148a3ba
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/FsCustody.cs)" = "$(printf '100644 blob %s\t%s' 898b7b561ec799b3162b0ac16b3b11ba5148a3ba tests/native/windows-filesystem-fixture/FsCustody.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/Protocol.h)" = c8a1e523dbf9fd392ba0d2cdb373894c7cec61c7
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/Protocol.h)" = c8a1e523dbf9fd392ba0d2cdb373894c7cec61c7
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/Protocol.h)" = "$(printf '100644 blob %s\t%s' c8a1e523dbf9fd392ba0d2cdb373894c7cec61c7 tests/native/windows-filesystem-fixture/Protocol.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/driver.ps1)" = 2c894e0d33b9c090634889b4be9d33e2ebf5875a
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/driver.ps1)" = 2c894e0d33b9c090634889b4be9d33e2ebf5875a
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/driver.ps1)" = "$(printf '100644 blob %s\t%s' 2c894e0d33b9c090634889b4be9d33e2ebf5875a tests/native/windows-filesystem-fixture/driver.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/fixture.cc)" = bb1a4440a7b722f45da0bded732661668bbcabf0
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/fixture.cc)" = bb1a4440a7b722f45da0bded732661668bbcabf0
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/fixture.cc)" = "$(printf '100644 blob %s\t%s' bb1a4440a7b722f45da0bded732661668bbcabf0 tests/native/windows-filesystem-fixture/fixture.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/run.ps1)" = 782dd86f820846a4bb3523accb62edfb75ab66e0
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/run.ps1)" = 782dd86f820846a4bb3523accb62edfb75ab66e0
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/run.ps1)" = "$(printf '100644 blob %s\t%s' 782dd86f820846a4bb3523accb62edfb75ab66e0 tests/native/windows-filesystem-fixture/run.ps1)"
+                  test "$(git rev-parse HEAD:tests/native/windows-filesystem-fixture/witness.cc)" = a16f8c44b3d8ff34ec72db82af15a4c2ff01d54c
+                  test "$(git hash-object --no-filters -- tests/native/windows-filesystem-fixture/witness.cc)" = a16f8c44b3d8ff34ec72db82af15a4c2ff01d54c
+                  test "$(git ls-tree HEAD -- tests/native/windows-filesystem-fixture/witness.cc)" = "$(printf '100644 blob %s\t%s' a16f8c44b3d8ff34ec72db82af15a4c2ff01d54c tests/native/windows-filesystem-fixture/witness.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-directory-fileid-dormant.cc)" = da9fb3b02fb56f100a60a19f4f8cd1cfeaaf1d65
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-directory-fileid-dormant.cc)" = da9fb3b02fb56f100a60a19f4f8cd1cfeaaf1d65
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-directory-fileid-dormant.cc)" = "$(printf '100644 blob %s\t%s' da9fb3b02fb56f100a60a19f4f8cd1cfeaaf1d65 tests/native/windows-registration-directory-fileid-dormant.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-intent-physical-core.cc)" = 4371bb13ee6852857e576e463b193b4da9ac2f94
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-intent-physical-core.cc)" = 4371bb13ee6852857e576e463b193b4da9ac2f94
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-intent-physical-core.cc)" = "$(printf '100644 blob %s\t%s' 4371bb13ee6852857e576e463b193b4da9ac2f94 tests/native/windows-registration-intent-physical-core.cc)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml)" .github/workflows/v060-windows-filesystem-fixture-compile-diagnostic.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Compile and inspect separate proof-only x64 executables
+              id: compile
+              timeout-minutes: 3
+              working-directory: filesystem-fixture-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try {
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$n)){throw 'Compiler override'}
+                    }
+                    $build=Join-Path $env:RUNNER_TEMP ('HubFsBuild-'+$env:GITHUB_RUN_ID)
+                    if((Test-Path -LiteralPath $build) -or $build -match '[%!&|<>^"\r\n]'){throw 'Build path'}
+                    $parent=Get-Item -LiteralPath $env:RUNNER_TEMP -Force
+                    if(-not $parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Build parent'}
+                    [IO.Directory]::CreateDirectory($build)|Out-Null
+                    function Plain([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File'}
+                    }
+                    $phase='tools'
+                    $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $bin=Join-Path $vs ('VC/Tools/MSVC/'+$vc+'/bin/Hostx64/x64')
+                    $cl=Join-Path $bin 'cl.exe';$link=Join-Path $bin 'link.exe';$dump=Join-Path $bin 'dumpbin.exe'
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    foreach($p in @($cl,$link,$dump,$dev,$cmd)){Plain $p}
+                    $phase='compile'
+                    foreach($kind in @('fixture','witness')){
+                      $phase=$kind+'-source';$source=Join-Path $PWD ('tests/native/windows-filesystem-fixture/'+$kind+'.cc');Plain $source
+                      $name=if($kind -ceq 'fixture'){'fs-fixture'}else{'fs-witness'}
+                      $exe=Join-Path $build ($name+'.exe');$obj=Join-Path $build ($name+'.obj');$imports=Join-Path $build ($name+'.imports')
+                      $libs='Advapi32.lib Userenv.lib'
+                      if($kind -ceq 'fixture'){$libs+=' Ntdll.lib'}
+                      $commands=@('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $build ($name+'.devcmd'))+'" 2>&1'),
+                        'if errorlevel 1 exit /b 11','if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12','if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                        ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$obj+'" "'+$source+'"'),
+                        'if errorlevel 1 exit /b 21',
+                        ('"'+$link+'" /nologo /WX /OUT:"'+$exe+'" /MACHINE:X64 /SUBSYSTEM:CONSOLE "'+$obj+'" '+$libs),
+                        'if errorlevel 1 exit /b 31',('"'+$dump+'" /nologo /imports "'+$exe+'" >"'+$imports+'" 2>&1'),'if errorlevel 1 exit /b 41','exit /b 0') -join [Environment]::NewLine
+                      $phase=$kind+'-command';$commandFile=Join-Path $build ($name+'.cmd');[IO.File]::WriteAllText($commandFile,$commands,[Text.Encoding]::ASCII)
+                      Push-Location $build;try{& $cmd /d /v:off /c $commandFile *> (Join-Path $build ($name+'.compile'));$code=$LASTEXITCODE}finally{Pop-Location}
+                      if($code -ne 0){
+                        $phase=$kind+'-command-unknown'
+                        switch($code){
+                          11 {$phase=$kind+'-devcmd'}
+                          12 {$phase=$kind+'-devcmd-target'}
+                          13 {$phase=$kind+'-devcmd-host'}
+                          21 {$phase=$kind+'-cl'}
+                          31 {$phase=$kind+'-link'}
+                          41 {$phase=$kind+'-dumpbin'}
+                        }
+                        if($code -in @(21,31)){
+                          $diagnostic='unknown';$local=Join-Path $build ($name+'.compile')
+                          if(Test-Path -LiteralPath $local){
+                            Plain $local;$li=Get-Item -LiteralPath $local
+                            if($li.Length -ge 1 -and $li.Length -le 1048576){
+                              $allowed=@('C2039','C2059','C2061','C2062','C2064','C2065','C2079','C2143','C2146','C2220','C2297','C2371','C2440','C2660','C2664','C2665','C2672','C2784','C2872','C3861','C3867','C4005','C4018','C4100','C4189','C4244','C4267','C4324','C4456','C4457','C4458','C4459','C4702','C4703','C4706','C4715','C4834','C4996','LNK1104','LNK1120','LNK1169','LNK2001','LNK2019','LNK2038','LNK4098','LNK4217','LNK4254')
+                              $raw=[IO.File]::ReadAllText($local)
+                              $ids=@([regex]::Matches($raw,'(?m)\b(?:fatal error|error|warning)\s+(C[0-9]{4}|LNK[0-9]{4}):')|ForEach-Object {$_.Groups[1].Value}|Select-Object -Unique)
+                              $known=@($ids|Where-Object {$_ -cin $allowed -and $_ -cne 'C2220' -and $_ -cne 'LNK1120'})
+                              if($known.Count -eq 1 -and @($ids|Where-Object {$_ -cnotin $allowed}).Count -eq 0){$diagnostic=$known[0]}
+                              elseif($ids.Count -gt 1){$diagnostic='multiple'}
+                              elseif($ids.Count -eq 1 -and $ids[0] -cin $allowed){$diagnostic=$ids[0]}
+                            }
+                          }
+                          [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('diagnostic='+$diagnostic+[Environment]::NewLine))
+                        }
+                        throw 'Compile'
+                      }
+                      $phase=$kind+'-outputs';Plain $exe;Plain $obj;Plain $imports
+                      $phase=$kind+'-pe';$n=(Get-Item -LiteralPath $exe).Length;if($n -lt 256 -or $n -gt 1048576){throw 'PE size'}
+                      $bytes=[IO.File]::ReadAllBytes($exe)
+                      if($bytes.Length -ne $n -or $bytes[0] -ne 77 -or $bytes[1] -ne 90){throw 'DOS'}
+                      $pe=[BitConverter]::ToInt32($bytes,60)
+                      if($pe -lt 64 -or $pe -gt ($bytes.Length-96) -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550){throw 'PE'}
+                      $flags=[BitConverter]::ToUInt16($bytes,$pe+22);$opt=[BitConverter]::ToUInt16($bytes,$pe+20)
+                      if([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or ($flags -band 2) -eq 0 -or ($flags -band 0x2000) -ne 0 -or
+                        $opt -lt 70 -or ($pe+24+$opt) -gt $bytes.Length -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b -or
+                        [BitConverter]::ToUInt16($bytes,$pe+24+68) -ne 3){throw 'x64 console'}
+                      $phase=$kind+'-imports-size';if((Get-Item -LiteralPath $imports).Length -gt 1048576){throw 'Imports'}
+                      $text=[IO.File]::ReadAllText($imports)
+                      $phase=$kind+'-imports-required'
+                      foreach($symbol in @('GetTokenInformation','GetUserProfileDirectoryW','ConvertStringSidToSidW','CreateFileW','GetFileInformationByHandleEx','ReadFile','GetFinalPathNameByHandleW')){
+                        if($text -cnotmatch ('(?m)\b'+[regex]::Escape($symbol)+'\b')){throw 'Import'}
+                      }
+                      $phase=$kind+'-imports-forbidden'
+                      if($text -match '\b(?:Reg(?:Create|Set|Delete|Open|Load)\w*|NtDeleteKey|ZwDeleteKey|CreateTransaction|CommitTransaction\w*|RollbackTransaction\w*|DeleteFile[AW]|MoveFile\w*|SetFileInformationByHandle)\b'){throw 'Unexpected authority'}
+                      if($kind -ceq 'fixture'){
+                        $phase=$kind+'-imports-fixture'
+                        foreach($symbol in @('NtCreateFile','CreateDirectoryW','FlushFileBuffers')){
+                          if($text -cnotmatch ('(?m)\b'+[regex]::Escape($symbol)+'\b')){throw 'Missing fixture import'}
+                        }
+                      }else{
+                        $phase=$kind+'-imports-witness'
+                        if($text -match '\b(?:NtCreateFile|CreateDirectory[AW]|FlushFileBuffers)\b'){throw 'Witness creation import'}
+                      }
+                      $phase=$kind+'-source-readback';$expected=if($kind -ceq 'fixture'){'bb1a4440a7b722f45da0bded732661668bbcabf0'}else{'a16f8c44b3d8ff34ec72db82af15a4c2ff01d54c'}
+                      $post=(& git hash-object --no-filters -- ('tests/native/windows-filesystem-fixture/'+$kind+'.cc')).Trim()
+                      if($LASTEXITCODE -ne 0 -or $post -cne $expected){throw 'Source changed'}
+                      $digest=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+                      $phase=$kind+'-verified';[IO.File]::AppendAllText($env:GITHUB_OUTPUT,($kind+'_sha='+$digest+[Environment]::NewLine))
+                    }
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_ONLY_PASS'
+                  }catch{[IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine));Write-Output ('HUB_FILESYSTEM_FIXTURE_REFUSED phase='+$phase);exit 1}
+            - name: Parse exact controller and compile managed custody without account
+              working-directory: filesystem-fixture-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    foreach($p in @('tests/native/windows-filesystem-fixture/run.ps1','tests/native/windows-filesystem-fixture/driver.ps1')){
+                      $tokens=$null;$errors=$null
+                      $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $p),[ref]$tokens,[ref]$errors)
+                      if($errors.Count -ne 0 -or $null -eq $ast){throw 'AST'}
+                    }
+                    foreach($pair in @(
+                      @('tests/native/windows-filesystem-fixture/FsCustody.cs','898b7b561ec799b3162b0ac16b3b11ba5148a3ba'),
+                      @('tests/hosted-windows-standard-downloader/TargetToken.cs','d6c0664988e18ac96849bcdf5cac09a94a452c8b')
+                    )){
+                      $raw=[IO.File]::ReadAllBytes((Join-Path $PWD $pair[0]))
+                      if($raw.Length -lt 1 -or $raw.Length -gt 65536){throw 'Size'}
+                      $head=[Text.Encoding]::ASCII.GetBytes("blob "+$raw.Length+[char]0)
+                      $sha=[Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]($head+$raw))).ToLowerInvariant()
+                      if($sha -cne $pair[1]){throw 'Pin'}
+                      Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($raw))
+                    }
+                    [FsFixturePipe]::SelfTest()
+                    Write-Output 'HUB_FILESYSTEM_FIXTURE_SOURCE_PREFLIGHT_PASS'
+                  }catch{Write-Output 'HUB_FILESYSTEM_FIXTURE_REFUSED phase=source-preflight';exit 1}
+            - name: Observed compile phase admission
+              if: ${{ always() && steps.compile.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase tools
+              if: ${{ always() && steps.compile.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase compile
+              if: ${{ always() && steps.compile.outputs.phase == 'compile' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase pass
+              if: ${{ always() && steps.compile.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-source
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-source' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-command
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-command' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-command-unknown
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-command-unknown' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-devcmd' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-devcmd-target
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-devcmd-target' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-devcmd-host
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-devcmd-host' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-cl
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-cl' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-link
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-link' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-dumpbin
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-dumpbin' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-outputs
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-outputs' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-pe
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-pe' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-imports-size
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-imports-size' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-imports-required
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-imports-required' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-imports-forbidden
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-imports-forbidden' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-imports-fixture
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-imports-fixture' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-source-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-source-readback' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase fixture-verified
+              if: ${{ always() && steps.compile.outputs.phase == 'fixture-verified' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-source
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-source' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-command
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-command' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-command-unknown
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-command-unknown' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-devcmd' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-devcmd-target
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-devcmd-target' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-devcmd-host
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-devcmd-host' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-cl
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-cl' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-link
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-link' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-dumpbin
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-dumpbin' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-outputs
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-outputs' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-pe
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-pe' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-imports-size
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-size' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-imports-required
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-required' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-imports-forbidden
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-forbidden' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-imports-witness
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-imports-witness' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-source-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-source-readback' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compile phase witness-verified
+              if: ${{ always() && steps.compile.outputs.phase == 'witness-verified' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_PHASE_MATCH'
+            - name: Observed compiler diagnostic C2039
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2039' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2059
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2059' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2061
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2061' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2062
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2062' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2064
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2064' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2065
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2065' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2079
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2079' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2143
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2143' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2146
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2146' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2220
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2220' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2297
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2297' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2371
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2371' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2440
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2440' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2660
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2660' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2664
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2664' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2665
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2665' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2672
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2672' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2784
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2784' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C2872
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C2872' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C3861
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C3861' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C3867
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C3867' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4005
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4005' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4018
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4018' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4100
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4100' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4189
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4189' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4244
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4244' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4267
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4267' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4324
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4324' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4456
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4456' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4457
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4457' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4458
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4458' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4459
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4459' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4702
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4702' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4703
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4703' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4706
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4706' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4715
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4715' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4834
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4834' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic C4996
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'C4996' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK1104
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK1104' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK1120
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK1120' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK1169
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK1169' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK2001
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK2001' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK2019
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK2019' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK2038
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK2038' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK4098
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK4098' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK4217
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK4217' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic LNK4254
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'LNK4254' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic unknown
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'unknown' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
+            - name: Observed compiler diagnostic multiple
+              if: ${{ always() && steps.compile.outputs.diagnostic == 'multiple' }}
+              run: Write-Output 'HUB_FILESYSTEM_FIXTURE_COMPILE_DIAGNOSTIC_MATCH'
