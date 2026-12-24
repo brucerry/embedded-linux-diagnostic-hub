@@ -1,0 +1,274 @@
+name: Windows registration missing-only v4 child role qualified lookup object-only
+on:
+    push:
+        branches: [ci/v060-windows-registration-guardian-missing-only-v4-role-adl-compile-20261224]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-guardian-missing-only-v4-role-adl-compile-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml@refs/heads/ci/v060-windows-registration-guardian-missing-only-v4-role-adl-compile-20261224' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-guardian-missing-only-v4-role-adl-compile-20261224' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 6
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-guardian-missing-only-v4-role-adl-compile-20261224' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registration-guardian-missing-only-v4-role-adl-compile-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-guardian-missing-only-v4-role-adl-compile-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact eighteen-file dormant overlay
+              shell: bash
+              working-directory: registration-guardian-missing-only-v4-role-adl-compile-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-guardian-missing-only-v4-role-adl-compile-20261224
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml' 'native/windows-setup-registration/guardian-child-ingress-core.cc' 'native/windows-setup-registration/guardian-child-ingress-wire.h' 'native/windows-setup-registration/guardian-fresh-before-reply.h' 'native/windows-setup-registration/guardian-fresh-before-witness-role.cc' 'native/windows-setup-registration/guardian-missing-uninstall-before-reply.h' 'native/windows-setup-registration/guardian-original-fresh-journal.h' 'native/windows-setup-registration/guardian-package-physical-read.inc' 'native/windows-setup-registration/guardian-package-selection.h' 'native/windows-setup-registration/private-generation-contract.h' 'native/windows-setup-registration/private-generation-decoder.h' 'native/windows-setup-registration/private-generation-digest.h' 'native/windows-setup-registration/private-generation-journal-policy.h' 'native/windows-setup-registration/private-generation-witness.inc' 'native/windows-setup-registration/public-readback-witness.cc' 'native/windows-setup-registration/public-record-contract.h' 'native/windows-setup-registration/registry-key-name-observer.cc' 'native/windows-setup-registration/registry-key-name-observer.h')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-child-ingress-core.cc)" = bea8f06e97cbff50a8c2bfdc03e15b1897aa9daf
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-child-ingress-core.cc)" = bea8f06e97cbff50a8c2bfdc03e15b1897aa9daf
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-child-ingress-core.cc)" = "$(printf '100644 blob %s\t%s' bea8f06e97cbff50a8c2bfdc03e15b1897aa9daf native/windows-setup-registration/guardian-child-ingress-core.cc)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-child-ingress-wire.h)" = c863b9a9b275de5f6575cb81717aa380cfa4e630
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-child-ingress-wire.h)" = c863b9a9b275de5f6575cb81717aa380cfa4e630
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-child-ingress-wire.h)" = "$(printf '100644 blob %s\t%s' c863b9a9b275de5f6575cb81717aa380cfa4e630 native/windows-setup-registration/guardian-child-ingress-wire.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-fresh-before-reply.h)" = 43e6d9f4e32cdc6e8c669f1234d1788de4b2ba94
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-fresh-before-reply.h)" = 43e6d9f4e32cdc6e8c669f1234d1788de4b2ba94
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-fresh-before-reply.h)" = "$(printf '100644 blob %s\t%s' 43e6d9f4e32cdc6e8c669f1234d1788de4b2ba94 native/windows-setup-registration/guardian-fresh-before-reply.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-fresh-before-witness-role.cc)" = b5c74ed76050a60a507a3d9572b9e8c23fa28c49
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-fresh-before-witness-role.cc)" = b5c74ed76050a60a507a3d9572b9e8c23fa28c49
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-fresh-before-witness-role.cc)" = "$(printf '100644 blob %s\t%s' b5c74ed76050a60a507a3d9572b9e8c23fa28c49 native/windows-setup-registration/guardian-fresh-before-witness-role.cc)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-missing-uninstall-before-reply.h)" = b1fa248b9e634c0fc60eb0716c46696eb3ffc09d
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-missing-uninstall-before-reply.h)" = b1fa248b9e634c0fc60eb0716c46696eb3ffc09d
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-missing-uninstall-before-reply.h)" = "$(printf '100644 blob %s\t%s' b1fa248b9e634c0fc60eb0716c46696eb3ffc09d native/windows-setup-registration/guardian-missing-uninstall-before-reply.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-original-fresh-journal.h)" = 9c896ce1d467cf25d924e0fd24ee3cea5fd1aa1e
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-original-fresh-journal.h)" = 9c896ce1d467cf25d924e0fd24ee3cea5fd1aa1e
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-original-fresh-journal.h)" = "$(printf '100644 blob %s\t%s' 9c896ce1d467cf25d924e0fd24ee3cea5fd1aa1e native/windows-setup-registration/guardian-original-fresh-journal.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-package-physical-read.inc)" = 3aaa4b4b700a32187fb891cc787c6074ff256e81
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-package-physical-read.inc)" = 3aaa4b4b700a32187fb891cc787c6074ff256e81
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-package-physical-read.inc)" = "$(printf '100644 blob %s\t%s' 3aaa4b4b700a32187fb891cc787c6074ff256e81 native/windows-setup-registration/guardian-package-physical-read.inc)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/guardian-package-selection.h)" = e8be29fd896bf032965b9a7a5c6634650eeb1f22
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/guardian-package-selection.h)" = e8be29fd896bf032965b9a7a5c6634650eeb1f22
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/guardian-package-selection.h)" = "$(printf '100644 blob %s\t%s' e8be29fd896bf032965b9a7a5c6634650eeb1f22 native/windows-setup-registration/guardian-package-selection.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/private-generation-contract.h)" = fd8a2e71b2584bd47dd9e483514a03506e1a2c25
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/private-generation-contract.h)" = "$(printf '100644 blob %s\t%s' fd8a2e71b2584bd47dd9e483514a03506e1a2c25 native/windows-setup-registration/private-generation-contract.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/private-generation-decoder.h)" = fc464c0945372a8128a38359ddbfe9f8dacd680a
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/private-generation-decoder.h)" = fc464c0945372a8128a38359ddbfe9f8dacd680a
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/private-generation-decoder.h)" = "$(printf '100644 blob %s\t%s' fc464c0945372a8128a38359ddbfe9f8dacd680a native/windows-setup-registration/private-generation-decoder.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/private-generation-digest.h)" = 0ed0c883af16120a4c874860e9f102dc796e3bb9
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/private-generation-digest.h)" = 0ed0c883af16120a4c874860e9f102dc796e3bb9
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/private-generation-digest.h)" = "$(printf '100644 blob %s\t%s' 0ed0c883af16120a4c874860e9f102dc796e3bb9 native/windows-setup-registration/private-generation-digest.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/private-generation-journal-policy.h)" = 6d03dbcc01fda861105c68889b184e3080587a22
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/private-generation-journal-policy.h)" = "$(printf '100644 blob %s\t%s' 6d03dbcc01fda861105c68889b184e3080587a22 native/windows-setup-registration/private-generation-journal-policy.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/private-generation-witness.inc)" = 17f290a18efc1bbaaac992c54f427feb82490f2d
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/private-generation-witness.inc)" = 17f290a18efc1bbaaac992c54f427feb82490f2d
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/private-generation-witness.inc)" = "$(printf '100644 blob %s\t%s' 17f290a18efc1bbaaac992c54f427feb82490f2d native/windows-setup-registration/private-generation-witness.inc)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/public-readback-witness.cc)" = c66e63e77fc429f3572ce13f4909834e12399935
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/public-readback-witness.cc)" = c66e63e77fc429f3572ce13f4909834e12399935
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/public-readback-witness.cc)" = "$(printf '100644 blob %s\t%s' c66e63e77fc429f3572ce13f4909834e12399935 native/windows-setup-registration/public-readback-witness.cc)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/public-record-contract.h)" = 56daf07d8725590496f7718dba258a222b40cfa0
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/public-record-contract.h)" = "$(printf '100644 blob %s\t%s' 56daf07d8725590496f7718dba258a222b40cfa0 native/windows-setup-registration/public-record-contract.h)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/registry-key-name-observer.cc)" = 349996139840ec0c60202b4eefb8ba288af13203
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/registry-key-name-observer.cc)" = 349996139840ec0c60202b4eefb8ba288af13203
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/registry-key-name-observer.cc)" = "$(printf '100644 blob %s\t%s' 349996139840ec0c60202b4eefb8ba288af13203 native/windows-setup-registration/registry-key-name-observer.cc)"
+                  test "$(git rev-parse HEAD:native/windows-setup-registration/registry-key-name-observer.h)" = b800a86ceeba03764410c8b1e3f6870bd31b373f
+                  test "$(git hash-object --no-filters -- native/windows-setup-registration/registry-key-name-observer.h)" = b800a86ceeba03764410c8b1e3f6870bd31b373f
+                  test "$(git ls-tree HEAD -- native/windows-setup-registration/registry-key-name-observer.h)" = "$(printf '100644 blob %s\t%s' b800a86ceeba03764410c8b1e3f6870bd31b373f native/windows-setup-registration/registry-key-name-observer.h)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml)" .github/workflows/v060-windows-registration-guardian-missing-only-v4-role-adl-compile.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Compile exact missing-only v4 child role object only (never link or execute)
+              id: compile
+              timeout-minutes: 3
+              working-directory: registration-guardian-missing-only-v4-role-adl-compile-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try{
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH')){
+                      if(Test-Path ('Env:'+$n)){throw 'Compiler override'}
+                    }
+                    $build=Join-Path $env:RUNNER_TEMP ('HubGuardianMissingOnlyV4RoleAdlObject-'+$env:GITHUB_RUN_ID)
+                    if((Test-Path -LiteralPath $build) -or $build -match '[%!&|<>^"\r\n]'){throw 'Build'}
+                    $parent=Get-Item -LiteralPath $env:RUNNER_TEMP -Force
+                    if(-not $parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Build parent'}
+                    [IO.Directory]::CreateDirectory($build)|Out-Null
+                    function Plain([string]$p){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File'}
+                    }
+                    $phase='tools'
+                    $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $build 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $cl=Join-Path $vs ('VC/Tools/MSVC/'+$vc+'/bin/Hostx64/x64/cl.exe')
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    $source=Join-Path $PWD 'native/windows-setup-registration/guardian-fresh-before-witness-role.cc'
+                    foreach($p in @($cl,$dev,$cmd,$source)){Plain $p}
+                    $phase='source'
+                    $rows=@(
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-child-ingress-core.cc';blob='bea8f06e97cbff50a8c2bfdc03e15b1897aa9daf';sha='9bf7baa3ba4a66cd901bdb459c6c88a1cff1947d833a838fe91ea3b6d66fc23a';bytes=56537},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-child-ingress-wire.h';blob='c863b9a9b275de5f6575cb81717aa380cfa4e630';sha='e2d64be884e3df50af8e69ab80a0fd45d0a789875be81472034c4dd891af9e16';bytes=7610},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-fresh-before-reply.h';blob='43e6d9f4e32cdc6e8c669f1234d1788de4b2ba94';sha='775350b683a6d6771aeb889f955209984f4971b070bef6fa9ea88bec5337841f';bytes=3793},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-fresh-before-witness-role.cc';blob='b5c74ed76050a60a507a3d9572b9e8c23fa28c49';sha='e0f931a1a10fc6b0966d8b058f2c76e079fd5c2f9f0b5c4e31c3dca54f7e286f';bytes=25486},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-missing-uninstall-before-reply.h';blob='b1fa248b9e634c0fc60eb0716c46696eb3ffc09d';sha='75a64638ecce86cba820b6c628c763672f34939cc82cd360bb54d911859f71fa';bytes=3272},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-original-fresh-journal.h';blob='9c896ce1d467cf25d924e0fd24ee3cea5fd1aa1e';sha='d6f195b18fc41677683b5c60eea2578107d74aa6dc5948fe88d5a3fd4a72c0a9';bytes=5742},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-package-physical-read.inc';blob='3aaa4b4b700a32187fb891cc787c6074ff256e81';sha='77b4dae9705b90e253a5eb144061e58b21940462b4ebe27cde9ef2254985e685';bytes=8687},
+                      [pscustomobject]@{path='native/windows-setup-registration/guardian-package-selection.h';blob='e8be29fd896bf032965b9a7a5c6634650eeb1f22';sha='4b02dbd8303a30ac92a4b69704dd9387363e9d28cea4174c3b1a461d4694de5b';bytes=15027},
+                      [pscustomobject]@{path='native/windows-setup-registration/private-generation-contract.h';blob='fd8a2e71b2584bd47dd9e483514a03506e1a2c25';sha='acb231c4407561fa5d9a9060181ff945fc3d2a47b0c5893041ac67a7613a75c1';bytes=10437},
+                      [pscustomobject]@{path='native/windows-setup-registration/private-generation-decoder.h';blob='fc464c0945372a8128a38359ddbfe9f8dacd680a';sha='8d7731f5a1fa3976db5f165e24adb0751f7ae7e22f268c85b7dd686e88e5aa60';bytes=12221},
+                      [pscustomobject]@{path='native/windows-setup-registration/private-generation-digest.h';blob='0ed0c883af16120a4c874860e9f102dc796e3bb9';sha='2899ff1305b7daea24817cb7fc1f2d7cf226b12593429307512a38efb665710f';bytes=11218},
+                      [pscustomobject]@{path='native/windows-setup-registration/private-generation-journal-policy.h';blob='6d03dbcc01fda861105c68889b184e3080587a22';sha='925fa58b4e9953517937f9331529b2c37776845cd62c1ae8a0468be3a38018e8';bytes=8080},
+                      [pscustomobject]@{path='native/windows-setup-registration/private-generation-witness.inc';blob='17f290a18efc1bbaaac992c54f427feb82490f2d';sha='2dd4215531008de260d5d68e50a0dd49b304cf74201e24cc09105f4a8467cac3';bytes=12506},
+                      [pscustomobject]@{path='native/windows-setup-registration/public-readback-witness.cc';blob='c66e63e77fc429f3572ce13f4909834e12399935';sha='4fd6cab829129a43114e7df86b694c1d23a6f536eb66216b85311d0a291b1600';bytes=10782},
+                      [pscustomobject]@{path='native/windows-setup-registration/public-record-contract.h';blob='56daf07d8725590496f7718dba258a222b40cfa0';sha='bc547dc4cc93e455e8a56367c2971222e46d18362b04b0a04bd7c683e6abdb56';bytes=8550},
+                      [pscustomobject]@{path='native/windows-setup-registration/registry-key-name-observer.cc';blob='349996139840ec0c60202b4eefb8ba288af13203';sha='bd5f3fe94fe27b8d7ecf523a524fe1c2615d62bdf3b8beaf09ec447f7b34b97e';bytes=9766},
+                      [pscustomobject]@{path='native/windows-setup-registration/registry-key-name-observer.h';blob='b800a86ceeba03764410c8b1e3f6870bd31b373f';sha='0c4149c8bf59872c2016ffa18682d17febf10398c39698d71de8a41d9d96f7ed';bytes=1817}
+                    )
+                    if($rows.Count -ne 17){throw 'Source count'}
+                    $held=[Collections.Generic.List[object]]::new()
+                    function HeldSource([object]$r,[IO.FileStream]$stream,[string]$full){
+                      Plain $full
+                      if($stream.Length -ne $r.bytes -or (Get-Item -LiteralPath $full -Force).Length -ne $r.bytes){throw 'Source size'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$observed=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if($stream.Length -ne $r.bytes -or $observed -cne $r.sha -or
+                         (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.sha){throw 'Source bytes'}
+                      if((& git hash-object --no-filters -- $r.path).Trim() -cne $r.blob -or $LASTEXITCODE -ne 0){throw 'Source blob'}
+                    }
+                    foreach($r in $rows){
+                      $full=Join-Path $PWD $r.path;Plain $full
+                      $stream=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $held.Add([pscustomobject]@{row=$r;stream=$stream;full=$full})
+                      HeldSource $r $stream $full
+                    }
+                    if($held.Count -ne 17){throw 'Held source count'}
+                    $object=Join-Path $build 'missing-only-v4-role.obj';$command=Join-Path $build 'compile.cmd'
+                    $commands=@('@echo off',
+                      ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $build 'devcmd.log')+'" 2>&1'),
+                      'if errorlevel 1 exit /b 11','if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12','if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                      ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MT /W4 /WX /DUNICODE /D_UNICODE /Fo"'+$object+'" "'+$source+'"'),
+                      'if errorlevel 1 exit /b 21','exit /b 0') -join [Environment]::NewLine
+                    [IO.File]::WriteAllText($command,$commands,[Text.Encoding]::ASCII)
+                    $phase='command';Push-Location $build
+                    try{& $cmd /d /v:off /c $command *> (Join-Path $build 'compile.log');$code=$LASTEXITCODE}finally{Pop-Location}
+                    if($code -ne 0){
+                      switch($code){11{$phase='devcmd'}12{$phase='devcmd-target'}13{$phase='devcmd-host'}21{$phase='cl'}}
+                      throw 'Compile'
+                    }
+                    $phase='object';Plain $object;$length=(Get-Item -LiteralPath $object).Length
+                    if($length -lt 20 -or $length -gt 16777216){throw 'Object size'}
+                    $head=[IO.File]::OpenRead($object)
+                    try{
+                      if($head.Length -ne $length){throw 'Object changed'}
+                      $header=New-Object byte[] 20
+                      if($head.Read($header,0,20) -ne 20 -or [BitConverter]::ToUInt16($header,0) -ne 0x8664 -or
+                         [BitConverter]::ToUInt16($header,16) -ne 0){throw 'COFF x64'}
+                      $sections=[uint64][BitConverter]::ToUInt16($header,2)
+                      $sectionEnd=20L+40L*$sections
+                      if($sections -lt 1 -or $sections -gt 65279 -or $sectionEnd -gt $length){throw 'COFF section table'}
+                      $symbolsAt=[uint64][BitConverter]::ToUInt32($header,8)
+                      $symbols=[uint64][BitConverter]::ToUInt32($header,12)
+                      $symbolEnd=$symbolsAt+18L*$symbols
+                      if($symbols -lt 1 -or $symbolsAt -lt $sectionEnd -or $symbolEnd+4L -gt $length){throw 'COFF symbol table'}
+                      $head.Position=[long]$symbolEnd
+                      $sizeRaw=New-Object byte[] 4
+                      if($head.Read($sizeRaw,0,4) -ne 4){throw 'COFF string table'}
+                      $size=[uint64][BitConverter]::ToUInt32($sizeRaw,0)
+                      if($size -lt 4 -or $symbolEnd+$size -gt $length -or $head.Length -ne $length){throw 'COFF string table'}
+                    }finally{$head.Dispose()}
+                    $phase='source-readback'
+                    foreach($x in $held){HeldSource $x.row $x.stream $x.full}
+                    foreach($x in $held){$x.stream.Dispose()}
+                    if(@(Get-ChildItem -LiteralPath $build -File -Filter '*.exe').Count -ne 0){throw 'Unexpected executable'}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_PASS compileOnly=true linked=false executed=false'
+                  }catch{
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Observed object-only admission
+              if: ${{ always() && steps.compile.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only tools
+              if: ${{ always() && steps.compile.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only source
+              if: ${{ always() && steps.compile.outputs.phase == 'source' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only command
+              if: ${{ always() && steps.compile.outputs.phase == 'command' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only devcmd-target
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd-target' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only devcmd-host
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd-host' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only cl
+              if: ${{ always() && steps.compile.outputs.phase == 'cl' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only object
+              if: ${{ always() && steps.compile.outputs.phase == 'object' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only source-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'source-readback' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
+            - name: Observed object-only pass
+              if: ${{ always() && steps.compile.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_REGISTRATION_GUARDIAN_MISSING_ONLY_V4_OBJECT_STATUS_MATCH'
