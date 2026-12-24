@@ -2,6 +2,7 @@ import { linuxReviewArguments, runLinuxGuidedReview, finishLinuxReview } from '.
 import { linuxGuiPrompt, linuxTerminalPrompt } from './linux-setup-prompts';
 import { reviewLinuxAppDir, linuxReviewSourceRoot } from './linux-setup-review';
 import { physicalFS } from './physical-fs';
+import type { ActualSingletonObservation } from '../tests/native/windows-registration-fresh-review-dormant';
 import {
     unlinkOwnedFile,
     removeOwnedDirectory,
@@ -246,6 +247,10 @@ export async function setupWorkerMain(
     try {
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
+        // Isolated fresh-only diagnostic source variant: do not enter
+        // any original repair/update/recovery/remove/finalize/launch effect.
+        if (!['probe', 'install'].includes(request.operation))
+            throw Error('SETUP_GUARDIAN_FRESH_REVIEW_REFUSED');
         const elevated = ps(
             '$principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent());$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
         );
@@ -256,6 +261,7 @@ export async function setupWorkerMain(
             desktop = app.getPath('desktop');
         await assertPlainAncestors(path.join(path.dirname(requestPath), 'worker-state-'));
         const scratch = await mkdtemp(path.join(path.dirname(requestPath), 'worker-state-'));
+        let guardianSingletonObservation: ((acceptedRoot: string) => ActualSingletonObservation) | undefined;
         if (!['probe', 'launch'].includes(request.operation)) {
             // Use the already-qualified native per-profile singleton for per-root setup serialization.
             // This setup-only namespace never reuses a normal app/report profile.
@@ -267,6 +273,24 @@ export async function setupWorkerMain(
             app.setPath('userData', lockProfile);
             if (!app.requestSingleInstanceLock())
                 throw Error('Another setup worker is using this installation.');
+            // Same actual app, original captured acquired profile/key.
+            // Internal engine observation, not a JS/native authority claim.
+            guardianSingletonObservation = (acceptedRoot) => {
+                const actualKey = createHash('sha256')
+                    .update(path.resolve(acceptedRoot).toLowerCase())
+                    .digest('hex');
+                const currentUserData = app.getPath('userData');
+                const held = app.hasSingleInstanceLock();
+                if (actualKey !== lockKey || currentUserData !== lockProfile || !held)
+                    throw Error('SETUP_GUARDIAN_FRESH_REVIEW_REFUSED');
+                return Object.freeze({
+                    acquiredKey: lockKey,
+                    acquiredProfile: lockProfile,
+                    appData,
+                    currentUserData,
+                    held,
+                });
+            };
         } else app.setPath('userData', scratch);
         app.setPath('sessionData', scratch);
         await app.whenReady();
@@ -482,7 +506,7 @@ export async function setupWorkerMain(
                 return owned;
             },
         };
-        const engine = new SetupTransaction(context);
+        const engine = new SetupTransaction(context, guardianSingletonObservation);
         if (request.operation === 'probe') {
             const probe = await engine.probe(request.root);
             await respond({
