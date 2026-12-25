@@ -1,0 +1,404 @@
+name: Static XRes helper build provenance (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-xres-static-build-optimized-20261225]
+permissions:
+    contents: read
+    id-token: write
+    attestations: write
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-xres-static-build-optimized-20261225' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact direct frozen source boundary
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_REF" = refs/heads/ci/v060-xres-static-build-optimized-20261225
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xres-static-build-only.yml@refs/heads/ci/v060-xres-static-build-optimized-20261225'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-xres-static-build-only.yml tests/fixtures/appimage-offline-x11-owner.c tests/fixtures/v060-xres-static-build-only.py)
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(sha256sum tests/fixtures/appimage-offline-x11-owner.c | cut -d' ' -f1)" = e2253b7081d5a96bc4b640ef340824e2fe30eb4c840cffeef9359fa7b66f331c
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-xres-static-build-only.py)" = f0b222d3e723b06ec45662b425b98fdd79f8677d
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-static-build-only.py)" = f0b222d3e723b06ec45662b425b98fdd79f8677d
+                  test "$(sha256sum tests/fixtures/v060-xres-static-build-only.py | cut -d' ' -f1)" = 0af2b7e967081dacb903656526fa6d8c59eb12274af15ce472e450052c75eecd
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-xres-static-build-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-xres-static-build-only.yml)"
+            - name: Stock preflight, one exact public body, one frozen helper compile
+              id: build
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-static-build-only.py)" = f0b222d3e723b06ec45662b425b98fdd79f8677d
+            - name: Verify exact finite status reader source
+              id: status_source
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(sha256sum tests/fixtures/appimage-offline-x11-owner.c | cut -d' ' -f1)" = e2253b7081d5a96bc4b640ef340824e2fe30eb4c840cffeef9359fa7b66f331c
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-xres-static-build-only.py)" = f0b222d3e723b06ec45662b425b98fdd79f8677d
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-static-build-only.py)" = f0b222d3e723b06ec45662b425b98fdd79f8677d
+                  test "$(sha256sum tests/fixtures/v060-xres-static-build-only.py | cut -d' ' -f1)" = 0af2b7e967081dacb903656526fa6d8c59eb12274af15ce472e450052c75eecd
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-xres-static-build-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-xres-static-build-only.yml)"
+            - name: Finite completed milestone stock-preflight
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone stock-preflight
+            - name: Finite completed milestone body-pinned
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone body-pinned
+            - name: Finite completed milestone selected-inputs
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone selected-inputs
+            - name: Finite completed milestone actual-header
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone actual-header
+            - name: Finite completed milestone link-zero
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone link-zero
+            - name: Finite completed milestone helper-verified
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone helper-verified
+            - name: Finite completed milestone subjects-verified
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone subjects-verified
+            - name: Finite completed milestone complete
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status milestone complete
+            - name: Finite request call entered (not a wire receipt)
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status entered body
+            - name: Finite link call entered (not a compiler receipt)
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status entered compile
+            - name: No finite refusal phase authorization
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal authorization
+            - name: No finite refusal phase stock-initial
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-initial
+            - name: No finite refusal phase stock-protection
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-protection
+            - name: No finite refusal phase stock-packages
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-packages
+            - name: No finite refusal phase stock-tools
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-tools
+            - name: No finite refusal phase stock-binutils-private-edge
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-binutils-private-edge
+            - name: No finite refusal phase stock-gcc-metadata
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-gcc-metadata
+            - name: No finite refusal phase stock-header-dependencies
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-header-dependencies
+            - name: No finite refusal phase stock-final-rechecks
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal stock-final-rechecks
+            - name: No finite refusal phase signed-body-request
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal signed-body-request
+            - name: No finite refusal phase signed-body-stage
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal signed-body-stage
+            - name: No finite refusal phase signed-body-framing
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal signed-body-framing
+            - name: No finite refusal phase control-data-selection
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal control-data-selection
+            - name: No finite refusal phase selected-input-stage
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal selected-input-stage
+            - name: No finite refusal phase actual-header-input-custody
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-input-custody
+            - name: No finite refusal phase actual-header-dep-child
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-dep-child
+            - name: No finite refusal phase actual-header-dep-grammar
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-dep-grammar
+            - name: No finite refusal phase actual-header-paths
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-paths
+            - name: No finite refusal phase actual-header-occurrences
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-occurrences
+            - name: No finite refusal phase actual-header-stock-paths
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-stock-paths
+            - name: No finite refusal phase actual-header-stock-subset
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-stock-subset
+            - name: No finite refusal phase actual-header-readback
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal actual-header-readback
+            - name: No finite refusal phase single-frozen-c-compile-link
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal single-frozen-c-compile-link
+            - name: No finite refusal phase helper-structural-readback
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal helper-structural-readback
+            - name: No finite refusal phase manifest-and-subject-readback
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal manifest-and-subject-readback
+            - name: No finite refusal phase subject-output
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status no-refusal subject-output
+            - name: Exact terminal complete status required
+              if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.status_source.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-static-build-only.py --check-status outcome complete
+            - name: Attest exact helper and manifest subjects only
+              if: ${{ success() && steps.build.outcome == 'success' && steps.status_source.outcome == 'success' }}
+              uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+              with:
+                  subject-path: |
+                      ${{ runner.temp }}/hub-xres-static-build/offline-x11-owner
+                      ${{ runner.temp }}/hub-xres-static-build/build-manifest.json
+                  push-to-registry: false
+                  create-storage-record: false
+                  show-summary: false
+            - name: Read back both exact attested subject digests
+              shell: bash
+              env:
+                  HELPER_SHA: ${{ steps.build.outputs.helper_sha256 }}
+                  MANIFEST_SHA: ${{ steps.build.outputs.manifest_sha256 }}
+              run: |
+                  set -euo pipefail
+                  [[ "$HELPER_SHA" =~ ^[0-9a-f]{64}$ && "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-xres-static-build/offline-x11-owner" && test ! -L "$RUNNER_TEMP/hub-xres-static-build/offline-x11-owner"
+                  test -f "$RUNNER_TEMP/hub-xres-static-build/build-manifest.json" && test ! -L "$RUNNER_TEMP/hub-xres-static-build/build-manifest.json"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-xres-static-build/offline-x11-owner" | cut -d' ' -f1)" = "$HELPER_SHA"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-xres-static-build/build-manifest.json" | cut -d' ' -f1)" = "$MANIFEST_SHA"
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-static-build-only.py)" = f0b222d3e723b06ec45662b425b98fdd79f8677d
+                  printf '%s\n' 'HUB_XRES_STATIC_PROVENANCE_SUBJECTS_READBACK_OK'
