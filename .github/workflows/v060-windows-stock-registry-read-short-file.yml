@@ -1,0 +1,254 @@
+name: v0.6.0 corrected short-file stock registry read latency
+on:
+  push:
+    branches:
+      - ci/v060-windows-stock-registry-read-short-file-20261226
+permissions:
+  contents: read
+jobs:
+  registry-read:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-stock-registry-read-short-file-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - name: Check out exact source-only candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Reverify exact admitted dormant source and pure controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          $phase='context'
+          function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
+          function ReadExact([string]$name,[int]$size,[string]$hash,[string]$blob){
+              $p=Join-Path $env:GITHUB_WORKSPACE $name
+              $i=Get-Item -LiteralPath $p -Force
+              Need (-not $i.PSIsContainer -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.Length -eq $size)
+              $f=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+              try{
+                Need ($f.Length -eq $size);$b=[byte[]]::new($size);$at=0
+                while($at -lt $size){$n=$f.Read($b,$at,$size-$at);Need ($n -gt 0);$at+=$n}
+                Need ($f.ReadByte() -eq -1)
+                Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)).ToLowerInvariant() -ceq $hash)
+                $head=(& git rev-parse ("HEAD:"+$name) 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $blob)
+                $prefix=[Text.Encoding]::ASCII.GetBytes("blob "+$b.Length+[char]0)
+                Need ([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]($prefix+$b))).ToLowerInvariant() -ceq $blob)
+                return [Text.UTF8Encoding]::new($false,$true).GetString($b)
+              }finally{$f.Dispose()}
+          }
+          function Parse([string]$src){
+              $tok=$null;$errors=$null
+              $ast=[System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tok,[ref]$errors)
+              Need ($errors.Count -eq 0);return $ast
+          }
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
+                  $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-registry-read-short-file-20261226' -and
+                  $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+                  $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $PSVersionTable.PSVersion.Major -ge 7 -and
+                  [Environment]::Is64BitProcess -and $env:GITHUB_SHA -cmatch '^[a-f0-9]{40}$' -and
+                  (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+                  $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-registry-read-short-file.yml@'+$env:GITHUB_REF))
+            $eventItem=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force
+            Need (-not $eventItem.PSIsContainer -and -not ($eventItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $eventItem.Length -gt 0 -and $eventItem.Length -le 131072)
+            $e=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+            Need ($e.created -is [bool] -and $e.created -and $e.deleted -is [bool] -and -not $e.deleted -and $e.before -ceq ('0'*40) -and
+                  $e.after -ceq $env:GITHUB_SHA -and $e.ref -ceq $env:GITHUB_REF -and $e.repository.id -eq 1405501450 -and
+                  $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private)
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parent=(& git rev-parse 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $parent -ceq '2fa5f6feaed7807de40efb1fbe8b31b4c5ad78d6')
+            $parentTree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $parentTree -ceq '88c733325f201b49334ca4cfb14312a0b48b7e6c')
+            $dormant=(& git rev-parse 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dormant -ceq 'ecf4085db380c1641a01a4c439bedf99040cf5b0')
+            $dormantTree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dormantTree -ceq 'be2d2dd6369f5adee3bbf7495c5a009608e7e245')
+            $frozen=(& git rev-parse 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozen -ceq '25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $tree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            # Prior dormant run 51838359028/job160263100659 PASS; active run 51838934262/job160264932072 controller refused, no observed read.
+            $diff=@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null)
+            Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 3)
+            $expected=@("A`t.github/workflows/v060-windows-stock-registry-read-short-file.yml",
+                        "M`ttests/native/windows-stock-registry-read/KtmCustody.cs",
+                        "M`ttests/native/windows-stock-registry-read/run.ps1")
+            for($i=0;$i -lt $expected.Count;$i++){Need ($diff[$i] -ceq $expected[$i])}
+            $priorWorkflow=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-stock-registry-read-latency.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorWorkflow -ceq '5adae51777bf585066b4264a02e268f06a54060e')
+            $priorHost=(& git rev-parse 'HEAD^:tests/native/windows-stock-registry-read/run.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorHost -ceq '9a6629f02deaafca7aa152bf1d4e13997752ab7a')
+            $priorKtm=(& git rev-parse 'HEAD^:tests/native/windows-stock-registry-read/KtmCustody.cs' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorKtm -ceq '176a3370876e12356f6284e2aa26e21b241b2c1c')
+            $changes=@(& git status --porcelain --untracked-files=all 2>$null);Need ($LASTEXITCODE -eq 0 -and $changes.Count -eq 0)
+            $phase='pins'
+            $driver=ReadExact 'tests/native/windows-stock-registry-read/driver.ps1' 7094 '135addff21e4f885905c800b4e123dd1f5120162ae71445a54d652744a9a3951' 'a6b26c67f60671f791448f613e93406fe091f990'
+            $hostSource=ReadExact 'tests/native/windows-stock-registry-read/run.ps1' 15756 'e1790af45d9aac226561e263b858d515cbb411e3cd4889c5f62c57d20b4f74c1' '9eea510da0b5769359b90102d62d9123e892f549'
+            $null=ReadExact 'tests/native/windows-stock-registry-read/KtmCustody.cs' 14744 '8b7d1e938114ddf6aee4420501a700b6c530ad00416cd5c5afba93db8d3c4425' 'ad8705ab072af52d4bb53621985ecc3ba8faa5e4'
+            $null=ReadExact 'tests/hosted-windows-standard-downloader/TargetToken.cs' 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9' 'd6c0664988e18ac96849bcdf5cac09a94a452c8b'
+            Need ([Regex]::Matches($hostSource,'(?m)^\$ownerStockRegistryReadApproved=\$true$').Count -eq 1 -and
+                  [Regex]::Matches($hostSource,'(?m)^\$ownerStockRegistryReadApproved=\$false$').Count -eq 0)
+            $original=$hostSource.Replace('$ownerStockRegistryReadApproved=$true','$ownerStockRegistryReadApproved=$false')
+            Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.UTF8Encoding]::new($false,$true).GetBytes($original))).ToLowerInvariant() -ceq 'e901c8f7ac2f71f2931a869eb7f9bf5e5476558fca844beda33622969e88e913')
+            $phase='ast'
+            $ast=Parse $driver;$hostAst=Parse $hostSource
+            $literal=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.StringConstantType -eq [System.Management.Automation.Language.StringConstantType]::SingleQuotedHereString},$true))
+            Need ($literal.Count -eq 1)
+            $null=Parse $literal[0].Value
+            $phase='marker-controls'
+            $needFn=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Need'},$true))
+            $markerFn=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Marker'},$true))
+            Need ($needFn.Count -eq 1 -and $markerFn.Count -eq 1)
+            $tail=@'
+          function Invoke-HubPureMarker([string]$s){$b=[Text.Encoding]::ASCII.GetBytes($s);Marker ([pscustomobject]@{buf=$b;at=$b.Length})}
+          function Assert-HubPureMarkerRefusal([string]$s){$refused=$false;try{$null=Invoke-HubPureMarker $s}catch{$refused=$true};Need $refused}
+          $q="`r`n"
+          $a='P0_SCRIPT_ENTER'+$q+'P1_OPEN_PENDING'+$q
+          $n=$a+'P2_OPEN_ABSENT'+$q
+          $p=$a+'P2_OPEN_PRESENT'+$q
+          $full=$n+'P3_ENUM_SKIPPED'+$q+'P6_RESULT_PENDING'+$q+'P7_RESULT_WRITTEN'+$q+'P8_SCRIPT_END'+$q
+          Need ((Invoke-HubPureMarker '') -ceq 'NONE')
+          Need ((Invoke-HubPureMarker ('P0_SCRIPT_ENTER'+$q)) -ceq 'P0_SCRIPT_ENTER')
+          Need ((Invoke-HubPureMarker ($a+'P2_OPEN_PR')) -ceq 'P1_OPEN_PENDING')
+          Need ((Invoke-HubPureMarker ($a+'P2_OPEN_AB')) -ceq 'P1_OPEN_PENDING')
+          Need ((Invoke-HubPureMarker $n) -ceq 'P2_OPEN_ABSENT')
+          Need ((Invoke-HubPureMarker $p) -ceq 'P2_OPEN_PRESENT')
+          Need ((Invoke-HubPureMarker ($p+'P5_KEY_CLOSED'+$q)) -ceq 'P5_KEY_CLOSED')
+          Need ((Invoke-HubPureMarker $full) -ceq 'P8_SCRIPT_END')
+          Assert-HubPureMarkerRefusal ('P1_OPEN_PENDING'+$q)
+          Assert-HubPureMarkerRefusal ($a+'P2_OPEN_OTHER'+$q)
+          Assert-HubPureMarkerRefusal ($n+'P0_SCRIPT_ENTER'+$q)
+          Assert-HubPureMarkerRefusal ($p+'P3_ENUM_SKIPPED'+$q)
+          Assert-HubPureMarkerRefusal ($n+'P5_KEY_CLOSED'+$q)
+          Assert-HubPureMarkerRefusal ($full+'P8_SCRIPT_END'+$q)
+          Assert-HubPureMarkerRefusal ($a+'P2_OPEN_PRESENTX')
+          Assert-HubPureMarkerRefusal ('P0_SCRIPT_ENTER'+"`n")
+          Assert-HubPureMarkerRefusal ($full+'unexpected')
+          Assert-HubPureMarkerRefusal ($a+'P2_OPEN_PRESENT'+$q+'P5_KEY_CLOSED'+$q+'P7_RESULT_WRITTEN'+$q)
+          '@
+            $pure=[scriptblock]::Create($needFn[0].Extent.Text+"`n"+$markerFn[0].Extent.Text+"`n"+$tail)
+            & $pure
+            $units=@($hostAst.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'CommandUnits'},$true))
+            Need ($units.Count -eq 1)
+            $unitsTests=@'
+          function Assert-HubUnitsRefusal($argsList){$refused=$false;try{$null=CommandUnits $argsList}catch{$refused=$true};Need $refused}
+          Need ((CommandUnits @('C:\a.exe','-File','C:\my file.ps1')) -eq 34)
+          Need ((CommandUnits @('x','a')) -eq 6)
+          Need ((CommandUnits @('x',('a'*1019))) -eq 1024)
+          Need ((CommandUnits @('x',('a'*1020))) -gt 1024)
+          Assert-HubUnitsRefusal @('x','')
+          Assert-HubUnitsRefusal @('x','a"b')
+          Assert-HubUnitsRefusal @('x','a\')
+          Assert-HubUnitsRefusal @('x',"a`tb")
+          Assert-HubUnitsRefusal @('x',"a`n")
+          Assert-HubUnitsRefusal @('x')
+          '@
+            & ([scriptblock]::Create($needFn[0].Extent.Text+"`n"+$units[0].Extent.Text+"`n"+$unitsTests))
+            [Console]::WriteLine('HUB_STOCK_REGISTRY_SHORT_FILE_PREFLIGHT_OK ast=3 pure=28 effects=false')
+          }catch{
+            [Console]::WriteLine('HUB_STOCK_REGISTRY_SHORT_FILE_PREFLIGHT_REFUSED phase='+$phase)
+            exit 1
+          }
+      - name: Observe exactly one isolated stock registry read
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'host-wrapper-refused'}}
+          function Park{while($true){Start-Sleep -Seconds 10}}
+          function Reader($s){[pscustomobject]@{stream=$s;buf=[byte[]]::new(513);at=0;task=$null;done=$false}}
+          function Pump($r){
+            if($r.done){return}
+            if($null -ne $r.task -and $r.task.IsCompleted){
+              $n=$r.task.GetAwaiter().GetResult();$r.task=$null
+              if($n -eq 0){$r.done=$true;return}
+              $r.at+=$n;Need ($r.at -lt $r.buf.Length)
+            }
+            if($null -eq $r.task){$r.task=$r.stream.ReadAsync($r.buf,$r.at,$r.buf.Length-$r.at)}
+          }
+          $attempted=$false;$phase='preflight'
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and
+                  $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-registry-read-short-file-20261226' -and
+                  $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+                  (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+                  $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64')
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parent=(& git rev-parse 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $parent -ceq '2fa5f6feaed7807de40efb1fbe8b31b4c5ad78d6')
+            $name='tests/native/windows-stock-registry-read/run.ps1'
+            $blob=(& git rev-parse ("HEAD:"+$name) 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq '9eea510da0b5769359b90102d62d9123e892f549')
+            $hostFile=Join-Path $env:GITHUB_WORKSPACE $name
+            $item=Get-Item -LiteralPath $hostFile -Force
+            Need (-not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -eq 15756)
+            $source=[IO.File]::Open($hostFile,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            $bytes=[byte[]]::new(15756);$at=0
+            while($at -lt $bytes.Length){$n=$source.Read($bytes,$at,$bytes.Length-$at);Need ($n -gt 0);$at+=$n}
+            Need ($source.Length -eq $bytes.Length -and $source.ReadByte() -eq -1 -and
+                  [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ceq 'e1790af45d9aac226561e263b858d515cbb411e3cd4889c5f62c57d20b4f74c1')
+            $pwsh=(Get-Process -Id $PID).Path;$p=Get-Item -LiteralPath $pwsh -Force
+            Need (-not $p.PSIsContainer -and -not ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                  $p.Name -ieq 'pwsh.exe' -and $pwsh.StartsWith(($env:ProgramFiles+'\PowerShell\'),[StringComparison]::OrdinalIgnoreCase))
+            $sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
+            Need ($sys -match '^[A-Z]:\\Windows\\System32$')
+            $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$pwsh;$psi.WorkingDirectory=$env:GITHUB_WORKSPACE;$psi.UseShellExecute=$false
+            $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+            foreach($arg in @('-NoLogo','-NoProfile','-NonInteractive','-File',$hostFile)){$psi.ArgumentList.Add($arg)}
+            $psi.Environment.Clear()
+            foreach($key in @('GITHUB_REPOSITORY','GITHUB_REPOSITORY_ID','GITHUB_REF','GITHUB_EVENT_NAME','GITHUB_RUN_ATTEMPT','GITHUB_SHA',
+                               'GITHUB_EVENT_PATH','GITHUB_WORKSPACE','GITHUB_WORKFLOW_SHA','GITHUB_WORKFLOW_REF','RUNNER_ENVIRONMENT','RUNNER_OS','RUNNER_ARCH',
+                               'ProgramFiles','ProgramData','COMPUTERNAME','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA',
+                               'SystemDrive','HOMEDRIVE','HOMEPATH','USERNAME','USERDOMAIN')){
+              $value=[Environment]::GetEnvironmentVariable($key,'Process');Need (-not [string]::IsNullOrEmpty($value))
+              $psi.Environment[$key]=$value
+            }
+            $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win
+            $psi.Environment['PATH']=([IO.Path]::GetDirectoryName($pwsh)+';'+$sys+';'+$win)
+            $psi.Environment['ComSpec']=$sys+'\cmd.exe'
+            $psi.Environment['PSModulePath']=([IO.Path]::GetDirectoryName($pwsh)+'\Modules;'+$sys+'\WindowsPowerShell\v1.0\Modules')
+            $phase='launch';$attempted=$true;$proc=[Diagnostics.Process]::Start($psi);Need ($null -ne $proc)
+            $hold=$proc.SafeHandle;Need (-not $hold.IsInvalid -and -not $hold.IsClosed)
+            $id=$proc.Id;$ptr=$hold.DangerousGetHandle();$proc.StandardInput.Close()
+            $out=Reader $proc.StandardOutput.BaseStream;$err=Reader $proc.StandardError.BaseStream
+            $phase='closure';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*780)
+            $lineCount=0;$bound=$false;$grant=$false;$complete=$false
+            while([Diagnostics.Stopwatch]::GetTimestamp() -lt $until){
+              Pump $out;Pump $err
+              $str=[Text.Encoding]::ASCII.GetString($out.buf,0,$out.at)
+              $lines=$str.Split([string[]]@("`r`n"),[StringSplitOptions]::None)
+              while($lineCount -lt $lines.Count-1){
+                Need (-not $complete -and $lineCount -lt 3)
+                $line=$lines[$lineCount];$lineCount++
+                if($line -cmatch '^HUB_STOCK_REGISTRY_HOST_COMMAND_BOUND units=([1-9][0-9]{0,3})$'){
+                  $units=[int]$Matches[1];Need (-not $bound -and -not $grant -and $lineCount -eq 1 -and $units -le 1024)
+                  $bound=$true;[Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_COMMAND_BOUND units='+$units);continue
+                }
+                if($line -ceq 'HUB_STOCK_REGISTRY_HOST_GRANT_COMPLETE'){
+                  Need ($bound -and -not $grant -and $lineCount -eq 2)
+                  $grant=$true;[Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_GRANT_COMPLETE');continue
+                }
+                if($line -cmatch '^HUB_STOCK_REGISTRY_HOST_READ_REFUSED phase=(admission|read) last=(NONE|P0_SCRIPT_ENTER|P1_OPEN_PENDING|P2_OPEN_ABSENT|P2_OPEN_PRESENT|P3_ENUM_SKIPPED|P5_KEY_CLOSED|P6_RESULT_PENDING|P7_RESULT_WRITTEN|P8_SCRIPT_END)$'){
+                  Need $grant
+                  [Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_READ_REFUSED phase='+$Matches[1]+' last='+$Matches[2]);Park
+                }
+                if($line -cmatch '^HUB_STOCK_REGISTRY_HOST_REFUSED phase=(admission|account|stage-create|stage-acl|stage-copy|stage-pin|controller-config|direct-start|handle-pipe|token-query|token-identity|loaded-query|loaded-profile|profile-physical|child-live|grant-write|grant-flush|grant-close|credential-dispose|read|stage-close|cleanup)$'){
+                  [Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_REFUSED phase='+$Matches[1]);Park
+                }
+                Need ($line -ceq 'HUB_STOCK_REGISTRY_HOST_COMPLETE absent=true enum=skipped retired=zero installation=false' -and $bound -and $grant -and $lineCount -eq 3)
+                $complete=$true
+              }
+              if($out.done -and $err.done -and $proc.HasExited){break}
+              Start-Sleep -Milliseconds 50
+            }
+            Need ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until -and $out.done -and $err.done -and $proc.HasExited -and $err.at -eq 0)
+            $proc.WaitForExit()
+            Need ($proc.ExitCode -eq 0 -and $proc.Id -eq $id -and $proc.Handle -eq $ptr -and $hold.DangerousGetHandle() -eq $ptr)
+            Need ($bound -and $grant -and $complete -and $lineCount -eq 3 -and $lines.Count -eq 4 -and $lines[3] -ceq '')
+            $proc.StandardOutput.Close();$proc.StandardError.Close();$proc.Dispose();Need ($hold.IsClosed)
+            $source.Position=0;$after=[byte[]]::new(15756);$at=0
+            while($at -lt $after.Length){$n=$source.Read($after,$at,$after.Length-$at);Need ($n -gt 0);$at+=$n}
+            Need ($source.ReadByte() -eq -1 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($after)).ToLowerInvariant() -ceq 'e1790af45d9aac226561e263b858d515cbb411e3cd4889c5f62c57d20b4f74c1' -and
+                  (Get-FileHash -LiteralPath $hostFile -Algorithm SHA256).Hash.ToLowerInvariant() -ceq 'e1790af45d9aac226561e263b858d515cbb411e3cd4889c5f62c57d20b4f74c1')
+            $source.Dispose()
+            Need ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)
+            [Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_COMPLETE absent=true enum=skipped retired=zero installation=false')
+          }catch{
+            [Console]::WriteLine('HUB_STOCK_REGISTRY_WRAPPER_REFUSED phase='+$phase)
+            if($attempted){Park}
+            exit 1
+          }

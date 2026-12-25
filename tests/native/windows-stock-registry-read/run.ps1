@@ -27,10 +27,19 @@ function Pump($r){
 }
 function Reader($s){[pscustomobject]@{stream=$s;buf=[byte[]]::new(257);at=0;task=$null;done=$false}}
 function Live{Need ([KtmFixtureClock]::Now() -lt $deadline)}
+function CommandUnits([string[]]$all){
+  Need ($all.Count -ge 2)
+  foreach($arg in $all){Need ($arg -cmatch '\A[\x20-\x7e]+\z' -and $arg -notmatch '["\\]$' -and -not $arg.Contains('"'))}
+  # .NET BuildCommandLine always quotes executable; ArgumentList quotes only
+  # whitespace-containing arguments here: quotes/control/trailing slash excluded.
+  $n=$all[0].Length+3
+  foreach($arg in $all[1..($all.Count-1)]){$n+=1+$arg.Length;if($arg.Contains(' ')){$n+=2}}
+  return $n
+}
 $phase='admission';$admitted=$false;$accountAttempt=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-registry-read-latency-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-registry-read-short-file-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
         $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and
         $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::UserInteractive -and $PSVersionTable.PSVersion.Major -ge 7 -and
         $env:GITHUB_SHA -cmatch '^[a-f0-9]{40}$' -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $PSScriptRoot -ceq (Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-stock-registry-read'))
@@ -39,10 +48,10 @@ try{
         $e.before -ceq ('0'*40) -and $e.after -ceq $env:GITHUB_SHA -and $e.ref -ceq $env:GITHUB_REF -and
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
-        $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-registry-read-latency.yml@'+$env:GITHUB_REF))
+        $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-registry-read-short-file.yml@'+$env:GITHUB_REF))
   $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 7094 '135addff21e4f885905c800b4e123dd1f5120162ae71445a54d652744a9a3951'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 14884 '7376d00281f89c6e717060d78ff4b57bcf122f967f621e46419131f57636d012'
+  $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 14744 '8b7d1e938114ddf6aee4420501a700b6c530ad00416cd5c5afba93db8d3c4425'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
   $deadline=[KtmFixtureClock]::Now()+[uint64]720000
@@ -63,15 +72,51 @@ try{
   Need ([KtmFixtureProfile]::HiveAbsentBefore($sid,$deadline));Live
   $candidate=[Guid]::NewGuid().ToString('D')
   Need ($candidate -cmatch '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$')
-  $cmd="& {"+[Text.UTF8Encoding]::new($false,$true).GetString($driver)+"} -ExpectedSid '$sid' -ExpectedProfile '$profile' -Candidate '$candidate'"
-  $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
-  Need ($encoded.Length -lt 30000)
-  $phase='controller'
+  $phase='stage-create';$stage=Join-Path $env:ProgramData ('HubStockReadCI-'+[Guid]::NewGuid().ToString('N'))
+  Need ([IO.Path]::IsPathFullyQualified($stage) -and [IO.Path]::GetFullPath($stage) -ceq $stage -and $stage -notmatch '[\x00-\x1f''"]' -and -not (Test-Path -LiteralPath $stage))
+  Live;$stageItem=New-Item -ItemType Directory -Path $stage;Live
+  Need ($stageItem.PSIsContainer -and -not ($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $stageItem.FullName -ceq $stage)
+  $owner=[Security.Principal.WindowsIdentity]::GetCurrent().User;$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+  Need ($owner -ne $account.SID -and $owner -ne $system)
+  $phase='stage-acl'
+  $acl=[Security.AccessControl.DirectorySecurity]::new();$acl.SetOwner($owner);$acl.SetAccessRuleProtection($true,$false)
+  foreach($principal in @($owner,$system,$account.SID)){
+    $rights=if($principal -eq $account.SID){'ReadAndExecute'}else{'FullControl'}
+    $rule=[Security.AccessControl.FileSystemAccessRule]::new($principal,$rights,'ContainerInherit,ObjectInherit','None','Allow')
+    $acl.AddAccessRule($rule)
+  }
+  Live;Set-Acl -LiteralPath $stage -AclObject $acl;Live
+  function VerifyStageAcl{
+    Live;$actualAcl=Get-Acl -LiteralPath $stage;Live
+    $rules=@($actualAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    Need ($actualAcl.AreAccessRulesProtected -and $actualAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq $owner.Value -and $rules.Count -eq 3)
+    foreach($principal in @($owner,$system,$account.SID)){
+      $a=@($rules|Where-Object{$_.IdentityReference.Value -ceq $principal.Value})
+      $rights=if($principal -eq $account.SID){[Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [Security.AccessControl.FileSystemRights]::Synchronize}else{[Security.AccessControl.FileSystemRights]::FullControl}
+      Need ($a.Count -eq 1 -and -not $a[0].IsInherited -and $a[0].AccessControlType -eq 'Allow' -and $a[0].FileSystemRights -eq $rights -and
+          $a[0].InheritanceFlags -eq ([Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit) -and $a[0].PropagationFlags -eq 'None')
+    }
+  }
+  VerifyStageAcl
+  $phase='stage-copy';$stagedDriver=Join-Path $stage 'driver.ps1'
+  Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+  try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
+  $phase='stage-pin'
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(7094),[string[]]@('135addff21e4f885905c800b4e123dd1f5120162ae71445a54d652744a9a3951'));Live
+  $pin.Recheck();VerifyStageAcl
+  $phase='controller-config'
+  # No source bytes in the credentialed command line. All literal arguments
+  # are ASCII, contain no quotes/control chars, and are quoted conservatively.
+  $arguments=@('-NoLogo','-NoProfile','-NonInteractive','-File',$stagedDriver,'-ExpectedSid',$sid,'-ExpectedProfile',$profile,'-Candidate',$candidate)
+  $all=@($pwsh)+$arguments
+  $length=CommandUnits $all
+  Need ($length -le 1024)
+  [Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_COMMAND_BOUND units='+$length)
   $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$pwsh;$start.UseShellExecute=$false
-  $start.WorkingDirectory=[Environment]::SystemDirectory;$start.UserName=$name;$start.Domain=$env:COMPUTERNAME
+  $start.WorkingDirectory=$stage;$start.UserName=$name;$start.Domain=$env:COMPUTERNAME
   $start.Password=$password;$start.LoadUserProfile=$true
   $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
-  $start.Arguments='-NoLogo -NoProfile -NonInteractive -EncodedCommand '+$encoded
+  foreach($arg in $arguments){$start.ArgumentList.Add($arg)}
   $start.Environment.Clear();$sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
   Need ($sys -match '^[A-Z]:\\Windows\\System32$')
   $start.Environment['SystemRoot']=$win;$start.Environment['WINDIR']=$win;$start.Environment['PATH']=([IO.Path]::GetDirectoryName($pwsh)+';'+$sys+';'+$win)
@@ -79,24 +124,29 @@ try{
   $start.Environment['APPDATA']=$profile+'\AppData\Roaming';$start.Environment['LOCALAPPDATA']=$profile+'\AppData\Local'
   $start.Environment['TEMP']=$profile+'\AppData\Local\Temp';$start.Environment['TMP']=$start.Environment['TEMP']
   $start.Environment['USERNAME']=$name;$start.Environment['USERDOMAIN']=$env:COMPUTERNAME
-  Live;$child=[Diagnostics.Process]::Start($start);Need ($null -ne $child)
-  $handle=$child.SafeHandle;Need (-not $handle.IsClosed -and -not $handle.IsInvalid)
+  $phase='direct-start';Live;$pin.Recheck();Live;$child=[Diagnostics.Process]::Start($start);Need ($null -ne $child)
+  $phase='handle-pipe';$handle=$child.SafeHandle;Need (-not $handle.IsClosed -and -not $handle.IsInvalid)
   $pidHeld=$child.Id;$ptr=$handle.DangerousGetHandle()
   $out=Reader $child.StandardOutput.BaseStream;$err=Reader $child.StandardError.BaseStream
-  $actual=[HubHostedTargetToken]::Observe($child)
+  $phase='token-query';$actual=[HubHostedTargetToken]::Observe($child);Live;$phase='token-identity'
   Need ($actual.pid -eq $pidHeld -and $actual.createdFileTime -cmatch '^[1-9][0-9]{0,19}$' -and $actual.image -ieq $pwsh -and
         $actual.token.userSid -ceq $sid -and -not $actual.token.isElevated -and -not $actual.token.hasAdministratorsSid -and
         $actual.token.elevationType -eq 1 -and $actual.token.integrityRid -eq 8192 -and
         $child.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId -and -not $child.HasExited)
   Live
-  $loaded=@(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$sid'");Live
+  $phase='loaded-query';$loaded=@(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$sid'");Live;$phase='loaded-profile'
   Need ($loaded.Count -eq 1 -and $loaded[0].SID -ceq $sid -and $loaded[0].Special -is [bool] -and -not $loaded[0].Special -and
         $loaded[0].Loaded -is [bool] -and $loaded[0].Loaded -and $loaded[0].LocalPath -ceq $profile)
-  $profileItem=Get-Item -LiteralPath $profile -Force;Live
+  $phase='profile-physical';$profileItem=Get-Item -LiteralPath $profile -Force;Live
   Need ($profileItem.PSIsContainer -and -not ($profileItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $profileItem.FullName -ceq $profile)
+  $phase='child-live';$pin.Recheck();VerifyStageAcl;Live
   Need (-not $child.HasExited -and $child.Id -eq $pidHeld -and $child.Handle -eq $ptr -and $handle.DangerousGetHandle() -eq $ptr)
   Live;$admitted=$true
-  $stdin=$child.StandardInput.BaseStream;$stdin.Write($token,0,$token.Length);$stdin.Flush();$child.StandardInput.Close();$password.Dispose()
+  $phase='grant-write';$stdin=$child.StandardInput.BaseStream;$stdin.Write($token,0,$token.Length);Live
+  $phase='grant-flush';$stdin.Flush();Live
+  $phase='grant-close';$child.StandardInput.Close();Live
+  [Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_GRANT_COMPLETE')
+  $phase='credential-dispose';$password.Dispose();Live
   $phase='read'
   while([KtmFixtureClock]::Now() -lt $deadline){
     Pump $out;Pump $err
@@ -112,6 +162,19 @@ try{
   $child.WaitForExit()
   Need ($child.ExitCode -eq 0 -and $child.Id -eq $pidHeld -and $child.Handle -eq $ptr -and $handle.DangerousGetHandle() -eq $ptr)
   Live;$child.StandardOutput.Close();$child.StandardError.Close();$child.Dispose();Need ($handle.IsClosed);Live
+  $phase='stage-close';Live;$pin.Recheck();VerifyStageAcl;Live
+  $pin.Release();$pin=$null;Live
+  $stageNow=Get-Item -LiteralPath $stage -Force;Live
+  Need ($stageNow.PSIsContainer -and -not ($stageNow.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $stageNow.FullName -ceq $stage)
+  VerifyStageAcl
+  $enum=[IO.Directory]::EnumerateFileSystemEntries($stage).GetEnumerator()
+  try{Need ($enum.MoveNext() -and [string]$enum.Current -ceq $stagedDriver -and -not $enum.MoveNext())}finally{$enum.Dispose()};Live
+  $check=ReadSource $stagedDriver 7094 '135addff21e4f885905c800b4e123dd1f5120162ae71445a54d652744a9a3951';Live
+  Need ((Hash $check) -ceq (Hash $driver));Live
+  [IO.File]::Delete($stagedDriver);Live
+  Need (-not (Test-Path -LiteralPath $stagedDriver));Live
+  [IO.Directory]::Delete($stage,$false);Live
+  Need (-not (Test-Path -LiteralPath $stage));Live
   $phase='cleanup';$current=Get-LocalUser -SID $account.SID;Live
   Need ($current.Name -ceq $name -and $current.SID.Value -ceq $sid -and $current.Enabled -is [bool] -and $current.Enabled)
   Live;Disable-LocalUser -SID $account.SID;Live

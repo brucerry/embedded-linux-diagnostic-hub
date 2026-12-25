@@ -109,7 +109,7 @@ public sealed class KtmFixturePins {
     public static KtmFixturePins Admit(string root,string[] names,long[] sizes,string[] hashes){
       if(active!=null||String.IsNullOrEmpty(root)||root.Length>1024||root.IndexOf('/')>=0||
        !Eq(Path.GetFullPath(root),root)||root.Length<4||root[1]!=':'||root[2]!='\\'||root.EndsWith("\\")||
-       names==null||sizes==null||hashes==null||names.Length!=sizes.Length||names.Length!=hashes.Length||names.Length<2||names.Length>8)throw Refuse();
+       names==null||sizes==null||hashes==null||names.Length!=sizes.Length||names.Length!=hashes.Length||names.Length!=1)throw Refuse();
       var p=new KtmFixturePins(root);active=p;
       string path=p.volume;p.Open(path,true,0,null);
       foreach(var part in root.Substring(3).Split('\\')){
@@ -117,7 +117,7 @@ public sealed class KtmFixturePins {
         if(!path.EndsWith("\\"))path+="\\";path+=part;p.Open(path,true,0,null);
       }
       var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-      var allowed=new HashSet<string>(StringComparer.Ordinal){"driver.ps1","OuterProfile.cs","OuterChannels.cs","PreparePackageLease.cs","TargetToken.cs","KtmCustody.cs","bootstrap.ps1","config.json"};
+      var allowed=new HashSet<string>(StringComparer.Ordinal){"driver.ps1"};
       for(int i=0;i<names.Length;i++){
         if(!allowed.Contains(names[i])||!seen.Add(names[i])||sizes[i]<1||sizes[i]>1048576)throw Refuse();
         p.Open(path+"\\"+names[i],false,sizes[i],hashes[i]);
