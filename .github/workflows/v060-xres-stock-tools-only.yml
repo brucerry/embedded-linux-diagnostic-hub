@@ -1,0 +1,499 @@
+name: Static XRes stock tools only (diagnostic)
+on:
+    push:
+        branches: [ci/v060-xres-stock-tools-only-20261225]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-xres-stock-tools-only-20261225' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact direct frozen source boundary
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_REF" = refs/heads/ci/v060-xres-stock-tools-only-20261225
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xres-stock-tools-only.yml@refs/heads/ci/v060-xres-stock-tools-only-20261225'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-xres-stock-tools-only.yml tests/fixtures/appimage-offline-x11-owner.c tests/fixtures/v060-xres-stock-tools-only.py)
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(sha256sum tests/fixtures/appimage-offline-x11-owner.c | cut -d' ' -f1)" = e2253b7081d5a96bc4b640ef340824e2fe30eb4c840cffeef9359fa7b66f331c
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-xres-stock-tools-only.py)" = 645914aa3ab97d0bac170f539ac22fada785df5a
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-stock-tools-only.py)" = 645914aa3ab97d0bac170f539ac22fada785df5a
+                  test "$(sha256sum tests/fixtures/v060-xres-stock-tools-only.py | cut -d' ' -f1)" = dd7abeb7d724f7274daeb4a5480b282c539245716f136e03b7d4f221290bb7fa
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-xres-stock-tools-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-xres-stock-tools-only.yml)"
+            - name: Collect bounded stock tools observations once
+              id: collect
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-stock-tools-only.py)" = 645914aa3ab97d0bac170f539ac22fada785df5a
+            - name: Direct root query accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct query
+            - name: Direct root cc accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct cc
+            - name: Direct root as accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct as
+            - name: Direct root ld accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct ld
+            - name: Direct root cc1 accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct cc1
+            - name: Direct root collect2 accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct collect2
+            - name: Direct root plugin accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct plugin
+            - name: Direct root wrapper accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct wrapper
+            - name: Direct root dpkg-deb accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct dpkg-deb
+            - name: Direct root readelf accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct readelf
+            - name: Direct root x11 accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct x11
+            - name: Direct root xext accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct xext
+            - name: Direct root libc accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct libc
+            - name: Direct root libgcc accepted by old gates
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct libgcc
+            - name: Reached dependency closure query complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure query
+            - name: Reached dependency closure cc complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure cc
+            - name: Reached dependency closure as complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure as
+            - name: Reached dependency closure ld complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure ld
+            - name: Reached dependency closure cc1 complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure cc1
+            - name: Reached dependency closure collect2 complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure collect2
+            - name: Reached dependency closure plugin complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure plugin
+            - name: Reached dependency closure wrapper complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure wrapper
+            - name: Reached dependency closure dpkg-deb complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure dpkg-deb
+            - name: Reached dependency closure readelf complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure readelf
+            - name: Reached dependency closure x11 complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure x11
+            - name: Reached dependency closure xext complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure xext
+            - name: Reached dependency closure libc complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure libc
+            - name: Reached dependency closure libgcc complete
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check closure libgcc
+            - name: No direct root refusal class custody
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class custody
+            - name: No direct root refusal class alias
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class alias
+            - name: No direct root refusal class owner
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class owner
+            - name: No direct root refusal class package
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class package
+            - name: No direct root refusal class checksum
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class checksum
+            - name: No direct root refusal class strict-owned
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class strict-owned
+            - name: No direct root refusal class elf
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class elf
+            - name: No direct root refusal class bound
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class bound
+            - name: No direct root refusal class readback
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check direct-class readback
+            - name: No reached edge refusal class custody
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class custody
+            - name: No reached edge refusal class alias
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class alias
+            - name: No reached edge refusal class owner
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class owner
+            - name: No reached edge refusal class package
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class package
+            - name: No reached edge refusal class checksum
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class checksum
+            - name: No reached edge refusal class strict-owned
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class strict-owned
+            - name: No reached edge refusal class elf
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class elf
+            - name: No reached edge refusal class bound
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class bound
+            - name: No reached edge refusal class readback
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check edge-class readback
+            - name: No actual selected bfd candidate edge observed
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check candidate-absent bfd
+            - name: Observed bfd edge retains old owner refusal
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check candidate-old-owner bfd
+            - name: Observed bfd candidate exact stock-only proof
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check candidate-stock bfd
+            - name: No actual selected opcodes candidate edge observed
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check candidate-absent opcodes
+            - name: Observed opcodes edge retains old owner refusal
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check candidate-old-owner opcodes
+            - name: Observed opcodes candidate exact stock-only proof
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check candidate-stock opcodes
+            - name: Original shared stock tools gate accepted
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-tools-only.py --check old shared
+            - name: Source custody readback only
+              if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-stock-tools-only.py)" = 645914aa3ab97d0bac170f539ac22fada785df5a
+                  printf '%s\n' 'HUB_XRES_STOCK_TOOLS_SOURCE_READBACK_OK'
