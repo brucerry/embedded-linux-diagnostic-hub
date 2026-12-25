@@ -16,6 +16,12 @@ try{
   $fp='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C'
   $good=("[GNUPG:] NEWSIG`n[GNUPG:] KEY_CONSIDERED "+$fp+" 0`n[GNUPG:] SIG_ID synthetic 2026-10-14 1791980000`n[GNUPG:] GOODSIG C43CEC45C17AB93C Richard Lau`n[GNUPG:] VALIDSIG "+$fp+" 2026-10-14 1791980000 0 4 0 1 8 01 "+$fp+"`n")
   ParseNodeSignatureStatus $good
+  $owner=[pscustomobject]@{phase='initial'}
+  ParseNodeSignatureStatus $good $owner;Need ($owner.phase -ceq 'node-signature-status-count')
+  Refuse {ParseNodeSignatureStatus ($good.Replace(' 1 8 01 ',' 1 2 01 ')) $owner};Need ($owner.phase -ceq 'node-signature-status-validsig-algorithm')
+  Refuse {ParseNodeSignatureStatus ($good.Replace('VALIDSIG '+$fp,'VALIDSIG '+('A'*40))) $owner};Need ($owner.phase -ceq 'node-signature-status-validsig-issuer')
+  Refuse {ParseNodeSignatureStatus ($good+"[GNUPG:] BADSIG signer`n") $owner};Need ($owner.phase -ceq 'node-signature-status-unexpected')
+  Refuse {ParseNodeSignatureStatus ($good.TrimEnd("`n")) $owner};Need ($owner.phase -ceq 'node-signature-status-frame')
   Refuse {ParseNodeSignatureStatus ($good.Replace(' 1 8 01 ',' 1 2 01 '))}
   Refuse {ParseNodeSignatureStatus ($good.Replace($fp,('A'*40)))}
   Refuse {ParseNodeSignatureStatus ($good+"[GNUPG:] BADSIG signer`n")}

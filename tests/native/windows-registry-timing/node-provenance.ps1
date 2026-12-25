@@ -71,30 +71,40 @@ function PumpNodeProof($r){
   }
   if($null -eq $r.task){$r.task=$r.stream.ReadAsync($r.buf,$r.at,$r.buf.Length-$r.at)}
 }
-function ParseNodeSignatureStatus([string]$status){
+function ParseNodeSignatureStatus([string]$status,$owner=$null){
+  if($null -ne $owner){$owner.phase='node-signature-status-frame'}
   $primary='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$id=$primary.Substring(24)
   NeedNodeProof ($status.Length -gt 0 -and $status.Length -le 16384)
   $lines=$status.Replace("`r`n","`n").Split("`n");NeedNodeProof ($lines[-1] -ceq '')
   $news=0;$good=0;$valid=0;$sigId=0
   foreach($line in $lines[0..($lines.Length-2)]){
+    if($null -ne $owner){$owner.phase='node-signature-status-line'}
     NeedNodeProof ($line -cmatch '\A\[GNUPG:\] ([A-Z_]+)(?: ([\x20-\x7e]*))?\z')
     $tag=$Matches[1];$payload=if($Matches.Count -gt 2){$Matches[2]}else{''}
     switch -CaseSensitive ($tag){
-      'NEWSIG' {$news++;NeedNodeProof ($news -eq 1 -and $good -eq 0 -and $valid -eq 0)}
-      'KEY_CONSIDERED' {NeedNodeProof ($payload -cmatch ('\A'+$primary+' [0-9]+\z'))}
-      'SIG_ID' {$sigId++;NeedNodeProof ($news -eq 1 -and $sigId -eq 1 -and $payload -cmatch '\A[\x21-\x7e]+ [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]+\z')}
-      'GOODSIG' {$good++;NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $payload.StartsWith($id+' ',[StringComparison]::Ordinal))}
+      'NEWSIG' {if($null -ne $owner){$owner.phase='node-signature-status-newsig'};$news++;NeedNodeProof ($news -eq 1 -and $good -eq 0 -and $valid -eq 0)}
+      'KEY_CONSIDERED' {if($null -ne $owner){$owner.phase='node-signature-status-key-considered'};NeedNodeProof ($payload -cmatch ('\A'+$primary+' [0-9]+\z'))}
+      'SIG_ID' {if($null -ne $owner){$owner.phase='node-signature-status-sig-id'};$sigId++;NeedNodeProof ($news -eq 1 -and $sigId -eq 1 -and $payload -cmatch '\A[\x21-\x7e]+ [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]+\z')}
+      'GOODSIG' {if($null -ne $owner){$owner.phase='node-signature-status-goodsig'};$good++;NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $payload.StartsWith($id+' ',[StringComparison]::Ordinal))}
       'VALIDSIG' {
+        if($null -ne $owner){$owner.phase='node-signature-status-validsig-order'}
         $valid++;NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $valid -eq 1)
-        $v=$payload.Split(' ');NeedNodeProof ($v.Length -eq 10 -and $v[0] -ceq $primary -and $v[9] -ceq $primary -and
-          $v[1] -cmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z' -and $v[2] -cmatch '\A[1-9][0-9]{0,19}\z' -and
-          $v[3] -cmatch '\A[0-9]+\z' -and $v[4] -ceq '4' -and $v[5] -ceq '0' -and $v[6] -cmatch '\A[0-9]+\z' -and $v[7] -ceq '8' -and $v[8] -ceq '01')
+        if($null -ne $owner){$owner.phase='node-signature-status-validsig-fields'}
+        $v=$payload.Split(' ');NeedNodeProof ($v.Length -eq 10)
+        if($null -ne $owner){$owner.phase='node-signature-status-validsig-issuer'}
+        NeedNodeProof ($v[0] -ceq $primary -and $v[9] -ceq $primary)
+        if($null -ne $owner){$owner.phase='node-signature-status-validsig-metadata'}
+        NeedNodeProof ($v[1] -cmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z' -and $v[2] -cmatch '\A[1-9][0-9]{0,19}\z' -and
+          $v[3] -cmatch '\A[0-9]+\z' -and $v[4] -ceq '4' -and $v[5] -ceq '0' -and $v[6] -cmatch '\A[0-9]+\z')
+        if($null -ne $owner){$owner.phase='node-signature-status-validsig-algorithm'}
+        NeedNodeProof ($v[7] -ceq '8' -and $v[8] -ceq '01')
       }
-      'PLAINTEXT' {NeedNodeProof ($payload -cmatch '\A[0-9]+ [0-9]+(?: [\x20-\x7e]*)?\z')}
-      'PLAINTEXT_LENGTH' {NeedNodeProof ($payload -cmatch '\A[0-9]+\z')}
-      default {throw 'node-provenance-refused'}
+      'PLAINTEXT' {if($null -ne $owner){$owner.phase='node-signature-status-plaintext'};NeedNodeProof ($payload -cmatch '\A[0-9]+ [0-9]+(?: [\x20-\x7e]*)?\z')}
+      'PLAINTEXT_LENGTH' {if($null -ne $owner){$owner.phase='node-signature-status-plaintext-length'};NeedNodeProof ($payload -cmatch '\A[0-9]+\z')}
+      default {if($null -ne $owner){$owner.phase='node-signature-status-unexpected'};throw 'node-provenance-refused'}
     }
   }
+  if($null -ne $owner){$owner.phase='node-signature-status-count'}
   NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $valid -eq 1 -and $sigId -eq 1)
 }
 function ParseNodeShas([string]$text){
@@ -117,28 +127,42 @@ function HoldNodeProofFile($owner,[string]$path,[long]$size,[string]$sha,[long]$
   NeedNodeProof ((StreamNodeHash $row.stream $size $cap) -ceq $sha);$row.stream.Position=0;return $row
 }
 function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
+  $owner.phase='node-signature-verifier-bind'
   NeedNodeProof ($owner.held.Count -gt 0 -and $owner.held[0].path -ceq $verifier -and $owner.held[0].sha -ceq $verifierSHA -and $owner.held[0].size -eq $verifierBytes)
+  $owner.phase='node-signature-home'
   $gpgHomeDir=Join-Path $root 'gpg-home';NeedNodeProof (-not (Test-Path -LiteralPath $gpgHomeDir));$null=New-Item -ItemType Directory -Path $gpgHomeDir
   $clear=Join-Path $root 'SHASUMS256.verified.txt'
+  $owner.phase='node-signature-config'
   $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$verifier;$psi.WorkingDirectory=$root;$psi.UseShellExecute=$false
   $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
   foreach($arg in @('--homedir',$gpgHomeDir,'--keyring',$key.path,'--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
   $psi.Environment.Clear();$sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
   $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win;$psi.Environment['PATH']=([IO.Path]::GetDirectoryName($verifier)+';'+$sys+';'+$win)
   $psi.Environment['TEMP']=$root;$psi.Environment['TMP']=$root;$psi.Environment['HOME']=$gpgHomeDir;$psi.Environment['GNUPGHOME']=$gpgHomeDir
+  $owner.phase='node-signature-spawn'
   $owner.childPending=$true;$p=[Diagnostics.Process]::Start($psi);NeedNodeProof ($null -ne $p)
+  $owner.phase='node-signature-child-bind'
   $owner.process=$p;$h=$p.SafeHandle;NeedNodeProof (-not $h.IsClosed -and -not $h.IsInvalid);$id=$p.Id;$ptr=$h.DangerousGetHandle();$p.StandardInput.Close()
+  $owner.phase='node-signature-pipes'
   $out=NodeProofReader $p.StandardOutput.BaseStream 16384;$err=NodeProofReader $p.StandardError.BaseStream 16384
   $until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*30)
-  while([Diagnostics.Stopwatch]::GetTimestamp() -lt $until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
+  while([Diagnostics.Stopwatch]::GetTimestamp() -lt $until){$owner.phase='node-signature-stdout';PumpNodeProof $out;$owner.phase='node-signature-stderr';PumpNodeProof $err;$owner.phase='node-signature-wait';if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
   NeedNodeProof ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until -and $out.done -and $err.done -and $p.HasExited)
+  $owner.phase='node-signature-retire-bind'
   $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
-  $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false;NeedNodeProof ($code -eq 0)
-  ParseNodeSignatureStatus ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at))
+  $owner.phase='node-signature-retire-close'
+  $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false
+  $owner.phase='node-signature-exit';NeedNodeProof ($code -eq 0)
+  $owner.phase='node-signature-status-utf8'
+  ParseNodeSignatureStatus ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)) $owner
   # gpgv informational stderr stays private, never consumed as a success proof.
+  $owner.phase='node-signature-clear-path'
   $i=PlainNodePath $clear $false;NeedNodeProof ($i.Length -gt 0 -and $i.Length -le 8192)
+  $owner.phase='node-signature-clear-read'
   $raw=[IO.File]::ReadAllBytes($clear);NeedNodeProof ($raw.Length -eq $i.Length)
+  $owner.phase='node-signature-clear-hold'
   $null=HoldNodeProofFile $owner $clear $raw.Length (HashNodeBytes $raw) 8192
+  $owner.phase='node-signature-clear-shas'
   ParseNodeShas ([Text.UTF8Encoding]::new($false,$true).GetString($raw))
 }
 function ValidateNodeZipName([string]$name){
