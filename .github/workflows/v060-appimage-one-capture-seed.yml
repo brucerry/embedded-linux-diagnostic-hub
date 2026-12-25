@@ -1,0 +1,175 @@
+name: One real synthetic Results seed (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-appimage-one-capture-seed-20261226]
+permissions:
+    contents: read
+    id-token: write
+    attestations: write
+jobs:
+    seed:
+        if:
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.repository_owner_id == '88369201' &&
+            github.run_attempt == 1 &&
+            github.event.created == true && github.event.deleted == false &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-appimage-one-capture-seed-20261226' &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-appimage-one-capture-seed.yml@refs/heads/ci/v060-appimage-one-capture-seed-20261226' }}
+        runs-on: ubuntu-22.04
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Exact frozen inputs and owner gate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$GITHUB_REF" = refs/heads/ci/v060-appimage-one-capture-seed-20261226
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-appimage-one-capture-seed.yml tests/fixtures/v060-appimage-one-capture-seed-recipient.pem tests/fixtures/v060-appimage-one-capture-seed-seal.py tests/fixtures/v060-appimage-one-capture-seed.py tests/fixtures/v060-appimage-one-capture-seed.ts)
+                  test "$(git rev-parse HEAD:electron/capture-catalog.ts)" = 322762596aa4efbb6ff773cb4497bf14a8a357e5
+                  test "$(git hash-object --no-filters -- electron/capture-catalog.ts)" = 322762596aa4efbb6ff773cb4497bf14a8a357e5
+                  test "$(sha256sum electron/capture-catalog.ts | cut -d' ' -f1)" = e8ac3e8cba3c4643399f9a1df3b7c95fe602e2dbff9a2fe24c4481c366e1175f
+                  test "$(wc -c < electron/capture-catalog.ts)" = 3181
+                  test "$(git rev-parse HEAD:electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
+                  test "$(git hash-object --no-filters -- electron/capture-store.ts)" = 7be55067c3f94d1091e499ee762626d39aff5dcf
+                  test "$(sha256sum electron/capture-store.ts | cut -d' ' -f1)" = 162554ca9b434df802df19a928939b50050c0448736a33061e5ef042479154af
+                  test "$(wc -c < electron/capture-store.ts)" = 45374
+                  test "$(git rev-parse HEAD:electron/physical-fs.ts)" = 79d931b1f80e2e4392857f8f5af0301c2e26e2d3
+                  test "$(git hash-object --no-filters -- electron/physical-fs.ts)" = 79d931b1f80e2e4392857f8f5af0301c2e26e2d3
+                  test "$(sha256sum electron/physical-fs.ts | cut -d' ' -f1)" = ca6918302148d1c6a7f17a072b1aad7610d7addcaa57089f1759c58365d02dd1
+                  test "$(wc -c < electron/physical-fs.ts)" = 677
+                  test "$(git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+                  test "$(sha256sum package-lock.json | cut -d' ' -f1)" = 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d
+                  test "$(wc -c < package-lock.json)" = 231759
+                  test "$(git rev-parse HEAD:package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(sha256sum package.json | cut -d' ' -f1)" = 2c47a95efffbdbaa201965a91d18226377cfb887a98c6c6670e2c66012f1662c
+                  test "$(wc -c < package.json)" = 7974
+                  test "$(git rev-parse HEAD:scripts/prepare-linux-private-sdk.py)" = 135033835db81e740d68860be3e515527e0ed737
+                  test "$(git hash-object --no-filters -- scripts/prepare-linux-private-sdk.py)" = 135033835db81e740d68860be3e515527e0ed737
+                  test "$(sha256sum scripts/prepare-linux-private-sdk.py | cut -d' ' -f1)" = 37f9f8220f0a8d0b2a61ee5de9b189dd9c04f8c05a85f02a3eac15f220b828f4
+                  test "$(wc -c < scripts/prepare-linux-private-sdk.py)" = 18012
+                  test "$(git rev-parse HEAD:shared/automation-result.ts)" = 76480af09dec6191ce20b1436c6f1d9f73527b9b
+                  test "$(git hash-object --no-filters -- shared/automation-result.ts)" = 76480af09dec6191ce20b1436c6f1d9f73527b9b
+                  test "$(sha256sum shared/automation-result.ts | cut -d' ' -f1)" = 7299b32a5232ac8d145ef7dfd2aceeca49c1e1e2996281b150357ae86ad71d17
+                  test "$(wc -c < shared/automation-result.ts)" = 6102
+                  test "$(git rev-parse HEAD:shared/automation-time.ts)" = 4a521a4da8385b9f9522ec0c255751e67cf4bd3d
+                  test "$(git hash-object --no-filters -- shared/automation-time.ts)" = 4a521a4da8385b9f9522ec0c255751e67cf4bd3d
+                  test "$(sha256sum shared/automation-time.ts | cut -d' ' -f1)" = 30c10d81a5b9561bb7542fd70ef9742a8f9ae8a80e95280e110a17b1ef13ab6f
+                  test "$(wc -c < shared/automation-time.ts)" = 6068
+                  test "$(git rev-parse HEAD:shared/automation.ts)" = 0cd19a36e23255e5f3dd6aec6cb8b5051f3f21a0
+                  test "$(git hash-object --no-filters -- shared/automation.ts)" = 0cd19a36e23255e5f3dd6aec6cb8b5051f3f21a0
+                  test "$(sha256sum shared/automation.ts | cut -d' ' -f1)" = 5175878105f4ae0d9e0eabc6ded2525a734beba21d726b681d17444c02617de4
+                  test "$(wc -c < shared/automation.ts)" = 21120
+                  test "$(git rev-parse HEAD:shared/capture-export.ts)" = ece2b8d26c6a75decaba9814a247b355535012d1
+                  test "$(git hash-object --no-filters -- shared/capture-export.ts)" = ece2b8d26c6a75decaba9814a247b355535012d1
+                  test "$(sha256sum shared/capture-export.ts | cut -d' ' -f1)" = 67940983c706225bc3f5f58348dab37b0a1d8e03f0a9df64594aaaae982c86a8
+                  test "$(wc -c < shared/capture-export.ts)" = 2752
+                  test "$(git rev-parse HEAD:shared/capture-query.ts)" = 138f550a05b694f08e980b55b2a27d572873b2ea
+                  test "$(git hash-object --no-filters -- shared/capture-query.ts)" = 138f550a05b694f08e980b55b2a27d572873b2ea
+                  test "$(sha256sum shared/capture-query.ts | cut -d' ' -f1)" = 29794803b3712b4c11d5532de8d901c44021bfcc03e905f19aec363fffbbab10
+                  test "$(wc -c < shared/capture-query.ts)" = 10774
+                  test "$(git rev-parse HEAD:shared/capture-report.ts)" = 6520cc325d352349485fe7fd9bd048772e4dd4f8
+                  test "$(git hash-object --no-filters -- shared/capture-report.ts)" = 6520cc325d352349485fe7fd9bd048772e4dd4f8
+                  test "$(sha256sum shared/capture-report.ts | cut -d' ' -f1)" = 68689b44dd4f7077dcd1054553026004aad48e1ee3f516bbf68e28c1b4d6f4bb
+                  test "$(wc -c < shared/capture-report.ts)" = 22815
+                  test "$(git rev-parse HEAD:shared/capture-search.ts)" = 36f1790a8c052171ce37f11cc1b1303f75706016
+                  test "$(git hash-object --no-filters -- shared/capture-search.ts)" = 36f1790a8c052171ce37f11cc1b1303f75706016
+                  test "$(sha256sum shared/capture-search.ts | cut -d' ' -f1)" = 3a368e6634ef05d0acf8dc0f354b78b16d94a53e8a3350e424855f7e44a7b425
+                  test "$(wc -c < shared/capture-search.ts)" = 2852
+                  test "$(git rev-parse HEAD:shared/capture-store.ts)" = 32c16aa7a8eadaf3c3129880a3163878e8268199
+                  test "$(git hash-object --no-filters -- shared/capture-store.ts)" = 32c16aa7a8eadaf3c3129880a3163878e8268199
+                  test "$(sha256sum shared/capture-store.ts | cut -d' ' -f1)" = 5cc2fe2ac3027d9c87b4d06d12d14a342f4c160f92961abd43502f3249ff8568
+                  test "$(wc -c < shared/capture-store.ts)" = 23015
+                  test "$(git rev-parse HEAD:shared/capture-writer.ts)" = 11e904048e3c1f6cfa92521fc20663beb2d5020a
+                  test "$(git hash-object --no-filters -- shared/capture-writer.ts)" = 11e904048e3c1f6cfa92521fc20663beb2d5020a
+                  test "$(sha256sum shared/capture-writer.ts | cut -d' ' -f1)" = b9733639c8c8f14f857a7549cdb80c166405f6dd2bb16b803be4ea4e1d6785f0
+                  test "$(wc -c < shared/capture-writer.ts)" = 9267
+                  test "$(git rev-parse HEAD:shared/ssh-console.ts)" = 1774f5558839adc7d5180630aff2779a3f04398b
+                  test "$(git hash-object --no-filters -- shared/ssh-console.ts)" = 1774f5558839adc7d5180630aff2779a3f04398b
+                  test "$(sha256sum shared/ssh-console.ts | cut -d' ' -f1)" = 59a78da3e3d3942cdd0d044d2208436d50a6e7cff8f07e58f3c0871bebaa0e9c
+                  test "$(wc -c < shared/ssh-console.ts)" = 5505
+                  test "$(git rev-parse HEAD:tests/fixtures/v060-appimage-one-capture-seed.py)" = 319e269da95a1b44b5208824cf6599910d384fb4
+                  test "$(git hash-object --no-filters -- tests/fixtures/v060-appimage-one-capture-seed.py)" = 319e269da95a1b44b5208824cf6599910d384fb4
+                  test "$(sha256sum tests/fixtures/v060-appimage-one-capture-seed.py | cut -d' ' -f1)" = 0b050235f58f53e62af3466ac05605906d86a7387a312037fca5921a2409c49c
+                  test "$(wc -c < tests/fixtures/v060-appimage-one-capture-seed.py)" = 15547
+                  test "$(git rev-parse HEAD:tests/fixtures/v060-appimage-one-capture-seed.ts)" = 8270f9b4b891e7c4a537bf14dff376374f8d8184
+                  test "$(git hash-object --no-filters -- tests/fixtures/v060-appimage-one-capture-seed.ts)" = 8270f9b4b891e7c4a537bf14dff376374f8d8184
+                  test "$(sha256sum tests/fixtures/v060-appimage-one-capture-seed.ts | cut -d' ' -f1)" = afe3e761859ebcadc86f737949f57e9dd8d8f6707fa54e999bf850cc3df2e385
+                  test "$(wc -c < tests/fixtures/v060-appimage-one-capture-seed.ts)" = 4060
+                  test "$(git rev-parse HEAD:tests/fixtures/v060-appimage-one-capture-seed-recipient.pem)" = 99cc66c910f3f66e49bb9f566b8be8a1f4d5b367
+                  test "$(git hash-object --no-filters -- tests/fixtures/v060-appimage-one-capture-seed-recipient.pem)" = 99cc66c910f3f66e49bb9f566b8be8a1f4d5b367
+                  test "$(sha256sum tests/fixtures/v060-appimage-one-capture-seed-recipient.pem | cut -d' ' -f1)" = d77ef370cc6c4ad8aae816cb1289c78e8420a182f0c328bc506693918b1bf380
+                  test "$(wc -c < tests/fixtures/v060-appimage-one-capture-seed-recipient.pem)" = 1529
+                  test "$(git rev-parse HEAD:tests/fixtures/v060-appimage-one-capture-seed-seal.py)" = b4edc58188d4f891a472127b1c0ba5794ec0e554
+                  test "$(git hash-object --no-filters -- tests/fixtures/v060-appimage-one-capture-seed-seal.py)" = b4edc58188d4f891a472127b1c0ba5794ec0e554
+                  test "$(sha256sum tests/fixtures/v060-appimage-one-capture-seed-seal.py | cut -d' ' -f1)" = d8334d0a3099b5fdbb04c6af52029275c92960fe0f3efc0387977fbe3c028614
+                  test "$(wc -c < tests/fixtures/v060-appimage-one-capture-seed-seal.py)" = 25803
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-appimage-one-capture-seed.py admit
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-appimage-one-capture-seed-seal.py admit
+            - name: Prepare exact previously pinned private Node SDK
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  /usr/bin/python3 -I -B scripts/prepare-linux-private-sdk.py
+            - name: Admit existing lock-only build closure
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  test ! -e node_modules
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-one-seed-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  test "$(git hash-object --no-filters -- package.json)" = 5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4
+                  test "$(git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+            - name: One real capture and independently verified expected report
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  export HUB_SEED_ROOT="$(mktemp -d "$RUNNER_TEMP/hub-one-capture-seed.XXXXXXXX")"
+                  printf 'HUB_SEED_ROOT=%s\n' "$HUB_SEED_ROOT" >> "$GITHUB_ENV"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-appimage-one-capture-seed.py make
+                  test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Attest only the exact verified synthetic seed manifest digest
+              id: provenance
+              uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+              with:
+                  subject-path: ${{ env.HUB_SEED_ROOT }}/seed/seed-manifest.json
+                  push-to-registry: false
+                  create-storage-record: false
+                  show-summary: false
+            - name: Seal this exact one-run seed to independently admitted fresh recipient
+              env:
+                  HUB_ATTEST_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-appimage-one-capture-seed-seal.py
+                  test -z "$(git status --porcelain --untracked-files=no)"
+            - name: Upload only verified ciphertext, once
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                  name: hub-appimage-one-capture-seed-ciphertext
+                  path: ${{ env.HUB_SEED_ROOT }}/sealed/hub-appimage-one-capture-seed.cms
+                  if-no-files-found: error
+                  retention-days: 1
+                  overwrite: false
+                  compression-level: 0
