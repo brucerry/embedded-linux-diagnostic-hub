@@ -1,7 +1,7 @@
 # Dormant isolated hosted standard account, one stock read diagnostic.
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerStockRegistryReadApproved=$false
+$ownerStockRegistryReadApproved=$true
 if(-not $ownerStockRegistryReadApproved){[Console]::WriteLine('HUB_STOCK_REGISTRY_HOST_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'host-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
