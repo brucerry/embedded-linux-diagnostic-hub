@@ -1,0 +1,4 @@
+NAME NODE.EXE
+EXPORTS
+napi_get_version
+napi_check_object_type_tag
