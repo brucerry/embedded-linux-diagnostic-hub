@@ -24,18 +24,19 @@ import {
     type SetupOptions,
 } from './setup-transaction';
 import { SETUP_UNINSTALLER } from './installation-maintenance';
+import { REGISTRY_TIMING_DERIVATIVE, registryTimingSelection, timingRootFresh, timingPayload, timingResponseFresh, timingError } from './registry-timing-private';
 
 const product = 'DiagnosticHub';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
-const ps = (script: string) => {
+const ps = (script: string, timing = false) => {
     const executable = windowsPowerShellPath(process.env.SystemRoot, process.env.WINDIR);
     if (
         physicalFS.realpathSync.native(executable).toLowerCase() !== executable.toLowerCase() ||
         !physicalFS.statSync(executable).isFile()
     )
         throw Error('Windows PowerShell executable is unavailable or invalid.');
-    return execFileSync(
+    const reply = execFileSync(
         executable,
         [
             '-NoProfile',
@@ -44,8 +45,9 @@ const ps = (script: string) => {
             '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;' +
                 script,
         ],
-        { encoding: 'utf8', windowsHide: true, timeout: 15000 },
-    ).trim();
+        { encoding: 'utf8', windowsHide: true, timeout: 15000, ...(timing ? { stdio: 'pipe' as const } : {}) },
+    );
+    return timing ? reply : reply.trim();
 };
 const digest = async (file: string) =>
     createHash('sha256')
@@ -78,7 +80,23 @@ function identity(pid: number) {
         version: string;
     };
 }
-function readRegistration(id: string) {
+function readRegistration(id: string, timing = false) {
+    if (timing) {
+        const keyText = quote(key(id));
+        const reply = ps(
+            "$ErrorActionPreference='Stop';[Console]::Error.WriteLine('HUB_REG_TIMING P0_ENTRY');" +
+            "[Console]::Error.WriteLine('HUB_REG_TIMING P1_OPEN');" +
+            '$owned=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(' + keyText + ');' +
+            "if($null -ne $owned){[Console]::Error.WriteLine('HUB_REG_TIMING P2_PRESENT');" +
+            "$owned.Close();[Console]::Error.WriteLine('HUB_REG_TIMING P3_PRESENT_CLOSED');exit 2};" +
+            "[Console]::Error.WriteLine('HUB_REG_TIMING P2_ABSENT');" +
+            "[Console]::Error.WriteLine('HUB_REG_TIMING P3_RESULT_PENDING');Write-Output null;" +
+            "[Console]::Error.WriteLine('HUB_REG_TIMING P4_RESULT_WRITTEN');exit 0", true);
+        if (reply !== 'null\r\n') throw Error('registry-timing-refused');
+        const parsed: unknown = JSON.parse(reply);
+        if (parsed !== null) throw Error('registry-timing-refused');
+        return null;
+    }
     return JSON.parse(
         ps(
             '$owned=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(' +
@@ -158,6 +176,7 @@ export async function setupWorkerMain(
     shell: Shell,
     dialog?: Pick<Dialog, 'showMessageBox'>,
 ): Promise<number> {
+    if (REGISTRY_TIMING_DERIVATIVE && (process.platform !== 'win32' || process.arch !== 'x64')) return 1;
     if (process.platform === 'linux') {
         // Separate read-only front door: never parse a Windows channel, start Electron UI,
         // invoke PowerShell, or turn a review into unattended installation.
@@ -240,9 +259,13 @@ export async function setupWorkerMain(
     }
     const requestPath = app.commandLine.getSwitchValue('request'),
         responsePath = app.commandLine.getSwitchValue('response');
+    const timingPlan = await registryTimingSelection();
+    if (REGISTRY_TIMING_DERIVATIVE && (!timingPlan || requestPath !== timingPlan.requestPath || responsePath !== timingPlan.responsePath)) return 1;
+    if (REGISTRY_TIMING_DERIVATIVE && timingPlan) await timingResponseFresh(timingPlan);
     const channel = await setupChannel(requestPath, responsePath);
     const request = readRequest(channel.request);
     const respond = channel.write;
+    if (REGISTRY_TIMING_DERIVATIVE && (!timingPlan || request.operation !== 'probe' || request.root !== timingPlan.root || Object.keys(request).length !== 2)) return 1;
     try {
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
@@ -254,6 +277,11 @@ export async function setupWorkerMain(
         const appData = await realpath(app.getPath('appData')),
             home = await realpath(app.getPath('home')),
             desktop = app.getPath('desktop');
+        if (REGISTRY_TIMING_DERIVATIVE) {
+            if (!timingPlan || home !== timingPlan.home || appData !== timingPlan.appData || !app.isPackaged || process.versions.electron !== '44.5.1' || process.versions.node !== '24.21.0' || !uuid.test(timingPlan.id)) throw Error('registry-timing-refused');
+            await timingRootFresh(timingPlan);
+            await timingPayload(timingPlan);
+        }
         await assertPlainAncestors(path.join(path.dirname(requestPath), 'worker-state-'));
         const scratch = await mkdtemp(path.join(path.dirname(requestPath), 'worker-state-'));
         if (!['probe', 'launch'].includes(request.operation)) {
@@ -483,6 +511,25 @@ export async function setupWorkerMain(
             },
         };
         const engine = new SetupTransaction(context);
+        if (REGISTRY_TIMING_DERIVATIVE) {
+            if (!timingPlan) return 1;
+            await timingRootFresh(timingPlan);
+            await timingPayload(timingPlan);
+            const probe = await engine.probe(request.root);
+            if (probe.root !== timingPlan.root || probe.state !== 'new' || probe.reviewToken !== timingPlan.probeToken || !probe.actions.includes('install')) throw Error('registry-timing-refused');
+            await timingRootFresh(timingPlan);
+            await timingPayload(timingPlan);
+            let result: ReturnType<typeof timingError>;
+            try {
+                if (readRegistration(timingPlan.id, true) !== null) throw Error('registry-timing-refused');
+                result = { outcome: 'absent', phase: 'unknown' };
+            } catch (error) { result = timingError(error); }
+            await timingRootFresh(timingPlan);
+            await timingPayload(timingPlan);
+            await timingResponseFresh(timingPlan);
+            await respond({ registryTimingVersion: 1, registryTimingOutcome: result.outcome, registryTimingPhase: result.phase });
+            return result.outcome === 'absent' ? 0 : 1;
+        }
         if (request.operation === 'probe') {
             const probe = await engine.probe(request.root);
             await respond({
@@ -573,6 +620,7 @@ export async function setupWorkerMain(
         });
         return 0;
     } catch (error) {
+        if (REGISTRY_TIMING_DERIVATIVE) return 1;
         await respond({ ok: 0, message: error instanceof Error ? error.message : String(error) });
         return 1;
     }

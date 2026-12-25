@@ -1,0 +1,180 @@
+name: v0.6.0 dormant original packaged Windows registry timing source controls
+on:
+  push:
+    branches: [ci/v060-windows-packaged-registry-timing-dormant-20261226]
+permissions:
+  contents: read
+jobs:
+  source-only:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-packaged-registry-timing-dormant-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - name: Check out exact first-created diagnostic source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Check exact frozen parent and all source bytes before tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-packaged-registry-timing-dormant-20261226' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
+              $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+              $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-dormant.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force
+            Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
+            $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+            Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and
+              $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
+              $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parent=(& git rev-parse 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $parent -ceq '25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 25940ec4a53b9fc16b681b75ffb31ee156298476'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $expected=@("A`t.github/workflows/v060-windows-registry-timing-dormant.yml",
+              "M`telectron/main.ts",
+              "A`telectron/registry-timing-private.ts",
+              "M`telectron/setup-worker.ts",
+              "A`ttests/native/registry-timing-host-entry.ts",
+              "A`ttests/native/registry-timing-host-record.ts",
+              "A`ttests/native/windows-registry-timing/KtmCustody.cs",
+              "A`ttests/native/windows-registry-timing/KtmRegistryTimingCustody.cs",
+              "A`ttests/native/windows-registry-timing/host-wrapper.ps1",
+              "A`ttests/native/windows-registry-timing/materialize-private.ps1",
+              "A`ttests/native/windows-registry-timing/run.ps1",
+              "A`ttests/native/windows-registry-timing/source-controls.ps1",
+              "A`ttests/native/windows-registry-timing/stage-package.mts",
+              "A`ttests/registry-timing-admission.test.ts")
+            $diff=@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq $expected.Count)
+            for($i=0;$i -lt $expected.Count;$i++){Need ($diff[$i] -ceq $expected[$i])}
+            $pairs=@(
+              @('electron/main.ts','df479fcdbf9db3465b132506b95c7946a2c98f91','2dcc7e4f883842126b8d2b88ebca4c6c1a3e30f0fb6411d35d645a1e215da70a',43556),
+              @('electron/setup-worker.ts','4b825824dbb98199b6aa8d52cb23a4f1c69f005e','bc2f6be1de1ddb68c88700f1df2e4f3e2a53515c6a8a977f2cbdac5a0d79619e',29688),
+              @('electron/registry-timing-private.ts','ebc4e72dfa560946359fac7dcdd47a33fbca9c9c','500c2bff268bb0256749f3bec9ee08ed34d9161b102eee250dc60fb146b0261c',11368),
+              @('tests/native/registry-timing-host-record.ts','f2d991701cc42fcf9676fc5ee793eb6843aea646','95de95efe20ec6892d9a28d07e275a43870f07d69e5e84eef5ad91a3182801f7',3197),
+              @('tests/native/registry-timing-host-entry.ts','dd52c7cf1fa6a12715c8f7d5ad18548a4a6d3b6b','7f1353a370193c258835da283f02a3518d702554e74b60c1069989185de86cf6',1857),
+              @('tests/registry-timing-admission.test.ts','c8f3ba08c3ab66487c847867f9539eb9d0ab9dd0','178e81de39832b8430e901352fb3845577e1034f014ffd9306d5a1e03af894e4',5927),
+              @('tests/native/windows-registry-timing/KtmCustody.cs','ad8705ab072af52d4bb53621985ecc3ba8faa5e4','8b7d1e938114ddf6aee4420501a700b6c530ad00416cd5c5afba93db8d3c4425',14744),
+              @('tests/native/windows-registry-timing/KtmRegistryTimingCustody.cs','ad3996c3f655109fd80d2fbe23465d34554f467f','6ee74b34a781549262d0c0c3349c1f9d1fd4cba004cb2777f3300f463f7997b0',15827),
+              @('tests/native/windows-registry-timing/run.ps1','a90469b3426cd25233f0531068a1d5866ba2cfcb','cd75f6527401e156d0d1a2216dd0452814a8e988564b54a1be88a9ec981af264',23456),
+              @('tests/native/windows-registry-timing/host-wrapper.ps1','c417bb2ce1e394f8652bc8ef1ee4ebca16771558','7e528260ef31e8b28006f7b1679d60b68aae69fc1f038fc099bd0ae3e8087a41',8255),
+              @('tests/native/windows-registry-timing/materialize-private.ps1','6b417003bbf6e8d69f74fae04279b996ab92d1e8','588ed4c16d6b7801f214911a57d544ecead2b161677aca1773676643016f5287',5113),
+              @('tests/native/windows-registry-timing/stage-package.mts','0ff10404005f82aca2f674fa53ae0469d7e353d1','fbf878e15e54d477e4bf346c49acfb6a382202a40c220b995b7e7c82c952e31a',6234),
+              @('tests/native/windows-registry-timing/source-controls.ps1','69c75651d7e40a928c826817c345b088e29feab4','9861abefb340f14b2d2c228411905f35140a43527bb09d238caba9cac5d00413',5177)
+            )
+            foreach($r in $pairs){
+              $p=Join-Path $env:GITHUB_WORKSPACE $r[0];$i=Get-Item -LiteralPath $p -Force
+              Need (-not $i.PSIsContainer -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.Length -eq $r[3])
+              $blob=(& git rev-parse ('HEAD:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq $r[1])
+              $raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1] -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $r[2])
+            }
+            $stock=@(@('package.json','5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4'),@('package-lock.json','308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5'),
+              @('tsconfig.json','60decebb3e04158cacf75f29ba0cfeb40fc1431c'),@('tests/hosted-windows-standard-downloader/TargetToken.cs','d6c0664988e18ac96849bcdf5cac09a94a452c8b'),
+              @('electron/setup-transaction.ts','4c5cf4f351009aba594f84357bbeb346497747f4'),@('electron/setup-channel.ts','7574b8b0a46ca9a9c90b204dd41e86a5404d55d0'),
+              @('electron/installation-maintenance.ts','a2a40c6ab3c6280ec7628330c192744e0389f5b8'),@('shared/installation.ts','3b08df0fe8ef3b1a230c014c07a48099b98926bd'),
+              @('scripts/package-windows-portable.mjs','939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2'),@('scripts/package-windows-setup.mts','5664d9f3e60d1e22cf0f61f62d5b1ee4466dd628'),
+              @('scripts/lib/windows-setup-input.mjs','6b348ab14855a014e92f45c6a0be2170c4ce4dda'),@('scripts/lib/desktop-package-bundles.mjs','fbd9a036b2d8b13e11e36439347948a871049dcf'))
+            foreach($r in $stock){
+              $raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1])
+              $base=(& git rev-parse ('HEAD^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])
+            }
+            $status=@(& git status --porcelain --untracked-files=all --ignored 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
+            foreach($p in @('node_modules','release','dist','dist-electron')){Need (-not (Test-Path -LiteralPath $p))}
+            [Console]::WriteLine('HUB_REGISTRY_TIMING_DORMANT_SOURCE_OK delta=14 effects=false')
+          }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_DORMANT_SOURCE_REFUSED');exit 1}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.22.0'
+          architecture: x64
+          cache: ''
+          package-manager-cache: false
+      - name: Compile-only source, native source syntax, and pure controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'compile-refused'}}
+          function Park{while($true){Start-Sleep -Seconds 10}}
+          $phase='tool';$pending=$false;$nodeHeld=$false
+          try{
+            $node=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64\node.exe'
+            $item=Get-Item -LiteralPath $node -Force
+            Need (-not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.FullName -ceq $node -and
+              (Get-Command node.exe -CommandType Application).Source -ceq $node -and
+              (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c')
+            $nodeStream=[IO.File]::Open($node,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$nodeHeld=$true
+            $nodeHandle=$nodeStream.SafeFileHandle;Need (-not $nodeHandle.IsClosed -and -not $nodeHandle.IsInvalid -and $nodeStream.Length -eq $item.Length)
+            Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($nodeStream)).ToLowerInvariant() -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c' -and $nodeStream.Position -eq $item.Length)
+            $nodeDir=[IO.Path]::GetDirectoryName($node);$npm=Join-Path $nodeDir 'node_modules\npm\bin\npm-cli.js'
+            $sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys);Need ($sys -cmatch '\A[A-Z]:\\Windows\\System32\z')
+            $scratch=Join-Path $env:RUNNER_TEMP ('HubRegistryTimingCompile-'+$env:GITHUB_RUN_ID+'-1')
+            Need (-not (Test-Path -LiteralPath $scratch));$null=New-Item -ItemType Directory -Path $scratch
+            $usercfg=Join-Path $scratch 'user.npmrc';$globalcfg=Join-Path $scratch 'global.npmrc'
+            foreach($p in @($usercfg,$globalcfg)){$f=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$f.Dispose()}
+            function RunNode([string[]]$argsList){
+              $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$node;$psi.WorkingDirectory=$env:GITHUB_WORKSPACE;$psi.UseShellExecute=$false
+              $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+              foreach($a in $argsList){$psi.ArgumentList.Add($a)}
+              $psi.Environment.Clear()
+              foreach($key in @('USERPROFILE','LOCALAPPDATA','APPDATA','USERNAME','USERDOMAIN','COMPUTERNAME','ProgramFiles','ProgramData','SystemDrive')){
+                $v=[Environment]::GetEnvironmentVariable($key,'Process');Need (-not [string]::IsNullOrEmpty($v));$psi.Environment[$key]=$v
+              }
+              $psi.Environment['TEMP']=$scratch;$psi.Environment['TMP']=$scratch;$psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win
+              $psi.Environment['PATH']=$nodeDir+';'+$sys+';'+$win;$psi.Environment['ComSpec']=$sys+'\cmd.exe'
+              $script:pending=$true;$p=[Diagnostics.Process]::Start($psi);Need ($null -ne $p)
+              $h=$p.SafeHandle;Need (-not $h.IsClosed -and -not $h.IsInvalid);$id=$p.Id;$ptr=$h.DangerousGetHandle();$p.StandardInput.Close()
+              $out=$p.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null);$err=$p.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+              $p.WaitForExit();$out.GetAwaiter().GetResult();$err.GetAwaiter().GetResult();$code=$p.ExitCode
+              Need ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
+              $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();Need ($h.IsClosed)
+              $script:pending=$false;Need ($code -eq 0)
+            }
+            RunNode @('-e','if(process.version!=="v24.22.0"||process.platform!=="win32"||process.arch!=="x64")process.exitCode=1')
+            $phase='ast'
+            $dir=Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-registry-timing'
+            foreach($name in @('run.ps1','host-wrapper.ps1','materialize-private.ps1','source-controls.ps1')){
+              $src=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir $name)))
+              $tok=$null;$errors=$null;$null=[System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tok,[ref]$errors);Need ($errors.Count -eq 0)
+            }
+            $phase='pure-powershell';& (Join-Path $dir 'source-controls.ps1')
+            $phase='csharp-compile-only'
+            $csharp=@((Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs'),(Join-Path $dir 'KtmCustody.cs'),(Join-Path $dir 'KtmRegistryTimingCustody.cs'))
+            for($i=0;$i -lt $csharp.Count;$i++){
+              $src=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($csharp[$i]))
+              $out=Join-Path $scratch ('compile-only-'+$i+'.dll');Add-Type -TypeDefinition $src -OutputAssembly $out *> $null
+              $dll=Get-Item -LiteralPath $out;Need (-not $dll.PSIsContainer -and $dll.Length -gt 0)
+            }
+            $phase='npm-lock-only'
+            RunNode @($npm,'ci','--ignore-scripts','--no-audit','--no-fund','--fetch-retries=0','--registry=https://registry.npmjs.org/',('--userconfig='+$usercfg),('--globalconfig='+$globalcfg),('--cache='+(Join-Path $scratch 'npm-cache')))
+            $phase='typescript'
+            $files=@('electron/main.ts','electron/setup-worker.ts','electron/registry-timing-private.ts','tests/native/registry-timing-host-record.ts','tests/native/registry-timing-host-entry.ts',
+              'tests/native/windows-registry-timing/stage-package.mts','tests/registry-timing-admission.test.ts')|ForEach-Object {Join-Path $env:GITHUB_WORKSPACE $_}
+            $cfg=Join-Path $scratch 'tsconfig.json';$cfgBytes=[Text.UTF8Encoding]::new($false).GetBytes(([ordered]@{extends=(Join-Path $env:GITHUB_WORKSPACE 'tsconfig.json');compilerOptions=@{typeRoots=@((Join-Path $env:GITHUB_WORKSPACE 'node_modules\@types'));types=@('node');noEmit=$true};include=@();files=@($files)}|ConvertTo-Json -Depth 5 -Compress))
+            $f=[IO.File]::Open($cfg,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);try{$f.Write($cfgBytes,0,$cfgBytes.Length)}finally{$f.Dispose()}
+            RunNode @((Join-Path $env:GITHUB_WORKSPACE 'node_modules\typescript\bin\tsc'),'-p',$cfg,'--noEmit')
+            $phase='pure-typescript'
+            RunNode @('--import','tsx','--test','tests/registry-timing-admission.test.ts')
+            $phase='post-source'
+            $gitStatus=@(& git status --porcelain --untracked-files=all 2>$null);Need ($LASTEXITCODE -eq 0 -and $gitStatus.Count -eq 0)
+            foreach($p in @('release','dist','dist-electron','node_modules\electron\dist')){Need (-not (Test-Path -LiteralPath $p))}
+            $paths=@(& git diff --no-renames --name-only 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $paths.Count -eq 14)
+            foreach($p in @($paths)+@('package.json','package-lock.json','tsconfig.json')){
+              $expected=(& git rev-parse ('HEAD:'+$p) 2>$null);Need ($LASTEXITCODE -eq 0)
+              $actual=(& git hash-object --no-filters -- $p 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual -ceq $expected)
+            }
+            $nodeStream.Position=0;Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($nodeStream)).ToLowerInvariant() -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c' -and
+              (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant() -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c')
+            $nodeStream.Dispose();Need ($nodeHandle.IsClosed);$nodeHeld=$false
+            [Console]::WriteLine('HUB_REGISTRY_TIMING_DORMANT_COMPILE_OK ast=4 csharp=3 pure=true published-node-exe-match=true runtime=false effects=false')
+          }catch{
+            [Console]::WriteLine('HUB_REGISTRY_TIMING_DORMANT_COMPILE_REFUSED phase='+$phase)
+            if($pending -or $nodeHeld){Park}
+            exit 1
+          }

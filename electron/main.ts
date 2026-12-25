@@ -15,6 +15,7 @@ import * as reportFileSystem from 'node:fs/promises';
 import { storageError } from '../shared/capture-store';
 import { consoleRpcRequest } from '../shared/console-rpc';
 import { setupWorkerMain } from './setup-worker';
+import { REGISTRY_TIMING_DERIVATIVE } from './registry-timing-private';
 import { acknowledgeSetupBoot } from './installation-maintenance';
 import { observeLinuxSetupReadiness } from './linux-setup-readiness';
 import {
@@ -77,11 +78,13 @@ if (launchTiming) {
     launchTiming.mark('main-module-body');
 }
 
-if (process.argv.includes('--diagnostic-hub-setup-worker')) {
+if (REGISTRY_TIMING_DERIVATIVE && !process.argv.includes('--diagnostic-hub-setup-worker')) {
+    app.exit(1);
+} else if (process.argv.includes('--diagnostic-hub-setup-worker')) {
     void setupWorkerMain(app, shell, dialog)
         .then((code) => app.exit(code))
         .catch((error) => {
-            console.error('Setup worker refused:', error);
+            if (!REGISTRY_TIMING_DERIVATIVE) console.error('Setup worker refused:', error);
             app.exit(1);
         });
 } else {
