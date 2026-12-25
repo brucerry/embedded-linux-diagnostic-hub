@@ -1,0 +1,782 @@
+name: Windows exact Electron ABI8 inert loaded runtime proof
+on:
+    push:
+        branches: [ci/v060-windows-electron-abi8-runtime-named-prefix-20261225]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-abi8-runtime-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-electron-abi8-runtime.yml@refs/heads/ci/v060-windows-electron-abi8-runtime-named-prefix-20261225' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-electron-abi8-runtime-named-prefix-20261225' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 10
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-electron-abi8-runtime-named-prefix-20261225' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-electron-abi8-runtime.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registration-abi8-runtime-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-abi8-runtime-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact twenty-three-source runtime diagnostic overlay
+              shell: bash
+              working-directory: registration-abi8-runtime-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-electron-abi8-runtime-named-prefix-20261225
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-electron-abi8-runtime.yml' 'tests/native/windows-registration-abi8-probe/RuntimeCustody.cs' 'tests/native/windows-registration-abi8-probe/include/js_native_api.h' 'tests/native/windows-registration-abi8-probe/include/js_native_api_types.h' 'tests/native/windows-registration-abi8-probe/include/node_api.h' 'tests/native/windows-registration-abi8-probe/include/node_api_types.h' 'tests/native/windows-registration-abi8-probe/include/vendor-selected.h' 'tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/probe.cc' 'tests/native/windows-registration-abi8-probe/public-source.json' 'tests/native/windows-registration-abi8-probe/runtime-main.cjs' 'tests/native/windows-registration-abi8-probe/runtime-package.json' 'tests/native/windows-registration-abi8-probe/selection.def' 'tests/native/windows-registration-abi8-probe/stage-runtime.py' 'tests/native/windows-registration-abi8-probe/upstream/node_api.def' 'tests/native/windows-registration-abi8-probe/upstream/symbols.js' 'tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc' 'tests/native/windows-registration-abi8-probe/validate-structure.py' 'tests/native/windows-registration-abi8-probe/vendor-data.py' 'tests/native/windows-registration-abi8-probe/vendor-selection.json')"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/RuntimeCustody.cs)" = eb7497dce1756ab0aa4753386710e8a933a91313
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/RuntimeCustody.cs)" = eb7497dce1756ab0aa4753386710e8a933a91313
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/RuntimeCustody.cs)" = "$(printf '100644 blob %s\t%s' eb7497dce1756ab0aa4753386710e8a933a91313 tests/native/windows-registration-abi8-probe/RuntimeCustody.cs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/js_native_api.h)" = 396f7848952e941b3e667b47424c51664cac72ef
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/js_native_api.h)" = 396f7848952e941b3e667b47424c51664cac72ef
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/js_native_api.h)" = "$(printf '100644 blob %s\t%s' 396f7848952e941b3e667b47424c51664cac72ef tests/native/windows-registration-abi8-probe/include/js_native_api.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)" = ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)" = ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)" = "$(printf '100644 blob %s\t%s' ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9 tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/node_api.h)" = 46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/node_api.h)" = 46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/node_api.h)" = "$(printf '100644 blob %s\t%s' 46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829 tests/native/windows-registration-abi8-probe/include/node_api.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/node_api_types.h)" = 79123f0423d6dd93747fd0faf1534b48c026de3a
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/node_api_types.h)" = 79123f0423d6dd93747fd0faf1534b48c026de3a
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/node_api_types.h)" = "$(printf '100644 blob %s\t%s' 79123f0423d6dd93747fd0faf1534b48c026de3a tests/native/windows-registration-abi8-probe/include/node_api_types.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/vendor-selected.h)" = 91e6fa1145eaec88cb905cfe4657d4fb0ff04da4
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/vendor-selected.h)" = 91e6fa1145eaec88cb905cfe4657d4fb0ff04da4
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/vendor-selected.h)" = "$(printf '100644 blob %s\t%s' 91e6fa1145eaec88cb905cfe4657d4fb0ff04da4 tests/native/windows-registration-abi8-probe/include/vendor-selected.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)" = 536d54efc3fd36ff7e079f82ce55f82c887758cd
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)" = 536d54efc3fd36ff7e079f82ce55f82c887758cd
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' 536d54efc3fd36ff7e079f82ce55f82c887758cd tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)" = a32c171a0318ae97696e9835b06a57be176c8d9c
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)" = a32c171a0318ae97696e9835b06a57be176c8d9c
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' a32c171a0318ae97696e9835b06a57be176c8d9c tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)" = 9cc3315dd388a004c225620b30c5806bba3151d5
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)" = 9cc3315dd388a004c225620b30c5806bba3151d5
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' 9cc3315dd388a004c225620b30c5806bba3151d5 tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)" = 2ea4dc5efb8729dfb166e987493bd9d7e0c563bc
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)" = 2ea4dc5efb8729dfb166e987493bd9d7e0c563bc
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' 2ea4dc5efb8729dfb166e987493bd9d7e0c563bc tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/probe.cc)" = 0ec7bed990b6b227f8bea2e4c6958ba1a60dd8da
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/probe.cc)" = 0ec7bed990b6b227f8bea2e4c6958ba1a60dd8da
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/probe.cc)" = "$(printf '100644 blob %s\t%s' 0ec7bed990b6b227f8bea2e4c6958ba1a60dd8da tests/native/windows-registration-abi8-probe/probe.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/public-source.json)" = a862edfc14a9ba8355a50d1096d9e8577e90a921
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/public-source.json)" = a862edfc14a9ba8355a50d1096d9e8577e90a921
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/public-source.json)" = "$(printf '100644 blob %s\t%s' a862edfc14a9ba8355a50d1096d9e8577e90a921 tests/native/windows-registration-abi8-probe/public-source.json)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/runtime-main.cjs)" = 641514241d85b71ac81903afdd5e8971dc5566c9
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/runtime-main.cjs)" = 641514241d85b71ac81903afdd5e8971dc5566c9
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/runtime-main.cjs)" = "$(printf '100644 blob %s\t%s' 641514241d85b71ac81903afdd5e8971dc5566c9 tests/native/windows-registration-abi8-probe/runtime-main.cjs)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/runtime-package.json)" = 29ce2827612f9fc7ad4c23e85c06acf0a174343e
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/runtime-package.json)" = 29ce2827612f9fc7ad4c23e85c06acf0a174343e
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/runtime-package.json)" = "$(printf '100644 blob %s\t%s' 29ce2827612f9fc7ad4c23e85c06acf0a174343e tests/native/windows-registration-abi8-probe/runtime-package.json)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/selection.def)" = 1e3aa7543fde098674b8589dd8068e5cb76be44d
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/selection.def)" = 1e3aa7543fde098674b8589dd8068e5cb76be44d
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/selection.def)" = "$(printf '100644 blob %s\t%s' 1e3aa7543fde098674b8589dd8068e5cb76be44d tests/native/windows-registration-abi8-probe/selection.def)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/stage-runtime.py)" = 864e96e1a3cf54bc692fc1a05b1a46de7cff0a07
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/stage-runtime.py)" = 864e96e1a3cf54bc692fc1a05b1a46de7cff0a07
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/stage-runtime.py)" = "$(printf '100644 blob %s\t%s' 864e96e1a3cf54bc692fc1a05b1a46de7cff0a07 tests/native/windows-registration-abi8-probe/stage-runtime.py)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/upstream/node_api.def)" = 1c53ce03e7b800f3de8704790ec7c222b032eeb4
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/upstream/node_api.def)" = 1c53ce03e7b800f3de8704790ec7c222b032eeb4
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/upstream/node_api.def)" = "$(printf '100644 blob %s\t%s' 1c53ce03e7b800f3de8704790ec7c222b032eeb4 tests/native/windows-registration-abi8-probe/upstream/node_api.def)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/upstream/symbols.js)" = 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/upstream/symbols.js)" = 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/upstream/symbols.js)" = "$(printf '100644 blob %s\t%s' 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e tests/native/windows-registration-abi8-probe/upstream/symbols.js)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)" = 63e197706d46619e60a9c7fa1395a46b90160f27
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)" = 63e197706d46619e60a9c7fa1395a46b90160f27
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)" = "$(printf '100644 blob %s\t%s' 63e197706d46619e60a9c7fa1395a46b90160f27 tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/validate-structure.py)" = a8deb94a5a2b43a8924f734cfb90367a5147e968
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/validate-structure.py)" = a8deb94a5a2b43a8924f734cfb90367a5147e968
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/validate-structure.py)" = "$(printf '100644 blob %s\t%s' a8deb94a5a2b43a8924f734cfb90367a5147e968 tests/native/windows-registration-abi8-probe/validate-structure.py)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/vendor-data.py)" = 5205d43b430c60c81758d98fc4d111bc8edc805f
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/vendor-data.py)" = 5205d43b430c60c81758d98fc4d111bc8edc805f
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/vendor-data.py)" = "$(printf '100644 blob %s\t%s' 5205d43b430c60c81758d98fc4d111bc8edc805f tests/native/windows-registration-abi8-probe/vendor-data.py)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/vendor-selection.json)" = 32d64a1626fd1b0ff3d5403a8e81a57425d4b7b4
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/vendor-selection.json)" = 32d64a1626fd1b0ff3d5403a8e81a57425d4b7b4
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/vendor-selection.json)" = "$(printf '100644 blob %s\t%s' 32d64a1626fd1b0ff3d5403a8e81a57425d4b7b4 tests/native/windows-registration-abi8-probe/vendor-selection.json)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-electron-abi8-runtime.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-electron-abi8-runtime.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-electron-abi8-runtime.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-electron-abi8-runtime.yml)" .github/workflows/v060-windows-electron-abi8-runtime.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Build exact inert two-symbol ABI8 probe then verify actual stock Electron one direct child
+              id: compile
+              timeout-minutes: 8
+              working-directory: registration-abi8-runtime-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try{
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH','VCToolsVersion','WindowsSDKVersion','WindowsSdkDir')){
+                      if(Test-Path ('Env:'+$n)){throw 'Tool override'}
+                    }
+                    $root=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP ('HubElectronRuntime-'+$env:GITHUB_RUN_ID)))
+                    if(Test-Path -LiteralPath $root){throw 'Existing root'}
+                    function Plain([string]$p,[bool]$dir=$false){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]' -or $p -match '\\WindowsApps\\'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -ne $dir -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File kind'}
+                    }
+                    Plain $env:RUNNER_TEMP $true
+                    [IO.Directory]::CreateDirectory($root)|Out-Null
+                    $out=Join-Path $root 'out';$logs=Join-Path $root 'logs'
+                    foreach($d in @($root,$out,$logs)){if($d -ne $root){[IO.Directory]::CreateDirectory($d)|Out-Null};Plain $d $true}
+                    $phase='tools'
+                    $programFiles=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+                    $vswhere=Join-Path $programFiles 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $logs 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    Plain $vs $true
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $vcroot=Join-Path $vs ('VC/Tools/MSVC/'+$vc)
+                    $bin=Join-Path $vcroot 'bin/Hostx64/x64'
+                    $cl=Join-Path $bin 'cl.exe';$lib=Join-Path $bin 'lib.exe';$link=Join-Path $bin 'link.exe'
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    $fc=Join-Path $env:SystemRoot 'System32/fc.exe';$delayimp=Join-Path $vcroot 'lib/x64/delayimp.lib'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    $pythonRoot=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TOOL_CACHE 'Python')).TrimEnd('\')
+                    Plain $pythonRoot $true
+                    $pythonCandidates=@(Get-Command python.exe -CommandType Application -All -TotalCount 33)
+                    if($pythonCandidates.Count -lt 1 -or $pythonCandidates.Count -gt 32){throw 'Python candidates'}
+                    $python=$null
+                    foreach($candidate in $pythonCandidates){
+                      $p=$candidate.Path
+                      if($p -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($p)){continue}
+                      $p=[IO.Path]::GetFullPath($p)
+                      if($p -inotmatch ('^'+[regex]::Escape($pythonRoot)+'\\3\.\d+\.\d+\\x64\\python\.exe$')){continue}
+                      Plain $p;$python=$p;break
+                    }
+                    if($null -eq $python){throw 'Python stock'}
+                    $tools=@($vswhere,$cl,$lib,$link,$dev,$cmd,$fc,$delayimp,$python)
+                    $toolPins=@{}
+                    foreach($p in $tools){Plain $p;$toolPins[$p]=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+                    $phase='source'
+                    $rows=@(
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/RuntimeCustody.cs';blob='eb7497dce1756ab0aa4753386710e8a933a91313';sha='c18455a21ae2f7086d04df52459788a07288fd336d29bad355ac3e9a2111ccf2';bytes=22374},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/js_native_api.h';blob='396f7848952e941b3e667b47424c51664cac72ef';sha='5895df50c378dde419fab4569805e6e273e47ff9f23b6885f74d86c9c22f3f83';bytes=33180},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/js_native_api_types.h';blob='ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9';sha='4f19cb90d240765cc0961d92a1ee20f65fdc50db7de1ab0a5cb6bc227224e1a0';bytes=7871},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/node_api.h';blob='46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829';sha='2d4560831e525b47b060ec8a0864ab73993df9e20215ce9f0fe7b24cd31af32a';bytes=10370},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/node_api_types.h';blob='79123f0423d6dd93747fd0faf1534b48c026de3a';sha='a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00';bytes=1930},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/vendor-selected.h';blob='91e6fa1145eaec88cb905cfe4657d4fb0ff04da4';sha='2b3dfdacfeb1246ce5c11899accda33118e5c85348f2989ea8320e53f2cbe726';bytes=355},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt';blob='536d54efc3fd36ff7e079f82ce55f82c887758cd';sha='5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d';bytes=1096},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt';blob='a32c171a0318ae97696e9835b06a57be176c8d9c';sha='a553508f516031c91f3af1148d44970cb81bbae6c4f091be6835d39cc252238c';bytes=1064},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt';blob='9cc3315dd388a004c225620b30c5806bba3151d5';sha='5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace';bytes=157609},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt';blob='2ea4dc5efb8729dfb166e987493bd9d7e0c563bc';sha='662a1b0115251cfb29c6aed0f221f8847bc49c6365d1c53a62c9f4bccc2489c3';bytes=1102},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/probe.cc';blob='0ec7bed990b6b227f8bea2e4c6958ba1a60dd8da';sha='182c90ca33d6ef0783f1959dcdeca071c84f2912e51153ec4871540d559529aa';bytes=18414},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/public-source.json';blob='a862edfc14a9ba8355a50d1096d9e8577e90a921';sha='a6829705d9e4d088f931a789929a66798568a67f17aa725b92defcf303d4c2b8';bytes=3852},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/runtime-main.cjs';blob='641514241d85b71ac81903afdd5e8971dc5566c9';sha='df1fe2f337a4c2a2af84c59ba0689bdd9e9042fb668fac2716d9b5e1b3702b55';bytes=1632},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/runtime-package.json';blob='29ce2827612f9fc7ad4c23e85c06acf0a174343e';sha='307c0c7f1823f7b0bc90b48199000700300aed0dc6ff024dbe5c677dccc09784';bytes=93},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/selection.def';blob='1e3aa7543fde098674b8589dd8068e5cb76be44d';sha='0928b5450309597fb5e0fa10f60cc2e2c2bc90cf2eb37ff55fd2031efea1cf3d';bytes=65},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/stage-runtime.py';blob='864e96e1a3cf54bc692fc1a05b1a46de7cff0a07';sha='fc81a76d3825707c042832a22eb1addfb301fe6cf71082b96109332de6e1d72d';bytes=11716},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/upstream/node_api.def';blob='1c53ce03e7b800f3de8704790ec7c222b032eeb4';sha='e0d5e3da0520a42e26b563f6321291081bd15bdd20821d46818e5f47900f77d6';bytes=3550},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/upstream/symbols.js';blob='3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e';sha='f0e076888936048ed171c007bb02f626314cf5253448969669b9c6d92f46168a';bytes=6771},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc';blob='63e197706d46619e60a9c7fa1395a46b90160f27';sha='ec2357ffdf512151c21a52326ad3396aaa650b83e5c4a31153d216a155f68ecc';bytes=1003},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/validate-structure.py';blob='a8deb94a5a2b43a8924f734cfb90367a5147e968';sha='85ca7a3d66a4af6ef995e490f0410077ea93a20674df0fccdfeda630f1591a8d';bytes=28130},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/vendor-data.py';blob='5205d43b430c60c81758d98fc4d111bc8edc805f';sha='f5e9f1d15f163b00baa80eccab82a424806919e80665212f05a604d8853b7245';bytes=14469},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/vendor-selection.json';blob='32d64a1626fd1b0ff3d5403a8e81a57425d4b7b4';sha='dd8995d983a03e26c5ea33178fdcfc947ec58ba810efdd80bec6254fdba1c774';bytes=586}
+                    )
+                    if($rows.Count -ne 22){throw 'Source count'}
+                    $held=[Collections.Generic.List[object]]::new()
+                    function HeldSource([object]$r,[IO.FileStream]$stream,[string]$full){
+                      Plain $full
+                      if($stream.Length -ne $r.bytes -or (Get-Item -LiteralPath $full -Force).Length -ne $r.bytes){throw 'Source size'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$observed=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if($stream.Length -ne $r.bytes -or $observed -cne $r.sha -or
+                         (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.sha){throw 'Source bytes'}
+                      if((& git hash-object --no-filters -- $r.path).Trim() -cne $r.blob -or $LASTEXITCODE -ne 0){throw 'Source blob'}
+                    }
+                    foreach($r in $rows){
+                      $full=Join-Path $PWD $r.path;Plain $full
+                      $stream=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $held.Add([pscustomobject]@{row=$r;stream=$stream;full=$full})
+                      HeldSource $r $stream $full
+                    }
+                    if($held.Count -ne 22){throw 'Held source count'}
+                    $selected=[IO.Path]::GetFullPath((Join-Path $PWD 'tests/native/windows-registration-abi8-probe'))
+                    $inc=Join-Path $selected 'include';$probe=Join-Path $selected 'probe.cc';$hook=Join-Path $selected 'upstream/win_delay_load_hook.cc'
+                    $def=Join-Path $selected 'selection.def';$validator=Join-Path $selected 'validate-structure.py'
+                    $importer=Join-Path $out 'diagnostic-hub-napi8-import.lib';$exp=Join-Path $out 'diagnostic-hub-napi8-import.exp'
+                    $probeObj=Join-Path $out 'probe.obj';$hookObj=Join-Path $out 'hook.obj';$addon=Join-Path $out 'abi8-probe.node'
+                    $addonLib=Join-Path $out 'abi8-probe-export.lib';$addonExp=Join-Path $out 'abi8-probe-export.exp'
+                    function NewAscii([string]$path,[string[]]$lines){
+                      if(Test-Path -LiteralPath $path){throw 'Existing command'}
+                      [IO.File]::WriteAllText($path,($lines -join [Environment]::NewLine)+[Environment]::NewLine,[Text.Encoding]::ASCII)
+                      Plain $path
+                    }
+                    function Inventory([string[]]$names){
+                      Plain $out $true
+                      $items=@(Get-ChildItem -LiteralPath $out -Force)
+                      if($items.Count -ne $names.Count){throw 'Output count'}
+                      foreach($item in $items){
+                        if($item.Name -cnotin $names -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                          $item.Length -le 0 -or $item.Length -gt 16777216){throw 'Output inventory'}
+                      }
+                    }
+                    function RunCmd([string]$path,[string]$log){
+                      Plain $path;Push-Location $out
+                      try{& $cmd /d /v:off /c $path *> $log;$result=$LASTEXITCODE}finally{Pop-Location}
+                      return $result
+                    }
+                    function Dig([string]$path,[IO.FileStream]$stream){
+                      Plain $path
+                      if($stream.Length -ne (Get-Item -LiteralPath $path -Force).Length -or $stream.Length -le 0 -or $stream.Length -gt 16777216){throw 'Output size'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$d=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $d){throw 'Output bytes'}
+                      return $d
+                    }
+                    $products=[Collections.Generic.List[object]]::new()
+                    function HoldProduct([string]$path){
+                      Plain $path
+                      $s=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $x=[pscustomobject]@{path=$path;stream=$s;sha=$null}
+                      $products.Add($x);$x.sha=Dig $path $s
+                      return $x
+                    }
+                    function ExactMarker([byte[]]$actual,[string]$expected){
+                      $want=[Text.Encoding]::ASCII.GetBytes($expected+[Environment]::NewLine)
+                      if($actual.Length -ne $want.Length){return $false}
+                      for($i=0;$i -lt $want.Length;$i++){if($actual[$i] -ne $want[$i]){return $false}}
+                      return $true
+                    }
+                    function CheckMarker([string]$name,[string]$mode,[string]$expected){
+                      $command=Join-Path $root ($name+'.cmd');$so=Join-Path $logs ($name+'.out');$se=Join-Path $logs ($name+'.err')
+                      NewAscii $command @('@echo off',
+                        ('"'+$python+'" -I -B "'+$validator+'" '+$mode+' "'+$out+'" >"'+$so+'" 2>"'+$se+'"'),
+                        'exit /b %errorlevel%')
+                      $status=RunCmd $command (Join-Path $logs ($name+'.driver'))
+                      Plain $so;Plain $se
+                      $soSize=(Get-Item -LiteralPath $so).Length
+                      if($soSize -lt 1 -or $soSize -gt 256 -or (Get-Item -LiteralPath $se).Length -ne 0){throw 'Marker size'}
+                      $actual=[IO.File]::ReadAllBytes($so)
+                      if($actual.Length -ne $soSize){throw 'Marker read'}
+                      if($status -ne 0){
+                        # Finite failure only. No raw child bytes or text are relayed.
+                        # Unknown or malformed failure is still terminal.
+                        if($status -eq 1){
+                          foreach($detail in @('args','archive-framing','archive-index','archive-owners','archive-short','msvc-header','msvc-sections','msvc-content','msvc-debug','msvc-ranges','msvc-strings','msvc-symbols','msvc-relocations','support-profile','msvc-equality','legacy-support','root','library-read','success-marker','image-read','pe-layout','pe-exports','pe-ordinary','pe-delay','unknown')){
+                            if(ExactMarker $actual ('ABI8_STRUCTURE_REFUSED phase='+$detail)){
+                              [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('detail='+$detail+[Environment]::NewLine));break
+                            }
+                          }
+                        }
+                        throw 'Data validator'
+                      }
+                      foreach($profile in @('legacy','msvc-c11')){
+                        if(ExactMarker $actual ($expected+' profile='+$profile)){return $profile}
+                      }
+                      throw 'Marker bytes'
+                    }
+                    $env1=Join-Path $logs 'tools-lib.txt';$env2=Join-Path $logs 'tools-link.txt'
+                    function DevCommands([string]$record,[string]$label){
+                      return @('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $logs ($label+'.devcmd'))+'" 2>&1'),
+                        'if errorlevel 1 exit /b 11',
+                        'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12',
+                        'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                        ('set VCToolsVersion >"'+$record+'"'),'if errorlevel 1 exit /b 14',
+                        ('set WindowsSDKVersion >>"'+$record+'"'),'if errorlevel 1 exit /b 14',
+                        ('set WindowsSdkDir >>"'+$record+'"'),'if errorlevel 1 exit /b 14')
+                    }
+                    Inventory @()
+                    $phase='import-generation'
+                    $first=Join-Path $root 'lib.cmd'
+                    $lines=(DevCommands $env1 'first')+@(
+                      ('"'+$lib+'" /NOLOGO /MACHINE:X64 /DEF:"'+$def+'" /OUT:"'+$importer+'"'),
+                      'if errorlevel 1 exit /b 21','exit /b 0')
+                    NewAscii $first $lines
+                    $result=RunCmd $first (Join-Path $logs 'lib.log')
+                    if($result -ne 0){
+                      if($result -in @(11,12,13,14)){$phase='devcmd'}
+                      throw 'Import generator'
+                    }
+                    $phase='toolchain'
+                    Plain $env1
+                    if((Get-Item -LiteralPath $env1).Length -gt 2048){throw 'Tool environment'}
+                    $envRows=@([IO.File]::ReadAllLines($env1))
+                    if($envRows.Count -ne 3 -or $envRows[0].TrimEnd('\') -ine ('VCToolsVersion='+$vc) -or
+                       $envRows[1] -inotmatch '^WindowsSDKVersion=10\.\d+\.\d+\.\d+\\?$' -or
+                       -not $envRows[2].StartsWith('WindowsSdkDir=',[StringComparison]::OrdinalIgnoreCase)){throw 'Tool environment'}
+                    $sdkVersion=$envRows[1].Substring('WindowsSDKVersion='.Length).TrimEnd('\')
+                    $sdkRoot=[IO.Path]::GetFullPath($envRows[2].Substring('WindowsSdkDir='.Length)).TrimEnd('\')
+                    $sdkExpected=[IO.Path]::GetFullPath((Join-Path $programFiles 'Windows Kits/10')).TrimEnd('\')
+                    if($sdkRoot -ine $sdkExpected){throw 'SDK root'}
+                    $sdkInclude=[IO.Path]::GetFullPath((Join-Path $sdkRoot ('Include/'+$sdkVersion)));$vcInclude=[IO.Path]::GetFullPath((Join-Path $vcroot 'include'))
+                    $kernel=Join-Path $sdkRoot ('Lib/'+$sdkVersion+'/um/x64/kernel32.lib')
+                    Plain $sdkInclude $true;Plain $vcInclude $true;Plain $kernel
+                    $toolPins[$kernel]=(Get-FileHash -LiteralPath $kernel -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $phase='import-COFF'
+                    Inventory @('diagnostic-hub-napi8-import.lib','diagnostic-hub-napi8-import.exp')
+                    $imp=HoldProduct $importer;$impExp=HoldProduct $exp
+                    $archiveProfile=CheckMarker 'archive' 'library' ('ABI8_IMPORT_COFF_OK '+$imp.sha)
+                    if($archiveProfile -cnotin @('legacy','msvc-c11')){throw 'Archive profile'}
+                    $phase='build-command'
+                    $second=Join-Path $root 'link.cmd'
+                    $lines=(DevCommands $env2 'second')+@(
+                      ('"'+$fc+'" /B "'+$env1+'" "'+$env2+'" >"'+(Join-Path $logs 'tool-env.compare')+'" 2>&1'),
+                      'if errorlevel 1 exit /b 14',
+                      'set VSLANG=1033',
+                      ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MD /W4 /WX /DNAPI_VERSION=8 /DBUILDING_NODE_EXTENSION /showIncludes /I"'+$inc+'" /Fo"'+$probeObj+'" "'+$probe+'" >"'+(Join-Path $logs 'probe.compile')+'" 2>&1'),
+                      'if errorlevel 1 exit /b 22',
+                      ('"'+$cl+'" /nologo /c /TP /std:c++17 /EHsc /MD /W4 /WX /DHOST_BINARY=\"NODE.EXE\" /showIncludes /Fo"'+$hookObj+'" "'+$hook+'" >"'+(Join-Path $logs 'hook.compile')+'" 2>&1'),
+                      'if errorlevel 1 exit /b 23',
+                      ('"'+$link+'" /nologo /DLL /MACHINE:X64 /WX /INCREMENTAL:NO /DELAYLOAD:NODE.EXE /DELAY:NOBIND /OUT:"'+$addon+'" /IMPLIB:"'+$addonLib+'" "'+$probeObj+'" "'+$hookObj+'" "'+$importer+'" "'+$delayimp+'" "'+$kernel+'"'),
+                      'if errorlevel 1 exit /b 24','exit /b 0')
+                    NewAscii $second $lines
+                    $result=RunCmd $second (Join-Path $logs 'link.log')
+                    if($result -ne 0){
+                      switch($result){11{$phase='devcmd'}12{$phase='devcmd'}13{$phase='devcmd'}14{$phase='toolchain'}22{$phase='compile-probe'}23{$phase='compile-hook'}24{$phase='link-inert'}}
+                      throw 'Build'
+                    }
+                    $phase='include-readback'
+                    function Includes([string]$path,[bool]$needC){
+                      Plain $path
+                      if((Get-Item -LiteralPath $path).Length -gt 1048576){throw 'Include log bound'}
+                      $found=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                      $total=0
+                      foreach($line in [IO.File]::ReadAllLines($path)){
+                        if($line.StartsWith('Note: including file:',[StringComparison]::Ordinal)){
+                          $total++;if($total -gt 4096){throw 'Include count'}
+                          $p=[IO.Path]::GetFullPath($line.Substring('Note: including file:'.Length).Trim())
+                          Plain $p
+                          if($p.StartsWith($inc+'\',[StringComparison]::OrdinalIgnoreCase)){
+                            if(-not $needC -or [IO.Path]::GetDirectoryName($p) -ine $inc -or [IO.Path]::GetFileName($p) -cnotin @('node_api.h','node_api_types.h','js_native_api.h','js_native_api_types.h','vendor-selected.h')){throw 'Unexpected project include'}
+                            [void]$found.Add([IO.Path]::GetFileName($p))
+                          }elseif(-not $p.StartsWith($sdkInclude+'\',[StringComparison]::OrdinalIgnoreCase) -and
+                            -not $p.StartsWith($vcInclude+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'External include'}
+                        }
+                      }
+                      if($total -lt 1 -or ($needC -and $found.Count -ne 5) -or (-not $needC -and $found.Count -ne 0)){throw 'Include closure'}
+                    }
+                    Includes (Join-Path $logs 'probe.compile') $true
+                    Includes (Join-Path $logs 'hook.compile') $false
+                    $phase='addon-PE'
+                    Inventory @('diagnostic-hub-napi8-import.lib','diagnostic-hub-napi8-import.exp','probe.obj','hook.obj','abi8-probe.node','abi8-probe-export.lib','abi8-probe-export.exp')
+                    $o1=HoldProduct $probeObj;$o2=HoldProduct $hookObj;$dll=HoldProduct $addon
+                    $e1=HoldProduct $addonLib;$e2=HoldProduct $addonExp
+                    foreach($o in @($o1,$o2)){
+                      $h=New-Object byte[] 20
+                      $o.stream.Position=0
+                      if($o.stream.Read($h,0,20) -ne 20 -or [BitConverter]::ToUInt16($h,0) -ne 0x8664 -or [BitConverter]::ToUInt16($h,16) -ne 0){throw 'COFF object'}
+                      $o.stream.Position=0
+                      $n=[uint64][BitConverter]::ToUInt16($h,2);$a=20L+40L*$n
+                      $at=[uint64][BitConverter]::ToUInt32($h,8);$syms=[uint64][BitConverter]::ToUInt32($h,12);$end=$at+18L*$syms
+                      if($n -lt 1 -or $n -gt 65279 -or $a -gt $o.stream.Length -or $syms -lt 1 -or $at -lt $a -or $end+4L -gt $o.stream.Length){throw 'COFF extent'}
+                      $o.stream.Position=[long]$end;$sizeRaw=New-Object byte[] 4
+                      if($o.stream.Read($sizeRaw,0,4) -ne 4){throw 'COFF string table'}
+                      $size=[uint64][BitConverter]::ToUInt32($sizeRaw,0)
+                      if($size -lt 4 -or $end+$size -gt $o.stream.Length){throw 'COFF string extent'}
+                      $o.stream.Position=0
+                    }
+                    $imageProfile=CheckMarker 'image' 'final' ('ABI8_LINK_PE_OK '+$imp.sha+' '+$dll.sha)
+                    if($imageProfile -cne $archiveProfile){throw 'Archive profile drift'}
+                    # Exact fresh same-job vendor ZIP and private runtime stage.
+                    $expectedSize=157998329L
+                    $expectedSHA='9b382492dcfee91f8f9e92c91f7972550a1b95d2299cac72279dab33a600d7db'
+                    function RuntimeSHA([IO.Stream]$s){
+                      $s.Position=0
+                      $h=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s)).ToLowerInvariant()
+                      $s.Position=0
+                      return $h
+                    }
+                    # One official public request chain. Use ordinary managed/system proxy
+                    # policy; never bypass it, no authentication, no alternate source.
+                    $phase='vendor-download'
+                    $handler=[Net.Http.HttpClientHandler]::new()
+                    $handler.AllowAutoRedirect=$false;$handler.UseCookies=$false
+                    $handler.UseDefaultCredentials=$false;$handler.PreAuthenticate=$false
+                    $handler.AutomaticDecompression=[Net.DecompressionMethods]::None
+                    $client=[Net.Http.HttpClient]::new($handler)
+                    $client.Timeout=[Threading.Timeout]::InfiniteTimeSpan
+                    $timer=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(100))
+                    $uri=[Uri]'https://github.com/electron/electron/releases/download/v44.5.1/electron-v44.5.1-win32-x64.zip'
+                    function GetOnce([Uri]$u) {
+                      $req=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get,$u)
+                      try{
+                        [void]$req.Headers.TryAddWithoutValidation('Accept-Encoding','identity')
+                        [void]$req.Headers.TryAddWithoutValidation('User-Agent','DiagnosticHub-public-vendor-data/1')
+                        return $client.SendAsync($req,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$timer.Token).GetAwaiter().GetResult()
+                      }finally{$req.Dispose()}
+                    }
+                    $response=$null;$body=$null;$writer=$null
+                    $archive=Join-Path $root 'electron-v44.5.1-win32-x64.zip'
+                    try {
+                      $response=GetOnce $uri
+                      if([int]$response.StatusCode -in @(302,303,307,308)) {
+                        $next=$response.Headers.Location
+                        if($null -eq $next -or -not $next.IsAbsoluteUri -or $next.Scheme -cne 'https' -or
+                          $next.IdnHost -cne 'release-assets.githubusercontent.com' -or $next.Port -ne 443 -or
+                          $next.UserInfo -ne '' -or $next.Fragment -ne '' -or
+                          $next.AbsoluteUri.Length -gt 8192){throw 'Redirect'}
+                        $response.Dispose();$response=$null
+                        $response=GetOnce $next
+                      }
+                      if([int]$response.StatusCode -ne 200 -or $response.Content.Headers.ContentEncoding.Count -ne 0 -or
+                        $response.Content.Headers.ContentRange -ne $null -or
+                        ($null -ne $response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -ne $expectedSize)){throw 'Response'}
+                      $body=$response.Content.ReadAsStreamAsync($timer.Token).GetAwaiter().GetResult()
+                      $writer=[IO.File]::Open($archive,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                      $buffer=[byte[]]::new(1048576)
+                      $count=0L
+                      while($count -lt $expectedSize) {
+                        $n=$body.ReadAsync($buffer,0,[int][Math]::Min($buffer.Length,$expectedSize-$count),$timer.Token).GetAwaiter().GetResult()
+                        if($n -le 0){throw 'Short'}
+                        $writer.Write($buffer,0,$n);$count+=$n
+                      }
+                      if($body.ReadAsync($buffer,0,1,$timer.Token).GetAwaiter().GetResult() -ne 0){throw 'Excess'}
+                      $writer.Flush($true)
+                    }finally{
+                      if($null -ne $writer){$writer.Dispose()}
+                      if($null -ne $body){$body.Dispose()}
+                      if($null -ne $response){$response.Dispose()}
+                      $timer.Dispose();$client.Dispose()
+                    }
+                    $phase='vendor-identity'
+                    Plain $archive
+                    $archiveHold=[IO.File]::Open($archive,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    if($archiveHold.Length -ne $expectedSize -or (RuntimeSHA $archiveHold) -cne $expectedSHA){throw 'Vendor archive identity'}
+                    $phase='vendor-stage'
+                    $pythonHold=[IO.File]::Open($python,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    if((RuntimeSHA $pythonHold) -cne $toolPins[$python]){throw 'Python drift'}
+                    $stage=Join-Path $selected 'stage-runtime.py'
+                    $stageCmd=Join-Path $root 'vendor-stage.cmd';$stageOut=Join-Path $logs 'vendor-stage.out';$stageErr=Join-Path $logs 'vendor-stage.err'
+                    NewAscii $stageCmd @('@echo off',
+                      ('"'+$python+'" -I -B "'+$stage+'" "'+$root+'" >"'+$stageOut+'" 2>"'+$stageErr+'"'),
+                      'exit /b %errorlevel%')
+                    $stageStatus=RunCmd $stageCmd (Join-Path $logs 'vendor-stage.driver')
+                    Plain $stageOut;Plain $stageErr
+                    if((Get-Item -LiteralPath $stageOut).Length -lt 1 -or (Get-Item -LiteralPath $stageOut).Length -gt 256 -or
+                       (Get-Item -LiteralPath $stageErr).Length -ne 0){throw 'Vendor stage output'}
+                    $stageRaw=[IO.File]::ReadAllBytes($stageOut)
+                    if($stageStatus -ne 0){
+                      if($stageStatus -eq 1){
+                        foreach($d in @('args','context','selection','source','read','custody','custody-handle','custody-abi','custody-query','custody-kind','custody-id','custody-name','custody-open','custody-close','member','member-create','member-write','member-identity','member-readback','inventory','archive-readback','manifest','io-or-format')){
+                          if(ExactMarker $stageRaw ('HUB_ELECTRON_VENDOR_STAGE_REFUSED phase='+$d)){
+                            [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('detail=stage-'+$d+[Environment]::NewLine));break
+                          }
+                        }
+                      }
+                      throw 'Vendor stage'
+                    }
+                    if(-not (ExactMarker $stageRaw 'HUB_ELECTRON_VENDOR_STAGE_OK manifest=05a7ce3322b02f6a544bf652660b554e94f7edec82d926bc7fa9c5319ee1de85 files=73')){throw 'Vendor stage marker'}
+                    $phase='runtime-inventory'
+                    $runtime=Join-Path $root 'runtime';Plain $runtime $true
+                    $manifestPath=Join-Path $root 'vendor-manifest.json';Plain $manifestPath
+                    $manifestHold=[IO.File]::Open($manifestPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    if($manifestHold.Length -lt 1 -or $manifestHold.Length -gt 524288 -or (RuntimeSHA $manifestHold) -cne '05a7ce3322b02f6a544bf652660b554e94f7edec82d926bc7fa9c5319ee1de85'){throw 'Vendor manifest'}
+                    $mraw=[IO.File]::ReadAllBytes($manifestPath)
+                    if($mraw.Length -ne $manifestHold.Length -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($mraw)).ToLowerInvariant() -cne '05a7ce3322b02f6a544bf652660b554e94f7edec82d926bc7fa9c5319ee1de85'){throw 'Named manifest'}
+                    $manifest=[Text.UTF8Encoding]::new($false,$true).GetString($mraw)|ConvertFrom-Json -AsHashtable
+                    if($manifest.schemaVersion -ne 1 -or $manifest.archiveSHA256 -cne $expectedSHA -or
+                       $manifest.sourceCommit -cne '19c601167d4ae75989938416c18ed81eb21c6020' -or
+                       $manifest.files.Count -ne 73 -or $manifest.directories.Count -ne 2){throw 'Manifest selection'}
+                    $expectedFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                    $expectedDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                    $aliases=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    function SafeRelative([string]$rel){
+                      if($rel.Length -lt 1 -or $rel.Length -gt 240 -or $rel -cnotmatch '^[A-Za-z0-9_.+ /-]+$'){throw 'Relative'}
+                      foreach($part in $rel.Split('/')){
+                        if($part.Length -lt 1 -or $part.Length -gt 128 -or $part -in @('.','..') -or
+                           $part.StartsWith(' ') -or $part.EndsWith('.') -or $part.EndsWith(' ') -or
+                           $part.Split('.')[0] -imatch '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$'){throw 'Relative'}
+                      }
+                    }
+                    foreach($rel in $manifest.directories){
+                      if($rel -isnot [string]){throw 'Directory'}
+                      SafeRelative $rel
+                      if(-not $expectedDirs.Add($rel) -or -not $aliases.Add($rel)){throw 'Directory alias'}
+                    }
+                    foreach($r in $manifest.files){
+                      if($r.rel -isnot [string] -or $r.sha256 -isnot [string] -or $r.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+                         ($r.size -isnot [long] -and $r.size -isnot [int]) -or $r.size -lt 0 -or $r.size -gt 536870912){throw 'File row'}
+                      SafeRelative $r.rel
+                      if(-not $expectedFiles.Add($r.rel) -or -not $aliases.Add($r.rel)){throw 'File alias'}
+                    }
+                    function RuntimeInventory{
+                      $observedFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                      $observedDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+                      $queue=[Collections.Generic.Queue[string]]::new();$queue.Enqueue($runtime)
+                      while($queue.Count -gt 0){
+                        $baseDir=$queue.Dequeue();Plain $baseDir $true
+                        foreach($entry in Get-ChildItem -LiteralPath $baseDir -Force){
+                          $p=$entry.FullName
+                          if(-not $p.StartsWith($runtime+'\',[StringComparison]::Ordinal)){throw 'Named tree'}
+                          $rel=$p.Substring($runtime.Length+1).Replace('\','/')
+                          SafeRelative $rel
+                          if($entry.PSIsContainer){
+                            Plain $p $true
+                            if(-not $expectedDirs.Contains($rel) -or -not $observedDirs.Add($rel)){throw 'Unexpected directory'}
+                            $queue.Enqueue($p)
+                          }else{
+                            Plain $p
+                            if(-not $expectedFiles.Contains($rel) -or -not $observedFiles.Add($rel)){throw 'Unexpected file'}
+                          }
+                        }
+                      }
+                      if(-not $observedFiles.SetEquals($expectedFiles) -or -not $observedDirs.SetEquals($expectedDirs)){throw 'Incomplete inventory'}
+                    }
+                    function RuntimeReadback([object]$x){
+                      Plain $x.path
+                      if($x.stream.Length -ne $x.size -or (Get-Item -LiteralPath $x.path -Force).Length -ne $x.size -or
+                         (RuntimeSHA $x.stream) -cne $x.sha -or
+                         (Get-FileHash -LiteralPath $x.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $x.sha){throw 'Runtime file drift'}
+                    }
+                    RuntimeInventory
+                    $runtimePins=[Collections.Generic.List[object]]::new();$mainPin=$null;$total=0L
+                    foreach($r in $manifest.files){
+                      $p=Join-Path $runtime ($r.rel.Replace('/','\'))
+                      if(-not [String]::Equals([IO.Path]::GetFullPath($p),$p,[StringComparison]::Ordinal)){throw 'Runtime path'}
+                      Plain $p
+                      $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $x=[pscustomobject]@{path=$p;stream=$stream;size=$r.size;sha=$r.sha256}
+                      $runtimePins.Add($x);RuntimeReadback $x;$total+=$r.size
+                      if($r.rel -ceq 'electron.exe'){$mainPin=$x}
+                    }
+                    if($runtimePins.Count -ne 73 -or $total -ne 384936709 -or $null -eq $mainPin -or
+                        $mainPin.size -ne 245726208 -or $mainPin.sha -cne '49b61a030a520fc36a4b8fa5cce53fb4e935a7bdbbe4b80e9222f598e49cc7fa'){throw 'Runtime selection'}
+                    $app=Join-Path $root 'app'
+                    foreach($name in @('app','profile','home','tmp','roaming','local')){
+                      $p=Join-Path $root $name
+                      if(Test-Path -LiteralPath $p){throw 'Private path'}
+                      [void][IO.Directory]::CreateDirectory($p);Plain $p $true
+                    }
+                    $appPins=[Collections.Generic.List[object]]::new()
+                    foreach($entry in @(
+                      [pscustomobject]@{source='runtime-main.cjs';name='runtime-main.cjs';size=1632;sha='df1fe2f337a4c2a2af84c59ba0689bdd9e9042fb668fac2716d9b5e1b3702b55'},
+                      [pscustomobject]@{source='runtime-package.json';name='package.json';size=93;sha='307c0c7f1823f7b0bc90b48199000700300aed0dc6ff024dbe5c677dccc09784'})){
+                      $from=Join-Path $selected $entry.source;$p=Join-Path $app $entry.name
+                      $raw=[IO.File]::ReadAllBytes($from)
+                      if($raw.Length -ne $entry.size -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -cne $entry.sha){throw 'App source'}
+                      $writer=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                      try{$writer.Write($raw,0,$raw.Length);$writer.Flush($true)}finally{$writer.Dispose()}
+                      $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $x=[pscustomobject]@{path=$p;stream=$stream;size=$entry.size;sha=$entry.sha}
+                      $appPins.Add($x);RuntimeReadback $x
+                    }
+                    if($appPins.Count -ne 2){throw 'App selection'}
+                    $phase='runtime-controller'
+                    if('HubAbi8RuntimeParent' -as [type]){throw 'Existing controller'}
+                    Add-Type -Path (Join-Path $selected 'RuntimeCustody.cs') -ErrorAction Stop *> (Join-Path $logs 'controller-compile.out')
+                    RuntimeInventory
+                    foreach($x in $runtimePins){RuntimeReadback $x}
+                    foreach($x in $appPins){RuntimeReadback $x}
+                    foreach($x in $held){HeldSource $x.row $x.stream $x.full}
+                    foreach($x in $products){if((Dig $x.path $x.stream) -cne $x.sha){throw 'Product drift'}}
+                    $phase='runtime-child'
+                    $retirement=[HubAbi8RuntimeParent]::Run($root,$mainPin.stream,$dll.stream)
+                    if($retirement -cne 'retired-zero-exact'){
+                      if($retirement -cin @('not-started','retired-nonpassing','retired-nonzero','retired-stderr','retired-output','retired-js','retired-module','retired-named','retired-image','retired-eat','retired-delay-pre','retired-delay-resolve','retired-iat','retired-napi-version','retired-napi-tag','retired-final-iat','retired-native-close','retired-output-over','retired-output-empty') -or
+                         $retirement -cmatch '^retired-named-(host|addon)-(module-path|path-env|path-form|id-env|id-text|open|id-query|tag-query|legacy-query|kind|final-query|final-form|id-mismatch)\z' -or
+                         $retirement -cmatch '^retired-output-shape:(b1-16|b17-32|b33-64|b65-128|b129-256):(one|two|many):(none|ok|module|named|image|eat|delay-pre|delay-resolve|iat|napi-version|napi-tag|final-iat|native-close|multiple|named-(host|addon)-(module-path|path-env|path-form|id-env|id-text|open|id-query|tag-query|legacy-query|kind|final-query|final-form|id-mismatch)):(none|lf|crlf|tail|multiple):(none|returned|refused|multiple):(none|lf|crlf|tail|multiple):(lf|crlf|mixed|none):(none|blank|nonblank|mixed):(tail|closed):(control|printable)\z'){
+                        [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('detail='+$retirement+[Environment]::NewLine))
+                      }
+                      throw 'Runtime child'
+                    }
+                    $phase='runtime-readback'
+                    RuntimeInventory
+                    foreach($x in $runtimePins){RuntimeReadback $x}
+                    foreach($x in $appPins){RuntimeReadback $x}
+                    if(@(Get-ChildItem -LiteralPath $app -Force).Count -ne 2 -or
+                       (RuntimeSHA $manifestHold) -cne '05a7ce3322b02f6a544bf652660b554e94f7edec82d926bc7fa9c5319ee1de85' -or (RuntimeSHA $archiveHold) -cne $expectedSHA){throw 'Runtime closure'}
+                    foreach($x in $runtimePins){$x.stream.Dispose()}
+                    foreach($x in $appPins){$x.stream.Dispose()}
+                    if((RuntimeSHA $pythonHold) -cne $toolPins[$python]){throw 'Python drift'}
+                    $pythonHold.Dispose();$manifestHold.Dispose();$archiveHold.Dispose()
+                    $phase='final-readback'
+                    foreach($x in $held){HeldSource $x.row $x.stream $x.full}
+                    foreach($x in $products){if((Dig $x.path $x.stream) -cne $x.sha){throw 'Product drift'}}
+                    foreach($p in $toolPins.Keys){Plain $p;if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $toolPins[$p]){throw 'Tool drift'}}
+                    Inventory @('diagnostic-hub-napi8-import.lib','diagnostic-hub-napi8-import.exp','probe.obj','hook.obj','abi8-probe.node','abi8-probe-export.lib','abi8-probe-export.exp')
+                    foreach($x in $products){$x.stream.Dispose()}
+                    foreach($x in $held){$x.stream.Dispose()}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output ('HUB_ABI8_INERT_RUNTIME_PASS symbols=2 generatedImporterSHA256='+$imp.sha+' loadedAddonSHA256='+$dll.sha+' supportProfile='+$archiveProfile+' vendorArchiveSHA256='+$expectedSHA+' vendorManifestSHA256=05a7ce3322b02f6a544bf652660b554e94f7edec82d926bc7fa9c5319ee1de85 directChild=retired-zero-exact addonLoaded=true runtimeExecuted=true productQualification=false')
+                  }catch{
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_ABI8_INERT_RUNTIME_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Observed inert ABI8 admission
+              if: ${{ always() && steps.compile.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 tools
+              if: ${{ always() && steps.compile.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 source
+              if: ${{ always() && steps.compile.outputs.phase == 'source' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 import-generation
+              if: ${{ always() && steps.compile.outputs.phase == 'import-generation' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 toolchain
+              if: ${{ always() && steps.compile.outputs.phase == 'toolchain' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 import-COFF
+              if: ${{ always() && steps.compile.outputs.phase == 'import-COFF' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 build-command
+              if: ${{ always() && steps.compile.outputs.phase == 'build-command' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 compile-probe
+              if: ${{ always() && steps.compile.outputs.phase == 'compile-probe' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 compile-hook
+              if: ${{ always() && steps.compile.outputs.phase == 'compile-hook' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 link-inert
+              if: ${{ always() && steps.compile.outputs.phase == 'link-inert' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 include-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'include-readback' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 addon-PE
+              if: ${{ always() && steps.compile.outputs.phase == 'addon-PE' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 final-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'final-readback' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 vendor-download
+              if: ${{ always() && steps.compile.outputs.phase == 'vendor-download' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 vendor-identity
+              if: ${{ always() && steps.compile.outputs.phase == 'vendor-identity' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 vendor-stage
+              if: ${{ always() && steps.compile.outputs.phase == 'vendor-stage' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 runtime-inventory
+              if: ${{ always() && steps.compile.outputs.phase == 'runtime-inventory' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 runtime-controller
+              if: ${{ always() && steps.compile.outputs.phase == 'runtime-controller' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 runtime-child
+              if: ${{ always() && steps.compile.outputs.phase == 'runtime-child' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 runtime-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'runtime-readback' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 pass
+              if: ${{ always() && steps.compile.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_STATUS_MATCH'
+            - name: Observed inert ABI8 detail args
+              if: ${{ always() && steps.compile.outputs.detail == 'args' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail archive-framing
+              if: ${{ always() && steps.compile.outputs.detail == 'archive-framing' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail archive-index
+              if: ${{ always() && steps.compile.outputs.detail == 'archive-index' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail archive-owners
+              if: ${{ always() && steps.compile.outputs.detail == 'archive-owners' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail archive-short
+              if: ${{ always() && steps.compile.outputs.detail == 'archive-short' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-header
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-header' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-sections
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-sections' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-content
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-content' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-debug
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-debug' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-ranges
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-ranges' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-strings
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-strings' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-symbols
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-symbols' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-relocations
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-relocations' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail support-profile
+              if: ${{ always() && steps.compile.outputs.detail == 'support-profile' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail msvc-equality
+              if: ${{ always() && steps.compile.outputs.detail == 'msvc-equality' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail legacy-support
+              if: ${{ always() && steps.compile.outputs.detail == 'legacy-support' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail root
+              if: ${{ always() && steps.compile.outputs.detail == 'root' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail library-read
+              if: ${{ always() && steps.compile.outputs.detail == 'library-read' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail success-marker
+              if: ${{ always() && steps.compile.outputs.detail == 'success-marker' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail image-read
+              if: ${{ always() && steps.compile.outputs.detail == 'image-read' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail pe-layout
+              if: ${{ always() && steps.compile.outputs.detail == 'pe-layout' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail pe-exports
+              if: ${{ always() && steps.compile.outputs.detail == 'pe-exports' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail pe-ordinary
+              if: ${{ always() && steps.compile.outputs.detail == 'pe-ordinary' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail pe-delay
+              if: ${{ always() && steps.compile.outputs.detail == 'pe-delay' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 detail unknown
+              if: ${{ always() && steps.compile.outputs.detail == 'unknown' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
+            - name: Observed inert ABI8 actual detail ${{ steps.compile.outputs.detail }}
+              if: ${{ always() && (steps.compile.outputs.phase == 'vendor-stage' || steps.compile.outputs.phase == 'runtime-child') && steps.compile.outputs.detail != '' }}
+              run: Write-Output 'HUB_ABI8_INERT_RUNTIME_DETAIL_MATCH'
