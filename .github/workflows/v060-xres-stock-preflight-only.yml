@@ -1,0 +1,122 @@
+name: Static XRes stock preflight only (diagnostic)
+on:
+    push:
+        branches: [ci/v060-xres-stock-preflight-only-20261225]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-xres-stock-preflight-only-20261225' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact direct frozen source boundary
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_REF" = refs/heads/ci/v060-xres-stock-preflight-only-20261225
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xres-stock-preflight-only.yml@refs/heads/ci/v060-xres-stock-preflight-only-20261225'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-xres-stock-preflight-only.yml tests/fixtures/appimage-offline-x11-owner.c tests/fixtures/v060-xres-stock-preflight-only.py)
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(sha256sum tests/fixtures/appimage-offline-x11-owner.c | cut -d' ' -f1)" = e2253b7081d5a96bc4b640ef340824e2fe30eb4c840cffeef9359fa7b66f331c
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-xres-stock-preflight-only.py)" = 05b1b18ca46bc526fe64f143515ad527643fba8b
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-stock-preflight-only.py)" = 05b1b18ca46bc526fe64f143515ad527643fba8b
+                  test "$(sha256sum tests/fixtures/v060-xres-stock-preflight-only.py | cut -d' ' -f1)" = 5d5838b592f91f2f29a186674198c47dcc05a829beae22817134453d0e997b60
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-xres-stock-preflight-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-xres-stock-preflight-only.yml)"
+            - name: Collect one finite stock-only preflight disposition
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-stock-preflight-only.py)" = 05b1b18ca46bc526fe64f143515ad527643fba8b
+            - name: Frozen source physical custody
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check source-boundary
+            - name: Protected stock query and checksum custody
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check stock-protection
+            - name: Exact Jammy installed package presence
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check stock-packages
+            - name: Protected compiler and X11 native dependency surface
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check stock-tools
+            - name: Fixed stock GCC driver metadata
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check stock-gcc-metadata
+            - name: Fixed stock dependency-only header closure
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check stock-header-dependencies
+            - name: Final protected stock Python and source rechecks
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_XRES_SOURCE_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_XRES_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-xres-stock-preflight-only.py --check stock-final-rechecks
+            - name: Confirm stock preflight only, no build or download
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/appimage-offline-x11-owner.c)" = 1e2b7417189fc1ef744db1d4d4d72884fd2e6a48
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-xres-stock-preflight-only.py)" = 05b1b18ca46bc526fe64f143515ad527643fba8b
+                  printf '%s\n' 'HUB_XRES_STATIC_STOCK_PREFLIGHT_ONLY_READBACK_OK'
