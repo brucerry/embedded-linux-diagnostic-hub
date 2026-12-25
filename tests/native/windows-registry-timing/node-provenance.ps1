@@ -1,0 +1,280 @@
+# Dormant source-only Node 24.22.0 Windows x64 build-tool provenance library.
+# Dot sourcing defines functions only. No download, process, or file action at top level.
+# Future reviewed same-job caller owns a private empty protected data directory.
+function NeedNodeProof([bool]$ok){if(-not $ok){throw 'node-provenance-refused'}}
+function HashNodeBytes([byte[]]$raw){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant()}
+function StreamNodeHash($stream,[long]$size,[long]$cap){
+  NeedNodeProof ($size -ge 0 -and $size -le $cap)
+  $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+  try{
+    $buf=[byte[]]::new(65536);$at=[long]0
+    while($at -lt $size){
+      $n=$stream.Read($buf,0,[int][Math]::Min($buf.Length,$size-$at));NeedNodeProof ($n -gt 0)
+      $hash.AppendData($buf,0,$n);$at+=$n
+    }
+    NeedNodeProof ($stream.ReadByte() -eq -1)
+    return [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+  }finally{$hash.Dispose()}
+}
+function PlainNodePath([string]$p,[bool]$dir){
+  NeedNodeProof ([IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p)
+  $i=Get-Item -LiteralPath $p -Force
+  NeedNodeProof ($i.PSIsContainer -eq $dir -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.FullName -ceq $p)
+  $q=[IO.Path]::GetDirectoryName($p)
+  while($q){$parent=Get-Item -LiteralPath $q -Force;NeedNodeProof ($parent.PSIsContainer -and -not ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint));$q=[IO.Path]::GetDirectoryName($q)}
+  return $i
+}
+function FixedNodeFetch([string]$role,[string]$root){
+  # No caller-provided destination or URL. Exact public Node/NodeJS source only.
+  switch -CaseSensitive ($role) {
+    'keyring' {$url='https://raw.githubusercontent.com/nodejs/release-keys/aa9c60e03ede6da1e133786ee621a6083b3a5e71/gpg/pubring.kbx';$name='node-release-keyring.kbx';$cap=96390;$exact=96390}
+    'signed-shas' {$url='https://nodejs.org/download/release/v24.22.0/SHASUMS256.txt.asc';$name='SHASUMS256.txt.asc';$cap=8192;$exact=0}
+    'win-x64-zip' {$url='https://nodejs.org/download/release/v24.22.0/node-v24.22.0-win-x64.zip';$name='node-v24.22.0-win-x64.zip';$cap=67108864;$exact=0}
+    default {throw 'node-provenance-refused'}
+  }
+  $null=PlainNodePath $root $true
+  $path=Join-Path $root $name
+  NeedNodeProof (-not (Test-Path -LiteralPath $path))
+  $handler=[Net.Http.HttpClientHandler]::new();$handler.AllowAutoRedirect=$false;$handler.UseCookies=$false
+  $handler.UseDefaultCredentials=$false;$handler.Credentials=$null;$handler.UseProxy=$false
+  $client=[Net.Http.HttpClient]::new($handler);$client.Timeout=[TimeSpan]::FromSeconds(180)
+  $cancel=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(180))
+  $resp=$null;$body=$null;$f=$null
+  try{
+    $resp=$client.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+    NeedNodeProof ([int]$resp.StatusCode -eq 200 -and $resp.RequestMessage.RequestUri.AbsoluteUri -ceq $url -and
+      $null -eq $resp.Headers.Location -and $resp.Content.Headers.ContentEncoding.Count -eq 0)
+    $size=$resp.Content.Headers.ContentLength
+    NeedNodeProof ($null -ne $size -and $size -gt 0 -and $size -le $cap -and ($exact -eq 0 -or $size -eq $exact))
+    $body=$resp.Content.ReadAsStreamAsync($cancel.Token).GetAwaiter().GetResult()
+    $f=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    $buf=[byte[]]::new(65536);$at=[long]0
+    while($at -lt $size){
+      $n=$body.ReadAsync($buf,0,[int][Math]::Min($buf.Length,$size-$at),$cancel.Token).GetAwaiter().GetResult();NeedNodeProof ($n -gt 0)
+      $f.Write($buf,0,$n);$at+=$n
+    }
+    NeedNodeProof ($body.ReadAsync($buf,0,1,$cancel.Token).GetAwaiter().GetResult() -eq 0 -and -not $cancel.IsCancellationRequested)
+    $f.Flush($true);NeedNodeProof ($f.Length -eq $size);$f.Dispose();$f=$null
+    return [pscustomobject]@{path=$path;bytes=[long]$size}
+  }finally{
+    if($null -ne $f){$f.Dispose()};if($null -ne $body){$body.Dispose()};if($null -ne $resp){$resp.Dispose()}
+    $cancel.Dispose();$client.Dispose()
+  }
+}
+function NodeProofReader($s,[int]$cap){[pscustomobject]@{stream=$s;buf=[byte[]]::new($cap+1);at=0;task=$null;done=$false}}
+function PumpNodeProof($r){
+  if($r.done){return}
+  if($null -ne $r.task -and $r.task.IsCompleted){
+    $n=$r.task.GetAwaiter().GetResult();$r.task=$null
+    if($n -eq 0){$r.done=$true;return}
+    $r.at+=$n;NeedNodeProof ($r.at -lt $r.buf.Length)
+  }
+  if($null -eq $r.task){$r.task=$r.stream.ReadAsync($r.buf,$r.at,$r.buf.Length-$r.at)}
+}
+function ParseNodeSignatureStatus([string]$status){
+  $primary='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$id=$primary.Substring(24)
+  NeedNodeProof ($status.Length -gt 0 -and $status.Length -le 16384)
+  $lines=$status.Replace("`r`n","`n").Split("`n");NeedNodeProof ($lines[-1] -ceq '')
+  $news=0;$good=0;$valid=0;$sigId=0
+  foreach($line in $lines[0..($lines.Length-2)]){
+    NeedNodeProof ($line -cmatch '\A\[GNUPG:\] ([A-Z_]+)(?: ([\x20-\x7e]*))?\z')
+    $tag=$Matches[1];$payload=if($Matches.Count -gt 2){$Matches[2]}else{''}
+    switch -CaseSensitive ($tag){
+      'NEWSIG' {$news++;NeedNodeProof ($news -eq 1 -and $good -eq 0 -and $valid -eq 0)}
+      'KEY_CONSIDERED' {NeedNodeProof ($payload -cmatch ('\A'+$primary+' [0-9]+\z'))}
+      'SIG_ID' {$sigId++;NeedNodeProof ($news -eq 1 -and $sigId -eq 1 -and $payload -cmatch '\A[\x21-\x7e]+ [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]+\z')}
+      'GOODSIG' {$good++;NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $payload.StartsWith($id+' ',[StringComparison]::Ordinal))}
+      'VALIDSIG' {
+        $valid++;NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $valid -eq 1)
+        $v=$payload.Split(' ');NeedNodeProof ($v.Length -eq 10 -and $v[0] -ceq $primary -and $v[9] -ceq $primary -and
+          $v[1] -cmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z' -and $v[2] -cmatch '\A[1-9][0-9]{0,19}\z' -and
+          $v[3] -cmatch '\A[0-9]+\z' -and $v[4] -ceq '4' -and $v[5] -ceq '0' -and $v[6] -cmatch '\A[0-9]+\z' -and $v[7] -ceq '8' -and $v[8] -ceq '01')
+      }
+      'PLAINTEXT' {NeedNodeProof ($payload -cmatch '\A[0-9]+ [0-9]+(?: [\x20-\x7e]*)?\z')}
+      'PLAINTEXT_LENGTH' {NeedNodeProof ($payload -cmatch '\A[0-9]+\z')}
+      default {throw 'node-provenance-refused'}
+    }
+  }
+  NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $valid -eq 1 -and $sigId -eq 1)
+}
+function ParseNodeShas([string]$text){
+  $lines=$text.Replace("`r`n","`n").Split("`n");NeedNodeProof ($lines.Count -ge 3 -and $lines.Count -le 128 -and $lines[-1] -ceq '')
+  $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+  foreach($l in $lines[0..($lines.Count-2)]){
+    NeedNodeProof ($l -cmatch '\A([a-f0-9]{64})  ([A-Za-z0-9._/-]+)\z')
+    $map.Add($Matches[2],$Matches[1])
+  }
+  NeedNodeProof ($map['node-v24.22.0-win-x64.zip'] -ceq 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3' -and
+    $map['node-v24.22.0-win-x64.7z'] -ceq 'bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a' -and
+    $map['win-x64/node.exe'] -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c')
+}
+function HoldNodeProofFile($owner,[string]$path,[long]$size,[string]$sha,[long]$cap){
+  $item=PlainNodePath $path $false;NeedNodeProof ($item.Length -eq $size)
+  $row=[pscustomobject]@{path=$path;size=$size;sha=$sha;stream=$null;handle=$null}
+  $owner.held.Add($row) # provisional custody; failure must retain this owner
+  $row.stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  $row.handle=$row.stream.SafeFileHandle;NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $size)
+  NeedNodeProof ((StreamNodeHash $row.stream $size $cap) -ceq $sha);$row.stream.Position=0;return $row
+}
+function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
+  NeedNodeProof ($owner.held.Count -gt 0 -and $owner.held[0].path -ceq $verifier -and $owner.held[0].sha -ceq $verifierSHA -and $owner.held[0].size -eq $verifierBytes)
+  $gpgHomeDir=Join-Path $root 'gpg-home';NeedNodeProof (-not (Test-Path -LiteralPath $gpgHomeDir));$null=New-Item -ItemType Directory -Path $gpgHomeDir
+  $clear=Join-Path $root 'SHASUMS256.verified.txt'
+  $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$verifier;$psi.WorkingDirectory=$root;$psi.UseShellExecute=$false
+  $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring',$key.path,'--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
+  $psi.Environment.Clear();$sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
+  $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win;$psi.Environment['PATH']=([IO.Path]::GetDirectoryName($verifier)+';'+$sys+';'+$win)
+  $psi.Environment['TEMP']=$root;$psi.Environment['TMP']=$root;$psi.Environment['HOME']=$gpgHomeDir;$psi.Environment['GNUPGHOME']=$gpgHomeDir
+  $owner.childPending=$true;$p=[Diagnostics.Process]::Start($psi);NeedNodeProof ($null -ne $p)
+  $owner.process=$p;$h=$p.SafeHandle;NeedNodeProof (-not $h.IsClosed -and -not $h.IsInvalid);$id=$p.Id;$ptr=$h.DangerousGetHandle();$p.StandardInput.Close()
+  $out=NodeProofReader $p.StandardOutput.BaseStream 16384;$err=NodeProofReader $p.StandardError.BaseStream 16384
+  $until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*30)
+  while([Diagnostics.Stopwatch]::GetTimestamp() -lt $until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
+  NeedNodeProof ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until -and $out.done -and $err.done -and $p.HasExited)
+  $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
+  $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false;NeedNodeProof ($code -eq 0)
+  ParseNodeSignatureStatus ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at))
+  # gpgv informational stderr stays private, never consumed as a success proof.
+  $i=PlainNodePath $clear $false;NeedNodeProof ($i.Length -gt 0 -and $i.Length -le 8192)
+  $raw=[IO.File]::ReadAllBytes($clear);NeedNodeProof ($raw.Length -eq $i.Length)
+  $null=HoldNodeProofFile $owner $clear $raw.Length (HashNodeBytes $raw) 8192
+  ParseNodeShas ([Text.UTF8Encoding]::new($false,$true).GetString($raw))
+}
+function ValidateNodeZipName([string]$name){
+  NeedNodeProof ($name.Length -gt 0 -and $name.Length -le 1024 -and $name -cmatch '\A[\x20-\x7e]+\z' -and $name -notmatch '[\\:"<>|?*]' -and -not $name.StartsWith('/') -and -not $name.Contains('//'))
+  foreach($part in $name.TrimEnd('/').Split('/')){
+    NeedNodeProof ($part.Length -gt 0 -and $part -cne '.' -and $part -cne '..' -and $part -notmatch '[. ]$' -and
+      $part -notmatch '\A(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|\z)')
+  }
+}
+function ReadNodeZipManifest($zipRow){
+  $files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  $explicit=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $rootPrefix='node-v24.22.0-win-x64/';$total=[long]0
+  $zip=[IO.Compression.ZipArchive]::new($zipRow.stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+  try{
+    NeedNodeProof ($zip.Entries.Count -gt 0 -and $zip.Entries.Count -le 30000)
+    foreach($entry in $zip.Entries){
+      $name=$entry.FullName;ValidateNodeZipName $name
+      NeedNodeProof ($name.StartsWith($rootPrefix,[StringComparison]::Ordinal) -and $explicit.Add($name))
+      $isDir=$name.EndsWith('/');$attr=[uint32]([int64]$entry.ExternalAttributes -band 4294967295L);$unix=($attr -shr 16) -band 0xf000
+      NeedNodeProof (($attr -band 0x400) -eq 0 -and (($attr -band 0x10) -eq 0 -or $isDir) -and ($unix -eq 0 -or ($isDir -and $unix -eq 0x4000) -or (-not $isDir -and $unix -eq 0x8000)))
+      $rel=$name.Substring($rootPrefix.Length).TrimEnd('/')
+      if($rel -ceq ''){NeedNodeProof ($isDir -and $entry.Length -eq 0);continue}
+      $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
+      for($i=1;$i -lt $parts.Length;$i++){$d=($parts[0..($i-1)] -join '/');if($dirs.Add($d)){NeedNodeProof ($fold.Add($d))}}
+      if($isDir){
+        NeedNodeProof ($entry.Length -eq 0 -and -not $files.ContainsKey($rel))
+        if($dirs.Add($rel)){NeedNodeProof ($fold.Add($rel))}
+      }else{
+        NeedNodeProof ($fold.Add($rel) -and $entry.Length -ge 0 -and $entry.Length -le 134217728 -and $total -le 536870912-$entry.Length)
+        $total+=$entry.Length;$stream=$entry.Open()
+        try{$sha=StreamNodeHash $stream $entry.Length 134217728}finally{$stream.Dispose()}
+        $files.Add($rel,[pscustomobject]@{size=[long]$entry.Length;sha=$sha})
+      }
+    }
+  }finally{$zip.Dispose();$zipRow.stream.Position=0}
+  NeedNodeProof ($files.ContainsKey('node.exe') -and $files['node.exe'].sha -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c' -and
+    $files.ContainsKey('node_modules/npm/bin/npm-cli.js') -and $files.Count -gt 1)
+  return [pscustomobject]@{files=$files;dirs=$dirs;bytes=$total}
+}
+function MaterializeNodeToolcache($archive,[string]$dir,$manifest){
+  NeedNodeProof (-not (Test-Path -LiteralPath $dir))
+  $null=New-Item -ItemType Directory -Path $dir;$null=PlainNodePath $dir $true
+  foreach($relative in @($manifest.dirs|Sort-Object @{Expression={($_.Split('/')).Length}},@{Expression={$_}})){
+    ValidateNodeZipName $relative
+    $path=Join-Path $dir ($relative.Replace('/','\'));NeedNodeProof (-not (Test-Path -LiteralPath $path))
+    $null=New-Item -ItemType Directory -Path $path;$null=PlainNodePath $path $true
+  }
+  $zip=[IO.Compression.ZipArchive]::new($archive.stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+  try{
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$prefix='node-v24.22.0-win-x64/'
+    foreach($entry in $zip.Entries){
+      if($entry.FullName.EndsWith('/')){continue}
+      NeedNodeProof ($entry.FullName.StartsWith($prefix,[StringComparison]::Ordinal))
+      $rel=$entry.FullName.Substring($prefix.Length);NeedNodeProof ($manifest.files.ContainsKey($rel) -and $seen.Add($rel))
+      $facts=$manifest.files[$rel];NeedNodeProof ($entry.Length -eq $facts.size)
+      $target=Join-Path $dir ($rel.Replace('/','\'));$null=PlainNodePath ([IO.Path]::GetDirectoryName($target)) $true
+      $inputStream=$entry.Open();$out=$null;$hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+      try{
+        $out=[IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $buf=[byte[]]::new(65536);$at=[long]0
+        while($at -lt $facts.size){
+          $n=$inputStream.Read($buf,0,[int][Math]::Min($buf.Length,$facts.size-$at));NeedNodeProof ($n -gt 0)
+          $out.Write($buf,0,$n);$hash.AppendData($buf,0,$n);$at+=$n
+        }
+        NeedNodeProof ($inputStream.ReadByte() -eq -1 -and [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant() -ceq $facts.sha)
+        $out.Flush($true);NeedNodeProof ($out.Length -eq $facts.size)
+      }finally{if($null -ne $out){$out.Dispose()};$inputStream.Dispose();$hash.Dispose()}
+    }
+    NeedNodeProof ($seen.Count -eq $manifest.files.Count)
+  }finally{$zip.Dispose();$archive.stream.Position=0}
+}
+function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
+  $seenFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($dir)
+  while($pending.Count -gt 0){
+    $current=$pending.Pop();$null=PlainNodePath $current $true
+    foreach($path in [IO.Directory]::EnumerateFileSystemEntries($current)){
+      $relative=[IO.Path]::GetRelativePath($dir,$path).Replace('\','/');ValidateNodeZipName $relative
+      $item=Get-Item -LiteralPath $path -Force;NeedNodeProof (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.FullName -ceq $path)
+      if($item.PSIsContainer){
+        NeedNodeProof ($manifest.dirs.Contains($relative) -and $seenDirs.Add($relative));$pending.Push($path)
+      }else{
+        NeedNodeProof ($manifest.files.ContainsKey($relative) -and $seenFiles.Add($relative))
+        if($hold){$f=$manifest.files[$relative];$null=HoldNodeProofFile $owner $path $f.size $f.sha 134217728}
+      }
+    }
+  }
+  NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
+}
+function NewNodeProvenanceOwner {
+  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;process=$null;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
+}
+function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
+  NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending)
+  $expected=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64'
+  $private=Join-Path $root 'node-verified-24.22.0-x64'
+  NeedNodeProof (($mode -ceq 'existing' -and $toolRoot -ceq $expected) -or ($mode -ceq 'private' -and $toolRoot -ceq $private))
+  if($mode -ceq 'existing'){$null=PlainNodePath $toolRoot $true}else{NeedNodeProof (-not (Test-Path -LiteralPath $toolRoot) -and -not (Test-Path -LiteralPath $expected))}
+  $null=PlainNodePath $root $true;NeedNodeProof (@([IO.Directory]::EnumerateFileSystemEntries($root)).Count -eq 0)
+  $owner.phase='node-verifier';$fixed=Join-Path $env:ProgramFiles 'Git\usr\bin\gpgv.exe'
+  NeedNodeProof ($verifier -ceq $fixed -and $verifierSHA -cmatch '\A[a-f0-9]{64}\z' -and $verifierBytes -gt 0 -and $verifierBytes -le 536870912)
+  # Admit the existing runner verifier before any request; no installation or fallback.
+  $null=HoldNodeProofFile $owner $verifier $verifierBytes $verifierSHA 536870912
+  $owner.phase='node-keyring';$key=FixedNodeFetch 'keyring' $root;$keyRaw=[IO.File]::ReadAllBytes($key.path)
+  NeedNodeProof ($keyRaw.Length -eq 96390)
+  $prefix=[Text.Encoding]::ASCII.GetBytes("blob 96390"+[char]0)
+  NeedNodeProof ([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]($prefix+$keyRaw))).ToLowerInvariant() -ceq '98360eda8f3320c64b6d1a4b0de430d292b81cc0')
+  $null=HoldNodeProofFile $owner $key.path $key.bytes (HashNodeBytes $keyRaw) 96390
+  $owner.phase='node-shas';$signed=FixedNodeFetch 'signed-shas' $root;$signedRaw=[IO.File]::ReadAllBytes($signed.path)
+  $null=HoldNodeProofFile $owner $signed.path $signed.bytes (HashNodeBytes $signedRaw) 8192
+  $owner.phase='node-signature';VerifyNodeSignatures $owner $root $key $signed $verifier $verifierSHA $verifierBytes
+  # This independently verifies the equivalent official ZIP, not a claim that
+  # actions/setup-node downloaded ZIP (x64 Windows uses 7z or existing cache).
+  $owner.phase='node-archive';$zip=FixedNodeFetch 'win-x64-zip' $root
+  $archive=HoldNodeProofFile $owner $zip.path $zip.bytes 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3' 67108864
+  $owner.phase='node-inventory';$manifest=ReadNodeZipManifest $archive
+  if($mode -ceq 'private'){$owner.phase='node-materialize';MaterializeNodeToolcache $archive $toolRoot $manifest}
+  $owner.phase='node-toolcache';MatchNodeToolcache $owner $toolRoot $manifest $true
+  $owner.manifest=$manifest;$owner.toolRoot=$toolRoot;$owner.admitted=$true
+}
+function RecheckNodeBuildTool($owner){
+  NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending)
+  MatchNodeToolcache $owner $owner.toolRoot $owner.manifest $false
+  foreach($row in $owner.held){
+    NeedNodeProof ($null -ne $row.stream -and -not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $row.size)
+    $item=PlainNodePath $row.path $false;NeedNodeProof ($item.Length -eq $row.size)
+    $row.stream.Position=0;NeedNodeProof ((StreamNodeHash $row.stream $row.size 536870912) -ceq $row.sha)
+    NeedNodeProof ((Get-FileHash -LiteralPath $row.path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $row.sha);$row.stream.Position=0
+  }
+}
+function ReleaseNodeBuildTool($owner){
+  RecheckNodeBuildTool $owner
+  foreach($row in $owner.held){$row.stream.Dispose();NeedNodeProof ($row.handle.IsClosed)}
+  $owner.released=$true
+}

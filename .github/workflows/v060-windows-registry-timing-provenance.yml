@@ -1,0 +1,85 @@
+name: v0.6.0 Windows official build-input provenance dormant source preflight
+on:
+  push:
+    branches: [ci/v060-windows-registry-timing-provenance-20261226]
+permissions:
+  contents: read
+jobs:
+  provenance-source:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-registry-timing-provenance-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - name: Check out exact first-created provenance source only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Exact frozen parent, raw source and dormant pure controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'provenance-source-refused'}}
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-20261226' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
+              $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+              $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
+            $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+            Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and
+              $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
+              $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 25940ec4a53b9fc16b681b75ffb31ee156298476'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $expected=@("A`t.github/workflows/v060-windows-registry-timing-provenance.yml",
+              "A`ttests/native/windows-registry-timing/build-input-admission.ps1",
+              "A`ttests/native/windows-registry-timing/electron-cache-entry.mts",
+              "A`ttests/native/windows-registry-timing/electron-cache-preflight.ts",
+              "A`ttests/native/windows-registry-timing/electron-provenance.ps1",
+              "A`ttests/native/windows-registry-timing/node-provenance.ps1",
+              "A`ttests/native/windows-registry-timing/provenance-controls.ps1",
+              "A`ttests/native/windows-registry-timing/provenance-preflight.ps1")
+            $actual=@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
+            for($i=0;$i -lt $expected.Count;$i++){Need ($actual[$i] -ceq $expected[$i])}
+            $pins=@(
+              @('tests/native/windows-registry-timing/node-provenance.ps1','0857ec43d744ebdc50e22b5f318c660265fbc382','43fbf9661701a2faa9647772b5a0e8862709f4ab3f0709b5ee9c2f8747477004',20833),
+              @('tests/native/windows-registry-timing/electron-provenance.ps1','8b5f6b4b24ded0afd90586075fd2ec2f50f0b031','9aabf0ef3cb2abce78b31131d94c2876c768d29281968c63e760bfcaec79c394',6166),
+              @('tests/native/windows-registry-timing/build-input-admission.ps1','5b9897a5f6e04224e155994643cbf7498bc84c98','105a08d66271148090e9f6c6068de1f08ccfffac06ae61a2d6296cd21c18924d',12074),
+              @('tests/native/windows-registry-timing/provenance-preflight.ps1','5ae995cbed81b96c0dc178ed4fed43cfe7227589','cfd37de3926995cc8ce36160f77975c3fca63791439bf758a7bc0b24a4074f3c',3794),
+              @('tests/native/windows-registry-timing/electron-cache-preflight.ts','12d1254ed4534b08ef468b3a210629da1c993022','8d8c33050d140e739b202649c982b1f92e5f9329bc3956f0019ec94ae5c11cb8',8772),
+              @('tests/native/windows-registry-timing/electron-cache-entry.mts','d3f8489e9b61030b49b07c1e879caaccb75bb37b','df362afb495c376c903e1a1439e22d485904ec25711a0921fd8a3d1de8f0727c',817),
+              @('tests/native/windows-registry-timing/provenance-controls.ps1','785dd0809a4cc60b7d1942f0e7e5057734bf8d60','6965d0c496ca04a524b3e2285a0a49cf83865306b375378525ec2924eed57c29',2878)
+            )
+            foreach($r in $pins){
+              $p=Join-Path $env:GITHUB_WORKSPACE $r[0];$i=Get-Item -LiteralPath $p -Force
+              Need (-not $i.PSIsContainer -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.Length -eq $r[3])
+              $headBlob=(& git rev-parse ('HEAD:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $headBlob -ceq $r[1])
+              $rawBlob=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $rawBlob -ceq $r[1] -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $r[2])
+            }
+            $stock=@(@('package.json','5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4'),@('package-lock.json','308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5'),
+              @('tsconfig.json','60decebb3e04158cacf75f29ba0cfeb40fc1431c'),@('scripts/package-windows-portable.mjs','939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2'))
+            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
+            $status=@(& git status --porcelain --untracked-files=all --ignored 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
+            foreach($p in @('node_modules','release','dist','dist-electron')){Need (-not (Test-Path -LiteralPath $p))}
+            $dir=Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-registry-timing'
+            foreach($name in @('node-provenance.ps1','electron-provenance.ps1','build-input-admission.ps1','provenance-preflight.ps1','provenance-controls.ps1')){
+              $src=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir $name)))
+              $tok=$null;$errors=$null;$null=[System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tok,[ref]$errors);Need ($errors.Count -eq 0)
+            }
+            $source=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir 'provenance-preflight.ps1')))
+            Need ([Regex]::Matches($source,'(?m)^\$ownerRegistryTimingProvenanceApproved=\$false$').Count -eq 1 -and [Regex]::Matches($source,'(?m)^\$ownerRegistryTimingProvenanceApproved=\$true$').Count -eq 0)
+            & (Join-Path $dir 'provenance-controls.ps1')
+            [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_DORMANT_OK ast=5 pure=true effects=false')
+          }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_DORMANT_REFUSED');exit 1}
+      # Separate future explicit reviewed activation required for both this step
+      # and the exact literal owner flag. No setup-node premature invocation.
+      - name: Independently authenticate Node and actual Electron cache bytes (data only)
+        if: ${{ false }}
+        shell: pwsh
+        run: ./tests/native/windows-registry-timing/provenance-preflight.ps1
