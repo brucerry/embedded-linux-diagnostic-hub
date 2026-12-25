@@ -1,0 +1,661 @@
+name: Windows registration ABI8 derived importer COFF detail only
+on:
+    push:
+        branches: [ci/v060-windows-registration-abi8-importer-coff-detail-20261225]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-abi8-importer-link-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-abi8-importer-link.yml@refs/heads/ci/v060-windows-registration-abi8-importer-coff-detail-20261225' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-abi8-importer-coff-detail-20261225' && github.run_attempt == 1 }}
+        runs-on: windows-latest
+        timeout-minutes: 8
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-abi8-importer-coff-detail-20261225' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-abi8-importer-link.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registration-abi8-importer-link-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-abi8-importer-link-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify frozen parent and exact sixteen-file dormant overlay
+              shell: bash
+              working-directory: registration-abi8-importer-link-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-abi8-importer-coff-detail-20261225
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD | awk '{print NF}')" = 2
+                  test "$(git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-abi8-importer-link.yml' 'tests/native/windows-registration-abi8-probe/include/js_native_api.h' 'tests/native/windows-registration-abi8-probe/include/js_native_api_types.h' 'tests/native/windows-registration-abi8-probe/include/node_api.h' 'tests/native/windows-registration-abi8-probe/include/node_api_types.h' 'tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt' 'tests/native/windows-registration-abi8-probe/probe.cc' 'tests/native/windows-registration-abi8-probe/public-source.json' 'tests/native/windows-registration-abi8-probe/selection.def' 'tests/native/windows-registration-abi8-probe/upstream/node_api.def' 'tests/native/windows-registration-abi8-probe/upstream/symbols.js' 'tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc' 'tests/native/windows-registration-abi8-probe/validate-structure.py')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/js_native_api.h)" = 396f7848952e941b3e667b47424c51664cac72ef
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/js_native_api.h)" = 396f7848952e941b3e667b47424c51664cac72ef
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/js_native_api.h)" = "$(printf '100644 blob %s\t%s' 396f7848952e941b3e667b47424c51664cac72ef tests/native/windows-registration-abi8-probe/include/js_native_api.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)" = ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)" = ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)" = "$(printf '100644 blob %s\t%s' ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9 tests/native/windows-registration-abi8-probe/include/js_native_api_types.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/node_api.h)" = 46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/node_api.h)" = 46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/node_api.h)" = "$(printf '100644 blob %s\t%s' 46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829 tests/native/windows-registration-abi8-probe/include/node_api.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/include/node_api_types.h)" = 79123f0423d6dd93747fd0faf1534b48c026de3a
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/include/node_api_types.h)" = 79123f0423d6dd93747fd0faf1534b48c026de3a
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/include/node_api_types.h)" = "$(printf '100644 blob %s\t%s' 79123f0423d6dd93747fd0faf1534b48c026de3a tests/native/windows-registration-abi8-probe/include/node_api_types.h)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)" = 536d54efc3fd36ff7e079f82ce55f82c887758cd
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)" = 536d54efc3fd36ff7e079f82ce55f82c887758cd
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' 536d54efc3fd36ff7e079f82ce55f82c887758cd tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)" = a32c171a0318ae97696e9835b06a57be176c8d9c
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)" = a32c171a0318ae97696e9835b06a57be176c8d9c
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' a32c171a0318ae97696e9835b06a57be176c8d9c tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)" = 9cc3315dd388a004c225620b30c5806bba3151d5
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)" = 9cc3315dd388a004c225620b30c5806bba3151d5
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' 9cc3315dd388a004c225620b30c5806bba3151d5 tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)" = 2ea4dc5efb8729dfb166e987493bd9d7e0c563bc
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)" = 2ea4dc5efb8729dfb166e987493bd9d7e0c563bc
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' 2ea4dc5efb8729dfb166e987493bd9d7e0c563bc tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/probe.cc)" = ebce2e6ecf587d8d8ff94408b80d4be13c70890f
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/probe.cc)" = ebce2e6ecf587d8d8ff94408b80d4be13c70890f
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/probe.cc)" = "$(printf '100644 blob %s\t%s' ebce2e6ecf587d8d8ff94408b80d4be13c70890f tests/native/windows-registration-abi8-probe/probe.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/public-source.json)" = a862edfc14a9ba8355a50d1096d9e8577e90a921
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/public-source.json)" = a862edfc14a9ba8355a50d1096d9e8577e90a921
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/public-source.json)" = "$(printf '100644 blob %s\t%s' a862edfc14a9ba8355a50d1096d9e8577e90a921 tests/native/windows-registration-abi8-probe/public-source.json)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/selection.def)" = 1e3aa7543fde098674b8589dd8068e5cb76be44d
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/selection.def)" = 1e3aa7543fde098674b8589dd8068e5cb76be44d
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/selection.def)" = "$(printf '100644 blob %s\t%s' 1e3aa7543fde098674b8589dd8068e5cb76be44d tests/native/windows-registration-abi8-probe/selection.def)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/upstream/node_api.def)" = 1c53ce03e7b800f3de8704790ec7c222b032eeb4
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/upstream/node_api.def)" = 1c53ce03e7b800f3de8704790ec7c222b032eeb4
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/upstream/node_api.def)" = "$(printf '100644 blob %s\t%s' 1c53ce03e7b800f3de8704790ec7c222b032eeb4 tests/native/windows-registration-abi8-probe/upstream/node_api.def)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/upstream/symbols.js)" = 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/upstream/symbols.js)" = 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/upstream/symbols.js)" = "$(printf '100644 blob %s\t%s' 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e tests/native/windows-registration-abi8-probe/upstream/symbols.js)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)" = 63e197706d46619e60a9c7fa1395a46b90160f27
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)" = 63e197706d46619e60a9c7fa1395a46b90160f27
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)" = "$(printf '100644 blob %s\t%s' 63e197706d46619e60a9c7fa1395a46b90160f27 tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc)"
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-probe/validate-structure.py)" = c2ab932515cf1b0ca142ef71a2a44dce74237bbb
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-probe/validate-structure.py)" = c2ab932515cf1b0ca142ef71a2a44dce74237bbb
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-probe/validate-structure.py)" = "$(printf '100644 blob %s\t%s' c2ab932515cf1b0ca142ef71a2a44dce74237bbb tests/native/windows-registration-abi8-probe/validate-structure.py)"
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registration-abi8-importer-link.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-abi8-importer-link.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registration-abi8-importer-link.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-abi8-importer-link.yml)" .github/workflows/v060-windows-registration-abi8-importer-link.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Generate and inspect exact two-symbol ABI8 importer only (no compile, link or load)
+              id: compile
+              timeout-minutes: 5
+              working-directory: registration-abi8-importer-link-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  $parserPhases=@(
+                    'file-named','file-open','file-fd','file-read',
+                    'file-recheck','ar-magic','ar-header','ar-extent',
+                    'ar-padding','ar-count','ar-linkers','ar-longnames',
+                    'ar-core','idx-first-count','idx-first-offsets','idx-first-names',
+                    'idx-second-count','idx-second-slots','idx-second-count-symbols','idx-second-names',
+                    'idx-consistency','idx-closed-symbols','ar-role','short-header',
+                    'short-extent','short-names','short-owner','ar-role-set',
+                    'support-descriptor-header','support-null-descriptor-header','support-null-thunk-header','support-descriptor-layout',
+                    'support-null-descriptor-layout','support-null-thunk-layout','support-descriptor-sections','support-null-descriptor-sections',
+                    'support-null-thunk-sections','support-descriptor-content','support-null-descriptor-content','support-null-thunk-content',
+                    'support-descriptor-ranges','support-null-descriptor-ranges','support-null-thunk-ranges','support-descriptor-symbols',
+                    'support-null-descriptor-symbols','support-null-thunk-symbols','support-descriptor-aux','support-null-descriptor-aux',
+                    'support-null-thunk-aux','support-descriptor-symbol-set','support-null-descriptor-symbol-set','support-null-thunk-symbol-set',
+                    'support-descriptor-relocation','args','root','success-marker',
+                    'unknown'
+                  )
+                  $outerPhases=@(
+                    'admission','tools','source','import-generation',
+                    'devcmd','toolchain','inventory-root','inventory-count',
+                    'inventory-name','inventory-kind','inventory-size','hold-lib-open',
+                    'hold-lib-size','hold-lib-held-digest','hold-lib-named-digest','hold-exp-open',
+                    'hold-exp-size','hold-exp-held-digest','hold-exp-named-digest','validator-command',
+                    'validator-invocation','validator-abnormal-exit','validator-refusal-output','validator-success-output',
+                    'validator-success-marker','final-readback','final-close','pass',
+                    'unknown'
+                  )
+                  $statusPhases=$outerPhases+@($parserPhases|ForEach-Object{'archive-'+$_})
+                  try{
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH','VCToolsVersion','WindowsSDKVersion','WindowsSdkDir')){
+                      if(Test-Path ('Env:'+$n)){throw 'Tool override'}
+                    }
+                    $root=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP ('HubAbi8ImporterLink-'+$env:GITHUB_RUN_ID)))
+                    if(Test-Path -LiteralPath $root){throw 'Existing root'}
+                    function Plain([string]$p,[bool]$dir=$false){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]' -or $p -match '\\WindowsApps\\'){throw 'Path'}
+                      $item=Get-Item -LiteralPath $p -Force
+                      if($item.PSIsContainer -ne $dir -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File kind'}
+                    }
+                    Plain $env:RUNNER_TEMP $true
+                    [IO.Directory]::CreateDirectory($root)|Out-Null
+                    $out=Join-Path $root 'out';$logs=Join-Path $root 'logs'
+                    foreach($d in @($root,$out,$logs)){if($d -ne $root){[IO.Directory]::CreateDirectory($d)|Out-Null};Plain $d $true}
+                    $phase='tools'
+                    $programFiles=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+                    $vswhere=Join-Path $programFiles 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $logs 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    Plain $vs $true
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $vcroot=Join-Path $vs ('VC/Tools/MSVC/'+$vc)
+                    $bin=Join-Path $vcroot 'bin/Hostx64/x64'
+                    $cl=Join-Path $bin 'cl.exe';$lib=Join-Path $bin 'lib.exe';$link=Join-Path $bin 'link.exe'
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    $fc=Join-Path $env:SystemRoot 'System32/fc.exe';$delayimp=Join-Path $vcroot 'lib/x64/delayimp.lib'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    $pythonRoot=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TOOL_CACHE 'Python')).TrimEnd('\')
+                    Plain $pythonRoot $true
+                    $pythonCandidates=@(Get-Command python.exe -CommandType Application -All -TotalCount 33)
+                    if($pythonCandidates.Count -lt 1 -or $pythonCandidates.Count -gt 32){throw 'Python candidates'}
+                    $python=$null
+                    foreach($candidate in $pythonCandidates){
+                      $p=$candidate.Path
+                      if($p -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($p)){continue}
+                      $p=[IO.Path]::GetFullPath($p)
+                      if($p -inotmatch ('^'+[regex]::Escape($pythonRoot)+'\\3\.\d+\.\d+\\x64\\python\.exe$')){continue}
+                      Plain $p;$python=$p;break
+                    }
+                    if($null -eq $python){throw 'Python stock'}
+                    $tools=@($vswhere,$cl,$lib,$link,$dev,$cmd,$fc,$delayimp,$python)
+                    $toolPins=@{}
+                    foreach($p in $tools){Plain $p;$toolPins[$p]=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+                    $phase='source'
+                    $rows=@(
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/js_native_api.h';blob='396f7848952e941b3e667b47424c51664cac72ef';sha='5895df50c378dde419fab4569805e6e273e47ff9f23b6885f74d86c9c22f3f83';bytes=33180},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/js_native_api_types.h';blob='ddbbb82e1d541f596b88edb8df3c3b7d4efd58f9';sha='4f19cb90d240765cc0961d92a1ee20f65fdc50db7de1ab0a5cb6bc227224e1a0';bytes=7871},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/node_api.h';blob='46dbb02b47d24ba9fa3a1f9251d5d42ace6fc829';sha='2d4560831e525b47b060ec8a0864ab73993df9e20215ce9f0fe7b24cd31af32a';bytes=10370},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/include/node_api_types.h';blob='79123f0423d6dd93747fd0faf1534b48c026de3a';sha='a25356630d3058f0a0c8937d9f297e9471e037fda58c2696d8a505c2bd99cb00';bytes=1930},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/Electron-LICENSE.txt';blob='536d54efc3fd36ff7e079f82ce55f82c887758cd';sha='5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d';bytes=1096},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/Node-API-headers-LICENSE.txt';blob='a32c171a0318ae97696e9835b06a57be176c8d9c';sha='a553508f516031c91f3af1148d44970cb81bbae6c4f091be6835d39cc252238c';bytes=1064},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/Node-LICENSE.txt';blob='9cc3315dd388a004c225620b30c5806bba3151d5';sha='5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace';bytes=157609},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/licenses/node-gyp-LICENSE.txt';blob='2ea4dc5efb8729dfb166e987493bd9d7e0c563bc';sha='662a1b0115251cfb29c6aed0f221f8847bc49c6365d1c53a62c9f4bccc2489c3';bytes=1102},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/probe.cc';blob='ebce2e6ecf587d8d8ff94408b80d4be13c70890f';sha='fc66c038e6dae6bf57abf39ec9dcd31f864e941502e33e89f28f7062596da9c9';bytes=1253},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/public-source.json';blob='a862edfc14a9ba8355a50d1096d9e8577e90a921';sha='a6829705d9e4d088f931a789929a66798568a67f17aa725b92defcf303d4c2b8';bytes=3852},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/selection.def';blob='1e3aa7543fde098674b8589dd8068e5cb76be44d';sha='0928b5450309597fb5e0fa10f60cc2e2c2bc90cf2eb37ff55fd2031efea1cf3d';bytes=65},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/upstream/node_api.def';blob='1c53ce03e7b800f3de8704790ec7c222b032eeb4';sha='e0d5e3da0520a42e26b563f6321291081bd15bdd20821d46818e5f47900f77d6';bytes=3550},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/upstream/symbols.js';blob='3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e';sha='f0e076888936048ed171c007bb02f626314cf5253448969669b9c6d92f46168a';bytes=6771},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/upstream/win_delay_load_hook.cc';blob='63e197706d46619e60a9c7fa1395a46b90160f27';sha='ec2357ffdf512151c21a52326ad3396aaa650b83e5c4a31153d216a155f68ecc';bytes=1003},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-probe/validate-structure.py';blob='c2ab932515cf1b0ca142ef71a2a44dce74237bbb';sha='a738432ffb65e4aa48d40ac791b4a64ee59893471c7dc9755d8236c41940d34d';bytes=21575}
+                    )
+                    if($rows.Count -ne 15){throw 'Source count'}
+                    $held=[Collections.Generic.List[object]]::new()
+                    function HeldSource([object]$r,[IO.FileStream]$stream,[string]$full){
+                      Plain $full
+                      if($stream.Length -ne $r.bytes -or (Get-Item -LiteralPath $full -Force).Length -ne $r.bytes){throw 'Source size'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$observed=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if($stream.Length -ne $r.bytes -or $observed -cne $r.sha -or
+                         (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.sha){throw 'Source bytes'}
+                      if((& git hash-object --no-filters -- $r.path).Trim() -cne $r.blob -or $LASTEXITCODE -ne 0){throw 'Source blob'}
+                    }
+                    foreach($r in $rows){
+                      $full=Join-Path $PWD $r.path;Plain $full
+                      $stream=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $held.Add([pscustomobject]@{row=$r;stream=$stream;full=$full})
+                      HeldSource $r $stream $full
+                    }
+                    if($held.Count -ne 15){throw 'Held source count'}
+                    $selected=[IO.Path]::GetFullPath((Join-Path $PWD 'tests/native/windows-registration-abi8-probe'))
+                    $inc=Join-Path $selected 'include';$probe=Join-Path $selected 'probe.cc';$hook=Join-Path $selected 'upstream/win_delay_load_hook.cc'
+                    $def=Join-Path $selected 'selection.def';$validator=Join-Path $selected 'validate-structure.py'
+                    $importer=Join-Path $out 'diagnostic-hub-napi8-import.lib';$exp=Join-Path $out 'diagnostic-hub-napi8-import.exp'
+                    $probeObj=Join-Path $out 'probe.obj';$hookObj=Join-Path $out 'hook.obj';$addon=Join-Path $out 'abi8-probe.node'
+                    $addonLib=Join-Path $out 'abi8-probe-export.lib';$addonExp=Join-Path $out 'abi8-probe-export.exp'
+                    function NewAscii([string]$path,[string[]]$lines){
+                      if(Test-Path -LiteralPath $path){throw 'Existing command'}
+                      [IO.File]::WriteAllText($path,($lines -join [Environment]::NewLine)+[Environment]::NewLine,[Text.Encoding]::ASCII)
+                      Plain $path
+                    }
+                    function Inventory([string[]]$names,[bool]$detail=$false){
+                      if($detail){$script:phase='inventory-root'}
+                      Plain $out $true
+                      $items=@(Get-ChildItem -LiteralPath $out -Force)
+                      if($detail){$script:phase='inventory-count'}
+                      if($items.Count -ne $names.Count){throw 'Output count'}
+                      foreach($item in $items){
+                        if($detail){$script:phase='inventory-name'}
+                        if($item.Name -cnotin $names){throw 'Output name'}
+                        if($detail){$script:phase='inventory-kind'}
+                        if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Output kind'}
+                        if($detail){$script:phase='inventory-size'}
+                        if($item.Length -le 0 -or $item.Length -gt 16777216){throw 'Output size'}
+                      }
+                    }
+                    function RunCmd([string]$path,[string]$log){
+                      Plain $path;Push-Location $out
+                      try{& $cmd /d /v:off /c $path *> $log;$result=$LASTEXITCODE}finally{Pop-Location}
+                      return $result
+                    }
+                    function Dig([string]$path,[IO.FileStream]$stream,[string]$detail=''){
+                      if($detail -cne ''){if($detail -cnotin @('hold-lib','hold-exp')){throw 'Detail'};$script:phase=$detail+'-size'}
+                      Plain $path
+                      if($stream.Length -ne (Get-Item -LiteralPath $path -Force).Length -or $stream.Length -le 0 -or $stream.Length -gt 16777216){throw 'Output size'}
+                      if($detail -cne ''){$script:phase=$detail+'-held-digest'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$d=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if($detail -cne ''){$script:phase=$detail+'-named-digest'}
+                      if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $d){throw 'Output bytes'}
+                      return $d
+                    }
+                    $products=[Collections.Generic.List[object]]::new()
+                    function HoldProduct([string]$path,[string]$detail){
+                      if($detail -cnotin @('hold-lib','hold-exp')){throw 'Detail'}
+                      $script:phase=$detail+'-open'
+                      Plain $path
+                      $s=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $x=[pscustomobject]@{path=$path;stream=$s;sha=$null}
+                      $products.Add($x);$x.sha=Dig $path $s $detail
+                      return $x
+                    }
+                    # Read only the small exact marker files, never the driver or raw tool logs.
+                    function ReadSmallMarker([string]$p,[int]$limit){
+                      if($limit -lt 0 -or $limit -gt 256){throw 'Marker bound'}
+                      Plain $p
+                      $named=(Get-Item -LiteralPath $p -Force).Length
+                      if($named -lt 0 -or $named -gt $limit){throw 'Marker size'}
+                      $s=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      try{
+                        if($s.Length -ne $named -or $s.Length -gt $limit){throw 'Marker size'}
+                        [byte[]]$actual=[byte[]]::new([int]$s.Length);$off=0
+                        while($off -lt $actual.Length){
+                          $n=$s.Read($actual,$off,$actual.Length-$off)
+                          if($n -le 0){throw 'Marker short'};$off+=$n
+                        }
+                        if($s.ReadByte() -ne -1 -or $s.Length -ne $actual.Length){throw 'Marker extent'}
+                        Plain $p
+                        if((Get-Item -LiteralPath $p -Force).Length -ne $actual.Length){throw 'Marker drift'}
+                      }finally{$s.Dispose()}
+                      return ,$actual
+                    }
+                    function MarkerEquals([byte[]]$actual,[string]$expected){
+                      $want=[Text.Encoding]::ASCII.GetBytes($expected+[Environment]::NewLine)
+                      if($actual.Length -ne $want.Length){return $false}
+                      for($i=0;$i -lt $want.Length;$i++){if($actual[$i] -ne $want[$i]){return $false}}
+                      return $true
+                    }
+                    function CheckArchiveMarker([string]$expected){
+                      $script:phase='validator-command'
+                      $command=Join-Path $root 'archive.cmd';$so=Join-Path $logs 'archive.out';$se=Join-Path $logs 'archive.err'
+                      NewAscii $command @('@echo off',
+                        ('"'+$python+'" -I -B "'+$validator+'" library "'+$out+'" >"'+$so+'" 2>"'+$se+'"'),
+                        'exit /b %errorlevel%')
+                      $script:phase='validator-invocation'
+                      $rc=RunCmd $command (Join-Path $logs 'archive.driver')
+                      if($rc -ne 0){
+                        $script:phase='validator-abnormal-exit'
+                        if($rc -ne 1){throw 'Data validator exit'}
+                        $script:phase='validator-refusal-output'
+                        [byte[]]$actual=ReadSmallMarker $so 256
+                        [byte[]]$err=ReadSmallMarker $se 0
+                        if($err.Length -ne 0){throw 'Data validator stderr'}
+                        foreach($p in $parserPhases){
+                          if(MarkerEquals $actual ('ABI8_STRUCTURE_REFUSED phase='+$p)){
+                            $script:phase='archive-'+$p
+                            throw 'Data validator refused'
+                          }
+                        }
+                        throw 'Data validator unclassified'
+                      }
+                      $script:phase='validator-success-output'
+                      [byte[]]$actual=ReadSmallMarker $so 256
+                      [byte[]]$err=ReadSmallMarker $se 0
+                      if($err.Length -ne 0){throw 'Marker stderr'}
+                      $script:phase='validator-success-marker'
+                      if(-not (MarkerEquals $actual $expected)){throw 'Marker bytes'}
+                    }
+                    $env1=Join-Path $logs 'tools-lib.txt';$env2=Join-Path $logs 'tools-link.txt'
+                    function DevCommands([string]$record,[string]$label){
+                      return @('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $logs ($label+'.devcmd'))+'" 2>&1'),
+                        'if errorlevel 1 exit /b 11',
+                        'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12',
+                        'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                        ('set VCToolsVersion >"'+$record+'"'),'if errorlevel 1 exit /b 14',
+                        ('set WindowsSDKVersion >>"'+$record+'"'),'if errorlevel 1 exit /b 14',
+                        ('set WindowsSdkDir >>"'+$record+'"'),'if errorlevel 1 exit /b 14')
+                    }
+                    Inventory @()
+                    $phase='import-generation'
+                    $first=Join-Path $root 'lib.cmd'
+                    $lines=(DevCommands $env1 'first')+@(
+                      ('"'+$lib+'" /NOLOGO /MACHINE:X64 /DEF:"'+$def+'" /OUT:"'+$importer+'"'),
+                      'if errorlevel 1 exit /b 21','exit /b 0')
+                    NewAscii $first $lines
+                    $result=RunCmd $first (Join-Path $logs 'lib.log')
+                    if($result -ne 0){
+                      if($result -in @(11,12,13,14)){$phase='devcmd'}
+                      throw 'Import generator'
+                    }
+                    $phase='toolchain'
+                    Plain $env1
+                    if((Get-Item -LiteralPath $env1).Length -gt 2048){throw 'Tool environment'}
+                    $envRows=@([IO.File]::ReadAllLines($env1))
+                    if($envRows.Count -ne 3 -or $envRows[0].TrimEnd('\') -ine ('VCToolsVersion='+$vc) -or
+                       $envRows[1] -inotmatch '^WindowsSDKVersion=10\.\d+\.\d+\.\d+\\?$' -or
+                       -not $envRows[2].StartsWith('WindowsSdkDir=',[StringComparison]::OrdinalIgnoreCase)){throw 'Tool environment'}
+                    $sdkVersion=$envRows[1].Substring('WindowsSDKVersion='.Length).TrimEnd('\')
+                    $sdkRoot=[IO.Path]::GetFullPath($envRows[2].Substring('WindowsSdkDir='.Length)).TrimEnd('\')
+                    $sdkExpected=[IO.Path]::GetFullPath((Join-Path $programFiles 'Windows Kits/10')).TrimEnd('\')
+                    if($sdkRoot -ine $sdkExpected){throw 'SDK root'}
+                    $sdkInclude=[IO.Path]::GetFullPath((Join-Path $sdkRoot ('Include/'+$sdkVersion)));$vcInclude=[IO.Path]::GetFullPath((Join-Path $vcroot 'include'))
+                    $kernel=Join-Path $sdkRoot ('Lib/'+$sdkVersion+'/um/x64/kernel32.lib')
+                    Plain $sdkInclude $true;Plain $vcInclude $true;Plain $kernel
+                    $toolPins[$kernel]=(Get-FileHash -LiteralPath $kernel -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $phase='inventory-root'
+                    Inventory @('diagnostic-hub-napi8-import.lib','diagnostic-hub-napi8-import.exp') $true
+                    $imp=HoldProduct $importer 'hold-lib';$impExp=HoldProduct $exp 'hold-exp'
+                    CheckArchiveMarker ('ABI8_IMPORT_COFF_OK '+$imp.sha)
+                    $phase='final-readback'
+                    foreach($x in $held){HeldSource $x.row $x.stream $x.full}
+                    foreach($x in $products){if((Dig $x.path $x.stream) -cne $x.sha){throw 'Product drift'}}
+                    foreach($p in $toolPins.Keys){Plain $p;if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -cne $toolPins[$p]){throw 'Tool drift'}}
+                    Inventory @('diagnostic-hub-napi8-import.lib','diagnostic-hub-napi8-import.exp')
+                    $phase='final-close'
+                    foreach($x in $products){$x.stream.Dispose()}
+                    foreach($x in $held){$x.stream.Dispose()}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_PASS symbols=2 archiveOnly=true linked=false compiled=false addonLoaded=false executed=false runtimeCompatibilityEstablished=false productQualification=false'
+                  }catch{
+                    if($phase -cnotin $statusPhases){$phase='unknown'}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_ABI8_IMPORT_COFF_DETAIL_REFUSED phase='+$phase);exit 1
+                  }
+            - name: Observed importer detail admission
+              if: ${{ always() && steps.compile.outputs.phase == 'admission' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail tools
+              if: ${{ always() && steps.compile.outputs.phase == 'tools' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail source
+              if: ${{ always() && steps.compile.outputs.phase == 'source' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail import-generation
+              if: ${{ always() && steps.compile.outputs.phase == 'import-generation' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail devcmd
+              if: ${{ always() && steps.compile.outputs.phase == 'devcmd' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail toolchain
+              if: ${{ always() && steps.compile.outputs.phase == 'toolchain' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail inventory-root
+              if: ${{ always() && steps.compile.outputs.phase == 'inventory-root' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail inventory-count
+              if: ${{ always() && steps.compile.outputs.phase == 'inventory-count' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail inventory-name
+              if: ${{ always() && steps.compile.outputs.phase == 'inventory-name' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail inventory-kind
+              if: ${{ always() && steps.compile.outputs.phase == 'inventory-kind' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail inventory-size
+              if: ${{ always() && steps.compile.outputs.phase == 'inventory-size' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-lib-open
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-lib-open' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-lib-size
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-lib-size' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-lib-held-digest
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-lib-held-digest' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-lib-named-digest
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-lib-named-digest' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-exp-open
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-exp-open' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-exp-size
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-exp-size' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-exp-held-digest
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-exp-held-digest' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail hold-exp-named-digest
+              if: ${{ always() && steps.compile.outputs.phase == 'hold-exp-named-digest' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail validator-command
+              if: ${{ always() && steps.compile.outputs.phase == 'validator-command' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail validator-invocation
+              if: ${{ always() && steps.compile.outputs.phase == 'validator-invocation' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail validator-abnormal-exit
+              if: ${{ always() && steps.compile.outputs.phase == 'validator-abnormal-exit' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail validator-refusal-output
+              if: ${{ always() && steps.compile.outputs.phase == 'validator-refusal-output' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail validator-success-output
+              if: ${{ always() && steps.compile.outputs.phase == 'validator-success-output' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail validator-success-marker
+              if: ${{ always() && steps.compile.outputs.phase == 'validator-success-marker' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail final-readback
+              if: ${{ always() && steps.compile.outputs.phase == 'final-readback' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail final-close
+              if: ${{ always() && steps.compile.outputs.phase == 'final-close' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail pass
+              if: ${{ always() && steps.compile.outputs.phase == 'pass' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail unknown
+              if: ${{ always() && steps.compile.outputs.phase == 'unknown' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-file-named
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-file-named' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-file-open
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-file-open' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-file-fd
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-file-fd' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-file-read
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-file-read' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-file-recheck
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-file-recheck' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-magic
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-magic' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-header
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-header' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-extent
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-extent' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-padding
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-padding' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-count
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-count' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-linkers
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-linkers' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-longnames
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-longnames' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-core
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-core' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-first-count
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-first-count' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-first-offsets
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-first-offsets' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-first-names
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-first-names' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-second-count
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-second-count' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-second-slots
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-second-slots' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-second-count-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-second-count-symbols' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-second-names
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-second-names' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-consistency
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-consistency' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-idx-closed-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-idx-closed-symbols' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-role
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-role' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-short-header
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-short-header' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-short-extent
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-short-extent' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-short-names
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-short-names' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-short-owner
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-short-owner' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-ar-role-set
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-ar-role-set' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-header
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-header' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-header
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-header' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-header
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-header' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-layout
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-layout' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-layout
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-layout' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-layout
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-layout' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-sections
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-sections' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-sections
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-sections' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-sections
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-sections' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-content
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-content' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-content
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-content' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-content
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-content' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-ranges
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-ranges' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-ranges
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-ranges' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-ranges
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-ranges' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-symbols' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-symbols' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-symbols
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-symbols' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-aux
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-aux' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-aux
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-aux' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-aux
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-aux' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-symbol-set
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-symbol-set' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-descriptor-symbol-set
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-descriptor-symbol-set' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-null-thunk-symbol-set
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-null-thunk-symbol-set' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-support-descriptor-relocation
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-support-descriptor-relocation' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-args
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-args' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-root
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-root' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-success-marker
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-success-marker' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
+            - name: Observed importer detail archive-unknown
+              if: ${{ always() && steps.compile.outputs.phase == 'archive-unknown' }}
+              run: Write-Output 'HUB_ABI8_IMPORT_COFF_DETAIL_STATUS_MATCH'
