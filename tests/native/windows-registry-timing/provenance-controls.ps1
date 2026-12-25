@@ -6,7 +6,7 @@ function Refuse($fn){$caught=$false;try{& $fn|Out-Null}catch{$caught=$true};Need
 try{
   $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'node-provenance.ps1')))
   $tok=$null;$err=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($raw,[ref]$tok,[ref]$err);Need ($err.Count -eq 0)
-  $names=@('NeedNodeProof','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
+  $names=@('NeedNodeProof','ClassifyNodeSignatureNonzero','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
   $defs=[Collections.Generic.List[string]]::new()
   foreach($name in $names){
     $found=@($ast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
@@ -28,6 +28,18 @@ try{
   Refuse {ParseNodeSignatureStatus ($good+$good)}
   Refuse {ParseNodeSignatureStatus ($good.Replace('GOODSIG','ERRSIG'))}
   Refuse {ParseNodeSignatureStatus ($good.TrimEnd("`n"))}
+  $missing="[GNUPG:] NEWSIG`n[GNUPG:] ERRSIG synthetic`n[GNUPG:] NO_PUBKEY synthetic`n"
+  Need ((ClassifyNodeSignatureNonzero $missing '') -ceq 'tag-no-pubkey')
+  Need ((ClassifyNodeSignatureNonzero $missing "gpgv: keyblock resource 'private': sample`n") -ceq 'keyblock-resource-no-pubkey')
+  Need ((ClassifyNodeSignatureNonzero $missing "gpgv: invalid key resource URL 'private'`n") -ceq 'key-resource-url-no-pubkey')
+  Need ((ClassifyNodeSignatureNonzero '' "gpgv: can't open 'private': sample`n") -ceq 'stderr-file-open')
+  Need ((ClassifyNodeSignatureNonzero "[GNUPG:] BADARMOR`n" '') -ceq 'tag-badarmor')
+  Need ((ClassifyNodeSignatureNonzero ($missing+"[GNUPG:] BADSIG synthetic`n") '') -ceq 'mixed-known')
+  Need ((ClassifyNodeSignatureNonzero '[GNUPG:] NO_PUBKEY synthetic' '') -ceq 'status-frame-unknown')
+  Need ((ClassifyNodeSignatureNonzero "[GNUPG:] SECRET synthetic`n" '') -ceq 'status-tag-unknown')
+  Need ((ClassifyNodeSignatureNonzero '' 'unknown raw text') -ceq 'status-empty')
+  Need ((ClassifyNodeSignatureNonzero $good '') -ceq 'unclassified')
+  Need ((ClassifyNodeSignatureNonzero ('x'*16385) '') -ceq 'bounded-output-unknown')
   $shas=("f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3  node-v24.22.0-win-x64.zip`n"+
     "bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a  node-v24.22.0-win-x64.7z`n"+
     "ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c  win-x64/node.exe`n")

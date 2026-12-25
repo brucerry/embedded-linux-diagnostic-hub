@@ -71,6 +71,54 @@ function PumpNodeProof($r){
   }
   if($null -eq $r.task){$r.task=$r.stream.ReadAsync($r.buf,$r.at,$r.buf.Length-$r.at)}
 }
+# Refusal-only classification of existing bounded, EOF-drained child output.
+# No raw text, status arguments, key IDs, path, or numeric error code is emitted.
+function ClassifyNodeSignatureNonzero([string]$status,[string]$diagnostic){
+  if($status.Length -gt 16384 -or $diagnostic.Length -gt 16384){return 'bounded-output-unknown'}
+  $tags=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  if($status.Length -gt 0){
+    $lines=$status.Replace("`r`n","`n").Split("`n")
+    if($lines[-1] -cne '' -or $lines.Count -gt 257){return 'status-frame-unknown'}
+    foreach($line in $lines[0..($lines.Length-2)]){
+      if($line -cnotmatch '\A\[GNUPG:\] ([A-Z_]+)(?: [\x20-\x7e]*)?\z'){return 'status-frame-unknown'}
+      $tag=$Matches[1]
+      if(@('NEWSIG','KEY_CONSIDERED','SIG_ID','GOODSIG','VALIDSIG','PLAINTEXT','PLAINTEXT_LENGTH','NO_PUBKEY','ERRSIG','BADSIG','EXPSIG','EXPKEYSIG','REVKEYSIG','KEYEXPIRED','KEYREVOKED','NODATA','UNEXPECTED','BADARMOR','ERROR','FAILURE','WARNING','NOTE','SUCCESS') -cnotcontains $tag){return 'status-tag-unknown'}
+      $null=$tags.Add($tag)
+    }
+  }
+  # Known, source-defined English GnuPG messages. These are observations only.
+  # Unknown/localized messages remain unclassified, never accepted.
+  $stderrKinds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($line in $diagnostic.Replace("`r`n","`n").Split("`n")){
+    if($line -cmatch "\Agpgv: invalid key resource URL '[^\r\n]+'\z"){$null=$stderrKinds.Add('stderr-key-resource-url')}
+    elseif($line -cmatch "\Agpgv: keyblock resource '[^\r\n]+': [^\r\n]+\z"){$null=$stderrKinds.Add('stderr-keyblock-resource')}
+    elseif($line -cmatch "\Agpgv: can't open '[^\r\n]+': [^\r\n]+\z"){$null=$stderrKinds.Add('stderr-file-open')}
+    elseif($line -cmatch '\Agpgv: verify signatures failed: [^\r\n]+\z'){$null=$stderrKinds.Add('stderr-verify-failed')}
+  }
+  $specific=[Collections.Generic.List[string]]::new()
+  foreach($item in @('NO_PUBKEY','BADSIG','EXPSIG','EXPKEYSIG','REVKEYSIG','NODATA','BADARMOR','UNEXPECTED')){
+    if($tags.Contains($item)){$specific.Add($item.ToLowerInvariant().Replace('_','-'))}
+  }
+  $keyResource=$stderrKinds.Contains('stderr-key-resource-url') -or $stderrKinds.Contains('stderr-keyblock-resource')
+  if($keyResource -and $specific.Count -eq 1 -and $specific[0] -ceq 'no-pubkey'){
+    if($stderrKinds.Contains('stderr-key-resource-url') -and -not $stderrKinds.Contains('stderr-keyblock-resource')){return 'key-resource-url-no-pubkey'}
+    if($stderrKinds.Contains('stderr-keyblock-resource') -and -not $stderrKinds.Contains('stderr-key-resource-url')){return 'keyblock-resource-no-pubkey'}
+    return 'mixed-known'
+  }
+  if($specific.Count -gt 1){return 'mixed-known'}
+  if($specific.Count -eq 1){
+    if($keyResource -or $stderrKinds.Contains('stderr-file-open')){return 'mixed-known'}
+    return ('tag-'+$specific[0])
+  }
+  if($stderrKinds.Count -gt 1 -and $stderrKinds.Contains('stderr-verify-failed')){$null=$stderrKinds.Remove('stderr-verify-failed')}
+  if($stderrKinds.Count -gt 1){return 'mixed-known'}
+  if($stderrKinds.Count -eq 1){foreach($kind in $stderrKinds){return $kind}}
+  foreach($item in @('ERRSIG','ERROR','FAILURE')){
+    if($tags.Contains($item)){return ('tag-'+$item.ToLowerInvariant())}
+  }
+  if($status.Length -eq 0){return 'status-empty'}
+  return 'unclassified'
+}
 function ParseNodeSignatureStatus([string]$status,$owner=$null){
   if($null -ne $owner){$owner.phase='node-signature-status-frame'}
   $primary='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$id=$primary.Substring(24)
@@ -152,7 +200,13 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
   $owner.phase='node-signature-retire-close'
   $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false
-  $owner.phase='node-signature-exit';NeedNodeProof ($code -eq 0)
+  $owner.phase='node-signature-exit'
+  if($code -ne 0){
+    $kind='output-encoding-unknown'
+    try{$kind=ClassifyNodeSignatureNonzero ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)) ([Text.UTF8Encoding]::new($false,$true).GetString($err.buf,0,$err.at))}catch{}
+    $owner.phase='node-signature-exit-'+$kind
+  }
+  NeedNodeProof ($code -eq 0)
   $owner.phase='node-signature-status-utf8'
   ParseNodeSignatureStatus ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)) $owner
   # gpgv informational stderr stays private, never consumed as a success proof.
