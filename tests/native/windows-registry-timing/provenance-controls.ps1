@@ -153,7 +153,7 @@ try{
   $bad=[byte[]]($old.Clone());$bad[499]=65
   Refuse {NpmTarPrefix $bad $phaseOwner};Need ($phaseOwner.phase -ceq 'npm-tar-prefix-timestamp-ctime')
   # Pure projected root controls; no real archive bytes.
-  function RootModel{[pscustomobject]@{rootName=$null;rootSeen=$false}}
+  function RootModel{[pscustomobject]@{rootName=$null;rootSeen=$false;projection=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)}}
   $m=RootModel
   $p=NpmTarProjectPath $m 'synthetic/package.json' $false 1 $phaseOwner
   Need (-not $p.rootEntry -and $p.relative -ceq 'package.json' -and $m.rootName -ceq 'synthetic')
@@ -181,5 +181,29 @@ try{
   $m=RootModel;Refuse {NpmTarProjectPath $m 'other/' $false 0 $phaseOwner}
   $m=RootModel;Refuse {NpmTarProjectPath $m 'other/' $true 1 $phaseOwner}
   $m=RootModel;Refuse {NpmTarProjectPath $m 'other//' $true 0 $phaseOwner}
+  # Synthetic literal-dot projection. Exact raw prefix spelling is retained.
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'other/./a/b' $false 1 $phaseOwner
+  Need ($p.relative -ceq 'a/b' -and $m.projection.Count -eq 2 -and $m.projection['a'].spelling -ceq './a')
+  $p=NpmTarProjectPath $m 'other/./a/c' $false 1 $phaseOwner
+  Need ($p.relative -ceq 'a/c' -and $m.projection.Count -eq 3)
+  Refuse {NpmTarProjectPath $m 'other/a/d' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/./A/d' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/./a/b/c' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/./a/b' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/./a' $false 1 $phaseOwner}
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'other/a/./b/' $true 0 $phaseOwner
+  Need ($p.relative -ceq 'a/b' -and $m.projection['a'].spelling -ceq 'a/.' -and $m.projection['a/b'].directory)
+  $p=NpmTarProjectPath $m 'other/a/./b/c' $false 1 $phaseOwner
+  Need ($p.relative -ceq 'a/b/c')
+  Refuse {NpmTarProjectPath $m 'other/a/d' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/a/b/d' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/a/./b' $false 1 $phaseOwner}
+  foreach($bad in @('other/.','other/./.','other/a/.','other/a/./','other/../a','other/a/../b','other/.//a','other/./NUL','other/./node_modules/b','other/.\a/b','other/./a:ads','other/./a.','other/./a ')){
+    $m=RootModel;Refuse {NpmTarProjectPath $m $bad $true 0 $phaseOwner}
+  }
+  $m=RootModel;Refuse {NpmTarProjectPath $m ('other/'+('./'*40)+'a') $false 1 $phaseOwner}
+  $m=RootModel;Refuse {NpmTarProjectPath $m ('other/./'+('a'*1023)) $false 1 $phaseOwner}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

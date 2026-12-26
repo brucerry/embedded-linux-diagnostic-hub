@@ -493,11 +493,47 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
   NeedNodeProof ($rel.Length -le 1024)
   $owner.phase='npm-tar-path-reserved'
   NeedNodeProof ($rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
-  $owner.phase='npm-tar-path-windows'
-  ValidateNodeZipName $rel $owner 'remainder'
+  # Same post-strip Windows resolve effect for literal '.' only. Validate raw
+  # syntax and depth before removing components; do not resolve any other spelling.
+  $owner.phase='npm-tar-path-projection-raw'
+  NeedNodeProof ($rel -cmatch '\A[\x20-\x7e]+\z' -and $rel -notmatch '[\\:"<>|?*]' -and
+    -not $rel.StartsWith('/') -and -not $rel.Contains('//'))
   $owner.phase='npm-tar-path-depth'
-  $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
-  return [pscustomobject]@{rootEntry=$false;relative=$rel}
+  $rawParts=$rel.Split('/');NeedNodeProof ($rawParts.Length -le 40)
+  $owner.phase='npm-tar-path-projection-terminal'
+  NeedNodeProof ($rawParts[-1] -cne '.')
+  $parts=[Collections.Generic.List[string]]::new()
+  $indices=[Collections.Generic.List[int]]::new()
+  for($i=0;$i -lt $rawParts.Length;$i++){
+    if($rawParts[$i] -ceq '.'){continue}
+    ValidateNodeZipName $rawParts[$i] $owner 'remainder'
+    $parts.Add($rawParts[$i]);$indices.Add($i)
+  }
+  $owner.phase='npm-tar-path-projection-empty'
+  NeedNodeProof ($parts.Count -gt 0)
+  $projected=$parts -join '/'
+  $owner.phase='npm-tar-path-projection-reserved'
+  NeedNodeProof ($projected -ine 'node_modules' -and -not $projected.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+  ValidateNodeZipName $projected $owner 'remainder'
+  $owner.phase='npm-tar-path-projection-alias'
+  for($i=0;$i -lt $parts.Count;$i++){
+    $identity=$parts.GetRange(0,$i+1) -join '/'
+    $last=if($i+1 -lt $parts.Count){$indices[$i+1]-1}else{$rawParts.Length-1}
+    # Include dot components on the raw traversal to the next child. Thus
+    # a/./b and a/c have different raw spellings for the projected parent a.
+    $spelling=$rawParts[0..$last] -join '/'
+    $directory=$isDir -or ($i+1 -lt $parts.Count)
+    if($m.projection.ContainsKey($identity)){
+      $seen=$m.projection[$identity]
+      NeedNodeProof ($directory -and $seen.directory -and
+        [string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal) -and
+        [string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal))
+    }else{
+      NeedNodeProof ($m.projection.Count -lt 30000)
+      $m.projection.Add($identity,[pscustomobject]@{identity=$identity;spelling=$spelling;directory=$directory})
+    }
+  }
+  return [pscustomobject]@{rootEntry=$false;relative=$projected}
 }
 function ReadNpmPhysicalTar($a,$archive){
   $owner=$a.owner;$d=$owner.npmTarData
@@ -509,7 +545,8 @@ function ReadNpmPhysicalTar($a,$archive){
   $context.gzip=[IO.Compression.GZipStream]::new($archive.stream,[IO.Compression.CompressionMode]::Decompress,$true)
   $m=[pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
     dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);explicitDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);
-    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootName=$null;rootSeen=$false}
+    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootName=$null;rootSeen=$false;
+    projection=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)}
   try{
     $header=[byte[]]::new(512);$buf=[byte[]]::new(65536)
     while($true){
@@ -574,7 +611,7 @@ function ReadNpmPhysicalTar($a,$archive){
       $m.files.Add($rel,[pscustomobject]@{size=$size;sha=$sha})
       NeedNodeProof ($m.files.Count -gt 0 -and $m.files.Count+$m.dirs.Count -le 30000)
     }
-    NeedNodeProof ($m.files.Count -gt 0 -and $m.files.ContainsKey('package.json'))
+    NeedNodeProof ($m.files.Count -gt 0 -and $m.files.ContainsKey('package.json') -and $m.projection.Count -eq ($m.files.Count+$m.dirs.Count))
   }finally{
     $context.gzip.Dispose();$context.gzip=$null;$archive.stream.Position=0;$d.context=$null;$d.pending=$false
   }
