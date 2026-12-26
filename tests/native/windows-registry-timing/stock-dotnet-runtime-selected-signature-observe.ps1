@@ -344,7 +344,7 @@ try{
   }
   $phase='signature-compiler-source'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
-  $sourcePins=@(@('HubDotnetRuntimeSignatureAudit.cs',8042,'797eabc55e920a3bd747eb5c555c18164cc4fb7efcef2373a49a321556f7c56e'),@('HubDotnetRuntimeSignatureCustody.cs',10970,'db589f6cf43eb102ca2e148627a4906f66e3cf71d7e4c7a0fe23a8e3a5dab747'))
+  $sourcePins=@(@('HubDotnetRuntimeSignatureAudit.cs',9669,'8acb6c874ab06c9769aa953286425dc687e92706045e151f267a853a7b5ff8d7'),@('HubDotnetRuntimeSignatureCustody.cs',10970,'db589f6cf43eb102ca2e148627a4906f66e3cf71d7e4c7a0fe23a8e3a5dab747'))
   $sourcePath=[string[]]::new(2)
   for($i=0;$i -lt 2;$i++){
     $r=$sourcePins[$i];$p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing',$r[0])
@@ -391,14 +391,21 @@ try{
   $phase='selected-signature'
   $holder=[Activator]::CreateInstance($custType)
   $out=@($holder.Observe($root,$sizes,$digests,$until));Need ($holder.Observed -and $out.Count -eq 5)
-  $cats=[Collections.Generic.List[string]]::new();$signers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $cats=[Collections.Generic.List[string]]::new();$facts=[Collections.Generic.List[string]]::new();$signers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
   $ms=0;$trusted=0
   for($i=0;$i -lt 5;$i++){
     $ob=$out[$i];Need ($null -ne $ob -and -not $ob.IndependentSignerPin -and -not $ob.RuntimeQualified)
     Need ($ob.Category -cin @('unsigned','revocation-unverified','root-untrusted','digest-invalid','other-refused','selected-signer-ambiguous','selected-microsoft-publisher','selected-other-publisher'))
-    if($ob.Category -cin @('selected-microsoft-publisher','selected-other-publisher')){Need ($ob.SelectedSignatureWindowsTrusted -and $ob.SignerSHA256 -cmatch '\A[a-f0-9]{64}\z' -and $ob.MicrosoftPublisher -eq ($ob.Category -ceq 'selected-microsoft-publisher'));$trusted++;if($ob.MicrosoftPublisher){$ms++};$signers.Add($i.ToString([Globalization.CultureInfo]::InvariantCulture),[pscustomobject]@{bytes=0;sha=$ob.SignerSHA256})}
-    elseif($ob.Category -ceq 'selected-signer-ambiguous'){Need ($ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256);$trusted++}
-    else{Need (-not $ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256)}
+    if($ob.Category -cin @('selected-microsoft-publisher','selected-other-publisher')){
+      Need ($ob.SelectedSignatureWindowsTrusted -and $ob.SignerSHA256 -cmatch '\A[a-f0-9]{64}\z' -and $ob.MicrosoftPublisher -eq ($ob.Category -ceq 'selected-microsoft-publisher'))
+      $f=$ob.PublisherFacts
+      Need ($f -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}\z')
+      Need ($Matches[6] -ceq $ob.SignerSHA256)
+      $facts.Add($f)
+      $trusted++;if($ob.MicrosoftPublisher){$ms++};$signers.Add($i.ToString([Globalization.CultureInfo]::InvariantCulture),[pscustomobject]@{bytes=0;sha=$ob.SignerSHA256})
+    }
+    elseif($ob.Category -ceq 'selected-signer-ambiguous'){Need ($ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$trusted++;$facts.Add('none')}
+    else{Need (-not $ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$facts.Add('none')}
     $cats.Add($ob.Category)
   }
   $phase='final-custody'
@@ -417,7 +424,7 @@ try{
   # status, not an independent signer pin or whole runtime signature proof.
   $phase='selected-verdict'
   if($trusted -ne 5 -or $ms -ne 5){
-    [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_REFUSED phase=selected-verdict categories='+[string]::Join(',',$cats));exit 1
+    Need ($facts.Count -eq 5);[Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_REFUSED phase=selected-verdict categories='+[string]::Join(',',$cats)+' publisherFacts='+[string]::Join(';',$facts));exit 1
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_MICROSOFT_TRUST_OK sha512=exact inventorySHA='+$manifestSHA+' selected=5 categories='+[string]::Join(',',$cats)+' trusted='+$trusted+' microsoft='+$ms+' signerSetSHA='+$signerSetSHA+' compilerSHA='+$compilerDigest+' independentSignerPin=false allRuntimeSignatures=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
 }catch{

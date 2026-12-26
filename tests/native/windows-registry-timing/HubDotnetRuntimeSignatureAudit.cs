@@ -29,9 +29,9 @@ public static class HubDotnetRuntimeSignatureAudit {
  [DllImport("wintrust.dll",ExactSpelling=true)] static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider,uint signer,[MarshalAs(UnmanagedType.Bool)]bool counterSigner,uint counterIndex);
  [DllImport("wintrust.dll",ExactSpelling=true)] static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer,uint cert);
  public sealed class Observation {
-  public readonly string Category,SignerSHA256;
+  public readonly string Category,SignerSHA256,PublisherFacts;
   public readonly bool SelectedSignatureWindowsTrusted,MicrosoftPublisher,IndependentSignerPin,RuntimeQualified;
-  internal Observation(string cat,string sha,bool trusted,bool ms){Category=cat;SignerSHA256=sha;SelectedSignatureWindowsTrusted=trusted;MicrosoftPublisher=ms;IndependentSignerPin=false;RuntimeQualified=false;}
+  internal Observation(string cat,string sha,bool trusted,bool ms,string facts=""){Category=cat;SignerSHA256=sha;SelectedSignatureWindowsTrusted=trusted;MicrosoftPublisher=ms;IndependentSignerPin=false;RuntimeQualified=false;PublisherFacts=facts;}
  }
  static void Need(bool ok){if(!ok)throw new InvalidOperationException("Runtime signature observation refused.");}
  static bool Eq(string a,string b){return String.Equals(a,b,StringComparison.Ordinal);}
@@ -56,43 +56,61 @@ public static class HubDotnetRuntimeSignatureAudit {
    default:return "other-refused";
   }
  }
- static bool Publisher(X509Certificate2 cert){
+ // Publisher acceptance is unchanged; separate fixed facts explain refusal.
+ static bool Publisher(X509Certificate2 cert,out string facts){
   Need(cert.RawData.Length>0&&cert.RawData.Length<=65536);
   var reader=new AsnReader(cert.SubjectName.RawData,AsnEncodingRules.DER);
   var seq=reader.ReadSequence();Need(!reader.HasData);
-  int cn=0,org=0,attrs=0;bool names=true;
+  int cn=0,org=0,attrs=0,cnMs=0,cnWin=0,orgMs=0;bool names=true;
   while(seq.HasData){var set=seq.ReadSetOf();while(set.HasData){
    Need(++attrs<=32);var a=set.ReadSequence();string oid=a.ReadObjectIdentifier();
    if(oid=="2.5.4.3"||oid=="2.5.4.10"){
     Asn1Tag tag=a.PeekTag();Need(tag.TagClass==TagClass.Universal&&!tag.IsConstructed&&
      (tag.TagValue==(int)UniversalTagNumber.UTF8String||tag.TagValue==(int)UniversalTagNumber.PrintableString||tag.TagValue==(int)UniversalTagNumber.BMPString));
     string text=a.ReadCharacterString((UniversalTagNumber)tag.TagValue);Need(text.Length<=128);
-    if(oid=="2.5.4.3")cn++;else org++;
+    if(oid=="2.5.4.3"){cn++;if(Eq(text,"Microsoft Corporation"))cnMs++;if(Eq(text,"Microsoft Windows"))cnWin++;}
+    else{org++;if(Eq(text,"Microsoft Corporation"))orgMs++;}
     if(!Eq(text,"Microsoft Corporation"))names=false;
    }else a.ReadEncodedValue();
    Need(!a.HasData);
   }}
-  bool codeSigning=false;int ekuCount=0;
+  bool codeSigning=false,windowsComponent=false;int ekuCount=0;
   foreach(X509Extension ext in cert.Extensions){
    if(ext.Oid!=null&&ext.Oid.Value=="2.5.29.37"){
     Need(++ekuCount==1);var eku=new X509EnhancedKeyUsageExtension(ext,ext.Critical);
-    foreach(Oid oid in eku.EnhancedKeyUsages){if(oid.Value=="1.3.6.1.5.5.7.3.3")codeSigning=true;}
+    foreach(Oid oid in eku.EnhancedKeyUsages){if(oid.Value=="1.3.6.1.5.5.7.3.3")codeSigning=true;if(oid.Value=="1.3.6.1.4.1.311.10.3.6")windowsComponent=true;}
    }
   }
+  var culture=System.Globalization.CultureInfo.InvariantCulture;
+  facts="cn"+cn.ToString(culture)+"-cm"+cnMs.ToString(culture)+"-cw"+cnWin.ToString(culture)+"-org"+org.ToString(culture)+"-om"+orgMs.ToString(culture)+"-eku"+ekuCount.ToString(culture)+"-cs"+(codeSigning?"1":"0")+"-wc"+(windowsComponent?"1":"0");
   return names&&cn==1&&org==1&&ekuCount==1&&codeSigning;
+ }
+ static byte[] CertRaw(IntPtr certProvider){
+  Need(certProvider!=IntPtr.Zero&&Marshal.ReadInt32(certProvider)>=16);
+  IntPtr pCert=Marshal.ReadIntPtr(certProvider,8);Need(pCert!=IntPtr.Zero);
+  var context=Marshal.PtrToStructure<CertContext>(pCert);
+  Need((context.Encoding&1)!=0&&context.Encoded!=IntPtr.Zero&&context.EncodedBytes>0&&context.EncodedBytes<=65536);
+  var raw=new byte[(int)context.EncodedBytes];Marshal.Copy(context.Encoded,raw,0,raw.Length);return raw;
  }
  static Observation Signer(IntPtr state){
   IntPtr data=WTHelperProvDataFromStateData(state);Need(data!=IntPtr.Zero);
   IntPtr signer=WTHelperGetProvSignerFromChain(data,0,false,0);Need(signer!=IntPtr.Zero);
   if(WTHelperGetProvSignerFromChain(data,1,false,0)!=IntPtr.Zero)return new Observation("selected-signer-ambiguous","",true,false);
-  IntPtr certProvider=WTHelperGetProvCertFromChain(signer,0);Need(certProvider!=IntPtr.Zero&&Marshal.ReadInt32(certProvider)>=16);
-  IntPtr pCert=Marshal.ReadIntPtr(certProvider,8);Need(pCert!=IntPtr.Zero);
-  var context=Marshal.PtrToStructure<CertContext>(pCert);
-  Need((context.Encoding&1)!=0&&context.Encoded!=IntPtr.Zero&&context.EncodedBytes>0&&context.EncodedBytes<=65536);
-  var raw=new byte[(int)context.EncodedBytes];Marshal.Copy(context.Encoded,raw,0,raw.Length);
+  byte[] raw=CertRaw(WTHelperGetProvCertFromChain(signer,0));
   using(var cert=X509CertificateLoader.LoadCertificate(raw)){
-   bool ms=Publisher(cert);string sha=Hex(SHA256.HashData(raw));
-   return new Observation(ms?"selected-microsoft-publisher":"selected-other-publisher",sha,true,ms);
+   string facts;bool ms=Publisher(cert,out facts);string sha=Hex(SHA256.HashData(raw));
+   string issuer=new string('0',64),terminal=sha;int count=1;
+   bool terminalSelfIssued=cert.SubjectName.RawData.AsSpan().SequenceEqual(cert.IssuerName.RawData);
+   for(uint i=1;i<8;i++){
+    IntPtr cp=WTHelperGetProvCertFromChain(signer,i);if(cp==IntPtr.Zero)break;
+    byte[] next=CertRaw(cp);terminal=Hex(SHA256.HashData(next));if(i==1)issuer=terminal;
+    using(var c=X509CertificateLoader.LoadCertificate(next)){terminalSelfIssued=c.SubjectName.RawData.AsSpan().SequenceEqual(c.IssuerName.RawData);}
+    count++;
+   }
+   Need(WTHelperGetProvCertFromChain(signer,8)==IntPtr.Zero);
+   // Terminal chain certificate is not assumed to be an independently pinned root.
+   facts+="-n"+count.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-self"+(terminalSelfIssued?"1":"0")+"-leaf"+sha+"-issuer"+issuer+"-term"+terminal;
+   return new Observation(ms?"selected-microsoft-publisher":"selected-other-publisher",sha,true,ms,facts);
   }
  }
  // Caller owns exact archive-extracted held file identity and pre/post hash.
