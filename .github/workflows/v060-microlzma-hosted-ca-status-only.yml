@@ -1,0 +1,162 @@
+name: MicroLZMA hosted fixed CA package status only
+on:
+    push:
+        branches: [ci/v060-microlzma-hosted-ca-status-only-20261227]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            github.actor == 'brucerry' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-microlzma-hosted-ca-status-only-20261227' &&
+            github.run_attempt == 1 &&
+            true
+        runs-on: ubuntu-22.04
+        timeout-minutes: 4
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact keyring-refusal parent and status-only scope
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_ACTOR" = brucerry
+                  test "$GITHUB_REF" = refs/heads/ci/v060-microlzma-hosted-ca-status-only-20261227
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-microlzma-hosted-ca-status-only.yml@refs/heads/ci/v060-microlzma-hosted-ca-status-only-20261227'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 3598de3b20344e832b6056b3410de0725181cba0
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = f60b4094d1489da1f157fe59a85b53be56e57491
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-microlzma-hosted-ca-status-only.yml\n' 'A\ttests/fixtures/v060-microlzma-verifier/ca-status-only.py\n')
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = "$(printf '100644 blob 1f09ed7e16c66c44af86f198baf8f67a2f4be04d\ttests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = 1f09ed7e16c66c44af86f198baf8f67a2f4be04d
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py | cut -d' ' -f1)" = 6056f1f7eab8c1b0312b7cd2fcfbf0881d1fb97bd8739814789e1720edcc7ac3
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" -eq 11404
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = "$(printf '100644 blob effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea\ttests/fixtures/v060-microlzma-verifier/trusted_root.raw.json')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json | cut -d' ' -f1)" = 6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" -eq 6787
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = "$(printf '100644 blob 29c95971a99c519e7417a01cd55596d401278275\ttests/fixtures/v060-microlzma-verifier/provider-data.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = 29c95971a99c519e7417a01cd55596d401278275
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-data.py | cut -d' ' -f1)" = 66db5922ce0cc44d1ced9afb0eb769e9ff60ada5b4e11e115c2def76e09a47a8
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-data.py)" -eq 13490
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" = "$(printf '100644 blob ef919fb8464949d74c6ffbb3d1388192cabbe44c\t.github/workflows/v060-microlzma-hosted-verifier-provider-data.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" = ef919fb8464949d74c6ffbb3d1388192cabbe44c
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml | cut -d' ' -f1)" = d9d61f5dd4c0692b25c64463dcb4adf786c1cd4b2f6687351347a85d3b9097fc
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" -eq 8542
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py)" = "$(printf '100644 blob 996b59599d98bf1cb3b5852f6b5a76079ddf7e4b\ttests/fixtures/v060-microlzma-verifier/provider-physical-diag.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py)" = 996b59599d98bf1cb3b5852f6b5a76079ddf7e4b
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py | cut -d' ' -f1)" = 74c5a9acec7a716fe631e30b3dfa4ed0f98de12eea6fa292462bc4521fbf2c82
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py)" -eq 9363
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-provider-physical-source.yml)" = "$(printf '100644 blob f00d0fedc717e1bd7c968af3909f7ad7ce8336ea\t.github/workflows/v060-microlzma-hosted-provider-physical-source.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-provider-physical-source.yml)" = f00d0fedc717e1bd7c968af3909f7ad7ce8336ea
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-provider-physical-source.yml | cut -d' ' -f1)" = 816afde2155275324007db437cc8d49dcfba09a2b74644db0b8b7a9701b320b4
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-provider-physical-source.yml)" -eq 11184
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-home-acl.py)" = "$(printf '100644 blob 0d2329571d84d2d5da118db31cbfc0d1ed84db88\ttests/fixtures/v060-microlzma-verifier/provider-home-acl.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-home-acl.py)" = 0d2329571d84d2d5da118db31cbfc0d1ed84db88
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-home-acl.py | cut -d' ' -f1)" = b67ebe7a026d688d35d585b245e35226baf98762bcbd0e0d1d0e83d87b36aeff
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-home-acl.py)" -eq 7745
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-provider-home-acl.yml)" = "$(printf '100644 blob 857bf6f3bdbc495d292ecbcfe3dbf73387c77cb7\t.github/workflows/v060-microlzma-hosted-provider-home-acl.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-provider-home-acl.yml)" = 857bf6f3bdbc495d292ecbcfe3dbf73387c77cb7
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-provider-home-acl.yml | cut -d' ' -f1)" = fb7aea565fc9cd881297330d1a39d5c220f3d70a1e03a36f607088f521c9338d
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-provider-home-acl.yml)" -eq 13995
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py)" = "$(printf '100644 blob 80291249b4e6749378e8d138738935aa52464042\ttests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py)" = 80291249b4e6749378e8d138738935aa52464042
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py | cut -d' ' -f1)" = 33d86f825da795e0be22a6a92b84c9c5b116d9e7fcfecf875b5263f0cfeb2f32
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py)" -eq 14120
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml)" = "$(printf '100644 blob 746ca71a967d2d9b6ff8a53940cc4a1a0edd8bee\t.github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml)" = 746ca71a967d2d9b6ff8a53940cc4a1a0edd8bee
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml | cut -d' ' -f1)" = 0677d7d5b4d78079363a952b9be644fea1cbcaab5e97d64fec4e0bdeed6cc594
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml)" -eq 17126
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/ca-package-identity.py)" = "$(printf '100644 blob 2661caca6623f3c11c60747d5a8bdcfd6afccaa1\ttests/fixtures/v060-microlzma-verifier/ca-package-identity.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/ca-package-identity.py)" = 2661caca6623f3c11c60747d5a8bdcfd6afccaa1
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/ca-package-identity.py | cut -d' ' -f1)" = f8ba857974ec3df5df6b8a931f5e5ecb976249bc850703616b61b64966fcdafa
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/ca-package-identity.py)" -eq 11100
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-ca-package-identity.yml)" = "$(printf '100644 blob cecdc0f57b8de6cb40ba5ebfa23da470d3da1bc2\t.github/workflows/v060-microlzma-hosted-ca-package-identity.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-ca-package-identity.yml)" = cecdc0f57b8de6cb40ba5ebfa23da470d3da1bc2
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-ca-package-identity.yml | cut -d' ' -f1)" = a430d2e289489e2c6b73ab5d7b95691020d705bbb3242fab26600fc3342f4976
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-ca-package-identity.yml)" -eq 20002
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/ca-status-only.py)" = "$(printf '100644 blob 5ace1d0f521282d88ad86ff685cc27a7462dd1ec\ttests/fixtures/v060-microlzma-verifier/ca-status-only.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/ca-status-only.py)" = 5ace1d0f521282d88ad86ff685cc27a7462dd1ec
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/ca-status-only.py | cut -d' ' -f1)" = afe7aa2b1764290a7756b624dee56b4efb83afe9c38165687d9a7047070fa87c
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/ca-status-only.py)" -eq 10859
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-microlzma-hosted-ca-status-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-ca-status-only.yml)"
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-ca-status-only.yml | cut -d' ' -f1)" = 100644
+            - name: Observe fixed package status only
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" GITHUB_ACTOR="$GITHUB_ACTOR" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_ARCH="$RUNNER_ARCH" RUNNER_OS="$RUNNER_OS" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" /usr/bin/python3.10 -I -B -S tests/fixtures/v060-microlzma-verifier/ca-status-only.py
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = "$(printf '100644 blob 1f09ed7e16c66c44af86f198baf8f67a2f4be04d\ttests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = 1f09ed7e16c66c44af86f198baf8f67a2f4be04d
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py | cut -d' ' -f1)" = 6056f1f7eab8c1b0312b7cd2fcfbf0881d1fb97bd8739814789e1720edcc7ac3
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" -eq 11404
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = "$(printf '100644 blob effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea\ttests/fixtures/v060-microlzma-verifier/trusted_root.raw.json')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json | cut -d' ' -f1)" = 6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" -eq 6787
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = "$(printf '100644 blob 29c95971a99c519e7417a01cd55596d401278275\ttests/fixtures/v060-microlzma-verifier/provider-data.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = 29c95971a99c519e7417a01cd55596d401278275
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-data.py | cut -d' ' -f1)" = 66db5922ce0cc44d1ced9afb0eb769e9ff60ada5b4e11e115c2def76e09a47a8
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-data.py)" -eq 13490
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" = "$(printf '100644 blob ef919fb8464949d74c6ffbb3d1388192cabbe44c\t.github/workflows/v060-microlzma-hosted-verifier-provider-data.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" = ef919fb8464949d74c6ffbb3d1388192cabbe44c
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml | cut -d' ' -f1)" = d9d61f5dd4c0692b25c64463dcb4adf786c1cd4b2f6687351347a85d3b9097fc
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" -eq 8542
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py)" = "$(printf '100644 blob 996b59599d98bf1cb3b5852f6b5a76079ddf7e4b\ttests/fixtures/v060-microlzma-verifier/provider-physical-diag.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py)" = 996b59599d98bf1cb3b5852f6b5a76079ddf7e4b
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py | cut -d' ' -f1)" = 74c5a9acec7a716fe631e30b3dfa4ed0f98de12eea6fa292462bc4521fbf2c82
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-physical-diag.py)" -eq 9363
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-provider-physical-source.yml)" = "$(printf '100644 blob f00d0fedc717e1bd7c968af3909f7ad7ce8336ea\t.github/workflows/v060-microlzma-hosted-provider-physical-source.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-provider-physical-source.yml)" = f00d0fedc717e1bd7c968af3909f7ad7ce8336ea
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-provider-physical-source.yml | cut -d' ' -f1)" = 816afde2155275324007db437cc8d49dcfba09a2b74644db0b8b7a9701b320b4
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-provider-physical-source.yml)" -eq 11184
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-home-acl.py)" = "$(printf '100644 blob 0d2329571d84d2d5da118db31cbfc0d1ed84db88\ttests/fixtures/v060-microlzma-verifier/provider-home-acl.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-home-acl.py)" = 0d2329571d84d2d5da118db31cbfc0d1ed84db88
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-home-acl.py | cut -d' ' -f1)" = b67ebe7a026d688d35d585b245e35226baf98762bcbd0e0d1d0e83d87b36aeff
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-home-acl.py)" -eq 7745
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-provider-home-acl.yml)" = "$(printf '100644 blob 857bf6f3bdbc495d292ecbcfe3dbf73387c77cb7\t.github/workflows/v060-microlzma-hosted-provider-home-acl.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-provider-home-acl.yml)" = 857bf6f3bdbc495d292ecbcfe3dbf73387c77cb7
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-provider-home-acl.yml | cut -d' ' -f1)" = fb7aea565fc9cd881297330d1a39d5c220f3d70a1e03a36f607088f521c9338d
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-provider-home-acl.yml)" -eq 13995
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py)" = "$(printf '100644 blob 80291249b4e6749378e8d138738935aa52464042\ttests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py)" = 80291249b4e6749378e8d138738935aa52464042
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py | cut -d' ' -f1)" = 33d86f825da795e0be22a6a92b84c9c5b116d9e7fcfecf875b5263f0cfeb2f32
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-home-default-physical.py)" -eq 14120
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml)" = "$(printf '100644 blob 746ca71a967d2d9b6ff8a53940cc4a1a0edd8bee\t.github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml)" = 746ca71a967d2d9b6ff8a53940cc4a1a0edd8bee
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml | cut -d' ' -f1)" = 0677d7d5b4d78079363a952b9be644fea1cbcaab5e97d64fec4e0bdeed6cc594
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-provider-home-default-physical.yml)" -eq 17126
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/ca-package-identity.py)" = "$(printf '100644 blob 2661caca6623f3c11c60747d5a8bdcfd6afccaa1\ttests/fixtures/v060-microlzma-verifier/ca-package-identity.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/ca-package-identity.py)" = 2661caca6623f3c11c60747d5a8bdcfd6afccaa1
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/ca-package-identity.py | cut -d' ' -f1)" = f8ba857974ec3df5df6b8a931f5e5ecb976249bc850703616b61b64966fcdafa
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/ca-package-identity.py)" -eq 11100
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-ca-package-identity.yml)" = "$(printf '100644 blob cecdc0f57b8de6cb40ba5ebfa23da470d3da1bc2\t.github/workflows/v060-microlzma-hosted-ca-package-identity.yml')"
+                  test "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-ca-package-identity.yml)" = cecdc0f57b8de6cb40ba5ebfa23da470d3da1bc2
+                  test "$(sha256sum .github/workflows/v060-microlzma-hosted-ca-package-identity.yml | cut -d' ' -f1)" = a430d2e289489e2c6b73ab5d7b95691020d705bbb3242fab26600fc3342f4976
+                  test "$(wc -c < .github/workflows/v060-microlzma-hosted-ca-package-identity.yml)" -eq 20002
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/ca-status-only.py)" = "$(printf '100644 blob 5ace1d0f521282d88ad86ff685cc27a7462dd1ec\ttests/fixtures/v060-microlzma-verifier/ca-status-only.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/ca-status-only.py)" = 5ace1d0f521282d88ad86ff685cc27a7462dd1ec
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/ca-status-only.py | cut -d' ' -f1)" = afe7aa2b1764290a7756b624dee56b4efb83afe9c38165687d9a7047070fa87c
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/ca-status-only.py)" -eq 10859
