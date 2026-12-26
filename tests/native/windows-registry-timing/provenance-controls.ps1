@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarOctal','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax','CheckNpmTarFirstCommentPosition','CheckNpmTarFirstCommentHeader')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -324,5 +324,24 @@ try{
   $badPax=[byte[]]$comment.Clone();$badPax[-2]=255
   Need ((ClassifyNpmTarGlobalPax $badPax) -ceq 'malformed')
   Need ((ClassifyNpmTarGlobalPax ([byte[]]::new(65537))) -ceq 'malformed')
+  # First-global metadata role controls; synthetic arrays only.
+  $empty=@{};$m=[pscustomobject]@{rootName=$null;rootSeen=$false;files=$empty;dirs=$empty;explicitDirs=$empty;fold=$empty;projection=$empty}
+  CheckNpmTarFirstCommentPosition $m $empty $false 20 21
+  Refuse {CheckNpmTarFirstCommentPosition $m $empty $true 20 21}
+  Refuse {CheckNpmTarFirstCommentPosition $m $empty $false 20 22}
+  $m.rootName='synthetic';Refuse {CheckNpmTarFirstCommentPosition $m $empty $false 20 21};$m.rootName=$null
+  $m.rootSeen=$true;Refuse {CheckNpmTarFirstCommentPosition $m $empty $false 20 21};$m.rootSeen=$false
+  $one=@{synthetic=1};Refuse {CheckNpmTarFirstCommentPosition $m $one $false 20 21}
+  $m.files=$one;Refuse {CheckNpmTarFirstCommentPosition $m $empty $false 20 21}
+  $metaHeader=Header 'pax_global_header';$metaHeader[156]=103
+  CheckNpmTarFirstCommentHeader $metaHeader
+  [Array]::Copy([Text.Encoding]::ASCII.GetBytes('0000644'),0,$metaHeader,100,7)
+  CheckNpmTarFirstCommentHeader $metaHeader
+  $badMeta=[byte[]]$metaHeader.Clone();$badMeta[100]=128;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
+  $badMeta=[byte[]]$metaHeader.Clone();$badMeta[108]=56;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
+  $badMeta=[byte[]]$metaHeader.Clone();$badMeta[265]=255;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
+  $badMeta=[byte[]]$metaHeader.Clone();$badMeta[157]=65;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
+  $badMeta=Header '../pax_global_header';$badMeta[156]=103;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
+  $badMeta=Header 'pax_global_header/';$badMeta[156]=103;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

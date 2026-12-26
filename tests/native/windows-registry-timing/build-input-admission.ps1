@@ -988,11 +988,32 @@ function ClassifyNpmTarGlobalPax([byte[]]$body){
   if($categories.Count -eq 2 -and $categories.Contains('comment') -and $categories.Contains('charset')){return 'comment-charset'}
   if($categories.Count -ne 1){return 'mixed'}
   foreach($category in $categories){
-    if($category -ceq 'comment'){return 'comment-only'}
+    if($category -ceq 'comment'){if($keys.Count -eq 1){return 'comment-only'};return 'malformed'}
     if($category -ceq 'charset'){return 'charset-only'}
     return $category
   }
   return 'malformed'
+}
+function CheckNpmTarFirstCommentPosition($m,$headers,[bool]$metaSeen,[int]$startRows,[int]$physicalRows){
+  NeedNodeProof (-not $metaSeen -and $startRows -ge 0 -and $physicalRows -eq ($startRows+1) -and
+    $null -eq $m.rootName -and -not $m.rootSeen -and $m.files.Count -eq 0 -and $m.dirs.Count -eq 0 -and
+    $m.explicitDirs.Count -eq 0 -and $m.fold.Count -eq 0 -and $m.projection.Count -eq 0 -and $headers.Count -eq 0)
+}
+function CheckNpmTarFirstCommentHeader([byte[]]$header){
+  NeedNodeProof ($header.Length -eq 512 -and $header[156] -eq 103 -and (NpmTarZero $header 157 100))
+  $metaName=NpmTarAscii $header 0 100;$metaPrefix=NpmTarPrefix $header
+  NeedNodeProof ($metaName.Length -gt 0)
+  if($metaPrefix -cne ''){$metaName=$metaPrefix+'/'+$metaName}
+  NeedNodeProof ($metaName.Length -le 256 -and -not $metaName.EndsWith('/'))
+  ValidateNodeZipName $metaName
+  # Strict safe ASCII octal fields, or exact all-zero absent form.
+  foreach($field in @(@(100,8,4095L),@(108,8,4294967295L),@(116,8,4294967295L),@(136,12,4294967295L),@(329,8,4294967295L),@(337,8,4294967295L))){
+    if(-not (NpmTarZero $header $field[0] $field[1])){
+      $n=NpmTarOctal $header $field[0] $field[1]
+      NeedNodeProof ($n -ge 0 -and $n -le $field[2])
+    }
+  }
+  $null=NpmTarAscii $header 265 32;$null=NpmTarAscii $header 297 32
 }
 function ReadNpmPhysicalTarDiagnostic($a,$archive){
   $owner=$a.owner;$d=$owner.npmTarData
@@ -1009,7 +1030,7 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
     fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootName=$null;rootSeen=$false;
     projection=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)}
   $headers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
-  $paxResult=$null
+  $paxResult=$null;$metaSeen=$false
   try{
     $header=[byte[]]::new(512);$buf=[byte[]]::new(65536)
     while($true){
@@ -1035,13 +1056,10 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       $owner.phase='npm-tar-type'
       $type=[int]$header[156]
       if($type -eq 103){
+        $owner.phase='npm-tar-pax-global-position'
+        CheckNpmTarFirstCommentPosition $m $headers $metaSeen $startRows $d.physicalRows
         $owner.phase='npm-tar-pax-global-header'
-        NeedNodeProof (NpmTarZero $header 157 100)
-        $metaName=NpmTarAscii $header 0 100;$metaPrefix=NpmTarPrefix $header
-        NeedNodeProof ($metaName.Length -gt 0)
-        if($metaPrefix -cne ''){$metaName=$metaPrefix+'/'+$metaName}
-        NeedNodeProof ($metaName.Length -le 256 -and -not $metaName.EndsWith('/'))
-        ValidateNodeZipName $metaName
+        CheckNpmTarFirstCommentHeader $header
         $owner.phase='npm-tar-pax-global-size';$metaSize=NpmTarOctal $header 124 12
         NeedNodeProof ($metaSize -gt 0 -and $metaSize -le 65536)
         $owner.phase='npm-tar-pax-global-body'
@@ -1056,6 +1074,14 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
           $owner.phase='npm-tar-pax-global-grammar'
           $paxResult='npm-tar-pax-global-'+(ClassifyNpmTarGlobalPax $meta)
         }finally{[Array]::Clear($meta,0,$meta.Length)}
+        if($paxResult -ceq 'npm-tar-pax-global-comment-only'){
+          $owner.phase='npm-tar-pax-global-comment-count'
+          NeedNodeProof (-not $metaSeen -and $d.ignoredCommentMetadataRows -lt $a.owner.npmData.archives.Count)
+          # Exact consumer-specific nonempty ASCII comment metadata is inert for
+          # named bytes. No GEX/root/path/manifest state is applied.
+          $metaSeen=$true;$d.ignoredCommentMetadataRows++;$paxResult=$null
+          continue
+        }
         break
       }
       # Closed finite extension/type categories; no path or metadata exposed.
@@ -1129,7 +1155,8 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       $owner.phase='npm-tar-diagnostic-physical-rows'
       $rootRows=if($m.rootSeen){1}else{0}
       $duplicates=$d.duplicateRows-$startDuplicates
-      NeedNodeProof ($duplicates -ge 0 -and $d.physicalRows-$startRows -eq ($m.files.Count+$m.explicitDirs.Count+$rootRows+$duplicates))
+      $metadataRows=if($metaSeen){1}else{0}
+      NeedNodeProof ($duplicates -ge 0 -and $d.physicalRows-$startRows -eq ($m.files.Count+$m.explicitDirs.Count+$rootRows+$duplicates+$metadataRows))
       $d.uniqueRegularRows+=$m.files.Count;$d.explicitDirectoryRows+=$m.explicitDirs.Count;$d.rootDirectoryRows+=$rootRows
     }
   }finally{
@@ -1154,7 +1181,7 @@ function ObserveNpmTarNamedDiagnostic($a){
   CheckNpmDataOnly $a $true;BuildInputLive $a
   $d=[pscustomobject]@{diagnosticMode=$true;verified=$false;physicalComplete=$false;currentNamedBytesEquivalent=$false;
     pending=$false;context=$null;decoded=0L;physicalRows=0;installedFiles=0;installedDirs=0;installedBytes=0L;
-    duplicateRows=0;dotAliasRows=0;sameRawRows=0;uniqueRegularRows=0;explicitDirectoryRows=0;rootDirectoryRows=0;
+    duplicateRows=0;dotAliasRows=0;sameRawRows=0;uniqueRegularRows=0;explicitDirectoryRows=0;rootDirectoryRows=0;ignoredCommentMetadataRows=0;
     manifests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
     heldByPath=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)}
   $owner.npmTarData=$d
@@ -1167,7 +1194,8 @@ function ObserveNpmTarNamedDiagnostic($a){
   NeedNodeProof (-not $d.verified -and $d.manifests.Count -eq $npm.archives.Count -and -not $d.pending -and $null -eq $d.context -and
     $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and
     $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
-    $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows))
+    $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $npm.archives.Count -and
+    $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows))
   $d.physicalComplete=$true
   foreach($rel in $npm.present.Keys){
     BuildInputLive $a;$hex=NpmLockSRI $npm.present[$rel]
