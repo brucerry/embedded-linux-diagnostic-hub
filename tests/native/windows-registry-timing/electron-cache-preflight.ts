@@ -105,8 +105,18 @@ async function selectedModules(localAppData:string,reportPhase:(phase:string)=>v
     // expected static getter import. createRequire itself does not prove that.
     reportPhase('builder-source-read');
     const builderSource=await readActualBuilderFile(anchor,262144);
-    reportPhase('builder-source-import');
-    assert.equal([...builderSource.matchAll(/\brequire\((["'])@electron\/get\1\)/g)].length,1);
+    // Exact upstream app-builder-lib 26.15.3 imports the runtime namespace
+    // get AND the runtime ElectronDownloadCacheMode enum from the same getter.
+    // Its CommonJS tsconfig emits two literal requires, not a single require.
+    reportPhase('builder-source-import-count');
+    assert.equal([...builderSource.matchAll(/\brequire\((["'])@electron\/get\1\)/g)].length,2);
+    reportPhase('builder-source-import-bindings');
+    const getterBindings=[...builderSource.matchAll(/^const ([A-Za-z_][A-Za-z0-9_]*) = require\((["'])@electron\/get\2\);[ \t]*\r?$/gm)].map(m=>m[1]);
+    assert.equal(getterBindings.length,2);assert.equal(new Set(getterBindings).size,2);assert.ok(getterBindings.includes('get'));
+    const enumBinding=getterBindings.find(name=>name!=='get');assert.ok(enumBinding);
+    reportPhase('builder-source-import-uses');
+    assert.ok(/\bget\.downloadArtifact\(/.test(builderSource));
+    assert.ok(new RegExp('\\b'+enumBinding+'\\.ElectronDownloadCacheMode\\.ReadWrite\\b').test(builderSource));
     reportPhase('builder-resolver');
     const resolver=createRequire(anchor);
     reportPhase('nested-entry-resolve');

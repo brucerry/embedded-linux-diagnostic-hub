@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context'
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-electron-resolve-phases-20261226' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-electron-builder-imports-20261226' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -21,7 +21,7 @@ try{
   $pins=@(
     @('node-provenance.ps1',30792,'0bea1656166504919ac5e332c615813f82ce82981a85138deca165dba118be4f'),
     @('electron-provenance.ps1',6694,'957a128ab1536ba57f16866e662c8f360a68d554f4f3ca694f0bfdd7ce698d8e'),
-    @('build-input-admission.ps1',14842,'e3849c2271d21d1884e75b019fd684a851a0f9fb91b16894975d77c141c2dd37')
+    @('build-input-admission.ps1',14910,'68ea88eb482e3dd62c950caae8cfe6e6f6d7e8cbd98e338155bc6586a2fdbcd8')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force

@@ -19,6 +19,8 @@ try{
   Need ($failureDefs.Count -eq 1);. ([scriptblock]::Create($failureDefs[0].Extent.Text))
   $marker=[Text.Encoding]::UTF8.GetBytes('HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=stock-cache-path')
   Need ((ResolveElectronCacheFailure $marker $marker.Length) -ceq 'child-refused-stock-cache-path')
+  $marker=[Text.Encoding]::UTF8.GetBytes('HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=builder-source-import-bindings')
+  Need ((ResolveElectronCacheFailure $marker $marker.Length) -ceq 'child-refused-builder-source-import-bindings')
   $marker=[Text.Encoding]::UTF8.GetBytes('HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=private-path')
   Need ((ResolveElectronCacheFailure $marker $marker.Length) -ceq 'child-exit-unknown')
   $marker=[Text.Encoding]::UTF8.GetBytes("HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=entry`n")
