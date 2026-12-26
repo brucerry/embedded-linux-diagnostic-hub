@@ -29,7 +29,7 @@ function FixedNodeFetch([string]$role,[string]$root,$owner=$null){
   $keyDiag=$null -ne $owner -and $role -ceq 'keyring'
   if($keyDiag){$owner.phase='node-keyring-fetch-role'}
   switch -CaseSensitive ($role) {
-    'keyring' {$url='https://raw.githubusercontent.com/nodejs/release-keys/aa9c60e03ede6da1e133786ee621a6083b3a5e71/gpg/pubring.kbx';$name='node-release-keyring.kbx';$cap=96390;$exact=96390}
+    'keyring' {$url='https://api.github.com/repos/nodejs/release-keys/git/blobs/98360eda8f3320c64b6d1a4b0de430d292b81cc0';$name='node-release-keyring.kbx';$cap=96390;$exact=96390}
     'signed-shas' {$url='https://nodejs.org/download/release/v24.22.0/SHASUMS256.txt.asc';$name='SHASUMS256.txt.asc';$cap=8192;$exact=0}
     'win-x64-zip' {$url='https://nodejs.org/download/release/v24.22.0/node-v24.22.0-win-x64.zip';$name='node-v24.22.0-win-x64.zip';$cap=67108864;$exact=0}
     default {throw 'node-provenance-refused'}
@@ -43,6 +43,11 @@ function FixedNodeFetch([string]$role,[string]$root,$owner=$null){
   $handler=[Net.Http.HttpClientHandler]::new();$handler.AllowAutoRedirect=$false;$handler.UseCookies=$false
   $handler.UseDefaultCredentials=$false;$handler.Credentials=$null;$handler.UseProxy=$false
   $client=[Net.Http.HttpClient]::new($handler);$client.Timeout=[TimeSpan]::FromSeconds(180)
+  if($role -ceq 'keyring'){
+    $client.DefaultRequestHeaders.Accept.ParseAdd('application/vnd.github.raw+json')
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd('Diagnostic-Hub-Node-Provenance/1.0')
+    $client.DefaultRequestHeaders.Add('X-GitHub-Api-Version','2026-03-10')
+  }
   $cancel=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(180))
   $resp=$null;$body=$null;$f=$null
   try{
