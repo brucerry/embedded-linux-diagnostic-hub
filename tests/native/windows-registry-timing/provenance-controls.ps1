@@ -55,6 +55,23 @@ try{
     "bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a  node-v24.22.0-win-x64.7z`n"+
     "ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c  win-x64/node.exe`n")
   ParseNodeShas $shas
+  ParseNodeShas $shas $owner;Need ($owner.phase -ceq 'node-signature-clear-shas-exe-digest')
+  ParseNodeShas ($shas.Replace("`n","`r`n")) $owner;Need ($owner.phase -ceq 'node-signature-clear-shas-exe-digest')
+  $extra=(@(1..31|ForEach-Object{('a'*64)+'  synthetic/item'+$_+'.zip'}) -join "`n")+"`n"
+  ParseNodeShas ($extra+$shas) $owner;Need ($owner.phase -ceq 'node-signature-clear-shas-exe-digest')
+  Refuse {ParseNodeShas "synthetic`n" $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-frame-count')
+  Refuse {ParseNodeShas ($shas.TrimEnd("`n")) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-frame-tail')
+  Refuse {ParseNodeShas ("`n"+$shas) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-row-empty')
+  Refuse {ParseNodeShas ([string][char]0xFEFF+$shas) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-row-bom')
+  Refuse {ParseNodeShas ("`r"+$shas) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-row-cr')
+  Refuse {ParseNodeShas ($shas.Replace('  win-x64/node.exe',' *win-x64/node.exe')) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-row-shape')
+  Refuse {ParseNodeShas ($shas+$shas) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-row-duplicate')
+  Refuse {ParseNodeShas ($shas.Replace('node-v24.22.0-win-x64.zip','unexpected.zip')) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-zip-missing')
+  Refuse {ParseNodeShas ($shas.Replace('f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3',('0'*64))) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-zip-digest')
+  Refuse {ParseNodeShas ($shas.Replace('node-v24.22.0-win-x64.7z','unexpected.7z')) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-7z-missing')
+  Refuse {ParseNodeShas ($shas.Replace('bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a',('0'*64))) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-7z-digest')
+  Refuse {ParseNodeShas ($shas.Replace('win-x64/node.exe','unexpected.exe')) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-exe-missing')
+  Refuse {ParseNodeShas ($shas.Replace('ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c',('0'*64))) $owner};Need ($owner.phase -ceq 'node-signature-clear-shas-exe-digest')
   Refuse {ParseNodeShas ($shas+$shas)}
   Refuse {ParseNodeShas ($shas.Replace('f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3',('0'*64)))}
   Refuse {ParseNodeShas ($shas.Replace('  win-x64/node.exe',' *win-x64/node.exe'))}

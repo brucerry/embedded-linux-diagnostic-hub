@@ -166,16 +166,42 @@ function ParseNodeSignatureStatus([string]$status,$owner=$null){
   if($null -ne $owner){$owner.phase='node-signature-status-count'}
   NeedNodeProof ($news -eq 1 -and $good -eq 1 -and $valid -eq 1 -and $sigId -eq 1)
 }
-function ParseNodeShas([string]$text){
-  $lines=$text.Replace("`r`n","`n").Split("`n");NeedNodeProof ($lines.Count -ge 3 -and $lines.Count -le 128 -and $lines[-1] -ceq '')
+# Finite failure labels only; preserve all authenticated plaintext predicates.
+function ParseNodeShas([string]$text,$owner=$null){
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame'}
+  $lines=$text.Replace("`r`n","`n").Split("`n")
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-count'}
+  NeedNodeProof ($lines.Count -ge 3 -and $lines.Count -le 128)
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-tail'}
+  NeedNodeProof ($lines[-1] -ceq '')
   $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
   foreach($l in $lines[0..($lines.Count-2)]){
-    NeedNodeProof ($l -cmatch '\A([a-f0-9]{64})  ([A-Za-z0-9._/-]+)\z')
+    if($null -ne $owner){$owner.phase='node-signature-clear-shas-row-shape'}
+    if(-not ($l -cmatch '\A([a-f0-9]{64})  ([A-Za-z0-9._/-]+)\z')){
+      if($null -ne $owner){
+        if($l.Length -eq 0){$owner.phase='node-signature-clear-shas-row-empty'}
+        elseif($l.IndexOf([char]0xFEFF) -ge 0){$owner.phase='node-signature-clear-shas-row-bom'}
+        elseif($l.Contains("`r")){$owner.phase='node-signature-clear-shas-row-cr'}
+      }
+      throw 'node-provenance-refused'
+    }
+    if($null -ne $owner){$owner.phase='node-signature-clear-shas-row-duplicate'}
+    NeedNodeProof (-not $map.ContainsKey($Matches[2]))
+    if($null -ne $owner){$owner.phase='node-signature-clear-shas-map-add'}
     $map.Add($Matches[2],$Matches[1])
   }
-  NeedNodeProof ($map['node-v24.22.0-win-x64.zip'] -ceq 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3' -and
-    $map['node-v24.22.0-win-x64.7z'] -ceq 'bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a' -and
-    $map['win-x64/node.exe'] -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c')
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-zip-missing'}
+  NeedNodeProof ($map.ContainsKey('node-v24.22.0-win-x64.zip'))
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-zip-digest'}
+  NeedNodeProof ($map['node-v24.22.0-win-x64.zip'] -ceq 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3')
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-7z-missing'}
+  NeedNodeProof ($map.ContainsKey('node-v24.22.0-win-x64.7z'))
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-7z-digest'}
+  NeedNodeProof ($map['node-v24.22.0-win-x64.7z'] -ceq 'bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a')
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-exe-missing'}
+  NeedNodeProof ($map.ContainsKey('win-x64/node.exe'))
+  if($null -ne $owner){$owner.phase='node-signature-clear-shas-exe-digest'}
+  NeedNodeProof ($map['win-x64/node.exe'] -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c')
 }
 function HoldNodeProofFile($owner,[string]$path,[long]$size,[string]$sha,[long]$cap){
   $item=PlainNodePath $path $false;NeedNodeProof ($item.Length -eq $size)
@@ -243,8 +269,8 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $raw=[IO.File]::ReadAllBytes($clear);NeedNodeProof ($raw.Length -eq $i.Length)
   $owner.phase='node-signature-clear-hold'
   $null=HoldNodeProofFile $owner $clear $raw.Length (HashNodeBytes $raw) 8192
-  $owner.phase='node-signature-clear-shas'
-  ParseNodeShas ([Text.UTF8Encoding]::new($false,$true).GetString($raw))
+  $owner.phase='node-signature-clear-shas-utf8'
+  ParseNodeShas ([Text.UTF8Encoding]::new($false,$true).GetString($raw)) $owner
 }
 function ValidateNodeZipName([string]$name){
   NeedNodeProof ($name.Length -gt 0 -and $name.Length -le 1024 -and $name -cmatch '\A[\x20-\x7e]+\z' -and $name -notmatch '[\\:"<>|?*]' -and -not $name.StartsWith('/') -and -not $name.Contains('//'))
