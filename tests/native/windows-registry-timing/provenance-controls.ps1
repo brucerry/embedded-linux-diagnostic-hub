@@ -6,7 +6,7 @@ function Refuse($fn){$caught=$false;try{& $fn|Out-Null}catch{$caught=$true};Need
 try{
   $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'node-provenance.ps1')))
   $tok=$null;$err=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($raw,[ref]$tok,[ref]$err);Need ($err.Count -eq 0)
-  $names=@('NeedNodeProof','ClassifyNodeSignatureFailure','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
+  $names=@('NeedNodeProof','NodeKbxU16','NodeKbxU32','NodeKbxSelect','NodeKeyblockPrimary','ClassifyNodeSignatureFailure','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
   $defs=[Collections.Generic.List[string]]::new()
   foreach($name in $names){
     $found=@($ast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
@@ -16,6 +16,27 @@ try{
   $fp='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C'
   $good=("[GNUPG:] NEWSIG`n[GNUPG:] KEY_CONSIDERED "+$fp+" 0`n[GNUPG:] SIG_ID synthetic 2026-10-14 1791980000`n[GNUPG:] GOODSIG C43CEC45C17AB93C Richard Lau`n[GNUPG:] VALIDSIG "+$fp+" 2026-10-14 1791980000 0 4 0 1 8 01 "+$fp+"`n")
   ParseNodeSignatureStatus $good
+  # Pure bounded packet and KBX geometry controls; synthetic bytes only.
+  $packet=[byte[]]@(0x98,1,4,0xb4,1,65,0x88,1,1)
+  $testfp=[Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]@(153,0,1,4)))
+  Need ((NodeKeyblockPrimary $packet) -ceq $testfp)
+  Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65))}
+  Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65,0x88,1,1,0x98,1,4))}
+  Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65,0x88,2,1))}
+  Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,3,0xb4,1,65,0x88,1,1))}
+  Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65,0x94,1,1))}
+  $kb=[byte[]]::new(109);$kb[3]=32;$kb[4]=1;$kb[5]=1;$kb[7]=2
+  [Array]::Copy([Text.Encoding]::ASCII.GetBytes('KBXf'),0,$kb,8,4)
+  $kb[35]=77;$kb[36]=2;$kb[37]=1;$kb[43]=48;$kb[47]=9;$kb[49]=1;$kb[51]=28
+  [Array]::Copy([Convert]::FromHexString($testfp),0,$kb,52,20);[Array]::Copy($packet,0,$kb,80,9)
+  $selected=NodeKbxSelect $kb $testfp 2
+  Need ([Convert]::ToHexString($selected) -ceq [Convert]::ToHexString($packet))
+  Refuse {NodeKbxSelect $kb ('F'*40) 2}
+  Refuse {NodeKbxSelect $kb $testfp 3}
+  $bad=[byte[]]$kb.Clone();$bad[39]=1;Refuse {NodeKbxSelect $bad $testfp 2}
+  $bad=[byte[]]$kb.Clone();$bad[43]=47;Refuse {NodeKbxSelect $bad $testfp 2}
+  $bad=[byte[]]$kb.Clone();$bad[47]=10;Refuse {NodeKbxSelect $bad $testfp 2}
+  $bad=[byte[]]$kb.Clone();$bad[37]=2;Refuse {NodeKbxSelect $bad $testfp 2}
   function FailureClass([string]$s){$v=[Text.Encoding]::UTF8.GetBytes($s);ClassifyNodeSignatureFailure $v $v.Length}
   Need ((FailureClass '') -ceq 'empty-status')
   Need ((FailureClass "[GNUPG:] NEWSIG`n[GNUPG:] ERRSIG private`n[GNUPG:] NO_PUBKEY private`n") -ceq 'no-public-key')

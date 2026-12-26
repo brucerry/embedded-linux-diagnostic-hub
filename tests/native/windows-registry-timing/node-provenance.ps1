@@ -171,16 +171,138 @@ function HoldNodeProofFile($owner,[string]$path,[long]$size,[string]$sha,[long]$
   $row.handle=$row.stream.SafeFileHandle;NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $size)
   NeedNodeProof ((StreamNodeHash $row.stream $size $cap) -ceq $sha);$row.stream.Position=0;return $row
 }
+# Strict fixed public keybox selection; never imports keys or drops any
+# packet from selected certificate. Full whole-KBX and selected keyblock hashes
+# are independently pinned; KBX geometry is not a signature verification.
+function NodeKbxU16([byte[]]$b,[int]$o){
+  NeedNodeProof ($o -ge 0 -and $o -le $b.Length-2)
+  return [long]$b[$o]*256+[long]$b[$o+1]
+}
+function NodeKbxU32([byte[]]$b,[int]$o){
+  NeedNodeProof ($o -ge 0 -and $o -le $b.Length-4)
+  return [long]$b[$o]*16777216+[long]$b[$o+1]*65536+[long]$b[$o+2]*256+[long]$b[$o+3]
+}
+function NodeKbxSelect([byte[]]$raw,[string]$primary,[int]$expectedRecords){
+  NeedNodeProof ($raw.Length -ge 32 -and $raw.Length -le 96390 -and $primary -cmatch '\A[A-F0-9]{40}\z' -and $expectedRecords -ge 2 -and $expectedRecords -le 31)
+  NeedNodeProof ((NodeKbxU32 $raw 0) -eq 32 -and $raw[4] -eq 1 -and $raw[5] -eq 1 -and (NodeKbxU16 $raw 6) -eq 2 -and
+    [Text.Encoding]::ASCII.GetString($raw,8,4) -ceq 'KBXf')
+  $at=32;$records=1;$selected=$null
+  while($at -lt $raw.Length){
+    NeedNodeProof ($records -lt $expectedRecords -and $raw.Length-$at -ge 40)
+    $len=NodeKbxU32 $raw $at
+    NeedNodeProof ($len -ge 40 -and $len -le $raw.Length-$at -and $raw[$at+4] -eq 2 -and $raw[$at+5] -eq 1)
+    $off=NodeKbxU32 $raw ($at+8);$size=NodeKbxU32 $raw ($at+12);$n=NodeKbxU16 $raw ($at+16);$width=NodeKbxU16 $raw ($at+18)
+    NeedNodeProof ($n -ge 1 -and $n -le 64 -and $width -ge 28 -and 20+$n*$width -le $off -and
+      $off -le $len-20 -and $size -ge 1 -and $size -le $len-20-$off)
+    $fp=[Convert]::ToHexString($raw,($at+20),20)
+    if($fp -ceq $primary){
+      NeedNodeProof ($null -eq $selected -and (NodeKbxU16 $raw ($at+6)) -eq 0 -and $size -le 8192)
+      $selected=[byte[]]::new([int]$size);[Array]::Copy($raw,[int]($at+$off),$selected,0,[int]$size)
+    }
+    $at+=[int]$len;$records++
+  }
+  NeedNodeProof ($at -eq $raw.Length -and $records -eq $expectedRecords -and $null -ne $selected)
+  return ,$selected
+}
+function NodeKeyblockPrimary([byte[]]$raw){
+  NeedNodeProof ($raw.Length -ge 4 -and $raw.Length -le 8192)
+  $at=0;$packets=0;$primary='';$signatures=0;$uids=0
+  while($at -lt $raw.Length){
+    NeedNodeProof ($packets -lt 128)
+    $head=[int]$raw[$at];$at++;NeedNodeProof (($head -band 128) -eq 128)
+    if(($head -band 64) -ne 0){
+      $tag=$head -band 63;NeedNodeProof ($at -lt $raw.Length);$first=[int]$raw[$at];$at++
+      if($first -lt 192){$n=[long]$first}
+      elseif($first -le 223){NeedNodeProof ($at -lt $raw.Length);$n=[long](($first-192)*256+[int]$raw[$at]+192);$at++}
+      elseif($first -eq 255){$n=NodeKbxU32 $raw $at;$at+=4}
+      else{throw 'node-provenance-refused'}
+    }else{
+      $tag=($head -shr 2) -band 15;$kind=$head -band 3
+      switch($kind){
+        0 {NeedNodeProof ($at -lt $raw.Length);$n=[long]$raw[$at];$at++}
+        1 {$n=NodeKbxU16 $raw $at;$at+=2}
+        2 {$n=NodeKbxU32 $raw $at;$at+=4}
+        default {throw 'node-provenance-refused'}
+      }
+    }
+    NeedNodeProof ($n -ge 1 -and $n -le $raw.Length-$at -and $tag -in @(2,6,13,14,17))
+    if($tag -eq 6){
+      NeedNodeProof ($packets -eq 0 -and $primary -ceq '' -and $n -le 65535 -and $raw[$at] -eq 4)
+      $framed=[byte[]]::new([int]$n+3);$framed[0]=153;$framed[1]=[byte]($n -shr 8);$framed[2]=[byte]($n -band 255)
+      [Array]::Copy($raw,$at,$framed,3,[int]$n)
+      $primary=[Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($framed))
+    }else{NeedNodeProof ($packets -gt 0 -and $primary -cne '')}
+    if($tag -eq 2){$signatures++}
+    if($tag -eq 13){$uids++}
+    $at+=[int]$n;$packets++
+  }
+  NeedNodeProof ($at -eq $raw.Length -and $primary -cmatch '\A[A-F0-9]{40}\z' -and $signatures -gt 0 -and $uids -gt 0)
+  return $primary
+}
+function NodeSelectedRingHomeFacts([string]$home,[string]$leaf){
+  $dir=PlainNodePath $home $true;$items=@([IO.Directory]::EnumerateFileSystemEntries($home))
+  NeedNodeProof ($items.Count -eq 1 -and $items[0] -ceq $leaf)
+  $file=PlainNodePath $leaf $false
+  $a=Get-Acl -LiteralPath $home;$f=Get-Acl -LiteralPath $leaf
+  # Named metadata snapshots, not native directory/file object identity proof.
+  return [pscustomobject]@{dirCreation=$dir.CreationTimeUtc.Ticks;dirAttributes=[int]$dir.Attributes;dirAcl=$a.Sddl;
+    fileCreation=$file.CreationTimeUtc.Ticks;fileWrite=$file.LastWriteTimeUtc.Ticks;fileAttributes=[int]$file.Attributes;fileAcl=$f.Sddl}
+}
+function NewNodeSelectedRing($owner,[string]$home,$heldKbx){
+  $owner.phase='node-signature-keybox-held'
+  NeedNodeProof ($heldKbx.size -eq 96390 -and $heldKbx.sha -ceq '2d5a087531d38843270f5e42961fb930f67f577d9c99028c05afce1c4e2ffe21' -and
+    -not $heldKbx.handle.IsClosed -and -not $heldKbx.handle.IsInvalid -and $heldKbx.stream.Length -eq 96390)
+  $heldKbx.stream.Position=0;$raw=[byte[]]::new(96390);$heldKbx.stream.ReadExactly($raw,0,$raw.Length)
+  NeedNodeProof ($heldKbx.stream.ReadByte() -eq -1 -and (HashNodeBytes $raw) -ceq $heldKbx.sha);$heldKbx.stream.Position=0
+  $owner.phase='node-signature-keybox-selection'
+  $fp='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$block=NodeKbxSelect $raw $fp 31
+  NeedNodeProof ($block.Length -eq 4180 -and (HashNodeBytes $block) -ceq '87639b3cc21b7de6b233aa494b461328f4b012a3d696833a045908e620887a3e')
+  $owner.phase='node-signature-keyblock-primary'
+  NeedNodeProof ((NodeKeyblockPrimary $block) -ceq $fp)
+  $owner.phase='node-signature-ring-create'
+  $null=PlainNodePath $home $true;NeedNodeProof (@([IO.Directory]::EnumerateFileSystemEntries($home)).Count -eq 0)
+  $leaf=Join-Path $home 'selected-release.gpg';NeedNodeProof (-not (Test-Path -LiteralPath $leaf) -and -not $owner.ringPending)
+  # Record pending custody before the exclusive writer. Unknown open/close
+  # parks; no second write or reopen to substitute an uncertain acquisition.
+  $owner.ringPending=$true
+  $owner.ringWriter=[IO.File]::Open($leaf,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+  $h=$owner.ringWriter.SafeFileHandle;NeedNodeProof (-not $h.IsClosed -and -not $h.IsInvalid)
+  $owner.ringWriter.Write($block,0,$block.Length);$owner.ringWriter.Flush($true);NeedNodeProof ($owner.ringWriter.Length -eq $block.Length)
+  $owner.ringWriter.Dispose();NeedNodeProof ($h.IsClosed);$owner.ringPending=$false
+  $owner.phase='node-signature-ring-held'
+  $ring=HoldNodeProofFile $owner $leaf 4180 '87639b3cc21b7de6b233aa494b461328f4b012a3d696833a045908e620887a3e' 4180
+  return [pscustomobject]@{row=$ring;source=$heldKbx;home=$home;facts=(NodeSelectedRingHomeFacts $home $leaf)}
+}
+function CheckNodeSelectedRing($ring){
+  $r=$ring.row;$k=$ring.source
+  NeedNodeProof ($r.path -ceq (Join-Path $ring.home 'selected-release.gpg') -and $r.size -eq 4180 -and
+    $r.sha -ceq '87639b3cc21b7de6b233aa494b461328f4b012a3d696833a045908e620887a3e' -and
+    $k.size -eq 96390 -and $k.sha -ceq '2d5a087531d38843270f5e42961fb930f67f577d9c99028c05afce1c4e2ffe21')
+  $first=NodeSelectedRingHomeFacts $ring.home $r.path
+  foreach($row in @($k,$r)){
+    NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $row.size)
+    $item=PlainNodePath $row.path $false;NeedNodeProof ($item.Length -eq $row.size)
+    $row.stream.Position=0;NeedNodeProof ((StreamNodeHash $row.stream $row.size 96390) -ceq $row.sha);$row.stream.Position=0
+    NeedNodeProof ((Get-FileHash -LiteralPath $row.path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $row.sha)
+    $item=PlainNodePath $row.path $false;NeedNodeProof ($item.Length -eq $row.size)
+  }
+  $now=NodeSelectedRingHomeFacts $ring.home $r.path
+  foreach($name in @('dirCreation','dirAttributes','dirAcl','fileCreation','fileWrite','fileAttributes','fileAcl')){
+    NeedNodeProof ($first.$name -ceq $ring.facts.$name -and $now.$name -ceq $ring.facts.$name)
+  }
+}
 function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
   $owner.phase='node-signature-verifier-bind'
   NeedNodeProof ($owner.held.Count -gt 0 -and $owner.held[0].path -ceq $verifier -and $owner.held[0].sha -ceq $verifierSHA -and $owner.held[0].size -eq $verifierBytes)
   $owner.phase='node-signature-home'
   $gpgHomeDir=Join-Path $root 'gpg-home';NeedNodeProof (-not (Test-Path -LiteralPath $gpgHomeDir));$null=New-Item -ItemType Directory -Path $gpgHomeDir
+  $ring=NewNodeSelectedRing $owner $gpgHomeDir $key
+  $owner.phase='node-signature-ring-precheck';CheckNodeSelectedRing $ring
   $clear=Join-Path $root 'SHASUMS256.verified.txt'
   $owner.phase='node-signature-config'
   $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$verifier;$psi.WorkingDirectory=$root;$psi.UseShellExecute=$false
   $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
-  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring',$key.path,'--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
+  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring','selected-release.gpg','--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
   $psi.Environment.Clear();$sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
   $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win;$psi.Environment['PATH']=([IO.Path]::GetDirectoryName($verifier)+';'+$sys+';'+$win)
   $psi.Environment['TEMP']=$root;$psi.Environment['TMP']=$root;$psi.Environment['HOME']=$gpgHomeDir;$psi.Environment['GNUPGHOME']=$gpgHomeDir
@@ -197,6 +319,7 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
   $owner.phase='node-signature-retire-close'
   $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false
+  $owner.phase='node-signature-ring-postcheck';CheckNodeSelectedRing $ring
   $owner.phase='node-signature-exit'
   if($code -ne 0){$owner.phase='node-signature-exit-'+(ClassifyNodeSignatureFailure $out.buf $out.at)}
   NeedNodeProof ($code -eq 0)
@@ -304,10 +427,10 @@ function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
   NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
 }
 function NewNodeProvenanceOwner {
-  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;process=$null;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
+  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;ringPending=$false;ringWriter=$null;process=$null;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
 }
 function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
-  NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending)
+  NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending -and -not $owner.ringPending)
   $expected=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64'
   $private=Join-Path $root 'node-verified-24.22.0-x64'
   NeedNodeProof (($mode -ceq 'existing' -and $toolRoot -ceq $expected) -or ($mode -ceq 'private' -and $toolRoot -ceq $private))
@@ -321,10 +444,10 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   NeedNodeProof ($keyRaw.Length -eq 96390)
   $prefix=[Text.Encoding]::ASCII.GetBytes("blob 96390"+[char]0)
   NeedNodeProof ([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]($prefix+$keyRaw))).ToLowerInvariant() -ceq '98360eda8f3320c64b6d1a4b0de430d292b81cc0')
-  $null=HoldNodeProofFile $owner $key.path $key.bytes (HashNodeBytes $keyRaw) 96390
+  $heldKey=HoldNodeProofFile $owner $key.path $key.bytes '2d5a087531d38843270f5e42961fb930f67f577d9c99028c05afce1c4e2ffe21' 96390
   $owner.phase='node-shas';$signed=FixedNodeFetch 'signed-shas' $root;$signedRaw=[IO.File]::ReadAllBytes($signed.path)
   $null=HoldNodeProofFile $owner $signed.path $signed.bytes (HashNodeBytes $signedRaw) 8192
-  $owner.phase='node-signature';VerifyNodeSignatures $owner $root $key $signed $verifier $verifierSHA $verifierBytes
+  $owner.phase='node-signature';VerifyNodeSignatures $owner $root $heldKey $signed $verifier $verifierSHA $verifierBytes
   # This independently verifies the equivalent official ZIP, not a claim that
   # actions/setup-node downloaded ZIP (x64 Windows uses 7z or existing cache).
   $owner.phase='node-archive';$zip=FixedNodeFetch 'win-x64-zip' $root
@@ -335,7 +458,7 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   $owner.manifest=$manifest;$owner.toolRoot=$toolRoot;$owner.admitted=$true
 }
 function RecheckNodeBuildTool($owner){
-  NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending)
+  NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending -and -not $owner.ringPending)
   MatchNodeToolcache $owner $owner.toolRoot $owner.manifest $false
   foreach($row in $owner.held){
     NeedNodeProof ($null -ne $row.stream -and -not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $row.size)
