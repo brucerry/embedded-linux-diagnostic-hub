@@ -49,9 +49,9 @@ try{
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
         $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF))
-  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 '4e41de44ae00249fb369ef7b63a61e71f0b196ff86e51bd0c4f5f422421f0965'
+  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 '375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 16892 '4a96a3013213914e6268a8287f15081a9ddb4edd00dc964849f7fec84e432495'
+  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 16896 'cc5b528309fd658db319083d89e2050955520c89da12633c7d9265161a3cb7ab'
   $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 14744 '8b7d1e938114ddf6aee4420501a700b6c530ad00416cd5c5afba93db8d3c4425'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
@@ -103,7 +103,7 @@ try{
   Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
   $phase='stage-pin'
-  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('4e41de44ae00249fb369ef7b63a61e71f0b196ff86e51bd0c4f5f422421f0965'));Live
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9'));Live
   $pin.Recheck();VerifyStageAcl
   $phase='controller-config'
   # No source bytes in the credentialed command line. All literal arguments
@@ -170,7 +170,7 @@ try{
   VerifyStageAcl
   $enum=[IO.Directory]::EnumerateFileSystemEntries($stage).GetEnumerator()
   try{Need ($enum.MoveNext() -and [string]$enum.Current -ceq $stagedDriver -and -not $enum.MoveNext())}finally{$enum.Dispose()};Live
-  $check=ReadSource $stagedDriver 13639 '4e41de44ae00249fb369ef7b63a61e71f0b196ff86e51bd0c4f5f422421f0965';Live
+  $check=ReadSource $stagedDriver 13639 '375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9';Live
   Need ((Hash $check) -ceq (Hash $driver));Live
   [IO.File]::Delete($stagedDriver);Live
   Need (-not (Test-Path -LiteralPath $stagedDriver));Live

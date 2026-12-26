@@ -85,7 +85,7 @@ public sealed class HubOrdinaryEmptyRoot {
   Need(ValidUser("S-1-5-21-1-2-3-4")&&!ValidUser("S-1-5-18")&&!ValidUser("S-1-5-21-1-2-3-4\n"));
   Need(Eq(Local(@"C:\Users\fixture"),@"C:\Users\fixture"));
   Reject(()=>Local(@"C:\Users\..\fixture"));Reject(()=>Local(@"C:\Users\fixture."));
-  var u=new SecurityIdentifier("S-1-5-21-1-2-3-4"),g=new SecurityIdentifier("S-1-5-21-1-2-3-5");
+  var u=new SecurityIdentifier("S-1-5-21-1-2-3-4");var g=new SecurityIdentifier("S-1-5-21-1-2-3-5");
   var s=Security(u,g);CheckSecurity(s,u,g);
   Reject(()=>CheckSecurity(s,g,g));Reject(()=>CheckSecurity(s,u,u));
   var wrong=Security(u,g);wrong.SetFlags(ControlFlags.DiscretionaryAclPresent|ControlFlags.SelfRelative);Reject(()=>CheckSecurity(wrong,u,g));

@@ -130,7 +130,7 @@ try{
   $phase='grant'
   $inputStream=[Console]::OpenStandardInput()
   $tokenBytes=ReadGrant $inputStream 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerBytes=ReadGrant $inputStream 16892 '4a96a3013213914e6268a8287f15081a9ddb4edd00dc964849f7fec84e432495'
+  $ownerBytes=ReadGrant $inputStream 16896 'cc5b528309fd658db319083d89e2050955520c89da12633c7d9265161a3cb7ab'
   Need ($inputStream.ReadByte() -eq -1);$inputStream.Dispose();Live
   $phase='compiler'
   $base=[IO.Path]::Combine([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles),'PowerShell','7');Need ($PSHOME -ceq $base)
