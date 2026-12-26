@@ -923,6 +923,77 @@ function CompareNpmTarAliasExactHeader([byte[]]$left,[byte[]]$right){
   for($i=0;$i -lt 512;$i++){if($left[$i] -ne $right[$i]){return $false}}
   return $true
 }
+function ClassifyNpmTarGlobalPax([byte[]]$body){
+  # Reject-only strict bounded ASCII subset of the length-prefixed PAX grammar.
+  # No values interpreted, no extension state created or applied.
+  if($null -eq $body -or $body.Length -lt 1 -or $body.Length -gt 65536){return 'malformed'}
+  $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $normalized=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $categories=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $at=0
+  while($at -lt $body.Length){
+    $i=$at;$length=0;$digits=0
+    while($i -lt $body.Length -and $body[$i] -ge 48 -and $body[$i] -le 57){
+      if($digits -eq 0 -and $body[$i] -eq 48){return 'malformed'}
+      if($digits -ge 5){return 'malformed'}
+      $length=$length*10+($body[$i]-48);$digits++;$i++
+    }
+    if($digits -eq 0 -or $i -ge $body.Length -or $body[$i] -ne 32 -or $length -lt 6 -or $length -gt 8192 -or $length -gt $body.Length-$at){return 'malformed'}
+    $end=$at+$length
+    if($i+1 -ge $end-1 -or $body[$end-1] -ne 10){return 'malformed'}
+    $keyStart=$i+1;$equals=-1
+    for($j=$keyStart;$j -lt $end-1;$j++){
+      if($body[$j] -lt 32 -or $body[$j] -gt 126){return 'malformed'}
+      if($equals -lt 0 -and $body[$j] -eq 61){$equals=$j}
+    }
+    if($equals -le $keyStart -or $equals-$keyStart -gt 128 -or $equals+1 -ge $end-1){return 'malformed'}
+    $key=[Text.Encoding]::ASCII.GetString($body,$keyStart,$equals-$keyStart)
+    if($key -cnotmatch '\A[A-Za-z0-9_.-]+\z' -or $keys.Count -ge 128 -or -not $keys.Add($key)){return 'malformed'}
+    # Exact aliases only. Official consumer's prefix regex can match suffix
+    # variants too; those are not admitted as recognized semantic keys here.
+    $normalizedKey=switch -CaseSensitive ($key){
+      'SCHILY.dev'{'dev'}
+      'SCHILY.ino'{'ino'}
+      'SCHILY.nlink'{'nlink'}
+      default{$key}
+    }
+    if(-not $normalized.Add($normalizedKey)){return 'malformed'}
+    $category=switch -CaseSensitive ($key){
+      'comment'{'comment'}
+      'charset'{'charset'}
+      'size'{'size'}
+      'path'{'path-link'}
+      'linkpath'{'path-link'}
+      'type'{'type-mode'}
+      'mode'{'type-mode'}
+      'uid'{'identity'}
+      'gid'{'identity'}
+      'uname'{'identity'}
+      'gname'{'identity'}
+      'dev'{'identity'}
+      'ino'{'identity'}
+      'nlink'{'identity'}
+      'SCHILY.dev'{'identity'}
+      'SCHILY.ino'{'identity'}
+      'SCHILY.nlink'{'identity'}
+      'mtime'{'timestamps'}
+      'atime'{'timestamps'}
+      'ctime'{'timestamps'}
+      default{'unknown'}
+    }
+    $null=$categories.Add($category);$at=$end
+  }
+  if($at -ne $body.Length -or $keys.Count -eq 0 -or $normalized.Count -ne $keys.Count){return 'malformed'}
+  if($categories.Contains('unknown')){return 'unknown'}
+  if($categories.Count -eq 2 -and $categories.Contains('comment') -and $categories.Contains('charset')){return 'comment-charset'}
+  if($categories.Count -ne 1){return 'mixed'}
+  foreach($category in $categories){
+    if($category -ceq 'comment'){return 'comment-only'}
+    if($category -ceq 'charset'){return 'charset-only'}
+    return $category
+  }
+  return 'malformed'
+}
 function ReadNpmPhysicalTarDiagnostic($a,$archive){
   $owner=$a.owner;$d=$owner.npmTarData
   NeedNodeProof ($d.diagnosticMode -and -not $d.verified -and -not $d.physicalComplete)
@@ -938,6 +1009,7 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
     fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootName=$null;rootSeen=$false;
     projection=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)}
   $headers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $paxResult=$null
   try{
     $header=[byte[]]::new(512);$buf=[byte[]]::new(65536)
     while($true){
@@ -962,6 +1034,30 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       NeedNodeProof ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar' -and $header[262] -eq 0 -and $header[263] -eq 48 -and $header[264] -eq 48 -and (NpmTarZero $header 500 12))
       $owner.phase='npm-tar-type'
       $type=[int]$header[156]
+      if($type -eq 103){
+        $owner.phase='npm-tar-pax-global-header'
+        NeedNodeProof (NpmTarZero $header 157 100)
+        $metaName=NpmTarAscii $header 0 100;$metaPrefix=NpmTarPrefix $header
+        NeedNodeProof ($metaName.Length -gt 0)
+        if($metaPrefix -cne ''){$metaName=$metaPrefix+'/'+$metaName}
+        NeedNodeProof ($metaName.Length -le 256 -and -not $metaName.EndsWith('/'))
+        ValidateNodeZipName $metaName
+        $owner.phase='npm-tar-pax-global-size';$metaSize=NpmTarOctal $header 124 12
+        NeedNodeProof ($metaSize -gt 0 -and $metaSize -le 65536)
+        $owner.phase='npm-tar-pax-global-body'
+        $meta=[byte[]]::new([int]$metaSize)
+        try{
+          NeedNodeProof ((NpmTarRead $a $context $meta ([int]$metaSize) $false) -eq $metaSize)
+          $pad=[int]((512-($metaSize%512))%512)
+          if($pad -gt 0){
+            $owner.phase='npm-tar-pax-global-padding'
+            NeedNodeProof ((NpmTarRead $a $context $buf $pad $false) -eq $pad -and (NpmTarZero $buf 0 $pad))
+          }
+          $owner.phase='npm-tar-pax-global-grammar'
+          $paxResult='npm-tar-pax-global-'+(ClassifyNpmTarGlobalPax $meta)
+        }finally{[Array]::Clear($meta,0,$meta.Length)}
+        break
+      }
       # Closed finite extension/type categories; no path or metadata exposed.
       if($type -ne 0 -and $type -ne 48 -and $type -ne 53){
         $owner.phase=switch($type){120{'npm-tar-type-pax-local'}103{'npm-tar-type-pax-global'}76{'npm-tar-type-gnu-longname'}75{'npm-tar-type-gnu-longlink'}49{'npm-tar-type-hardlink'}50{'npm-tar-type-symlink'}default{'npm-tar-type-other'}}
@@ -1028,12 +1124,14 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       $headers.Add($rel,[pscustomobject]@{header=[byte[]]$header.Clone();name=$name;spelling=$projected.spelling;type=$type;size=$size})
       NeedNodeProof ($m.files.Count -gt 0 -and $m.files.Count+$m.dirs.Count -le 30000)
     }
-    NeedNodeProof ($m.files.Count -gt 0 -and $m.files.ContainsKey('package.json') -and $m.projection.Count -eq ($m.files.Count+$m.dirs.Count) -and $headers.Count -eq $m.files.Count)
-    $owner.phase='npm-tar-diagnostic-physical-rows'
-    $rootRows=if($m.rootSeen){1}else{0}
-    $duplicates=$d.duplicateRows-$startDuplicates
-    NeedNodeProof ($duplicates -ge 0 -and $d.physicalRows-$startRows -eq ($m.files.Count+$m.explicitDirs.Count+$rootRows+$duplicates))
-    $d.uniqueRegularRows+=$m.files.Count;$d.explicitDirectoryRows+=$m.explicitDirs.Count;$d.rootDirectoryRows+=$rootRows
+    if($null -eq $paxResult){
+      NeedNodeProof ($m.files.Count -gt 0 -and $m.files.ContainsKey('package.json') -and $m.projection.Count -eq ($m.files.Count+$m.dirs.Count) -and $headers.Count -eq $m.files.Count)
+      $owner.phase='npm-tar-diagnostic-physical-rows'
+      $rootRows=if($m.rootSeen){1}else{0}
+      $duplicates=$d.duplicateRows-$startDuplicates
+      NeedNodeProof ($duplicates -ge 0 -and $d.physicalRows-$startRows -eq ($m.files.Count+$m.explicitDirs.Count+$rootRows+$duplicates))
+      $d.uniqueRegularRows+=$m.files.Count;$d.explicitDirectoryRows+=$m.explicitDirs.Count;$d.rootDirectoryRows+=$rootRows
+    }
   }finally{
     $priorPhase=$owner.phase;$owner.phase='npm-tar-diagnostic-local-retirement'
     $context.gzip.Dispose();$context.gzip=$null;$archive.stream.Position=0;$headers.Clear();$d.context=$null;$d.pending=$false
@@ -1043,6 +1141,11 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
   CheckNpmArchiveRow $archive;BuildInputLive $a
   NeedNodeProof (-not $d.verified -and -not $d.pending -and $null -eq $d.context -and
     -not $archive.handle.IsClosed -and -not $archive.handle.IsInvalid -and $archive.stream.Position -eq 0)
+  if($null -ne $paxResult){
+    # No GEX applied, no subsequent row or manifest publication.
+    $owner.phase=$paxResult
+    throw 'npm-tar-global-pax-refused'
+  }
   return $m
 }
 function ObserveNpmTarNamedDiagnostic($a){

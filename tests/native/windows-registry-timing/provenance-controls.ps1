@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -288,5 +288,41 @@ try{
   Refuse {ReadNpmTarMemberDigest $null $cx $scratch 3 $phaseOwner}
   $cx=[pscustomobject]@{bytes=[byte[]]@(1,2);at=0}
   Refuse {ReadNpmTarMemberDigest $null $cx $scratch 3 $phaseOwner}
+  # Synthetic PAX record framing/categories only. No actual archive value.
+  function SyntheticPax([string]$key,[string]$value){
+    $tail=' '+$key+'='+$value+"`n";$n=$tail.Length+1
+    while($n -ne ($tail.Length+([string]$n).Length)){$n=$tail.Length+([string]$n).Length}
+    return ,([Text.Encoding]::ASCII.GetBytes(([string]$n)+$tail))
+  }
+  $comment=SyntheticPax 'comment' 'synthetic'
+  $charset=SyntheticPax 'charset' 'UTF-8'
+  Need ((ClassifyNpmTarGlobalPax $comment) -ceq 'comment-only')
+  Need ((ClassifyNpmTarGlobalPax $charset) -ceq 'charset-only')
+  Need ((ClassifyNpmTarGlobalPax ([byte[]]($comment+$charset))) -ceq 'comment-charset')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'size' '123')) -ceq 'size')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'linkpath' 'synthetic')) -ceq 'path-link')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'mode' '644')) -ceq 'type-mode')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'SCHILY.ino' '123')) -ceq 'identity')
+  foreach($pair in @(@('dev','SCHILY.dev'),@('ino','SCHILY.ino'),@('nlink','SCHILY.nlink'))){
+    $one=SyntheticPax $pair[0] '123';$two=SyntheticPax $pair[1] '456'
+    Need ((ClassifyNpmTarGlobalPax ([byte[]]($one+$two))) -ceq 'malformed')
+    Need ((ClassifyNpmTarGlobalPax ([byte[]]($two+$one))) -ceq 'malformed')
+  }
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'SCHILY.devExtra' '123')) -ceq 'unknown')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'SCHILY.inox' '123')) -ceq 'unknown')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'SCHILY.nlink.extra' '123')) -ceq 'unknown')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'mtime' '123.5')) -ceq 'timestamps')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'synthetic' 'value')) -ceq 'unknown')
+  Need ((ClassifyNpmTarGlobalPax ([byte[]]($comment+(SyntheticPax 'size' '123')))) -ceq 'mixed')
+  Need ((ClassifyNpmTarGlobalPax ([byte[]]($comment+$comment))) -ceq 'malformed')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'comment' '')) -ceq 'malformed')
+  Need ((ClassifyNpmTarGlobalPax (SyntheticPax 'comment' "bad`nvalue")) -ceq 'malformed')
+  $badPax=[byte[]]$comment.Clone();$badPax[-1]=0
+  Need ((ClassifyNpmTarGlobalPax $badPax) -ceq 'malformed')
+  $badPax=[byte[]]$comment.Clone();$badPax[0]=48
+  Need ((ClassifyNpmTarGlobalPax $badPax) -ceq 'malformed')
+  $badPax=[byte[]]$comment.Clone();$badPax[-2]=255
+  Need ((ClassifyNpmTarGlobalPax $badPax) -ceq 'malformed')
+  Need ((ClassifyNpmTarGlobalPax ([byte[]]::new(65537))) -ceq 'malformed')
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}
