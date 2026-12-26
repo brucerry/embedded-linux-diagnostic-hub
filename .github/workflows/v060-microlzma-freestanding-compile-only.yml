@@ -1,0 +1,220 @@
+name: MicroLZMA dormant freestanding compile provenance (diagnostic only)
+on:
+    push:
+        branches: [ci/v060-microlzma-freestanding-compile-only-20261226]
+permissions:
+    contents: read
+    id-token: write
+    attestations: write
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            github.actor == 'brucerry' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-microlzma-freestanding-compile-only-20261226' &&
+            github.run_attempt == 1 &&
+            true
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact frozen parent and source boundary
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_ACTOR" = brucerry
+                  test "$GITHUB_REF" = refs/heads/ci/v060-microlzma-freestanding-compile-only-20261226
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-microlzma-freestanding-compile-only.yml@refs/heads/ci/v060-microlzma-freestanding-compile-only-20261226'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-microlzma-freestanding-compile-only.yml\n' 'A\ttests/fixtures/v060-microlzma-host-compile.py\n' 'A\ttests/fixtures/v060-microlzma/hub_microlzma.c\n' 'A\ttests/fixtures/v060-microlzma/stddef.h\n' 'A\ttests/fixtures/v060-microlzma/stdint.h\n' 'A\ttests/fixtures/v060-microlzma/xz.h\n' 'A\ttests/fixtures/v060-microlzma/xz_config.h\n' 'A\ttests/fixtures/v060-microlzma/xz_dec_lzma2.c\n' 'A\ttests/fixtures/v060-microlzma/xz_lzma2.h\n' 'A\ttests/fixtures/v060-microlzma/xz_private.h\n')
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/stddef.h)" = b9559c6d78bc48193025dd761ce3c7d534abb300
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/stddef.h)" = b9559c6d78bc48193025dd761ce3c7d534abb300
+                  test "$(sha256sum tests/fixtures/v060-microlzma/stddef.h | cut -d' ' -f1)" = c9470ca0c77ce026be74c4172f436df14cb280d93fd33fbf7b090f0166fcd346
+                  test "$(wc -c < tests/fixtures/v060-microlzma/stddef.h)" -eq 110
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/stdint.h)" = adde5bf4bc2f953d862092655e6e0340731b7b70
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/stdint.h)" = adde5bf4bc2f953d862092655e6e0340731b7b70
+                  test "$(sha256sum tests/fixtures/v060-microlzma/stdint.h | cut -d' ' -f1)" = 00f27117d419cd9bf5b5cf873f7f340316c48b3f74a2c42177bc35eee303fae1
+                  test "$(wc -c < tests/fixtures/v060-microlzma/stdint.h)" -eq 225
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_config.h)" = ed4e5741d6b65d2a625134a4fe0a14f915172edb
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_config.h)" = ed4e5741d6b65d2a625134a4fe0a14f915172edb
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_config.h | cut -d' ' -f1)" = b8a0b67d7ae73ddea8ee19618a5845ce30cf014407e6e61f934c78893ac854d2
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_config.h)" -eq 1131
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/hub_microlzma.c)" = 7131956a3802d2b110e15d879423ef6c1bf8f583
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/hub_microlzma.c)" = 7131956a3802d2b110e15d879423ef6c1bf8f583
+                  test "$(sha256sum tests/fixtures/v060-microlzma/hub_microlzma.c | cut -d' ' -f1)" = 8be12055ac3f207e10cce164ceb6cded82c8ac4c784813a7280e9a885f80664c
+                  test "$(wc -c < tests/fixtures/v060-microlzma/hub_microlzma.c)" -eq 5542
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" = 4b783ac94e71390224f056a5d8cb0bfbeac92be5
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" = 4b783ac94e71390224f056a5d8cb0bfbeac92be5
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_dec_lzma2.c | cut -d' ' -f1)" = d7b5b5d900863448a3ee1a6eb51eb9fd87a918ce7e1caa1022c41f005f42159e
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" -eq 33332
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_private.h)" = 6775078f3cceace2cc19578095e3376784a1f1ab
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_private.h)" = 6775078f3cceace2cc19578095e3376784a1f1ab
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_private.h | cut -d' ' -f1)" = 4a5558fb7cc43508218824745e929ed2a6c9f8ca3e0123d2c3df22025f238841
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_private.h)" -eq 4514
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_lzma2.h)" = d2632b7dfb9c825a5911eec48710bff651a1dbf9
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_lzma2.h)" = d2632b7dfb9c825a5911eec48710bff651a1dbf9
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_lzma2.h | cut -d' ' -f1)" = 5681cf01bdcfab8907c02194eeaf9d4415166b3b5d48b50a34df809276f63aa1
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_lzma2.h)" -eq 6049
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz.h)" = 58ae1d746c6f601f2b0210c743d2f0f263445a4d
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz.h)" = 58ae1d746c6f601f2b0210c743d2f0f263445a4d
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz.h | cut -d' ' -f1)" = f17a04b94fcd995111efcbb51b1e1530c882b0e84d9b524d5e674576104cf939
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz.h)" -eq 16032
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma-host-compile.py)" = a369fd4071bba8acd94a6f7ac8d6c99430169b91
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-host-compile.py)" = a369fd4071bba8acd94a6f7ac8d6c99430169b91
+                  test "$(sha256sum tests/fixtures/v060-microlzma-host-compile.py | cut -d' ' -f1)" = 0715c6eb0f7cbc0691a1b3846725a72f48cdbe3c29c50745ed15a08416015941
+                  test "$(wc -c < tests/fixtures/v060-microlzma-host-compile.py)" -eq 36868
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-microlzma-freestanding-compile-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-freestanding-compile-only.yml)"
+            - name: Protected Jammy GCC11 exact preprocessing and static ELF inspection
+              id: build
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_MLZ_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_MLZ_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-microlzma-host-compile.py
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/stddef.h)" = b9559c6d78bc48193025dd761ce3c7d534abb300
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/stddef.h)" = b9559c6d78bc48193025dd761ce3c7d534abb300
+                  test "$(sha256sum tests/fixtures/v060-microlzma/stddef.h | cut -d' ' -f1)" = c9470ca0c77ce026be74c4172f436df14cb280d93fd33fbf7b090f0166fcd346
+                  test "$(wc -c < tests/fixtures/v060-microlzma/stddef.h)" -eq 110
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/stdint.h)" = adde5bf4bc2f953d862092655e6e0340731b7b70
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/stdint.h)" = adde5bf4bc2f953d862092655e6e0340731b7b70
+                  test "$(sha256sum tests/fixtures/v060-microlzma/stdint.h | cut -d' ' -f1)" = 00f27117d419cd9bf5b5cf873f7f340316c48b3f74a2c42177bc35eee303fae1
+                  test "$(wc -c < tests/fixtures/v060-microlzma/stdint.h)" -eq 225
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_config.h)" = ed4e5741d6b65d2a625134a4fe0a14f915172edb
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_config.h)" = ed4e5741d6b65d2a625134a4fe0a14f915172edb
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_config.h | cut -d' ' -f1)" = b8a0b67d7ae73ddea8ee19618a5845ce30cf014407e6e61f934c78893ac854d2
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_config.h)" -eq 1131
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/hub_microlzma.c)" = 7131956a3802d2b110e15d879423ef6c1bf8f583
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/hub_microlzma.c)" = 7131956a3802d2b110e15d879423ef6c1bf8f583
+                  test "$(sha256sum tests/fixtures/v060-microlzma/hub_microlzma.c | cut -d' ' -f1)" = 8be12055ac3f207e10cce164ceb6cded82c8ac4c784813a7280e9a885f80664c
+                  test "$(wc -c < tests/fixtures/v060-microlzma/hub_microlzma.c)" -eq 5542
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" = 4b783ac94e71390224f056a5d8cb0bfbeac92be5
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" = 4b783ac94e71390224f056a5d8cb0bfbeac92be5
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_dec_lzma2.c | cut -d' ' -f1)" = d7b5b5d900863448a3ee1a6eb51eb9fd87a918ce7e1caa1022c41f005f42159e
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" -eq 33332
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_private.h)" = 6775078f3cceace2cc19578095e3376784a1f1ab
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_private.h)" = 6775078f3cceace2cc19578095e3376784a1f1ab
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_private.h | cut -d' ' -f1)" = 4a5558fb7cc43508218824745e929ed2a6c9f8ca3e0123d2c3df22025f238841
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_private.h)" -eq 4514
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_lzma2.h)" = d2632b7dfb9c825a5911eec48710bff651a1dbf9
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_lzma2.h)" = d2632b7dfb9c825a5911eec48710bff651a1dbf9
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_lzma2.h | cut -d' ' -f1)" = 5681cf01bdcfab8907c02194eeaf9d4415166b3b5d48b50a34df809276f63aa1
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_lzma2.h)" -eq 6049
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz.h)" = 58ae1d746c6f601f2b0210c743d2f0f263445a4d
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz.h)" = 58ae1d746c6f601f2b0210c743d2f0f263445a4d
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz.h | cut -d' ' -f1)" = f17a04b94fcd995111efcbb51b1e1530c882b0e84d9b524d5e674576104cf939
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz.h)" -eq 16032
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma-host-compile.py)" = a369fd4071bba8acd94a6f7ac8d6c99430169b91
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-host-compile.py)" = a369fd4071bba8acd94a6f7ac8d6c99430169b91
+                  test "$(sha256sum tests/fixtures/v060-microlzma-host-compile.py | cut -d' ' -f1)" = 0715c6eb0f7cbc0691a1b3846725a72f48cdbe3c29c50745ed15a08416015941
+                  test "$(wc -c < tests/fixtures/v060-microlzma-host-compile.py)" -eq 36868
+            - name: Attest exact dormant helper and static evidence subjects
+              if: ${{ success() && steps.build.outcome == 'success' }}
+              uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+              with:
+                  subject-path: |
+                      ${{ runner.temp }}/hub-microlzma-compile/helper.i
+                      ${{ runner.temp }}/hub-microlzma-compile/helper.s
+                      ${{ runner.temp }}/hub-microlzma-compile/helper.su
+                      ${{ runner.temp }}/hub-microlzma-compile/helper.o
+                      ${{ runner.temp }}/hub-microlzma-compile/MLZ.EXE
+                      ${{ runner.temp }}/hub-microlzma-compile/disassembly.txt
+                      ${{ runner.temp }}/hub-microlzma-compile/build-manifest.json
+                  push-to-registry: false
+                  create-storage-record: false
+                  show-summary: false
+            - name: Recheck exact attested subjects and source
+              shell: bash
+              env:
+                  S0: ${{ steps.build.outputs.helper_i_sha256 }}
+                  S1: ${{ steps.build.outputs.helper_s_sha256 }}
+                  S2: ${{ steps.build.outputs.helper_su_sha256 }}
+                  S3: ${{ steps.build.outputs.helper_o_sha256 }}
+                  S4: ${{ steps.build.outputs.MLZ_EXE_sha256 }}
+                  S5: ${{ steps.build.outputs.disassembly_sha256 }}
+                  S6: ${{ steps.build.outputs.manifest_sha256 }}
+              run: |
+                  set -euo pipefail
+                  [[ "$S0" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/helper.i" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/helper.i"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/helper.i" | cut -d' ' -f1)" = "$S0"
+                  [[ "$S1" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/helper.s" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/helper.s"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/helper.s" | cut -d' ' -f1)" = "$S1"
+                  [[ "$S2" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/helper.su" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/helper.su"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/helper.su" | cut -d' ' -f1)" = "$S2"
+                  [[ "$S3" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/helper.o" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/helper.o"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/helper.o" | cut -d' ' -f1)" = "$S3"
+                  [[ "$S4" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/MLZ.EXE" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/MLZ.EXE"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/MLZ.EXE" | cut -d' ' -f1)" = "$S4"
+                  [[ "$S5" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/disassembly.txt" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/disassembly.txt"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/disassembly.txt" | cut -d' ' -f1)" = "$S5"
+                  [[ "$S6" =~ ^[0-9a-f]{64}$ ]]
+                  test -f "$RUNNER_TEMP/hub-microlzma-compile/build-manifest.json" && test ! -L "$RUNNER_TEMP/hub-microlzma-compile/build-manifest.json"
+                  test "$(sha256sum "$RUNNER_TEMP/hub-microlzma-compile/build-manifest.json" | cut -d' ' -f1)" = "$S6"
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/stddef.h)" = b9559c6d78bc48193025dd761ce3c7d534abb300
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/stddef.h)" = b9559c6d78bc48193025dd761ce3c7d534abb300
+                  test "$(sha256sum tests/fixtures/v060-microlzma/stddef.h | cut -d' ' -f1)" = c9470ca0c77ce026be74c4172f436df14cb280d93fd33fbf7b090f0166fcd346
+                  test "$(wc -c < tests/fixtures/v060-microlzma/stddef.h)" -eq 110
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/stdint.h)" = adde5bf4bc2f953d862092655e6e0340731b7b70
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/stdint.h)" = adde5bf4bc2f953d862092655e6e0340731b7b70
+                  test "$(sha256sum tests/fixtures/v060-microlzma/stdint.h | cut -d' ' -f1)" = 00f27117d419cd9bf5b5cf873f7f340316c48b3f74a2c42177bc35eee303fae1
+                  test "$(wc -c < tests/fixtures/v060-microlzma/stdint.h)" -eq 225
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_config.h)" = ed4e5741d6b65d2a625134a4fe0a14f915172edb
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_config.h)" = ed4e5741d6b65d2a625134a4fe0a14f915172edb
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_config.h | cut -d' ' -f1)" = b8a0b67d7ae73ddea8ee19618a5845ce30cf014407e6e61f934c78893ac854d2
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_config.h)" -eq 1131
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/hub_microlzma.c)" = 7131956a3802d2b110e15d879423ef6c1bf8f583
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/hub_microlzma.c)" = 7131956a3802d2b110e15d879423ef6c1bf8f583
+                  test "$(sha256sum tests/fixtures/v060-microlzma/hub_microlzma.c | cut -d' ' -f1)" = 8be12055ac3f207e10cce164ceb6cded82c8ac4c784813a7280e9a885f80664c
+                  test "$(wc -c < tests/fixtures/v060-microlzma/hub_microlzma.c)" -eq 5542
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" = 4b783ac94e71390224f056a5d8cb0bfbeac92be5
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" = 4b783ac94e71390224f056a5d8cb0bfbeac92be5
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_dec_lzma2.c | cut -d' ' -f1)" = d7b5b5d900863448a3ee1a6eb51eb9fd87a918ce7e1caa1022c41f005f42159e
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_dec_lzma2.c)" -eq 33332
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_private.h)" = 6775078f3cceace2cc19578095e3376784a1f1ab
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_private.h)" = 6775078f3cceace2cc19578095e3376784a1f1ab
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_private.h | cut -d' ' -f1)" = 4a5558fb7cc43508218824745e929ed2a6c9f8ca3e0123d2c3df22025f238841
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_private.h)" -eq 4514
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz_lzma2.h)" = d2632b7dfb9c825a5911eec48710bff651a1dbf9
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz_lzma2.h)" = d2632b7dfb9c825a5911eec48710bff651a1dbf9
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz_lzma2.h | cut -d' ' -f1)" = 5681cf01bdcfab8907c02194eeaf9d4415166b3b5d48b50a34df809276f63aa1
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz_lzma2.h)" -eq 6049
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma/xz.h)" = 58ae1d746c6f601f2b0210c743d2f0f263445a4d
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma/xz.h)" = 58ae1d746c6f601f2b0210c743d2f0f263445a4d
+                  test "$(sha256sum tests/fixtures/v060-microlzma/xz.h | cut -d' ' -f1)" = f17a04b94fcd995111efcbb51b1e1530c882b0e84d9b524d5e674576104cf939
+                  test "$(wc -c < tests/fixtures/v060-microlzma/xz.h)" -eq 16032
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-microlzma-host-compile.py)" = a369fd4071bba8acd94a6f7ac8d6c99430169b91
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-host-compile.py)" = a369fd4071bba8acd94a6f7ac8d6c99430169b91
+                  test "$(sha256sum tests/fixtures/v060-microlzma-host-compile.py | cut -d' ' -f1)" = 0715c6eb0f7cbc0691a1b3846725a72f48cdbe3c29c50745ed15a08416015941
+                  test "$(wc -c < tests/fixtures/v060-microlzma-host-compile.py)" -eq 36868
