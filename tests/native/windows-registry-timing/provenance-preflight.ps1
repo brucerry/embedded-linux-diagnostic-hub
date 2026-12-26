@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-uniform-root-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-dot-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -19,9 +19,9 @@ try{
     $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY)
   $phase='source'
   $pins=@(
-    @('node-provenance.ps1',46516,'06b85616122c4a723f9da0693080e679e2fa486880da23ff27c85d756706de90'),
+    @('node-provenance.ps1',46896,'dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552'),
     @('electron-provenance.ps1',15907,'37e710ba7f68faae6201349a52d04736f05894e262b9177363db8943131f0e4b'),
-    @('build-input-admission.ps1',48337,'74cdbe2d81ab264fec3461e80588d12275d84b57d2d3ad396fc68d7cc5355100')
+    @('build-input-admission.ps1',48356,'f00cfc498eb7b39aaecc405c15fab545aa7a68683ac8e3a28540dee34d07efa0')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force

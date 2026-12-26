@@ -397,7 +397,7 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $owner.phase='node-signature-clear-shas'
   ParseNodeShas ([Text.UTF8Encoding]::new($false,$true).GetString($raw)) $owner
 }
-function ValidateNodeZipName([string]$name,$owner=$null){
+function ValidateNodeZipName([string]$name,$owner=$null,[string]$tarRole=''){
   if($null -ne $owner){$owner.phase='npm-tar-win-name-length'}
   NeedNodeProof ($name.Length -gt 0 -and $name.Length -le 1024)
   if($null -ne $owner){$owner.phase='npm-tar-win-name-ascii'}
@@ -411,7 +411,16 @@ function ValidateNodeZipName([string]$name,$owner=$null){
   foreach($part in $name.TrimEnd('/').Split('/')){
     if($null -ne $owner){$owner.phase='npm-tar-win-component-empty'}
     NeedNodeProof ($part.Length -gt 0)
-    if($null -ne $owner){$owner.phase='npm-tar-win-component-dot'}
+    if($null -ne $owner){
+      $owner.phase='npm-tar-win-component-dot'
+      if($tarRole -ceq 'root'){
+        if($part -ceq '.'){$owner.phase='npm-tar-root-dot'}
+        elseif($part -ceq '..'){$owner.phase='npm-tar-root-dotdot'}
+      }elseif($tarRole -ceq 'remainder'){
+        if($part -ceq '.'){$owner.phase='npm-tar-remainder-dot'}
+        elseif($part -ceq '..'){$owner.phase='npm-tar-remainder-dotdot'}
+      }
+    }
     NeedNodeProof ($part -cne '.' -and $part -cne '..')
     if($null -ne $owner){$owner.phase='npm-tar-win-component-tail'}
     NeedNodeProof ($part -notmatch '[. ]$')

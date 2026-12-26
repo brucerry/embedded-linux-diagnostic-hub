@@ -473,7 +473,7 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
   $slash=$name.IndexOf('/')
   $root=if($slash -lt 0){$name}else{$name.Substring(0,$slash)}
   NeedNodeProof ($root.Length -gt 0 -and $root.Length -le 255)
-  ValidateNodeZipName $root $owner
+  ValidateNodeZipName $root $owner 'root'
   $owner.phase='npm-tar-path-root-uniform'
   if($null -eq $m.rootName){$m.rootName=$root}
   NeedNodeProof ([string]::Equals($m.rootName,$root,[StringComparison]::Ordinal))
@@ -494,7 +494,7 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
   $owner.phase='npm-tar-path-reserved'
   NeedNodeProof ($rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
   $owner.phase='npm-tar-path-windows'
-  ValidateNodeZipName $rel $owner
+  ValidateNodeZipName $rel $owner 'remainder'
   $owner.phase='npm-tar-path-depth'
   $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
   return [pscustomobject]@{rootEntry=$false;relative=$rel}
