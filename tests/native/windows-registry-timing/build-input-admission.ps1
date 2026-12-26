@@ -525,10 +525,15 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
     $directory=$isDir -or ($i+1 -lt $parts.Count)
     if($m.projection.ContainsKey($identity)){
       $seen=$m.projection[$identity]
-      NeedNodeProof ($directory -and $seen.directory -and
-        [string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal) -and
-        [string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal))
+      $owner.phase='npm-tar-path-projection-kind'
+      if(-not $directory -and -not $seen.directory){$owner.phase='npm-tar-path-projection-duplicate-file'}
+      NeedNodeProof ($directory -and $seen.directory)
+      $owner.phase='npm-tar-path-projection-case'
+      NeedNodeProof ([string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal))
+      $owner.phase='npm-tar-path-projection-spelling'
+      NeedNodeProof ([string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal))
     }else{
+      $owner.phase='npm-tar-path-projection-cap'
       NeedNodeProof ($m.projection.Count -lt 30000)
       $m.projection.Add($identity,[pscustomobject]@{identity=$identity;spelling=$spelling;directory=$directory})
     }
