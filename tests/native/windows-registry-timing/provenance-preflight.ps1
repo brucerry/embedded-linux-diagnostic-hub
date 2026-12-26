@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-private-data-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-electron-runtime-data-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -19,8 +19,8 @@ try{
     $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY)
   $phase='source'
   $pins=@(
-    @('node-provenance.ps1',45768,'0614660dbbcbf156492edd898fe1656839a21eb0ea8b11ad7c75e66e0f1867e5'),
-    @('electron-provenance.ps1',6166,'9aabf0ef3cb2abce78b31131d94c2876c768d29281968c63e760bfcaec79c394'),
+    @('node-provenance.ps1',45787,'949e4d8002bb81184e679c828f3a7a8d051b7caa078d853143c348c0621a359a'),
+    @('electron-provenance.ps1',15907,'37e710ba7f68faae6201349a52d04736f05894e262b9177363db8943131f0e4b'),
     @('build-input-admission.ps1',12130,'97b19e64b816f8acb7fa96c76c338f3a1347af555aa75a33f06c962803f9b761')
   )
   foreach($r in $pins){
@@ -57,6 +57,13 @@ try{
   }
   Need ($seen.Count -eq $a.owner.manifest.files.Count)
   foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
+  $a.owner.phase='node-data-only-before-electron';RecheckNodeBuildTool $a.owner;BuildInputLive $a
+  $nodeRows=$a.owner.held.Count
+  ObserveRegistryTimingElectronZipData $a.owner $a.root
+  $a.owner.phase='electron-data-only-roster';BuildInputLive $a
+  Need ($a.owner.held.Count -eq $nodeRows+1 -and [object]::ReferenceEquals($a.owner.held[$nodeRows],$a.owner.electronData.row) -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
+  CheckRegistryTimingElectronZipData $a.owner $true
   $a.owner.phase='node-data-only-release';BuildInputLive $a
   $releasePending=$true
   ReleaseNodeBuildTool $a.owner
@@ -65,13 +72,14 @@ try{
   $releasePending=$false;BuildInputLive $a
   foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
   Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NODE_PRIVATE_DATA_ONLY_OK node_signature=true node_archive=true private_toolroot=true shared_toolcache=false node_executed=false npm=false electron=false packageBuilt=false runtime=false')
+  CheckRegistryTimingElectronZipData $a.owner $false
+  [Console]::WriteLine('HUB_REGISTRY_TIMING_ELECTRON_RUNTIME_ZIP_DATA_ONLY_OK node_signature=true node_archive=true private_toolroot=true shared_toolcache=false node_executed=false npm=false electron_archive=true electron_extracted=false sdk=false packageBuilt=false runtime=false')
   exit 0
 }catch{
   if($null -ne $a){$phase=$a.owner.phase}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)
   if($null -ne $a){
-    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending){Park}
+    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or ($null -ne $a.owner.electronData -and $a.owner.electronData.pending)){Park}
     # Only known read-only handles with acknowledged disposal. Preserve private
     # data evidence; no cleanup or continuation after unknown custody.
     try{
