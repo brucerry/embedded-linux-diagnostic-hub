@@ -1,7 +1,7 @@
 # Dormant ordinary controller; no application registry read, archive, candidate, or child launch.
 param([Parameter(Mandatory)][string]$ExpectedSid,[Parameter(Mandatory)][string]$ExpectedProfile,[Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][long]$HostDeadline)
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerOrdinaryControllerApproved=$false
+$ownerOrdinaryControllerApproved=$true
 if(-not $ownerOrdinaryControllerApproved){[Console]::WriteLine('HUB_ORDINARY_CONTROLLER_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'ordinary-driver-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
@@ -130,7 +130,7 @@ try{
   $phase='grant'
   $inputStream=[Console]::OpenStandardInput()
   $tokenBytes=ReadGrant $inputStream 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerBytes=ReadGrant $inputStream 16896 'cc5b528309fd658db319083d89e2050955520c89da12633c7d9265161a3cb7ab'
+  $ownerBytes=ReadGrant $inputStream 16895 '3a4d5d94cfb0fc75de95800da8196c10ed341841842d9b403b0047480124cae4'
   Need ($inputStream.ReadByte() -eq -1);$inputStream.Dispose();Live
   $phase='compiler'
   $base=[IO.Path]::Combine([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles),'PowerShell','7');Need ($PSHOME -ceq $base)

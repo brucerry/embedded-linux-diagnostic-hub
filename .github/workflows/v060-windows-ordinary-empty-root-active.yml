@@ -1,0 +1,400 @@
+name: Windows hosted one ordinary empty root lifecycle
+on:
+  push:
+    branches: [ci/v060-windows-ordinary-empty-root-active-20261226]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-ordinary-empty-root-active-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact actual compiled parent and one-shot source pins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-active-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
+            $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+            Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 833200947e92f14071773d65f1b31f5b1d3e0437'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'cd88b935164f5d54acd04aa62adc94a349133a5c')
+            $diff=@(& git diff-tree --no-commit-id --name-status -r HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 5 -and $diff[0] -ceq "A`t.github/workflows/v060-windows-ordinary-empty-root-active.yml" -and $diff[1] -ceq "M`ttests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs" -and $diff[2] -ceq "M`ttests/native/windows-ordinary-empty-root/KtmCustody.cs" -and $diff[3] -ceq "M`ttests/native/windows-ordinary-empty-root/driver.ps1" -and $diff[4] -ceq "M`ttests/native/windows-ordinary-empty-root/run.ps1")
+            foreach($row in @(@('tests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs','86cd16d0317813b7a1effeddc001670d82f08db9','3a4d5d94cfb0fc75de95800da8196c10ed341841842d9b403b0047480124cae4',16895),@('tests/native/windows-ordinary-empty-root/KtmCustody.cs','55a1ef6ed20f7c8194bdab49eb041604bfc70688','cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b',22677),@('tests/native/windows-ordinary-empty-root/driver.ps1','0da3d8c1cac62ae31aa7da9660b2fbeca3ba1ee5','ed3aad114c96e158400a984ba1b5aa35feae9c455552153694a94727bc5429fb',13638),@('tests/native/windows-ordinary-empty-root/run.ps1','c6ee8f9a5115a3fc3c0844b52064b2957254d6ac','7b21a4959b3d29023cc6f940e3ee030f308d0fcbcd73e750e40971001bc02d47',15509),@('tests/hosted-windows-standard-downloader/TargetToken.cs','d6c0664988e18ac96849bcdf5cac09a94a452c8b','f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9',7546))){
+              $h=(& git rev-parse ('HEAD:'+$row[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
+              $h=(& git hash-object --no-filters -- $row[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
+              $i=[IO.FileInfo]::new([IO.Path]::Combine($env:GITHUB_WORKSPACE,$row[0].Replace('/',[string][char]92)));Need ($i.Exists -and $i.Length -eq $row[3] -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
+              $raw=[IO.File]::ReadAllBytes($i.FullName);Need ($raw.Length -eq $row[3] -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq $row[2])
+            }
+            $pw=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $pw -ceq 'a13c307ad7ee859d981eab1b696c7b419511ecf1')
+            $actualCompile=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-ordinary-empty-root-compile.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $actualCompile -ceq 'd33b5bdc3f334d6fc75ebfb816d2c0a75c9df428')
+            $wf=(& git rev-parse 'HEAD:.github/workflows/v060-windows-ordinary-empty-root-active.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $wf -cmatch '\A[a-f0-9]{40}\z')
+            $wr=(& git hash-object --no-filters -- '.github/workflows/v060-windows-ordinary-empty-root-active.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $wr -ceq $wf)
+            $clean=@(& git status --porcelain --untracked-files=all 2>$null);Need ($LASTEXITCODE -eq 0 -and $clean.Count -eq 0)
+            [Console]::WriteLine('HUB_ORDINARY_COMPILE_SOURCE_OK')
+          }catch{[Console]::WriteLine('HUB_ORDINARY_COMPILE_REFUSED phase=source');exit 1}
+      - name: Recompile exact admitted ordinary source and pure controls only
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+          function Need([bool]$ok){if(-not $ok){throw 'controller-observation-refused'}}
+          $phase='context'
+          function PlainPath([string]$p,[bool]$directory){
+            Need ($p -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p -and $p.Length -le 512)
+            $root=[IO.Path]::GetPathRoot($p);Need ($root -cmatch '\A[A-Z]:\\\z')
+            $parts=$p.Substring($root.Length).Split([char]92);$current=$root
+            for($i=0;$i -lt $parts.Length;$i++){
+              $leaf=$parts[$i];Need ($leaf -and $leaf -cnotin @('.','..') -and $leaf -notmatch '[~:*?"<>|]' -and -not $leaf.EndsWith('.') -and -not $leaf.EndsWith(' '))
+              $current=[IO.Path]::Combine($current,$leaf)
+              $a=[IO.File]::GetAttributes($current)
+              Need (-not ($a -band [IO.FileAttributes]::ReparsePoint))
+              $isDir=($a -band [IO.FileAttributes]::Directory) -ne 0
+              Need ($isDir -eq ($i -lt $parts.Length-1 -or $directory))
+            }
+          }
+          function ReadBounded([string]$p,[long]$cap,[bool]$keep=$false){
+            PlainPath $p $false
+            $before=[IO.FileInfo]::new($p);Need ($before.Exists -and $before.Length -gt 0 -and $before.Length -le $cap)
+            $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            $h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+            $m=$null;if($keep){Need ($cap -le 65536);$m=[IO.MemoryStream]::new()}
+            try{
+              Need ($stream.Length -eq $before.Length)
+              $buf=[byte[]]::new(65536);$at=[long]0
+              while($at -lt $before.Length){
+                $n=$stream.Read($buf,0,[int][Math]::Min($buf.Length,$before.Length-$at));Need ($n -gt 0)
+                $h.AppendData($buf,0,$n);if($keep){$m.Write($buf,0,$n)};$at+=$n
+              }
+              Need ($stream.ReadByte() -eq -1 -and $stream.Length -eq $before.Length)
+              PlainPath $p $false;$after=[IO.FileInfo]::new($p)
+              Need ($after.Exists -and $after.Length -eq $before.Length -and $after.LastWriteTimeUtc -eq $before.LastWriteTimeUtc)
+              $digest=[Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+              $raw=$null;if($keep){$raw=$m.ToArray()}
+              return [pscustomobject]@{bytes=$at;sha=$digest;raw=$raw}
+            }finally{if($null -ne $m){$m.Dispose()};$h.Dispose();$stream.Dispose()}
+          }
+          function RelativeUnder([string]$path,[string]$base){
+            Need ($path -and $base -and $path.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase))
+            $rel=$path.Substring($base.Length+1);Need ($rel -cmatch '\A[A-Za-z0-9._ +\\-]{1,512}\z')
+            return $rel.Replace('\','/')
+          }
+          function SetDigest($rows,[string]$domain){
+            $keys=[string[]]@($rows.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
+            $h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256);$nul=[char]0
+            try{
+              $h.AppendData([Text.Encoding]::ASCII.GetBytes($domain+$nul))
+              foreach($k in $keys){$x=$rows[$k];$h.AppendData([Text.Encoding]::ASCII.GetBytes($k+$nul+([long]$x.bytes).ToString([Globalization.CultureInfo]::InvariantCulture)+$nul+$x.sha+$nul))}
+              return [Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+            }finally{$h.Dispose()}
+          }
+          # Hold only fixed public compiler/runtime/reference assembly paths while compiling
+          # and observing. This is same-job pathname+byte custody, not signing/loaded-code proof.
+          function HashHeld($stream,[long]$n){
+            Need ($stream.Length -eq $n -and $n -gt 0 -and $n -le 268435456)
+            $stream.Position=0;$h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+            try{
+              $buf=[byte[]]::new(65536);$at=[long]0
+              while($at -lt $n){$k=$stream.Read($buf,0,[int][Math]::Min($buf.Length,$n-$at));Need ($k -gt 0);$h.AppendData($buf,0,$k);$at+=$k}
+              Need ($stream.ReadByte() -eq -1 -and $stream.Length -eq $n)
+              return [Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+            }finally{$h.Dispose()}
+          }
+          function HoldOne([string]$key,[string]$p){
+            Need ($held.Count -lt 256 -and -not $held.ContainsKey($key))
+            PlainPath $p $false;$i=[IO.FileInfo]::new($p)
+            Need ($i.Exists -and $i.Length -gt 0 -and $i.Length -le 268435456 -and $budget.total -le 536870912-$i.Length)
+            $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            try{
+              $sha=HashHeld $stream $i.Length
+              PlainPath $p $false;$j=[IO.FileInfo]::new($p);Need ($j.Length -eq $i.Length -and $j.LastWriteTimeUtc -eq $i.LastWriteTimeUtc)
+              $held.Add($key,[pscustomobject]@{path=$p;stream=$stream;bytes=$i.Length;sha=$sha;stamp=$i.LastWriteTimeUtc})
+              $budget.total+=$i.Length
+            }catch{$stream.Dispose();throw}
+          }
+          function RefRoster([string]$dir){
+            PlainPath $dir $true
+            $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            $folded=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach($p in [IO.Directory]::EnumerateFileSystemEntries($dir)){
+              $name=[IO.Path]::GetFileName($p)
+              Need ($map.Count -lt 248 -and $name -cmatch '\A[A-Za-z0-9._-]{5,128}\.dll\z' -and $folded.Add($name) -and $p -ceq [IO.Path]::Combine($dir,$name))
+              PlainPath $p $false;$map.Add($name,$p)
+            }
+            Need ($map.Count -gt 0)
+            return ,$map
+          }
+          function RecheckHeld($refMap,[string]$dir){
+            $now=RefRoster $dir
+            Need ($now.Count -eq $refMap.Count)
+            foreach($name in $refMap.Keys){Need ($now.ContainsKey($name) -and $now[$name] -ceq $refMap[$name])}
+            foreach($x in $held.Values){
+              Need ((HashHeld $x.stream $x.bytes) -ceq $x.sha)
+              $v=ReadBounded $x.path 268435456
+              $i=[IO.FileInfo]::new($x.path)
+              Need ($v.bytes -eq $x.bytes -and $v.sha -ceq $x.sha -and $i.LastWriteTimeUtc -eq $x.stamp)
+            }
+          }
+          function LoadedName([string]$name,[string]$path){
+            $a=[AppDomain]::CurrentDomain.GetAssemblies();Need ($a.Length -le 512)
+            $found=[Collections.Generic.List[Reflection.Assembly]]::new()
+            foreach($x in $a){if($x.GetName().Name -ceq $name){$found.Add($x)}}
+            Need ($found.Count -eq 1 -and -not $found[0].IsDynamic -and $found[0].Location -ceq $path)
+            return $found[0]
+          }
+          $held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+          $budget=[pscustomobject]@{total=[long]0};$phase='context'
+          try{
+            Need ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and $env:GITHUB_SHA -ceq $env:GITHUB_WORKFLOW_SHA -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted')
+            $phase='held-source'
+            $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
+            $rootSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-empty-root','HubOrdinaryEmptyRoot.cs')
+            $ktmSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-empty-root','KtmCustody.cs')
+            $driverSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-empty-root','driver.ps1')
+            $hostSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-empty-root','run.ps1')
+            $tokenSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','hosted-windows-standard-downloader','TargetToken.cs')
+            foreach($row in @(@('root',$rootSource,16895,'3a4d5d94cfb0fc75de95800da8196c10ed341841842d9b403b0047480124cae4'),@('ktm',$ktmSource,22677,'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'),@('driver',$driverSource,13638,'ed3aad114c96e158400a984ba1b5aa35feae9c455552153694a94727bc5429fb'),@('host',$hostSource,15509,'7b21a4959b3d29023cc6f940e3ee030f308d0fcbcd73e750e40971001bc02d47'),@('token',$tokenSource,7546,'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'))){
+              HoldOne $row[0] $row[1];$v=ReadBounded $row[1] 65536 $true
+              Need ($v.bytes -eq $row[2] -and $v.sha -ceq $row[3])
+            }
+            $rootText=[Text.UTF8Encoding]::new($false,$true).GetString((ReadBounded $rootSource 65536 $true).raw)
+            Need ([Regex]::Matches($rootText,'(?m)^\s*static readonly bool OrdinaryEmptyRootApproved=true;$').Count -eq 1)
+            foreach($row in @(@($driverSource,'ownerOrdinaryControllerApproved'),@($hostSource,'ownerOrdinaryControllerHostApproved'))){
+              $txt=[Text.UTF8Encoding]::new($false,$true).GetString((ReadBounded $row[0] 65536 $true).raw)
+              Need ([Regex]::Matches($txt,('(?m)^\$'+$row[1]+'=false$').Replace('=false','=\$true')).Count -eq 1)
+              $tk=$null;$errs=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($txt,[ref]$tk,[ref]$errs)
+              Need ($null -ne $ast -and $errs.Count -eq 0)
+            }
+            $phase='sdk-header'
+            $sdk=[IO.Path]::Combine([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86),'Windows Kits','10','Include','10.0.26100.0','um','fileapi.h')
+            HoldOne 'sdk-fileapi' $sdk
+            $sdkText=[Text.UTF8Encoding]::new($false,$true).GetString((ReadBounded $sdk 65536 $true).raw)
+            Need ([Regex]::Matches($sdkText,'WINBASEAPI\s+HANDLE\s+WINAPI\s+CreateDirectory2W\s*\(\s*_In_z_\s+LPCWSTR\s+lpPathName\s*,\s*_In_\s+DWORD\s+dwDesiredAccess\s*,\s*_In_\s+DWORD\s+dwShareMode\s*,\s*_In_\s+DIRECTORY_FLAGS\s+DirectoryFlags\s*,\s*_In_opt_\s+LPSECURITY_ATTRIBUTES\s+lpSecurityAttributes\s*\)\s*;').Count -eq 1)
+            Need ([Regex]::Matches($sdkText,'DIRECTORY_FLAGS_DISALLOW_PATH_REDIRECTS\s*=\s*0x0*1\s*(?:,|\})').Count -eq 1)
+            $phase='compiler-provider'
+            foreach($name in @('Microsoft.PowerShell.Commands.Utility.dll','System.Management.Automation.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','pwsh.dll','System.Private.CoreLib.dll')){HoldOne $name ([IO.Path]::Combine($base,$name))}
+            $refDir=[IO.Path]::Combine($base,'ref');$refMap=RefRoster $refDir
+            foreach($name in $refMap.Keys){HoldOne ('ref/'+$name) $refMap[$name]}
+            $compilerDigest=SetDigest $held 'HUB-ORDINARY-EMPTY-ROOT-COMPILE-V1'
+            $PSModuleAutoLoadingPreference='None'
+            $utilityPath=[IO.Path]::Combine($base,'Microsoft.PowerShell.Commands.Utility.dll')
+            $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name Add-Type -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+            if($cmd.Count -eq 0){
+              $mod=@(Microsoft.PowerShell.Core\Import-Module -Name $utilityPath -PassThru -ErrorAction Stop -WarningAction Stop 2>$null 3>$null 4>$null 5>$null 6>$null)
+              Need ($mod.Count -eq 1 -and $mod[0].Path -ceq $utilityPath)
+              $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name Add-Type -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+            }
+            Need ($cmd.Count -eq 1 -and $cmd[0].ModuleName -cin @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Commands.Utility') -and $cmd[0].ImplementingType.FullName -ceq 'Microsoft.PowerShell.Commands.AddTypeCommand' -and $cmd[0].ImplementingType.Assembly.Location -ceq $utilityPath)
+            $provider=LoadedName 'Microsoft.PowerShell.Commands.Utility' $utilityPath;Need ([object]::ReferenceEquals($provider,$cmd[0].ImplementingType.Assembly))
+            $phase='compile'
+            $definitions=@(@($rootSource,'HubOrdinaryEmptyRoot'),@($ktmSource,'KtmFixturePins'),@($tokenSource,'HubHostedTargetToken'))
+            $rootType=$null;$helperOrdinal=0
+            foreach($row in $definitions){
+              $helperOrdinal++;Need ($helperOrdinal -ge 1 -and $helperOrdinal -le 3)
+              $phase='compile-admission'
+              $before=[AppDomain]::CurrentDomain.GetAssemblies();Need ($before.Length -le 512)
+              foreach($a in $before){Need ($null -eq $a.GetType($row[1],$false,$false))}
+              RecheckHeld $refMap $refDir
+              $phase='compile-call';$compileErrors=@();$compileWarnings=@()
+              $types=@(& ($cmd[0]) -Path $row[0] -PassThru -ErrorAction Stop -WarningAction Stop -ErrorVariable +compileErrors -WarningVariable +compileWarnings 2>$null 3>$null 4>$null 5>$null 6>$null)
+              $phase='compile-types'
+              Need ($types.Count -ge 1 -and $types.Count -le 32)
+              $target=$null;foreach($t in $types){Need ($t -is [Type]);if($t.FullName -ceq $row[1]){Need ($null -eq $target);$target=$t}}
+              Need ($null -ne $target -and -not $target.Assembly.IsDynamic -and -not $target.Assembly.Location -and [object]::ReferenceEquals([Runtime.Loader.AssemblyLoadContext]::GetLoadContext($target.Assembly),[Runtime.Loader.AssemblyLoadContext]::Default))
+              foreach($a in $before){Need (-not [object]::ReferenceEquals($a,$target.Assembly))}
+              foreach($t in $types){Need ([object]::ReferenceEquals($t.Assembly,$target.Assembly))}
+              if($row[1] -ceq 'HubOrdinaryEmptyRoot'){$rootType=$target}
+            }
+            $null=LoadedName 'Microsoft.CodeAnalysis' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.dll'))
+            $null=LoadedName 'Microsoft.CodeAnalysis.CSharp' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.CSharp.dll'))
+            $phase='metadata-type'
+            Need ($null -ne $rootType -and $rootType.IsPublic -and -not $rootType.IsAbstract -and $rootType.IsSealed)
+            $phase='metadata-owner-flag'
+            $f=$rootType.GetField('OrdinaryEmptyRootApproved',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)
+            Need ($null -ne $f -and $f.IsPrivate -and $f.IsStatic -and $f.IsInitOnly -and $f.FieldType -eq [bool] -and $f.GetValue($null) -eq $true)
+            $phase='metadata-method'
+            $m=$rootType.GetMethod('CreateDirectory2W',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static);Need ($null -ne $m -and $m.ReturnType -eq [IntPtr])
+            $phase='metadata-signature'
+            $p=$m.GetParameters();Need ($p.Length -eq 5 -and $p[0].ParameterType -eq [string] -and $p[1].ParameterType -eq [uint32] -and $p[2].ParameterType -eq [uint32] -and $p[3].ParameterType -eq [uint32] -and $p[4].ParameterType.IsByRef)
+            $phase='metadata-import'
+            $pi=$m.GetCustomAttributes([Runtime.InteropServices.DllImportAttribute],$false);Need ($pi.Length -eq 1 -and $pi[0].Value -ceq 'kernel32.dll' -and $pi[0].ExactSpelling -and $pi[0].SetLastError)
+            $phase='metadata-layout-type'
+            $saType=$p[4].ParameterType.GetElementType()
+            Need ($null -ne $saType -and $saType.IsValueType -and $saType.IsLayoutSequential -and [object]::ReferenceEquals($saType.DeclaringType,$rootType))
+            # Select the exact non-generic Type overload; PowerShell's dynamic binder can choose SizeOf<T>(T) for RuntimeType.
+            $phase='metadata-layout-method'
+            $marshal=[Runtime.InteropServices.Marshal]
+            $methods=$marshal.GetMethods([Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
+            Need ($methods.Length -le 512)
+            $exact=[Collections.Generic.List[Reflection.MethodInfo]]::new()
+            foreach($candidate in $methods){
+              if($candidate.Name -ceq 'SizeOf' -and -not $candidate.IsGenericMethod -and $candidate.ReturnType -eq [int] -and [object]::ReferenceEquals($candidate.DeclaringType,$marshal)){
+                $params=$candidate.GetParameters()
+                if($params.Length -eq 1 -and $params[0].ParameterType -eq [type]){$exact.Add($candidate)}
+              }
+            }
+            Need ($exact.Count -eq 1)
+            $phase='metadata-layout-size'
+            $size=$exact[0].Invoke($null,[object[]]@($saType));Need ($size -is [int] -and $size -eq 24)
+            $phase='pure'
+            $pure=$rootType.GetMethod('PureControls',[Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
+            Need ($null -ne $pure -and $pure.GetParameters().Length -eq 0 -and $pure.ReturnType -eq [int] -and $pure.Invoke($null,@()) -eq 15)
+            $phase='normal-close'
+            RecheckHeld $refMap $refDir
+            Need ((SetDigest $held 'HUB-ORDINARY-EMPTY-ROOT-COMPILE-V1') -ceq $compilerDigest)
+            foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
+            [Console]::WriteLine('HUB_ORDINARY_COMPILE_OK sdkHeader=true ast=2 compiled=3 pure=15 flags=armed account=false native=false archive=false launch=false release=false')
+            exit 0
+          }catch{
+            $caught=$_
+            foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
+            if($phase -cnotin @('context','held-source','sdk-header','compiler-provider','compile','compile-admission','compile-call','compile-types','metadata-type','metadata-owner-flag','metadata-method','metadata-signature','metadata-import','metadata-layout-type','metadata-layout-method','metadata-layout-size','pure','normal-close')){$phase='other'}
+            $helper=0
+            if($phase -cin @('compile-admission','compile-call','compile-types') -and $helperOrdinal -is [int] -and $helperOrdinal -ge 1 -and $helperOrdinal -le 3){$helper=$helperOrdinal}
+            $codes=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$diagnostic='none'
+            if($phase -ceq 'compile-call'){
+              try{
+                $records=@($caught)+@($compileErrors)+@($compileWarnings)
+                if($records.Count -gt 16){$diagnostic='capped'}else{
+                  foreach($r in $records){
+                    $texts=[Collections.Generic.List[string]]::new()
+                    if($r -is [System.Management.Automation.ErrorRecord]){
+                      if($null -ne $r.ErrorDetails -and $r.ErrorDetails.Message){$texts.Add($r.ErrorDetails.Message)}
+                      $e=$r.Exception;for($k=0;$k -lt 3 -and $null -ne $e;$k++){if($e.Message){$texts.Add($e.Message)};$e=$e.InnerException}
+                    }elseif($r -is [System.Management.Automation.WarningRecord]){if($r.Message){$texts.Add($r.Message)}}
+                    foreach($msg in $texts){
+                      if($msg.Length -gt 16384){$diagnostic='capped';continue}
+                      foreach($match in [Regex]::Matches($msg,'(?i)\b(?:error|warning)\s+(CS[0-9]{4})\b')){
+                        $code=$match.Groups[1].Value.ToUpperInvariant()
+                        if($codes.Count -lt 8 -or $codes.Contains($code)){$null=$codes.Add($code)}else{$diagnostic='capped'}
+                      }
+                    }
+                  }
+                  if($codes.Count -gt 0 -and $diagnostic -ceq 'none'){$diagnostic='codes'}
+                }
+              }catch{$codes.Clear();$diagnostic='unavailable'}
+            }
+            $keys=[string[]]@($codes);[Array]::Sort($keys,[StringComparer]::Ordinal)
+            [Console]::WriteLine('HUB_ORDINARY_COMPILE_REFUSED phase='+$phase+' helper='+$helper+' diagnostic='+$diagnostic+' codes='+[string]::Join(',',$keys));exit 1
+          }
+      - name: Observe one authorized hosted ordinary controller and own empty root
+        shell: pwsh
+        timeout-minutes: 14
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'host-wrapper-refused'}}
+          function Park{while($true){Start-Sleep -Seconds 10}}
+          function Reader($s){[pscustomobject]@{stream=$s;buf=[byte[]]::new(513);at=0;task=$null;done=$false}}
+          function Pump($r){
+            if($r.done){return}
+            if($null -ne $r.task -and $r.task.IsCompleted){
+              $n=$r.task.GetAwaiter().GetResult();$r.task=$null
+              if($n -eq 0){$r.done=$true;return}
+              $r.at+=$n;Need ($r.at -lt $r.buf.Length)
+            }
+            if($null -eq $r.task){$r.task=$r.stream.ReadAsync($r.buf,$r.at,$r.buf.Length-$r.at)}
+          }
+          $attempted=$false;$phase='preflight';$source=$null;$sourceHandle=$null
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+                  $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-active-20261226' -and
+                  $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+                  (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+                  $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64')
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 833200947e92f14071773d65f1b31f5b1d3e0437'))
+            $name='tests/native/windows-ordinary-empty-root/run.ps1'
+            $blob=(& git rev-parse ("HEAD:"+$name) 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq 'c6ee8f9a5115a3fc3c0844b52064b2957254d6ac')
+            $hostFile=Join-Path $env:GITHUB_WORKSPACE $name
+            $item=Get-Item -LiteralPath $hostFile -Force
+            Need (-not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -eq 15509)
+            $source=[IO.File]::Open($hostFile,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$sourceHandle=$source.SafeFileHandle;Need (-not $sourceHandle.IsInvalid -and -not $sourceHandle.IsClosed)
+            $bytes=[byte[]]::new(15509);$at=0
+            while($at -lt $bytes.Length){$n=$source.Read($bytes,$at,$bytes.Length-$at);Need ($n -gt 0);$at+=$n}
+            Need ($source.Length -eq $bytes.Length -and $source.ReadByte() -eq -1 -and
+                  [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ceq '7b21a4959b3d29023cc6f940e3ee030f308d0fcbcd73e750e40971001bc02d47')
+            $pwsh=(Get-Process -Id $PID).Path;$p=Get-Item -LiteralPath $pwsh -Force
+            Need (-not $p.PSIsContainer -and -not ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                  $p.Name -ieq 'pwsh.exe' -and $pwsh.StartsWith(($env:ProgramFiles+'\PowerShell\'),[StringComparison]::OrdinalIgnoreCase))
+            $sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
+            Need ($sys -match '^[A-Z]:\\Windows\\System32$')
+            $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$pwsh;$psi.WorkingDirectory=$env:GITHUB_WORKSPACE;$psi.UseShellExecute=$false
+            $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+            foreach($arg in @('-NoLogo','-NoProfile','-NonInteractive','-File',$hostFile)){$psi.ArgumentList.Add($arg)}
+            $psi.Environment.Clear()
+            foreach($key in @('GITHUB_REPOSITORY','GITHUB_REPOSITORY_ID','GITHUB_REF','GITHUB_EVENT_NAME','GITHUB_RUN_ATTEMPT','GITHUB_SHA',
+                               'GITHUB_EVENT_PATH','GITHUB_WORKSPACE','GITHUB_WORKFLOW_SHA','GITHUB_WORKFLOW_REF','RUNNER_ENVIRONMENT','RUNNER_OS','RUNNER_ARCH',
+                               'ProgramFiles','ProgramData','COMPUTERNAME','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA',
+                               'SystemDrive','HOMEDRIVE','HOMEPATH','USERNAME','USERDOMAIN')){
+              $value=[Environment]::GetEnvironmentVariable($key,'Process');Need (-not [string]::IsNullOrEmpty($value))
+              $psi.Environment[$key]=$value
+            }
+            $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win
+            $psi.Environment['PATH']=([IO.Path]::GetDirectoryName($pwsh)+';'+$sys+';'+$win)
+            $psi.Environment['ComSpec']=$sys+'\cmd.exe'
+            $psi.Environment['PSModulePath']=([IO.Path]::GetDirectoryName($pwsh)+'\Modules;'+$sys+'\WindowsPowerShell\v1.0\Modules')
+            $phase='launch';$attempted=$true;$proc=[Diagnostics.Process]::Start($psi);Need ($null -ne $proc)
+            $hold=$proc.SafeHandle;Need (-not $hold.IsInvalid -and -not $hold.IsClosed)
+            $id=$proc.Id;$ptr=$hold.DangerousGetHandle();$proc.StandardInput.Close()
+            $out=Reader $proc.StandardOutput.BaseStream;$err=Reader $proc.StandardError.BaseStream
+            $phase='closure';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*780)
+            $lineCount=0;$bound=$false;$grant=$false;$complete=$false
+            while([Diagnostics.Stopwatch]::GetTimestamp() -lt $until){
+              Pump $out;Pump $err
+              $str=[Text.Encoding]::ASCII.GetString($out.buf,0,$out.at)
+              $lines=$str.Split([string[]]@("`r`n"),[StringSplitOptions]::None)
+              while($lineCount -lt $lines.Count-1){
+                Need (-not $complete -and $lineCount -lt 3)
+                $line=$lines[$lineCount];$lineCount++
+                if($line -cmatch '\AHUB_ORDINARY_HOST_COMMAND_BOUND units=([1-9][0-9]{0,3})\z'){
+                  $units=[int]$Matches[1];Need (-not $bound -and -not $grant -and $lineCount -eq 1 -and $units -le 1024)
+                  $bound=$true;[Console]::WriteLine('HUB_ORDINARY_HOST_COMMAND_BOUND units='+$units);continue
+                }
+                if($line -ceq 'HUB_ORDINARY_HOST_GRANT_COMPLETE'){
+                  Need ($bound -and -not $grant -and $lineCount -eq 2)
+                  $grant=$true;[Console]::WriteLine('HUB_ORDINARY_HOST_GRANT_COMPLETE');continue
+                }
+                if($line -cmatch '\AHUB_ORDINARY_HOST_CONTROLLER_REFUSED phase=(admission|grant|compiler|self-token|empty-root|post-token|normal-close)\z'){
+                  Need $grant
+                  [Console]::WriteLine('HUB_ORDINARY_HOST_CONTROLLER_REFUSED phase='+$Matches[1]);Park
+                }
+                if($line -cmatch '\AHUB_ORDINARY_HOST_REFUSED phase=(admission|account|stage-create|stage-acl|stage-copy|stage-pin|controller-config|direct-start|handle-pipe|token-query|token-identity|loaded-query|loaded-profile|profile-physical|child-live|grant-write|grant-flush|grant-close|credential-dispose|ordinary-root|stage-close|cleanup)\z'){
+                  [Console]::WriteLine('HUB_ORDINARY_HOST_REFUSED phase='+$Matches[1]);Park
+                }
+                Need ($line -ceq 'HUB_ORDINARY_HOST_COMPLETE category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true childRetired=true fixtureRemoved=true archive=false managedMain=false launch=false product=false release=false' -and $bound -and $grant -and $lineCount -eq 3)
+                $complete=$true
+              }
+              if($out.done -and $err.done -and $proc.HasExited){break}
+              Start-Sleep -Milliseconds 50
+            }
+            Need ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until -and $out.done -and $err.done -and $proc.HasExited -and $err.at -eq 0)
+            $proc.WaitForExit()
+            Need ($proc.ExitCode -eq 0 -and $proc.Id -eq $id -and $proc.Handle -eq $ptr -and $hold.DangerousGetHandle() -eq $ptr)
+            Need ($bound -and $grant -and $complete -and $lineCount -eq 3 -and $lines.Count -eq 4 -and $lines[3] -ceq '')
+            $proc.StandardOutput.Close();$proc.StandardError.Close();$proc.Dispose();Need ($hold.IsClosed)
+            $source.Position=0;$after=[byte[]]::new(15509);$at=0
+            while($at -lt $after.Length){$n=$source.Read($after,$at,$after.Length-$at);Need ($n -gt 0);$at+=$n}
+            Need ($source.ReadByte() -eq -1 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($after)).ToLowerInvariant() -ceq '7b21a4959b3d29023cc6f940e3ee030f308d0fcbcd73e750e40971001bc02d47' -and
+                  (Get-FileHash -LiteralPath $hostFile -Algorithm SHA256).Hash.ToLowerInvariant() -ceq '7b21a4959b3d29023cc6f940e3ee030f308d0fcbcd73e750e40971001bc02d47')
+            $source.Dispose();Need ($sourceHandle.IsClosed);$source=$null
+            Need ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)
+            [Console]::WriteLine('HUB_ORDINARY_HOST_COMPLETE category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true childRetired=true fixtureRemoved=true archive=false managedMain=false launch=false product=false release=false')
+            [Console]::WriteLine('::notice title=Ordinary controller and private empty root::category=primary-non-elevated ownerBound=true rootRetired=true fixtureRemoved=true release=false')
+            exit 0
+          }catch{
+            [Console]::WriteLine('HUB_ORDINARY_WRAPPER_REFUSED phase='+$phase)
+            if($attempted){Park}
+            if($null -ne $source){try{$source.Dispose();Need ($null -ne $sourceHandle -and $sourceHandle.IsClosed)}catch{Park}}
+            exit 1
+          }

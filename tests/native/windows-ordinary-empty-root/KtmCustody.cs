@@ -4,12 +4,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 public sealed class KtmFixturePins {
-    const uint READ_ATTRIBUTES = 0x80, GENERIC_READ = 0x80000000, SHARE_READ = 1, SHARE_WRITE = 2;
+    const uint READ_ATTRIBUTES = 0x80, READ_CONTROL=0x20000, DELETE=0x10000, GENERIC_READ = 0x80000000, SHARE_READ = 1, SHARE_WRITE = 2;
     const uint OPEN_EXISTING = 3, OPEN_REPARSE = 0x00200000, BACKUP_SEMANTICS = 0x02000000;
     const uint ATTR_DIRECTORY = 0x10, ATTR_REPARSE = 0x400, VOLUME_GUID = 1;
     const uint DRIVE_FIXED = 3, FILE_BEGIN = 0;
@@ -32,6 +34,13 @@ public sealed class KtmFixturePins {
     [DllImport("kernel32.dll",SetLastError=true)]
     static extern bool ReadFile(SafeFileHandle h,[Out] byte[] bytes,uint n,out uint read,IntPtr overlapped);
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll",ExactSpelling=true)]
+    static extern uint GetSecurityInfo(SafeFileHandle h,int objectType,uint securityInfo,out IntPtr owner,out IntPtr group,out IntPtr dacl,IntPtr sacl,out IntPtr descriptor);
+    [DllImport("advapi32.dll",ExactSpelling=true)] static extern uint GetSecurityDescriptorLength(IntPtr descriptor);
+    [DllImport("kernel32.dll",ExactSpelling=true)] static extern IntPtr LocalFree(IntPtr memory);
+    [DllImport("kernel32.dll",ExactSpelling=true,CharSet=CharSet.Unicode,SetLastError=true)] static extern uint GetFileAttributesW(string path);
+    [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)] static extern bool SetFileInformationByHandle(SafeFileHandle h,int kind,[In] byte[] info,uint size);
     [StructLayout(LayoutKind.Sequential)]
     struct LegacyInfo {
       public uint Attributes; public System.Runtime.InteropServices.ComTypes.FILETIME Create,Access,Write;
@@ -43,7 +52,10 @@ public sealed class KtmFixturePins {
     }
     private readonly List<Pin> held=new List<Pin>();
     private readonly string drive,volume;
-    private bool ready,closed;
+    private bool ready,closed,captured,retiring;
+    private Pin stagePin,driverPin;
+    private string stageSecurity,driverSecurity;
+    private SecurityIdentifier hostOwner,ordinaryUser;
     // Uncertain custody must remain rooted in the caller; even admission failure
     // retains acquired handles until disposable runner containment, no auto-retry.
     private KtmFixturePins(string rootPath) {
@@ -90,11 +102,11 @@ public sealed class KtmFixturePins {
         return Hex(sha.Hash);
       }
     }
-    Pin Open(string name,bool directory,long size,string expectedHash,uint sharing=SHARE_READ){
+    Pin Open(string name,bool directory,long size,string expectedHash,uint sharing=SHARE_READ,bool readControl=false){
       // Allocate and retain before any validation; never lose a successful handle.
       var x=new Pin{Directory=directory,Size=size,Hash=expectedHash};
       held.Add(x);
-      x.Handle=CreateFileW(name,directory?READ_ATTRIBUTES:GENERIC_READ,sharing,IntPtr.Zero,OPEN_EXISTING,
+      x.Handle=CreateFileW(name,(directory?READ_ATTRIBUTES:GENERIC_READ)|(readControl?READ_CONTROL:0),sharing,IntPtr.Zero,OPEN_EXISTING,
        OPEN_REPARSE|(directory?BACKUP_SEMANTICS:0),IntPtr.Zero);
       if(x.Handle==null||x.Handle.IsInvalid)throw Refuse();
       x.Identity=Identity(x.Handle,directory);x.Final=Final(x.Handle);
@@ -112,15 +124,19 @@ public sealed class KtmFixturePins {
        names==null||sizes==null||hashes==null||names.Length!=sizes.Length||names.Length!=hashes.Length||names.Length!=1)throw Refuse();
       var p=new KtmFixturePins(root);active=p;
       string path=p.volume;p.Open(path,true,0,null);
-      foreach(var part in root.Substring(3).Split('\\')){
+      var parts=root.Substring(3).Split('\\');
+      for(int j=0;j<parts.Length;j++){
+        var part=parts[j];
         if(part.Length==0||part.EndsWith(".")||part.EndsWith(" "))throw Refuse();
-        if(!path.EndsWith("\\"))path+="\\";path+=part;p.Open(path,true,0,null);
+        if(!path.EndsWith("\\"))path+="\\";path+=part;
+        var dir=p.Open(path,true,0,null,SHARE_READ,j==parts.Length-1);
+        if(j==parts.Length-1)p.stagePin=dir;
       }
       var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       var allowed=new HashSet<string>(StringComparer.Ordinal){"driver.ps1"};
       for(int i=0;i<names.Length;i++){
         if(!allowed.Contains(names[i])||!seen.Add(names[i])||sizes[i]<1||sizes[i]>1048576)throw Refuse();
-        p.Open(path+"\\"+names[i],false,sizes[i],hashes[i]);
+        p.driverPin=p.Open(path+"\\"+names[i],false,sizes[i],hashes[i]);
       }
       if(!seen.SetEquals(allowed))throw Refuse();
       p.ready=true;p.Recheck();return p;
@@ -136,16 +152,122 @@ public sealed class KtmFixturePins {
       }
       Recheck();
     }
-    public void Recheck(){
+    private void RecheckCore(){
       if(!ready||closed||active!=this||!Eq(Volume(drive),volume))throw Refuse();
       foreach(var x in held){
         if(x.Handle==null||x.Handle.IsInvalid||x.Handle.IsClosed||Identity(x.Handle,x.Directory)!=x.Identity||!Eq(Final(x.Handle),x.Final))throw Refuse();
         if(!x.Directory&&Digest(x.Handle,x.Size)!=x.Hash)throw Refuse();
       }
     }
+    public void Recheck(){
+      if(retiring)throw Refuse();
+      RecheckCore();
+      if(captured){CheckSecurity(stagePin,stageSecurity);CheckSecurity(driverPin,driverSecurity);}
+    }
+    static bool Ord(string a,string b){return String.Equals(a,b,StringComparison.Ordinal);}
+    static void Live(ulong until){if(KtmFixtureClock.Now()>=until)throw Refuse();}
+    void ExactPin(Pin x){
+      if(x==null||x.Handle==null||x.Handle.IsInvalid||x.Handle.IsClosed||
+        Identity(x.Handle,x.Directory)!=x.Identity||!Ord(Final(x.Handle),x.Final))throw Refuse();
+      if(!x.Directory&&Digest(x.Handle,x.Size)!=x.Hash)throw Refuse();
+    }
+    string SecurityDigest(Pin p){
+      ExactPin(p);
+      IntPtr owner,group,dacl,desc;
+      uint status=GetSecurityInfo(p.Handle,1,7,out owner,out group,out dacl,IntPtr.Zero,out desc);
+      if(status!=0||owner==IntPtr.Zero||group==IntPtr.Zero||dacl==IntPtr.Zero||desc==IntPtr.Zero)throw Refuse();
+      try{
+        uint n=GetSecurityDescriptorLength(desc);if(n<20||n>4096)throw Refuse();
+        byte[] bytes=new byte[n];Marshal.Copy(desc,bytes,0,bytes.Length);
+        var sd=new RawSecurityDescriptor(bytes,0);
+        var sys=new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null);
+        var admin=new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null);
+        if(sd.BinaryLength!=bytes.Length||sd.Owner==null||sd.Group==null||sd.Owner.Equals(ordinaryUser)||
+          !(sd.Owner.Equals(hostOwner)||(!p.Directory&&sd.Owner.Equals(admin)))||
+          (sd.ControlFlags&ControlFlags.DiscretionaryAclPresent)==0||
+          ((sd.ControlFlags&ControlFlags.DiscretionaryAclProtected)!=0)!=p.Directory||
+          sd.DiscretionaryAcl==null||sd.DiscretionaryAcl.Count!=3)throw Refuse();
+        bool h=false,s=false,u=false;
+        var flags=p.Directory?(AceFlags.ContainerInherit|AceFlags.ObjectInherit):AceFlags.Inherited;
+        foreach(GenericAce item in sd.DiscretionaryAcl){
+          var ace=item as CommonAce;
+          if(ace==null||ace.IsCallback||ace.AceType!=AceType.AccessAllowed||ace.AceFlags!=flags)throw Refuse();
+          if(ace.SecurityIdentifier.Equals(hostOwner)){if(h||ace.AccessMask!=0x1f01ff)throw Refuse();h=true;}
+          else if(ace.SecurityIdentifier.Equals(sys)){if(s||ace.AccessMask!=0x1f01ff)throw Refuse();s=true;}
+          else if(ace.SecurityIdentifier.Equals(ordinaryUser)){if(u||ace.AccessMask!=0x1200a9)throw Refuse();u=true;}
+          else throw Refuse();
+        }
+        if(!h||!s||!u)throw Refuse();
+        ExactPin(p);
+        using(var sha=SHA256.Create())return Hex(sha.ComputeHash(bytes));
+      }finally{if(LocalFree(desc)!=IntPtr.Zero)throw Refuse();}
+    }
+    void CheckSecurity(Pin p,string expected){if(expected==null||SecurityDigest(p)!=expected)throw Refuse();}
+    public void CaptureExactStageSecurity(string expectedHostOwner,string selectedUser,ulong until){
+      Live(until);Recheck();
+      if(captured||retiring||stagePin==null||driverPin==null||held.Count<3||
+         !Object.ReferenceEquals(held[held.Count-2],stagePin)||!Object.ReferenceEquals(held[held.Count-1],driverPin)||
+         !stagePin.Directory||driverPin.Directory||!Ord(driverPin.Final,stagePin.Final+"\\driver.ps1"))throw Refuse();
+      hostOwner=new SecurityIdentifier(expectedHostOwner);ordinaryUser=new SecurityIdentifier(selectedUser);
+      if(hostOwner.Equals(ordinaryUser)||hostOwner.IsWellKnown(WellKnownSidType.LocalSystemSid)||ordinaryUser.IsWellKnown(WellKnownSidType.LocalSystemSid))throw Refuse();
+      stageSecurity=SecurityDigest(stagePin);Live(until);driverSecurity=SecurityDigest(driverPin);Live(until);
+      captured=true;Recheck();Live(until);
+    }
+    void CloseExact(Pin x){
+      if(x.Handle==null||x.Handle.IsInvalid||x.Handle.IsClosed||!CloseHandle(x.Handle.DangerousGetHandle()))throw Refuse();
+      x.Handle.SetHandleAsInvalid();if(!x.Handle.IsClosed)throw Refuse();
+    }
+    void ReopenDelete(Pin x,string security,ulong until){
+      Live(until);ExactPin(x);CheckSecurity(x,security);Live(until);
+      // Original full identity/path/security stay in x while read-only handle retires.
+      // Every replacement handle is stored immediately; never delete on unverified identity.
+      CloseExact(x);Live(until);
+      x.Handle=CreateFileW(x.Final,(x.Directory?READ_ATTRIBUTES:GENERIC_READ)|READ_CONTROL|DELETE,
+        x.Directory?(SHARE_READ|SHARE_WRITE):SHARE_READ,IntPtr.Zero,OPEN_EXISTING,
+        OPEN_REPARSE|(x.Directory?BACKUP_SEMANTICS:0),IntPtr.Zero);
+      Live(until);ExactPin(x);CheckSecurity(x,security);Live(until);
+    }
+    void Roster(bool driverExpected,ulong until){
+      Live(until);ExactPin(stagePin);CheckSecurity(stagePin,stageSecurity);
+      using(var it=Directory.EnumerateFileSystemEntries(stagePin.Final).GetEnumerator()){
+        if(driverExpected){
+          if(!it.MoveNext()||!Ord(it.Current,driverPin.Final)||it.MoveNext())throw Refuse();
+        }else if(it.MoveNext())throw Refuse();
+      }
+      ExactPin(stagePin);CheckSecurity(stagePin,stageSecurity);Live(until);
+    }
+    static void NamedAbsent(string name,ulong until){
+      Live(until);uint a=GetFileAttributesW(name);int err=Marshal.GetLastWin32Error();
+      if(a!=0xffffffff||err!=2)throw Refuse();
+      Live(until);
+    }
+    void Disposition(Pin x,string security,ulong until){
+      Live(until);ExactPin(x);CheckSecurity(x,security);Live(until);
+      // Exact FILE_DISPOSITION_INFO BOOLEAN, normal close; no path-based deletion.
+      if(!SetFileInformationByHandle(x.Handle,4,new byte[]{1},1))throw Refuse();
+      Live(until);CloseExact(x);Live(until);NamedAbsent(x.Final,until);
+      if(!held.Remove(x))throw Refuse();
+    }
+    public void RetireExactStage(ulong until){
+      Live(until);Recheck();
+      if(!captured||retiring||held.Count<3||!Object.ReferenceEquals(held[held.Count-2],stagePin)||
+         !Object.ReferenceEquals(held[held.Count-1],driverPin))throw Refuse();
+      retiring=true;Live(until);
+      ReopenDelete(stagePin,stageSecurity,until);
+      ReopenDelete(driverPin,driverSecurity,until);
+      RecheckCore();Live(until);Roster(true,until);ExactPin(driverPin);CheckSecurity(driverPin,driverSecurity);Live(until);
+      Disposition(driverPin,driverSecurity,until);
+      RecheckCore();Live(until);Roster(false,until);
+      Disposition(stagePin,stageSecurity,until);
+      RecheckCore();Live(until);
+      // Only original held ancestors remain and no other path is removed.
+      for(int i=held.Count-1;i>=0;i--){Live(until);ExactPin(held[i]);CloseExact(held[i]);Live(until);}
+      held.Clear();closed=true;active=null;Live(until);
+    }
     // Exact child instance is admitted and observed by the outer state machine.
     // Release only after all expected direct children normal exit/EOF and independent proof.
     public void Release(){
+      if(captured||retiring)throw Refuse();
       Recheck();
       foreach(var x in held){
         if(!CloseHandle(x.Handle.DangerousGetHandle()))throw Refuse();

@@ -13,7 +13,7 @@ using System.Threading;
 
 public sealed class HubOrdinaryEmptyRoot {
  private HubOrdinaryEmptyRoot(){}
- static readonly bool OrdinaryEmptyRootApproved=false;
+ static readonly bool OrdinaryEmptyRootApproved=true;
  const uint TOKEN_QUERY=8,RA=0x80,LD=1,RC=0x20000,DEL=0x10000,SR=1,SW=2,SD=4,OPEN=3,RP=0x400,DIR=0x10,OPEN_RP=0x00200000,BACKUP=0x02000000;
  const int FULL=0x1f01ff,TokenUser=1,TokenPrimaryGroup=5,TokenType=8,TokenStatistics=10,TokenElevationType=18,TokenElevation=20;
  const uint INVALID_ATTRIBUTES=0xffffffff;

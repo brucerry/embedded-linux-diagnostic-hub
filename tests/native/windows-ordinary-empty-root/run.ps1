@@ -1,7 +1,7 @@
 # Dormant isolated hosted standard account, one ordinary controller / empty-root diagnostic.
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerOrdinaryControllerHostApproved=$false
+$ownerOrdinaryControllerHostApproved=$true
 if(-not $ownerOrdinaryControllerHostApproved){[Console]::WriteLine('HUB_ORDINARY_HOST_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'host-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
@@ -49,10 +49,10 @@ try{
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
         $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF))
-  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 '375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9'
+  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13638 'ed3aad114c96e158400a984ba1b5aa35feae9c455552153694a94727bc5429fb'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 16896 'cc5b528309fd658db319083d89e2050955520c89da12633c7d9265161a3cb7ab'
-  $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 14744 '8b7d1e938114ddf6aee4420501a700b6c530ad00416cd5c5afba93db8d3c4425'
+  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 16895 '3a4d5d94cfb0fc75de95800da8196c10ed341841842d9b403b0047480124cae4'
+  $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 22677 'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
   $deadline=[KtmFixtureClock]::Now()+[uint64]720000
@@ -103,7 +103,8 @@ try{
   Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
   $phase='stage-pin'
-  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9'));Live
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13638),[string[]]@('ed3aad114c96e158400a984ba1b5aa35feae9c455552153694a94727bc5429fb'));Live
+  Live;$pin.CaptureExactStageSecurity($owner.Value,$sid,$deadline);Live
   $pin.Recheck();VerifyStageAcl
   $phase='controller-config'
   # No source bytes in the credentialed command line. All literal arguments
@@ -164,18 +165,7 @@ try{
   Need ($child.ExitCode -eq 0 -and $child.Id -eq $pidHeld -and $child.Handle -eq $ptr -and $handle.DangerousGetHandle() -eq $ptr)
   Live;$child.StandardOutput.Close();$child.StandardError.Close();$child.Dispose();Need ($handle.IsClosed);Live
   $phase='stage-close';Live;$pin.Recheck();VerifyStageAcl;Live
-  $pin.Release();$pin=$null;Live
-  $stageNow=Get-Item -LiteralPath $stage -Force;Live
-  Need ($stageNow.PSIsContainer -and -not ($stageNow.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $stageNow.FullName -ceq $stage)
-  VerifyStageAcl
-  $enum=[IO.Directory]::EnumerateFileSystemEntries($stage).GetEnumerator()
-  try{Need ($enum.MoveNext() -and [string]$enum.Current -ceq $stagedDriver -and -not $enum.MoveNext())}finally{$enum.Dispose()};Live
-  $check=ReadSource $stagedDriver 13639 '375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9';Live
-  Need ((Hash $check) -ceq (Hash $driver));Live
-  [IO.File]::Delete($stagedDriver);Live
-  Need (-not (Test-Path -LiteralPath $stagedDriver));Live
-  [IO.Directory]::Delete($stage,$false);Live
-  Need (-not (Test-Path -LiteralPath $stage));Live
+  $pin.RetireExactStage($deadline);$pin=$null;Live
   $phase='cleanup';$current=Get-LocalUser -SID $account.SID;Live
   Need ($current.Name -ceq $name -and $current.SID.Value -ceq $sid -and $current.Enabled -is [bool] -and $current.Enabled)
   Live;Disable-LocalUser -SID $account.SID;Live
