@@ -11,6 +11,8 @@ using Microsoft.Win32.SafeHandles;
 
 public static class HubDotnetRuntimeSignatureAudit {
  static readonly bool RuntimeSignatureObservationApproved=true;
+ const string LeafA="35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae",LeafB="b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c";
+ const string RootPin="847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61",IssuerPin="3dadfaf812dd1bbaef45834ccbd188f3cd97139e2ed1aca69c2dd63082142f8f";
  static readonly Guid Action=new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
  const uint UiNone=2,RevokeWholeChain=1,ChoiceFile=1,StateVerify=1,StateClose=2;
  const uint ChainExcludeRoot=0x80,CacheOnlyUrlRetrieval=0x1000,DisableMD2MD4=0x2000;
@@ -56,21 +58,20 @@ public static class HubDotnetRuntimeSignatureAudit {
    default:return "other-refused";
   }
  }
- // Publisher acceptance is unchanged; separate fixed facts explain refusal.
+ // Exact selected .NET publisher CN proven for these two official archive leaf hashes only.
  static bool Publisher(X509Certificate2 cert,out string facts){
   Need(cert.RawData.Length>0&&cert.RawData.Length<=65536);
   var reader=new AsnReader(cert.SubjectName.RawData,AsnEncodingRules.DER);
   var seq=reader.ReadSequence();Need(!reader.HasData);
-  int cn=0,org=0,attrs=0,cnMs=0,cnWin=0,orgMs=0;bool names=true;
+  int cn=0,org=0,attrs=0,cnMs=0,cnWin=0,cnDotnet=0,orgMs=0;
   while(seq.HasData){var set=seq.ReadSetOf();while(set.HasData){
    Need(++attrs<=32);var a=set.ReadSequence();string oid=a.ReadObjectIdentifier();
    if(oid=="2.5.4.3"||oid=="2.5.4.10"){
     Asn1Tag tag=a.PeekTag();Need(tag.TagClass==TagClass.Universal&&!tag.IsConstructed&&
      (tag.TagValue==(int)UniversalTagNumber.UTF8String||tag.TagValue==(int)UniversalTagNumber.PrintableString||tag.TagValue==(int)UniversalTagNumber.BMPString));
     string text=a.ReadCharacterString((UniversalTagNumber)tag.TagValue);Need(text.Length<=128);
-    if(oid=="2.5.4.3"){cn++;if(Eq(text,"Microsoft Corporation"))cnMs++;if(Eq(text,"Microsoft Windows"))cnWin++;}
+    if(oid=="2.5.4.3"){cn++;if(Eq(text,"Microsoft Corporation"))cnMs++;if(Eq(text,"Microsoft Windows"))cnWin++;if(Eq(text,".NET"))cnDotnet++;}
     else{org++;if(Eq(text,"Microsoft Corporation"))orgMs++;}
-    if(!Eq(text,"Microsoft Corporation"))names=false;
    }else a.ReadEncodedValue();
    Need(!a.HasData);
   }}
@@ -82,8 +83,29 @@ public static class HubDotnetRuntimeSignatureAudit {
    }
   }
   var culture=System.Globalization.CultureInfo.InvariantCulture;
-  facts="cn"+cn.ToString(culture)+"-cm"+cnMs.ToString(culture)+"-cw"+cnWin.ToString(culture)+"-org"+org.ToString(culture)+"-om"+orgMs.ToString(culture)+"-eku"+ekuCount.ToString(culture)+"-cs"+(codeSigning?"1":"0")+"-wc"+(windowsComponent?"1":"0");
-  return names&&cn==1&&org==1&&ekuCount==1&&codeSigning;
+  facts="cn"+cn.ToString(culture)+"-cm"+cnMs.ToString(culture)+"-cw"+cnWin.ToString(culture)+"-nd"+cnDotnet.ToString(culture)+"-org"+org.ToString(culture)+"-om"+orgMs.ToString(culture)+"-eku"+ekuCount.ToString(culture)+"-cs"+(codeSigning?"1":"0")+"-wc"+(windowsComponent?"1":"0");
+  return cn==1&&cnDotnet==1&&org==1&&orgMs==1&&ekuCount==1&&codeSigning;
+ }
+ static void CAName(X500DistinguishedName name,string expected){
+  var r=new AsnReader(name.RawData,AsnEncodingRules.DER);var seq=r.ReadSequence();Need(!r.HasData);
+  int cn=0,org=0,n=0;
+  while(seq.HasData){var set=seq.ReadSetOf();while(set.HasData){
+   Need(++n<=32);var x=set.ReadSequence();string oid=x.ReadObjectIdentifier();
+   if(oid=="2.5.4.3"||oid=="2.5.4.10"){
+    var tag=x.PeekTag();Need(tag.TagClass==TagClass.Universal&&!tag.IsConstructed&&(tag.TagValue==12||tag.TagValue==19||tag.TagValue==30));
+    string v=x.ReadCharacterString((UniversalTagNumber)tag.TagValue);Need(v.Length>0&&v.Length<=128);
+    if(oid=="2.5.4.3"){Need(++cn==1&&v==expected);}else{Need(++org==1&&v=="Microsoft Corporation");}
+   }else x.ReadEncodedValue();
+   Need(!x.HasData);
+  }}
+  Need(cn==1&&org==1);
+ }
+ static string ExpectedLeaf(string p){
+  if(p.EndsWith(@"\runtime\shared\Microsoft.NETCore.App\10.0.16\hostpolicy.dll",StringComparison.Ordinal))return LeafB;
+  if(p.EndsWith(@"\runtime\dotnet.exe",StringComparison.Ordinal)||p.EndsWith(@"\runtime\host\fxr\10.0.16\hostfxr.dll",StringComparison.Ordinal)||
+     p.EndsWith(@"\runtime\shared\Microsoft.NETCore.App\10.0.16\coreclr.dll",StringComparison.Ordinal)||
+     p.EndsWith(@"\runtime\shared\Microsoft.NETCore.App\10.0.16\clrjit.dll",StringComparison.Ordinal))return LeafA;
+  throw new InvalidOperationException("Selected runtime role refused.");
  }
  static byte[] CertRaw(IntPtr certProvider){
   Need(certProvider!=IntPtr.Zero&&Marshal.ReadInt32(certProvider)>=16);
@@ -92,24 +114,30 @@ public static class HubDotnetRuntimeSignatureAudit {
   Need((context.Encoding&1)!=0&&context.Encoded!=IntPtr.Zero&&context.EncodedBytes>0&&context.EncodedBytes<=65536);
   var raw=new byte[(int)context.EncodedBytes];Marshal.Copy(context.Encoded,raw,0,raw.Length);return raw;
  }
- static Observation Signer(IntPtr state){
+ static Observation Signer(IntPtr state,string expectedLeaf){
   IntPtr data=WTHelperProvDataFromStateData(state);Need(data!=IntPtr.Zero);
   IntPtr signer=WTHelperGetProvSignerFromChain(data,0,false,0);Need(signer!=IntPtr.Zero);
   if(WTHelperGetProvSignerFromChain(data,1,false,0)!=IntPtr.Zero)return new Observation("selected-signer-ambiguous","",true,false);
   byte[] raw=CertRaw(WTHelperGetProvCertFromChain(signer,0));
   using(var cert=X509CertificateLoader.LoadCertificate(raw)){
-   string facts;bool ms=Publisher(cert,out facts);string sha=Hex(SHA256.HashData(raw));
+   Need(cert.RawData.AsSpan().SequenceEqual(raw));string facts;bool publisher=Publisher(cert,out facts);string sha=Hex(SHA256.HashData(raw));bool rolePin=Eq(sha,expectedLeaf);
    string issuer=new string('0',64),terminal=sha;int count=1;
-   bool terminalSelfIssued=cert.SubjectName.RawData.AsSpan().SequenceEqual(cert.IssuerName.RawData);
+   bool terminalSelfIssued=cert.SubjectName.RawData.AsSpan().SequenceEqual(cert.IssuerName.RawData),adjacent=true;byte[] prevIssuer=cert.IssuerName.RawData;
    for(uint i=1;i<8;i++){
     IntPtr cp=WTHelperGetProvCertFromChain(signer,i);if(cp==IntPtr.Zero)break;
     byte[] next=CertRaw(cp);terminal=Hex(SHA256.HashData(next));if(i==1)issuer=terminal;
-    using(var c=X509CertificateLoader.LoadCertificate(next)){terminalSelfIssued=c.SubjectName.RawData.AsSpan().SequenceEqual(c.IssuerName.RawData);}
+    using(var c=X509CertificateLoader.LoadCertificate(next)){
+     Need(c.RawData.AsSpan().SequenceEqual(next));adjacent=adjacent&&prevIssuer.AsSpan().SequenceEqual(c.SubjectName.RawData);prevIssuer=c.IssuerName.RawData;
+     terminalSelfIssued=c.SubjectName.RawData.AsSpan().SequenceEqual(prevIssuer);
+     if(i==1&&Eq(terminal,IssuerPin)){CAName(c.SubjectName,"Microsoft Code Signing PCA 2024");CAName(c.IssuerName,"Microsoft Root Certificate Authority 2011");}
+     if(i==2&&Eq(terminal,RootPin)){CAName(c.SubjectName,"Microsoft Root Certificate Authority 2011");CAName(c.IssuerName,"Microsoft Root Certificate Authority 2011");}
+    }
     count++;
    }
    Need(WTHelperGetProvCertFromChain(signer,8)==IntPtr.Zero);
-   // Terminal chain certificate is not assumed to be an independently pinned root.
-   facts+="-n"+count.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-self"+(terminalSelfIssued?"1":"0")+"-leaf"+sha+"-issuer"+issuer+"-term"+terminal;
+   bool chainPin=count==3&&terminalSelfIssued&&adjacent&&Eq(issuer,IssuerPin)&&Eq(terminal,RootPin);bool ms=publisher&&rolePin&&chainPin;
+   // Independent CA DER/TBS names corroborated in separate data-only job; leaf pins are exact public archive observations, not independent leaf attestation.
+   facts+="-n"+count.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-self"+(terminalSelfIssued?"1":"0")+"-role"+(rolePin?"1":"0")+"-chain"+(chainPin?"1":"0")+"-leaf"+sha+"-issuer"+issuer+"-term"+terminal;
    return new Observation(ms?"selected-microsoft-publisher":"selected-other-publisher",sha,true,ms,facts);
   }
  }
@@ -118,7 +146,7 @@ public static class HubDotnetRuntimeSignatureAudit {
  public static Observation Observe(string namedPath,SafeFileHandle held){
   Need(RuntimeSignatureObservationApproved&&RuntimeInformation.ProcessArchitecture==Architecture.X64&&RuntimeInformation.OSArchitecture==Architecture.X64&&
    Marshal.SizeOf<FileInfoNative>()==32&&Marshal.SizeOf<TrustData>()==88&&Marshal.SizeOf<CertContext>()==40);
-  namedPath=FixedPath(namedPath);Need(held!=null&&!held.IsInvalid&&!held.IsClosed);
+  namedPath=FixedPath(namedPath);string expectedLeaf=ExpectedLeaf(namedPath);Need(held!=null&&!held.IsInvalid&&!held.IsClosed);
   bool added=false;IntPtr p=IntPtr.Zero;bool initialized=false,verifyReturned=false;var action=Action;Observation result=null;
   TrustData data=default(TrustData);
   try{
@@ -128,7 +156,7 @@ public static class HubDotnetRuntimeSignatureAudit {
    data=new TrustData{Size=88,UiChoice=UiNone,Revocation=RevokeWholeChain,UnionChoice=ChoiceFile,FileInfo=p,StateAction=StateVerify,
     ProviderFlags=ChainExcludeRoot|CacheOnlyUrlRetrieval|DisableMD2MD4};
    int status=WinVerifyTrust(new IntPtr(-1),ref action,ref data);verifyReturned=true;
-   if(status==0){Need(data.StateData!=IntPtr.Zero);result=Signer(data.StateData);}
+   if(status==0){Need(data.StateData!=IntPtr.Zero);result=Signer(data.StateData,expectedLeaf);}
    else result=new Observation(Status(status),"",false,false);
   }finally{
    try{

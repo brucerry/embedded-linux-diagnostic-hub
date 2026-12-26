@@ -344,7 +344,7 @@ try{
   }
   $phase='signature-compiler-source'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
-  $sourcePins=@(@('HubDotnetRuntimeSignatureAudit.cs',9669,'8acb6c874ab06c9769aa953286425dc687e92706045e151f267a853a7b5ff8d7'),@('HubDotnetRuntimeSignatureCustody.cs',10970,'db589f6cf43eb102ca2e148627a4906f66e3cf71d7e4c7a0fe23a8e3a5dab747'))
+  $sourcePins=@(@('HubDotnetRuntimeSignatureAudit.cs',12409,'19cb29cd414bbb883a5f2b3721089bced52e04dccbe2347c306c02dfc5ebc830'),@('HubDotnetRuntimeSignatureCustody.cs',10970,'db589f6cf43eb102ca2e148627a4906f66e3cf71d7e4c7a0fe23a8e3a5dab747'))
   $sourcePath=[string[]]::new(2)
   for($i=0;$i -lt 2;$i++){
     $r=$sourcePins[$i];$p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing',$r[0])
@@ -399,10 +399,15 @@ try{
     if($ob.Category -cin @('selected-microsoft-publisher','selected-other-publisher')){
       Need ($ob.SelectedSignatureWindowsTrusted -and $ob.SignerSHA256 -cmatch '\A[a-f0-9]{64}\z' -and $ob.MicrosoftPublisher -eq ($ob.Category -ceq 'selected-microsoft-publisher'))
       $f=$ob.PublisherFacts
-      Need ($f -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}\z')
-      Need ($Matches[6] -ceq $ob.SignerSHA256)
+      Need ($f -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-nd([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-role[01]-chain[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}\z')
+      Need ($Matches[7] -ceq $ob.SignerSHA256)
       $facts.Add($f)
-      $trusted++;if($ob.MicrosoftPublisher){$ms++};$signers.Add($i.ToString([Globalization.CultureInfo]::InvariantCulture),[pscustomobject]@{bytes=0;sha=$ob.SignerSHA256})
+      if($ob.MicrosoftPublisher){
+        $expectedLeaf=if($i -eq 3){'b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c'}else{'35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae'}
+        Need ($ob.SignerSHA256 -ceq $expectedLeaf -and $f -ceq ('cn1-cm0-cw0-nd1-org1-om1-eku1-cs1-wc0-n3-self1-role1-chain1-leaf'+$expectedLeaf+'-issuer3dadfaf812dd1bbaef45834ccbd188f3cd97139e2ed1aca69c2dd63082142f8f-term847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61'))
+        $ms++
+      }
+      $trusted++;$signers.Add($i.ToString([Globalization.CultureInfo]::InvariantCulture),[pscustomobject]@{bytes=0;sha=$ob.SignerSHA256})
     }
     elseif($ob.Category -ceq 'selected-signer-ambiguous'){Need ($ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$trusted++;$facts.Add('none')}
     else{Need (-not $ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$facts.Add('none')}
@@ -420,13 +425,13 @@ try{
   foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
   Live;$zip.Dispose();$zip=$null;$archive.Dispose();$archive=$null;Live
   $signerSetSHA=SetDigest $signers 'HUB-DOTNET-SELECTED-SIGNERS-V1'
-  # This stricter pass criterion is only selected Windows-trusted publisher
-  # status, not an independent signer pin or whole runtime signature proof.
+  # This exact .NET CN + role leaf + independently corroborated CA chain criterion is selected Windows trust only.
+  # No independent leaf attestation or whole runtime signature proof.
   $phase='selected-verdict'
   if($trusted -ne 5 -or $ms -ne 5){
     Need ($facts.Count -eq 5);[Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_REFUSED phase=selected-verdict categories='+[string]::Join(',',$cats)+' publisherFacts='+[string]::Join(';',$facts));exit 1
   }
-  [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_MICROSOFT_TRUST_OK sha512=exact inventorySHA='+$manifestSHA+' selected=5 categories='+[string]::Join(',',$cats)+' trusted='+$trusted+' microsoft='+$ms+' signerSetSHA='+$signerSetSHA+' compilerSHA='+$compilerDigest+' independentSignerPin=false allRuntimeSignatures=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
+  [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_DOTNET_PINNED_TRUST_OK sha512=exact inventorySHA='+$manifestSHA+' selected=5 categories='+[string]::Join(',',$cats)+' trusted='+$trusted+' microsoft='+$ms+' signerSetSHA='+$signerSetSHA+' compilerSHA='+$compilerDigest+' roleLeafArchivePins=true independentCAPins=true independentSignerPin=false allRuntimeSignatures=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
 }catch{
   if($null -ne $holder){try{$holder.CloseRefused()}catch{}}
   foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
