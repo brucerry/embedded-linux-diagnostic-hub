@@ -314,9 +314,25 @@ try{
     $materializeDiag.role=$i;$materializeDiag.check='entry'
     Live;$r=$selected[$roles[$i]];$p=[IO.Path]::Combine($root,'runtime',$roles[$i].Replace('/',[string][char]92))
     $materializeDiag.check='raw-match';Need ($r.bytes -gt 0 -and $r.bytes -le 67108864 -and $r.raw.Length -eq $r.bytes -and (Digest $r.raw) -ceq $r.sha)
-    $materializeDiag.check='create-new';$f=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    # A fresh file's default owner is the token default owner, not necessarily
+    # the token user. Request WRITE_OWNER only on this create-new handle, with
+    # the original inherited DACL, and set the explicit current-user owner.
+    $materializeDiag.check='create-new'
+    $rights=[Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::ReadPermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership -bor [Security.AccessControl.FileSystemRights]::Synchronize
+    $f=[IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($p),[IO.FileMode]::CreateNew,$rights,[IO.FileShare]::None,65536,[IO.FileOptions]::None,$null)
     $written=$false
     try{
+      $materializeDiag.check='owner-acl-read'
+      $owner=[Security.Principal.WindowsIdentity]::GetCurrent().User
+      $system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18');Need ($owner -ne $system)
+      $acl=[IO.FileSystemAclExtensions]::GetAccessControl($f)
+      $unchangedSections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Group
+      $beforeAcl=$acl.GetSecurityDescriptorSddlForm($unchangedSections)
+      $materializeDiag.check='owner-set'
+      $acl.SetOwner($owner);[IO.FileSystemAclExtensions]::SetAccessControl($f,$acl)
+      $materializeDiag.check='owner-recheck'
+      $afterAcl=[IO.FileSystemAclExtensions]::GetAccessControl($f)
+      Need ($afterAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq $owner.Value -and $afterAcl.GetSecurityDescriptorSddlForm($unchangedSections) -ceq $beforeAcl)
       $materializeDiag.check='write';$f.Write($r.raw,0,$r.raw.Length)
       $materializeDiag.check='flush';$f.Flush($true)
       $materializeDiag.check='length';Need ($f.Length -eq $r.bytes);$written=$true
@@ -403,7 +419,7 @@ try{
   foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
   foreach($x in @($zip,$archive,$body,$response,$cancel,$client)){if($null -ne $x){try{$x.Dispose()}catch{}}}
   if($phase -ceq 'selected-materialize' -and $materializeDiag.role -ge 0 -and $materializeDiag.role -lt 5 -and
-    $materializeDiag.check -cin @('entry','raw-match','create-new','write','flush','length','close','acl-plain-path','acl-token','acl-read','acl-rules','acl-token-owner','acl-file-owner','acl-rule-count','acl-rule-match','acl-rule-inherited','acl-rule-allow','acl-rule-rights','acl-rule-inheritance','acl-rule-propagation','readback','readback-match','record')){
+    $materializeDiag.check -cin @('entry','raw-match','create-new','owner-acl-read','owner-set','owner-recheck','write','flush','length','close','acl-plain-path','acl-token','acl-read','acl-rules','acl-token-owner','acl-file-owner','acl-rule-count','acl-rule-match','acl-rule-inherited','acl-rule-allow','acl-rule-rights','acl-rule-inheritance','acl-rule-propagation','readback','readback-match','record')){
     $phase='selected-materialize-r'+$materializeDiag.role.ToString([Globalization.CultureInfo]::InvariantCulture)+'-'+$materializeDiag.check
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_REFUSED phase='+$phase);exit 1
