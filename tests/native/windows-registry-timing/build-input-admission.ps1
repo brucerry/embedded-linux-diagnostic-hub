@@ -1015,6 +1015,25 @@ function CheckNpmTarFirstCommentHeader([byte[]]$header){
   }
   $null=NpmTarAscii $header 265 32;$null=NpmTarAscii $header 297 32
 }
+function RefuseNpmTarFormatDiagnostic([byte[]]$header,$owner){
+  # Fixed header-window classification only, never admit a variant.
+  NeedNodeProof ($header.Length -eq 512)
+  $magic5=[Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar'
+  if($magic5 -and $header[262] -eq 0 -and $header[263] -eq 48 -and $header[264] -eq 48){$family='canonical'}
+  elseif($magic5 -and $header[262] -eq 32 -and $header[263] -eq 32 -and $header[264] -eq 0){$family='oldgnu'}
+  elseif(NpmTarZero $header 257 8){$family='v7candidate'}
+  elseif($magic5){$family='ustar5alternate'}
+  else{$family='other'}
+  if(NpmTarZero $header 500 12){$tail='tailzero'}
+  elseif((NpmTarZero $header 500 8) -and $header[508] -eq 116 -and $header[509] -eq 97 -and $header[510] -eq 114 -and $header[511] -eq 0){$tail='tailstar'}
+  else{$tail='tailother'}
+  $suffix=$family+'-'+$tail
+  if($family -ceq 'oldgnu'){
+    if(NpmTarZero $header 345 167){$suffix+='-extzero'}else{$suffix+='-extnonzero'}
+  }
+  $owner.phase=$owner.phase+'-'+$suffix
+  NeedNodeProof $false
+}
 function ReadNpmPhysicalTarDiagnostic($a,$archive){
   $owner=$a.owner;$d=$owner.npmTarData
   NeedNodeProof ($d.diagnosticMode -and -not $d.verified -and -not $d.physicalComplete)
@@ -1051,8 +1070,16 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       $expected=NpmTarOctal $header 148 8;$sum=0L
       for($i=0;$i -lt 512;$i++){if($i -ge 148 -and $i -lt 156){$sum+=32}else{$sum+=$header[$i]}}
       NeedNodeProof ($sum -eq $expected)
-      $owner.phase='npm-tar-format'
-      NeedNodeProof ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar' -and $header[262] -eq 0 -and $header[263] -eq 48 -and $header[264] -eq 48 -and (NpmTarZero $header 500 12))
+      $owner.phase='npm-tar-format-magic'
+      if(-not ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar')){RefuseNpmTarFormatDiagnostic $header $owner}
+      $owner.phase='npm-tar-format-terminator'
+      if(-not ($header[262] -eq 0)){RefuseNpmTarFormatDiagnostic $header $owner}
+      $owner.phase='npm-tar-format-version-major'
+      if(-not ($header[263] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
+      $owner.phase='npm-tar-format-version-minor'
+      if(-not ($header[264] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
+      $owner.phase='npm-tar-format-reserved-tail'
+      if(-not (NpmTarZero $header 500 12)){RefuseNpmTarFormatDiagnostic $header $owner}
       $owner.phase='npm-tar-type'
       $type=[int]$header[156]
       if($type -eq 103){
