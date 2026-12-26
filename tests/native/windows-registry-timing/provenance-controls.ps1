@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','NpmTarProjectPath')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -152,5 +152,34 @@ try{
   Refuse {NpmTarPrefix $bad $phaseOwner};Need ($phaseOwner.phase -ceq 'npm-tar-prefix-timestamp-atime')
   $bad=[byte[]]($old.Clone());$bad[499]=65
   Refuse {NpmTarPrefix $bad $phaseOwner};Need ($phaseOwner.phase -ceq 'npm-tar-prefix-timestamp-ctime')
+  # Pure projected root controls; no real archive bytes.
+  function RootModel{[pscustomobject]@{rootName=$null;rootSeen=$false}}
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'synthetic/package.json' $false 1 $phaseOwner
+  Need (-not $p.rootEntry -and $p.relative -ceq 'package.json' -and $m.rootName -ceq 'synthetic')
+  $p=NpmTarProjectPath $m 'synthetic/sub/' $true 0 $phaseOwner
+  Need (-not $p.rootEntry -and $p.relative -ceq 'sub')
+  $p=NpmTarProjectPath $m 'synthetic/' $true 0 $phaseOwner
+  Need ($p.rootEntry -and $p.relative -ceq '' -and $m.rootSeen)
+  Refuse {NpmTarProjectPath $m 'synthetic' $true 0 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'mixed/package.json' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'Synthetic/package.json' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'synthetic/../escape' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'synthetic//escape' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'synthetic/node_modules/x' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'synthetic/sub//' $true 0 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'synthetic/sub/' $false 0 $phaseOwner}
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'other' $true 0 $phaseOwner
+  Need ($p.rootEntry -and $m.rootSeen -and $m.rootName -ceq 'other')
+  $p=NpmTarProjectPath $m 'other/package.json' $false 1 $phaseOwner
+  Need (-not $p.rootEntry -and $p.relative -ceq 'package.json')
+  foreach($badRoot in @('/package.json','./package.json','../package.json','NUL/package.json','trailing./package.json','bad:root/package.json','bad\root/package.json',('a'*256+'/package.json'))){
+    $m=RootModel;Refuse {NpmTarProjectPath $m $badRoot $false 1 $phaseOwner}
+  }
+  $m=RootModel;Refuse {NpmTarProjectPath $m 'other' $false 0 $phaseOwner}
+  $m=RootModel;Refuse {NpmTarProjectPath $m 'other/' $false 0 $phaseOwner}
+  $m=RootModel;Refuse {NpmTarProjectPath $m 'other/' $true 1 $phaseOwner}
+  $m=RootModel;Refuse {NpmTarProjectPath $m 'other//' $true 0 $phaseOwner}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

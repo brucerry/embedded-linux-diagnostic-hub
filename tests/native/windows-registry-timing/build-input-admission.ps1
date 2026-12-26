@@ -467,6 +467,38 @@ function NpmTarDirectory($m,[string]$rel,[bool]$explicit){
   if($explicit){NeedNodeProof ($m.explicitDirs.Add($rel))}
   NeedNodeProof ($m.files.Count+$m.dirs.Count -le 30000)
 }
+function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
+  # Pacote strip:1, narrowed to one safe ordinal root per archive.
+  $owner.phase='npm-tar-path-root'
+  $slash=$name.IndexOf('/')
+  $root=if($slash -lt 0){$name}else{$name.Substring(0,$slash)}
+  NeedNodeProof ($root.Length -gt 0 -and $root.Length -le 255)
+  ValidateNodeZipName $root $owner
+  $owner.phase='npm-tar-path-root-uniform'
+  if($null -eq $m.rootName){$m.rootName=$root}
+  NeedNodeProof ([string]::Equals($m.rootName,$root,[StringComparison]::Ordinal))
+  if($slash -lt 0 -or $slash -eq ($name.Length-1)){
+    $owner.phase='npm-tar-path-root-entry'
+    NeedNodeProof ($isDir -and $size -eq 0 -and -not $m.rootSeen)
+    $m.rootSeen=$true
+    return [pscustomobject]@{rootEntry=$true;relative=''}
+  }
+  $rel=$name.Substring($slash+1)
+  if($isDir -and $rel.EndsWith('/')){$rel=$rel.Substring(0,$rel.Length-1)}
+  $owner.phase='npm-tar-path-empty'
+  NeedNodeProof ($rel.Length -gt 0)
+  $owner.phase='npm-tar-path-terminal'
+  NeedNodeProof (-not $rel.EndsWith('/'))
+  $owner.phase='npm-tar-path-length'
+  NeedNodeProof ($rel.Length -le 1024)
+  $owner.phase='npm-tar-path-reserved'
+  NeedNodeProof ($rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+  $owner.phase='npm-tar-path-windows'
+  ValidateNodeZipName $rel $owner
+  $owner.phase='npm-tar-path-depth'
+  $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
+  return [pscustomobject]@{rootEntry=$false;relative=$rel}
+}
 function ReadNpmPhysicalTar($a,$archive){
   $owner=$a.owner;$d=$owner.npmTarData
   CheckNpmArchiveRow $archive;BuildInputLive $a
@@ -477,7 +509,7 @@ function ReadNpmPhysicalTar($a,$archive){
   $context.gzip=[IO.Compression.GZipStream]::new($archive.stream,[IO.Compression.CompressionMode]::Decompress,$true)
   $m=[pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
     dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);explicitDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);
-    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootSeen=$false}
+    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootName=$null;rootSeen=$false}
   try{
     $header=[byte[]]::new(512);$buf=[byte[]]::new(65536)
     while($true){
@@ -520,25 +552,9 @@ function ReadNpmPhysicalTar($a,$archive){
       $size=NpmTarOctal $header 124 12 $owner
       $owner.phase='npm-tar-size'
       NeedNodeProof ($size -ge 0 -and $size -le 134217728 -and (-not $isDir -or $size -eq 0))
-      if($isDir -and ($name -ceq 'package/' -or $name -ceq 'package')){
-        NeedNodeProof (-not $m.rootSeen);$m.rootSeen=$true;continue
-      }
-      $owner.phase='npm-tar-path-root'
-      NeedNodeProof ($name.StartsWith('package/',[StringComparison]::Ordinal))
-      $rel=$name.Substring(8)
-      if($isDir -and $rel.EndsWith('/')){$rel=$rel.Substring(0,$rel.Length-1)}
-      $owner.phase='npm-tar-path-empty'
-      NeedNodeProof ($rel.Length -gt 0)
-      $owner.phase='npm-tar-path-terminal'
-      NeedNodeProof (-not $rel.EndsWith('/'))
-      $owner.phase='npm-tar-path-length'
-      NeedNodeProof ($rel.Length -le 1024)
-      $owner.phase='npm-tar-path-reserved'
-      NeedNodeProof ($rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
-      $owner.phase='npm-tar-path-windows'
-      ValidateNodeZipName $rel $owner
-      $owner.phase='npm-tar-path-depth'
-      $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
+      $projected=NpmTarProjectPath $m $name $isDir $size $owner
+      if($projected.rootEntry){continue}
+      $rel=$projected.relative;$parts=$rel.Split('/')
       $owner.phase='npm-tar-path-implied-directory'
       for($i=1;$i -lt $parts.Length;$i++){NpmTarDirectory $m ($parts[0..($i-1)] -join '/') $false}
       $owner.phase='npm-tar-member'
