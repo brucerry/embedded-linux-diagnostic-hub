@@ -7,7 +7,14 @@ import re
 import stat
 import struct
 ACTIVE = False
-ANCESTRY_ACTIVE = True
+ANCESTRY_ACTIVE = False
+PARTIAL_ACTIVE = True
+PARTIAL_PRESENT=("cc","gcc","gcc13","cc1-13","collect2-13","lto-plugin-13","as","ld","ar","ranlib","python3","loader","libc-runtime","crt-start","crt-init","crt-fini","crt-gcc-start","crt-gcc-end","libgcc-static","libc-link-script","libc-static","header-stdio","header-stdint","header-stdlib","header-string","header-assert","header-limits","header-libc-start","header-gcc-stdint","header-gcc-limits","cmake-local-module",)
+PARTIAL_EXCLUDED={"cmake-distro":("absent",None),"ninja-distro":("absent",None),
+                  "cmake-local":("refused","dir-ancestor-2-group-write"),
+                  "ninja-local":("refused","dir-ancestor-2-group-write"),
+                  "cmake-distro-module":("refused","dir-ancestor-1-group-write")}
+PARTIAL_IMAGE="20261129.29.1"
 CAP=64*1024*1024
 TOTAL=256*1024*1024
 DIR=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
@@ -85,8 +92,13 @@ def capture_named(kind,phase,role,d,n,s,ds,p,i,chain,topology,raw_link=None,deri
         need(os.readlink(n,dir_fd=d)==raw_link,"capture-link")
     need(ds==stamp(os.fstat(d)) and stamp(s)==stamp(named(d,n)),"capture-identity")
     return (kind,role,phase,p,i,n,ds,stamp(s),tuple(chain),tuple(topology),raw_link,derived)
-def locate(path,cap,role,metadata_only=False):
+def locate(path,cap,role,metadata_only=False,expected_metadata=None):
     need(permitted(path,role),"fixed-path")
+    if expected_metadata is not None:
+        need(PARTIAL_ACTIVE and not ACTIVE and not ANCESTRY_ACTIVE and not metadata_only
+             and role in PARTIAL_PRESENT and type(expected_metadata) is tuple
+             and len(expected_metadata)==12 and expected_metadata[:3]==("present",role,""),
+             "partial-open-gate")
     chain=[];visited={path};topology=[];p=path
     while True:
         need(len(chain)<=8 and permitted(p,role),"link-scope")
@@ -145,7 +157,7 @@ def locate(path,cap,role,metadata_only=False):
                         raise Refusal(phase)
                     visited.add(redirect)
                     entry=(p,"/"+"/".join(parts[:i+1]),stamp(s),target)
-                    chain.append(entry+(raw_target,) if metadata_only else entry);break
+                    chain.append(entry+(raw_target,) if metadata_only or expected_metadata is not None else entry);break
                 if i+1<len(parts):
                     try: parent_ok(s,role,"ancestor-"+str(i))
                     except Refusal as e:
@@ -167,6 +179,9 @@ def locate(path,cap,role,metadata_only=False):
                     raise Refusal("file")
                 if metadata_only:
                     return capture_named("present","",role,d,n,s,ds,p,i,chain,topology)
+                if expected_metadata is not None:
+                    need(capture_named("present","",role,d,n,s,ds,p,i,chain,topology)==expected_metadata,
+                         "partial-preopen-identity")
                 f=os.open(n,FILE,dir_fd=d)
                 try:
                     need(stamp(s)==stamp(os.fstat(f))==stamp(named(d,n)) and
@@ -351,12 +366,13 @@ def observe(imageos,imageversion):
     finally:close_all(fds)
     return receipt
 
-def ancestry_preflight(imageos,imageversion):
-    need(ANCESTRY_ACTIVE and not ACTIVE,"ancestry-dormant")
+def ancestry_preflight(imageos,imageversion,partial=False):
+    need(not ACTIVE and ((ANCESTRY_ACTIVE and not PARTIAL_ACTIVE and partial is False) or
+         (PARTIAL_ACTIVE and not ANCESTRY_ACTIVE and partial is True)),"ancestry-dormant")
     need(os.name=="posix" and os.getuid()!=0 and imageos=="ubuntu24" and
          bool(re.fullmatch(r"[0-9]{8}\.[0-9]+\.[0-9]+",imageversion)),"runner-image")
     need(len(ROLES)==36 and len({x[0] for x in ROLES})==36,"fixed-roles")
-    notes=[];refused=0;absent=0;present=0
+    notes=[];refused=0;absent=0;present=0;snapshots={}
     for role,path,kind in ROLES:
         try:
             result=locate(path,CAP,role,metadata_only=True)
@@ -365,6 +381,7 @@ def ancestry_preflight(imageos,imageversion):
                  type(fresh) is tuple and result==fresh,"ancestry-recheck-"+role)
         except BaseException:
             raise Refusal("ancestry-abort-"+role) from None
+        if partial:snapshots[role]=result
         state,_,phase,*_=result
         if state=="absent" and phase=="":
             if role in LIBEXEC:
@@ -389,9 +406,76 @@ def ancestry_preflight(imageos,imageversion):
         else:
             raise Refusal("ancestry-abort-"+role)
     need(len(notes)==36 and refused+absent+present==36,"ancestry-count")
-    return {"imageOS":imageos,"imageVersion":imageversion,"roles":notes,
+    receipt={"imageOS":imageos,"imageVersion":imageversion,"roles":notes,
             "candidateRoles":36,"metadataPresent":present,"absent":absent,"refused":refused,
             "normalDescriptorClosure":True,"exactTypedRepeatForEveryRole":True,"ancestryOnly":True,
             "finalFileContentRead":False,"finalFileDescriptorHeld":False,"stockMetadataRead":False,
             "toolchainProvenance":False,"loaderResolutionProved":False,
             "configure":False,"compile":False,"fixture":False,"qualification":False,"release":False}
+    if partial:return receipt,snapshots
+    return receipt
+
+def observe_partial31(imageos,imageversion):
+    need(PARTIAL_ACTIVE and not ACTIVE and not ANCESTRY_ACTIVE,"partial-dormant")
+    need(imageos=="ubuntu24" and imageversion==PARTIAL_IMAGE,"partial-image")
+    need(len(PARTIAL_PRESENT)==31 and len(set(PARTIAL_PRESENT))==31
+         and set(PARTIAL_PRESENT).isdisjoint(PARTIAL_EXCLUDED)
+         and set(PARTIAL_PRESENT)|set(PARTIAL_EXCLUDED)=={x[0] for x in ROLES},
+         "partial-role-roster")
+    pre,snapshots=ancestry_preflight(imageos,imageversion,partial=True)
+    expected=[]
+    for name,path,kind in ROLES:
+        if name in PARTIAL_PRESENT:
+            expected.append({"role":name,"state":"metadata-present"})
+        else:
+            state,reason=PARTIAL_EXCLUDED[name]
+            row={"role":name,"state":state}
+            if reason is not None:row["reason"]=reason
+            expected.append(row)
+    need(pre["roles"]==expected and pre["metadataPresent"]==31 and pre["absent"]==2
+         and pre["refused"]==3 and pre["exactTypedRepeatForEveryRole"] is True
+         and pre["normalDescriptorClosure"] is True and pre["finalFileContentRead"] is False
+         and pre["qualification"] is False and set(snapshots)=={x[0] for x in ROLES},
+         "partial-exact36-state")
+    fds=[];items=[];notes=[];total=0;unique={}
+    try:
+        for name,path,kind in ROLES:
+            if name not in PARTIAL_PRESENT:continue
+            snap=snapshots[name]
+            need(type(snap) is tuple and len(snap)==12 and snap[:3]==("present",name,""),
+                 "partial-snapshot")
+            need(locate(path,CAP,name,metadata_only=True)==snap,"partial-immediate-recheck")
+            r=locate(path,CAP,name,expected_metadata=snap)
+            need(r is not None,"partial-open-missing")
+            canonical,chain,fd,st=r;fds.append(fd)
+            need(canonical==snap[3] and chain==(snap[8],snap[9]) and st==snap[7]
+                 and st==stamp(os.fstat(fd)),"partial-open-snapshot")
+            size=st[6];key=(st[0],st[1])
+            if key not in unique:
+                total+=size;need(total<=TOTAL,"total")
+                unique[key]=(size,hash_file(fd,size))
+            size0,sha=unique[key];need(size==size0 and st==stamp(os.fstat(fd)),"first-hash")
+            q={"role":name,"present":True,"canonicalSystemPath":canonical,"symlinks":len(chain[0]),
+               "bytes":size,"sha256":sha}
+            if kind=="elf":q["elf"]=elf(fd,size,name)
+            items.append((name,path,canonical,chain,fd,st,sha,snap));notes.append(q)
+        need(len(items)==31 and tuple(x[0] for x in items)==PARTIAL_PRESENT,"partial-closure")
+        for role,path,canonical,chain,fd,st,sha,snap in items:
+            need(st==stamp(os.fstat(fd)) and hash_file(fd,st[6])==sha
+                 and st==stamp(os.fstat(fd)),"held-recheck")
+            need(locate(path,CAP,role,metadata_only=True)==snap,"partial-final-metadata")
+            fresh=locate(path,CAP,role,expected_metadata=snap)
+            need(fresh is not None,"fresh-missing")
+            nc,nch,nfd,nst=fresh
+            try:need(nc==canonical and nch==chain and nst==st and stamp(os.fstat(nfd))==st,"fresh-identity")
+            finally:os.close(nfd)
+        receipt={"imageOS":imageos,"imageVersion":imageversion,"priorExact36StateRepeat":True,
+                 "partialRoles":31,"excludedRoles":[row for row in expected if row["role"] in PARTIAL_EXCLUDED],
+                 "uniqueFiles":len(unique),"uniqueFileBytes":total,"roles":notes,
+                 "exactTypedMetadataPreopen":True,"heldRecheck":True,
+                 "fullObserverActive":False,"stockMetadataRead":False,
+                 "runtimeExecuted":False,"compilerExecuted":False,"packageSignatureVerified":False,
+                 "toolchainProvenance":False,"loaderResolutionProved":False,"fullHeaderClosure":False,
+                 "configure":False,"compile":False,"fixture":False,"qualification":False,"release":False}
+    finally:close_all(fds)
+    return receipt
