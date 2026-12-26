@@ -1,0 +1,112 @@
+name: Windows stock header physical custody helper compile only (dormant)
+on:
+    push:
+        branches: [ci/v060-windows-registration-abi8-header-physical-compile-20261226]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-abi8-header-physical-compile-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.actor == 'brucerry' && github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml@refs/heads/ci/v060-windows-registration-abi8-header-physical-compile-20261226' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-abi8-header-physical-compile-20261226' && github.run_attempt == 1 && true }}
+        runs-on: windows-latest
+        timeout-minutes: 7
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-abi8-header-physical-compile-20261226' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_ACTOR -cne 'brucerry' -or $env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registration-abi8-header-physical-compile-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_MSVC_STOCK_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_MSVC_STOCK_HOST_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 6
+                  persist-credentials: false
+                  submodules: false
+                  lfs: false
+                  path: registration-abi8-header-physical-compile-${{ github.run_id }}-1
+            - name: Exact parent, added source and raw frozen role pins
+              shell: bash
+              working-directory: registration-abi8-header-physical-compile-${{ github.run_id }}-1
+              run: |
+                  set -euo pipefail
+                  trap 'echo HUB_MSVC_STOCK_SOURCE_REFUSED' ERR
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 211a00178cab8aadf887bfa6f95eca05512d441a
+                  test "$(git rev-parse HEAD^1^{tree})" = c443b55de10fec3548f1baf6145f5ec8c0f62798
+                  test "$(git rev-parse HEAD~2)" = a73d87434f6b335a3298efd8d4e7aac729e6cf4f
+                  test "$(git rev-parse HEAD~2^{tree})" = d28e596eb433d6490d2adbdab6b7b08eb6f7d247
+                  test "$(git rev-parse HEAD~3)" = 5100a53d4e668e991684e115292fe736988f35db
+                  test "$(git rev-parse HEAD~3^{tree})" = bd7d3aeb920235716dc1fd9aa8e7258e9cb5a368
+                  test "$(git rev-parse HEAD~4)" = 56c4b537c45725cf0a196d1e23a33e6e6ef5ff4a
+                  test "$(git rev-parse HEAD~4^{tree})" = 4343a454c149b79352ff07d24ee98e21d610e4cd
+                  test "$(git rev-parse HEAD~5)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse HEAD~5^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  expected="$(printf 'A\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml' 'tests/native/windows-registration-abi8-header-physical-compile/HubMsvcHeaderPhysicalCustody.cs' 'tests/native/windows-registration-abi8-header-physical-compile/compile-only.ps1')"
+                  test "$(git diff-tree --no-commit-id --name-status --no-renames -r HEAD^ HEAD)" = "$expected"
+                  pin() {
+                    test "$(git ls-tree HEAD -- "$1")" = "$(printf '100644 blob %s\t%s' "$2" "$1")"
+                    test "$(git hash-object --no-filters -- "$1")" = "$2"
+                    test "$(wc -c < "$1" | tr -d ' ')" = "$3"
+                    test "$(sha256sum "$1" | cut -d' ' -f1)" = "$4"
+                  }
+                  pin 'tests/native/windows-registration-abi8-header-physical-compile/HubMsvcHeaderPhysicalCustody.cs' '741255ba352630dfc2b70851ac52c9839e733938' '12419' '1d8f37f553981dbfdad1b61b4315fd8e30e57101e8c96d15d6133ab1e4dbbd12'
+                  pin 'tests/native/windows-registration-abi8-header-physical-compile/compile-only.ps1' 'f624adc286f0fd263c20fde85730d72e2bb206fa' '13176' '0635fa8af2516a94cb5a5a70632b9e244d6c6d454cc19b1bafa5dff1dc1e47e2'
+                  pin '.github/workflows/v060-windows-registration-abi8-stock-provenance.yml' '05db0fe15e4de8410119e68d160d313c251627c7' '9047' '3dcbd831cebd7a22197a1f74019ece071f9bc32ebd3e1b4e5fa5b20b1bc94a9e'
+                  pin 'tests/native/windows-registration-abi8-stock-provenance/HubMsvcStockSignatureObservation.cs' '5cb2ba7a0fba62804bf929a14e68a63c22c4930d' '12707' 'a604e238cd6bef304325ef0ca486d45e4271305b3cc82c38ddf829dfc9f645cd'
+                  pin 'tests/native/windows-registration-abi8-stock-provenance/observe.ps1' '0ffc84c2665973ffa8ceeb1d3540371c91743867' '18458' 'eef9cbaa275cc632f7a4678a134a20b7e0affb36cd286297e965fb73c895e613'
+                  pin '.github/workflows/v060-windows-registration-abi8-stock-provenance-compile.yml' '1129b88cd4b64b673085f4f738bed37eb148845c' '8353' '25b18a8625197f87af3ade08f5b9f2018399265d0719d6e9d14c0de893892a78'
+                  pin 'tests/native/windows-registration-abi8-stock-provenance-compile/HubMsvcStockSignatureObservation.cs' 'e7982e6970b60be2b23546bd785d2004993864c4' '12708' 'ac3cafb198306b117522e84bceb27011a6792d363091c28a804c23d55360cc7a'
+                  pin 'tests/native/windows-registration-abi8-stock-provenance-compile/compile-only.ps1' '185f95bf6cba61c9c324238b6b469d2572e392b2' '12710' '765df956b9ccde00fe9f78c3b6a6118dcdf8ca4a4542d5d230a4b082409861be'
+                  pin '.github/workflows/v060-windows-registration-abi8-header-catalog-compile.yml' 'f374aa48a65d863052aa882d65c0a81d266c40a8' '10030' '4cbb70dbad66ef5124380e5fe7db4e630fdd6e801cca2931e6373fffe300b086'
+                  pin 'tests/native/windows-registration-abi8-header-catalog-compile/HubMsvcHeaderCatalogLookup.cs' 'd4d6ff16fb2082386142a79eb7f9b8b1c2a0a26c' '10093' '4425a8be1b0e61255d9582abd1fa9b2c4f8fc5f5cdfe12dd8b9083fca4cf74cb'
+                  pin 'tests/native/windows-registration-abi8-header-catalog-compile/compile-only.ps1' '67a374a1d15abf0477727c2b7a9f93f0003a3a29' '12926' 'd98c948f1ee3333405554adfde1c9cf91b7b878d75fc2d49cd75dd410f7366bd'
+                  pin 'tests/native/windows-installer-authority/authority.cc' '8e0abfdf5ae4a6aa177f61bba59e709674b25216' '105343' 'c9618de306b75cdd0a1303ac35125e43415745eb57d7b08636ec734cc3763788'
+                  pin 'tests/native/windows-installer-authority/binding.gyp' 'e8169042d1a2c7e2a472cc5f362dd5a5ae24b277' '779' 'c11ac2f295a59e2fd16dca8b1bebc3b6e86889eddb4ae4429d47c1ede5bb0917'
+                  pin 'tests/native/windows-registration-abi8-derived34/selection.def' 'd526a99c0c0548e8c597740d387e1159dd5c7c3c' '753' '514ffbc91e36acdaf8e9d5dd52421ea296601cc94ae782cce38b278e9bb98c73'
+                  test "$(git hash-object --no-filters -- '.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml')" = "$(git rev-parse 'HEAD:.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml')"
+                  test "$(git ls-tree HEAD -- '.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml')" = "$(printf '100644 blob %s\t%s' "$(git rev-parse 'HEAD:.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml')" '.github/workflows/v060-windows-registration-abi8-header-physical-compile.yml')"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  echo HUB_MSVC_STOCK_SOURCE_OK qualification=false
+            - name: Compile inert header physical custody helper and inspect metadata only
+              if: ${{ true }}
+              timeout-minutes: 4
+              working-directory: registration-abi8-header-physical-compile-${{ github.run_id }}-1
+              run: |
+                  $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+                  try{
+                    $root=[IO.Path]::GetFullPath([IO.Path]::Combine($env:GITHUB_WORKSPACE,('registration-abi8-header-physical-compile-'+$env:GITHUB_RUN_ID+'-1')))
+                    if((Get-Location).ProviderPath -cne $root){throw 'root'}
+                    $env:GITHUB_WORKSPACE=$root
+                    $path=[IO.Path]::Combine($root,'tests','native','windows-registration-abi8-header-physical-compile','compile-only.ps1')
+                    if(-not [IO.File]::Exists($path)){throw 'script'}
+                    $global:LASTEXITCODE=-1
+                    & $path
+                    if($global:LASTEXITCODE -notin @(0,1)){throw 'exit'}
+                    exit $global:LASTEXITCODE
+                  }catch{[Console]::WriteLine('HUB_MSVC_STOCK_WRAPPER_REFUSED');exit 1}
