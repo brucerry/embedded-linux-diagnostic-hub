@@ -14,6 +14,8 @@ public sealed class HubDotnetFullRuntimeSignatureCustody {
  const uint RA=0x80,GR=0x80000000,SR=1,SW=2,OPEN=3,REPARSE=0x00200000,BACKUP=0x02000000;
  const uint DIR=0x10,RP=0x400,VOLUME_GUID=1;
  static readonly bool FullRuntimeSignatureCustodyApproved=true;
+ // Separate runtime launch role comparison remains dormant; no process or runtime admission.
+ static readonly bool RuntimeLaunchRoleObservationApproved=false;
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
  static extern SafeFileHandle CreateFileW(string p,uint access,uint sharing,IntPtr security,uint disposition,uint flags,IntPtr template);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
@@ -40,7 +42,7 @@ public sealed class HubDotnetFullRuntimeSignatureCustody {
  readonly Dictionary<string,HashSet<string>> roster=new Dictionary<string,HashSet<string>>(StringComparer.Ordinal);
  readonly HashSet<string> allIds=new HashSet<string>(StringComparer.Ordinal);
  string root,drive,guid;uint serial;
- bool begun,observed,closed;long until;
+ bool begun,observed,closed,allKnownObserved;long until;
  public string LastPhase {get;private set;}="entry";
  string[] admittedPaths,admittedKinds;
  static void Need(bool ok){if(!ok)throw new InvalidOperationException("Full runtime data custody refused.");}
@@ -178,9 +180,37 @@ public sealed class HubDotnetFullRuntimeSignatureCustody {
    }finally{q.H.Dispose();}
    Map();
   }
-  LastPhase="post-signature-stable";Need(k==peCount);Stable();observed=true;LastPhase="complete";return result;
+  LastPhase="post-signature-stable";Need(k==peCount);Stable();
+  int nativeKnown=0,managedKnown=0,seen=0;bool everyKnown=true;
+  for(int i=0;i<admittedPaths.Length;i++){
+   if(admittedKinds[i]=="data")continue;
+   var o=result[seen++];bool known=o!=null&&Eq(o.Category,"selected-microsoft-publisher")&&o.SelectedSignatureWindowsTrusted&&o.MicrosoftPublisher&&!o.IndependentSignerPin&&!o.RuntimeQualified;
+   everyKnown=everyKnown&&known;
+   if(known&&admittedKinds[i]=="native")nativeKnown++;
+   if(known&&admittedKinds[i]=="managed")managedKnown++;
+  }
+  allKnownObserved=everyKnown&&seen==188&&nativeKnown==16&&managedKnown==172;
+  observed=true;LastPhase="complete";return result;
  }
  public bool Observed {get{return observed&&!closed;}}
+ // The existing caller must still independently enforce the exact selected/extra role facts and strict counts.
+ // No caller-supplied success boolean, arbitrary path discovery or loaded-memory claim.
+ public void CheckRuntimeLaunchNamedImage(string actualNamedImage){
+  Need(RuntimeLaunchRoleObservationApproved&&Observed&&allKnownObserved);Stable();
+  string expected=root+@"\runtime\dotnet.exe";Pin p=FixedPin(expected);
+  Need(!p.Directory&&Fold(Local(actualNamedImage),expected));CheckDos(p,actualNamedImage);Stable();
+ }
+ public void CheckRuntimeLaunchRoleIndices(int[] nativeIndices,int[] managedIndices){
+  Need(RuntimeLaunchRoleObservationApproved&&Observed&&allKnownObserved);
+  Need(nativeIndices!=null&&managedIndices!=null&&nativeIndices.Length>0&&nativeIndices.Length<=16&&managedIndices.Length>0&&managedIndices.Length<=172);
+  int before=-1;foreach(int i in nativeIndices){Need(i>before&&i<admittedPaths.Length&&Eq(admittedKinds[i],"native"));before=i;}
+  before=-1;foreach(int i in managedIndices){Need(i>before&&i<admittedPaths.Length&&Eq(admittedKinds[i],"managed"));before=i;}
+  Stable();
+  foreach(int i in nativeIndices){string dos=root+"\\"+admittedPaths[i];CheckDos(FixedPin(dos),dos);}
+  foreach(int i in managedIndices){string dos=root+"\\"+admittedPaths[i];CheckDos(FixedPin(dos),dos);}
+  Stable();
+ }
+
  public void CloseAfterObservation(){Need(Observed);Stable();Close();}
  public void CloseRefused(){Need(begun&&!closed);observed=false;Close();}
  void Close(){for(int i=held.Count-1;i>=0;i--){held[i].H.Dispose();Need(held[i].H.IsClosed);}held.Clear();known.Clear();allIds.Clear();roster.Clear();admittedPaths=null;admittedKinds=null;closed=true;}

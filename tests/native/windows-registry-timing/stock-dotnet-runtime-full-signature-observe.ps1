@@ -410,7 +410,7 @@ try{
   Need ($materializedTotal -eq $total)
   $phase='full-signature-compiler-source'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
-  $sourcePins=@(@('HubDotnetFullRuntimeSignatureAudit.cs',15201,'babfaf37a5d83ac128546ae2518762656c61cf95f52cd1ede2fcb9296d04e590'),@('HubDotnetFullRuntimeSignatureCustody.cs',13971,'b8a80b19dbe2b18465ad9cc13b9fd8458833998b28cd60b8c62b92c4ceb64399'))
+  $sourcePins=@(@('HubDotnetFullRuntimeSignatureAudit.cs',15201,'babfaf37a5d83ac128546ae2518762656c61cf95f52cd1ede2fcb9296d04e590'),@('HubDotnetFullRuntimeSignatureCustody.cs',16050,'7d815ab2839ca86c1f3616ac5d24ea103d491857a46705dcf15a32b89bf7114c'))
   $sourcePath=[string[]]::new(2)
   for($i=0;$i -lt 2;$i++){
     $r=$sourcePins[$i];$p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing',$r[0])
@@ -511,15 +511,18 @@ try{
   $phase='archive-readback'
   Live;$archive.Position=0
   Need ($archive.Length -eq $size -and [Convert]::ToHexString([Security.Cryptography.SHA512]::HashData($archive)).ToLowerInvariant() -ceq $expected);Live
+  $phase='full-signature-verdict'
+  $n=[Collections.Generic.List[string]]::new();$m=[Collections.Generic.List[string]]::new()
+  foreach($cat in $categories){$n.Add($counts['native/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture));$m.Add($counts['managed/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture))}
+  $vector=' categories=known-pinned,unknown-leaf,known-pin-refused,unsigned,revocation-unverified,root-untrusted,digest-invalid,other-refused,selected-signer-ambiguous native='+[string]::Join(',',$n)+' managed='+[string]::Join(',',$m)+' selected='+$selectedAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)+' exactExtra='+$extraAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)
+  $strictCombinedCoverage=-not ($counts['native/known-pinned'] -ne 16 -or $counts['managed/known-pinned'] -ne 172 -or $selectedAccepted -ne 5 -or $extraAccepted -ne 5)
+  # No runtime launch: a future separately reviewed caller may progress only if strict coverage is true while holders remain open.
   $phase='normal-close'
   $holder.CloseAfterObservation();Need (-not $holder.Observed);$holder=$null
   foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
   Live;$zip.Dispose();$zip=$null;$archive.Dispose();$archive=$null;Live
   $phase='full-signature-verdict'
-  $n=[Collections.Generic.List[string]]::new();$m=[Collections.Generic.List[string]]::new()
-  foreach($cat in $categories){$n.Add($counts['native/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture));$m.Add($counts['managed/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture))}
-  $vector=' categories=known-pinned,unknown-leaf,known-pin-refused,unsigned,revocation-unverified,root-untrusted,digest-invalid,other-refused,selected-signer-ambiguous native='+[string]::Join(',',$n)+' managed='+[string]::Join(',',$m)+' selected='+$selectedAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)+' exactExtra='+$extraAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)
-  if($counts['native/known-pinned'] -ne 16 -or $counts['managed/known-pinned'] -ne 172 -or $selectedAccepted -ne 5 -or $extraAccepted -ne 5){
+  if(-not $strictCombinedCoverage){
     [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase=full-signature-verdict'+$vector);exit 1
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_COVERAGE_OK sha512=exact inventorySHA='+$manifestSHA+' files='+$fileCount+$vector+' compilerSHA='+$compilerDigest+' allPECacheOnlyKnownLeafChain=true independentLeafAttestation=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
