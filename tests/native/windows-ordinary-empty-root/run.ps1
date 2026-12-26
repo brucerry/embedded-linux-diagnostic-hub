@@ -1,7 +1,7 @@
 # Dormant isolated hosted standard account, one ordinary controller / empty-root diagnostic.
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerOrdinaryControllerHostApproved=$false
+$ownerOrdinaryControllerHostApproved=$true
 if(-not $ownerOrdinaryControllerHostApproved){[Console]::WriteLine('HUB_ORDINARY_HOST_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'host-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
@@ -69,9 +69,9 @@ try{
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
         $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF))
-  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 'cf78573301a9f8e59551eecd0d46116e61be93e4e560dd52b7148d1c3e9cce57'
+  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13638 '30c842edf8e22211bf401f4ded3694b32e3943d235dfd6f69f22d56ccee22620'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 22074 '7b2c5418d757d9d8852d0c24e2a6361e436e358905fead62096a9c45243b6fcb'
+  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 22073 '67be5fcfb4fc5966750a70a0dd6d8432b7529206cf7dd23f184f637bf5d9c220'
   $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 22677 'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
@@ -123,7 +123,7 @@ try{
   Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
   $phase='stage-pin'
-  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('cf78573301a9f8e59551eecd0d46116e61be93e4e560dd52b7148d1c3e9cce57'));Live
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13638),[string[]]@('30c842edf8e22211bf401f4ded3694b32e3943d235dfd6f69f22d56ccee22620'));Live
   Live;$pin.CaptureExactStageSecurity($owner.Value,$sid,$deadline);Live
   $pin.Recheck();VerifyStageAcl
   $phase='controller-config'
