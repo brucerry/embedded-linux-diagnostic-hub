@@ -395,24 +395,36 @@ function NpmTarZero([byte[]]$buf,[int]$offset,[int]$count){
   for($i=$offset;$i -lt $offset+$count;$i++){if($buf[$i] -ne 0){return $false}}
   return $true
 }
-function NpmTarAscii([byte[]]$buf,[int]$offset,[int]$count){
+function NpmTarAscii([byte[]]$buf,[int]$offset,[int]$count,$owner=$null,[string]$role=''){
+  if($null -ne $owner){
+    NeedNodeProof ($role -ceq 'name' -or $role -ceq 'prefix')
+    $owner.phase='npm-tar-'+$role+'-bounds'
+  }
   NeedNodeProof ($offset -ge 0 -and $count -gt 0 -and $offset -le $buf.Length-$count)
   $n=0
+  if($null -ne $owner){$owner.phase='npm-tar-'+$role+'-printable'}
   while($n -lt $count -and $buf[$offset+$n] -ne 0){
     NeedNodeProof ($buf[$offset+$n] -ge 32 -and $buf[$offset+$n] -le 126);$n++
   }
+  if($null -ne $owner){$owner.phase='npm-tar-'+$role+'-padding'}
   NeedNodeProof (NpmTarZero $buf ($offset+$n) ($count-$n))
   return [Text.Encoding]::ASCII.GetString($buf,$offset,$n)
 }
-function NpmTarOctal([byte[]]$buf,[int]$offset,[int]$count){
+function NpmTarOctal([byte[]]$buf,[int]$offset,[int]$count,$owner=$null){
+  if($null -ne $owner){$owner.phase='npm-tar-size-octal-bounds'}
   NeedNodeProof ($offset -ge 0 -and $count -gt 0 -and $offset -le $buf.Length-$count)
   $i=$offset;$end=$offset+$count
   while($i -lt $end -and $buf[$i] -eq 32){$i++}
   $value=[long]0;$digits=0
+  if($null -ne $owner){$owner.phase='npm-tar-size-octal-value'}
   while($i -lt $end -and $buf[$i] -ge 48 -and $buf[$i] -le 55){
     NeedNodeProof ($value -le 536870911);$value=$value*8+($buf[$i]-48);$i++;$digits++
   }
-  NeedNodeProof ($digits -gt 0 -and $i -lt $end)
+  if($null -ne $owner){$owner.phase='npm-tar-size-octal-digits'}
+  NeedNodeProof ($digits -gt 0)
+  if($null -ne $owner){$owner.phase='npm-tar-size-octal-terminator'}
+  NeedNodeProof ($i -lt $end)
+  if($null -ne $owner){$owner.phase='npm-tar-size-octal-tail'}
   while($i -lt $end){NeedNodeProof ($buf[$i] -eq 0 -or $buf[$i] -eq 32);$i++}
   return $value
 }
@@ -465,11 +477,15 @@ function ReadNpmPhysicalTar($a,$archive){
       }
       NeedNodeProof (NpmTarZero $header 157 100)
       $isDir=$type -eq 53
-      $owner.phase='npm-tar-name'
-      $name=NpmTarAscii $header 0 100;$prefix=NpmTarAscii $header 345 155
+      $owner.phase='npm-tar-name-field'
+      $name=NpmTarAscii $header 0 100 $owner 'name'
+      $owner.phase='npm-tar-prefix-field'
+      $prefix=NpmTarAscii $header 345 155 $owner 'prefix'
+      $owner.phase='npm-tar-name-empty'
       NeedNodeProof ($name.Length -gt 0)
       if($prefix -cne ''){$name=$prefix+'/'+$name}
-      $size=NpmTarOctal $header 124 12
+      $owner.phase='npm-tar-size-octal'
+      $size=NpmTarOctal $header 124 12 $owner
       $owner.phase='npm-tar-size'
       NeedNodeProof ($size -ge 0 -and $size -le 134217728 -and (-not $isDir -or $size -eq 0))
       if($isDir -and ($name -ceq 'package/' -or $name -ceq 'package')){
