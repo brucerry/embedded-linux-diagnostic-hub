@@ -13,7 +13,7 @@ using Microsoft.Win32.SafeHandles;
 public sealed class HubDotnetRuntimeSignatureCustody {
  const uint RA=0x80,GR=0x80000000,SR=1,SW=2,OPEN=3,REPARSE=0x00200000,BACKUP=0x02000000;
  const uint DIR=0x10,RP=0x400,VOLUME_GUID=1;
- static readonly bool RuntimeSignatureCustodyApproved=false;
+ static readonly bool RuntimeSignatureCustodyApproved=true;
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
  static extern SafeFileHandle CreateFileW(string p,uint access,uint sharing,IntPtr security,uint disposition,uint flags,IntPtr template);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]

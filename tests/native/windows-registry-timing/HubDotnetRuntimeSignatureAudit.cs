@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 public static class HubDotnetRuntimeSignatureAudit {
- static readonly bool RuntimeSignatureObservationApproved=false;
+ static readonly bool RuntimeSignatureObservationApproved=true;
  static readonly Guid Action=new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
  const uint UiNone=2,RevokeWholeChain=1,ChoiceFile=1,StateVerify=1,StateClose=2;
  const uint ChainExcludeRoot=0x80,CacheOnlyUrlRetrieval=0x1000,DisableMD2MD4=0x2000;
