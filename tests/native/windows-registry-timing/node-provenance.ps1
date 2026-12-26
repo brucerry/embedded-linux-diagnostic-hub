@@ -345,9 +345,11 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $owner.phase='node-signature-ring-precheck';CheckNodeSelectedRing $ring
   $clear=Join-Path $root 'SHASUMS256.verified.txt'
   $owner.phase='node-signature-config'
+  $relativeRing='gpg-home/selected-release.gpg'
+  NeedNodeProof ([IO.Path]::GetFullPath($relativeRing,$root) -ceq $ring.row.path)
   $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$verifier;$psi.WorkingDirectory=$root;$psi.UseShellExecute=$false
   $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
-  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring','selected-release.gpg','--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
+  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring',$relativeRing,'--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
   $psi.Environment.Clear();$sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
   $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win;$psi.Environment['PATH']=([IO.Path]::GetDirectoryName($verifier)+';'+$sys+';'+$win)
   $psi.Environment['TEMP']=$root;$psi.Environment['TMP']=$root;$psi.Environment['HOME']=$gpgHomeDir;$psi.Environment['GNUPGHOME']=$gpgHomeDir
