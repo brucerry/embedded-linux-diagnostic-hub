@@ -117,5 +117,40 @@ try{
   Refuse {ValidateNodeZipName 'node-v24.22.0-win-x64/NUL.txt'}
   Refuse {ValidateNodeZipName 'node-v24.22.0-win-x64/node.exe:alternate'}
   Refuse {ValidateNodeZipName 'node-v24.22.0-win-x64/node.exe.'}
+
+  # In-memory physical prefix geometry only; no actual package/archive read.
+  $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
+  $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
+  $bdefs=[Collections.Generic.List[string]]::new()
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix')){
+    $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
+    Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
+  }
+  . ([scriptblock]::Create(($bdefs -join "`n")))
+  $h=[byte[]]::new(512)
+  Need ((NpmTarPrefix $h) -ceq '')
+  [Array]::Copy([Text.Encoding]::ASCII.GetBytes('synthetic'),0,$h,345,9)
+  Need ((NpmTarPrefix $h) -ceq 'synthetic')
+  $full=[byte[]]::new(512);$long='a'*155
+  [Array]::Copy([Text.Encoding]::ASCII.GetBytes($long),0,$full,345,155)
+  Need ((NpmTarPrefix $full) -ceq $long)
+  $old=[byte[]]($h.Clone())
+  [Array]::Copy([Text.Encoding]::ASCII.GetBytes('0000000001 '),0,$old,476,11)
+  Need ((NpmTarPrefix $old) -ceq 'synthetic')
+  [Array]::Copy([Text.Encoding]::ASCII.GetBytes('37777777777'),0,$old,488,11)
+  Need ((NpmTarPrefix $old) -ceq 'synthetic')
+  $bad=[byte[]]($old.Clone());$bad[475]=65;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[355]=65;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[345]=0x80;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[476]=0x80;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[477]=56;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[487]=65;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[488]=52;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[478]=32;Refuse {NpmTarPrefix $bad}
+  $bad=[byte[]]($old.Clone());$bad[489]=0;Refuse {NpmTarPrefix $bad}
+  $phaseOwner=[pscustomobject]@{phase='initial'};$bad=[byte[]]($old.Clone());$bad[487]=65
+  Refuse {NpmTarPrefix $bad $phaseOwner};Need ($phaseOwner.phase -ceq 'npm-tar-prefix-timestamp-atime')
+  $bad=[byte[]]($old.Clone());$bad[499]=65
+  Refuse {NpmTarPrefix $bad $phaseOwner};Need ($phaseOwner.phase -ceq 'npm-tar-prefix-timestamp-ctime')
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

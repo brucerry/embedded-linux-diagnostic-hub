@@ -428,6 +428,38 @@ function NpmTarOctal([byte[]]$buf,[int]$offset,[int]$count,$owner=$null){
   while($i -lt $end){NeedNodeProof ($buf[$i] -eq 0 -or $buf[$i] -eq 32);$i++}
   return $value
 }
+# node-tar 7.5.22 old-star-compatible header layout: when byte 475 is
+# zero, bytes 476..499 may contain two timestamp fields, not path bytes.
+# Do not admit any metadata rewrite, base-256 number or path alias.
+function NpmTarTimestamp([byte[]]$buf,[int]$offset,$owner=$null,[string]$role=''){
+  if($null -ne $owner){
+    NeedNodeProof ($role -ceq 'atime' -or $role -ceq 'ctime')
+    $owner.phase='npm-tar-prefix-timestamp-'+$role
+  }
+  NeedNodeProof ($offset -eq 476 -or $offset -eq 488)
+  NeedNodeProof ($buf.Length -eq 512)
+  if(NpmTarZero $buf $offset 12){return}
+  NeedNodeProof ($buf[$offset+11] -eq 0)
+  $digits=if($buf[$offset+10] -eq 32){10}else{11}
+  $value=[long]0
+  for($i=0;$i -lt $digits;$i++){
+    $ch=$buf[$offset+$i]
+    NeedNodeProof ($ch -ge 48 -and $ch -le 55 -and $value -le 536870911)
+    $value=$value*8+($ch-48)
+  }
+  NeedNodeProof ($value -ge 0 -and $value -le 4294967295L)
+}
+function NpmTarPrefix([byte[]]$header,$owner=$null){
+  NeedNodeProof ($header.Length -eq 512)
+  if($header[475] -eq 0 -and -not (NpmTarZero $header 476 24)){
+    $prefix=NpmTarAscii $header 345 130 $owner 'prefix'
+    NeedNodeProof ($header[475] -eq 0)
+    NpmTarTimestamp $header 476 $owner 'atime'
+    NpmTarTimestamp $header 488 $owner 'ctime'
+    return $prefix
+  }
+  return NpmTarAscii $header 345 155 $owner 'prefix'
+}
 function NpmTarDirectory($m,[string]$rel,[bool]$explicit){
   ValidateNodeZipName $rel
   NeedNodeProof (-not $m.files.ContainsKey($rel))
@@ -480,7 +512,7 @@ function ReadNpmPhysicalTar($a,$archive){
       $owner.phase='npm-tar-name-field'
       $name=NpmTarAscii $header 0 100 $owner 'name'
       $owner.phase='npm-tar-prefix-field'
-      $prefix=NpmTarAscii $header 345 155 $owner 'prefix'
+      $prefix=NpmTarPrefix $header $owner
       $owner.phase='npm-tar-name-empty'
       NeedNodeProof ($name.Length -gt 0)
       if($prefix -cne ''){$name=$prefix+'/'+$name}
