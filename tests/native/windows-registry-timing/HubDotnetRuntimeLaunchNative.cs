@@ -70,10 +70,10 @@ internal sealed class HubDotnetRuntimeLaunchNative {
  // This sealed admission is intentionally not constructible by external callers.
  // It remains unimplemented pending exact held controller DLL/config/deps/private directory/nonce/receipt owner.
  sealed class Admission {
-  internal HubDotnetFullRuntimeSignatureCustody Runtime;
-  internal SecurityIdentifier Owner;
-  internal string Image,Command,Directory,EnvironmentBlock;
-  internal long Until;
+  internal HubDotnetFullRuntimeSignatureCustody Runtime=null;
+  internal SecurityIdentifier Owner=null;
+  internal string Image=null,Command=null,Directory=null,EnvironmentBlock=null;
+  internal long Until=0;
  }
  static Admission AdmitExactHeldInputs(){
   throw new InvalidOperationException("Runtime launch exact physical controller output and receipt custody unimplemented.");
