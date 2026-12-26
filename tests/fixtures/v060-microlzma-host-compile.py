@@ -4,9 +4,17 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_MLZ_COMPILE_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-microlzma-freestanding-compile-only-20261226"
+REF="refs/heads/ci/v060-microlzma-machine-evidence-20261226"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
+ORIGINAL_MACHINE_SHA={
+ "MLZ.EXE":"4beb839fa90824c62b83874368142b37e9aee618ccf6e75c46717c32dbaea136",
+ "helper.i":"a210428f88e05f0ca9d14e80b6e27dc54f3243385712056534071b9bf4528c83",
+ "helper.s":"a793823d1a5e2b40792ab64be66ced2f57e24f8fdc9129a60b12c6c98b9b5f14",
+ "helper.su":"5092b4042830c71c978d679c38bd14b34d87d0cfe2a1888fdbb9e7411087b0b8",
+ "helper.o":"cf1e7cde7567a2b35f62c1af8e62dbc080a1f8a117a19a009b45c4fd22506a4b",
+ "disassembly.txt":"2dd943992371eb65ba50fef6091664bfec34dbec8419daf63d8b2f1f93df3a8c",
+}
 SOURCES=(
     ("tests/fixtures/v060-microlzma/stddef.h",110,"c9470ca0c77ce026be74c4172f436df14cb280d93fd33fbf7b090f0166fcd346","b9559c6d78bc48193025dd761ce3c7d534abb300"),
     ("tests/fixtures/v060-microlzma/stdint.h",225,"00f27117d419cd9bf5b5cf873f7f340316c48b3f74a2c42177bc35eee303fae1","adde5bf4bc2f953d862092655e6e0340731b7b70"),
@@ -550,6 +558,7 @@ def main():
   caps={"helper.i":524288,"helper.s":1048576,"helper.su":65536,"helper.o":524288,"MLZ.EXE":524288}
   for name,x in arts.items():need(local_output(stage+"/"+name,caps[name],0o700 if name=="MLZ.EXE" else 0o600)==x)
   need(local_output(stage+"/disassembly.txt",2*1024**2,0o400)[1]==dis)
+  need({**{k:sha(x[1]) for k,x in arts.items()},"disassembly.txt":sha(dis)}==ORIGINAL_MACHINE_SHA)
   manifest={"schema":"hub-microlzma-compile-only-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,
    "runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,
    "sources":[{"path":q,"bytes":n,"sha256":d,"git":g} for q,n,d,g in SOURCES],
@@ -559,6 +568,7 @@ def main():
   raw=(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("ascii")
   need(len(raw)<=262144);write_exact(stage+"/build-manifest.json",raw)
   stock_recheck();check_sources(ws,stage,pins,copies)
+  need({**{k:sha(x[1]) for k,x in arts.items()},"disassembly.txt":sha(dis)}==ORIGINAL_MACHINE_SHA)
   for name,x in arts.items():need(local_output(stage+"/"+name,caps[name],0o700 if name=="MLZ.EXE" else 0o600)==x)
   need(local_output(stage+"/disassembly.txt",2*1024**2,0o400)[1]==dis and local_output(stage+"/build-manifest.json",262144,0o400)[1]==raw)
   need(sorted(os.listdir(stage))==sorted(list(copies)+list(arts)+["disassembly.txt","build-manifest.json"]))
