@@ -106,12 +106,26 @@ try{
     $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
     [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [System.Runtime.InteropServices.Architecture]::X64 -and
     [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8)
-  $phase='argv'
+  $phase='argv-home'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
+  $phase='argv-process'
   $exe=[IO.Path]::Combine($base,'pwsh.exe');Need ([Environment]::ProcessPath -ceq $exe)
-  $argv=[Environment]::GetCommandLineArgs()
-  Need ($argv.Length -eq 6 -and [IO.Path]::GetFullPath($argv[0]) -ceq $exe -and
-    $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $WrapperPath)
+  $phase='argv-count'
+  $argv=[Environment]::GetCommandLineArgs();Need ($argv.Length -eq 6)
+  $phase='argv-zero'
+  $argv0Managed=$false
+  if([IO.Path]::GetFullPath($argv[0]) -cne $exe){
+    # .NET apphost may expose the managed entry assembly path at argv[0].
+    # Keep ProcessPath exact and require the exact absolute entry DLL, not aliases.
+    $entry=[Reflection.Assembly]::GetEntryAssembly();$entryPath=[IO.Path]::Combine($base,'pwsh.dll')
+    Need ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and $argv[0] -ceq $entryPath)
+    $argv0Managed=$true
+  }
+  $phase='argv-flags'
+  Need ($argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File')
+  $phase='argv-wrapper'
+  Need ($argv[5] -ceq $WrapperPath)
+  $phase='argv-temp'
   Need ([IO.Path]::GetDirectoryName($WrapperPath) -ceq $env:RUNNER_TEMP -and [IO.Path]::GetFileName($WrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
   $phase='wrapper'
   $bodyPath=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing','stock-controller-shell-body.ps1')
@@ -151,5 +165,5 @@ try{
     ' modules='+$afterModules.count+' moduleFiles='+$afterModules.files+' moduleForeign='+$afterModules.foreign+' moduleSHA='+$afterModules.digest+
     ' runspacesAvailable='+[int]$runspaces.available+' runspaces='+$runspaces.count+' jobsAvailable='+[int]$jobs.available+' jobs='+$jobs.count+
     ' subscribersAvailable='+[int]$subscribers.available+' subscribers='+$subscribers.count+' eventsAvailable='+[int]$events.available+' events='+$events.count+
-    ' snapshotStable='+[int]$stable+' signedHost=false nativeClosure=false exclusive=false native=false stock=false release=false')
+    ' argv0Managed='+[int]$argv0Managed+' snapshotStable='+[int]$stable+' signedHost=false nativeClosure=false exclusive=false native=false stock=false release=false')
 }catch{[Console]::WriteLine('HUB_STOCK_CONTROLLER_READONLY_REFUSED phase='+$phase);exit 1}
