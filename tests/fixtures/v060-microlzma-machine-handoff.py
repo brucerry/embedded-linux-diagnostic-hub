@@ -8,9 +8,9 @@ RID="1405501450"
 OWNER_ID="88369201"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FTREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
-REF="refs/heads/ci/v060-microlzma-machine-bundle-url-20261226"
-PARENT="fcce76e1a31370be8a00f5396e959fa54ed02c50"
-PTREE="9c61ec781d40ae68bb4d7bc765e83a0f3f8b72ca"
+REF="refs/heads/ci/v060-microlzma-machine-bundle-token-format-20261226"
+PARENT="6cd46c0c5a1859163004dbdf7822d915c1c7d4fa"
+PTREE="62afc595569b9accec0f24336f1d2208bf9744e8"
 ORIGINAL_COMMIT="bd9112fb305c50bd5b09c053ae67e8d867c0d797"
 ORIGINAL_ATTESTATION_ID="87146950"
 DELIVERY_HOST="tmaproduction.blob.core.windows.net"
@@ -19,6 +19,8 @@ DELIVERY_HOST="tmaproduction.blob.core.windows.net"
 # a formal object-ID/date mapping. Exact original DSSE identity checked below.
 DELIVERY_PATH="/attestations/"+RID+"/2026/12/26/"+ORIGINAL_ATTESTATION_ID+".json.sn"
 LOOKUP_CAP=1024**2
+# Local bounded header policy, not a GitHub guaranteed token length.
+AUTH_HEADER_CAP=16*1024
 ORIGINAL_REF="refs/heads/ci/v060-microlzma-freestanding-compile-only-20261226"
 WORKFLOW=".github/workflows/v060-microlzma-freestanding-compile-only.yml"
 CERT="tests/fixtures/v060-microlzma-machine-recipient.pem"
@@ -312,6 +314,24 @@ class OneAddressHTTPS(http.client.HTTPSConnection):
             except BaseException:unknown()
             raise
 
+def installation_bearer(token,report=False):
+    # Workflow github.token is the admitted installation token source. Treat it
+    # as opaque: transport grammar only, no JWT decoding, claims or logging.
+    global PHASE
+    if report:PHASE="original-list-token-missing"
+    need(token is not None)
+    if report:PHASE="original-list-token-type"
+    need(type(token) is str)
+    if report:PHASE="original-list-token-missing"
+    need(bool(token))
+    if report:PHASE="original-list-token-header-cap"
+    need(len(token)<=AUTH_HEADER_CAP-len("Bearer "))
+    if report:PHASE="original-list-token-unsafe"
+    # Legacy ghs_ body or stateless ghs_APPID_JWT URL-safe compact shape.
+    # This is header-safe syntax, not token signature/identity validation.
+    need(re.fullmatch(r"ghs_[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)?",token) is not None)
+    return "Bearer "+token
+
 def lookup_bytes(prefix,host,target,headers,media):
     global PHASE
     PHASE=prefix+"-tls"
@@ -321,7 +341,7 @@ def lookup_bytes(prefix,host,target,headers,media):
     try:
         PHASE=prefix+"-request-envelope"
         if host=="api.github.com":
-            need(target=="/repos/"+REPO+"/attestations/sha256:"+ORIGINAL["MLZ.EXE"] and set(headers)=={"Accept","Accept-Encoding","Authorization","X-GitHub-Api-Version","User-Agent"} and headers["Accept"]=="application/vnd.github+json" and headers["X-GitHub-Api-Version"]=="2026-03-10" and re.fullmatch(r"Bearer [A-Za-z0-9_]{20,512}",headers["Authorization"]))
+            need(target=="/repos/"+REPO+"/attestations/sha256:"+ORIGINAL["MLZ.EXE"] and set(headers)=={"Accept","Accept-Encoding","Authorization","X-GitHub-Api-Version","User-Agent"} and headers["Accept"]=="application/vnd.github+json" and headers["X-GitHub-Api-Version"]=="2026-03-10" and type(headers["Authorization"]) is str and headers["Authorization"].startswith("Bearer ") and installation_bearer(headers["Authorization"][len("Bearer "):])==headers["Authorization"])
         else:
             need(host==DELIVERY_HOST and set(headers)=={"Accept","Accept-Encoding","User-Agent"} and headers["Accept"]=="application/x-snappy, application/octet-stream")
         need(headers["Accept-Encoding"]=="identity" and headers["User-Agent"]=="hub-v060-microlzma-original-attestation")
@@ -450,6 +470,14 @@ def pure_lookup_controls():
         raise Refused()
     for bad in (b"",b"\x80\0",b"\xff\xff\xff\xff\x10",b"\x02\x00x\x02\0\0",b"\x02\x00x\x02\x02\0",b"\x02\x00x",b"\x01\x00x\0y",b"\x01\x00",b"\x3d\xf0\x3b"+b"a"*60):
         refuses(lambda bad=bad:snappy_block(bad))
+    # Synthetic token-shaped strings only; never examine the real token here.
+    need(installation_bearer("ghs_synthetic")=="Bearer ghs_synthetic")
+    fake_token="ghs_123_"+"a"*600+".b.c"
+    need(installation_bearer(fake_token)=="Bearer "+fake_token)
+    cap_token="ghs_"+"a"*(AUTH_HEADER_CAP-len("Bearer ")-4)
+    need(len(installation_bearer(cap_token))==AUTH_HEADER_CAP)
+    for bad in (None,False,"","ghs_","ghp_synthetic","ghs_a.b","ghs_a..b","ghs_a.b.c.d","ghs_a b","ghs_a\r\nx","ghs_a\tb","ghs_\u00e9","ghs_a=","ghs_a+b",cap_token+"a"):
+        refuses(lambda bad=bad:installation_bearer(bad))
     now=utc_sas("2026-12-26T16:30:00Z")
     sig=urllib.parse.quote(base64.b64encode(b"x"*32).decode("ascii"),safe="")
     query="st=2026-12-26T16%3A24%3A00Z&se=2026-12-26T17%3A24%3A00Z&sp=r&sr=b&spr=https&sv=2026-06-06&sig="+sig
@@ -468,10 +496,10 @@ def pure_lookup_controls():
 def old_bundle(token):
     global PHASE
     PHASE="original-lookup-pure";pure_lookup_controls()
-    PHASE="original-list-token";need(re.fullmatch(r"[A-Za-z0-9_]{20,512}",token) is not None)
+    auth=installation_bearer(token,True)
     body=lookup_bytes("original-list","api.github.com","/repos/"+REPO+"/attestations/sha256:"+ORIGINAL["MLZ.EXE"],
-        {"Accept":"application/vnd.github+json","Accept-Encoding":"identity","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2026-03-10","User-Agent":"hub-v060-microlzma-original-attestation"},("application/json","application/vnd.github+json"))
-    token=None
+        {"Accept":"application/vnd.github+json","Accept-Encoding":"identity","Authorization":auth,"X-GitHub-Api-Version":"2026-03-10","User-Agent":"hub-v060-microlzma-original-attestation"},("application/json","application/vnd.github+json"))
+    token=None;auth=None
     PHASE="original-list-json";j=parse(body);body=None
     PHASE="original-list-selection";need(type(j) is dict and set(j)=={"attestations"} and type(j["attestations"]) is list and len(j["attestations"])==1)
     row=j["attestations"][0];need(type(row) is dict and set(row)=={"repository_id","bundle_url","initiator"} and type(row["repository_id"]) is int and row["repository_id"]==int(RID) and type(row["initiator"]) is str and re.fullmatch(r"[a-z]{1,32}",row["initiator"]))
@@ -539,7 +567,6 @@ def main():
     job=os.environ["GITHUB_JOB"]
     PHASE="input"
     if job=="original":
-        need(type(token) is str)
         PHASE="original-lookup";raw=old_bundle(token);token=None
         rows=(("original.bundle.json",raw),)
         root=temp+"/hub-mlz-original-handoff";CIPHER="hub-mlz-original-attestation.cms"
