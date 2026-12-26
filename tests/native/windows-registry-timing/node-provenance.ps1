@@ -24,41 +24,91 @@ function PlainNodePath([string]$p,[bool]$dir){
   while($q){$parent=Get-Item -LiteralPath $q -Force;NeedNodeProof ($parent.PSIsContainer -and -not ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint));$q=[IO.Path]::GetDirectoryName($q)}
   return $i
 }
-function FixedNodeFetch([string]$role,[string]$root){
+function FixedNodeFetch([string]$role,[string]$root,$owner=$null){
   # No caller-provided destination or URL. Exact public Node/NodeJS source only.
+  $keyDiag=$null -ne $owner -and $role -ceq 'keyring'
+  if($keyDiag){$owner.phase='node-keyring-fetch-role'}
   switch -CaseSensitive ($role) {
     'keyring' {$url='https://raw.githubusercontent.com/nodejs/release-keys/aa9c60e03ede6da1e133786ee621a6083b3a5e71/gpg/pubring.kbx';$name='node-release-keyring.kbx';$cap=96390;$exact=96390}
     'signed-shas' {$url='https://nodejs.org/download/release/v24.22.0/SHASUMS256.txt.asc';$name='SHASUMS256.txt.asc';$cap=8192;$exact=0}
     'win-x64-zip' {$url='https://nodejs.org/download/release/v24.22.0/node-v24.22.0-win-x64.zip';$name='node-v24.22.0-win-x64.zip';$cap=67108864;$exact=0}
     default {throw 'node-provenance-refused'}
   }
+  if($keyDiag){$owner.phase='node-keyring-fetch-root'}
   $null=PlainNodePath $root $true
   $path=Join-Path $root $name
+  if($keyDiag){$owner.phase='node-keyring-fetch-destination'}
   NeedNodeProof (-not (Test-Path -LiteralPath $path))
+  if($keyDiag){$owner.phase='node-keyring-fetch-client'}
   $handler=[Net.Http.HttpClientHandler]::new();$handler.AllowAutoRedirect=$false;$handler.UseCookies=$false
   $handler.UseDefaultCredentials=$false;$handler.Credentials=$null;$handler.UseProxy=$false
   $client=[Net.Http.HttpClient]::new($handler);$client.Timeout=[TimeSpan]::FromSeconds(180)
   $cancel=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(180))
   $resp=$null;$body=$null;$f=$null
   try{
-    $resp=$client.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
-    NeedNodeProof ([int]$resp.StatusCode -eq 200 -and $resp.RequestMessage.RequestUri.AbsoluteUri -ceq $url -and
-      $null -eq $resp.Headers.Location -and $resp.Content.Headers.ContentEncoding.Count -eq 0)
+    if($keyDiag){$owner.phase='node-keyring-fetch-request'}
+    try{$resp=$client.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()}catch{
+      if($keyDiag){
+        $ex=$_.Exception
+        for($i=0;$i -lt 4 -and $null -ne $ex;$i++){
+          if($ex -is [OperationCanceledException]){$owner.phase='node-keyring-fetch-request-cancelled';break}
+          if($ex -is [Net.Http.HttpRequestException]){$owner.phase='node-keyring-fetch-request-http'}
+          $ex=$ex.InnerException
+        }
+      }
+      throw
+    }
+    if($keyDiag){
+      $owner.phase='node-keyring-fetch-status'
+      $status=[int]$resp.StatusCode
+      if($status -ge 300 -and $status -lt 400){$owner.phase='node-keyring-fetch-status-redirect'}
+      elseif($status -eq 429){$owner.phase='node-keyring-fetch-status-rate'}
+      elseif($status -in @(401,403)){$owner.phase='node-keyring-fetch-status-denied'}
+      elseif($status -eq 404){$owner.phase='node-keyring-fetch-status-missing'}
+      elseif($status -ge 500 -and $status -le 599){$owner.phase='node-keyring-fetch-status-server'}
+    }
+    NeedNodeProof ([int]$resp.StatusCode -eq 200)
+    if($keyDiag){$owner.phase='node-keyring-fetch-uri'}
+    NeedNodeProof ($resp.RequestMessage.RequestUri.AbsoluteUri -ceq $url)
+    if($keyDiag){$owner.phase='node-keyring-fetch-location'}
+    NeedNodeProof ($null -eq $resp.Headers.Location)
+    if($keyDiag){$owner.phase='node-keyring-fetch-encoding'}
+    NeedNodeProof ($resp.Content.Headers.ContentEncoding.Count -eq 0)
+    if($keyDiag){$owner.phase='node-keyring-fetch-length'}
     $size=$resp.Content.Headers.ContentLength
     NeedNodeProof ($null -ne $size -and $size -gt 0 -and $size -le $cap -and ($exact -eq 0 -or $size -eq $exact))
+    if($keyDiag){$owner.phase='node-keyring-fetch-body-stream'}
     $body=$resp.Content.ReadAsStreamAsync($cancel.Token).GetAwaiter().GetResult()
+    if($keyDiag){$owner.phase='node-keyring-fetch-file-create'}
     $f=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     $buf=[byte[]]::new(65536);$at=[long]0
     while($at -lt $size){
-      $n=$body.ReadAsync($buf,0,[int][Math]::Min($buf.Length,$size-$at),$cancel.Token).GetAwaiter().GetResult();NeedNodeProof ($n -gt 0)
+      if($keyDiag){$owner.phase='node-keyring-fetch-body-read'}
+      $n=$body.ReadAsync($buf,0,[int][Math]::Min($buf.Length,$size-$at),$cancel.Token).GetAwaiter().GetResult()
+      if($keyDiag){$owner.phase='node-keyring-fetch-body-short'}
+      NeedNodeProof ($n -gt 0)
+      if($keyDiag){$owner.phase='node-keyring-fetch-file-write'}
       $f.Write($buf,0,$n);$at+=$n
     }
-    NeedNodeProof ($body.ReadAsync($buf,0,1,$cancel.Token).GetAwaiter().GetResult() -eq 0 -and -not $cancel.IsCancellationRequested)
-    $f.Flush($true);NeedNodeProof ($f.Length -eq $size);$f.Dispose();$f=$null
+    if($keyDiag){$owner.phase='node-keyring-fetch-body-eof'}
+    NeedNodeProof ($body.ReadAsync($buf,0,1,$cancel.Token).GetAwaiter().GetResult() -eq 0)
+    if($keyDiag){$owner.phase='node-keyring-fetch-time'}
+    NeedNodeProof (-not $cancel.IsCancellationRequested)
+    if($keyDiag){$owner.phase='node-keyring-fetch-file-flush'}
+    $f.Flush($true)
+    if($keyDiag){$owner.phase='node-keyring-fetch-file-length'}
+    NeedNodeProof ($f.Length -eq $size)
+    if($keyDiag){$owner.phase='node-keyring-fetch-file-close'}
+    $f.Dispose();$f=$null
     return [pscustomobject]@{path=$path;bytes=[long]$size}
   }finally{
-    if($null -ne $f){$f.Dispose()};if($null -ne $body){$body.Dispose()};if($null -ne $resp){$resp.Dispose()}
-    $cancel.Dispose();$client.Dispose()
+    try{
+      if($null -ne $f){$f.Dispose()};if($null -ne $body){$body.Dispose()};if($null -ne $resp){$resp.Dispose()}
+      $cancel.Dispose();$client.Dispose()
+    }catch{
+      if($keyDiag){$owner.phase='node-keyring-fetch-dispose'}
+      throw
+    }
   }
 }
 function NodeProofReader($s,[int]$cap){[pscustomobject]@{stream=$s;buf=[byte[]]::new($cap+1);at=0;task=$null;done=$false}}
@@ -216,12 +266,21 @@ function ParseNodeShas([string]$text,$owner=$null){
   NeedNodeProof ($map['win-x64/node.exe'] -ceq 'ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c')
 }
 function HoldNodeProofFile($owner,[string]$path,[long]$size,[string]$sha,[long]$cap){
-  $item=PlainNodePath $path $false;NeedNodeProof ($item.Length -eq $size)
+  $keyDiag=$owner.phase -ceq 'node-keyring-hold'
+  if($keyDiag){$owner.phase='node-keyring-hold-path'}
+  $item=PlainNodePath $path $false
+  if($keyDiag){$owner.phase='node-keyring-hold-length'}
+  NeedNodeProof ($item.Length -eq $size)
   $row=[pscustomobject]@{path=$path;size=$size;sha=$sha;stream=$null;handle=$null}
   $owner.held.Add($row) # provisional custody; failure must retain this owner
+  if($keyDiag){$owner.phase='node-keyring-hold-open'}
   $row.stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  if($keyDiag){$owner.phase='node-keyring-hold-handle'}
   $row.handle=$row.stream.SafeFileHandle;NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $size)
-  NeedNodeProof ((StreamNodeHash $row.stream $size $cap) -ceq $sha);$row.stream.Position=0;return $row
+  if($keyDiag){$owner.phase='node-keyring-hold-hash'}
+  NeedNodeProof ((StreamNodeHash $row.stream $size $cap) -ceq $sha)
+  if($keyDiag){$owner.phase='node-keyring-hold-position'}
+  $row.stream.Position=0;return $row
 }
 # Exact GnuPG keydb resource syntax: explicit keybox type; relative slash path
 # resolved from the already bound protected WorkingDirectory, not the GPG home.
@@ -389,11 +448,14 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   NeedNodeProof ($verifier -ceq $fixed -and $verifierSHA -cmatch '\A[a-f0-9]{64}\z' -and $verifierBytes -gt 0 -and $verifierBytes -le 536870912)
   # Admit the existing runner verifier before any request; no installation or fallback.
   $null=HoldNodeProofFile $owner $verifier $verifierBytes $verifierSHA 536870912
-  $owner.phase='node-keyring';$key=FixedNodeFetch 'keyring' $root;$keyRaw=[IO.File]::ReadAllBytes($key.path)
-  NeedNodeProof ($keyRaw.Length -eq 96390)
+  $owner.phase='node-keyring';$key=FixedNodeFetch 'keyring' $root $owner
+  $owner.phase='node-keyring-file-read';$keyRaw=[IO.File]::ReadAllBytes($key.path)
+  $owner.phase='node-keyring-file-length';NeedNodeProof ($keyRaw.Length -eq 96390)
+  $owner.phase='node-keyring-git-blob'
   $prefix=[Text.Encoding]::ASCII.GetBytes("blob 96390"+[char]0)
   NeedNodeProof ([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]($prefix+$keyRaw))).ToLowerInvariant() -ceq '98360eda8f3320c64b6d1a4b0de430d292b81cc0')
-  $null=HoldNodeProofFile $owner $key.path $key.bytes (HashNodeBytes $keyRaw) 96390
+  $owner.phase='node-keyring-file-sha256';$keySHA256=HashNodeBytes $keyRaw
+  $owner.phase='node-keyring-hold';$null=HoldNodeProofFile $owner $key.path $key.bytes $keySHA256 96390
   $owner.phase='node-shas';$signed=FixedNodeFetch 'signed-shas' $root;$signedRaw=[IO.File]::ReadAllBytes($signed.path)
   $null=HoldNodeProofFile $owner $signed.path $signed.bytes (HashNodeBytes $signedRaw) 8192
   $owner.phase='node-signature';VerifyNodeSignatures $owner $root $key $signed $verifier $verifierSHA $verifierBytes

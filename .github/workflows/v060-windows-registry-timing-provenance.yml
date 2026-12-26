@@ -1,12 +1,12 @@
 name: v0.6.0 Windows official build-input provenance conditional data-only preflight
 on:
   push:
-    branches: [ci/v060-windows-registry-timing-provenance-electron-cache-url-20261226]
+    branches: [ci/v060-windows-registry-timing-provenance-node-keyring-phases-20261226]
 permissions:
   contents: read
 jobs:
   provenance-source:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-registry-timing-provenance-electron-cache-url-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-registry-timing-provenance-node-keyring-phases-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted
     runs-on: windows-2025
     timeout-minutes: 24
     steps:
@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 12
+          fetch-depth: 13
           persist-credentials: false
           submodules: false
           lfs: false
@@ -25,7 +25,7 @@ jobs:
           function Need([bool]$ok){if(-not $ok){throw 'provenance-source-refused'}}
           try{
             Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-electron-cache-url-20261226' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-keyring-phases-20261226' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
               $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
               $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
@@ -35,37 +35,39 @@ jobs:
               $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
               $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' f40f8186bcd8884b37722e27049c1f24ddec587f'))
-            $electronBuilderImportsTree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronBuilderImportsTree -ceq '95079ef90229c2823412c6a2a8d13ab4302d8c18')
-            $electronBuilderImportsAncestors=(& git rev-list --parents -n 1 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronBuilderImportsAncestors -ceq 'f40f8186bcd8884b37722e27049c1f24ddec587f 0b6410db113c62490d3c0caba7ec607083c8b613')
-            $electronResolvePhasesTree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronResolvePhasesTree -ceq 'cf6c84c20df57dd05e2c94f5d15373b721ffe297')
-            $electronResolvePhasesAncestors=(& git rev-list --parents -n 1 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronResolvePhasesAncestors -ceq '0b6410db113c62490d3c0caba7ec607083c8b613 0d4765ae6d5cff07eac7aa3a86d206d6aed601ce')
-            $clearShasTailTree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasTailTree -ceq 'b39bfe215102e0e22c774c72b874f3708defa548')
-            $clearShasTailAncestors=(& git rev-list --parents -n 1 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasTailAncestors -ceq '0d4765ae6d5cff07eac7aa3a86d206d6aed601ce 32398e360e6a2262ef88b8d0babe2525b97c639f')
-            $clearShasPhasesTree=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasPhasesTree -ceq '24d3d55572cb3a5c463c181245f54978d65df404')
-            $clearShasPhasesAncestors=(& git rev-list --parents -n 1 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasPhasesAncestors -ceq '32398e360e6a2262ef88b8d0babe2525b97c639f 813218539a9e66d633ac9777a5676f8c61f97f9d')
-            $keyboxTree=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $keyboxTree -ceq 'e83382a01d477c9521d6674831c184366568927f')
-            $keyboxAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $keyboxAncestors -ceq '813218539a9e66d633ac9777a5676f8c61f97f9d 5d41fb9fee9db0377e5bd78e4ec318d7087f9c11')
-            $signatureVectorTree=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureVectorTree -ceq 'a6d0e341b0d0fad1d1fd2d8b83bcdc4f46d5462f')
-            $signatureVectorAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureVectorAncestors -ceq '5d41fb9fee9db0377e5bd78e4ec318d7087f9c11 1ea07e7e0f14158e8cbf175dd3ae7f949ded8172')
-            $signatureExitTree=(& git rev-parse 'HEAD^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureExitTree -ceq '67024772e2bd9814ae9548eac2eb97fb75cb3874')
-            $signatureExitAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureExitAncestors -ceq '1ea07e7e0f14158e8cbf175dd3ae7f949ded8172 339e4f7516924190e1309656f483417410b72689')
-            $tree=(& git rev-parse 'HEAD^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '572b8991f5535b8b1c3536dd8f2f22227b718921')
-            $ancestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestors -ceq '339e4f7516924190e1309656f483417410b72689 518b6973f765b17ec67f7e84beb16bf26aa5cbde')
-            $dataAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dataAncestors -ceq '518b6973f765b17ec67f7e84beb16bf26aa5cbde 72331e941707af1d9576b057096984d564dda02a')
-            $dataTree=(& git rev-parse 'HEAD^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dataTree -ceq 'e1dbc0b4e55ce97b4a62bff7a5ea275960446b11')
-            $dormantAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dormantAncestors -ceq '72331e941707af1d9576b057096984d564dda02a 25940ec4a53b9fc16b681b75ffb31ee156298476')
-            $dormantTree=(& git rev-parse 'HEAD^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dormantTree -ceq '05495d122cb7d37671abe68c027200ae17a6fbc3')
-            $frozenTree=(& git rev-parse 'HEAD^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozenTree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
-            $priorWorkflow=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-provenance.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorWorkflow -ceq '9709caf56b6b2fb8c2e36c662c14afa8abc3d647')
-            $priorRunner=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-preflight.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorRunner -ceq '36a06b1d45bd5cc9edb3ace8441083a532f8ef1d')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' adc8b534c55d1fd9421305f7642233576b465092'))
+            $electronCacheUrlTree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronCacheUrlTree -ceq 'ba79ffd2f5476e4fc832cb22f5dbad878e5c4391')
+            $electronCacheUrlAncestors=(& git rev-list --parents -n 1 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronCacheUrlAncestors -ceq 'adc8b534c55d1fd9421305f7642233576b465092 f40f8186bcd8884b37722e27049c1f24ddec587f')
+            $electronBuilderImportsTree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronBuilderImportsTree -ceq '95079ef90229c2823412c6a2a8d13ab4302d8c18')
+            $electronBuilderImportsAncestors=(& git rev-list --parents -n 1 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronBuilderImportsAncestors -ceq 'f40f8186bcd8884b37722e27049c1f24ddec587f 0b6410db113c62490d3c0caba7ec607083c8b613')
+            $electronResolvePhasesTree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronResolvePhasesTree -ceq 'cf6c84c20df57dd05e2c94f5d15373b721ffe297')
+            $electronResolvePhasesAncestors=(& git rev-list --parents -n 1 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $electronResolvePhasesAncestors -ceq '0b6410db113c62490d3c0caba7ec607083c8b613 0d4765ae6d5cff07eac7aa3a86d206d6aed601ce')
+            $clearShasTailTree=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasTailTree -ceq 'b39bfe215102e0e22c774c72b874f3708defa548')
+            $clearShasTailAncestors=(& git rev-list --parents -n 1 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasTailAncestors -ceq '0d4765ae6d5cff07eac7aa3a86d206d6aed601ce 32398e360e6a2262ef88b8d0babe2525b97c639f')
+            $clearShasPhasesTree=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasPhasesTree -ceq '24d3d55572cb3a5c463c181245f54978d65df404')
+            $clearShasPhasesAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $clearShasPhasesAncestors -ceq '32398e360e6a2262ef88b8d0babe2525b97c639f 813218539a9e66d633ac9777a5676f8c61f97f9d')
+            $keyboxTree=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $keyboxTree -ceq 'e83382a01d477c9521d6674831c184366568927f')
+            $keyboxAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $keyboxAncestors -ceq '813218539a9e66d633ac9777a5676f8c61f97f9d 5d41fb9fee9db0377e5bd78e4ec318d7087f9c11')
+            $signatureVectorTree=(& git rev-parse 'HEAD^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureVectorTree -ceq 'a6d0e341b0d0fad1d1fd2d8b83bcdc4f46d5462f')
+            $signatureVectorAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureVectorAncestors -ceq '5d41fb9fee9db0377e5bd78e4ec318d7087f9c11 1ea07e7e0f14158e8cbf175dd3ae7f949ded8172')
+            $signatureExitTree=(& git rev-parse 'HEAD^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureExitTree -ceq '67024772e2bd9814ae9548eac2eb97fb75cb3874')
+            $signatureExitAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $signatureExitAncestors -ceq '1ea07e7e0f14158e8cbf175dd3ae7f949ded8172 339e4f7516924190e1309656f483417410b72689')
+            $tree=(& git rev-parse 'HEAD^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '572b8991f5535b8b1c3536dd8f2f22227b718921')
+            $ancestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestors -ceq '339e4f7516924190e1309656f483417410b72689 518b6973f765b17ec67f7e84beb16bf26aa5cbde')
+            $dataAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dataAncestors -ceq '518b6973f765b17ec67f7e84beb16bf26aa5cbde 72331e941707af1d9576b057096984d564dda02a')
+            $dataTree=(& git rev-parse 'HEAD^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dataTree -ceq 'e1dbc0b4e55ce97b4a62bff7a5ea275960446b11')
+            $dormantAncestors=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dormantAncestors -ceq '72331e941707af1d9576b057096984d564dda02a 25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $dormantTree=(& git rev-parse 'HEAD^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $dormantTree -ceq '05495d122cb7d37671abe68c027200ae17a6fbc3')
+            $frozenTree=(& git rev-parse 'HEAD^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozenTree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $priorWorkflow=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-provenance.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorWorkflow -ceq '245cc3c754a0d08ec3e677d004d201960c3bfc58')
+            $priorRunner=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-preflight.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorRunner -ceq '26b7856199313fc84c9f2d716f362dc9c73ce068')
             $priorNode=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/node-provenance.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorNode -ceq '77df113e267f477084e3945f2d3261f5a24b38cd')
             $priorControls=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-controls.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorControls -ceq '11f01288a569165a58ede45b6ea755476a190436')
-            $priorBuild=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/build-input-admission.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorBuild -ceq '3609492654eeb65b6f79496abba99b62e26f9c25')
+            $priorBuild=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/build-input-admission.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorBuild -ceq '5e319f2c0b3db0161f77bfa0a97c91beeddd66bf')
             $priorEntry=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/electron-cache-entry.mts' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorEntry -ceq 'b13e7005f67aaec109b0142b312edcbb55f2c79b')
-            $priorCache=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/electron-cache-preflight.ts' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorCache -ceq '66085890e1eaeb094922dd5411a277292b4f06ff')
+            $priorCache=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/electron-cache-preflight.ts' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorCache -ceq 'bf186415075fcb3919a5c65659133eb2a1765051')
             $priorElectron=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/electron-provenance.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorElectron -ceq '1e18d2d0caf3fa0dc41e81e433b9320d60f90f05')
-            $direct=@("M`t.github/workflows/v060-windows-registry-timing-provenance.yml","M`ttests/native/windows-registry-timing/build-input-admission.ps1","M`ttests/native/windows-registry-timing/electron-cache-preflight.ts","M`ttests/native/windows-registry-timing/provenance-preflight.ps1")
+            $direct=@("M`t.github/workflows/v060-windows-registry-timing-provenance.yml","M`ttests/native/windows-registry-timing/node-provenance.ps1","M`ttests/native/windows-registry-timing/provenance-preflight.ps1")
             $delta=@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $delta.Count -eq $direct.Count)
             for($i=0;$i -lt $direct.Count;$i++){Need ($delta[$i] -ceq $direct[$i])}
             $expected=@("A`t.github/workflows/v060-windows-registry-timing-provenance.yml",
@@ -76,13 +78,13 @@ jobs:
               "A`ttests/native/windows-registry-timing/node-provenance.ps1",
               "A`ttests/native/windows-registry-timing/provenance-controls.ps1",
               "A`ttests/native/windows-registry-timing/provenance-preflight.ps1")
-            $actual=@(& git diff --no-renames --name-status 'HEAD^^^^^^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
+            $actual=@(& git diff --no-renames --name-status 'HEAD^^^^^^^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
             for($i=0;$i -lt $expected.Count;$i++){Need ($actual[$i] -ceq $expected[$i])}
             $pins=@(
-              @('tests/native/windows-registry-timing/node-provenance.ps1','77df113e267f477084e3945f2d3261f5a24b38cd','0bea1656166504919ac5e332c615813f82ce82981a85138deca165dba118be4f',30792),
+              @('tests/native/windows-registry-timing/node-provenance.ps1','de9f956a48c13f7d5864b1b49a9f0b290c80f827','bdefd6d0413a0e013365c645c892a6d49c6332e32dc63db7a7a1a0595d950ddd',33731),
               @('tests/native/windows-registry-timing/electron-provenance.ps1','1e18d2d0caf3fa0dc41e81e433b9320d60f90f05','957a128ab1536ba57f16866e662c8f360a68d554f4f3ca694f0bfdd7ce698d8e',6694),
               @('tests/native/windows-registry-timing/build-input-admission.ps1','5e319f2c0b3db0161f77bfa0a97c91beeddd66bf','0a852f8a99030d8da9113ca0a09f2dec1f0a04359da107d6916ac5a272ef7a3e',15853),
-              @('tests/native/windows-registry-timing/provenance-preflight.ps1','26b7856199313fc84c9f2d716f362dc9c73ce068','2f141418be2b13d5bceeb394a4ab02af5d92f911cbb5acdd11944e24e5a734cb',3814),
+              @('tests/native/windows-registry-timing/provenance-preflight.ps1','12ccf4302cecbd9df05c8d511be8b22ca4dd193a','e3c02f5fbc639e7e16cb040ad73af17b67fb1336cb748e742ac34563c8a2199d',3815),
               @('tests/native/windows-registry-timing/electron-cache-preflight.ts','bf186415075fcb3919a5c65659133eb2a1765051','88fccda1fda63b6e9c9ebf1a469b799b997ad0183f689d93c9a602bb15ebf78c',11402),
               @('tests/native/windows-registry-timing/electron-cache-entry.mts','b13e7005f67aaec109b0142b312edcbb55f2c79b','5e267c9a7a6bf894567e6622ff8237c261ffffe7a2667c87e23a7fe97273fab1',2123),
               @('tests/native/windows-registry-timing/provenance-controls.ps1','11f01288a569165a58ede45b6ea755476a190436','463c3f9fa718b30e266a3ba0451cec9939fdb8e24ff12af62867e8d7bd455c45',15161)
@@ -95,7 +97,7 @@ jobs:
             }
             $stock=@(@('package.json','5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4'),@('package-lock.json','308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5'),
               @('tsconfig.json','60decebb3e04158cacf75f29ba0cfeb40fc1431c'),@('scripts/package-windows-portable.mjs','939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2'))
-            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^^^^^^^^^^^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
+            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^^^^^^^^^^^^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
             $status=@(& git status --porcelain --untracked-files=all --ignored 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
             foreach($p in @('node_modules','release','dist','dist-electron')){Need (-not (Test-Path -LiteralPath $p))}
             $dir=Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-registry-timing'
