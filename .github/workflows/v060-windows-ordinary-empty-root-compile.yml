@@ -1,12 +1,12 @@
 name: Windows hosted ordinary empty root dormant compile only
 on:
   push:
-    branches: [ci/v060-windows-ordinary-empty-root-compile-fix-20261226]
+    branches: [ci/v060-windows-ordinary-empty-root-compile-layout-20261226]
 permissions:
   contents: read
 jobs:
   compile:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-ordinary-empty-root-compile-fix-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-ordinary-empty-root-compile-layout-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -17,20 +17,20 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify exact failed parent and four modified dormant sources
+      - name: Verify exact failed parent and dormant source pins
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
           function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
           try{
-            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-compile-fix-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-compile.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-compile-layout-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-compile.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
             $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
             $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
             Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' b6574964a5f3fc2ea68dba01bb81e9d5b6f3684b'))
-            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'e3b20437f9b9bc5f552d5461c614deac463e418a')
-            $diff=@(& git diff-tree --no-commit-id --name-status -r HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 4 -and $diff[0] -ceq "M`t.github/workflows/v060-windows-ordinary-empty-root-compile.yml" -and $diff[1] -ceq "M`ttests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs" -and $diff[2] -ceq "M`ttests/native/windows-ordinary-empty-root/driver.ps1" -and $diff[3] -ceq "M`ttests/native/windows-ordinary-empty-root/run.ps1")
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' c9994fa01b10ac0b81459c6134801e5b7fe99bdf'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '82b12a0a60d6f61d7b85963fd4cd1ca7bd33ef49')
+            $diff=@(& git diff-tree --no-commit-id --name-status -r HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 1 -and $diff[0] -ceq "M`t.github/workflows/v060-windows-ordinary-empty-root-compile.yml")
             foreach($row in @(@('tests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs','4378e4cd62a64b61f51b5fc6e498dce89df6020d','cc5b528309fd658db319083d89e2050955520c89da12633c7d9265161a3cb7ab',16896),@('tests/native/windows-ordinary-empty-root/KtmCustody.cs','ad8705ab072af52d4bb53621985ecc3ba8faa5e4','8b7d1e938114ddf6aee4420501a700b6c530ad00416cd5c5afba93db8d3c4425',14744),@('tests/native/windows-ordinary-empty-root/driver.ps1','fe82c3498d7943efff01baf697b7cf03929a5f09','375287b74bcef6825a106b50694d6850808829e6432e373a27873d55a99ea7f9',13639),@('tests/native/windows-ordinary-empty-root/run.ps1','8530ce81ad40c61bc91f0f26dafe579a0e341f8f','c576dd5395cd6c412e338a884e793ed57d1a34d6e9657a7ae80ea715800f4ceb',16194),@('tests/hosted-windows-standard-downloader/TargetToken.cs','d6c0664988e18ac96849bcdf5cac09a94a452c8b','f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9',7546))){
               $h=(& git rev-parse ('HEAD:'+$row[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
               $h=(& git hash-object --no-filters -- $row[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
@@ -217,14 +217,35 @@ jobs:
             }
             $null=LoadedName 'Microsoft.CodeAnalysis' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.dll'))
             $null=LoadedName 'Microsoft.CodeAnalysis.CSharp' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.CSharp.dll'))
-            $phase='metadata'
+            $phase='metadata-type'
             Need ($null -ne $rootType -and $rootType.IsPublic -and -not $rootType.IsAbstract -and $rootType.IsSealed)
+            $phase='metadata-owner-flag'
             $f=$rootType.GetField('OrdinaryEmptyRootApproved',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)
             Need ($null -ne $f -and $f.IsPrivate -and $f.IsStatic -and $f.IsInitOnly -and $f.FieldType -eq [bool] -and $f.GetValue($null) -eq $false)
+            $phase='metadata-method'
             $m=$rootType.GetMethod('CreateDirectory2W',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static);Need ($null -ne $m -and $m.ReturnType -eq [IntPtr])
+            $phase='metadata-signature'
             $p=$m.GetParameters();Need ($p.Length -eq 5 -and $p[0].ParameterType -eq [string] -and $p[1].ParameterType -eq [uint32] -and $p[2].ParameterType -eq [uint32] -and $p[3].ParameterType -eq [uint32] -and $p[4].ParameterType.IsByRef)
+            $phase='metadata-import'
             $pi=$m.GetCustomAttributes([Runtime.InteropServices.DllImportAttribute],$false);Need ($pi.Length -eq 1 -and $pi[0].Value -ceq 'kernel32.dll' -and $pi[0].ExactSpelling -and $pi[0].SetLastError)
-            Need ([Runtime.InteropServices.Marshal]::SizeOf($p[4].ParameterType.GetElementType()) -eq 24)
+            $phase='metadata-layout-type'
+            $saType=$p[4].ParameterType.GetElementType()
+            Need ($null -ne $saType -and $saType.IsValueType -and $saType.IsLayoutSequential -and [object]::ReferenceEquals($saType.DeclaringType,$rootType))
+            # Select the exact non-generic Type overload; PowerShell's dynamic binder can choose SizeOf<T>(T) for RuntimeType.
+            $phase='metadata-layout-method'
+            $marshal=[Runtime.InteropServices.Marshal]
+            $methods=$marshal.GetMethods([Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
+            Need ($methods.Length -le 512)
+            $exact=[Collections.Generic.List[Reflection.MethodInfo]]::new()
+            foreach($candidate in $methods){
+              if($candidate.Name -ceq 'SizeOf' -and -not $candidate.IsGenericMethod -and $candidate.ReturnType -eq [int] -and [object]::ReferenceEquals($candidate.DeclaringType,$marshal)){
+                $params=$candidate.GetParameters()
+                if($params.Length -eq 1 -and $params[0].ParameterType -eq [type]){$exact.Add($candidate)}
+              }
+            }
+            Need ($exact.Count -eq 1)
+            $phase='metadata-layout-size'
+            $size=$exact[0].Invoke($null,[object[]]@($saType));Need ($size -is [int] -and $size -eq 24)
             $phase='pure'
             $pure=$rootType.GetMethod('PureControls',[Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
             Need ($null -ne $pure -and $pure.GetParameters().Length -eq 0 -and $pure.ReturnType -eq [int] -and $pure.Invoke($null,@()) -eq 15)
@@ -237,7 +258,7 @@ jobs:
           }catch{
             $caught=$_
             foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
-            if($phase -cnotin @('context','held-source','sdk-header','compiler-provider','compile','compile-admission','compile-call','compile-types','metadata','pure','normal-close')){$phase='other'}
+            if($phase -cnotin @('context','held-source','sdk-header','compiler-provider','compile','compile-admission','compile-call','compile-types','metadata-type','metadata-owner-flag','metadata-method','metadata-signature','metadata-import','metadata-layout-type','metadata-layout-method','metadata-layout-size','pure','normal-close')){$phase='other'}
             $helper=0
             if($phase -cin @('compile-admission','compile-call','compile-types') -and $helperOrdinal -is [int] -and $helperOrdinal -ge 1 -and $helperOrdinal -le 3){$helper=$helperOrdinal}
             $codes=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$diagnostic='none'
