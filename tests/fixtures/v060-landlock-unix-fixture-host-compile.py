@@ -4,13 +4,15 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_LL_FIXTURE_COMPILE_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-landlock-unix-fixture-runtime-one-pair-20261226"
+REF="refs/heads/ci/v060-landlock-unix-fixture-runtime-one-handoff-20261226"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
 ORIGINAL={"sourceCommit":"8e933f9710c7649515e12f94634dab4fa3ac247b","sourceTree":"bd60c31a34916ae4bbd5eb9957c7766fd46c19d0","runId":"51941329469","runAttempt":"1","attestationId":"87079003","helperSHA256":"b9bb4696aed13db6b16d3f0588ee65a9b83786bf48c5d0c45b27da16e0b12307","manifestSHA256":"7ff620c08b8fa4e9eaf8603e3504c10cd26eba6d4d6d9fe9412744b9a55f52e1"}
 ORIGINAL_DISASSEMBLY_SHA="73628413d79e2c4ae78936400b8dd016da9d67358afd2e5e89f5e67f4d4d2653"
 REVIEW_EVIDENCE_SHA="2b775cbe0f1337960ceb071c4811536afc36f92352497d5bba83034bb476f041"
 EXPECTED=ORIGINAL["helperSHA256"]
+ACTIVE_ORIGINAL={"sourceCommit":"4df3fb4bb00d0bbd07e97813532830cc5bf32cd0","sourceTree":"72d64d539b835a4cda37eeb04b3aaad943b67dc3","runId":"51944318682","runAttempt":"1","attestationId":"87085258","helperSHA256":"e7f7fe5ccc74f357bba31348cba345e77b921be54119e79b4228f339ff65170b","manifestSHA256":"1e639b233de89a36ce5b8092f1151279b75feacd2cc243035d644e83d281fd0d"}
+ACTIVE_EXPECTED=ACTIVE_ORIGINAL["helperSHA256"]
 WORD_OFFSET=0x3064
 SRC=("tests/fixtures/v060-landlock-unix-fixture.c",16743,"e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35","fc5d9fe7c9786f3338c1b76cda02210250b34011")
 VERIFY=("tests/fixtures/v060-landlock-unix-fixture-elf-verify.py",10891,"c07f15d3b8026b3834dcc3b1db987f191746a436294b988ce605f924156e735f","499bc6788133f1c16f728fe68295c9897f2f191c")
@@ -437,10 +439,12 @@ def main():
   need(len(hraw)==len(zraw)==15000 and zraw[WORD_OFFSET:WORD_OFFSET+4]==bytes(4) and hraw[WORD_OFFSET:WORD_OFFSET+4]==b"\x01\x00\x00\x00")
   need(zraw[:WORD_OFFSET]==hraw[:WORD_OFFSET] and zraw[WORD_OFFSET+4:]==hraw[WORD_OFFSET+4:] and [k for k,(a,c) in enumerate(zip(zraw,hraw)) if a!=c]==[WORD_OFFSET])
   need(dis==zdis and all(v[k]==zv[k] for k in v if k not in ("runtimeFlagZero","runtimeFlagValue")))
+  PHASE="active-exact-match"
+  need(sha(hraw)==ACTIVE_EXPECTED)
   stock_recheck();need(local_output(zh,262144,0o700)==(zi,zraw) and local_output(zs+"/fixture.s",524288,0o600)==za and local_output(zs+"/fixture.o",262144,0o600)==zo and local_output(zs+"/disassembly.txt",2*1024**2,0o400)[1]==zdis)
   need(sorted(os.listdir(zs))==["UXSCOPE.EXE","disassembly.txt","fixture.o","fixture.s"])
   PHASE="manifest"
-  manifest={"schema":"hub-landlock-unix-fixture-runtime-one-pair-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"assembly":{"bytes":len(assembly[1]),"sha256":sha(assembly[1])},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"disassembly":{"bytes":len(dis),"sha256":sha(dis)},"inspection":v,"oldInspection":zv,"stock":stock_record(),"original":ORIGINAL,"originalDisassemblySHA256":ORIGINAL_DISASSEMBLY_SHA,"dormantReviewEvidenceSHA256":REVIEW_EVIDENCE_SHA,"oldHelperDigestMatched":True,"oldHelperBytes":len(zraw),"runtimeWordOffset":WORD_OFFSET,"oldRuntimeWordHex":zraw[WORD_OFFSET:WORD_OFFSET+4].hex(),"newRuntimeWordHex":hraw[WORD_OFFSET:WORD_OFFSET+4].hex(),"allOtherBytesIdentical":True,"actualChangedByteCount":1,"disassemblyIdentical":True,"originalManifestBodyVerifiedHere":False,"originalAttestationCryptographicallyVerifiedHere":False,"independentPairMachineReviewRequired":True,"runtimeFlagValue":1,"runtimeExecutionAdmission":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
+  manifest={"schema":"hub-landlock-unix-fixture-runtime-one-handoff-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"assembly":{"bytes":len(assembly[1]),"sha256":sha(assembly[1])},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"disassembly":{"bytes":len(dis),"sha256":sha(dis)},"inspection":v,"oldInspection":zv,"stock":stock_record(),"original":ORIGINAL,"activeOriginal":ACTIVE_ORIGINAL,"activeOriginalHelperDigestMatched":True,"activeOriginalManifestDigestSignedOnly":True,"activeOriginalManifestBodyVerifiedHere":False,"activeOriginalAttestationCryptographicallyVerifiedHere":False,"originalDisassemblySHA256":ORIGINAL_DISASSEMBLY_SHA,"dormantReviewEvidenceSHA256":REVIEW_EVIDENCE_SHA,"oldHelperDigestMatched":True,"oldHelperBytes":len(zraw),"runtimeWordOffset":WORD_OFFSET,"oldRuntimeWordHex":zraw[WORD_OFFSET:WORD_OFFSET+4].hex(),"newRuntimeWordHex":hraw[WORD_OFFSET:WORD_OFFSET+4].hex(),"allOtherBytesIdentical":True,"actualChangedByteCount":1,"disassemblyIdentical":True,"originalManifestBodyVerifiedHere":False,"originalAttestationCryptographicallyVerifiedHere":False,"independentPairMachineReviewRequired":True,"runtimeFlagValue":1,"runtimeExecutionAdmission":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
   raw=(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("ascii");need(len(raw)<=262144)
   mpath=stage+"/build-manifest.json";write_exact(mpath,raw)
   stock_recheck();need(local_output(helper,262144,0o700)==(hident,hraw) and local_output(zh,262144,0o700)==(zi,zraw) and local_output(mpath,262144,0o400)[1]==raw and sorted(os.listdir(stage))==["UXSCOPE.EXE","build-manifest.json","disassembly.txt","fixture.o","fixture.s"])
@@ -449,7 +453,7 @@ def main():
   try:
    need(stamp(os.fstat(f))==stamp(a));payload=("helper_sha256="+sha(hraw)+"\nmanifest_sha256="+sha(raw)+"\n").encode("ascii");need(os.write(f,payload)==len(payload))
   finally:known_close(f)
-  print("HUB_LL_RUNTIME_ONE_PAIR_COMPILE_COMPLETE oldDigestMatched=true runtimeWordOffset=0x3064 changedBytes=1 allOtherBytesIdentical=true disassemblyIdentical=true runtimeFlagValue=1 runtimeExecutionAdmission=false independentPairMachineReviewRequired=true helperExecuted=false releaseAcceptance=false",flush=True)
+  print("HUB_LL_RUNTIME_ONE_MATCHING_COMPILE_COMPLETE activeOriginalDigestMatched=true oldDigestMatched=true runtimeWordOffset=0x3064 changedBytes=1 allOtherBytesIdentical=true disassemblyIdentical=true runtimeFlagValue=1 runtimeExecutionAdmission=false independentPairMachineReviewRequired=true helperExecuted=false releaseAcceptance=false",flush=True)
  finally:
   if ACTIVE or CUSTODY_UNKNOWN:park_unknown()
   stock_close()
