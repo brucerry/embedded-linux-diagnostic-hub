@@ -262,7 +262,7 @@ try{
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
   $p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing','HubDotnetPublicLeafCN.cs')
   HoldOne 'src/HubDotnetPublicLeafCN.cs' $p
-  $v=ReadBounded $p 65536 $true;Need ($v.bytes -eq 5577 -and $v.sha -ceq '696a322906906e836e13406a689d96cb6a19ad476e16f71d406396e2aa5a0599')
+  $v=ReadBounded $p 65536 $true;Need ($v.bytes -eq 5965 -and $v.sha -ceq '6d7c0f7ba40b7ccf0a64848d534faccec9da92b13c02caed402f5ca5c91dad19')
   $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
   Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool PublicLeafDataObservationApproved=true;$').Count -eq 1)
   $sourcePath=[string[]]@($p)
@@ -303,11 +303,15 @@ try{
     $phase='public-leaf-role-'+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+'-parser'
     try{$cn[$i]=$leafType::Observe($r.raw,$i)}catch{
       $sub=$leafType::LastPhase
-      if($sub -cin @('cn-load','cn-raw','cn-subject','cn-set','cn-attribute','cn-tag','cn-value','cn-other-attribute','cn-attribute-tail','cn-final','cms-content','cms-wrapper','cms-signed','cms-version','cms-digests','cms-encapsulated','cms-cert-set','cms-cert-record','cms-cert-digest','cms-exact-duplicate','cms-other-known-leaf','cms-crls','cms-signerinfos','entry','pe-open','pe-header','pe-directory','win-cert-count','win-cert-header','win-cert-align','win-cert-asn','win-cert-asn-tail','win-cert-padding-inner','win-cert-padding-outer','win-cert-exact-duplicate','win-cert-final-offset','win-cert-no-exact-leaf','complete','cn-grammar','org-grammar','cn-count','org-exact')){$phase+='-'+$sub}
+      if($sub -cin @('cn-load','cn-raw','cn-subject','cn-set','cn-attribute','cn-tag','cn-value','cn-other-attribute','cn-attribute-tail','cn-final','cms-content','cms-wrapper','cms-signed','cms-version','cms-digests','cms-encapsulated','cms-cert-set','cms-cert-record','cms-cert-digest','cms-exact-duplicate','cms-other-known-leaf','cms-crls','cms-signerinfos','entry','pe-open','pe-header','pe-directory','win-cert-count','win-cert-header','win-cert-align','win-cert-asn','win-cert-asn-tail','win-cert-padding-inner','win-cert-padding-outer','win-cert-exact-duplicate','win-cert-final-offset','win-cert-no-exact-leaf','complete','cn-bounded','cn-utf8','org-grammar','cn-count','org-exact')){$phase+='-'+$sub}
       throw 'public-leaf-parser-refused'
     }
     $phase='public-leaf-role-'+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+'-post'
-    Need ($cn[$i] -cmatch '\A[A-Za-z0-9][A-Za-z0-9 .,_()&+/-]{0,127}\z' -and (Digest $r.raw) -ceq $r.sha)
+    Need ($cn[$i] -cmatch '\A(?:[a-f0-9]{2}){1,512}\z' -and (Digest $r.raw) -ceq $r.sha)
+    $exact=[Convert]::FromHexString($cn[$i]);$utf8=[Text.UTF8Encoding]::new($false,$true);$decoded=$utf8.GetString($exact)
+    Need ($decoded.Length -gt 0 -and $decoded.Length -le 128 -and -not [string]::IsNullOrWhiteSpace($decoded) -and
+      [Convert]::ToHexString($utf8.GetBytes($decoded)).ToLowerInvariant() -ceq $cn[$i])
+    foreach($char in $decoded.ToCharArray()){Need (-not [char]::IsControl($char))}
   }
   $phase='public-leaf-parity'
   Need ($cn[0] -ceq $cn[1] -and $cn[0] -ceq $cn[2] -and $cn[0] -ceq $cn[4])
@@ -317,9 +321,9 @@ try{
   $phase='normal-close'
   foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
   $zip.Dispose();$zip=$null;$archive.Dispose();$archive=$null;Live
-  # Safe ASCII CN grammar excludes percent, CR/LF, colon and workflow escaping; fixed role hashes only.
-  [Console]::WriteLine('::notice title=HUB_DOTNET_PUBLIC_LEAF_CN::leafA=35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae;cnA='+$cn[0]+';leafB=b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c;cnB='+$cn[3]+';roles=5')
-  [Console]::WriteLine('HUB_DOTNET_RUNTIME_PUBLIC_LEAF_CN_OBSERVED publicArchive=exact leafA='+$cn[0]+';leafB='+$cn[3]+';roles=5 compilerSHA='+$compilerDigest+' trustVerdict=false independentSignerPin=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
+  # Only lowercase hex of exact strict UTF-8 CN; no raw CN, control/escaping characters, or arbitrary fields.
+  [Console]::WriteLine('::notice title=HUB_DOTNET_PUBLIC_LEAF_CN::leafA=35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae;cnUtf8HexA='+$cn[0]+';leafB=b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c;cnUtf8HexB='+$cn[3]+';roles=5')
+  [Console]::WriteLine('HUB_DOTNET_RUNTIME_PUBLIC_LEAF_CN_OBSERVED publicArchive=exact cnUtf8HexA='+$cn[0]+';cnUtf8HexB='+$cn[3]+';roles=5 compilerSHA='+$compilerDigest+' trustVerdict=false independentSignerPin=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
 }catch{
   foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
   foreach($x in @($zip,$archive,$body,$response,$cancel,$client)){if($null -ne $x){try{$x.Dispose()}catch{}}}

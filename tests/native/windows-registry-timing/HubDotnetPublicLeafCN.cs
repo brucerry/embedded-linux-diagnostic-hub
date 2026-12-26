@@ -6,6 +6,7 @@ using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
+using System.Text;
 
 public static class HubDotnetPublicLeafCN {
  static readonly bool PublicLeafDataObservationApproved=true;
@@ -24,8 +25,16 @@ public static class HubDotnetPublicLeafCN {
    if(oid=="2.5.4.3"||oid=="2.5.4.10"){
     LastPhase="cn-tag";var tag=x.PeekTag();Need(tag.TagClass==TagClass.Universal&&!tag.IsConstructed&&(tag.TagValue==12||tag.TagValue==19||tag.TagValue==30));
     LastPhase="cn-value";string value=x.ReadCharacterString((UniversalTagNumber)tag.TagValue);
-    LastPhase=oid=="2.5.4.3"?"cn-grammar":"org-grammar";Need(Regex.IsMatch(value,@"\A[A-Za-z0-9][A-Za-z0-9 .,_()&+/-]{0,127}\z",RegexOptions.CultureInvariant));
-    LastPhase=oid=="2.5.4.3"?"cn-count":"org-exact";if(oid=="2.5.4.3"){Need(++cn==1);result=value;}else{Need(++org==1&&value=="Microsoft Corporation");}
+    if(oid=="2.5.4.3"){
+     LastPhase="cn-bounded";Need(value.Length>0&&value.Length<=128&&!String.IsNullOrWhiteSpace(value));
+     foreach(char ch in value)Need(!Char.IsControl(ch));
+     LastPhase="cn-utf8";var utf8=new UTF8Encoding(false,true);byte[] exact=utf8.GetBytes(value);
+     Need(exact.Length>0&&exact.Length<=512&&String.Equals(utf8.GetString(exact),value,StringComparison.Ordinal));
+     LastPhase="cn-count";Need(++cn==1);result=Hex(exact);
+    }else{
+     LastPhase="org-grammar";Need(Regex.IsMatch(value,@"\A[A-Za-z0-9][A-Za-z0-9 .,_()&+/-]{0,127}\z",RegexOptions.CultureInvariant));
+     LastPhase="org-exact";Need(++org==1&&value=="Microsoft Corporation");
+    }
    }else{LastPhase="cn-other-attribute";x.ReadEncodedValue();}
    LastPhase="cn-attribute-tail";Need(!x.HasData);
   }}
