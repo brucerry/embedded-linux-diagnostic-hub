@@ -204,19 +204,28 @@ function PrivateDir([string]$p){
   Set-Acl -LiteralPath $p -AclObject $acl
   CheckPrivateDir $p
 }
-function CheckPrivateFile([string]$p){
-  PlainPath $p $false
-  $owner=[Security.Principal.WindowsIdentity]::GetCurrent().User;$sys=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-  $acl=Get-Acl -LiteralPath $p;$rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-  Need ($owner -ne $sys -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq $owner.Value -and $rules.Count -eq 2)
+function MaterializeCheck($diag,[string]$check){if($null -ne $diag){$diag.check=$check}}
+function CheckPrivateFile([string]$p,$diag=$null){
+  MaterializeCheck $diag 'acl-plain-path';PlainPath $p $false
+  MaterializeCheck $diag 'acl-token';$owner=[Security.Principal.WindowsIdentity]::GetCurrent().User;$sys=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+  MaterializeCheck $diag 'acl-read';$acl=Get-Acl -LiteralPath $p
+  MaterializeCheck $diag 'acl-rules';$rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+  MaterializeCheck $diag 'acl-token-owner';Need ($owner -ne $sys)
+  MaterializeCheck $diag 'acl-file-owner';Need ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq $owner.Value)
+  MaterializeCheck $diag 'acl-rule-count';Need ($rules.Count -eq 2)
   foreach($principal in @($owner,$sys)){
-    $row=@($rules|Where-Object{$_.IdentityReference.Value -ceq $principal.Value})
-    Need ($row.Count -eq 1 -and $row[0].IsInherited -and $row[0].AccessControlType -eq 'Allow' -and
-      $row[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]::FullControl -and $row[0].InheritanceFlags -eq 'None' -and $row[0].PropagationFlags -eq 'None')
+    MaterializeCheck $diag 'acl-rule-match';$row=@($rules|Where-Object{$_.IdentityReference.Value -ceq $principal.Value})
+    Need ($row.Count -eq 1)
+    MaterializeCheck $diag 'acl-rule-inherited';Need ($row[0].IsInherited)
+    MaterializeCheck $diag 'acl-rule-allow';Need ($row[0].AccessControlType -eq 'Allow')
+    MaterializeCheck $diag 'acl-rule-rights';Need ($row[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]::FullControl)
+    MaterializeCheck $diag 'acl-rule-inheritance';Need ($row[0].InheritanceFlags -eq 'None')
+    MaterializeCheck $diag 'acl-rule-propagation';Need ($row[0].PropagationFlags -eq 'None')
   }
 }
 $held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $budget=[pscustomobject]@{total=[long]0}
+$materializeDiag=[pscustomobject]@{role=-1;check='entry'}
 try{
   Need ($ownerDotnetRuntimeSignatureObservationApproved -and $env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
     $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and
@@ -302,12 +311,20 @@ try{
   $phase='selected-materialize'
   $sizes=[long[]]::new(5);$digests=[string[]]::new(5);$paths=[string[]]::new(5)
   for($i=0;$i -lt 5;$i++){
+    $materializeDiag.role=$i;$materializeDiag.check='entry'
     Live;$r=$selected[$roles[$i]];$p=[IO.Path]::Combine($root,'runtime',$roles[$i].Replace('/',[string][char]92))
-    Need ($r.bytes -gt 0 -and $r.bytes -le 67108864 -and $r.raw.Length -eq $r.bytes -and (Digest $r.raw) -ceq $r.sha)
-    $f=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-    try{$f.Write($r.raw,0,$r.raw.Length);$f.Flush($true);Need ($f.Length -eq $r.bytes)}finally{$f.Dispose()}
-    CheckPrivateFile $p;$v=ReadBounded $p 67108864;Need ($v.bytes -eq $r.bytes -and $v.sha -ceq $r.sha)
-    $sizes[$i]=$r.bytes;$digests[$i]=$r.sha;$paths[$i]=$p
+    $materializeDiag.check='raw-match';Need ($r.bytes -gt 0 -and $r.bytes -le 67108864 -and $r.raw.Length -eq $r.bytes -and (Digest $r.raw) -ceq $r.sha)
+    $materializeDiag.check='create-new';$f=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    $written=$false
+    try{
+      $materializeDiag.check='write';$f.Write($r.raw,0,$r.raw.Length)
+      $materializeDiag.check='flush';$f.Flush($true)
+      $materializeDiag.check='length';Need ($f.Length -eq $r.bytes);$written=$true
+    }finally{if($written){$materializeDiag.check='close'};$f.Dispose()}
+    CheckPrivateFile $p $materializeDiag
+    $materializeDiag.check='readback';$v=ReadBounded $p 67108864
+    $materializeDiag.check='readback-match';Need ($v.bytes -eq $r.bytes -and $v.sha -ceq $r.sha)
+    $materializeDiag.check='record';$sizes[$i]=$r.bytes;$digests[$i]=$r.sha;$paths[$i]=$p
   }
   $phase='signature-compiler-source'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
@@ -385,5 +402,9 @@ try{
   if($null -ne $holder){try{$holder.CloseRefused()}catch{}}
   foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
   foreach($x in @($zip,$archive,$body,$response,$cancel,$client)){if($null -ne $x){try{$x.Dispose()}catch{}}}
+  if($phase -ceq 'selected-materialize' -and $materializeDiag.role -ge 0 -and $materializeDiag.role -lt 5 -and
+    $materializeDiag.check -cin @('entry','raw-match','create-new','write','flush','length','close','acl-plain-path','acl-token','acl-read','acl-rules','acl-token-owner','acl-file-owner','acl-rule-count','acl-rule-match','acl-rule-inherited','acl-rule-allow','acl-rule-rights','acl-rule-inheritance','acl-rule-propagation','readback','readback-match','record')){
+    $phase='selected-materialize-r'+$materializeDiag.role.ToString([Globalization.CultureInfo]::InvariantCulture)+'-'+$materializeDiag.check
+  }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_REFUSED phase='+$phase);exit 1
 }
