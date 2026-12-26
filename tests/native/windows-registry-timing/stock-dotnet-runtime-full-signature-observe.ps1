@@ -410,7 +410,7 @@ try{
   Need ($materializedTotal -eq $total)
   $phase='full-signature-compiler-source'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
-  $sourcePins=@(@('HubDotnetFullRuntimeSignatureAudit.cs',12736,'bd8e9841edc20da3b77f6d7c01f7276c98e3d1dd01d96cb513418ea03d4e914a'),@('HubDotnetFullRuntimeSignatureCustody.cs',13962,'f5ac3a56eda3ee085f6005dbf3937705516634f63c40dc86fc826a111ed23299'))
+  $sourcePins=@(@('HubDotnetFullRuntimeSignatureAudit.cs',13006,'4db4472e583801b7ff09c70d43fa276d7310ba540aba04b4adba267c8bddd611'),@('HubDotnetFullRuntimeSignatureCustody.cs',13989,'de8f31d70e23b142c8d391da75c3a4f01d02a3384ba56352da27509ab5eadea6'))
   $sourcePath=[string[]]::new(2)
   for($i=0;$i -lt 2;$i++){
     $r=$sourcePins[$i];$p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing',$r[0])
@@ -468,6 +468,7 @@ try{
   foreach($kind in @('native','managed')){foreach($cat in $categories){$counts.Add($kind+'/'+$cat,0)}}
   $leafA='35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae';$leafB='b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c'
   $iOut=0;$selectedCount=0;$selectedAccepted=0
+  $unknownEvidence=[Collections.Generic.List[string]]::new()
   for($i=0;$i -lt $fileCount;$i++){
     if($kinds[$i] -ceq 'data'){continue}
     Need ($kinds[$i] -cin @('native','managed') -and $iOut -lt $out.Count);$ob=$out[$iOut];$iOut++
@@ -484,7 +485,16 @@ try{
       }elseif($known){
         Need ($ob.PublisherFacts -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-nd([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-role[01]-chain[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}\z' -and $Matches[7] -ceq $ob.SignerSHA256)
         $cat='known-pin-refused'
-      }else{Need (-not $ob.PublisherFacts);$cat='unknown-leaf'}
+      }else{
+        $cat='unknown-leaf'
+        if($ob.PublisherFacts){
+          Need ($kinds[$i] -ceq 'native' -and -not $selectedRole -and $unknownEvidence.Count -lt 5 -and
+            $ob.PublisherFacts -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-nd([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-role0-chain[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}-adj[01]\z' -and $Matches[7] -ceq $ob.SignerSHA256)
+          $publicLeaf=[IO.Path]::GetFileName($relativePaths[$i])
+          Need ($publicLeaf -cmatch '\A[A-Za-z0-9._-]{1,170}\.(dll|exe)\z' -and $digests[$i] -cmatch '\A[a-f0-9]{64}\z')
+          $unknownEvidence.Add('role='+$publicLeaf+';sha256='+$digests[$i]+';facts='+$ob.PublisherFacts)
+        }
+      }
     }elseif($ob.Category -ceq 'selected-signer-ambiguous'){Need ($ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$cat=$ob.Category}
     else{
       Need ($ob.Category -cin @('unsigned','revocation-unverified','root-untrusted','digest-invalid','other-refused') -and -not $ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$cat=$ob.Category
@@ -511,7 +521,13 @@ try{
   foreach($cat in $categories){$n.Add($counts['native/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture));$m.Add($counts['managed/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture))}
   $vector=' categories=known-pinned,unknown-leaf,known-pin-refused,unsigned,revocation-unverified,root-untrusted,digest-invalid,other-refused,selected-signer-ambiguous native='+[string]::Join(',',$n)+' managed='+[string]::Join(',',$m)+' selected='+$selectedAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)
   if($counts['native/known-pinned'] -ne $native -or $counts['managed/known-pinned'] -ne $managed -or $selectedAccepted -ne 5){
-    [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase=full-signature-verdict'+$vector);exit 1
+    [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase=full-signature-verdict'+$vector)
+    # Only the same actual preceding five unknown native roles may emit public archive basename/hash and finite certificate facts.
+    if($native -eq 16 -and $managed -eq 172 -and $counts['native/known-pinned'] -eq 11 -and $counts['native/unknown-leaf'] -eq 5 -and
+       $counts['managed/known-pinned'] -eq 172 -and $selectedAccepted -eq 5 -and $unknownEvidence.Count -eq 5){
+      [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_UNKNOWN_NATIVE_PUBLIC_FACTS count=5 '+[string]::Join('|',$unknownEvidence))
+    }
+    exit 1
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_COVERAGE_OK sha512=exact inventorySHA='+$manifestSHA+' files='+$fileCount+$vector+' compilerSHA='+$compilerDigest+' allPECacheOnlyKnownLeafChain=true independentLeafAttestation=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
 }catch{

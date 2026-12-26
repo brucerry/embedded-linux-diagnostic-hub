@@ -11,6 +11,7 @@ using Microsoft.Win32.SafeHandles;
 
 public static class HubDotnetFullRuntimeSignatureAudit {
  static readonly bool FullRuntimeSignatureObservationApproved=true;
+ static int UnknownNativeEvidenceCount;
  const string LeafA="35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae",LeafB="b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c";
  const string RootPin="847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61",IssuerPin="3dadfaf812dd1bbaef45834ccbd188f3cd97139e2ed1aca69c2dd63082142f8f";
  static readonly Guid Action=new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
@@ -114,15 +115,16 @@ public static class HubDotnetFullRuntimeSignatureAudit {
   Need((context.Encoding&1)!=0&&context.Encoded!=IntPtr.Zero&&context.EncodedBytes>0&&context.EncodedBytes<=65536);
   var raw=new byte[(int)context.EncodedBytes];Marshal.Copy(context.Encoded,raw,0,raw.Length);return raw;
  }
- static Observation Signer(IntPtr state,string expectedLeaf){
+ static Observation Signer(IntPtr state,string expectedLeaf,bool collectUnknownNative){
   IntPtr data=WTHelperProvDataFromStateData(state);Need(data!=IntPtr.Zero);
   IntPtr signer=WTHelperGetProvSignerFromChain(data,0,false,0);Need(signer!=IntPtr.Zero);
   if(WTHelperGetProvSignerFromChain(data,1,false,0)!=IntPtr.Zero)return new Observation("selected-signer-ambiguous","",true,false);
   byte[] raw=CertRaw(WTHelperGetProvCertFromChain(signer,0));
   using(var cert=X509CertificateLoader.LoadCertificate(raw)){
    Need(cert.RawData.AsSpan().SequenceEqual(raw));string sha=Hex(SHA256.HashData(raw));
-   // Unknown exact leaf remains nonqualifying even when cache-only WinTrust returned zero.
-   if(!Eq(sha,LeafA)&&!Eq(sha,LeafB))return new Observation("selected-other-publisher",sha,true,false);
+   // Unknown exact leaf remains nonqualifying. Collect finite facts for at most five native archive roles only.
+   bool knownLeaf=Eq(sha,LeafA)||Eq(sha,LeafB);
+   if(!knownLeaf&&(!collectUnknownNative||++UnknownNativeEvidenceCount>5))return new Observation("selected-other-publisher",sha,true,false);
    string facts;bool publisher=Publisher(cert,out facts);bool rolePin=expectedLeaf==null?(Eq(sha,LeafA)||Eq(sha,LeafB)):Eq(sha,expectedLeaf);
    string issuer=new string('0',64),terminal=sha;int count=1;
    bool terminalSelfIssued=cert.SubjectName.RawData.AsSpan().SequenceEqual(cert.IssuerName.RawData),adjacent=true;byte[] prevIssuer=cert.IssuerName.RawData;
@@ -141,12 +143,13 @@ public static class HubDotnetFullRuntimeSignatureAudit {
    bool chainPin=count==3&&terminalSelfIssued&&adjacent&&Eq(issuer,IssuerPin)&&Eq(terminal,RootPin);bool ms=publisher&&rolePin&&chainPin;
    // Independent CA DER/TBS names corroborated in separate data-only job; leaf pins are exact public archive observations, not independent leaf attestation.
    facts+="-n"+count.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-self"+(terminalSelfIssued?"1":"0")+"-role"+(rolePin?"1":"0")+"-chain"+(chainPin?"1":"0")+"-leaf"+sha+"-issuer"+issuer+"-term"+terminal;
+   if(!knownLeaf)facts+="-adj"+(adjacent?"1":"0");
    return new Observation(ms?"selected-microsoft-publisher":"selected-other-publisher",sha,true,ms,facts);
   }
  }
  // Caller owns exact archive-extracted held file identity and pre/post hash.
  // Passing both the held handle and fixed name does not replace that custody.
- public static Observation Observe(string namedPath,SafeFileHandle held){
+ public static Observation Observe(string namedPath,SafeFileHandle held,bool collectUnknownNative){
   Need(FullRuntimeSignatureObservationApproved&&RuntimeInformation.ProcessArchitecture==Architecture.X64&&RuntimeInformation.OSArchitecture==Architecture.X64&&
    Marshal.SizeOf<FileInfoNative>()==32&&Marshal.SizeOf<TrustData>()==88&&Marshal.SizeOf<CertContext>()==40);
   namedPath=FixedPath(namedPath);string expectedLeaf=ExpectedLeaf(namedPath);Need(held!=null&&!held.IsInvalid&&!held.IsClosed);
@@ -159,7 +162,7 @@ public static class HubDotnetFullRuntimeSignatureAudit {
    data=new TrustData{Size=88,UiChoice=UiNone,Revocation=RevokeWholeChain,UnionChoice=ChoiceFile,FileInfo=p,StateAction=StateVerify,
     ProviderFlags=ChainExcludeRoot|CacheOnlyUrlRetrieval|DisableMD2MD4};
    int status=WinVerifyTrust(new IntPtr(-1),ref action,ref data);verifyReturned=true;
-   if(status==0){Need(data.StateData!=IntPtr.Zero);result=Signer(data.StateData,expectedLeaf);}
+   if(status==0){Need(data.StateData!=IntPtr.Zero);result=Signer(data.StateData,expectedLeaf,collectUnknownNative);}
    else result=new Observation(Status(status),"",false,false);
   }finally{
    try{
