@@ -1,7 +1,7 @@
 # Dormant isolated hosted standard account, one ordinary controller / empty-root diagnostic.
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerOrdinaryControllerHostApproved=$true
+$ownerOrdinaryControllerHostApproved=$false
 if(-not $ownerOrdinaryControllerHostApproved){[Console]::WriteLine('HUB_ORDINARY_HOST_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'host-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
@@ -28,7 +28,7 @@ function Pump($r){
 function Reader($s){[pscustomobject]@{stream=$s;buf=[byte[]]::new(257);at=0;task=$null;done=$false}}
 function Live{Need ([KtmFixtureClock]::Now() -lt $deadline)}
 # Only already-retained bounded stream data is classified, never printed.
-$nativeRefusalPattern='\AHUB_ORDINARY_CONTROLLER_NATIVE_REFUSED phase=(context|sdk-export|profile-path|token-open|token-no-impersonation|token-user|token-group|token-statistics|token-policy|profile-map|profile-ancestors|profile-identity|root-absent|root-pre-token|root-create|root-initial-empty|root-post-token|root-final-empty|root-disposition|root-close|root-absence|root-post-identity|ancestor-close|token-final|token-close|complete) detail=(none|deadline|handle-retain|handle-close|primary-open|thread-token|token-type|token-elevation|token-elevation-type|token-statistics|token-fixed-other|sid-size|sid-read|sid-layout|volume-map|file-info|final-path|open-name|named-absence|security-query|security-parse|security-free|root-create-native|roster)\r\n\z'
+$nativeRefusalPattern='\AHUB_ORDINARY_CONTROLLER_NATIVE_REFUSED phase=(context|sdk-export|profile-path|token-open|token-no-impersonation|token-user|token-group|token-statistics|token-policy|profile-map|profile-ancestors|profile-identity|root-absent|root-pre-token|root-create|root-initial-empty|root-post-token|root-final-empty|root-disposition|root-close|root-absence|root-post-identity|ancestor-close|token-final|token-close|complete) detail=(none|deadline|handle-retain|handle-close|primary-open|thread-token|token-type|token-elevation|token-elevation-type|token-statistics|token-fixed-other|sid-size|sid-read|sid-layout|volume-map|file-info|final-path|open-name|named-absence|security-query|security-parse|security-free|root-create-native|roster|root-create-(?:null|minus-one)-(?:no-error|unsupported|path|access|handle|sharing|exists|parameter|owner|group|privilege|acl|sid|descriptor|reparse|other)|root-create-exception-(?:entry|dll|marshal|bad-image|seh|argument|type|platform|security|access-violation|other))\r\n\z'
 $driverRefusalPattern='\AHUB_ORDINARY_CONTROLLER_REFUSED phase=(admission|grant|compiler|self-token|empty-root|post-token|normal-close)\r\n\z'
 $successLine="HUB_ORDINARY_CONTROLLER_OK category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true tokenRetired=true archive=false managedMain=false launch=false product=false release=false`r`n"
 function OutKind($r){
@@ -59,7 +59,7 @@ function CommandUnits([string[]]$all){
 $phase='admission';$admitted=$false;$accountAttempt=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-diagnostic-active-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-create-error-active-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
         $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and
         $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::UserInteractive -and $PSVersionTable.PSVersion.Major -ge 7 -and
         $env:GITHUB_SHA -cmatch '^[a-f0-9]{40}$' -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $PSScriptRoot -ceq (Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-ordinary-empty-root'))
@@ -69,9 +69,9 @@ try{
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
         $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF))
-  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13638 'e6fda761d1082723fb6af1d44589b639799437840c7b58683ceec029c99fdcb1'
+  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 'cf78573301a9f8e59551eecd0d46116e61be93e4e560dd52b7148d1c3e9cce57'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 18226 '26c53b58f4ad5bd1e075350d5490f95a041096e9d64ef6b9bfcf525700c9c5ff'
+  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 22074 '7b2c5418d757d9d8852d0c24e2a6361e436e358905fead62096a9c45243b6fcb'
   $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 22677 'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
@@ -123,7 +123,7 @@ try{
   Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
   $phase='stage-pin'
-  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13638),[string[]]@('e6fda761d1082723fb6af1d44589b639799437840c7b58683ceec029c99fdcb1'));Live
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('cf78573301a9f8e59551eecd0d46116e61be93e4e560dd52b7148d1c3e9cce57'));Live
   Live;$pin.CaptureExactStageSecurity($owner.Value,$sid,$deadline);Live
   $pin.Recheck();VerifyStageAcl
   $phase='controller-config'

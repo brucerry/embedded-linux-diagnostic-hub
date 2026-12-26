@@ -13,7 +13,7 @@ using System.Threading;
 
 public sealed class HubOrdinaryEmptyRoot {
  private HubOrdinaryEmptyRoot(){}
- static readonly bool OrdinaryEmptyRootApproved=true;
+ static readonly bool OrdinaryEmptyRootApproved=false;
  const uint TOKEN_QUERY=8,RA=0x80,LD=1,RC=0x20000,DEL=0x10000,SR=1,SW=2,SD=4,OPEN=3,RP=0x400,DIR=0x10,OPEN_RP=0x00200000,BACKUP=0x02000000;
  const int FULL=0x1f01ff,TokenUser=1,TokenPrimaryGroup=5,TokenType=8,TokenStatistics=10,TokenElevationType=18,TokenElevation=20;
  const uint INVALID_ATTRIBUTES=0xffffffff;
@@ -97,7 +97,21 @@ public sealed class HubOrdinaryEmptyRoot {
   var wrong=Security(u,g);wrong.SetFlags(ControlFlags.DiscretionaryAclPresent|ControlFlags.SelfRelative);Reject(()=>CheckSecurity(wrong,u,g));
   var extra=Security(u,g);extra.DiscretionaryAcl.InsertAce(2,new CommonAce(AceFlags.ContainerInherit|AceFlags.ObjectInherit,AceQualifier.AccessAllowed,FULL,g,false,null));Reject(()=>CheckSecurity(extra,u,g));
   var mask=Security(u,g);((CommonAce)mask.DiscretionaryAcl[0]).AccessMask=(int)RA;Reject(()=>CheckSecurity(mask,u,g));
-  return 15;
+  Need(CreationFailure(IntPtr.Zero,5)=="root-create-null-access"&&CreationFailure(new IntPtr(-1),87)=="root-create-minus-one-parameter");
+  Need(CreationFailure(IntPtr.Zero,0)=="root-create-null-no-error"&&CreationFailure(new IntPtr(-1),1307)=="root-create-minus-one-owner");
+  Need(CreationFailure(IntPtr.Zero,1308)=="root-create-null-group"&&CreationFailure(IntPtr.Zero,1314)=="root-create-null-privilege");
+  Need(CreationFailure(IntPtr.Zero,1336)=="root-create-null-acl"&&CreationFailure(IntPtr.Zero,1337)=="root-create-null-sid"&&CreationFailure(IntPtr.Zero,1338)=="root-create-null-descriptor");
+  Need(CreationFailure(IntPtr.Zero,32)=="root-create-null-sharing"&&CreationFailure(IntPtr.Zero,183)=="root-create-null-exists"&&CreationFailure(IntPtr.Zero,3)=="root-create-null-path");
+  Need(CreationFailure(IntPtr.Zero,50)=="root-create-null-unsupported"&&CreationFailure(IntPtr.Zero,4393)=="root-create-null-reparse"&&CreationFailure(IntPtr.Zero,4395)=="root-create-null-reparse"&&CreationFailure(IntPtr.Zero,6)=="root-create-null-handle");
+  Need(CreationFailure(IntPtr.Zero,int.MinValue)=="root-create-null-other");
+  Reject(()=>CreationFailure(new IntPtr(1),5));
+  Need(CreationException(new EntryPointNotFoundException())=="root-create-exception-entry"&&CreationException(new DllNotFoundException())=="root-create-exception-dll");
+  Need(CreationException(new MarshalDirectiveException())=="root-create-exception-marshal"&&CreationException(new BadImageFormatException())=="root-create-exception-bad-image");
+  Need(CreationException(new SEHException())=="root-create-exception-seh"&&CreationException(new ArgumentException())=="root-create-exception-argument");
+  Need(CreationException(new TypeLoadException())=="root-create-exception-type"&&CreationException(new PlatformNotSupportedException())=="root-create-exception-platform");
+  Need(CreationException(new System.Security.SecurityException())=="root-create-exception-security"&&CreationException(new AccessViolationException())=="root-create-exception-access-violation");
+  Need(CreationException(new InvalidOperationException())=="root-create-exception-other");
+  return 44;
  }
  static void Reject(Action action){bool rejected=false;try{action();}catch(InvalidOperationException){rejected=true;}Need(rejected);}
  void Keep(IntPtr h){detail="handle-retain";if(pending!=IntPtr.Zero)Park();pending=h;if(!Valid(h)||held.Contains(h)||held.Count>=64)Park();held.Add(h);pending=IntPtr.Zero;}
@@ -216,15 +230,56 @@ public sealed class HubOrdinaryEmptyRoot {
   }finally{if(LocalFree(d)!=IntPtr.Zero){detail="security-free";Park();}}
   Live();
  }
+ // Closed classification only; no raw Win32 value, exception, path, descriptor or handle.
+ static string CreationFailure(IntPtr h,int error){
+  Need(!Valid(h));
+  string reason;
+  switch(error){
+   case 0:reason="no-error";break;
+   case 1:case 50:case 120:case 127:reason="unsupported";break;
+   case 2:case 3:case 123:case 206:reason="path";break;
+   case 5:reason="access";break;
+   case 6:reason="handle";break;
+   case 32:case 33:reason="sharing";break;
+   case 80:case 183:reason="exists";break;
+   case 87:reason="parameter";break;
+   case 1307:reason="owner";break;
+   case 1308:reason="group";break;
+   case 1314:reason="privilege";break;
+   case 1336:reason="acl";break;
+   case 1337:reason="sid";break;
+   case 1338:reason="descriptor";break;
+   case 681:case 4390:case 4391:case 4392:case 4393:case 4394:case 4395:reason="reparse";break;
+   default:reason="other";break;
+  }
+  return "root-create-"+(h==IntPtr.Zero?"null":"minus-one")+"-"+reason;
+ }
+ static string CreationException(Exception e){
+  string kind=e is EntryPointNotFoundException?"entry":
+   e is DllNotFoundException?"dll":
+   e is MarshalDirectiveException?"marshal":
+   e is BadImageFormatException?"bad-image":
+   e is SEHException?"seh":
+   e is ArgumentException?"argument":
+   e is TypeLoadException?"type":
+   e is PlatformNotSupportedException?"platform":
+   e is System.Security.SecurityException?"security":
+   e is AccessViolationException?"access-violation":"other";
+  return "root-create-exception-"+kind;
+ }
  Pin Create(){
   Live();var sd=Security(user,group);byte[] b=new byte[sd.BinaryLength];sd.GetBinaryForm(b,0);
   IntPtr memory=Marshal.AllocHGlobal(b.Length);Need(memory!=IntPtr.Zero);
   try{
    Marshal.Copy(b,0,memory,b.Length);SA sa=new SA{Length=(uint)Marshal.SizeOf<SA>(),Descriptor=memory,Inherit=0};
    Need(sa.Length==24);
-   detail="root-create-native";IntPtr h;try{h=CreateDirectory2W(root,RA|LD|RC|DEL,SR|SW,1,ref sa);}catch{Park();throw;}
+   detail="root-create-native";IntPtr h;
+   try{h=CreateDirectory2W(root,RA|LD|RC|DEL,SR|SW,1,ref sa);}
+   catch(Exception e){detail=CreationException(e);Park();throw;}
+   // Pure sentinel check, then immediately read cached P/Invoke error before other calls.
    // Any native failure is an uncertain creation. Never try another pathname or fallback.
-   if(!Valid(h))Park();Keep(h);
+   if(!Valid(h)){int error=Marshal.GetLastWin32Error();detail=CreationFailure(h,error);Park();}
+   Keep(h);
    return new Pin{Path=root,Handle=h,Id=Id(h,root)};
   }finally{Marshal.FreeHGlobal(memory);}
  }
