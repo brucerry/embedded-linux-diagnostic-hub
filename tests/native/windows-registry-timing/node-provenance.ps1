@@ -581,7 +581,7 @@ function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
   NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
 }
 function NewNodeProvenanceOwner {
-  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;materializePending=$false;materializeName=$null;materializeSid=$null;materializeFacts=$null;materializeZip=$null;materializeWriter=$null;materializeHandle=$null;materializeInput=$null;materializeHash=$null;electronData=$null;signatureOnlyVerified=$false;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
+  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;materializePending=$false;materializeName=$null;materializeSid=$null;materializeFacts=$null;materializeZip=$null;materializeWriter=$null;materializeHandle=$null;materializeInput=$null;materializeHash=$null;electronData=$null;npmData=$null;signatureOnlyVerified=$false;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
 }
 function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
   NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending -and -not $owner.homePending -and -not $owner.ringPending)

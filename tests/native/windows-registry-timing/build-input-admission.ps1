@@ -21,10 +21,14 @@ function PrivateBuildDir([string]$p){
   $null=PlainNodePath $p $true
 }
 function BuildInputLive($a){NeedNodeProof ([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until)}
-function RunAdmittedBuildNode($a,[string[]]$argsList,[bool]$metadata){
+function RunAdmittedBuildNode($a,[string[]]$argsList,[bool]$metadata,[string]$privateProject=''){
   NeedNodeProof ($a.owner.admitted -and -not $a.owner.released -and -not $a.owner.childPending)
   BuildInputLive $a
   $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$a.nodePath;$psi.WorkingDirectory=$env:GITHUB_WORKSPACE;$psi.UseShellExecute=$false
+  if($privateProject -cne ''){
+    NeedNodeProof ($null -ne $a.owner.npmData -and $privateProject -ceq $a.owner.npmData.project -and $privateProject -ceq (Join-Path $a.root 'npm-project') -and -not $metadata)
+    $psi.WorkingDirectory=$privateProject
+  }
   $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
   foreach($arg in $argsList){$psi.ArgumentList.Add($arg)}
   $psi.Environment.Clear()
@@ -45,6 +49,11 @@ function RunAdmittedBuildNode($a,[string[]]$argsList,[bool]$metadata){
     $out=NodeProofReader $p.StandardOutput.BaseStream 4096;$err=NodeProofReader $p.StandardError.BaseStream 256
     while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
     BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited -and $err.at -eq 0)
+  }elseif($privateProject -cne ''){
+    # Bounded private discarded output, no package stdout exposed.
+    $out=NodeProofReader $p.StandardOutput.BaseStream 1048576;$err=NodeProofReader $p.StandardError.BaseStream 1048576
+    while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
+    BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited)
   }else{
     $out=$p.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null);$err=$p.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
     while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){if($out.IsCompleted -and $err.IsCompleted -and $p.HasExited){break};Start-Sleep -Milliseconds 50}
@@ -130,4 +139,239 @@ function BuildStockRegistryTimingPayload($a,[string]$activatedProviderSHA){
   RecheckNodeBuildTool $a.owner;BuildInputLive $a;$a.builderClosed=$true
   # Actual package stage adapter validates source Main/preload/asar and complete
   # descriptor only after this genuine same-job stock build. No app or installer.
+}
+
+# Dependency-only private npm proof; no compiler, package code or shim runs.
+function ReadNpmPinnedJson([string]$path,[long]$cap){
+  $before=PlainNodePath $path $false;NeedNodeProof ($before.Length -gt 0 -and $before.Length -le $cap)
+  $raw=[IO.File]::ReadAllBytes($path);$after=PlainNodePath $path $false
+  NeedNodeProof ($raw.Length -eq $before.Length -and $after.Length -eq $before.Length -and $after.CreationTimeUtc -eq $before.CreationTimeUtc -and $after.LastWriteTimeUtc -eq $before.LastWriteTimeUtc)
+  return [pscustomobject]@{value=([Text.UTF8Encoding]::new($false,$true).GetString($raw)|ConvertFrom-Json -AsHashtable);size=$raw.Length;sha=(HashNodeBytes $raw)}
+}
+function NpmLockPlatform($r){
+  foreach($key in @('os','cpu','libc')){
+    if($r.Contains($key)){
+      NeedNodeProof ($r[$key] -is [array] -and $r[$key].Count -eq 1 -and $r[$key][0] -is [string] -and $r[$key][0] -cmatch '\A[a-z0-9]+\z')
+    }
+  }
+  return ((-not $r.Contains('os') -or $r.os[0] -ceq 'win32') -and (-not $r.Contains('cpu') -or $r.cpu[0] -ceq 'x64') -and -not $r.Contains('libc'))
+}
+function NpmPackagePath([string]$rel){
+  NeedNodeProof ($rel -cmatch '\Anode_modules/(?:@[a-z0-9._-]+/)?[a-z0-9._-]+(?:/node_modules/(?:@[a-z0-9._-]+/)?[a-z0-9._-]+)*\z' -and $rel.Length -le 128)
+  ValidateNodeZipName $rel
+}
+function NpmLockSRI($row){
+  NeedNodeProof ($row.integrity -is [string] -and $row.integrity -cmatch '\Asha512-[A-Za-z0-9+/]{86}==\z')
+  $digest=[Convert]::FromBase64String($row.integrity.Substring(7))
+  NeedNodeProof ($digest.Length -eq 64 -and ('sha512-'+[Convert]::ToBase64String($digest)) -ceq $row.integrity)
+  return [Convert]::ToHexString($digest).ToLowerInvariant()
+}
+function NpmPackageContainer([string]$rel){return $rel.Substring(0,$rel.LastIndexOf('node_modules/',[StringComparison]::Ordinal)+12)}
+function NpmPackageName([string]$rel){return $rel.Substring((NpmPackageContainer $rel).Length+1)}
+function NpmResolveRequired($present,[string]$origin,[string]$name){
+  NeedNodeProof ($name -cmatch '\A(?:@[a-z0-9._-]+/)?[a-z0-9._-]+\z')
+  $here=$origin
+  while($true){
+    $candidate=if($here -ceq ''){'node_modules/'+$name}else{$here+'/node_modules/'+$name}
+    if($present.ContainsKey($candidate)){return}
+    NeedNodeProof ($here -cne '')
+    $container=NpmPackageContainer $here
+    $here=if($container -ceq 'node_modules'){''}else{$container.Substring(0,$container.Length-13)}
+  }
+}
+function NpmCheckRequiredEdges($origin,$row,$present){
+  foreach($section in @('dependencies','devDependencies','peerDependencies')){
+    if($row.Contains($section)){
+      foreach($name in $row[$section].Keys){
+        if($row.Contains('optionalDependencies') -and $row.optionalDependencies.Contains($name)){continue}
+        if($section -ceq 'peerDependencies' -and $row.Contains('peerDependenciesMeta') -and $row.peerDependenciesMeta.Contains($name) -and $row.peerDependenciesMeta[$name].optional -eq $true){continue}
+        NpmResolveRequired $present $origin $name
+      }
+    }
+  }
+}
+function NpmHash512($stream,[long]$size){
+  NeedNodeProof ($size -gt 0 -and $size -le 134217728)
+  $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA512)
+  try{
+    $buf=[byte[]]::new(65536);$at=[long]0
+    while($at -lt $size){$n=$stream.Read($buf,0,[int][Math]::Min($buf.Length,$size-$at));NeedNodeProof ($n -gt 0);$hash.AppendData($buf,0,$n);$at+=$n}
+    NeedNodeProof ($stream.ReadByte() -eq -1)
+    return [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+  }finally{$hash.Dispose()}
+}
+function CheckNpmArchiveRow($row){
+  NeedNodeProof ($null -ne $row.stream -and $null -ne $row.handle -and -not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $row.size)
+  $i=PlainNodePath $row.path $false;NeedNodeProof ($i.Length -eq $row.size -and $i.CreationTimeUtc -eq $row.created -and $i.LastWriteTimeUtc -eq $row.written)
+  $row.stream.Position=0;NeedNodeProof ((NpmHash512 $row.stream $row.size) -ceq $row.sha512);$row.stream.Position=0
+  NeedNodeProof ((Get-FileHash -LiteralPath $row.path -Algorithm SHA512).Hash.ToLowerInvariant() -ceq $row.sha512)
+  $i=PlainNodePath $row.path $false;NeedNodeProof ($i.Length -eq $row.size -and $i.CreationTimeUtc -eq $row.created -and $i.LastWriteTimeUtc -eq $row.written)
+}
+function CheckNpmDataOnly($a,[bool]$live){
+  $d=$a.owner.npmData
+  NeedNodeProof ($null -ne $d -and $d.verified -and -not $d.pending -and $d.present.Count -ge 316 -and $d.present.Count -le 346)
+  foreach($facts in $d.dirFacts){CheckNodePrivateFacts $a.owner $facts}
+  foreach($f in $d.sourceFacts){
+    foreach($path in @($f.source,$f.copy)){
+      $i=PlainNodePath $path $false;NeedNodeProof ($i.Length -eq $f.size -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $f.sha)
+    }
+  }
+  foreach($f in $d.metadata.Values){
+    $i=PlainNodePath $f.path $false;NeedNodeProof ($i.Length -eq $f.size -and (Get-FileHash -LiteralPath $f.path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $f.sha)
+  }
+  NeedNodeProof (-not (Test-Path -LiteralPath (Join-Path $d.project 'node_modules\electron\dist')) -and -not (Test-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'node_modules')))
+  foreach($row in $d.archives.Values){if($live){CheckNpmArchiveRow $row}else{NeedNodeProof ($row.handle.IsClosed)}}
+}
+function ObserveNpmDataOnly($a){
+  $owner=$a.owner
+  NeedNodeProof ($owner.admitted -and $owner.signatureOnlyVerified -and -not $owner.released -and -not $owner.childPending -and
+    $null -eq $owner.npmData -and $owner.electronData.verified -and -not $owner.electronData.pending)
+  RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
+  $owner.phase='npm-data-root'
+  $project=Join-Path $a.root 'npm-project'
+  $d=[pscustomobject]@{pending=$true;verified=$false;project=$project;dirFacts=[Collections.Generic.List[object]]::new();sourceFacts=[Collections.Generic.List[object]]::new();
+    metadata=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    archives=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    present=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);writer=$null;handle=$null}
+  $owner.npmData=$d
+  $a.nodePath=Join-Path $owner.toolRoot 'node.exe';$a.npm=Join-Path $owner.toolRoot 'node_modules\npm\bin\npm-cli.js'
+  foreach($p in @($a.nodePath,$a.npm)){NeedNodeProof (@($owner.held|Where-Object{$_.path -ceq $p -and -not $_.handle.IsClosed -and -not $_.handle.IsInvalid}).Count -eq 1)}
+  $a.local=Join-Path $a.root 'local-appdata';$a.roam=Join-Path $a.root 'roaming-appdata';$a.temp=Join-Path $a.root 'temp';$a.npmCache=Join-Path $a.root 'npm-cache'
+  foreach($dir in @($project,$a.local,$a.roam,$a.temp,$a.npmCache)){
+    PrivateBuildDir $dir;$d.dirFacts.Add((NodePrivateNamedFacts $dir $owner.materializeSid $true))
+  }
+  $a.usercfg=Join-Path $a.root 'user.npmrc';$a.globalcfg=Join-Path $a.root 'global.npmrc'
+  foreach($p in @($a.usercfg,$a.globalcfg)){
+    NeedNodeProof (-not (Test-Path -LiteralPath $p))
+    $d.writer=[IO.File]::Open($p,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$d.handle=$d.writer.SafeFileHandle
+    NeedNodeProof (-not $d.handle.IsClosed -and -not $d.handle.IsInvalid -and $d.writer.Length -eq 0)
+    $d.writer.Dispose();NeedNodeProof ($d.handle.IsClosed);$d.writer=$null;$d.handle=$null
+    $null=HoldNodeProofFile $owner $p 0 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' 0
+  }
+  $owner.phase='npm-data-lock'
+  foreach($f in @(@('package.json',7974,'2c47a95efffbdbaa201965a91d18226377cfb887a98c6c6670e2c66012f1662c'),@('package-lock.json',231759,'8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d'))){
+    $source=Join-Path $env:GITHUB_WORKSPACE $f[0];$copy=Join-Path $project $f[0]
+    $i=PlainNodePath $source $false;NeedNodeProof ($i.Length -eq $f[1] -and -not (Test-Path -LiteralPath $copy))
+    $raw=[IO.File]::ReadAllBytes($source);NeedNodeProof ($raw.Length -eq $f[1] -and (HashNodeBytes $raw) -ceq $f[2])
+    $d.writer=[IO.File]::Open($copy,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$d.handle=$d.writer.SafeFileHandle
+    NeedNodeProof (-not $d.handle.IsClosed -and -not $d.handle.IsInvalid)
+    $d.writer.Write($raw,0,$raw.Length);$d.writer.Flush($true);NeedNodeProof ($d.writer.Length -eq $f[1])
+    $d.writer.Dispose();NeedNodeProof ($d.handle.IsClosed);$d.writer=$null;$d.handle=$null
+    $null=HoldNodeProofFile $owner $copy $f[1] $f[2] $f[1]
+    $d.sourceFacts.Add([pscustomobject]@{source=$source;copy=$copy;size=$f[1];sha=$f[2]})
+  }
+  $lock=(ReadNpmPinnedJson (Join-Path $project 'package-lock.json') 231759).value
+  NeedNodeProof ($lock.lockfileVersion -eq 3 -and $lock.packages.Count -eq 416 -and $lock.packages[''].name -ceq 'embedded-linux-diagnostic-hub' -and $lock.packages[''].version -ceq '0.6.0')
+  $selected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $required=0;$optional=0;$excluded=0;$fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach($rel in $lock.packages.Keys){
+    if($rel -ceq ''){continue};NpmPackagePath $rel;$row=$lock.packages[$rel]
+    NeedNodeProof ($fold.Add($rel) -and $row.version -is [string] -and $row.version.Length -gt 0 -and $row.version.Length -le 128 -and
+      -not $row.link -and -not $row.inBundle -and $row.resolved -is [string] -and $row.resolved -cmatch '\Ahttps://registry\.npmjs\.org/[A-Za-z0-9@._%/-]+\.tgz\z')
+    $null=NpmLockSRI $row
+    if(NpmLockPlatform $row){$selected.Add($rel,$row);if($row.optional -eq $true){$optional++}else{$required++}}
+    else{NeedNodeProof ($row.optional -eq $true);$excluded++}
+  }
+  NeedNodeProof ($required -eq 316 -and $optional -eq 30 -and $excluded -eq 69)
+  $d.pending=$false
+  $owner.phase='npm-data-node-version'
+  RunAdmittedBuildNode $a @('-e','if(process.version!=="v24.22.0"||process.platform!=="win32"||process.arch!=="x64")process.exitCode=1') $false $project
+  $owner.phase='npm-data-ci'
+  NeedNodeProof (-not (Test-Path -LiteralPath (Join-Path $project 'node_modules')) -and -not (Test-Path -LiteralPath (Join-Path $project '.npmrc')))
+  RunAdmittedBuildNode $a @($a.npm,'ci','--ignore-scripts','--no-audit','--no-fund','--fetch-retries=0','--registry=https://registry.npmjs.org/',('--userconfig='+$a.usercfg),('--globalconfig='+$a.globalcfg),('--cache='+$a.npmCache)) $false $project
+  $owner.phase='npm-data-installed'
+  $modules=Join-Path $project 'node_modules';$null=PlainNodePath $modules $true
+  $hiddenPath=Join-Path $modules '.package-lock.json';$hidden=ReadNpmPinnedJson $hiddenPath 524288
+  NeedNodeProof ($hidden.value.lockfileVersion -eq 3 -and $hidden.value.packages.Count -ge 316 -and $hidden.value.packages.Count -le 346)
+  $d.metadata.Add($hiddenPath,[pscustomobject]@{path=$hiddenPath;size=$hidden.size;sha=$hidden.sha})
+  foreach($rel in $hidden.value.packages.Keys){
+    NpmPackagePath $rel;NeedNodeProof ($selected.ContainsKey($rel))
+    $r=$selected[$rel];$h=$hidden.value.packages[$rel]
+    NeedNodeProof ($h.version -ceq $r.version -and $h.resolved -ceq $r.resolved -and $h.integrity -ceq $r.integrity)
+    $path=Join-Path $project ($rel.Replace('/','\'));$null=PlainNodePath $path $true
+    $metaPath=Join-Path $path 'package.json';$meta=ReadNpmPinnedJson $metaPath 262144
+    $name=if($r.Contains('name')){$r.name}else{NpmPackageName $rel}
+    NeedNodeProof ($meta.value.name -ceq $name -and $meta.value.version -ceq $r.version)
+    $d.metadata.Add($metaPath,[pscustomobject]@{path=$metaPath;size=$meta.size;sha=$meta.sha});$d.present.Add($rel,$r)
+  }
+  foreach($rel in $selected.Keys){if($selected[$rel].optional -ne $true){NeedNodeProof ($d.present.ContainsKey($rel))}}
+  NpmCheckRequiredEdges '' $lock.packages[''] $d.present
+  foreach($rel in $d.present.Keys){NpmCheckRequiredEdges $rel $d.present[$rel] $d.present}
+  foreach($role in @('electron','electron-builder','app-builder-lib','app-builder-lib/node_modules/@electron/get','typescript','tsx','esbuild','@esbuild/win32-x64','rolldown','@rolldown/binding-win32-x64-msvc','lightningcss','lightningcss-win32-x64-msvc')){
+    NeedNodeProof ($d.present.ContainsKey('node_modules/'+$role))
+  }
+  $owner.phase='npm-data-package-roster'
+  $containers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $bins=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach($rel in $d.present.Keys){
+    $container=NpmPackageContainer $rel;$name=NpmPackageName $rel
+    if(-not $containers.ContainsKey($container)){$containers.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+    NeedNodeProof ($containers[$container].Add($name))
+    $row=$d.present[$rel]
+    if($row.Contains('bin')){
+      if(-not $bins.ContainsKey($container)){$bins.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+      foreach($name in $row.bin.Keys){
+        NeedNodeProof ($name -cmatch '\A[A-Za-z0-9._-]+\z');ValidateNodeZipName $row.bin[$name]
+        $null=PlainNodePath (Join-Path $project (($rel+'/'+$row.bin[$name]).Replace('/','\'))) $false
+        foreach($suffix in @('','.cmd','.ps1')){$null=$bins[$container].Add($name+$suffix)}
+      }
+    }
+    $nested=$rel+'/node_modules'
+    if(Test-Path -LiteralPath (Join-Path $project ($nested.Replace('/','\')))){NeedNodeProof ($containers.ContainsKey($nested) -or @($d.present.Keys|Where-Object{$_.StartsWith($nested+'/',[StringComparison]::Ordinal)}).Count -gt 0)}
+  }
+  foreach($container in $containers.Keys){
+    $path=Join-Path $project ($container.Replace('/','\'));$null=PlainNodePath $path $true
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $binSeen=$false;$hiddenSeen=$false
+    foreach($member in [IO.Directory]::EnumerateFileSystemEntries($path)){
+      $name=[IO.Path]::GetFileName($member)
+      if($name -ceq '.package-lock.json'){
+        NeedNodeProof ($container -ceq 'node_modules' -and -not $hiddenSeen -and $member -ceq $hiddenPath);$hiddenSeen=$true;continue
+      }
+      if($name -ceq '.bin'){
+        NeedNodeProof (-not $binSeen -and $bins.ContainsKey($container));$binSeen=$true;$null=PlainNodePath $member $true
+        $shims=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        # Generated shim names/regular file bounds only; never invoke them.
+        foreach($shim in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $i=PlainNodePath $shim $false;$sn=[IO.Path]::GetFileName($shim)
+          NeedNodeProof ($bins[$container].Contains($sn) -and $shims.Add($sn) -and $i.Length -gt 0 -and $i.Length -le 16384)
+        }
+        NeedNodeProof ($shims.Count -eq $bins[$container].Count);continue
+      }
+      $null=PlainNodePath $member $true
+      if($name.StartsWith('@',[StringComparison]::Ordinal)){
+        $scopeCount=0
+        foreach($pkg in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $null=PlainNodePath $pkg $true;$n=$name+'/'+[IO.Path]::GetFileName($pkg)
+          NeedNodeProof ($containers[$container].Contains($n) -and $seen.Add($n));$scopeCount++
+        }
+        NeedNodeProof ($scopeCount -gt 0)
+      }else{NeedNodeProof ($containers[$container].Contains($name) -and $seen.Add($name))}
+    }
+    NeedNodeProof ($seen.Count -eq $containers[$container].Count -and $binSeen -eq $bins.ContainsKey($container) -and $hiddenSeen -eq ($container -ceq 'node_modules'))
+  }
+  $owner.phase='npm-data-cache-sri'
+  $cacheBase=Join-Path $a.npmCache '_cacache\content-v2\sha512'
+  $null=PlainNodePath $cacheBase $true;$total=[long]0
+  foreach($rel in $d.present.Keys){
+    $hex=NpmLockSRI $d.present[$rel]
+    if($d.archives.ContainsKey($hex)){continue}
+    $path=Join-Path $cacheBase ($hex.Substring(0,2)+'\'+$hex.Substring(2,2)+'\'+$hex.Substring(4))
+    $item=PlainNodePath $path $false
+    NeedNodeProof ($item.Length -gt 0 -and $item.Length -le 134217728 -and $total -le 536870912-$item.Length)
+    $total+=$item.Length
+    $row=[pscustomobject]@{path=$path;size=$item.Length;sha512=$hex;created=$item.CreationTimeUtc;written=$item.LastWriteTimeUtc;stream=$null;handle=$null}
+    $d.pending=$true;$d.archives.Add($hex,$row)
+    $row.stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$row.handle=$row.stream.SafeFileHandle
+    CheckNpmArchiveRow $row;$d.pending=$false
+  }
+  NeedNodeProof ($d.archives.Count -gt 0)
+  $d.verified=$true;CheckNpmDataOnly $a $true
+  RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
+}
+function ReleaseNpmDataOnly($a){
+  $d=$a.owner.npmData;CheckNpmDataOnly $a $true
+  $d.pending=$true
+  foreach($r in $d.archives.Values){$r.stream.Dispose();NeedNodeProof ($r.handle.IsClosed)}
+  $d.pending=$false;CheckNpmDataOnly $a $false
 }
