@@ -108,8 +108,15 @@ try{
     [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8)
   $phase='argv-home'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
-  $phase='argv-process'
-  $exe=[IO.Path]::Combine($base,'pwsh.exe');Need ([Environment]::ProcessPath -ceq $exe)
+  $phase='argv-process-read'
+  $exe=[IO.Path]::Combine($base,'pwsh.exe');$actualProcessPath=[Environment]::ProcessPath
+  if([string]::IsNullOrEmpty($actualProcessPath)){$phase='argv-process-empty'}
+  elseif($actualProcessPath -ceq $exe){$phase='argv-process-exact'}
+  elseif($actualProcessPath -ceq [IO.Path]::Combine($base,'pwsh.EXE')){$phase='argv-process-upper-extension'}
+  elseif([string]::Equals($actualProcessPath,$exe,[StringComparison]::OrdinalIgnoreCase)){$phase='argv-process-case-only'}
+  else{$phase='argv-process-other'}
+  # Classification only, not permission to accept any alternate path.
+  Need ($actualProcessPath -ceq $exe)
   $phase='argv-count'
   $argv=[Environment]::GetCommandLineArgs();Need ($argv.Length -eq 6)
   $phase='argv-zero'
