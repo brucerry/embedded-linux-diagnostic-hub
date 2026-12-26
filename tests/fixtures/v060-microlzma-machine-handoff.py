@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Dormant purpose-limited original public attestation / machine evidence ciphertext producer.
-import base64,hashlib,http.client,json,os,re,selectors,ssl,stat,subprocess,sys,time
+import base64,datetime,hashlib,http.client,ipaddress,json,os,re,selectors,socket,ssl,stat,subprocess,sys,time,urllib.parse
 from pathlib import Path
 OWNER_MLZ_HANDOFF_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
@@ -8,9 +8,17 @@ RID="1405501450"
 OWNER_ID="88369201"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FTREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
-REF="refs/heads/ci/v060-microlzma-machine-evidence-20261226"
-PARENT="bd9112fb305c50bd5b09c053ae67e8d867c0d797"
-PTREE="6005b920f9ab36510c4578202610b95303e0105b"
+REF="refs/heads/ci/v060-microlzma-machine-bundle-url-20261226"
+PARENT="fcce76e1a31370be8a00f5396e959fa54ed02c50"
+PTREE="9c61ec781d40ae68bb4d7bc765e83a0f3f8b72ca"
+ORIGINAL_COMMIT="bd9112fb305c50bd5b09c053ae67e8d867c0d797"
+ORIGINAL_ATTESTATION_ID="87146950"
+DELIVERY_HOST="tmaproduction.blob.core.windows.net"
+# Prior original run observed start/completion within 2026-12-26 UTC.
+# This fixed candidate path is a conservative selection restriction, not proof of
+# a formal object-ID/date mapping. Exact original DSSE identity checked below.
+DELIVERY_PATH="/attestations/"+RID+"/2026/12/26/"+ORIGINAL_ATTESTATION_ID+".json.sn"
+LOOKUP_CAP=1024**2
 ORIGINAL_REF="refs/heads/ci/v060-microlzma-freestanding-compile-only-20261226"
 WORKFLOW=".github/workflows/v060-microlzma-freestanding-compile-only.yml"
 CERT="tests/fixtures/v060-microlzma-machine-recipient.pem"
@@ -272,43 +280,212 @@ def validate_bundle(j,subjects,commit,ref,runid):
     deps=bd["resolvedDependencies"];need(type(deps) is list and len(deps)==1 and deps[0]=={"uri":"git+https://github.com/"+REPO+"@"+ref,"digest":{"gitCommit":commit}})
     need(rd["builder"]["id"]=="https://github.com/"+REPO+"/"+WORKFLOW+"@"+ref and rd["metadata"]["invocationId"]=="https://github.com/"+REPO+"/actions/runs/"+runid+"/attempts/1")
 
-def old_bundle(token):
-    need(re.fullmatch(r"[A-Za-z0-9_]{20,512}",token) is not None)
-    need(not any(k in os.environ for k in ("SSL_CERT_FILE","SSL_CERT_DIR","SSLKEYLOGFILE","PYTHONHTTPSVERIFY","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE")))
-    context=ssl.create_default_context()
-    need(context.check_hostname and context.verify_mode==ssl.CERT_REQUIRED)
-    conn=http.client.HTTPSConnection("api.github.com",443,timeout=min(remain(),10),context=context)
-    try:
-        conn.request("GET","/repos/"+REPO+"/attestations/sha256:"+ORIGINAL["MLZ.EXE"],headers={"Accept":"application/vnd.github+json","Accept-Encoding":"identity","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2026-03-10","User-Agent":"hub-v060-microlzma-original-attestation"})
-        token=None
-        res=conn.getresponse()
+def public_sockaddr(row):
+    family,kind,proto,canon,address=row
+    need(family in (socket.AF_INET,socket.AF_INET6) and kind==socket.SOCK_STREAM and proto==socket.IPPROTO_TCP and type(address) is tuple)
+    need(len(address)==(2 if family==socket.AF_INET else 4) and address[1]==443 and (family==socket.AF_INET or address[2:]==(0,0)) and type(address[0]) is str and "%" not in address[0])
+    ip=ipaddress.ip_address(address[0])
+    need(ip.version==(4 if family==socket.AF_INET else 6) and ip.is_global and not any((ip.is_multicast,ip.is_private,ip.is_loopback,ip.is_link_local,ip.is_reserved,ip.is_unspecified)))
+    if family==socket.AF_INET6:need(not ip.is_site_local and ip.ipv4_mapped is None and ip.scope_id is None and ip.sixtofour is None and ip.teredo is None)
+    return family,kind,proto,address
+
+class OneAddressHTTPS(http.client.HTTPSConnection):
+    def __init__(self,host,ctx):
+        need(host in ("api.github.com",DELIVERY_HOST))
+        super().__init__(host,443,timeout=min(remain(),10),context=ctx)
+        self.exact_ctx=ctx;self.connect_attempted=False
+    def connect(self):
+        need(not self.connect_attempted and self.sock is None);self.connect_attempted=True
+        # No proxy, alternate IP retry, redirection, or ambient credential.
+        rows=socket.getaddrinfo(self.host,443,socket.AF_UNSPEC,socket.SOCK_STREAM,socket.IPPROTO_TCP)
+        need(type(rows) is list and 1<=len(rows)<=32)
+        choices=[public_sockaddr(row) for row in rows]
+        family,kind,proto,address=choices[0]
+        sock=socket.socket(family,kind,proto)
         try:
-            types=res.headers.get_all("Content-Type",[]);encodings=res.headers.get_all("Content-Encoding",[])
-            need(res.status==200 and len(types)==1 and types[0].split(";",1)[0].strip().lower() in ("application/json","application/vnd.github+json"))
-            need(not res.headers.get_all("Link",[]) and (not encodings or encodings==["identity"]))
-            lengths=res.headers.get_all("Content-Length",[])
-            tes=res.headers.get_all("Transfer-Encoding",[])
-            if lengths:
-                need(len(lengths)==1 and not tes and re.fullmatch(r"[1-9][0-9]{0,6}",lengths[0]) and int(lengths[0])<=1024**2)
-            else:need(tes==["chunked"] and res.chunked)
-            out=bytearray()
-            while True:
-                remain();b=res.read1(min(16384,1024**2+1-len(out)))
-                if not b:break
-                out.extend(b);need(len(out)<=1024**2)
-            need(0<len(out)<=1024**2 and (not lengths or len(out)==int(lengths[0])))
-        finally:res.close()
-    finally:conn.close()
-    j=parse(bytes(out));need(type(j) is dict and set(j)=={"attestations"} and type(j["attestations"]) is list and 1<=len(j["attestations"])<=16)
-    matches=[]
-    for a in j["attestations"]:
-        need(type(a) is dict and type(a.get("bundle")) is dict)
-        try:validate_bundle(a["bundle"],ORIGINAL,PARENT,ORIGINAL_REF,"51974899355")
-        except (Refused,KeyError,TypeError,ValueError,UnicodeError):continue
-        matches.append(a["bundle"])
-    need(len(matches)==1)
-    raw=canonical(matches[0]);need(0<len(raw)<=1024**2)
-    validate_bundle(parse(raw),ORIGINAL,PARENT,ORIGINAL_REF,"51974899355")
+            sock.settimeout(min(remain(),10));sock.connect(address)
+            need(sock.getpeername()==address)
+            sock.settimeout(min(remain(),10))
+            self.sock=self.exact_ctx.wrap_socket(sock,server_hostname=self.host)
+        except BaseException:
+            try:sock.close()
+            except BaseException:unknown()
+            raise
+
+def lookup_bytes(prefix,host,target,headers,media):
+    global PHASE
+    PHASE=prefix+"-tls"
+    need(not any(k in os.environ for k in ("SSL_CERT_FILE","SSL_CERT_DIR","SSLKEYLOGFILE","PYTHONHTTPSVERIFY","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE")))
+    ctx=ssl.create_default_context();need(ctx.check_hostname and ctx.verify_mode==ssl.CERT_REQUIRED)
+    conn=OneAddressHTTPS(host,ctx);res=None
+    try:
+        PHASE=prefix+"-request-envelope"
+        if host=="api.github.com":
+            need(target=="/repos/"+REPO+"/attestations/sha256:"+ORIGINAL["MLZ.EXE"] and set(headers)=={"Accept","Accept-Encoding","Authorization","X-GitHub-Api-Version","User-Agent"} and headers["Accept"]=="application/vnd.github+json" and headers["X-GitHub-Api-Version"]=="2026-03-10" and re.fullmatch(r"Bearer [A-Za-z0-9_]{20,512}",headers["Authorization"]))
+        else:
+            need(host==DELIVERY_HOST and set(headers)=={"Accept","Accept-Encoding","User-Agent"} and headers["Accept"]=="application/x-snappy, application/octet-stream")
+        need(headers["Accept-Encoding"]=="identity" and headers["User-Agent"]=="hub-v060-microlzma-original-attestation")
+        PHASE=prefix+"-connect";conn.connect();need(conn.sock is not None)
+        if host==DELIVERY_HOST:
+            PHASE="original-delivery-expiry-recheck"
+            need(delivery_target("https://"+host+target,time.time(),True)==target)
+        PHASE=prefix+"-request";conn.request("GET",target,headers=headers)
+        PHASE=prefix+"-response";res=conn.getresponse()
+        if res.status!=200:
+            PHASE=prefix+"-status-"+("auth" if res.status in (401,403) else "not-found" if res.status==404 else "retired" if res.status==410 else "limited" if res.status==429 else "redirect" if 300<=res.status<400 else "server" if 500<=res.status<600 else "other")
+            raise Refused()
+        PHASE=prefix+"-media";types=res.headers.get_all("Content-Type",[])
+        need(len(types)==1 and types[0].split(";",1)[0].strip().lower() in media)
+        PHASE=prefix+"-encoding";encodings=res.headers.get_all("Content-Encoding",[])
+        need(not encodings or encodings==["identity"])
+        PHASE=prefix+"-no-follow";need(not res.headers.get_all("Link",[]) and not res.headers.get_all("Location",[]))
+        PHASE=prefix+"-framing";lengths=res.headers.get_all("Content-Length",[]);tes=res.headers.get_all("Transfer-Encoding",[])
+        if lengths:
+            need(len(lengths)==1 and not tes and re.fullmatch(r"[1-9][0-9]{0,6}",lengths[0]) and int(lengths[0])<=LOOKUP_CAP)
+        else:need(tes==["chunked"] and res.chunked)
+        # Decoded HTTP body only, using stdlib HTTPResponse; no claim of strict
+        # independent chunk-wire/trailer proof. Exact decoded byte cap and EOF.
+        PHASE=prefix+"-body";out=bytearray()
+        while True:
+            remain();v=res.read1(min(16384,LOOKUP_CAP+1-len(out)))
+            if not v:break
+            out.extend(v);need(len(out)<=LOOKUP_CAP)
+        need(0<len(out)<=LOOKUP_CAP and (not lengths or len(out)==int(lengths[0])))
+        return bytes(out)
+    finally:
+        if res is not None:
+            try:res.close()
+            except BaseException:unknown()
+        try:conn.close()
+        except BaseException:unknown()
+
+def utc_sas(s):
+    need(type(s) is str and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",s))
+    d=datetime.datetime.strptime(s,"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    need(d.strftime("%Y-%m-%dT%H:%M:%SZ")==s);return d.timestamp()
+def version_sas(s):
+    need(type(s) is str and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",s))
+    need(datetime.date.fromisoformat(s).isoformat()==s)
+def delivery_target(url,now,report=False):
+    global PHASE
+    if report:PHASE="original-delivery-authority-path"
+    need(type(url) is str and 0<len(url)<=8192 and all(33<=ord(c)<=126 for c in url))
+    start="https://"+DELIVERY_HOST+DELIVERY_PATH+"?"
+    need(url.startswith(start))
+    # No URL parser normalization: forward precisely this original approved origin-form.
+    query=url[len(start):];need(0<len(query)<=4096 and "#" not in query and "+" not in query)
+    if report:PHASE="original-delivery-query-grammar"
+    values={}
+    for raw in query.split("&"):
+        k,sep,v=raw.partition("=")
+        need(sep=="=" and re.fullmatch(r"[a-z]{2,5}",k) and k not in values and re.fullmatch(r"[A-Za-z0-9_.~%/,:=-]+",v) and re.search(r"%(?![0-9A-Fa-f]{2})",v) is None)
+        decoded=urllib.parse.unquote_to_bytes(v).decode("ascii","strict")
+        need(0<len(decoded)<=256 and all(33<=ord(c)<=126 for c in decoded))
+        values[k]=decoded
+    standard={"st","se","sp","sr","spr","sv","sig"}
+    delegation={"skoid","sktid","skt","ske","sks","skv"}
+    need(set(values) in (standard,standard|delegation))
+    if report:PHASE="original-delivery-query-permissions"
+    need(values["sp"]=="r" and values["sr"]=="b" and values["spr"] in ("https","https,http"))
+    if report:PHASE="original-delivery-query-validity"
+    st=utc_sas(values["st"]);se=utc_sas(values["se"])
+    need(st<=now and now+10<=se and 0<se-st<=86400)
+    version_sas(values["sv"])
+    if report:PHASE="original-delivery-query-signature"
+    sig=base64.b64decode(values["sig"],validate=True)
+    need(len(sig)==32 and base64.b64encode(sig).decode("ascii")==values["sig"])
+    if set(values)==standard|delegation:
+        if report:PHASE="original-delivery-query-delegation"
+        for name in ("skoid","sktid"):need(re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",values[name]))
+        skt=utc_sas(values["skt"]);ske=utc_sas(values["ske"])
+        need(skt<=now<se<=ske and 0<ske-skt<=7*86400 and values["sks"]=="b")
+        version_sas(values["skv"])
+    return DELIVERY_PATH+"?"+query
+
+def snappy_block(raw):
+    # Raw block format, not framed or concatenated. Reject noncanonical lengths.
+    need(type(raw) is bytes and 0<len(raw)<=LOOKUP_CAP)
+    at=0;declared=0
+    for i in range(5):
+        need(at<len(raw));c=raw[at];at+=1
+        need(i!=4 or c<=15)
+        declared|=(c&127)<<(7*i)
+        if c<128:
+            need(i==0 or c!=0)
+            break
+    else:raise Refused()
+    need(0<declared<=LOOKUP_CAP)
+    out=bytearray()
+    while at<len(raw):
+        remain();need(len(out)<declared)
+        tag=raw[at];at+=1;kind=tag&3
+        if kind==0:
+            n=tag>>2
+            if n>=60:
+                count=n-59;need(1<=count<=4 and at+count<=len(raw))
+                n=int.from_bytes(raw[at:at+count],"little");at+=count
+                need(n>=60 and (count==1 or n>=(1<<(8*(count-1)))))
+            n+=1;need(n<=declared-len(out) and n<=len(raw)-at)
+            out.extend(raw[at:at+n]);at+=n
+        else:
+            if kind==1:
+                need(at<len(raw));offset=((tag&0xe0)<<3)|raw[at];at+=1;n=((tag>>2)&7)+4
+            else:
+                count=2 if kind==2 else 4;need(at+count<=len(raw))
+                offset=int.from_bytes(raw[at:at+count],"little");at+=count;n=(tag>>2)+1
+            need(0<offset<=len(out) and 0<n<=declared-len(out))
+            for _ in range(n):out.append(out[-offset])
+    need(at==len(raw) and len(out)==declared);return bytes(out)
+
+def pure_lookup_controls():
+    # Source-bounded synthetic controls, never a remote request or authority.
+    need(snappy_block(b"\x03\x08abc")==b"abc")
+    need(snappy_block(b"\x07\x08xab\x01\x02")==b"xababab")
+    need(snappy_block(b"\x07\x08xab\x0e\x02\0")==b"xababab")
+    need(snappy_block(b"\x02\x00x\x03\x01\0\0\0")==b"xx")
+    need(snappy_block(b"\x3d\xf0\x3c"+b"a"*61)==b"a"*61)
+    def refuses(fn):
+        try:fn()
+        except (Refused,ValueError,UnicodeError):return
+        raise Refused()
+    for bad in (b"",b"\x80\0",b"\xff\xff\xff\xff\x10",b"\x02\x00x\x02\0\0",b"\x02\x00x\x02\x02\0",b"\x02\x00x",b"\x01\x00x\0y",b"\x01\x00",b"\x3d\xf0\x3b"+b"a"*60):
+        refuses(lambda bad=bad:snappy_block(bad))
+    now=utc_sas("2026-12-26T16:30:00Z")
+    sig=urllib.parse.quote(base64.b64encode(b"x"*32).decode("ascii"),safe="")
+    query="st=2026-12-26T16%3A24%3A00Z&se=2026-12-26T17%3A24%3A00Z&sp=r&sr=b&spr=https&sv=2026-06-06&sig="+sig
+    fake="https://"+DELIVERY_HOST+DELIVERY_PATH+"?"+query
+    need(delivery_target(fake,now)==DELIVERY_PATH+"?"+query)
+    extra="&skoid=11111111-1111-1111-1111-111111111111&sktid=22222222-2222-2222-2222-222222222222&skt=2026-12-26T16%3A00%3A00Z&ske=2026-12-26T18%3A00%3A00Z&sks=b&skv=2026-06-06"
+    need(delivery_target(fake+extra,now)==DELIVERY_PATH+"?"+query+extra)
+    refuses(lambda:delivery_target(fake+extra.replace("sks=b","sks=x"),now))
+    for bad in (fake.replace(DELIVERY_HOST,"example.invalid"),fake.replace(ORIGINAL_ATTESTATION_ID,"1"),fake.replace("2026/12/26","2026/12/25"),fake+"&sp=r",fake.replace("sp=r","sp=rw"),fake+"#x",fake.replace("17%3A24","16%3A24"),fake.replace("sig=","sig=%zz")):
+        refuses(lambda bad=bad:delivery_target(bad,now))
+    for addr in ("224.0.0.1","127.0.0.1","10.0.0.1"):
+        refuses(lambda addr=addr:public_sockaddr((socket.AF_INET,socket.SOCK_STREAM,socket.IPPROTO_TCP,"",(addr,443))))
+    refuses(lambda:public_sockaddr((socket.AF_INET6,socket.SOCK_STREAM,socket.IPPROTO_TCP,"",("fec0::1",443,0,0))))
+    need(public_sockaddr((socket.AF_INET,socket.SOCK_STREAM,socket.IPPROTO_TCP,"",("8.8.8.8",443)))[3]==("8.8.8.8",443))
+
+def old_bundle(token):
+    global PHASE
+    PHASE="original-lookup-pure";pure_lookup_controls()
+    PHASE="original-list-token";need(re.fullmatch(r"[A-Za-z0-9_]{20,512}",token) is not None)
+    body=lookup_bytes("original-list","api.github.com","/repos/"+REPO+"/attestations/sha256:"+ORIGINAL["MLZ.EXE"],
+        {"Accept":"application/vnd.github+json","Accept-Encoding":"identity","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2026-03-10","User-Agent":"hub-v060-microlzma-original-attestation"},("application/json","application/vnd.github+json"))
+    token=None
+    PHASE="original-list-json";j=parse(body);body=None
+    PHASE="original-list-selection";need(type(j) is dict and set(j)=={"attestations"} and type(j["attestations"]) is list and len(j["attestations"])==1)
+    row=j["attestations"][0];need(type(row) is dict and set(row)=={"repository_id","bundle_url","initiator"} and type(row["repository_id"]) is int and row["repository_id"]==int(RID) and type(row["initiator"]) is str and re.fullmatch(r"[a-z]{1,32}",row["initiator"]))
+    # Unique exact repository candidate; path/date/ID are an additional narrow gate.
+    # Not proof of original identity until the exact DSSE statement and independent crypto.
+    PHASE="original-delivery-url";target=delivery_target(row["bundle_url"],time.time(),True);j=None;row=None
+    # Authenticated API token is never supplied to the distinct Azure client.
+    compressed=lookup_bytes("original-delivery",DELIVERY_HOST,target,{"Accept":"application/x-snappy, application/octet-stream","Accept-Encoding":"identity","User-Agent":"hub-v060-microlzma-original-attestation"},("application/x-snappy","application/octet-stream"))
+    target=None
+    PHASE="original-snappy";decoded=snappy_block(compressed);compressed=None
+    PHASE="original-bundle-json";j=parse(decoded);decoded=None
+    PHASE="original-bundle-exact";validate_bundle(j,ORIGINAL,ORIGINAL_COMMIT,ORIGINAL_REF,"51974899355")
+    raw=canonical(j);need(0<len(raw)<=LOOKUP_CAP)
+    validate_bundle(parse(raw),ORIGINAL,ORIGINAL_COMMIT,ORIGINAL_REF,"51974899355")
     return raw
 
 def validate_manifest(raw,items,ident):
