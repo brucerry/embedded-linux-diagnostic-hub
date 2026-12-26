@@ -4,10 +4,10 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_LL_FIXTURE_COMPILE_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-landlock-unix-fixture-compile-finite-20261226"
+REF="refs/heads/ci/v060-landlock-unix-fixture-compile-braced-20261226"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
-SRC=("tests/fixtures/v060-landlock-unix-fixture.c",16731,"88ea812113f692799701de7127a86ffe9bf540ee8627ff37d41301cd0d5cfc88","51575c8c8442a4579fd38ea63ac26e11eeca4fb5")
+SRC=("tests/fixtures/v060-landlock-unix-fixture.c",16743,"e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35","fc5d9fe7c9786f3338c1b76cda02210250b34011")
 VERIFY=("tests/fixtures/v060-landlock-unix-fixture-elf-verify.py",10462,"f619771db33316e2958b354eaf8622db0d25abe7ecec51368fb7f1065b81b117","545654dfbbaf853bade5c3971900add96d5730a6")
 PRIOR="ccc4a64ecdb5806f3348f7c04d60684545a65f2c"
 PRIOR_STOCK_BLOB="f0b222d3e723b06ec45662b425b98fdd79f8677d"

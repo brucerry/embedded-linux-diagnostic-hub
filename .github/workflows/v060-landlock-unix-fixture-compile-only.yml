@@ -1,7 +1,7 @@
 name: Landlock Unix fixture dormant compile provenance (diagnostic only)
 on:
     push:
-        branches: [ci/v060-landlock-unix-fixture-compile-finite-20261226]
+        branches: [ci/v060-landlock-unix-fixture-compile-braced-20261226]
 permissions:
     contents: read
     id-token: write
@@ -16,7 +16,7 @@ jobs:
             toJSON(github.event.deleted) == 'false' &&
             github.event.before == '0000000000000000000000000000000000000000' &&
             github.event.after == github.sha &&
-            github.ref == 'refs/heads/ci/v060-landlock-unix-fixture-compile-finite-20261226' &&
+            github.ref == 'refs/heads/ci/v060-landlock-unix-fixture-compile-braced-20261226' &&
             github.run_attempt == 1 &&
             true
         runs-on: ubuntu-22.04
@@ -25,7 +25,7 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ github.sha }}
-                  fetch-depth: 3
+                  fetch-depth: 4
                   persist-credentials: false
             - name: Verify exact failed-parent and frozen source boundaries
               shell: bash
@@ -33,32 +33,35 @@ jobs:
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_REPOSITORY_ID" = 1405501450
-                  test "$GITHUB_REF" = refs/heads/ci/v060-landlock-unix-fixture-compile-finite-20261226
+                  test "$GITHUB_REF" = refs/heads/ci/v060-landlock-unix-fixture-compile-braced-20261226
                   test "$GITHUB_EVENT_NAME" = push
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
                   test "$RUNNER_ARCH" = X64
-                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-landlock-unix-fixture-compile-only.yml@refs/heads/ci/v060-landlock-unix-fixture-compile-finite-20261226'
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-landlock-unix-fixture-compile-only.yml@refs/heads/ci/v060-landlock-unix-fixture-compile-braced-20261226'
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
-                  test "$(/usr/bin/git rev-parse HEAD^)" = 636d204b04fef5b8594206f0a6d93c6f1820e961
-                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = f82a05af893cfa15fb578ce3b96ea646309135c9
-                  test "$(/usr/bin/git rev-parse HEAD^^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
-                  test "$(/usr/bin/git rev-parse 'HEAD^^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(/usr/bin/git rev-parse HEAD^)" = a0644628295d8ba73b13396aab333798316d7255
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 1603497e5d7d25a40f03e14c9efeb84cc37d720a
+                  test "$(/usr/bin/git rev-parse HEAD^^)" = 636d204b04fef5b8594206f0a6d93c6f1820e961
+                  test "$(/usr/bin/git rev-parse 'HEAD^^^{tree}')" = f82a05af893cfa15fb578ce3b96ea646309135c9
+                  test "$(/usr/bin/git rev-parse HEAD^^^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(/usr/bin/git rev-parse 'HEAD^^^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
                   test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
-                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'M\t%s\n' .github/workflows/v060-landlock-unix-fixture-compile-only.yml tests/fixtures/v060-landlock-unix-fixture-host-compile.py)
-                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD^ | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-landlock-unix-fixture-compile-only.yml tests/fixtures/v060-landlock-unix-fixture-elf-verify.py tests/fixtures/v060-landlock-unix-fixture-host-compile.py tests/fixtures/v060-landlock-unix-fixture.c)
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'M\t%s\n' .github/workflows/v060-landlock-unix-fixture-compile-only.yml tests/fixtures/v060-landlock-unix-fixture-host-compile.py tests/fixtures/v060-landlock-unix-fixture.c)
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD^ | diff -u - <(printf 'M\t%s\n' .github/workflows/v060-landlock-unix-fixture-compile-only.yml tests/fixtures/v060-landlock-unix-fixture-host-compile.py)
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD^^ | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-landlock-unix-fixture-compile-only.yml tests/fixtures/v060-landlock-unix-fixture-elf-verify.py tests/fixtures/v060-landlock-unix-fixture-host-compile.py tests/fixtures/v060-landlock-unix-fixture.c)
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-elf-verify.py)" = 545654dfbbaf853bade5c3971900add96d5730a6
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-elf-verify.py)" = 545654dfbbaf853bade5c3971900add96d5730a6
                   test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-elf-verify.py | cut -d' ' -f1)" = f619771db33316e2958b354eaf8622db0d25abe7ecec51368fb7f1065b81b117
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = 8be64ff5cb219a5e16fa53a20518a5d4152d2243
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = 8be64ff5cb219a5e16fa53a20518a5d4152d2243
-                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-host-compile.py | cut -d' ' -f1)" = 5219734b23359855359666d74060716dcbac56c52bbffd1b8f506d1547b6606b
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture.c)" = 51575c8c8442a4579fd38ea63ac26e11eeca4fb5
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture.c)" = 51575c8c8442a4579fd38ea63ac26e11eeca4fb5
-                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture.c | cut -d' ' -f1)" = 88ea812113f692799701de7127a86ffe9bf540ee8627ff37d41301cd0d5cfc88
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = a95adf4758de1e612176626598c6dc067da90d7c
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = a95adf4758de1e612176626598c6dc067da90d7c
+                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-host-compile.py | cut -d' ' -f1)" = cfd7a3e51c8634444629099bca181cbce21a0aacc9f72fa988c38bd823e062b8
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture.c)" = fc5d9fe7c9786f3338c1b76cda02210250b34011
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture.c)" = fc5d9fe7c9786f3338c1b76cda02210250b34011
+                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture.c | cut -d' ' -f1)" = e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35
                   test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-landlock-unix-fixture-compile-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-landlock-unix-fixture-compile-only.yml)"
             - name: Protected Jammy GCC11, one source emission, assembly and link, inert ELF inspection
               id: build
@@ -73,12 +76,12 @@ jobs:
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-elf-verify.py)" = 545654dfbbaf853bade5c3971900add96d5730a6
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-elf-verify.py)" = 545654dfbbaf853bade5c3971900add96d5730a6
                   test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-elf-verify.py | cut -d' ' -f1)" = f619771db33316e2958b354eaf8622db0d25abe7ecec51368fb7f1065b81b117
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = 8be64ff5cb219a5e16fa53a20518a5d4152d2243
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = 8be64ff5cb219a5e16fa53a20518a5d4152d2243
-                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-host-compile.py | cut -d' ' -f1)" = 5219734b23359855359666d74060716dcbac56c52bbffd1b8f506d1547b6606b
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture.c)" = 51575c8c8442a4579fd38ea63ac26e11eeca4fb5
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture.c)" = 51575c8c8442a4579fd38ea63ac26e11eeca4fb5
-                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture.c | cut -d' ' -f1)" = 88ea812113f692799701de7127a86ffe9bf540ee8627ff37d41301cd0d5cfc88
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = a95adf4758de1e612176626598c6dc067da90d7c
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = a95adf4758de1e612176626598c6dc067da90d7c
+                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-host-compile.py | cut -d' ' -f1)" = cfd7a3e51c8634444629099bca181cbce21a0aacc9f72fa988c38bd823e062b8
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture.c)" = fc5d9fe7c9786f3338c1b76cda02210250b34011
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture.c)" = fc5d9fe7c9786f3338c1b76cda02210250b34011
+                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture.c | cut -d' ' -f1)" = e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35
             - name: Attest exact inert helper and build manifest subjects only
               if: ${{ success() && steps.build.outcome == 'success' }}
               uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
@@ -106,10 +109,10 @@ jobs:
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-elf-verify.py)" = 545654dfbbaf853bade5c3971900add96d5730a6
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-elf-verify.py)" = 545654dfbbaf853bade5c3971900add96d5730a6
                   test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-elf-verify.py | cut -d' ' -f1)" = f619771db33316e2958b354eaf8622db0d25abe7ecec51368fb7f1065b81b117
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = 8be64ff5cb219a5e16fa53a20518a5d4152d2243
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = 8be64ff5cb219a5e16fa53a20518a5d4152d2243
-                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-host-compile.py | cut -d' ' -f1)" = 5219734b23359855359666d74060716dcbac56c52bbffd1b8f506d1547b6606b
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture.c)" = 51575c8c8442a4579fd38ea63ac26e11eeca4fb5
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture.c)" = 51575c8c8442a4579fd38ea63ac26e11eeca4fb5
-                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture.c | cut -d' ' -f1)" = 88ea812113f692799701de7127a86ffe9bf540ee8627ff37d41301cd0d5cfc88
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = a95adf4758de1e612176626598c6dc067da90d7c
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture-host-compile.py)" = a95adf4758de1e612176626598c6dc067da90d7c
+                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture-host-compile.py | cut -d' ' -f1)" = cfd7a3e51c8634444629099bca181cbce21a0aacc9f72fa988c38bd823e062b8
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-unix-fixture.c)" = fc5d9fe7c9786f3338c1b76cda02210250b34011
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-unix-fixture.c)" = fc5d9fe7c9786f3338c1b76cda02210250b34011
+                  test "$(sha256sum tests/fixtures/v060-landlock-unix-fixture.c | cut -d' ' -f1)" = e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35
                   printf '%s\n' 'HUB_LL_FIXTURE_COMPILE_PROVENANCE_SUBJECTS_READBACK_OK'

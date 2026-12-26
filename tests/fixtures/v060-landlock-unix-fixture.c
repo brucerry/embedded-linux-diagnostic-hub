@@ -148,7 +148,8 @@ static void roster(int final,const struct sx *op,const struct sx *ip){
   while(at<(u64)n){
    need((u64)n-at>=20);u16 rec=read16(buf+at+16);need(rec>=24&&(rec&7)==0&&rec<=(u64)n-at);
    u8 type=buf[at+18];const char *name=(const char *)(buf+at+19);u64 cap=rec-19,k=0;
-   while(k<cap&&name[k])k++;need(k<cap&&k>0&&k<=16);
+   while(k<cap&&name[k]){k++;}
+   need(k<cap&&k>0&&k<=16);
    unsigned bit=0;u64 ino=read64(buf+at);
    if(strsame(name,".")){bit=1;need(type==4&&ino==dir_id.ino);}
    else if(strsame(name,"..")){bit=2;need(type==4&&ino==tmp_id.ino);}
@@ -161,7 +162,9 @@ static void roster(int final,const struct sx *op,const struct sx *ip){
  fail();
 }
 static void add(char *dst,u64 *n,const char *src,u64 cap){
- u64 m=lenstr(src);need(m<108&&*n+m<cap);for(u64 i=0;i<m;i++)dst[(*n)++]=src[i];dst[*n]=0;
+ u64 m=lenstr(src);need(m<108&&*n+m<cap);
+ for(u64 i=0;i<m;i++){dst[(*n)++]=src[i];}
+ dst[*n]=0;
 }
 static void pathaddr(struct sa *a,u32 *n,const char *name){
  zero(a,sizeof(*a));a->family=AF_UNIX_;u64 k=0;add((char *)a->path,&k,name,sizeof(a->path));*n=(u32)(2+k+1);
