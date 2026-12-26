@@ -6,7 +6,8 @@ import posixpath
 import re
 import stat
 import struct
-ACTIVE = True
+ACTIVE = False
+ANCESTRY_ACTIVE = True
 CAP=64*1024*1024
 TOTAL=256*1024*1024
 DIR=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
@@ -54,8 +55,13 @@ def need(x,stage):
     if not x: raise Refusal(stage)
 def stamp(s):
     return (s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
-def parent_ok(s):
-    need(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and (s.st_mode&0o7022)==0,"directory")
+def parent_ok(s,role,stage):
+    phase="role-"+role+"-dir-"+stage+"-"
+    need(stat.S_ISDIR(s.st_mode),phase+"not-dir")
+    need(s.st_uid==0,phase+"owner")
+    need((s.st_mode&0o7000)==0,phase+"special-mode")
+    need((s.st_mode&0o0020)==0,phase+"group-write")
+    need((s.st_mode&0o0002)==0,phase+"other-write")
 def namesafe(p):
     return type(p) is str and len(p)<=512 and bool(re.fullmatch(r"/[A-Za-z0-9_.+/-]+",p))
 def permitted(p,role):
@@ -73,14 +79,29 @@ def close_all(fds):
         try: os.close(f)
         except OSError: ok=False
     need(ok,"close")
-def locate(path,cap,role):
+def capture_named(kind,phase,role,d,n,s,ds,p,i,chain,topology,raw_link=None,derived=None):
+    need(ds==stamp(os.fstat(d)) and stamp(s)==stamp(named(d,n)),"capture-identity")
+    if raw_link is not None:
+        need(os.readlink(n,dir_fd=d)==raw_link,"capture-link")
+    need(ds==stamp(os.fstat(d)) and stamp(s)==stamp(named(d,n)),"capture-identity")
+    return (kind,role,phase,p,i,n,ds,stamp(s),tuple(chain),tuple(topology),raw_link,derived)
+def locate(path,cap,role,metadata_only=False):
     need(permitted(path,role),"fixed-path")
     chain=[];visited={path};topology=[];p=path
     while True:
         need(len(chain)<=8 and permitted(p,role),"link-scope")
         parts=p.split("/")[1:];fds=[];redirect=None;finalfd=None
         try:
-            d=os.open("/",DIR);fds.append(d);parent_ok(os.fstat(d));topology.append(("/",stamp(os.fstat(d))))
+            d=os.open("/",DIR);fds.append(d)
+            rs=os.fstat(d)
+            try: parent_ok(rs,role,"root")
+            except Refusal as e:
+                if not metadata_only: raise
+                need(stamp(rs)==stamp(os.fstat(d))==stamp(os.stat("/",follow_symlinks=False)),
+                     "capture-root")
+                return ("refused",role,str(e),p,-1,"/",stamp(rs),stamp(rs),
+                        tuple(chain),tuple(topology),None,None)
+            topology.append(("/",stamp(os.fstat(d))))
             for i,n in enumerate(parts):
                 need(n not in ("",".",".."),"path")
                 ds=stamp(os.fstat(d))
@@ -88,14 +109,22 @@ def locate(path,cap,role):
                 except FileNotFoundError:
                     need(not chain and ds==stamp(os.fstat(d)),"missing-parent")
                     try: named(d,n)
-                    except FileNotFoundError: return None
+                    except FileNotFoundError:
+                        if not metadata_only: return None
+                        need(ds==stamp(os.fstat(d)),"capture-absence-parent")
+                        return ("absent",role,"",p,i,n,ds,None,tuple(chain),
+                                tuple(topology),None,None)
                     raise Refusal("missing-contradiction")
                 if stat.S_ISLNK(s.st_mode):
-                    need(s.st_uid==0 and len(chain)<8,"link-owner")
+                    if not (s.st_uid==0 and len(chain)<8):
+                        if metadata_only:
+                            return capture_named("refused","link-owner",role,d,n,s,ds,p,i,chain,topology)
+                        raise Refusal("link-owner")
                     target=os.readlink(n,dir_fd=d)
                     need(type(target) is str and 0<len(target)<=256 and
                          bool(re.fullmatch(r"[A-Za-z0-9_.+/-]+",target))
                          and stamp(s)==stamp(named(d,n)) and ds==stamp(os.fstat(d)),"link")
+                    raw_target=target
                     before="/"+"/".join(parts[:i])
                     target=posixpath.normpath(target if target.startswith("/") else posixpath.join(before,target))
                     redirect=posixpath.normpath(posixpath.join(target,*parts[i+1:]))
@@ -103,18 +132,41 @@ def locate(path,cap,role):
                         category=("hosted-toolcache" if redirect.startswith("/opt/hostedtoolcache/") else
                                   "opt" if redirect.startswith("/opt/") else
                                   "runner-home" if redirect.startswith("/home/runner/") else "outside-other")
-                        raise Refusal("role-"+role+"-link-target-"+category)
-                    need(redirect not in visited,"role-"+role+"-link-target-cycle")
-                    visited.add(redirect);chain.append((p,"/"+"/".join(parts[:i+1]),stamp(s),target));break
+                        phase="role-"+role+"-link-target-"+category
+                        if metadata_only:
+                            return capture_named("refused",phase,role,d,n,s,ds,p,i,chain,topology,
+                                                 raw_target,redirect)
+                        raise Refusal(phase)
+                    if redirect in visited:
+                        phase="role-"+role+"-link-target-cycle"
+                        if metadata_only:
+                            return capture_named("refused",phase,role,d,n,s,ds,p,i,chain,topology,
+                                                 raw_target,redirect)
+                        raise Refusal(phase)
+                    visited.add(redirect)
+                    entry=(p,"/"+"/".join(parts[:i+1]),stamp(s),target)
+                    chain.append(entry+(raw_target,) if metadata_only else entry);break
                 if i+1<len(parts):
-                    parent_ok(s)
+                    try: parent_ok(s,role,"ancestor-"+str(i))
+                    except Refusal as e:
+                        if not metadata_only: raise
+                        return capture_named("refused",str(e),role,d,n,s,ds,p,i,chain,topology)
                     a=os.open(n,DIR,dir_fd=d);fds.append(a)
                     need(stamp(s)==stamp(os.fstat(a))==stamp(named(d,n)) and
                          ds==stamp(os.fstat(d)),"directory-identity")
                     topology.append(("/"+"/".join(parts[:i+1]),stamp(s)));d=a;continue
-                need(role not in LIBEXEC or p==LIBEXEC[role],"role-"+role+"-libexec-canonical")
-                need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink>=1 and
-                     0<s.st_size<=cap and (s.st_mode&0o7022)==0,"file")
+                if not (role not in LIBEXEC or p==LIBEXEC[role]):
+                    phase="role-"+role+"-libexec-canonical"
+                    if metadata_only:
+                        return capture_named("refused",phase,role,d,n,s,ds,p,i,chain,topology)
+                    raise Refusal(phase)
+                if not (stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink>=1 and
+                        0<s.st_size<=cap and (s.st_mode&0o7022)==0):
+                    if metadata_only:
+                        return capture_named("refused","file",role,d,n,s,ds,p,i,chain,topology)
+                    raise Refusal("file")
+                if metadata_only:
+                    return capture_named("present","",role,d,n,s,ds,p,i,chain,topology)
                 f=os.open(n,FILE,dir_fd=d)
                 try:
                     need(stamp(s)==stamp(os.fstat(f))==stamp(named(d,n)) and
@@ -298,3 +350,48 @@ def observe(imageos,imageversion):
                  "configure":False,"compile":False,"fixture":False,"release":False}
     finally:close_all(fds)
     return receipt
+
+def ancestry_preflight(imageos,imageversion):
+    need(ANCESTRY_ACTIVE and not ACTIVE,"ancestry-dormant")
+    need(os.name=="posix" and os.getuid()!=0 and imageos=="ubuntu24" and
+         bool(re.fullmatch(r"[0-9]{8}\.[0-9]+\.[0-9]+",imageversion)),"runner-image")
+    need(len(ROLES)==36 and len({x[0] for x in ROLES})==36,"fixed-roles")
+    notes=[];refused=0;absent=0;present=0
+    for role,path,kind in ROLES:
+        try:
+            result=locate(path,CAP,role,metadata_only=True)
+            fresh=locate(path,CAP,role,metadata_only=True)
+            need(type(result) is tuple and len(result)==12 and result[1]==role and
+                 type(fresh) is tuple and result==fresh,"ancestry-recheck-"+role)
+        except BaseException:
+            raise Refusal("ancestry-abort-"+role) from None
+        state,_,phase,*_=result
+        if state=="absent" and phase=="":
+            if role in LIBEXEC:
+                refused+=1;notes.append({"role":role,"state":"refused","reason":"libexec-missing"})
+            else:
+                absent+=1;notes.append({"role":role,"state":"absent"})
+        elif state=="present" and phase=="":
+            present+=1;notes.append({"role":role,"state":"metadata-present"})
+        elif state=="refused":
+            prefix="role-"+role+"-";category=None
+            if phase.startswith(prefix):
+                p=phase[len(prefix):]
+                if re.fullmatch(r"dir-(?:root|ancestor-[0-9]{1,3})-(?:not-dir|owner|special-mode|group-write|other-write)",p) or p in ("link-target-hosted-toolcache","link-target-opt","link-target-runner-home","link-target-outside-other","link-target-cycle","libexec-canonical"):
+                    category=p
+            elif phase in ("link-owner","file"):
+                category=phase
+            # Every accumulated refusal above returned an exact typed tuple after
+            # repeat named/held-parent checks and normal descriptor closure, then
+            # independently repeated byte-for-byte the same observation.
+            need(category is not None,"ancestry-abort-"+role)
+            refused+=1;notes.append({"role":role,"state":"refused","reason":category})
+        else:
+            raise Refusal("ancestry-abort-"+role)
+    need(len(notes)==36 and refused+absent+present==36,"ancestry-count")
+    return {"imageOS":imageos,"imageVersion":imageversion,"roles":notes,
+            "candidateRoles":36,"metadataPresent":present,"absent":absent,"refused":refused,
+            "normalDescriptorClosure":True,"exactTypedRepeatForEveryRole":True,"ancestryOnly":True,
+            "finalFileContentRead":False,"finalFileDescriptorHeld":False,"stockMetadataRead":False,
+            "toolchainProvenance":False,"loaderResolutionProved":False,
+            "configure":False,"compile":False,"fixture":False,"qualification":False,"release":False}
