@@ -397,11 +397,26 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $owner.phase='node-signature-clear-shas'
   ParseNodeShas ([Text.UTF8Encoding]::new($false,$true).GetString($raw)) $owner
 }
-function ValidateNodeZipName([string]$name){
-  NeedNodeProof ($name.Length -gt 0 -and $name.Length -le 1024 -and $name -cmatch '\A[\x20-\x7e]+\z' -and $name -notmatch '[\\:"<>|?*]' -and -not $name.StartsWith('/') -and -not $name.Contains('//'))
+function ValidateNodeZipName([string]$name,$owner=$null){
+  if($null -ne $owner){$owner.phase='npm-tar-win-name-length'}
+  NeedNodeProof ($name.Length -gt 0 -and $name.Length -le 1024)
+  if($null -ne $owner){$owner.phase='npm-tar-win-name-ascii'}
+  NeedNodeProof ($name -cmatch '\A[\x20-\x7e]+\z')
+  if($null -ne $owner){$owner.phase='npm-tar-win-name-forbidden'}
+  NeedNodeProof ($name -notmatch '[\\:"<>|?*]')
+  if($null -ne $owner){$owner.phase='npm-tar-win-name-leading'}
+  NeedNodeProof (-not $name.StartsWith('/'))
+  if($null -ne $owner){$owner.phase='npm-tar-win-name-double'}
+  NeedNodeProof (-not $name.Contains('//'))
   foreach($part in $name.TrimEnd('/').Split('/')){
-    NeedNodeProof ($part.Length -gt 0 -and $part -cne '.' -and $part -cne '..' -and $part -notmatch '[. ]$' -and
-      $part -notmatch '\A(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|\z)')
+    if($null -ne $owner){$owner.phase='npm-tar-win-component-empty'}
+    NeedNodeProof ($part.Length -gt 0)
+    if($null -ne $owner){$owner.phase='npm-tar-win-component-dot'}
+    NeedNodeProof ($part -cne '.' -and $part -cne '..')
+    if($null -ne $owner){$owner.phase='npm-tar-win-component-tail'}
+    NeedNodeProof ($part -notmatch '[. ]$')
+    if($null -ne $owner){$owner.phase='npm-tar-win-component-reserved'}
+    NeedNodeProof ($part -notmatch '\A(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|\z)')
   }
 }
 function ReadNodeZipManifest($zipRow){

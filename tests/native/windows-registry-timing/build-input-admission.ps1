@@ -523,14 +523,23 @@ function ReadNpmPhysicalTar($a,$archive){
       if($isDir -and ($name -ceq 'package/' -or $name -ceq 'package')){
         NeedNodeProof (-not $m.rootSeen);$m.rootSeen=$true;continue
       }
-      $owner.phase='npm-tar-path'
+      $owner.phase='npm-tar-path-root'
       NeedNodeProof ($name.StartsWith('package/',[StringComparison]::Ordinal))
       $rel=$name.Substring(8)
       if($isDir -and $rel.EndsWith('/')){$rel=$rel.Substring(0,$rel.Length-1)}
-      NeedNodeProof ($rel.Length -gt 0 -and -not $rel.EndsWith('/') -and $rel.Length -le 1024 -and
-        $rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
-      ValidateNodeZipName $rel
+      $owner.phase='npm-tar-path-empty'
+      NeedNodeProof ($rel.Length -gt 0)
+      $owner.phase='npm-tar-path-terminal'
+      NeedNodeProof (-not $rel.EndsWith('/'))
+      $owner.phase='npm-tar-path-length'
+      NeedNodeProof ($rel.Length -le 1024)
+      $owner.phase='npm-tar-path-reserved'
+      NeedNodeProof ($rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+      $owner.phase='npm-tar-path-windows'
+      ValidateNodeZipName $rel $owner
+      $owner.phase='npm-tar-path-depth'
       $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
+      $owner.phase='npm-tar-path-implied-directory'
       for($i=1;$i -lt $parts.Length;$i++){NpmTarDirectory $m ($parts[0..($i-1)] -join '/') $false}
       $owner.phase='npm-tar-member'
       if($isDir){NpmTarDirectory $m $rel $true;continue}
