@@ -1,0 +1,210 @@
+name: Windows hosted current parent token read-only classification
+on:
+  push:
+    branches: [ci/v060-windows-dotnet-runtime-parent-token-classify-20261226]
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-dotnet-runtime-parent-token-classify-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify exact actual parent and two added sources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-dotnet-runtime-parent-token-classify-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
+            $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+            Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 049212e56a4536aba88ce72b29baf51eebc71c70'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '560207807bca0da474e2f8efa9c669aa724f39cd')
+            $diff=@(& git diff-tree --no-commit-id --name-status -r HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 2 -and $diff[0] -ceq "A`t.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml" -and $diff[1] -ceq "A`ttests/native/windows-registry-timing/HubDotnetRuntimeParentTokenClassification.cs")
+            foreach($row in @(@('tests/native/windows-registry-timing/HubDotnetRuntimeParentTokenClassification.cs','5d8c8e143b1659c273bb7473a5dae5a5b3da290c','27bfbddb4a009862187a1d5890418e50948c83b146d552320f2bbe819d83128a',5328),@('tests/native/windows-registry-timing/HubDotnetRuntimeLaunchToken.cs','24777334f826e65d36d05801f2448368ee9f413f','4a3cadc8c3311d35ffade582616ea03b8fec6cd0f18ab304f2971370a012d59b',5308))){
+              $h=(& git rev-parse ('HEAD:'+$row[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
+              $h=(& git hash-object --no-filters -- $row[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
+              $i=[IO.FileInfo]::new([IO.Path]::Combine($env:GITHUB_WORKSPACE,$row[0].Replace('/',[string][char]92)));Need ($i.Exists -and $i.Length -eq $row[3] -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
+              $raw=[IO.File]::ReadAllBytes($i.FullName);Need ($raw.Length -eq $row[3] -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq $row[2])
+            }
+            $pw=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-stock-controller-readonly.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $pw -ceq 'aa23b229085070fe01b2b9794111b23deec47b07')
+            $wf=(& git rev-parse 'HEAD:.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $wf -cmatch '\A[a-f0-9]{40}\z')
+            $wr=(& git hash-object --no-filters -- '.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $wr -ceq $wf)
+            $clean=@(& git status --porcelain --untracked-files=all 2>$null);Need ($LASTEXITCODE -eq 0 -and $clean.Count -eq 0)
+            [Console]::WriteLine('HUB_DOTNET_PARENT_TOKEN_CLASSIFICATION_SOURCE_OK')
+          }catch{[Console]::WriteLine('HUB_DOTNET_PARENT_TOKEN_CLASSIFICATION_REFUSED phase=source');exit 1}
+      - name: Exact current parent token classification only
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+          function Need([bool]$ok){if(-not $ok){throw 'controller-observation-refused'}}
+          $phase='context'
+          function PlainPath([string]$p,[bool]$directory){
+            Need ($p -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p -and $p.Length -le 512)
+            $root=[IO.Path]::GetPathRoot($p);Need ($root -cmatch '\A[A-Z]:\\\z')
+            $parts=$p.Substring($root.Length).Split([char]92);$current=$root
+            for($i=0;$i -lt $parts.Length;$i++){
+              $leaf=$parts[$i];Need ($leaf -and $leaf -cnotin @('.','..') -and $leaf -notmatch '[~:*?"<>|]' -and -not $leaf.EndsWith('.') -and -not $leaf.EndsWith(' '))
+              $current=[IO.Path]::Combine($current,$leaf)
+              $a=[IO.File]::GetAttributes($current)
+              Need (-not ($a -band [IO.FileAttributes]::ReparsePoint))
+              $isDir=($a -band [IO.FileAttributes]::Directory) -ne 0
+              Need ($isDir -eq ($i -lt $parts.Length-1 -or $directory))
+            }
+          }
+          function ReadBounded([string]$p,[long]$cap,[bool]$keep=$false){
+            PlainPath $p $false
+            $before=[IO.FileInfo]::new($p);Need ($before.Exists -and $before.Length -gt 0 -and $before.Length -le $cap)
+            $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            $h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+            $m=$null;if($keep){Need ($cap -le 65536);$m=[IO.MemoryStream]::new()}
+            try{
+              Need ($stream.Length -eq $before.Length)
+              $buf=[byte[]]::new(65536);$at=[long]0
+              while($at -lt $before.Length){
+                $n=$stream.Read($buf,0,[int][Math]::Min($buf.Length,$before.Length-$at));Need ($n -gt 0)
+                $h.AppendData($buf,0,$n);if($keep){$m.Write($buf,0,$n)};$at+=$n
+              }
+              Need ($stream.ReadByte() -eq -1 -and $stream.Length -eq $before.Length)
+              PlainPath $p $false;$after=[IO.FileInfo]::new($p)
+              Need ($after.Exists -and $after.Length -eq $before.Length -and $after.LastWriteTimeUtc -eq $before.LastWriteTimeUtc)
+              $digest=[Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+              $raw=$null;if($keep){$raw=$m.ToArray()}
+              return [pscustomobject]@{bytes=$at;sha=$digest;raw=$raw}
+            }finally{if($null -ne $m){$m.Dispose()};$h.Dispose();$stream.Dispose()}
+          }
+          function RelativeUnder([string]$path,[string]$base){
+            Need ($path -and $base -and $path.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase))
+            $rel=$path.Substring($base.Length+1);Need ($rel -cmatch '\A[A-Za-z0-9._ +\\-]{1,512}\z')
+            return $rel.Replace('\','/')
+          }
+          function SetDigest($rows,[string]$domain){
+            $keys=[string[]]@($rows.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
+            $h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256);$nul=[char]0
+            try{
+              $h.AppendData([Text.Encoding]::ASCII.GetBytes($domain+$nul))
+              foreach($k in $keys){$x=$rows[$k];$h.AppendData([Text.Encoding]::ASCII.GetBytes($k+$nul+([long]$x.bytes).ToString([Globalization.CultureInfo]::InvariantCulture)+$nul+$x.sha+$nul))}
+              return [Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+            }finally{$h.Dispose()}
+          }
+          # Hold only fixed public compiler/runtime/reference assembly paths while compiling
+          # and observing. This is same-job pathname+byte custody, not signing/loaded-code proof.
+          function HashHeld($stream,[long]$n){
+            Need ($stream.Length -eq $n -and $n -gt 0 -and $n -le 268435456)
+            $stream.Position=0;$h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+            try{
+              $buf=[byte[]]::new(65536);$at=[long]0
+              while($at -lt $n){$k=$stream.Read($buf,0,[int][Math]::Min($buf.Length,$n-$at));Need ($k -gt 0);$h.AppendData($buf,0,$k);$at+=$k}
+              Need ($stream.ReadByte() -eq -1 -and $stream.Length -eq $n)
+              return [Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+            }finally{$h.Dispose()}
+          }
+          function HoldOne([string]$key,[string]$p){
+            Need ($held.Count -lt 256 -and -not $held.ContainsKey($key))
+            PlainPath $p $false;$i=[IO.FileInfo]::new($p)
+            Need ($i.Exists -and $i.Length -gt 0 -and $i.Length -le 268435456 -and $budget.total -le 536870912-$i.Length)
+            $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            try{
+              $sha=HashHeld $stream $i.Length
+              PlainPath $p $false;$j=[IO.FileInfo]::new($p);Need ($j.Length -eq $i.Length -and $j.LastWriteTimeUtc -eq $i.LastWriteTimeUtc)
+              $held.Add($key,[pscustomobject]@{path=$p;stream=$stream;bytes=$i.Length;sha=$sha;stamp=$i.LastWriteTimeUtc})
+              $budget.total+=$i.Length
+            }catch{$stream.Dispose();throw}
+          }
+          function RefRoster([string]$dir){
+            PlainPath $dir $true
+            $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            $folded=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach($p in [IO.Directory]::EnumerateFileSystemEntries($dir)){
+              $name=[IO.Path]::GetFileName($p)
+              Need ($map.Count -lt 248 -and $name -cmatch '\A[A-Za-z0-9._-]{5,128}\.dll\z' -and $folded.Add($name) -and $p -ceq [IO.Path]::Combine($dir,$name))
+              PlainPath $p $false;$map.Add($name,$p)
+            }
+            Need ($map.Count -gt 0)
+            return ,$map
+          }
+          function RecheckHeld($refMap,[string]$dir){
+            $now=RefRoster $dir
+            Need ($now.Count -eq $refMap.Count)
+            foreach($name in $refMap.Keys){Need ($now.ContainsKey($name) -and $now[$name] -ceq $refMap[$name])}
+            foreach($x in $held.Values){
+              Need ((HashHeld $x.stream $x.bytes) -ceq $x.sha)
+              $v=ReadBounded $x.path 268435456
+              $i=[IO.FileInfo]::new($x.path)
+              Need ($v.bytes -eq $x.bytes -and $v.sha -ceq $x.sha -and $i.LastWriteTimeUtc -eq $x.stamp)
+            }
+          }
+          function LoadedName([string]$name,[string]$path){
+            $a=[AppDomain]::CurrentDomain.GetAssemblies();Need ($a.Length -le 512)
+            $found=[Collections.Generic.List[Reflection.Assembly]]::new()
+            foreach($x in $a){if($x.GetName().Name -ceq $name){$found.Add($x)}}
+            Need ($found.Count -eq 1 -and -not $found[0].IsDynamic -and $found[0].Location -ceq $path)
+            return $found[0]
+          }
+          $held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+          $budget=[pscustomobject]@{total=[long]0};$phase='context'
+          try{
+            Need ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and $env:GITHUB_SHA -ceq $env:GITHUB_WORKFLOW_SHA -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted')
+            $phase='held-source'
+            $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
+            $source=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing','HubDotnetRuntimeParentTokenClassification.cs')
+            HoldOne 'source' $source
+            $v=ReadBounded $source 65536 $true;Need ($v.bytes -eq 5328 -and $v.sha -ceq '27bfbddb4a009862187a1d5890418e50948c83b146d552320f2bbe819d83128a')
+            $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
+            Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool ParentTokenClassificationApproved=true;$').Count -eq 1 -and [Regex]::Matches($txt,'(?m)^\s*static readonly bool ParentTokenClassificationApproved=false;$').Count -eq 0)
+            $phase='compiler-provider'
+            foreach($name in @('Microsoft.PowerShell.Commands.Utility.dll','System.Management.Automation.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','pwsh.dll','System.Private.CoreLib.dll')){HoldOne $name ([IO.Path]::Combine($base,$name))}
+            $refDir=[IO.Path]::Combine($base,'ref');$refMap=RefRoster $refDir
+            foreach($name in $refMap.Keys){HoldOne ('ref/'+$name) $refMap[$name]}
+            $compilerDigest=SetDigest $held 'HUB-DOTNET-PARENT-TOKEN-COMPILER-V1'
+            $PSModuleAutoLoadingPreference='None'
+            $utilityPath=[IO.Path]::Combine($base,'Microsoft.PowerShell.Commands.Utility.dll')
+            $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name Add-Type -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+            if($cmd.Count -eq 0){
+              $mod=@(Microsoft.PowerShell.Core\Import-Module -Name $utilityPath -PassThru -ErrorAction Stop -WarningAction Stop 2>$null 3>$null 4>$null 5>$null 6>$null)
+              Need ($mod.Count -eq 1 -and $mod[0].Path -ceq $utilityPath)
+              $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name Add-Type -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+            }
+            Need ($cmd.Count -eq 1 -and $cmd[0].ModuleName -cin @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Commands.Utility') -and $cmd[0].ImplementingType.FullName -ceq 'Microsoft.PowerShell.Commands.AddTypeCommand' -and $cmd[0].ImplementingType.Assembly.Location -ceq $utilityPath)
+            $provider=LoadedName 'Microsoft.PowerShell.Commands.Utility' $utilityPath;Need ([object]::ReferenceEquals($provider,$cmd[0].ImplementingType.Assembly))
+            $before=[AppDomain]::CurrentDomain.GetAssemblies();Need ($before.Length -le 512)
+            foreach($a in $before){Need ($null -eq $a.GetType('HubDotnetRuntimeParentTokenClassification',$false,$false))}
+            RecheckHeld $refMap $refDir
+            $phase='compile'
+            $types=@(& ($cmd[0]) -Path $source -PassThru -ErrorAction Stop -WarningAction Stop 2>$null 3>$null 4>$null 5>$null 6>$null)
+            Need ($types.Count -ge 1 -and $types.Count -le 4)
+            $target=$null;foreach($t in $types){Need ($t -is [Type]);if($t.FullName -ceq 'HubDotnetRuntimeParentTokenClassification'){Need ($null -eq $target);$target=$t}}
+            Need ($null -ne $target -and $target.IsPublic -and $target.IsAbstract -and $target.IsSealed -and -not $target.Assembly.IsDynamic -and -not $target.Assembly.Location -and [object]::ReferenceEquals([Runtime.Loader.AssemblyLoadContext]::GetLoadContext($target.Assembly),[Runtime.Loader.AssemblyLoadContext]::Default))
+            foreach($a in $before){Need (-not [object]::ReferenceEquals($a,$target.Assembly))}
+            foreach($t in $types){Need ([object]::ReferenceEquals($t.Assembly,$target.Assembly))}
+            $null=LoadedName 'Microsoft.CodeAnalysis' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.dll'))
+            $null=LoadedName 'Microsoft.CodeAnalysis.CSharp' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.CSharp.dll'))
+            RecheckHeld $refMap $refDir
+            $phase='observe'
+            # Dormant flag must be independently changed with exact source re-pins before this can run.
+            $method=$target.GetMethod('ObserveCurrent',[Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
+            Need ($null -ne $method -and [object]::ReferenceEquals($method.DeclaringType,$target) -and $method.GetParameters().Length -eq 0 -and $method.ReturnType -eq [string])
+            $result=$method.Invoke($null,@())
+            Need ($result -is [string] -and $result -cin @('primary-non-elevated','primary-elevated'))
+            $phase='normal-close'
+            RecheckHeld $refMap $refDir
+            Need ((SetDigest $held 'HUB-DOTNET-PARENT-TOKEN-COMPILER-V1') -ceq $compilerDigest)
+            foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
+            [Console]::WriteLine('HUB_DOTNET_PARENT_TOKEN_CLASSIFIED category='+$result+' tokenClose=true ownerBound=false launch=false archive=false product=false release=false')
+            exit 0
+          }catch{
+            foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
+            if($phase -cnotin @('context','held-source','compiler-provider','compile','observe','normal-close')){$phase='other'}
+            [Console]::WriteLine('HUB_DOTNET_PARENT_TOKEN_CLASSIFICATION_REFUSED phase='+$phase);exit 1
+          }
