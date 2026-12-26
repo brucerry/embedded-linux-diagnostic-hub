@@ -49,7 +49,30 @@ public static class HubDotnetRuntimeParentTokenClassification {
   try{Need(GetTokenInformation(token,kind,p,cap,out n)&&n==cap);return p;}
   catch{Marshal.FreeHGlobal(p);throw;}
  }
+ // TOKEN_ELEVATION is a documented fixed DWORD; no null-buffer sizing query.
+ // Keep the same held token and exact four-byte result, with no retry or fallback.
+ static int ReadExactElevation(TokenOwner token){
+  string prefix=diagnosticPhase;
+  diagnosticPhase=prefix+"-fixed-admission";
+  Need(token!=null&&!token.IsInvalid&&!token.IsClosed);
+  diagnosticPhase=prefix+"-fixed-allocate";
+  IntPtr p=Marshal.AllocHGlobal(4);Need(p!=IntPtr.Zero);
+  try{
+   Marshal.WriteInt32(p,-1);
+   diagnosticPhase=prefix+"-fixed-query";
+   uint n;bool ok=GetTokenInformation(token,TokenElevation,p,4,out n);
+   int err=Marshal.GetLastWin32Error();
+   if(!ok){
+    diagnosticPhase=prefix+(err==5?"-fixed-denied":err==87?"-fixed-invalid":err==ERROR_INSUFFICIENT_BUFFER?"-fixed-insufficient":"-fixed-other-error");
+    Need(false);
+   }
+   diagnosticPhase=prefix+"-fixed-length";Need(n==4);
+   diagnosticPhase=prefix+"-fixed-value";
+   return Marshal.ReadInt32(p);
+  }finally{Marshal.FreeHGlobal(p);}
+ }
  static int ReadExactDword(TokenOwner token,int kind){
+  if(kind==TokenElevation)return ReadExactElevation(token);
   string prefix=diagnosticPhase;
   uint got;IntPtr p=Read(token,kind,4,4,out got);
   try{diagnosticPhase=prefix+"-value";Need(got==4);return Marshal.ReadInt32(p);}

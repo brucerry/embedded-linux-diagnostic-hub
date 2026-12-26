@@ -1,12 +1,12 @@
 name: Windows hosted current parent token read-only classification
 on:
   push:
-    branches: [ci/v060-windows-dotnet-runtime-parent-token-classify-phase-20261226]
+    branches: [ci/v060-windows-dotnet-runtime-parent-token-classify-fixed-20261226]
 permissions:
   contents: read
 jobs:
   observe:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-dotnet-runtime-parent-token-classify-phase-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-dotnet-runtime-parent-token-classify-fixed-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -23,15 +23,15 @@ jobs:
           $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
           function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
           try{
-            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-dotnet-runtime-parent-token-classify-phase-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-dotnet-runtime-parent-token-classify-fixed-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
             $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
             $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
             Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' fea1cbfd9b1fb390bfa47b5aac378e1e1c27f53b'))
-            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'dd2c9572ff7d8c2e47c505777460573d95a9ee8d')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' da2e821029ff33837aec66982ce9a59d8afad2bc'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'dc1e27377dea203520aa6c2a1a1576770c18d9c3')
             $diff=@(& git diff-tree --no-commit-id --name-status -r HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 2 -and $diff[0] -ceq "M`t.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml" -and $diff[1] -ceq "M`ttests/native/windows-registry-timing/HubDotnetRuntimeParentTokenClassification.cs")
-            foreach($row in @(@('tests/native/windows-registry-timing/HubDotnetRuntimeParentTokenClassification.cs','86ece97dcde7848f57a50b229a39d4703d57ec36','d079d37948273dbd15d416fb1e16c50158738eeab361d83cf1be9ac71981082a',6268),@('tests/native/windows-registry-timing/HubDotnetRuntimeLaunchToken.cs','24777334f826e65d36d05801f2448368ee9f413f','4a3cadc8c3311d35ffade582616ea03b8fec6cd0f18ab304f2971370a012d59b',5308))){
+            foreach($row in @(@('tests/native/windows-registry-timing/HubDotnetRuntimeParentTokenClassification.cs','da2ad9e9811b3980cc2c58c2ef842f30070f3039','3c6d29348167e6b433d575d1920b24cde29ec09deb4e91c782d87b60361fc3cc',7317),@('tests/native/windows-registry-timing/HubDotnetRuntimeLaunchToken.cs','24777334f826e65d36d05801f2448368ee9f413f','4a3cadc8c3311d35ffade582616ea03b8fec6cd0f18ab304f2971370a012d59b',5308))){
               $h=(& git rev-parse ('HEAD:'+$row[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
               $h=(& git hash-object --no-filters -- $row[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
               $i=[IO.FileInfo]::new([IO.Path]::Combine($env:GITHUB_WORKSPACE,$row[0].Replace('/',[string][char]92)));Need ($i.Exists -and $i.Length -eq $row[3] -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
@@ -160,7 +160,7 @@ jobs:
             $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
             $source=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing','HubDotnetRuntimeParentTokenClassification.cs')
             HoldOne 'source' $source
-            $v=ReadBounded $source 65536 $true;Need ($v.bytes -eq 6268 -and $v.sha -ceq 'd079d37948273dbd15d416fb1e16c50158738eeab361d83cf1be9ac71981082a')
+            $v=ReadBounded $source 65536 $true;Need ($v.bytes -eq 7317 -and $v.sha -ceq '3c6d29348167e6b433d575d1920b24cde29ec09deb4e91c782d87b60361fc3cc')
             $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
             Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool ParentTokenClassificationApproved=true;$').Count -eq 1 -and [Regex]::Matches($txt,'(?m)^\s*static readonly bool ParentTokenClassificationApproved=false;$').Count -eq 0)
             $phase='compiler-provider'
@@ -192,7 +192,7 @@ jobs:
             $null=LoadedName 'Microsoft.CodeAnalysis.CSharp' ([IO.Path]::Combine($base,'Microsoft.CodeAnalysis.CSharp.dll'))
             RecheckHeld $refMap $refDir
             $phase='observe-method'
-            $nativePhases=@('not-entered','context','submit','process','open','owner','identity','policy','closed','type-admission','type-size','type-allocate','type-read','type-value','elevation-admission','elevation-size','elevation-allocate','elevation-read','elevation-value','repeat-type-admission','repeat-type-size','repeat-type-allocate','repeat-type-read','repeat-type-value','repeat-elevation-admission','repeat-elevation-size','repeat-elevation-allocate','repeat-elevation-read','repeat-elevation-value','user-admission','user-size','user-allocate','user-read','user-layout','user-copy','user-managed','repeat-user-admission','repeat-user-size','repeat-user-allocate','repeat-user-read','repeat-user-layout','repeat-user-copy','repeat-user-managed')
+            $nativePhases=@('not-entered','context','submit','process','open','owner','identity','policy','closed','type-admission','type-size','type-allocate','type-read','type-value','repeat-type-admission','repeat-type-size','repeat-type-allocate','repeat-type-read','repeat-type-value','user-admission','user-size','user-allocate','user-read','user-layout','user-copy','user-managed','repeat-user-admission','repeat-user-size','repeat-user-allocate','repeat-user-read','repeat-user-layout','repeat-user-copy','repeat-user-managed','elevation-fixed-admission','elevation-fixed-allocate','elevation-fixed-query','elevation-fixed-denied','elevation-fixed-invalid','elevation-fixed-insufficient','elevation-fixed-other-error','elevation-fixed-length','elevation-fixed-value','repeat-elevation-fixed-admission','repeat-elevation-fixed-allocate','repeat-elevation-fixed-query','repeat-elevation-fixed-denied','repeat-elevation-fixed-invalid','repeat-elevation-fixed-insufficient','repeat-elevation-fixed-other-error','repeat-elevation-fixed-length','repeat-elevation-fixed-value')
             $phaseField=$target.GetField('diagnosticPhase',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)
             Need ($null -ne $phaseField -and [object]::ReferenceEquals($phaseField.DeclaringType,$target) -and $phaseField.IsPrivate -and $phaseField.IsStatic -and $phaseField.FieldType -eq [string])
             # Dormant flag must be independently changed with exact source re-pins before this can run.
