@@ -239,16 +239,16 @@ function NodeKeyblockPrimary([byte[]]$raw){
   NeedNodeProof ($at -eq $raw.Length -and $primary -cmatch '\A[A-F0-9]{40}\z' -and $signatures -gt 0 -and $uids -gt 0)
   return $primary
 }
-function NodeSelectedRingHomeFacts([string]$home,[string]$leaf){
-  $dir=PlainNodePath $home $true;$items=@([IO.Directory]::EnumerateFileSystemEntries($home))
+function NodeSelectedRingHomeFacts([string]$gpgHomePath,[string]$leaf){
+  $dir=PlainNodePath $gpgHomePath $true;$items=@([IO.Directory]::EnumerateFileSystemEntries($gpgHomePath))
   NeedNodeProof ($items.Count -eq 1 -and $items[0] -ceq $leaf)
   $file=PlainNodePath $leaf $false
-  $a=Get-Acl -LiteralPath $home;$f=Get-Acl -LiteralPath $leaf
+  $a=Get-Acl -LiteralPath $gpgHomePath;$f=Get-Acl -LiteralPath $leaf
   # Named metadata snapshots, not native directory/file object identity proof.
   return [pscustomobject]@{dirCreation=$dir.CreationTimeUtc.Ticks;dirAttributes=[int]$dir.Attributes;dirAcl=$a.Sddl;
     fileCreation=$file.CreationTimeUtc.Ticks;fileWrite=$file.LastWriteTimeUtc.Ticks;fileAttributes=[int]$file.Attributes;fileAcl=$f.Sddl}
 }
-function NewNodeSelectedRing($owner,[string]$home,$heldKbx){
+function NewNodeSelectedRing($owner,[string]$gpgHomePath,$heldKbx){
   $owner.phase='node-signature-keybox-held'
   NeedNodeProof ($heldKbx.size -eq 96390 -and $heldKbx.sha -ceq '2d5a087531d38843270f5e42961fb930f67f577d9c99028c05afce1c4e2ffe21' -and
     -not $heldKbx.handle.IsClosed -and -not $heldKbx.handle.IsInvalid -and $heldKbx.stream.Length -eq 96390)
@@ -260,8 +260,8 @@ function NewNodeSelectedRing($owner,[string]$home,$heldKbx){
   $owner.phase='node-signature-keyblock-primary'
   NeedNodeProof ((NodeKeyblockPrimary $block) -ceq $fp)
   $owner.phase='node-signature-ring-create'
-  $null=PlainNodePath $home $true;NeedNodeProof (@([IO.Directory]::EnumerateFileSystemEntries($home)).Count -eq 0)
-  $leaf=Join-Path $home 'selected-release.gpg';NeedNodeProof (-not (Test-Path -LiteralPath $leaf) -and -not $owner.ringPending)
+  $null=PlainNodePath $gpgHomePath $true;NeedNodeProof (@([IO.Directory]::EnumerateFileSystemEntries($gpgHomePath)).Count -eq 0)
+  $leaf=Join-Path $gpgHomePath 'selected-release.gpg';NeedNodeProof (-not (Test-Path -LiteralPath $leaf) -and -not $owner.ringPending)
   # Record pending custody before the exclusive writer. Unknown open/close
   # parks; no second write or reopen to substitute an uncertain acquisition.
   $owner.ringPending=$true
@@ -271,7 +271,7 @@ function NewNodeSelectedRing($owner,[string]$home,$heldKbx){
   $owner.ringWriter.Dispose();NeedNodeProof ($h.IsClosed);$owner.ringPending=$false
   $owner.phase='node-signature-ring-held'
   $ring=HoldNodeProofFile $owner $leaf 4180 '87639b3cc21b7de6b233aa494b461328f4b012a3d696833a045908e620887a3e' 4180
-  return [pscustomobject]@{row=$ring;source=$heldKbx;home=$home;facts=(NodeSelectedRingHomeFacts $home $leaf)}
+  return [pscustomobject]@{row=$ring;source=$heldKbx;home=$gpgHomePath;facts=(NodeSelectedRingHomeFacts $gpgHomePath $leaf)}
 }
 function CheckNodeSelectedRing($ring){
   $r=$ring.row;$k=$ring.source
