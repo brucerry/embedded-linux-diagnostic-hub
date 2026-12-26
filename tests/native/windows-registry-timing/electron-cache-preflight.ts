@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import nodeURL from 'node:url';
 import { lstat, open, readFile, realpath } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 import { windowsPortableOptions } from '../../../scripts/package-windows-portable.mjs';
@@ -142,8 +141,13 @@ async function selectedModules(localAppData:string,reportPhase:(phase:string)=>v
     reportPhase('artifact-url');
     assert.equal(await getArtifactRemoteURL(artifact),URL);
     reportPhase('cache-url-format');
-    const parsed=nodeURL.parse(URL),{search,hash,pathname,...rest}=parsed;
-    const expectedHash=sha(nodeURL.format({...rest,pathname:path.dirname(pathname||'electron')}));
+    // Exact fixed public URL: stock Cache strips the final pathname segment.
+    // Avoid the application's legacy url.parse()/format; Node24 emits DEP0169
+    // for application callers. Keep the independent exact parent hash and the
+    // actual lock-selected stock Cache.getCachePath equality below.
+    const parentURL='https://github.com/electron/electron/releases/download/v'+VERSION;
+    assert.equal(URL,parentURL+'/'+FILENAME);
+    const expectedHash=sha(parentURL);
     const expected=path.join(localAppData,'electron','Cache',expectedHash,FILENAME);
     reportPhase('stock-cache-path');
     const cache=new Cache();assert.equal(cache.getCachePath(URL,FILENAME),expected);

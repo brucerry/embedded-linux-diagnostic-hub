@@ -55,9 +55,28 @@ function RunAdmittedBuildNode($a,[string[]]$argsList,[bool]$metadata){
   if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-bind'}
   $h=$p.SafeHandle;NeedNodeProof (-not $h.IsClosed -and -not $h.IsInvalid);$id=$p.Id;$ptr=$h.DangerousGetHandle();$p.StandardInput.Close()
   if($metadata){
-    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-pipes'}
-    $out=NodeProofReader $p.StandardOutput.BaseStream 4096;$err=NodeProofReader $p.StandardError.BaseStream 256
-    while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-stdout-init'}
+    $out=NodeProofReader $p.StandardOutput.BaseStream 4096
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-stderr-init'}
+    $err=NodeProofReader $p.StandardError.BaseStream 256
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-deadline'}
+    while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){
+      if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-stdout-pump'}
+      try{PumpNodeProof $out}catch{
+        if($resolveDiagnostic -and $out.at -ge $out.buf.Length){$a.owner.phase='electron-cache-resolve-child-stdout-cap'}
+        throw
+      }
+      if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-stderr-pump'}
+      try{PumpNodeProof $err}catch{
+        if($resolveDiagnostic -and $err.at -ge $err.buf.Length){$a.owner.phase='electron-cache-resolve-child-stderr-cap'}
+        throw
+      }
+      if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-poll'}
+      if($out.done -and $err.done -and $p.HasExited){break}
+      if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-sleep'}
+      Start-Sleep -Milliseconds 20
+      if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-deadline'}
+    }
     if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-wait'}
     BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited)
     if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-stderr'}
