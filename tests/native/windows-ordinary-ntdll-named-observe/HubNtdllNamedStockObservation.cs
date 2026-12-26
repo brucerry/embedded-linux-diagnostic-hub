@@ -48,6 +48,8 @@ public static class HubNtdllNamedStockObservation {
  [return:MarshalAs(UnmanagedType.Bool)] static extern bool FreeLibrary(IntPtr module);
  const string RootPin="847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61",IssuerPin="3dadfaf812dd1bbaef45834ccbd188f3cd97139e2ed1aca69c2dd63082142f8f";
  const string WindowsIssuerPin="fe229efc927f6d77b738896752a21803a59736baa17bf5be9a50c72e219cbcd2",WindowsRootPin="df545bf919a2439c36983b54cdfc903dfa4f37d3996d8d84b4c31eec6f3c163e";
+ const string ExpectedNamedNt="f47edd6fd2263b2d0336b4e0d37e4ff28c1186e4345befbb5dda2998884858cf",ExpectedLeaf="f9f79c63129cea9dbdcbba3502a11ba7665922ecf9124c9e2fe301ce6367ecd5",ExpectedIssuer="3727f477eff0fde6c1707eaec91575888ccd9f429f9810e44db39552c8c7e78d";
+ const string PublishedProduction2026Tbs="c51500334cf6b4ae7e47fff840d846f6724f7b8cc3d11facbdf0b30fc56c41cf";
  static readonly Guid Action=new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
  const uint UiNone=2,RevokeWholeChain=1,ChoiceFile=1,StateVerify=1,StateClose=2;
  const uint ChainExcludeRoot=0x80,CacheOnlyUrlRetrieval=0x1000,DisableMD2MD4=0x2000;
@@ -66,9 +68,9 @@ public static class HubNtdllNamedStockObservation {
  [DllImport("wintrust.dll",ExactSpelling=true)] static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider,uint signer,[MarshalAs(UnmanagedType.Bool)]bool counterSigner,uint counterIndex);
  [DllImport("wintrust.dll",ExactSpelling=true)] static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer,uint cert);
  public sealed class Observation {
-  public readonly string Category,SignerSHA256,PublisherFacts;
+  public readonly string Category,SignerSHA256,PublisherFacts,TbsFacts;
   public readonly bool SelectedSignatureWindowsTrusted,MicrosoftPublisher,IndependentSignerPin,RuntimeQualified;
-  internal Observation(string cat,string sha,bool trusted,bool ms,string facts=""){Category=cat;SignerSHA256=sha;SelectedSignatureWindowsTrusted=trusted;MicrosoftPublisher=ms;IndependentSignerPin=false;RuntimeQualified=false;PublisherFacts=facts;}
+  internal Observation(string cat,string sha,bool trusted,bool ms,string facts="",string tbs=""){Category=cat;SignerSHA256=sha;SelectedSignatureWindowsTrusted=trusted;MicrosoftPublisher=ms;IndependentSignerPin=false;RuntimeQualified=false;PublisherFacts=facts;TbsFacts=tbs;}
  }
  sealed class DirPin {
   internal readonly string Path,Final,Volume;
@@ -91,12 +93,12 @@ public static class HubNtdllNamedStockObservation {
  public static bool Parked {get{return retained!=null&&retained.Parked;}}
  static Owner Current(){Need(retained!=null&&!retained.Parked);return retained;}
  public sealed class Row {
-  public readonly string NamedSHA256,SignatureCategory,SignerSHA256,PublisherFacts;
+  public readonly string NamedSHA256,SignatureCategory,SignerSHA256,PublisherFacts,TbsFacts;
   public readonly long Bytes;
   public readonly bool Amd64Native,EmbeddedCertificate,NamedPhysicalEquivalent,ModulePathCorrespondence,ExportAddressCorrespondence,SelectedSignatureWindowsTrusted,CatalogProved,LoadedBytesProved,RoleAdmitted;
   internal Row(string sha,long bytes,bool embedded,Observation sig){
    NamedSHA256=sha;Bytes=bytes;Amd64Native=true;EmbeddedCertificate=embedded;NamedPhysicalEquivalent=true;ModulePathCorrespondence=true;ExportAddressCorrespondence=true;
-   SignatureCategory=sig.Category;SignerSHA256=sig.SignerSHA256;PublisherFacts=sig.PublisherFacts;SelectedSignatureWindowsTrusted=sig.SelectedSignatureWindowsTrusted;
+   SignatureCategory=sig.Category;SignerSHA256=sig.SignerSHA256;PublisherFacts=sig.PublisherFacts;TbsFacts=sig.TbsFacts;SelectedSignatureWindowsTrusted=sig.SelectedSignatureWindowsTrusted;
    CatalogProved=false;LoadedBytesProved=false;RoleAdmitted=false;
   }
  }
@@ -271,6 +273,73 @@ public static class HubNtdllNamedStockObservation {
   Need((context.Encoding&1)!=0&&context.Encoded!=IntPtr.Zero&&context.EncodedBytes>0&&context.EncodedBytes<=65536);
   var raw=new byte[(int)context.EncodedBytes];Marshal.Copy(context.Encoded,raw,0,raw.Length);return raw;
  }
+ // Extract the exact DER TBSCertificate TLV, not a re-encoded certificate or outer DER hash.
+ // Strict narrow X.509 v3 shape; unknown optional identifiers/structures refuse.
+ static ReadOnlyMemory<byte> Algorithm(AsnReader reader){
+  Need(reader.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence));
+  var encoded=reader.ReadEncodedValue();var outer=new AsnReader(encoded,AsnEncodingRules.DER);var seq=outer.ReadSequence();Need(!outer.HasData);
+  Need(seq.ReadObjectIdentifier().Length<=128);
+  if(seq.HasData){Need(seq.PeekTag().HasSameClassAndValue(Asn1Tag.Null));seq.ReadNull();}
+  Need(!seq.HasData);return encoded;
+ }
+ static void NameMatches(AsnReader reader,X500DistinguishedName name){
+  Need(reader.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence));
+  var encoded=reader.ReadEncodedValue();Need(encoded.Span.SequenceEqual(name.RawData));
+  var outer=new AsnReader(encoded,AsnEncodingRules.DER);var seq=outer.ReadSequence();Need(!outer.HasData);
+  int attrs=0;while(seq.HasData){var set=seq.ReadSetOf();Need(set.HasData);
+   while(set.HasData){Need(++attrs<=32);var a=set.ReadSequence();Need(a.ReadObjectIdentifier().Length<=128);
+    Need(a.ReadEncodedValue().Length<=4096&&!a.HasData);}
+  }Need(attrs>0);
+ }
+ static DateTimeOffset CertTime(AsnReader reader){
+  var tag=reader.PeekTag();
+  if(tag.HasSameClassAndValue(new Asn1Tag(UniversalTagNumber.UtcTime)))return reader.ReadUtcTime();
+  Need(tag.HasSameClassAndValue(new Asn1Tag(UniversalTagNumber.GeneralizedTime)));return reader.ReadGeneralizedTime();
+ }
+ static string TbsSha(byte[] raw,X509Certificate2 cert){
+  Need(raw.Length>0&&raw.Length<=65536&&cert.RawData.AsSpan().SequenceEqual(raw));
+  var outer=new AsnReader(raw,AsnEncodingRules.DER);var certificate=outer.ReadSequence();Need(!outer.HasData);
+  Need(certificate.PeekTag().HasSameClassAndValue(Asn1Tag.Sequence));var tbsEncoded=certificate.ReadEncodedValue();
+  var tbsOuter=new AsnReader(tbsEncoded,AsnEncodingRules.DER);var tbs=tbsOuter.ReadSequence();Need(!tbsOuter.HasData);
+  var version=tbs.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,0,true));Need(version.ReadInteger()==2&&!version.HasData);
+  var serial=tbs.ReadIntegerBytes();Need(serial.Length>0&&serial.Length<=21&&(serial.Span[0]&0x80)==0);
+  bool nonzero=false;foreach(byte v in serial.Span)nonzero|=v!=0;Need(nonzero);
+  var innerAlg=Algorithm(tbs);NameMatches(tbs,cert.IssuerName);
+  var validity=tbs.ReadSequence();var start=CertTime(validity);var end=CertTime(validity);Need(!validity.HasData&&start<=end);
+  NameMatches(tbs,cert.SubjectName);
+  var spki=tbs.ReadSequence();Algorithm(spki);int publicUnused;byte[] publicBits=spki.ReadBitString(out publicUnused);
+  Need(publicUnused==0&&publicBits.Length>0&&publicBits.Length<=8192&&!spki.HasData);
+  var extWrap=tbs.ReadSequence(new Asn1Tag(TagClass.ContextSpecific,3,true));var extensions=extWrap.ReadSequence();Need(!extWrap.HasData&&!tbs.HasData);
+  var identifiers=new HashSet<string>(StringComparer.Ordinal);while(extensions.HasData){
+   var extension=extensions.ReadSequence();string oid=extension.ReadObjectIdentifier();Need(oid.Length<=128&&identifiers.Count<64&&identifiers.Add(oid));
+   if(extension.HasData&&extension.PeekTag().HasSameClassAndValue(Asn1Tag.Boolean))Need(extension.ReadBoolean());
+   byte[] value=extension.ReadOctetString();Need(value.Length>0&&value.Length<=32768&&!extension.HasData);
+  }Need(identifiers.Count>0);
+  var outerAlg=Algorithm(certificate);Need(outerAlg.Span.SequenceEqual(innerAlg.Span));
+  int unused;byte[] signature=certificate.ReadBitString(out unused);Need(unused==0&&signature.Length>0&&signature.Length<=8192&&!certificate.HasData);
+  return Hex(SHA256.HashData(tbsEncoded.Span));
+ }
+ static string IssuerNameFacts(X500DistinguishedName name){
+  var r=new AsnReader(name.RawData,AsnEncodingRules.DER);var seq=r.ReadSequence();Need(!r.HasData);
+  int cn=0,org=0,attrs=0;string label="other";
+  while(seq.HasData){var set=seq.ReadSetOf();Need(set.HasData);while(set.HasData){
+   var a=set.ReadSequence();Need(++attrs<=32);string oid=a.ReadObjectIdentifier();
+   if(oid=="2.5.4.3"||oid=="2.5.4.10"){
+    var tag=a.PeekTag();Need(tag.TagClass==TagClass.Universal&&!tag.IsConstructed&&(tag.TagValue==12||tag.TagValue==19||tag.TagValue==30));
+    string value=a.ReadCharacterString((UniversalTagNumber)tag.TagValue);Need(value.Length>0&&value.Length<=128);
+    if(oid=="2.5.4.3"){Need(++cn==1);
+     if(value=="Windows Production PCA 2026"||value=="Microsoft Windows Production PCA 2026")label="production2026";
+     else if(value=="Microsoft Windows Production PCA 2026 RSA2048-SHA256")label="production2026-rsa2048-sha256";
+    }else{Need(++org==1&&value=="Microsoft Corporation");}
+   }else a.ReadEncodedValue();Need(!a.HasData);
+  }}Need(cn==1&&org==1);return label;
+ }
+ static bool CAFlag(X509Certificate2 cert){
+  int count=0;bool ca=false;
+  foreach(X509Extension ext in cert.Extensions)if(ext.Oid!=null&&ext.Oid.Value=="2.5.29.19"){
+   Need(++count==1);ca=new X509BasicConstraintsExtension(ext,ext.Critical).CertificateAuthority;
+  }return ca;
+ }
  static Observation Signer(IntPtr state){
   IntPtr data=WTHelperProvDataFromStateData(state);Need(data!=IntPtr.Zero);
   IntPtr signer=WTHelperGetProvSignerFromChain(data,0,false,0);Need(signer!=IntPtr.Zero);
@@ -279,13 +348,20 @@ public static class HubNtdllNamedStockObservation {
   using(var cert=X509CertificateLoader.LoadCertificate(raw)){
    Need(cert.RawData.AsSpan().SequenceEqual(raw));string sha=Hex(SHA256.HashData(raw));
    string facts;bool publisher=Publisher(cert,out facts);
+   Need(Eq(sha,ExpectedLeaf)&&publisher&&facts=="cn1-cm0-cw1-nd0-org1-om1-eku1-cs1-wc1"&&!CAFlag(cert));
+   string leafTbs=TbsSha(raw,cert),issuerTbs="",terminalTbs="",issuerLabel="";
    string issuer=new string('0',64),terminal=sha;int count=1;
    bool terminalSelfIssued=cert.SubjectName.RawData.AsSpan().SequenceEqual(cert.IssuerName.RawData),adjacent=true;byte[] prevIssuer=cert.IssuerName.RawData;
    for(uint n=1;n<8;n++){
     IntPtr cp=WTHelperGetProvCertFromChain(signer,n);if(cp==IntPtr.Zero)break;
     byte[] next=CertRaw(cp);terminal=Hex(SHA256.HashData(next));if(n==1)issuer=terminal;
     using(var c=X509CertificateLoader.LoadCertificate(next)){
-     Need(c.RawData.AsSpan().SequenceEqual(next));adjacent=adjacent&&prevIssuer.AsSpan().SequenceEqual(c.SubjectName.RawData);prevIssuer=c.IssuerName.RawData;
+     Need(c.RawData.AsSpan().SequenceEqual(next));
+     Need((n==1&&Eq(terminal,ExpectedIssuer))||(n==2&&Eq(terminal,WindowsRootPin)));
+     Need(CAFlag(c));string tbs=TbsSha(next,c);
+     if(n==1){issuerTbs=tbs;issuerLabel=IssuerNameFacts(c.SubjectName);CAName(c.IssuerName,"Microsoft Root Certificate Authority 2010");}
+     else{terminalTbs=tbs;CAName(c.SubjectName,"Microsoft Root Certificate Authority 2010");CAName(c.IssuerName,"Microsoft Root Certificate Authority 2010");}
+     adjacent=adjacent&&prevIssuer.AsSpan().SequenceEqual(c.SubjectName.RawData);prevIssuer=c.IssuerName.RawData;
      terminalSelfIssued=c.SubjectName.RawData.AsSpan().SequenceEqual(prevIssuer);
      if(n==1&&Eq(terminal,IssuerPin)){CAName(c.SubjectName,"Microsoft Code Signing PCA 2024");CAName(c.IssuerName,"Microsoft Root Certificate Authority 2011");}
      if(n==2&&Eq(terminal,RootPin)){CAName(c.SubjectName,"Microsoft Root Certificate Authority 2011");CAName(c.IssuerName,"Microsoft Root Certificate Authority 2011");}
@@ -295,9 +371,11 @@ public static class HubNtdllNamedStockObservation {
    }
    Need(WTHelperGetProvCertFromChain(signer,8)==IntPtr.Zero);
    bool chainPin=count==3&&terminalSelfIssued&&adjacent&&((Eq(issuer,IssuerPin)&&Eq(terminal,RootPin))||(Eq(issuer,WindowsIssuerPin)&&Eq(terminal,WindowsRootPin)));
+   Need(count==3&&terminalSelfIssued&&adjacent&&Eq(issuer,ExpectedIssuer)&&Eq(terminal,WindowsRootPin)&&!chainPin&&issuerTbs.Length==64&&terminalTbs.Length==64&&issuerLabel.Length>0);
+   string tbsFacts="leafTbs="+leafTbs+" issuerTbs="+issuerTbs+" terminalTbs="+terminalTbs+" adjacent=true leafCA=false issuerCA=true terminalCA=true issuerLabel="+issuerLabel+" issuerOrgMicrosoft=true terminalName2010=true officialProduction2026TbsMatch="+(Eq(issuerTbs,PublishedProduction2026Tbs)?"1":"0");
    facts+="-n"+count.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-self"+(terminalSelfIssued?"1":"0")+"-chain"+(chainPin?"1":"0")+"-leaf"+sha+"-issuer"+issuer+"-term"+terminal;
    // Deliberately no signer admission: even an observed exact Microsoft CN/O/codeSigning EKU and corroborated CA must be role-pinned later.
-   return new Observation(publisher&&chainPin?"microsoft-chain-observed":"other-publisher-or-chain",sha,true,publisher&&chainPin,facts);
+   return new Observation(publisher&&chainPin?"microsoft-chain-observed":"other-publisher-or-chain",sha,true,publisher&&chainPin,facts,tbsFacts);
   }
  }
  static Observation ObserveSignature(string namedPath,SafeFileHandle held,string fileDigest){
@@ -458,9 +536,9 @@ public static class HubNtdllNamedStockObservation {
    o.Stream=new FileStream(o.Handle,FileAccess.Read);
    byte[] id=Identity(o.Handle,false);string final=Final(o.Handle),volume=Volume(RootOf(path)),nt=NtFileName(o.Handle);
    Need(FinalMatches(final,path,volume));SameFresh(o.Handle,path,final,volume,id,false);
-   long bytes=o.Stream.Length;byte[] raw=ReadImage(o.Stream,bytes);string sha=Hex(SHA256.HashData(raw));
+   long bytes=o.Stream.Length;Need(bytes==2541760);byte[] raw=ReadImage(o.Stream,bytes);string sha=Hex(SHA256.HashData(raw));Need(Eq(sha,ExpectedNamedNt));
    Stable(o.Stream,path,final,id,bytes,sha);
-   int imageSize;bool embedded;uint rva=ExportRva(raw,out imageSize,out embedded);
+   int imageSize;bool embedded;uint rva=ExportRva(raw,out imageSize,out embedded);Need(embedded);
    // Each already-loaded reference is provisionally owned in the retained ledger before predicates.
    bool acquired=GetModuleHandleExW(0,path,out o.Module);o.ModuleOwned=acquired&&Valid(o.Module);Need(o.ModuleOwned);
    o.Export=GetProcAddress(o.Module,"NtCreateFile");Need(Valid(o.Export));
@@ -475,6 +553,7 @@ public static class HubNtdllNamedStockObservation {
     sig=new Observation("embedded-absent-skipped","",false,false);
    }
    Stable(o.Stream,path,final,id,bytes,sha);ModuleCheck(o.Module,o.AddressModule,o.Export,o.Stream,path,final,volume,id,nt,rva,imageSize);RecheckDirs(o.Pins);
+   Need(sig.SelectedSignatureWindowsTrusted&&sig.Category=="other-publisher-or-chain"&&sig.TbsFacts.Length>0&&sig.TbsFacts.Length<=512);
    var row=new Row(sha,bytes,embedded,sig);
    // Known normal retirement only. Managed Dispose/IsClosed is not independent native CloseHandle success proof.
    // On any contradiction/failure stop immediately and park remaining owned state.

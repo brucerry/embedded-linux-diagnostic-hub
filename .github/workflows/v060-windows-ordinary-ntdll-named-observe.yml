@@ -1,7 +1,7 @@
-name: Windows stock ntdll named embedded-only observation (dormant)
+name: Windows stock ntdll selected-chain TBS observation (dormant)
 on:
     push:
-        branches: [ci/v060-windows-ordinary-ntdll-named-observe-20261226]
+        branches: [ci/v060-windows-ordinary-ntdll-selected-chain-tbs-20261226]
 permissions:
     contents: read
 concurrency:
@@ -14,9 +14,9 @@ jobs:
             github.actor == 'brucerry' && github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
             github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
             github.event.after == github.sha && github.workflow_sha == github.sha &&
-            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml@refs/heads/ci/v060-windows-ordinary-ntdll-named-observe-20261226' &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml@refs/heads/ci/v060-windows-ordinary-ntdll-selected-chain-tbs-20261226' &&
             github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-ordinary-ntdll-named-observe-20261226' && github.run_attempt == 1 && true }}
+            'refs/heads/ci/v060-windows-ordinary-ntdll-selected-chain-tbs-20261226' && github.run_attempt == 1 && true }}
         runs-on: windows-latest
         timeout-minutes: 7
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   $ErrorActionPreference='Stop'
                   try{
                     if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ordinary-ntdll-named-observe-20261226' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ordinary-ntdll-selected-chain-tbs-20261226' -or
                         $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
                         $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
                         -not [Environment]::UserInteractive){throw 'Context'}
@@ -45,7 +45,7 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ github.sha }}
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
                   submodules: false
                   lfs: false
@@ -57,9 +57,11 @@ jobs:
                   set -euo pipefail
                   trap 'echo HUB_NTDLL_NAMED_SOURCE_REFUSED' ERR
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 25940ec4a53b9fc16b681b75ffb31ee156298476"
-                  test "$(git rev-parse HEAD^1^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
-                  expected="$(printf 'A\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml' 'tests/native/windows-ordinary-ntdll-named-observe/HubNtdllNamedStockObservation.cs' 'tests/native/windows-ordinary-ntdll-named-observe/observe.ps1')"
+                  test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 6ae02e6866d81e3e1c3deefa66d8174f5beff1ff"
+                  test "$(git rev-parse HEAD^1^{tree})" = 1e1329039b911aea99741d028c45be2ddea9df27
+                  test "$(git rev-list --parents -n1 HEAD^1)" = "6ae02e6866d81e3e1c3deefa66d8174f5beff1ff 25940ec4a53b9fc16b681b75ffb31ee156298476"
+                  test "$(git rev-parse HEAD^^^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  expected="$(printf 'M\t%s\nM\t%s\nM\t%s\n' '.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml' 'tests/native/windows-ordinary-ntdll-named-observe/HubNtdllNamedStockObservation.cs' 'tests/native/windows-ordinary-ntdll-named-observe/observe.ps1')"
                   test "$(git diff-tree --no-commit-id --name-status --no-renames -r HEAD^ HEAD)" = "$expected"
                   pin() {
                     test "$(git ls-tree HEAD -- "$1")" = "$(printf '100644 blob %s\t%s' "$2" "$1")"
@@ -67,15 +69,15 @@ jobs:
                     test "$(wc -c < "$1" | tr -d ' ')" = "$3"
                     test "$(sha256sum "$1" | cut -d' ' -f1)" = "$4"
                   }
-                  pin 'tests/native/windows-ordinary-ntdll-named-observe/HubNtdllNamedStockObservation.cs' 'fcdbfa1d3f206a6fd9e84fefd21169dc40b34055' '36355' '7524649cfc5fa27739de50b98b30cb0e54afbd87faede4b0bd35f2f917134ce6'
-                  pin 'tests/native/windows-ordinary-ntdll-named-observe/observe.ps1' '3a551d933a72c95ed1803df03c8477aef5e3bfc0' '13181' '0ed6608caa26c1eb3c4b81cf2c1674140c64c371ee43f9b93eebc742966dac87'
+                  pin 'tests/native/windows-ordinary-ntdll-named-observe/HubNtdllNamedStockObservation.cs' 'd2bea3d1b42237a493e11fd97d00a9adc23bd11c' '43165' 'be4865589191a843a6489e439d451aff8613b71237a4dc1cf81bd9fd38b6d8fb'
+                  pin 'tests/native/windows-ordinary-ntdll-named-observe/observe.ps1' '961dcf63d32f340d4ab9bd2d746a0a6c4f56a1eb' '14515' 'a0535ab410799e438c66722a9fdb626bfb1f684527d40386e7e54e83030f4a4e'
                   pin 'tests/native/windows-installer-authority/authority.cc' '8e0abfdf5ae4a6aa177f61bba59e709674b25216' '105343' 'c9618de306b75cdd0a1303ac35125e43415745eb57d7b08636ec734cc3763788'
                   pin 'tests/native/windows-installer-authority/binding.gyp' 'e8169042d1a2c7e2a472cc5f362dd5a5ae24b277' '779' 'c11ac2f295a59e2fd16dca8b1bebc3b6e86889eddb4ae4429d47c1ede5bb0917'
                   test "$(git hash-object --no-filters -- '.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml')" = "$(git rev-parse 'HEAD:.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml')"
                   test "$(git ls-tree HEAD -- '.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml')" = "$(printf '100644 blob %s\t%s' "$(git rev-parse 'HEAD:.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml')" '.github/workflows/v060-windows-ordinary-ntdll-named-observe.yml')"
                   test -z "$(git status --porcelain --untracked-files=all)"
                   echo HUB_NTDLL_NAMED_SOURCE_OK qualification=false
-            - name: Observe fixed named ntdll and embedded-only signature facts
+            - name: Observe exact prior named ntdll and selected-chain TBS facts
               if: ${{ true }}
               timeout-minutes: 4
               working-directory: ordinary-ntdll-named-observe-${{ github.run_id }}-1

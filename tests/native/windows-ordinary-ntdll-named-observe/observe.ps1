@@ -115,7 +115,7 @@ try{
   $sourcePath=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-ntdll-named-observe','HubNtdllNamedStockObservation.cs')
   HoldOne 'src/signature-helper' $sourcePath
   $v=ReadBounded $sourcePath 65536 $true
-  Need ($v.bytes -eq 36355 -and $v.sha -ceq '7524649cfc5fa27739de50b98b30cb0e54afbd87faede4b0bd35f2f917134ce6' -and $v.sha -ceq $held['src/signature-helper'].sha)
+  Need ($v.bytes -eq 43165 -and $v.sha -ceq 'be4865589191a843a6489e439d451aff8613b71237a4dc1cf81bd9fd38b6d8fb' -and $v.sha -ceq $held['src/signature-helper'].sha)
   $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
   Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool NtdllNamedObservationApproved=true;$').Count -eq 1)
   $phase='signature-provider'
@@ -158,9 +158,14 @@ try{
   if($row.SignatureCategory -cin @('microsoft-chain-observed','other-publisher-or-chain')){Need ($row.SelectedSignatureWindowsTrusted -and $row.SignerSHA256.Length -eq 64)}
   elseif($row.SignatureCategory -ceq 'selected-signer-ambiguous'){Need ($row.SelectedSignatureWindowsTrusted -and $row.SignerSHA256.Length -eq 0)}
   else{Need (-not $row.SelectedSignatureWindowsTrusted -and $row.SignerSHA256.Length -eq 0)}
+  Need ($row.Bytes -eq 2541760 -and $row.NamedSHA256 -ceq 'f47edd6fd2263b2d0336b4e0d37e4ff28c1186e4345befbb5dda2998884858cf' -and $row.EmbeddedCertificate -and $row.SelectedSignatureWindowsTrusted -and $row.SignatureCategory -ceq 'other-publisher-or-chain' -and $row.SignerSHA256 -ceq 'f9f79c63129cea9dbdcbba3502a11ba7665922ecf9124c9e2fe301ce6367ecd5')
+  Need ($row.PublisherFacts -ceq 'cn1-cm0-cw1-nd0-org1-om1-eku1-cs1-wc1-n3-self1-chain0-leaff9f79c63129cea9dbdcbba3502a11ba7665922ecf9124c9e2fe301ce6367ecd5-issuer3727f477eff0fde6c1707eaec91575888ccd9f429f9810e44db39552c8c7e78d-termdf545bf919a2439c36983b54cdfc903dfa4f37d3996d8d84b4c31eec6f3c163e')
+  Need ($row.TbsFacts -cmatch '\AleafTbs=[a-f0-9]{64} issuerTbs=([a-f0-9]{64}) terminalTbs=[a-f0-9]{64} adjacent=true leafCA=false issuerCA=true terminalCA=true issuerLabel=(?:production2026|production2026-rsa2048-sha256|other) issuerOrgMicrosoft=true terminalName2010=true officialProduction2026TbsMatch=([01])\z')
+  Need ($Matches[2] -ceq ([int]($Matches[1] -ceq 'c51500334cf6b4ae7e47fff840d846f6724f7b8cc3d11facbdf0b30fc56c41cf')).ToString([Globalization.CultureInfo]::InvariantCulture))
   $phase='closure';RecheckHeld $refMap $refDir
   Need ((SetDigest $held 'HUB-NTDLL-NAMED-OBSERVATION-HELPER-V1') -ceq $compilerDigest)
   [Console]::WriteLine('::notice title=HUB_NTDLL_NAMED_OBSERVATION::bytes='+$row.Bytes.ToString([Globalization.CultureInfo]::InvariantCulture)+' sha='+$row.NamedSHA256+' amd64Native=true embedded='+[int]$row.EmbeddedCertificate+' namedPhysical=true modulePath=true exportAddress=true selectedTrust='+[int]$row.SelectedSignatureWindowsTrusted+' category='+$row.SignatureCategory+' signer='+$row.SignerSHA256+' facts='+$row.PublisherFacts+' catalog=false loadedBytes=false role=false release=false')
+  [Console]::WriteLine('::notice title=HUB_NTDLL_SELECTED_CHAIN_TBS::'+$row.TbsFacts+' samePriorNamedAndDER=true selectedTrust=true catalog=false loadedBytes=false role=false release=false')
   [Console]::WriteLine('HUB_NTDLL_NAMED_OBSERVATION_OK ntCall=false catalog=false loadedBytes=false role=false release=false')
   exit 0
 }catch{
