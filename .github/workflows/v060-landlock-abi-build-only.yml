@@ -1,7 +1,7 @@
-name: Landlock ABI version helper provenance (diagnostic only)
+name: Landlock ABI version helper encrypted handoff (diagnostic only)
 on:
     push:
-        branches: [ci/v060-landlock-abi-build-20261226]
+        branches: [ci/v060-landlock-abi-encrypted-handoff-20261226]
 permissions:
     contents: read
     id-token: write
@@ -16,7 +16,7 @@ jobs:
             toJSON(github.event.deleted) == 'false' &&
             github.event.before == '0000000000000000000000000000000000000000' &&
             github.event.after == github.sha &&
-            github.ref == 'refs/heads/ci/v060-landlock-abi-build-20261226' &&
+            github.ref == 'refs/heads/ci/v060-landlock-abi-encrypted-handoff-20261226' &&
             github.run_attempt == 1 &&
             true
         runs-on: ubuntu-22.04
@@ -27,35 +27,43 @@ jobs:
                   ref: ${{ github.sha }}
                   fetch-depth: 2
                   persist-credentials: false
-            - name: Verify exact direct frozen source boundary
+            - name: Verify exact direct original source boundary
               shell: bash
               run: |
                   set -euo pipefail
                   test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
                   test "$GITHUB_REPOSITORY_ID" = 1405501450
-                  test "$GITHUB_REF" = refs/heads/ci/v060-landlock-abi-build-20261226
+                  test "$GITHUB_REF" = refs/heads/ci/v060-landlock-abi-encrypted-handoff-20261226
                   test "$GITHUB_EVENT_NAME" = push
                   test "$GITHUB_RUN_ATTEMPT" = 1
                   test "$RUNNER_ENVIRONMENT" = github-hosted
                   test "$RUNNER_OS" = Linux
                   test "$RUNNER_ARCH" = X64
-                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-landlock-abi-build-only.yml@refs/heads/ci/v060-landlock-abi-build-20261226'
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-landlock-abi-build-only.yml@refs/heads/ci/v060-landlock-abi-encrypted-handoff-20261226'
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
-                  test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
-                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 065f1e2a44935aea7093318852fb8a2b473e5271
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 7bfa53a613bcf4665c090c20ab5c6d8d45162c10
                   test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
-                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-landlock-abi-build-only.yml tests/fixtures/v060-landlock-abi-elf-verify.py tests/fixtures/v060-landlock-abi-host-build.py tests/fixtures/v060-landlock-abi-version.S)
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'M\t%s\nM\t%s\nA\t%s\nA\t%s\n' .github/workflows/v060-landlock-abi-build-only.yml tests/fixtures/v060-landlock-abi-host-build.py tests/fixtures/v060-landlock-abi-recipient.pem tests/fixtures/v060-landlock-abi-seal.py)
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-elf-verify.py)" = 10e03a5ed9dd14cd651478eaf4fd7737468b45ea
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-elf-verify.py)" = 10e03a5ed9dd14cd651478eaf4fd7737468b45ea
                   test "$(sha256sum tests/fixtures/v060-landlock-abi-elf-verify.py | cut -d' ' -f1)" = 74482faaf9825c3bc5ab3cf55406b91615e9dd19470de7d3b977f4033793ea60
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-host-build.py)" = 4722a3e84e795e8cb2f1ddd467a3763bff23d94f
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-host-build.py)" = 4722a3e84e795e8cb2f1ddd467a3763bff23d94f
-                  test "$(sha256sum tests/fixtures/v060-landlock-abi-host-build.py | cut -d' ' -f1)" = 4ef21292ef5e9c5371bea545e1e99103b2a8ae9ad48e8a082fd2d338017fe88f
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-host-build.py)" = 23cb35ff8abab6ed3cac7a32c249bd2b7815bba5
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-host-build.py)" = 23cb35ff8abab6ed3cac7a32c249bd2b7815bba5
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-host-build.py | cut -d' ' -f1)" = 34faf76b17ce78ff904dedabb603698d381e29fd12f8de2f47c2b67d22b7fa40
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-version.S)" = 18e903fe020cb9eba960ffd67b36ae4a1eef052d
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-version.S)" = 18e903fe020cb9eba960ffd67b36ae4a1eef052d
                   test "$(sha256sum tests/fixtures/v060-landlock-abi-version.S | cut -d' ' -f1)" = b0f89db497a1418d6d0a8ef7ee1c3b9ebbe7442c45555a96e42b7343a975c227
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-recipient.pem)" = e79b5c0502b98cf2627cb88e6eb705c05d6d5ab6
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-recipient.pem)" = e79b5c0502b98cf2627cb88e6eb705c05d6d5ab6
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-recipient.pem | cut -d' ' -f1)" = f2f7beab1b5e577664dcb39f6cf69adf1ad66f9623f11cf40e334c9c5d68541e
+                  test "$(wc -c < tests/fixtures/v060-landlock-abi-recipient.pem)" = 1537
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-seal.py)" = e29092e68f556874b8b258d3c27c718956d50ce6
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-seal.py)" = e29092e68f556874b8b258d3c27c718956d50ce6
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-seal.py | cut -d' ' -f1)" = 9472e2b7c71172a144a0b465d76927c13391f8a155e5d85cba7730c14aeb8de8
+                  test "$(wc -c < tests/fixtures/v060-landlock-abi-seal.py)" = 23722
                   test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-landlock-abi-build-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-landlock-abi-build-only.yml)"
             - name: Protected Jammy stock preflight, one assembly and link, inert ELF verification
               id: build
@@ -70,13 +78,14 @@ jobs:
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-elf-verify.py)" = 10e03a5ed9dd14cd651478eaf4fd7737468b45ea
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-elf-verify.py)" = 10e03a5ed9dd14cd651478eaf4fd7737468b45ea
                   test "$(sha256sum tests/fixtures/v060-landlock-abi-elf-verify.py | cut -d' ' -f1)" = 74482faaf9825c3bc5ab3cf55406b91615e9dd19470de7d3b977f4033793ea60
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-host-build.py)" = 4722a3e84e795e8cb2f1ddd467a3763bff23d94f
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-host-build.py)" = 4722a3e84e795e8cb2f1ddd467a3763bff23d94f
-                  test "$(sha256sum tests/fixtures/v060-landlock-abi-host-build.py | cut -d' ' -f1)" = 4ef21292ef5e9c5371bea545e1e99103b2a8ae9ad48e8a082fd2d338017fe88f
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-host-build.py)" = 23cb35ff8abab6ed3cac7a32c249bd2b7815bba5
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-host-build.py)" = 23cb35ff8abab6ed3cac7a32c249bd2b7815bba5
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-host-build.py | cut -d' ' -f1)" = 34faf76b17ce78ff904dedabb603698d381e29fd12f8de2f47c2b67d22b7fa40
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-version.S)" = 18e903fe020cb9eba960ffd67b36ae4a1eef052d
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-version.S)" = 18e903fe020cb9eba960ffd67b36ae4a1eef052d
                   test "$(sha256sum tests/fixtures/v060-landlock-abi-version.S | cut -d' ' -f1)" = b0f89db497a1418d6d0a8ef7ee1c3b9ebbe7442c45555a96e42b7343a975c227
-            - name: Attest exact inert helper and build manifest subjects only
+            - name: Attest exact matching inert helper and build manifest subjects only
+              id: provenance
               if: ${{ success() && steps.build.outcome == 'success' }}
               uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
               with:
@@ -93,7 +102,8 @@ jobs:
                   MANIFEST_SHA: ${{ steps.build.outputs.manifest_sha256 }}
               run: |
                   set -euo pipefail
-                  [[ "$HELPER_SHA" =~ ^[0-9a-f]{64}$ && "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]
+                  test "$HELPER_SHA" = 9a510f6edbd1df74e76ae5c0fc1ed08e9dc0eef125ebc85421dd71b84d588b27
+                  [[ "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]]
                   test -f "$RUNNER_TEMP/hub-landlock-abi-build/ABI.EXE" && test ! -L "$RUNNER_TEMP/hub-landlock-abi-build/ABI.EXE"
                   test -f "$RUNNER_TEMP/hub-landlock-abi-build/build-manifest.json" && test ! -L "$RUNNER_TEMP/hub-landlock-abi-build/build-manifest.json"
                   test "$(sha256sum "$RUNNER_TEMP/hub-landlock-abi-build/ABI.EXE" | cut -d' ' -f1)" = "$HELPER_SHA"
@@ -103,10 +113,48 @@ jobs:
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-elf-verify.py)" = 10e03a5ed9dd14cd651478eaf4fd7737468b45ea
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-elf-verify.py)" = 10e03a5ed9dd14cd651478eaf4fd7737468b45ea
                   test "$(sha256sum tests/fixtures/v060-landlock-abi-elf-verify.py | cut -d' ' -f1)" = 74482faaf9825c3bc5ab3cf55406b91615e9dd19470de7d3b977f4033793ea60
-                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-host-build.py)" = 4722a3e84e795e8cb2f1ddd467a3763bff23d94f
-                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-host-build.py)" = 4722a3e84e795e8cb2f1ddd467a3763bff23d94f
-                  test "$(sha256sum tests/fixtures/v060-landlock-abi-host-build.py | cut -d' ' -f1)" = 4ef21292ef5e9c5371bea545e1e99103b2a8ae9ad48e8a082fd2d338017fe88f
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-host-build.py)" = 23cb35ff8abab6ed3cac7a32c249bd2b7815bba5
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-host-build.py)" = 23cb35ff8abab6ed3cac7a32c249bd2b7815bba5
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-host-build.py | cut -d' ' -f1)" = 34faf76b17ce78ff904dedabb603698d381e29fd12f8de2f47c2b67d22b7fa40
                   test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-version.S)" = 18e903fe020cb9eba960ffd67b36ae4a1eef052d
                   test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-version.S)" = 18e903fe020cb9eba960ffd67b36ae4a1eef052d
                   test "$(sha256sum tests/fixtures/v060-landlock-abi-version.S | cut -d' ' -f1)" = b0f89db497a1418d6d0a8ef7ee1c3b9ebbe7442c45555a96e42b7343a975c227
                   printf '%s\n' 'HUB_LL_ABI_PROVENANCE_SUBJECTS_READBACK_OK'
+            - name: Seal only exact matching helper to fresh private recipient
+              shell: bash
+              env:
+                  HUB_ATTEST_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+                  HELPER_SHA: ${{ steps.build.outputs.helper_sha256 }}
+                  MANIFEST_SHA: ${{ steps.build.outputs.manifest_sha256 }}
+              run: |
+                  set -euo pipefail
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-landlock-abi-build-only.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-landlock-abi-build-only.yml)"
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-recipient.pem)" = e79b5c0502b98cf2627cb88e6eb705c05d6d5ab6
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-recipient.pem)" = e79b5c0502b98cf2627cb88e6eb705c05d6d5ab6
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-recipient.pem | cut -d' ' -f1)" = f2f7beab1b5e577664dcb39f6cf69adf1ad66f9623f11cf40e334c9c5d68541e
+                  test "$(wc -c < tests/fixtures/v060-landlock-abi-recipient.pem)" = 1537
+                  test "$(/usr/bin/git rev-parse HEAD:tests/fixtures/v060-landlock-abi-seal.py)" = e29092e68f556874b8b258d3c27c718956d50ce6
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-landlock-abi-seal.py)" = e29092e68f556874b8b258d3c27c718956d50ce6
+                  test "$(sha256sum tests/fixtures/v060-landlock-abi-seal.py | cut -d' ' -f1)" = 9472e2b7c71172a144a0b465d76927c13391f8a155e5d85cba7730c14aeb8de8
+                  test "$(wc -c < tests/fixtures/v060-landlock-abi-seal.py)" = 23722
+                  for file in .github/workflows/v060-landlock-abi-build-only.yml tests/fixtures/v060-landlock-abi-version.S tests/fixtures/v060-landlock-abi-elf-verify.py tests/fixtures/v060-landlock-abi-host-build.py tests/fixtures/v060-landlock-abi-recipient.pem tests/fixtures/v060-landlock-abi-seal.py; do
+                      test "$(/usr/bin/git ls-tree HEAD -- "$file" | cut -d' ' -f1)" = 100644
+                  done
+                  test "$HELPER_SHA" = 9a510f6edbd1df74e76ae5c0fc1ed08e9dc0eef125ebc85421dd71b84d588b27
+                  export HUB_LL_TREE="$(/usr/bin/git rev-parse 'HEAD^{tree}')"
+                  export HUB_LL_SOURCE_MANIFEST_SHA256="$(/usr/bin/git ls-tree -r --full-tree -z HEAD | sha256sum | cut -d' ' -f1)"
+                  /usr/bin/python3 -I -B -S tests/fixtures/v060-landlock-abi-seal.py
+            - name: Upload only one-day encrypted matching-helper handoff
+              id: transport
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                  name: hub-landlock-abi-attested-handoff
+                  path: ${{ runner.temp }}/hub-landlock-abi-handoff/hub-landlock-abi-handoff.cms
+                  retention-days: 1
+                  if-no-files-found: error
+                  overwrite: false
+                  compression-level: 0
+                  include-hidden-files: false
+                  archive: true

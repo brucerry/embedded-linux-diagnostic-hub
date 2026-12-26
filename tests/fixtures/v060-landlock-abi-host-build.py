@@ -4,7 +4,8 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_LL_BUILD_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-landlock-abi-build-20261226"
+REF="refs/heads/ci/v060-landlock-abi-encrypted-handoff-20261226"
+ORIGINAL={"sourceCommit":"065f1e2a44935aea7093318852fb8a2b473e5271","sourceTree":"7bfa53a613bcf4665c090c20ab5c6d8d45162c10","runId":"51934044462","runAttempt":"1","attestationId":"87062634","helperSHA256":"9a510f6edbd1df74e76ae5c0fc1ed08e9dc0eef125ebc85421dd71b84d588b27","manifestSHA256":"814f4cd48f5918d8bb5db43a32c2189cf385f72889abd96af69f3f19917aedcb"}
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
 SRC=("tests/fixtures/v060-landlock-abi-version.S",1216,"b0f89db497a1418d6d0a8ef7ee1c3b9ebbe7442c45555a96e42b7343a975c227","18e903fe020cb9eba960ffd67b36ae4a1eef052d")
@@ -378,8 +379,10 @@ def main():
   PHASE="verify"
   need(run(("/usr/bin/python3","-I","-B","-S",ver,src,helper),4096,20,cwd=stage,env=env)==b"HUB_LL_ABI_ELF_VERIFIED source=exact text=exact syscalls=3 loads=2 static=true helperExecuted=false\n")
   stock_recheck();need(local_source(src,*SRC[1:])==i and local_source(ver,*VERIFY[1:])==j and local_output(helper,32768,0o700)==(hident,hraw))
+  PHASE="original-helper-digest"
+  need(sha(hraw)==ORIGINAL["helperSHA256"])
   PHASE="manifest"
-  manifest={"schema":"hub-landlock-abi-helper-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"stock":stock_record(),"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
+  manifest={"schema":"hub-landlock-abi-helper-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"stock":stock_record(),"original":ORIGINAL,"originalHelperDigestMatched":True,"originalManifestDigestSignedOnly":True,"originalManifestBodyVerified":False,"originalAttestationCryptographicallyVerifiedHere":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
   raw=(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("ascii");need(len(raw)<=262144)
   mpath=stage+"/build-manifest.json";write_exact(mpath,raw)
   stock_recheck();need(local_output(helper,32768,0o700)==(hident,hraw) and local_output(mpath,262144,0o400)[1]==raw and sorted(os.listdir(stage))==["ABI.EXE","QUERY.O","build-manifest.json"])
