@@ -191,17 +191,36 @@ def elf(fd,size,role):
         need(len(strtab)==1,phase+"strtab-count")
         need(len(strsize)==1,phase+"strsize-count")
         need(strsize[0]>0,phase+"strsize-zero")
-        need(strsize[0]<=1048576,phase+"strsize-cap")
-        bs=pread_exact(fd,translate(strtab[0],strsize[0]),strsize[0],size)
-        for v in raw:
-            need(v<len(bs),"elf-name-offset")
-            stop=bs.find(b"\0",v,min(v+129,len(bs)))
-            need(stop>v,"elf-name-frame")
-            name=bs[v:stop].decode("ascii")
-            need(bool(re.fullmatch(r"[A-Za-z0-9_.+-]{1,128}",name)) and name not in needed,"elf-name")
-            needed.append(name)
-    return {"type":typ,"interpreter":interpreter,"needed":needed,
+        if role=="cc1-13":
+            extent=strsize[0];address=strtab[0]
+            need(extent<=size,phase+"strsize-cap")
+            need(address<=((1<<64)-1)-extent,phase+"strtab-range")
+            base=translate(address,extent)
+            need(0<=base<=size and extent<=size-base,phase+"strtab-file-range")
+            for v in raw:
+                need(0<=v<extent,"elf-name-offset")
+                name_bytes=pread_exact(fd,base+v,min(129,extent-v),size)
+                stop=name_bytes.find(b"\0")
+                need(stop>0,"elf-name-frame")
+                name=name_bytes[:stop].decode("ascii")
+                need(bool(re.fullmatch(r"[A-Za-z0-9_.+-]{1,128}",name)) and name not in needed,"elf-name")
+                needed.append(name)
+        else:
+            need(strsize[0]<=1048576,phase+"strsize-cap")
+            bs=pread_exact(fd,translate(strtab[0],strsize[0]),strsize[0],size)
+            for v in raw:
+                need(v<len(bs),"elf-name-offset")
+                stop=bs.find(b"\0",v,min(v+129,len(bs)))
+                need(stop>v,"elf-name-frame")
+                name=bs[v:stop].decode("ascii")
+                need(bool(re.fullmatch(r"[A-Za-z0-9_.+-]{1,128}",name)) and name not in needed,"elf-name")
+                needed.append(name)
+    result={"type":typ,"interpreter":interpreter,"needed":needed,
             "rpathPresent":rpath,"runpathPresent":runpath,"loaderResolutionProved":False}
+    if role=="cc1-13" and dyn:
+        result["dynamicStringTableBytes"]=strsize[0]
+        result["neededNamesBoundedSliceOnly"]=True
+    return result
 def observe(imageos,imageversion):
     need(ACTIVE,"dormant")
     need(os.name=="posix" and os.getuid()!=0 and imageos=="ubuntu24" and
