@@ -185,6 +185,14 @@ function HoldNodeProofFile($owner,[string]$path,[long]$size,[string]$sha,[long]$
   $row.handle=$row.stream.SafeFileHandle;NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $size)
   NeedNodeProof ((StreamNodeHash $row.stream $size $cap) -ceq $sha);$row.stream.Position=0;return $row
 }
+# Exact GnuPG keydb resource syntax: explicit keybox type; relative slash path
+# resolved from the already bound protected WorkingDirectory, not the GPG home.
+# A native drive-letter path was rejected as a resource URL by the actual verifier.
+function NodeKeyboxResource([string]$root,[string]$keyPath){
+  NeedNodeProof ([IO.Path]::IsPathFullyQualified($root) -and [IO.Path]::GetFullPath($root) -ceq $root)
+  NeedNodeProof ([IO.Path]::GetFullPath('./node-release-keyring.kbx',$root) -ceq $keyPath)
+  return 'gnupg-kbx:./node-release-keyring.kbx'
+}
 function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
   $owner.phase='node-signature-verifier-bind'
   NeedNodeProof ($owner.held.Count -gt 0 -and $owner.held[0].path -ceq $verifier -and $owner.held[0].sha -ceq $verifierSHA -and $owner.held[0].size -eq $verifierBytes)
@@ -194,7 +202,15 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $owner.phase='node-signature-config'
   $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$verifier;$psi.WorkingDirectory=$root;$psi.UseShellExecute=$false
   $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
-  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring',$key.path,'--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
+  $owner.phase='node-signature-keybox-resource'
+  NeedNodeProof ($owner.held.Count -eq 3 -and $owner.held[1].path -ceq $key.path -and $owner.held[1].size -eq $key.bytes -and
+    -not $owner.held[1].handle.IsClosed -and -not $owner.held[1].handle.IsInvalid -and $psi.WorkingDirectory -ceq $root)
+  $null=PlainNodePath $psi.WorkingDirectory $true
+  $keyInfo=PlainNodePath $key.path $false
+  NeedNodeProof ($keyInfo.Length -eq $key.bytes -and $owner.held[1].stream.Length -eq $key.bytes)
+  $keyResource=NodeKeyboxResource $psi.WorkingDirectory $key.path
+  $owner.phase='node-signature-config'
+  foreach($arg in @('--homedir',$gpgHomeDir,'--keyring',$keyResource,'--status-fd','1','--output',$clear,$signed.path)){$psi.ArgumentList.Add($arg)}
   $psi.Environment.Clear();$sys=[Environment]::SystemDirectory;$win=[IO.Path]::GetDirectoryName($sys)
   $psi.Environment['SystemRoot']=$win;$psi.Environment['WINDIR']=$win;$psi.Environment['PATH']=([IO.Path]::GetDirectoryName($verifier)+';'+$sys+';'+$win)
   $psi.Environment['TEMP']=$root;$psi.Environment['TMP']=$root;$psi.Environment['HOME']=$gpgHomeDir;$psi.Environment['GNUPGHOME']=$gpgHomeDir

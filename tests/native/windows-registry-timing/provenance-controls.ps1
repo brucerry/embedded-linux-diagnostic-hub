@@ -6,13 +6,20 @@ function Refuse($fn){$caught=$false;try{& $fn|Out-Null}catch{$caught=$true};Need
 try{
   $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'node-provenance.ps1')))
   $tok=$null;$err=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($raw,[ref]$tok,[ref]$err);Need ($err.Count -eq 0)
-  $names=@('NeedNodeProof','ClassifyNodeSignatureNonzero','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
+  $names=@('NeedNodeProof','NodeKeyboxResource','ClassifyNodeSignatureNonzero','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
   $defs=[Collections.Generic.List[string]]::new()
   foreach($name in $names){
     $found=@($ast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$defs.Add($found[0].Extent.Text)
   }
   . ([scriptblock]::Create(($defs -join "`n")))
+  # Lexical only; no paths created and no verifier launched.
+  $syntheticRoot='C:\hub resource control';$syntheticKey='C:\hub resource control\node-release-keyring.kbx'
+  Need ((NodeKeyboxResource $syntheticRoot $syntheticKey) -ceq 'gnupg-kbx:./node-release-keyring.kbx')
+  Refuse {NodeKeyboxResource $syntheticRoot 'D:\hub resource control\node-release-keyring.kbx'}
+  Refuse {NodeKeyboxResource $syntheticRoot 'C:\hub resource control\other.kbx'}
+  Refuse {NodeKeyboxResource $syntheticRoot 'C:\hub resource control\..\node-release-keyring.kbx'}
+  Refuse {NodeKeyboxResource 'relative' $syntheticKey}
   $fp='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C'
   $good=("[GNUPG:] NEWSIG`n[GNUPG:] KEY_CONSIDERED "+$fp+" 0`n[GNUPG:] SIG_ID synthetic 2026-10-14 1791980000`n[GNUPG:] GOODSIG C43CEC45C17AB93C Richard Lau`n[GNUPG:] VALIDSIG "+$fp+" 2026-10-14 1791980000 0 4 0 1 8 01 "+$fp+"`n")
   ParseNodeSignatureStatus $good
