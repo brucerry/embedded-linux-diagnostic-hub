@@ -1,0 +1,99 @@
+name: Windows ordinary NT persistent frame compile only (dormant)
+on:
+    push:
+        branches: [ci/v060-windows-ordinary-nt-persistent-frame-compile-20261226]
+permissions:
+    contents: read
+concurrency:
+    group: windows-ordinary-nt-persistent-frame-compile-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.actor == 'brucerry' && github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml@refs/heads/ci/v060-windows-ordinary-nt-persistent-frame-compile-20261226' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-ordinary-nt-persistent-frame-compile-20261226' && github.run_attempt == 1 && true }}
+        runs-on: windows-latest
+        timeout-minutes: 7
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ordinary-nt-persistent-frame-compile-20261226' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_ACTOR -cne 'brucerry' -or $env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('ordinary-nt-persistent-frame-compile-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_ORDINARY_NT_PERSISTENT_FRAME_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_ORDINARY_NT_PERSISTENT_FRAME_HOST_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 3
+                  persist-credentials: false
+                  submodules: false
+                  lfs: false
+                  path: ordinary-nt-persistent-frame-compile-${{ github.run_id }}-1
+            - name: Exact parent, added source and raw frozen role pins
+              shell: bash
+              working-directory: ordinary-nt-persistent-frame-compile-${{ github.run_id }}-1
+              run: |
+                  set -euo pipefail
+                  trap 'echo HUB_ORDINARY_NT_PERSISTENT_FRAME_SOURCE_REFUSED' ERR
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA d15502a9cd75aa86e5aa6d9525a4a196a4b3e2a6"
+                  test "$(git rev-parse HEAD^1^{tree})" = a94fa7e78a1a91e4d1b705c5e2777561a18cd759
+                  test "$(git rev-list --parents -n1 HEAD^)" = "d15502a9cd75aa86e5aa6d9525a4a196a4b3e2a6 25940ec4a53b9fc16b681b75ffb31ee156298476"
+                  test "$(git rev-parse HEAD~2^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  expected="$(printf 'A\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml' 'tests/native/windows-ordinary-nt-persistent-frame-compile/HubOrdinaryNtPersistentFrame.cs' 'tests/native/windows-ordinary-nt-persistent-frame-compile/compile-only.ps1')"
+                  test "$(git diff-tree --no-commit-id --name-status --no-renames -r HEAD^ HEAD)" = "$expected"
+                  pin() {
+                    test "$(git ls-tree HEAD -- "$1")" = "$(printf '100644 blob %s\t%s' "$2" "$1")"
+                    test "$(git hash-object --no-filters -- "$1")" = "$2"
+                    test "$(wc -c < "$1" | tr -d ' ')" = "$3"
+                    test "$(sha256sum "$1" | cut -d' ' -f1)" = "$4"
+                  }
+                  pin 'tests/native/windows-ordinary-nt-persistent-frame-compile/HubOrdinaryNtPersistentFrame.cs' 'b3f3a1b78798a2376e41724ce4af272045d76069' '6993' '072baab72702c81cf48129ea9312ad2006501712de08faecb9051984ae20a675'
+                  pin 'tests/native/windows-ordinary-nt-persistent-frame-compile/compile-only.ps1' '52070e507238c60a4aaaad0750b48f0fa7b2cf44' '14721' '603d5312a94f93c24d488f037fec91c758410071f312465220689ca65c69af47'
+                  pin '.github/workflows/v060-windows-ordinary-nt-directory-layout-compile.yml' '3b18075cbbae07648e344d8063723a808d495cd9' '7877' '54c1fe55f3264349918d934eb3315b7ae032e5d4b39a19d5631cae52f9cbc883'
+                  pin 'tests/native/windows-ordinary-nt-directory-layout-compile/HubOrdinaryNtDirectoryLayout.cs' 'e46458164c278d72308a6754912968c6bec3545c' '3525' '132a1d83085daaff96c1d92a529b48e1b6100b0eea4ffac9eb174acb031d01d9'
+                  pin 'tests/native/windows-ordinary-nt-directory-layout-compile/compile-only.ps1' 'd1892f5f4d784a613acd32fff8c8835934978375' '14796' 'ef94396890b5d0e78f576dd0c967b782c1b5fd707f362a96b1cd37a257ccd531'
+                  pin 'tests/native/windows-installer-authority/authority.cc' '8e0abfdf5ae4a6aa177f61bba59e709674b25216' '105343' 'c9618de306b75cdd0a1303ac35125e43415745eb57d7b08636ec734cc3763788'
+                  pin 'tests/native/windows-installer-authority/binding.gyp' 'e8169042d1a2c7e2a472cc5f362dd5a5ae24b277' '779' 'c11ac2f295a59e2fd16dca8b1bebc3b6e86889eddb4ae4429d47c1ede5bb0917'
+                  test "$(git hash-object --no-filters -- '.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml')" = "$(git rev-parse 'HEAD:.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml')"
+                  test "$(git ls-tree HEAD -- '.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml')" = "$(printf '100644 blob %s\t%s' "$(git rev-parse 'HEAD:.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml')" '.github/workflows/v060-windows-ordinary-nt-persistent-frame-compile.yml')"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  echo HUB_ORDINARY_NT_PERSISTENT_FRAME_SOURCE_OK qualification=false
+            - name: Compile inert persistent pointer ABI and 12 pure controls only
+              if: ${{ true }}
+              timeout-minutes: 4
+              working-directory: ordinary-nt-persistent-frame-compile-${{ github.run_id }}-1
+              run: |
+                  $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+                  try{
+                    $root=[IO.Path]::GetFullPath([IO.Path]::Combine($env:GITHUB_WORKSPACE,('ordinary-nt-persistent-frame-compile-'+$env:GITHUB_RUN_ID+'-1')))
+                    if((Get-Location).ProviderPath -cne $root){throw 'root'}
+                    $env:GITHUB_WORKSPACE=$root
+                    $path=[IO.Path]::Combine($root,'tests','native','windows-ordinary-nt-persistent-frame-compile','compile-only.ps1')
+                    if(-not [IO.File]::Exists($path)){throw 'script'}
+                    $global:LASTEXITCODE=-1
+                    & $path
+                    if($global:LASTEXITCODE -notin @(0,1)){throw 'exit'}
+                    exit $global:LASTEXITCODE
+                  }catch{[Console]::WriteLine('HUB_ORDINARY_NT_PERSISTENT_FRAME_WRAPPER_REFUSED');exit 1}
