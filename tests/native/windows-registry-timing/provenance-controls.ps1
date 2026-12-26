@@ -13,6 +13,17 @@ try{
     Need ($found.Count -eq 1);$defs.Add($found[0].Extent.Text)
   }
   . ([scriptblock]::Create(($defs -join "`n")))
+  $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
+  $buildTok=$null;$buildErr=$null;$buildAst=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$buildTok,[ref]$buildErr);Need ($buildErr.Count -eq 0)
+  $failureDefs=@($buildAst.FindAll({param($x)$x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq 'ResolveElectronCacheFailure'},$false))
+  Need ($failureDefs.Count -eq 1);. ([scriptblock]::Create($failureDefs[0].Extent.Text))
+  $marker=[Text.Encoding]::UTF8.GetBytes('HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=stock-cache-path')
+  Need ((ResolveElectronCacheFailure $marker $marker.Length) -ceq 'child-refused-stock-cache-path')
+  $marker=[Text.Encoding]::UTF8.GetBytes('HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=private-path')
+  Need ((ResolveElectronCacheFailure $marker $marker.Length) -ceq 'child-exit-unknown')
+  $marker=[Text.Encoding]::UTF8.GetBytes("HUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=entry`n")
+  Need ((ResolveElectronCacheFailure $marker $marker.Length) -ceq 'child-exit-unknown')
+  Need ((ResolveElectronCacheFailure ([byte[]](255)) 1) -ceq 'child-exit-unknown')
   # Lexical only; no paths created and no verifier launched.
   $syntheticRoot='C:\hub resource control';$syntheticKey='C:\hub resource control\node-release-keyring.kbx'
   Need ((NodeKeyboxResource $syntheticRoot $syntheticKey) -ceq 'gnupg-kbx:./node-release-keyring.kbx')

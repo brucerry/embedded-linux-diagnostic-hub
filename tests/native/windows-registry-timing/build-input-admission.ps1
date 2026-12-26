@@ -21,7 +21,18 @@ function PrivateBuildDir([string]$p){
   $null=PlainNodePath $p $true
 }
 function BuildInputLive($a){NeedNodeProof ([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until)}
+# Metadata refusal classification only after the original exact child is retired.
+function ResolveElectronCacheFailure([byte[]]$buf,[int]$bytes){
+  if($bytes -lt 1 -or $bytes -gt 4096 -or $bytes -gt $buf.Length){return 'child-exit-unknown'}
+  try{$marker=[Text.UTF8Encoding]::new($false,$true).GetString($buf,0,$bytes)}catch{return 'child-exit-unknown'}
+  if(-not ($marker -cmatch '\AHUB_ELECTRON_CACHE_RESOLVE_REFUSED phase=([a-z0-9-]+)\z')){return 'child-exit-unknown'}
+  $kind=$Matches[1]
+  if(@('entry','runtime','local-appdata','local-realpath','environment','cwd','module-realpaths','lock-manifest-read','lock-version','builder-lock-version','builder-lock-resolved','builder-lock-integrity','builder-lock-dependency','builder-package-read','builder-package-identity','builder-package-dependency','builder-source-read','builder-source-import','builder-resolver','nested-entry-resolve','vendor-map-read','vendor-map-digest','stock-options','stock-options-match','cache-module-load','artifact-utils-load','getter-load','artifact-filename','artifact-url','cache-url-format','stock-cache-path','lock-electron-version','lock-electron-integrity','installed-electron-version','lock-getter-version','lock-getter-integrity','installed-getter-version','lock-env-paths-version','lock-env-paths-integrity','installed-env-paths-version','resolve-result','unknown') -cnotcontains $kind){return 'child-exit-unknown'}
+  return ('child-refused-'+$kind)
+}
 function RunAdmittedBuildNode($a,[string[]]$argsList,[bool]$metadata){
+  $resolveDiagnostic=$a.owner.phase -ceq 'electron-cache-resolve'
+  if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-admission'}
   NeedNodeProof ($a.owner.admitted -and -not $a.owner.released -and -not $a.owner.childPending)
   BuildInputLive $a
   $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$a.nodePath;$psi.WorkingDirectory=$env:GITHUB_WORKSPACE;$psi.UseShellExecute=$false
@@ -39,21 +50,37 @@ function RunAdmittedBuildNode($a,[string[]]$argsList,[bool]$metadata){
   $psi.Environment['npm_config_userconfig']=$a.usercfg;$psi.Environment['npm_config_globalconfig']=$a.globalcfg
   $psi.Environment['npm_config_cache']=$a.npmCache;$psi.Environment['npm_config_registry']='https://registry.npmjs.org/'
   $psi.Environment['npm_config_fetch_retries']='0';$psi.Environment['npm_config_audit']='false';$psi.Environment['npm_config_fund']='false'
+  if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-spawn'}
   $a.owner.childPending=$true;$p=[Diagnostics.Process]::Start($psi);NeedNodeProof ($null -ne $p);$a.owner.process=$p
+  if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-bind'}
   $h=$p.SafeHandle;NeedNodeProof (-not $h.IsClosed -and -not $h.IsInvalid);$id=$p.Id;$ptr=$h.DangerousGetHandle();$p.StandardInput.Close()
   if($metadata){
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-pipes'}
     $out=NodeProofReader $p.StandardOutput.BaseStream 4096;$err=NodeProofReader $p.StandardError.BaseStream 256
     while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
-    BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited -and $err.at -eq 0)
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-wait'}
+    BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited)
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-stderr'}
+    NeedNodeProof ($err.at -eq 0)
   }else{
     $out=$p.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null);$err=$p.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
     while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){if($out.IsCompleted -and $err.IsCompleted -and $p.HasExited){break};Start-Sleep -Milliseconds 50}
     BuildInputLive $a;NeedNodeProof ($out.IsCompleted -and $err.IsCompleted -and $p.HasExited)
     $out.GetAwaiter().GetResult();$err.GetAwaiter().GetResult()
   }
+  if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-retire-bind'}
   $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
-  $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$a.owner.childPending=$false;NeedNodeProof ($code -eq 0)
-  if($metadata){return [Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)}
+  if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-retire-close'}
+  $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$a.owner.childPending=$false
+  if($resolveDiagnostic){
+    $a.owner.phase='electron-cache-resolve-child-exit'
+    if($code -ne 0 -and $metadata){$a.owner.phase='electron-cache-resolve-'+(ResolveElectronCacheFailure $out.buf $out.at)}
+  }
+  NeedNodeProof ($code -eq 0)
+  if($metadata){
+    if($resolveDiagnostic){$a.owner.phase='electron-cache-resolve-child-utf8'}
+    return [Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)
+  }
 }
 function NewRegistryTimingBuildAdmission([string]$root){
   # Returned before acquisition; caller must retain it on all uncertain paths.
@@ -99,8 +126,16 @@ function AdmitRegistryTimingBuildInputs($a){
   RunAdmittedBuildNode $a @((Join-Path $env:GITHUB_WORKSPACE 'node_modules\typescript\bin\tsc'),'-p',$cfg,'--noEmit') $false
   $entry='tests/native/windows-registry-timing/electron-cache-entry.mts'
   $a.owner.phase='electron-cache-resolve';$resolved=RunAdmittedBuildNode $a @('--import','tsx',$entry,'resolve') $true
+  $a.owner.phase='electron-cache-resolve-json'
   $r=$resolved|ConvertFrom-Json -AsHashtable
-  NeedNodeProof ($r.Count -eq 3 -and $r.cachePath -is [string] -and $r.sha256 -ceq '9b382492dcfee91f8f9e92c91f7972550a1b95d2299cac72279dab33a600d7db' -and $r.bytes -eq 157998329)
+  $a.owner.phase='electron-cache-resolve-json-count'
+  NeedNodeProof ($r.Count -eq 3)
+  $a.owner.phase='electron-cache-resolve-json-path-type'
+  NeedNodeProof ($r.cachePath -is [string])
+  $a.owner.phase='electron-cache-resolve-json-sha'
+  NeedNodeProof ($r.sha256 -ceq '9b382492dcfee91f8f9e92c91f7972550a1b95d2299cac72279dab33a600d7db')
+  $a.owner.phase='electron-cache-resolve-json-bytes'
+  NeedNodeProof ($r.bytes -eq 157998329)
   $a.cachePath=$r.cachePath
   $a.archive=AdmitRegistryTimingElectronZip $a.owner $a.local $a.cachePath
   $a.owner.phase='electron-cache-verify';$verified=RunAdmittedBuildNode $a @('--import','tsx',$entry,'verify',$a.cachePath) $true

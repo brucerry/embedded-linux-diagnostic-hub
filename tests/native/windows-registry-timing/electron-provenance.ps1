@@ -2,21 +2,33 @@
 # Dot sourcing defines functions; no request or file effect at top level.
 # Caller must own admitted Node proof owner and fresh protected private localAppData.
 function AdmitRegistryTimingElectronZip($owner,[string]$localAppData,[string]$cachePath){
+  $owner.phase='electron-cache-place-owner'
   NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending)
+  $owner.phase='electron-cache-place-local'
   $null=PlainNodePath $localAppData $true
   $leaf='electron-v44.5.1-win32-x64.zip';$bytes=[long]157998329
   $digest='9b382492dcfee91f8f9e92c91f7972550a1b95d2299cac72279dab33a600d7db'
   $cacheFolder=Join-Path $localAppData 'electron\Cache'
   $dir=[IO.Path]::GetDirectoryName($cachePath)
-  NeedNodeProof ([IO.Path]::GetDirectoryName($dir) -ceq $cacheFolder -and [IO.Path]::GetFileName($dir) -cmatch '\A[a-f0-9]{64}\z' -and
-    [IO.Path]::GetFileName($cachePath) -ceq $leaf -and [IO.Path]::GetFullPath($cachePath) -ceq $cachePath)
+  $owner.phase='electron-cache-place-parent'
+  NeedNodeProof ([IO.Path]::GetDirectoryName($dir) -ceq $cacheFolder)
+  $owner.phase='electron-cache-place-digest-dir'
+  NeedNodeProof ([IO.Path]::GetFileName($dir) -cmatch '\A[a-f0-9]{64}\z')
+  $owner.phase='electron-cache-place-leaf'
+  NeedNodeProof ([IO.Path]::GetFileName($cachePath) -ceq $leaf)
+  $owner.phase='electron-cache-place-full-path'
+  NeedNodeProof ([IO.Path]::GetFullPath($cachePath) -ceq $cachePath)
   # Same exact selected cache path from nested builder getter, fresh private tree.
   $electronDir=Join-Path $localAppData 'electron'
   foreach($p in @($electronDir,$cacheFolder,$dir)){
+    $owner.phase='electron-cache-place-directory-absent'
     NeedNodeProof (-not (Test-Path -LiteralPath $p))
+    $owner.phase='electron-cache-place-directory-create'
     $null=New-Item -ItemType Directory -Path $p
+    $owner.phase='electron-cache-place-directory-plain'
     $null=PlainNodePath $p $true
   }
+  $owner.phase='electron-cache-place-file-absent'
   NeedNodeProof (-not (Test-Path -LiteralPath $cachePath))
   $owner.phase='electron-request';$official='https://github.com/electron/electron/releases/download/v44.5.1/'+$leaf
   $handler=[Net.Http.HttpClientHandler]::new();$handler.AllowAutoRedirect=$false;$handler.UseCookies=$false
