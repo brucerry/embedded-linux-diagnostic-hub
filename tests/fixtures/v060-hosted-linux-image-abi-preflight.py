@@ -1,40 +1,16 @@
 #!/usr/bin/python3
-"""Dormant bounded hosted Linux image metadata and Landlock ABI version query."""
+"""Dormant isolated hosted ABI and first XKB parent metadata only."""
 import ctypes
 import hashlib
 import json
 import os
 import re
-import selectors
 import stat
-import subprocess
 import sys
 import time
 
 ACTIVE = True
-PACKAGES = (
-    "xvfb", "xauth", "xserver-common", "x11-xkb-utils", "xkb-data",
-    "libgtk-3-0", "libgtk-3-0t64", "libglib2.0-0", "libglib2.0-0t64",
-    "libdbus-1-3", "libx11-6", "libxext6", "libxres1",
-    "bubblewrap", "util-linux", "systemd", "dbus", "libc6", "dpkg",
-)
-FILES = (
-    ("xvfb", "/usr/bin/Xvfb"), ("xauth", "/usr/bin/xauth"),
-    ("xkbcomp", "/usr/bin/xkbcomp"), ("xkb-rules", "/usr/share/X11/xkb/rules/evdev"),
-    ("xkb-keycodes", "/usr/share/X11/xkb/keycodes/evdev"),
-    ("gtk", "/usr/lib/x86_64-linux-gnu/libgtk-3.so.0"),
-    ("gio", "/usr/lib/x86_64-linux-gnu/libgio-2.0.so.0"),
-    ("gobject", "/usr/lib/x86_64-linux-gnu/libgobject-2.0.so.0"),
-    ("glib", "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0"),
-    ("dbus", "/usr/lib/x86_64-linux-gnu/libdbus-1.so.3"),
-    ("x11", "/usr/lib/x86_64-linux-gnu/libX11.so.6"),
-    ("xext", "/usr/lib/x86_64-linux-gnu/libXext.so.6"),
-    ("xres", "/usr/lib/x86_64-linux-gnu/libXRes.so.1"),
-    ("bwrap", "/usr/bin/bwrap"), ("unshare", "/usr/bin/unshare"),
-    ("dpkg-query", "/usr/bin/dpkg-query"),
-)
-LIMIT = 32 * 1024 * 1024
-TOTAL = 64 * 1024 * 1024
+PARTS = ("usr","share","X11","xkb","rules")
 END = time.monotonic() + 110
 STAGE = "admission"
 ROLE = "none"
@@ -50,153 +26,74 @@ def stamp(s):
 def protected(s):
     return s.st_uid == 0 and not s.st_mode & 0o022
 
-def meta(path, remaining):
+def xkb_parent_observe():
+    # Only the five fixed parents of the earlier xkb-rules role.
+    # No leaf, target, directory scan, file bytes, package tool, or policy.
     global DETAIL
-    # Fixed absolute paths only. Every parent separately held and no links followed.
-    parts = path.split("/")[1:]
-    DETAIL="root-open"
-    fds = [os.open("/", os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC|os.O_NOFOLLOW)]
-    def ancestry():
+    fds=[]
+    def readback():
         global DETAIL
-        for i,fd in enumerate(fds):
-            literal="/"+"/".join(parts[:i])
-            DETAIL="ancestor-fstat"
+        DETAIL="prior-parent-readback"
+        for i,(fd,base) in enumerate(fds):
+            need(time.monotonic()<END)
             held=os.fstat(fd)
-            DETAIL="ancestor-kind"
-            need(stat.S_ISDIR(held.st_mode))
-            DETAIL="ancestor-protected"
-            need(protected(held))
-            DETAIL="ancestor-named-parity"
-            need(stamp(held)==stamp(os.lstat(literal)))
+            need(stat.S_ISDIR(held.st_mode) and protected(held) and stamp(held)==stamp(base))
+            if i==0:
+                named=os.lstat("/")
+            else:
+                named=os.stat(PARTS[i-1],dir_fd=fds[i-1][0],follow_symlinks=False)
+            need(stamp(named)==stamp(held))
     try:
-        ancestry()
-        for name in parts[:-1]:
+        DETAIL="root-open"
+        fd=os.open("/",os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC|os.O_NOFOLLOW)
+        try:
+            base=os.fstat(fd)
+        except BaseException:
+            os.close(fd)
+            raise
+        fds.append((fd,base))
+        readback()
+        for i,name in enumerate(PARTS):
+            readback()
+            need(time.monotonic()<END)
+            parent=fds[-1][0]
+            DETAIL="fixed-parent-open"
             try:
-                DETAIL="parent-open"
-                fd = os.open(name, os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC|os.O_NOFOLLOW, dir_fd=fds[-1])
+                nextfd=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC|os.O_NOFOLLOW,dir_fd=parent)
             except FileNotFoundError:
-                ancestry()
-                DETAIL="parent-absence-readback"
+                readback()
+                DETAIL="fixed-parent-absence"
                 try:
-                    os.stat(name,dir_fd=fds[-1],follow_symlinks=False)
+                    os.stat(name,dir_fd=parent,follow_symlinks=False)
                 except FileNotFoundError:
-                    return {"status":"parent-absent"},0
+                    return {"status":"parent-absent","parentIndex":i+1,"priorProtectedCount":i+1,"classification":None,"namedParity":True}
                 need(False)
-            fds.append(fd)
-            DETAIL="parent-protected"
-            need(protected(os.fstat(fd)))
-        name = parts[-1]
-        parent = fds[-1]
-        DETAIL="leaf-lstat"
-        try:
-            s = os.stat(name,dir_fd=parent,follow_symlinks=False)
-        except FileNotFoundError:
-            ancestry()
-            DETAIL="leaf-absence-readback"
             try:
-                os.stat(name,dir_fd=parent,follow_symlinks=False)
-            except FileNotFoundError:
-                return {"status":"absent"},0
-            need(False)
-        DETAIL="leaf-owner"
-        need(s.st_uid==0)
-        DETAIL="leaf-named-parity"
-        need(stamp(s)==stamp(os.lstat(path)))
-        if stat.S_ISLNK(s.st_mode):
-            # The link is classified only; neither its text nor its target is read.
-            ancestry()
-            DETAIL="link-held-parent-parity"
-            need(stamp(os.stat(name,dir_fd=parent,follow_symlinks=False))==stamp(s))
-            DETAIL="link-named-parity"
-            need(stamp(os.lstat(path))==stamp(s))
-            return {"status":"symlink-unresolved"},0
-        DETAIL="leaf-regular"
-        need(stat.S_ISREG(s.st_mode))
-        DETAIL="leaf-protected"
-        need(protected(s))
-        DETAIL="leaf-nlink-one"
-        need(s.st_nlink==1)
-        DETAIL="leaf-size-cap"
-        need(0<s.st_size<=min(LIMIT,remaining))
-        DETAIL="leaf-open"
-        fd = os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK,dir_fd=parent)
-        try:
-            DETAIL="leaf-held-pre"
-            need(stamp(os.fstat(fd))==stamp(s))
-            DETAIL="leaf-named-pre"
-            need(stamp(os.lstat(path))==stamp(s))
-            h = hashlib.sha256()
-            count = 0
-            while count < s.st_size:
-                DETAIL="leaf-deadline"
-                need(time.monotonic()<END)
-                DETAIL="leaf-read"
-                b = os.read(fd,min(65536,s.st_size-count))
-                need(bool(b))
-                h.update(b)
-                count += len(b)
-            DETAIL="leaf-eof"
-            need(os.read(fd,1)==b"")
-            DETAIL="leaf-held-post"
-            need(stamp(os.fstat(fd))==stamp(s))
-            DETAIL="leaf-parent-post"
-            need(stamp(os.stat(name,dir_fd=parent,follow_symlinks=False))==stamp(s))
-            ancestry()
-            DETAIL="leaf-named-post"
-            need(stamp(os.lstat(path))==stamp(s))
-            return {"status":"regular-protected-local","bytes":count,"sha256":h.hexdigest(),"exec":bool(s.st_mode&0o111),"setid":bool(s.st_mode&0o6000)},count
-        finally:
-            os.close(fd)
+                DETAIL="fixed-parent-fstat"
+                x=os.fstat(nextfd)
+                need(stat.S_ISDIR(x.st_mode))
+                readback()
+                DETAIL="fixed-parent-entry-parity"
+                # Only look up the directory entry in its already accepted
+                # parent; never inspect a child of the refused directory.
+                named=os.stat(name,dir_fd=parent,follow_symlinks=False)
+                need(stamp(named)==stamp(x) and stamp(os.fstat(nextfd))==stamp(x))
+                if not protected(x):
+                    cls={"ownerClass":"root" if x.st_uid==0 else ("current" if x.st_uid==os.geteuid() else "other"),
+                         "groupWritable":bool(x.st_mode&0o020),"otherWritable":bool(x.st_mode&0o002),
+                         "directory":True,"modeProtected":False}
+                    need(cls["ownerClass"]!="root" or cls["groupWritable"] or cls["otherWritable"])
+                    return {"status":"parent-protected-refused","parentIndex":i+1,"priorProtectedCount":i+1,"classification":cls,"namedParity":True}
+                fds.append((nextfd,x))
+                nextfd=None
+            finally:
+                if nextfd is not None:
+                    os.close(nextfd)
+        readback()
+        return {"status":"all-fixed-parents-protected","parentIndex":None,"priorProtectedCount":6,"classification":None,"namedParity":True}
     finally:
-        for fd in reversed(fds):
+        for fd,_ in reversed(fds):
             os.close(fd)
-
-def package_rows():
-    # Exact fixed tool invocation; no shell, no arbitrary argument or environment;
-    # bounded output and deadline. Never signal a child or retry on refusal.
-    argv=("/usr/bin/dpkg-query","-W","-f=${binary:Package}\\t${db:Status-Abbrev}\\t${Version}\\t${Architecture}\\n","--")+PACKAGES
-    child=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,close_fds=True,
-        env={"PATH":"/usr/bin:/bin","LANG":"C","LC_ALL":"C","HOME":"/nonexistent"})
-    streams={child.stdout:bytearray(),child.stderr:bytearray()}
-    with selectors.DefaultSelector() as sel:
-        for f in streams:
-            sel.register(f,selectors.EVENT_READ)
-        while sel.get_map():
-            left=END-time.monotonic()
-            need(left>0)
-            got=sel.select(min(left,1))
-            for key,_ in got:
-                f=key.fileobj
-                remaining=16384-len(streams[f])
-                b=os.read(f.fileno(),min(4096,remaining+1))
-                if not b:
-                    sel.unregister(f)
-                else:
-                    streams[f].extend(b)
-                    need(len(streams[f])<=16384)
-    remaining=END-time.monotonic()
-    need(remaining>0)
-    # Ordinary completion only; wait timeout raises with no kill or retry.
-    code=child.wait(timeout=remaining)
-    need(code in (0,1))
-    out=bytes(streams[child.stdout]).decode("ascii")
-    err=bytes(streams[child.stderr]).decode("ascii")
-    child.stdout.close()
-    child.stderr.close()
-    seen={}
-    for line in out.splitlines():
-        a=line.split("\t")
-        need(len(a)==4)
-        name,status,version,arch=a
-        name=name.removesuffix(":amd64")
-        need(name in PACKAGES and name not in seen)
-        need(status=="ii " and re.fullmatch(r"[A-Za-z0-9.+:~_-]{1,100}",version) and arch in ("amd64","all"))
-        seen[name]={"status":"installed-local-db","version":version,"architecture":arch}
-    missing=set(PACKAGES)-set(seen)
-    expected={"dpkg-query: no packages found matching "+name for name in missing}
-    need(len(err.splitlines())==len(expected) and set(err.splitlines())==expected)
-    need(code==int(bool(missing)))
-    return [{"package":n,**seen.get(n,{"status":"absent"})} for n in PACKAGES]
 
 def summary(raw):
     # Public finite diagnostic summary only; one file owned by this hosted step.
@@ -253,34 +150,14 @@ def main():
     else:
         need(1<=ret<=1024 and err==0)
         abi={"status":"version-observed","errno":0,"version":ret,"abi9OrLater":ret>=9}
-    STAGE="metadata"
-    rows=[]
-    total=0
-    for role,path in FILES:
-        ROLE=role
-        DETAIL="none"
-        obj,n=meta(path,TOTAL-total)
-        rows.append({"role":role,**obj})
-        total+=n
-    dpkg=rows[-1]
-    ROLE="dpkg-query"
-    DETAIL="dpkg-precondition"
-    need(dpkg["status"]=="regular-protected-local" and dpkg["exec"] and not dpkg["setid"])
-    STAGE="packages"
-    ROLE="none"
+    STAGE="fixed-parent-observation"
+    ROLE="xkb-rules-parent-only"
     DETAIL="none"
-    packages=package_rows()
-    STAGE="readback"
-    ROLE="dpkg-query"
-    DETAIL="none"
-    obj,n=meta(FILES[-1][1],TOTAL-total)
-    DETAIL="dpkg-readback-parity"
-    need(obj=={k:v for k,v in dpkg.items() if k!="role"})
-    total+=n
-    receipt={"schema":1,"kind":"hosted-linux-image-abi-metadata-only","imageOS":im,"imageVersion":ver,
-      "kernel":u.release,"architecture":u.machine,"abi":abi,"files":rows,"packages":packages,"bytesHashed":total,
-      "fileCount":len(rows),"packageCount":len(packages),
-      "localPackageDatabaseOnly":True,"signedPackageVerified":False,"runnerImageCryptographicProvenanceVerified":False,
+    parent=xkb_parent_observe()
+    receipt={"schema":1,"kind":"hosted-linux-abi-and-xkb-parent-metadata-only","imageOS":im,"imageVersion":ver,
+      "kernel":u.release,"architecture":u.machine,"abi":abi,"xkbParent":parent,
+      "metadataQualified":False,"leafRead":False,"packageQueryPerformed":False,
+      "signedPackageVerified":False,"runnerImageCryptographicProvenanceVerified":False,
       "policyCreated":False,"namespaceChanged":False,"socketCreated":False,"appExecuted":False,
       "displayStarted":False,"closureQualified":False,"releaseAcceptance":False}
     raw=json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True)
@@ -294,13 +171,11 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except (OSError,ValueError,UnicodeError,subprocess.SubprocessError) as exc:
+    except (OSError,ValueError,UnicodeError) as exc:
         cls="guard"
         if isinstance(exc,OSError):
             cls={1:"permission",2:"absent",5:"io",13:"permission",20:"not-directory",22:"parameter",40:"symlink",75:"overflow"}.get(exc.errno,"other-oserror")
         elif isinstance(exc,UnicodeError):
             cls="encoding"
-        elif isinstance(exc,subprocess.SubprocessError):
-            cls="child"
         print("HUB_HOSTED_LINUX_PREFLIGHT_REFUSED stage="+STAGE+" role="+ROLE+" detail="+DETAIL+" class="+cls)
         sys.exit(1)

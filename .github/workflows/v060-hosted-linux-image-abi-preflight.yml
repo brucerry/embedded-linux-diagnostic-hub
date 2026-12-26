@@ -1,25 +1,25 @@
 name: Isolated hosted Linux image ABI preflight (metadata only)
 on:
     push:
-        branches: [ci/v060-hosted-linux-image-abi-preflight-metadata-diagnostic-20261226]
+        branches: [ci/v060-hosted-linux-abi-xkb-parent-diagnostic-20261226]
 permissions:
     contents: read
 jobs:
     image:
-        if: ${{ true && github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/ci/v060-hosted-linux-image-abi-preflight-metadata-diagnostic-20261226' && github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-hosted-linux-image-abi-preflight.yml@refs/heads/ci/v060-hosted-linux-image-abi-preflight-metadata-diagnostic-20261226' }}
+        if: ${{ true && github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.run_attempt == 1 && github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' && github.event.after == github.sha && github.ref == 'refs/heads/ci/v060-hosted-linux-abi-xkb-parent-diagnostic-20261226' && github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-hosted-linux-image-abi-preflight.yml@refs/heads/ci/v060-hosted-linux-abi-xkb-parent-diagnostic-20261226' }}
         runs-on: ubuntu-24.04
         timeout-minutes: 5
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ github.sha }}
-                  fetch-depth: 3
+                  fetch-depth: 4
                   persist-credentials: false
             - name: Verify exact frozen ancestry and source
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-hosted-linux-image-abi-preflight-metadata-diagnostic-20261226
+                  test "$GITHUB_REF" = refs/heads/ci/v060-hosted-linux-abi-xkb-parent-diagnostic-20261226
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$GITHUB_ACTOR" = brucerry
@@ -27,19 +27,21 @@ jobs:
                   test "$GITHUB_WORKFLOW_REF" = "brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-hosted-linux-image-abi-preflight.yml@$GITHUB_REF"
                   test "$(git rev-parse HEAD:.github/workflows/v060-hosted-linux-image-abi-preflight.yml)" = "$(git hash-object --no-filters -- .github/workflows/v060-hosted-linux-image-abi-preflight.yml)"
                   test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
-                  test "$(git rev-parse HEAD^)" = d69b778d1dc12410a6563de076d0b77f5d2b5435
-                  test "$(git rev-parse 'HEAD^^{tree}')" = 22a19d7de2ab392fdb1a2dd171b1ddccd9fa52d6
-                  test "$(git rev-parse HEAD^^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
-                  test "$(git rev-parse 'HEAD^^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git rev-parse HEAD^)" = 2165edda2f7b0288489d0b422424df05f9ffad09
+                  test "$(git rev-parse 'HEAD^^{tree}')" = d58b1724062d84e4e4b38eb227fabcd9a30d40e9
+                  test "$(git rev-parse HEAD^^)" = d69b778d1dc12410a6563de076d0b77f5d2b5435
+                  test "$(git rev-parse 'HEAD^^^{tree}')" = 22a19d7de2ab392fdb1a2dd171b1ddccd9fa52d6
+                  test "$(git rev-parse HEAD^^^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(git rev-parse 'HEAD^^^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
                   test -z "$(git status --porcelain --untracked-files=no)"
                   git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf 'M\t%s\n' .github/workflows/v060-hosted-linux-image-abi-preflight.yml tests/fixtures/v060-hosted-linux-image-abi-preflight.py)
                   git diff-tree --no-commit-id --name-status -r 25940ec4a53b9fc16b681b75ffb31ee156298476 HEAD | diff -u - <(printf 'A\t%s\n' .github/workflows/v060-hosted-linux-image-abi-preflight.yml tests/fixtures/v060-hosted-linux-image-abi-preflight.py)
-                  test "$(git rev-parse HEAD^:.github/workflows/v060-hosted-linux-image-abi-preflight.yml)" = f20c6a6e14935442503eecdd421ef3327e7e5fff
-                  test "$(git rev-parse HEAD^:tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = 0ba63f3ef9e2691eae0cca9c9ca2b1afaa43fdca
-                  test "$(git rev-parse HEAD:tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = 7bb1799907b5a7aa1822d61b92696bff05c43675
-                  test "$(git hash-object --no-filters -- tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = 7bb1799907b5a7aa1822d61b92696bff05c43675
-                  test "$(wc -c < tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = 13116
-                  test "$(sha256sum tests/fixtures/v060-hosted-linux-image-abi-preflight.py | cut -d' ' -f1)" = 364816efccf12ab797e265e69ae6ae298115ad90b59eb6d5152e305e2ca53f61
+                  test "$(git rev-parse HEAD^:.github/workflows/v060-hosted-linux-image-abi-preflight.yml)" = 4801e7047d3371d57c4577771d7af67bb22816c3
+                  test "$(git rev-parse HEAD^:tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = 7bb1799907b5a7aa1822d61b92696bff05c43675
+                  test "$(git rev-parse HEAD:tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = a4a129e13742188ef5486873ac02edf1be37d7ec
+                  test "$(git hash-object --no-filters -- tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = a4a129e13742188ef5486873ac02edf1be37d7ec
+                  test "$(wc -c < tests/fixtures/v060-hosted-linux-image-abi-preflight.py)" = 8262
+                  test "$(sha256sum tests/fixtures/v060-hosted-linux-image-abi-preflight.py | cut -d' ' -f1)" = 77e93f8aa8f480ed57ba74310e2f338181339f4bedd151b1f14b424734326c71
                   for file in .github/workflows/v060-hosted-linux-image-abi-preflight.yml tests/fixtures/v060-hosted-linux-image-abi-preflight.py; do
                       test "$(git ls-tree HEAD -- "$file" | cut -d' ' -f1)" = 100644
                   done
