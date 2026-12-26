@@ -67,12 +67,12 @@ function AdmitRegistryTimingBuildInputs($a){
   NeedNodeProof ($a.sys -match '\A[A-Z]:\\Windows\\System32\z')
   $a.owner.phase='proof-root';PrivateBuildDir $a.root
   $nodeProof=Join-Path $a.root 'node-proof';PrivateBuildDir $nodeProof
-  # Node-data-only observation: compare an existing exact toolcache without
-  # invoking setup-node, Node, npm, or private materialization. No fallback.
-  $a.owner.phase='node-existing-toolcache'
+  # Sole private archive-derived data observation, no existing toolcache use.
+  # Refuse an existing cache instead of falling back or modifying it.
+  $a.owner.phase='node-existing-toolcache-absent'
   $expected=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64'
-  NeedNodeProof (Test-Path -LiteralPath $expected -PathType Container)
-  $mode='existing';$toolRoot=$expected
+  NeedNodeProof (-not (Test-Path -LiteralPath $expected))
+  $mode='private';$toolRoot=Join-Path $nodeProof 'node-verified-24.22.0-x64'
   $a.owner.phase='node-verifier';$verifier=Join-Path $env:ProgramFiles 'Git\usr\bin\gpgv.exe'
   $v=PlainNodePath $verifier $false;$verifierSHA=(Get-FileHash -LiteralPath $verifier -Algorithm SHA256).Hash.ToLowerInvariant()
   # GitHub hosted Git installation is admitted runner baseline, not independently

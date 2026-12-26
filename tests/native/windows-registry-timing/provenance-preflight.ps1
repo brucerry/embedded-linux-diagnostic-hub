@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-data-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-private-data-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -19,9 +19,9 @@ try{
     $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY)
   $phase='source'
   $pins=@(
-    @('node-provenance.ps1',37373,'8025acde09a46ef40651ab488f36ed7553cbc4b38c7b4e3154163bed01c30805'),
+    @('node-provenance.ps1',45768,'0614660dbbcbf156492edd898fe1656839a21eb0ea8b11ad7c75e66e0f1867e5'),
     @('electron-provenance.ps1',6166,'9aabf0ef3cb2abce78b31131d94c2876c768d29281968c63e760bfcaec79c394'),
-    @('build-input-admission.ps1',12103,'0fe7ff2a64c2e13a528545830671c85d1d970568d2cd3e08fad2734786893136')
+    @('build-input-admission.ps1',12130,'97b19e64b816f8acb7fa96c76c338f3a1347af555aa75a33f06c962803f9b761')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force
@@ -34,12 +34,14 @@ try{
   AdmitRegistryTimingBuildInputs $a
   Need ($a.owner.phase -ceq 'node-data-only-verified' -and $a.owner.signatureOnlyVerified -and
     $a.owner.admitted -and -not $a.owner.released -and -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and
-    -not $a.owner.childPending -and -not $a.owner.homePending -and -not $a.owner.ringPending -and
+    -not $a.owner.childPending -and -not $a.owner.homePending -and -not $a.owner.ringPending -and -not $a.owner.materializePending -and
     $null -eq $a.nodePath -and $null -eq $a.npm -and $null -eq $a.cachePath -and $null -eq $a.archive)
   $a.owner.phase='node-data-only-roster'
   $nodeProof=Join-Path $a.root 'node-proof'
-  $toolRoot=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64'
-  Need ($a.owner.toolRoot -ceq $toolRoot -and $null -ne $a.owner.manifest -and $a.owner.manifest.files.Count -gt 1)
+  $toolRoot=Join-Path $nodeProof 'node-verified-24.22.0-x64'
+  Need ($a.owner.toolRoot -ceq $toolRoot -and $null -ne $a.owner.manifest -and $a.owner.manifest.files.Count -gt 1 -and
+    -not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')) -and
+    $null -ne $a.owner.materializeFacts -and $a.owner.materializeFacts.Count -eq ($a.owner.manifest.files.Count+$a.owner.manifest.dirs.Count+2))
   $expected=@((Join-Path $env:ProgramFiles 'Git\usr\bin\gpgv.exe'),(Join-Path $nodeProof 'node-release-keyring.kbx'),
     (Join-Path $nodeProof 'SHASUMS256.txt.asc'),(Join-Path $nodeProof 'gpg-home\selected-release.gpg'),(Join-Path $nodeProof 'SHASUMS256.verified.txt'),
     (Join-Path $nodeProof 'node-v24.22.0-win-x64.zip'))
@@ -54,19 +56,22 @@ try{
     $f=$a.owner.manifest.files[$rel];Need ($row.size -eq $f.size -and $row.sha -ceq $f.sha)
   }
   Need ($seen.Count -eq $a.owner.manifest.files.Count)
+  foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
   $a.owner.phase='node-data-only-release';BuildInputLive $a
   $releasePending=$true
   ReleaseNodeBuildTool $a.owner
   Need ($a.owner.released)
   foreach($r in $a.owner.held){Need ($null -ne $r.handle -and $r.handle.IsClosed)}
   $releasePending=$false;BuildInputLive $a
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NODE_DATA_ONLY_OK node_signature=true node_archive=true toolcache=true node_executed=false npm=false electron=false packageBuilt=false runtime=false')
+  foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
+  Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
+  [Console]::WriteLine('HUB_REGISTRY_TIMING_NODE_PRIVATE_DATA_ONLY_OK node_signature=true node_archive=true private_toolroot=true shared_toolcache=false node_executed=false npm=false electron=false packageBuilt=false runtime=false')
   exit 0
 }catch{
   if($null -ne $a){$phase=$a.owner.phase}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)
   if($null -ne $a){
-    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending){Park}
+    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending){Park}
     # Only known read-only handles with acknowledged disposal. Preserve private
     # data evidence; no cleanup or continuation after unknown custody.
     try{

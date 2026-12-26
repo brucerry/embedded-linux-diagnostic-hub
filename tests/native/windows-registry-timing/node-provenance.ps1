@@ -437,37 +437,129 @@ function ReadNodeZipManifest($zipRow){
     $files.ContainsKey('node_modules/npm/bin/npm-cli.js') -and $files.Count -gt 1)
   return [pscustomobject]@{files=$files;dirs=$dirs;bytes=$total}
 }
-function MaterializeNodeToolcache($archive,[string]$dir,$manifest){
-  NeedNodeProof (-not (Test-Path -LiteralPath $dir))
-  $null=New-Item -ItemType Directory -Path $dir;$null=PlainNodePath $dir $true
+# Private disposable named custody only. No native directory object ID or
+# continuous writer-to-reader file-object/hostile same-principal proof.
+function NodePrivateAclFacts($acl,[string]$sid,[bool]$dir){
+  NeedNodeProof ($acl.AreAccessRulesProtected -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq $sid)
+  $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+  NeedNodeProof ($rules.Count -eq 2)
+  $inherit=if($dir){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None}
+  foreach($principal in @($sid,'S-1-5-18')){
+    $rr=@($rules|Where-Object{$_.IdentityReference.Value -ceq $principal})
+    NeedNodeProof ($rr.Count -eq 1 -and -not $rr[0].IsInherited -and $rr[0].AccessControlType -eq 'Allow' -and
+      $rr[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]::FullControl -and
+      $rr[0].InheritanceFlags -eq $inherit -and $rr[0].PropagationFlags -eq 'None')
+  }
+  return $acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access)
+}
+function NodePrivateNamedFacts([string]$p,[string]$sid,[bool]$dir){
+  $i=PlainNodePath $p $dir
+  $acl=NodePrivateAclFacts (Get-Acl -LiteralPath $p) $sid $dir
+  $j=PlainNodePath $p $dir
+  NeedNodeProof ($i.CreationTimeUtc.Ticks -eq $j.CreationTimeUtc.Ticks -and $i.Attributes -eq $j.Attributes)
+  $length=if($dir){-1L}else{[long]$i.Length};$written=if($dir){-1L}else{$i.LastWriteTimeUtc.Ticks}
+  if(-not $dir){NeedNodeProof ($i.Length -eq $j.Length -and $i.LastWriteTimeUtc.Ticks -eq $j.LastWriteTimeUtc.Ticks)}
+  return [pscustomobject]@{path=$p;dir=$dir;created=$i.CreationTimeUtc.Ticks;attributes=$i.Attributes;acl=$acl;size=$length;written=$written}
+}
+function CheckNodePrivateFacts($owner,$facts){
+  $now=NodePrivateNamedFacts $facts.path $owner.materializeSid $facts.dir
+  foreach($name in @('path','dir','created','attributes','acl','size','written')){NeedNodeProof ($now.$name -ceq $facts.$name)}
+}
+function NewNodePrivateDirectory($owner,[string]$path){
+  NeedNodeProof ($owner.materializePending -and -not $owner.materializeFacts.ContainsKey($path) -and -not (Test-Path -LiteralPath $path))
+  $parent=[IO.Path]::GetDirectoryName($path)
+  NeedNodeProof ($owner.materializeFacts.ContainsKey($parent))
+  CheckNodePrivateFacts $owner $owner.materializeFacts[$parent]
+  # PrivateBuildDir uses New-Item once and exact protected current-owner/SYSTEM ACL.
+  # No atomic native directory identity claim; unknown outcome parks.
+  $owner.materializeName=$path
+  PrivateBuildDir $path
+  NeedNodeProof (@([IO.Directory]::EnumerateFileSystemEntries($path)).Count -eq 0)
+  $owner.materializeFacts.Add($path,(NodePrivateNamedFacts $path $owner.materializeSid $true))
+  $owner.materializeName=$null
+}
+function MaterializeNodeToolcache($owner,$archive,[string]$dir,$manifest){
+  NeedNodeProof ($owner.signatureOnlyVerified -and -not $owner.materializePending -and $null -eq $owner.materializeFacts -and
+    $manifest.files.Count -gt 1 -and ($manifest.files.Count+$manifest.dirs.Count) -le 30000 -and
+    $dir -ceq (Join-Path ([IO.Path]::GetDirectoryName($archive.path)) 'node-verified-24.22.0-x64') -and
+    -not (Test-Path -LiteralPath $dir) -and -not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
+  NeedNodeProof ($archive.sha -ceq 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3' -and
+    -not $archive.handle.IsClosed -and -not $archive.handle.IsInvalid -and $archive.stream.Length -eq $archive.size)
+  $archive.stream.Position=0;NeedNodeProof ((StreamNodeHash $archive.stream $archive.size 67108864) -ceq $archive.sha);$archive.stream.Position=0
+  $owner.materializePending=$true
+  $owner.materializeSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  NeedNodeProof ($owner.materializeSid -cne 'S-1-5-18')
+  $owner.materializeFacts=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $base=[IO.Path]::GetDirectoryName($dir)
+  $owner.materializeFacts.Add($base,(NodePrivateNamedFacts $base $owner.materializeSid $true))
+  $owner.phase='node-materialize-root'
+  NewNodePrivateDirectory $owner $dir
+  $owner.phase='node-materialize-directories'
   foreach($relative in @($manifest.dirs|Sort-Object @{Expression={($_.Split('/')).Length}},@{Expression={$_}})){
     ValidateNodeZipName $relative
-    $path=Join-Path $dir ($relative.Replace('/','\'));NeedNodeProof (-not (Test-Path -LiteralPath $path))
-    $null=New-Item -ItemType Directory -Path $path;$null=PlainNodePath $path $true
+    $path=Join-Path $dir ($relative.Replace('/','\'))
+    NeedNodeProof ([IO.Path]::GetFullPath($path) -ceq $path -and $path.StartsWith($dir+'\',[StringComparison]::Ordinal))
+    NewNodePrivateDirectory $owner $path
   }
-  $zip=[IO.Compression.ZipArchive]::new($archive.stream,[IO.Compression.ZipArchiveMode]::Read,$true)
-  try{
-    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$prefix='node-v24.22.0-win-x64/'
-    foreach($entry in $zip.Entries){
-      if($entry.FullName.EndsWith('/')){continue}
-      NeedNodeProof ($entry.FullName.StartsWith($prefix,[StringComparison]::Ordinal))
-      $rel=$entry.FullName.Substring($prefix.Length);NeedNodeProof ($manifest.files.ContainsKey($rel) -and $seen.Add($rel))
-      $facts=$manifest.files[$rel];NeedNodeProof ($entry.Length -eq $facts.size)
-      $target=Join-Path $dir ($rel.Replace('/','\'));$null=PlainNodePath ([IO.Path]::GetDirectoryName($target)) $true
-      $inputStream=$entry.Open();$out=$null;$hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
-      try{
-        $out=[IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-        $buf=[byte[]]::new(65536);$at=[long]0
-        while($at -lt $facts.size){
-          $n=$inputStream.Read($buf,0,[int][Math]::Min($buf.Length,$facts.size-$at));NeedNodeProof ($n -gt 0)
-          $out.Write($buf,0,$n);$hash.AppendData($buf,0,$n);$at+=$n
-        }
-        NeedNodeProof ($inputStream.ReadByte() -eq -1 -and [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant() -ceq $facts.sha)
-        $out.Flush($true);NeedNodeProof ($out.Length -eq $facts.size)
-      }finally{if($null -ne $out){$out.Dispose()};$inputStream.Dispose();$hash.Dispose()}
+  $owner.phase='node-materialize-zip-open'
+  $owner.materializeZip=[IO.Compression.ZipArchive]::new($archive.stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+  $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$prefix='node-v24.22.0-win-x64/'
+  $sid=[Security.Principal.SecurityIdentifier]::new($owner.materializeSid);$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+  foreach($entry in $owner.materializeZip.Entries){
+    if($entry.FullName.EndsWith('/')){continue}
+    $owner.phase='node-materialize-leaf-bind'
+    NeedNodeProof ($entry.FullName.StartsWith($prefix,[StringComparison]::Ordinal))
+    $rel=$entry.FullName.Substring($prefix.Length);ValidateNodeZipName $rel
+    NeedNodeProof ($manifest.files.ContainsKey($rel) -and $seen.Add($rel))
+    $facts=$manifest.files[$rel];NeedNodeProof ($entry.Length -eq $facts.size)
+    $target=Join-Path $dir ($rel.Replace('/','\'));$parent=[IO.Path]::GetDirectoryName($target)
+    NeedNodeProof ([IO.Path]::GetFullPath($target) -ceq $target -and $target.StartsWith($dir+'\',[StringComparison]::Ordinal) -and
+      $owner.materializeFacts.ContainsKey($parent) -and -not $owner.materializeFacts.ContainsKey($target) -and -not (Test-Path -LiteralPath $target))
+    CheckNodePrivateFacts $owner $owner.materializeFacts[$parent]
+    $owner.materializeName=$target
+    $owner.materializeInput=$entry.Open()
+    $owner.materializeHash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+    # Explicit protected file owner/DACL at CreateNew, no share, no replacement.
+    $sec=[Security.AccessControl.FileSecurity]::new();$sec.SetOwner($sid);$sec.SetAccessRuleProtection($true,$false)
+    foreach($principal in @($sid,$system)){$sec.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','Allow'))}
+    $owner.phase='node-materialize-leaf-create'
+    $rights=[Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::ReadPermissions
+    $owner.materializeWriter=[IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($target),[IO.FileMode]::CreateNew,$rights,[IO.FileShare]::None,65536,[IO.FileOptions]::None,$sec)
+    $owner.materializeHandle=$owner.materializeWriter.SafeFileHandle
+    NeedNodeProof (-not $owner.materializeHandle.IsClosed -and -not $owner.materializeHandle.IsInvalid)
+    $writerAcl=NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($owner.materializeWriter)) $owner.materializeSid $false
+    $owner.phase='node-materialize-leaf-write'
+    $buf=[byte[]]::new(65536);$at=[long]0
+    while($at -lt $facts.size){
+      $n=$owner.materializeInput.Read($buf,0,[int][Math]::Min($buf.Length,$facts.size-$at));NeedNodeProof ($n -gt 0)
+      $owner.materializeWriter.Write($buf,0,$n);$owner.materializeHash.AppendData($buf,0,$n);$at+=$n
     }
-    NeedNodeProof ($seen.Count -eq $manifest.files.Count)
-  }finally{$zip.Dispose();$archive.stream.Position=0}
+    NeedNodeProof ($owner.materializeInput.ReadByte() -eq -1 -and [Convert]::ToHexString($owner.materializeHash.GetHashAndReset()).ToLowerInvariant() -ceq $facts.sha)
+    $owner.materializeWriter.Flush($true);NeedNodeProof ($owner.materializeWriter.Length -eq $facts.size)
+    NeedNodeProof ((NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($owner.materializeWriter)) $owner.materializeSid $false) -ceq $writerAcl)
+    $owner.phase='node-materialize-leaf-close'
+    $owner.materializeWriter.Dispose();NeedNodeProof ($owner.materializeHandle.IsClosed)
+    $owner.materializeWriter=$null;$owner.materializeHandle=$null
+    $owner.materializeInput.Dispose();$owner.materializeInput=$null
+    $owner.materializeHash.Dispose();$owner.materializeHash=$null
+    $owner.phase='node-materialize-leaf-readback'
+    $first=NodePrivateNamedFacts $target $owner.materializeSid $false
+    NeedNodeProof ($first.acl -ceq $writerAcl -and $first.size -eq $facts.size)
+    $held=HoldNodeProofFile $owner $target $facts.size $facts.sha 134217728
+    NeedNodeProof ((NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($held.stream)) $owner.materializeSid $false) -ceq $first.acl)
+    CheckNodePrivateFacts $owner $first;CheckNodePrivateFacts $owner $owner.materializeFacts[$parent]
+    $owner.materializeFacts.Add($target,$first);$owner.materializeName=$null
+  }
+  $owner.phase='node-materialize-close'
+  NeedNodeProof ($seen.Count -eq $manifest.files.Count)
+  $owner.materializeZip.Dispose();$owner.materializeZip=$null;$archive.stream.Position=0
+  NeedNodeProof ($owner.materializeFacts.Count -eq ($manifest.files.Count+$manifest.dirs.Count+2) -and
+    $null -eq $owner.materializeName -and $null -eq $owner.materializeWriter -and $null -eq $owner.materializeHandle -and
+    $null -eq $owner.materializeInput -and $null -eq $owner.materializeHash -and $null -eq $owner.materializeZip)
+  $owner.phase='node-materialize-roster'
+  MatchNodeToolcache $owner $dir $manifest $false
+  foreach($row in $owner.materializeFacts.Values){CheckNodePrivateFacts $owner $row}
+  $owner.materializePending=$false
 }
 function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
   $seenFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -489,7 +581,7 @@ function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
   NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
 }
 function NewNodeProvenanceOwner {
-  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;signatureOnlyVerified=$false;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
+  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;materializePending=$false;materializeName=$null;materializeSid=$null;materializeFacts=$null;materializeZip=$null;materializeWriter=$null;materializeHandle=$null;materializeInput=$null;materializeHash=$null;signatureOnlyVerified=$false;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
 }
 function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
   NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending -and -not $owner.homePending -and -not $owner.ringPending)
@@ -518,19 +610,26 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   $owner.phase='node-archive';$zip=FixedNodeFetch 'win-x64-zip' $root
   $archive=HoldNodeProofFile $owner $zip.path $zip.bytes 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3' 67108864
   $owner.phase='node-inventory';$manifest=ReadNodeZipManifest $archive
-  if($mode -ceq 'private'){$owner.phase='node-materialize';MaterializeNodeToolcache $archive $toolRoot $manifest}
-  $owner.phase='node-toolcache';MatchNodeToolcache $owner $toolRoot $manifest $true
+  if($mode -ceq 'private'){$owner.phase='node-materialize';MaterializeNodeToolcache $owner $archive $toolRoot $manifest}
+  $owner.phase='node-toolcache';MatchNodeToolcache $owner $toolRoot $manifest ($mode -ceq 'existing')
   $owner.manifest=$manifest;$owner.toolRoot=$toolRoot;$owner.admitted=$true
 }
 function RecheckNodeBuildTool($owner){
   NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending -and -not $owner.homePending -and -not $owner.ringPending)
+  NeedNodeProof (-not $owner.materializePending)
   MatchNodeToolcache $owner $owner.toolRoot $owner.manifest $false
+  if($null -ne $owner.materializeFacts){foreach($facts in $owner.materializeFacts.Values){CheckNodePrivateFacts $owner $facts}}
   foreach($row in $owner.held){
     NeedNodeProof ($null -ne $row.stream -and -not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $row.size)
     $item=PlainNodePath $row.path $false;NeedNodeProof ($item.Length -eq $row.size)
     $row.stream.Position=0;NeedNodeProof ((StreamNodeHash $row.stream $row.size 536870912) -ceq $row.sha)
     NeedNodeProof ((Get-FileHash -LiteralPath $row.path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $row.sha);$row.stream.Position=0
+    if($null -ne $owner.materializeFacts -and $owner.materializeFacts.ContainsKey($row.path)){
+      $facts=$owner.materializeFacts[$row.path];NeedNodeProof (-not $facts.dir -and (NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+      CheckNodePrivateFacts $owner $facts
+    }
   }
+  if($null -ne $owner.materializeFacts){foreach($facts in $owner.materializeFacts.Values){CheckNodePrivateFacts $owner $facts}}
 }
 function ReleaseNodeBuildTool($owner){
   RecheckNodeBuildTool $owner
