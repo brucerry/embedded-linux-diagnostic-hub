@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context'
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-keyblock-roster-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-key-registration-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -19,7 +19,7 @@ try{
     $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY)
   $phase='source'
   $pins=@(
-    @('node-provenance.ps1',34518,'126a7b7d4f8f69d145f4c3f0d30a45074bde935c0ea0e5fa83724324bfee76bf'),
+    @('node-provenance.ps1',36584,'dfed698936a416974ec8e01eb13025c01cefeda357d71d704fd4417405434c9d'),
     @('electron-provenance.ps1',6166,'9aabf0ef3cb2abce78b31131d94c2876c768d29281968c63e760bfcaec79c394'),
     @('build-input-admission.ps1',12074,'105a08d66271148090e9f6c6068de1f08ccfffac06ae61a2d6296cd21c18924d')
   )
@@ -32,25 +32,43 @@ try{
   $root=Join-Path $env:RUNNER_TEMP ('HubRegistryTimingProvenance-'+$env:GITHUB_RUN_ID+'-1')
   $a=NewRegistryTimingBuildAdmission $root
   AdmitRegistryTimingBuildInputs $a
-  # Deliberate proof-only boundary. No worker provider activation or package builder.
-  Need ($a.admitted -and -not $a.builderStarted -and -not $a.builderClosed)
-  ReleaseNodeBuildTool $a.owner
-  Need ($a.owner.released -and -not $a.owner.childPending)
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_OK node_signature=true node_archive=true complete_toolcache=true electron_exact=true stock_cache=true packageBuilt=false runtime=false')
-  exit 0
+  # The exact signature-only diagnostic must stop in AdmitNodeBuildTool.
+  throw 'signature-only-returned'
 }catch{
-  if($null -ne $a){$phase=$a.owner.phase}
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)
+  $signatureOnly=$false
+  if($null -ne $a){
+    $phase=$a.owner.phase
+    $signatureOnly=($phase -ceq 'node-signature-only-verified' -and $a.owner.signatureOnlyVerified -and
+      -not $a.owner.admitted -and -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and
+      -not $a.owner.childPending -and -not $a.owner.homePending -and -not $a.owner.ringPending)
+  }
+  if(-not $signatureOnly){[Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)}
   if($null -ne $a){
     if($a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending){Park}
     # Only known read-only handles with acknowledged disposal. Preserve private
     # data evidence; no cleanup or continuation after unknown custody.
     try{
+      if($signatureOnly){
+        $nodeProof=Join-Path $a.root 'node-proof'
+        $expected=@((Join-Path $env:ProgramFiles 'Git\usr\bin\gpgv.exe'),(Join-Path $nodeProof 'node-release-keyring.kbx'),
+          (Join-Path $nodeProof 'SHASUMS256.txt.asc'),(Join-Path $nodeProof 'gpg-home\selected-release.gpg'),(Join-Path $nodeProof 'SHASUMS256.verified.txt'))
+        Need ($a.owner.held.Count -eq $expected.Count)
+        for($i=0;$i -lt $expected.Count;$i++){
+          $r=$a.owner.held[$i]
+          Need ($r.path -ceq $expected[$i] -and $null -ne $r.stream -and $null -ne $r.handle -and
+            -not $r.handle.IsClosed -and -not $r.handle.IsInvalid -and $r.stream.Length -eq $r.size)
+          $named=PlainNodePath $r.path $false;Need ($named.Length -eq $r.size)
+          $r.stream.Position=0;Need ((StreamNodeHash $r.stream $r.size 536870912) -ceq $r.sha);$r.stream.Position=0
+          Need ((Get-FileHash -LiteralPath $r.path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $r.sha)
+          $named=PlainNodePath $r.path $false;Need ($named.Length -eq $r.size)
+        }
+      }
       foreach($r in $a.owner.held){
         Need ($null -ne $r.stream -and $null -ne $r.handle)
         if(-not $r.handle.IsClosed){Need (-not $r.handle.IsInvalid);$r.stream.Dispose();Need ($r.handle.IsClosed)}
       }
     }catch{Park}
   }
+  if($signatureOnly){[Console]::WriteLine('HUB_REGISTRY_TIMING_SIGNATURE_ONLY_OK node_signature=true node_archive=false toolcache=false electron=false packageBuilt=false runtime=false');exit 0}
   exit 1
 }

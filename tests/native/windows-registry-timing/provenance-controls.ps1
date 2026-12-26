@@ -6,7 +6,7 @@ function Refuse($fn){$caught=$false;try{& $fn|Out-Null}catch{$caught=$true};Need
 try{
   $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'node-provenance.ps1')))
   $tok=$null;$err=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($raw,[ref]$tok,[ref]$err);Need ($err.Count -eq 0)
-  $names=@('NeedNodeProof','HashNodeBytes','NodeKbxU16','NodeKbxU32','NodeKbxSelect','NodeSelectedPacketRole','NodeKeyblockPrimary','ClassifyNodeSignatureFailure','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
+  $names=@('NeedNodeProof','HashNodeBytes','NodeKbxU16','NodeKbxU32','NodeKbxSelect','NodeSelectedPacketRole','NodeKeyblockPrimary','ClassifyNodeSignatureFailure','NodeNoPublicKeyFacts','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
   $defs=[Collections.Generic.List[string]]::new()
   foreach($name in $names){
     $found=@($ast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
@@ -48,6 +48,15 @@ try{
   $bad=[byte[]]$kb.Clone();$bad[43]=47;Refuse {NodeKbxSelect $bad $testfp 2}
   $bad=[byte[]]$kb.Clone();$bad[47]=10;Refuse {NodeKbxSelect $bad $testfp 2}
   $bad=[byte[]]$kb.Clone();$bad[37]=2;Refuse {NodeKbxSelect $bad $testfp 2}
+  function NoKeyFacts([string]$s){$v=[Text.Encoding]::UTF8.GetBytes($s);NodeNoPublicKeyFacts $v $v.Length}
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY C43CEC45C17AB93C`n") -ceq 'id-expected-resource-no-other-no')
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY AAAAAAAAAAAAAAAA`n[GNUPG:] ERROR add_keyblock_resource 1`n") -ceq 'id-other-resource-yes-other-no')
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY C43CEC45C17AB93C`r`n[GNUPG:] ERROR unrelated 5`r`n[GNUPG:] FAILURE synthetic 5`r`n") -ceq 'id-expected-resource-no-other-yes')
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY invalid`n[GNUPG:] ERROR invalid`n") -ceq 'id-unknown-resource-unknown-other-unknown')
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY C43CEC45C17AB93C`n[GNUPG:] NO_PUBKEY C43CEC45C17AB93C`n") -ceq 'id-unknown-resource-no-other-no')
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY C43CEC45C17AB93C`n[GNUPG:] ERROR add_keyblock_resource 1`n[GNUPG:] ERROR unrelated 2`n") -ceq 'id-expected-resource-yes-other-yes')
+  Need ((NoKeyFacts "[GNUPG:] NO_PUBKEY C43CEC45C17AB93C") -ceq 'id-unknown-resource-unknown-other-unknown')
+  Need ((NoKeyFacts '') -ceq 'id-unknown-resource-unknown-other-unknown')
   function FailureClass([string]$s){$v=[Text.Encoding]::UTF8.GetBytes($s);ClassifyNodeSignatureFailure $v $v.Length}
   Need ((FailureClass '') -ceq 'empty-status')
   Need ((FailureClass "[GNUPG:] NEWSIG`n[GNUPG:] ERRSIG private`n[GNUPG:] NO_PUBKEY private`n") -ceq 'no-public-key')

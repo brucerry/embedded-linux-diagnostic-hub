@@ -116,6 +116,32 @@ function ClassifyNodeSignatureFailure([byte[]]$buf,[int]$count){
   if($known.Count -eq 1){return [string](@($known)[0])}
   return 'no-failure-status'
 }
+# Only called after the original bounded nonzero no-public-key classifier.
+# Report expected public long-ID equality and exact error LOCATION presence;
+# no status payload, key ID, private path, numeric error or exit code leaves.
+function NodeNoPublicKeyFacts([byte[]]$buf,[int]$count){
+  if($count -le 0 -or $count -gt 16384 -or $count -gt $buf.Length){return 'id-unknown-resource-unknown-other-unknown'}
+  try{$status=[Text.UTF8Encoding]::new($false,$true).GetString($buf,0,$count)}catch{return 'id-unknown-resource-unknown-other-unknown'}
+  $lines=$status.Replace("`r`n","`n").Split("`n")
+  if($lines.Length -lt 2 -or $lines.Length -gt 257 -or $lines[-1] -cne ''){return 'id-unknown-resource-unknown-other-unknown'}
+  $id='unknown';$idCount=0;$resource='no';$other='no'
+  foreach($line in $lines[0..($lines.Length-2)]){
+    if(-not ($line -cmatch '\A\[GNUPG:\] ([A-Z_]+)(?: ([^\x00-\x1f\x7f]*))?\z')){return 'id-unknown-resource-unknown-other-unknown'}
+    $tag=$Matches[1];$payload=if($Matches.Count -eq 3){$Matches[2]}else{''}
+    if($tag -ceq 'NO_PUBKEY'){
+      $idCount++
+      if($idCount -eq 1 -and $payload -cmatch '\A[0-9A-F]{16}\z'){
+        $id=if($payload -ceq 'C43CEC45C17AB93C'){'expected'}else{'other'}
+      }else{$id='unknown'}
+    }elseif($tag -ceq 'ERROR'){
+      if($payload -cmatch '\A([A-Za-z0-9_]+) [0-9]+(?: [^\x00-\x1f\x7f]*)?\z'){
+        if($Matches[1] -ceq 'add_keyblock_resource'){$resource='yes'}else{$other='yes'}
+      }else{if($resource -ceq 'no'){$resource='unknown'};if($other -ceq 'no'){$other='unknown'}}
+    }elseif($tag -ceq 'FAILURE'){$other='yes'}
+  }
+  if($idCount -ne 1){$id='unknown'}
+  return ('id-'+$id+'-resource-'+$resource+'-other-'+$other)
+}
 function ParseNodeSignatureStatus([string]$status,$owner=$null){
   if($null -ne $owner){$owner.phase='node-signature-status-frame'}
   $primary='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$id=$primary.Substring(24)
@@ -340,7 +366,11 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false
   $owner.phase='node-signature-ring-postcheck';CheckNodeSelectedRing $ring
   $owner.phase='node-signature-exit'
-  if($code -ne 0){$owner.phase='node-signature-exit-'+(ClassifyNodeSignatureFailure $out.buf $out.at)}
+  if($code -ne 0){
+    $category=ClassifyNodeSignatureFailure $out.buf $out.at
+    $owner.phase='node-signature-exit-'+$category
+    if($category -ceq 'no-public-key'){$owner.phase+='-'+(NodeNoPublicKeyFacts $out.buf $out.at)}
+  }
   NeedNodeProof ($code -eq 0)
   $owner.phase='node-signature-status-utf8'
   ParseNodeSignatureStatus ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)) $owner
@@ -446,7 +476,7 @@ function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
   NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
 }
 function NewNodeProvenanceOwner {
-  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
+  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;signatureOnlyVerified=$false;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
 }
 function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
   NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending -and -not $owner.homePending -and -not $owner.ringPending)
@@ -467,6 +497,9 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   $owner.phase='node-shas';$signed=FixedNodeFetch 'signed-shas' $root;$signedRaw=[IO.File]::ReadAllBytes($signed.path)
   $null=HoldNodeProofFile $owner $signed.path $signed.bytes (HashNodeBytes $signedRaw) 8192
   $owner.phase='node-signature';VerifyNodeSignatures $owner $root $heldKey $signed $verifier $verifierSHA $verifierBytes
+  # Terminal diagnostic only. Even a verified signature cannot enter archive/toolcache/npm/cache.
+  $owner.phase='node-signature-only-verified';$owner.signatureOnlyVerified=$true
+  throw 'node-signature-only-stop'
   # This independently verifies the equivalent official ZIP, not a claim that
   # actions/setup-node downloaded ZIP (x64 Windows uses 7z or existing cache).
   $owner.phase='node-archive';$zip=FixedNodeFetch 'win-x64-zip' $root
