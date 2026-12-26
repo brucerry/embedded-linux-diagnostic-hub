@@ -142,7 +142,7 @@ def hash_file(fd,size):
         q=pread_exact(fd,offset,min(1048576,size-offset),size);offset+=len(q);h.update(q)
     need(os.pread(fd,1,size)==b"","sentinel")
     return h.hexdigest()
-def elf(fd,size):
+def elf(fd,size,role):
     h=pread_exact(fd,0,64,size)
     need(h[:7]==b"\x7fELF\x02\x01\x01" and h[7] in (0,3),"elf-ident")
     typ,machine,version,entry,phoff,shoff,flags,ehsize,phsz,phnum,shsz,shnum,shstr=struct.unpack_from("<HHIQQQIHHHHHH",h,16)
@@ -185,8 +185,13 @@ def elf(fd,size):
             elif t==10:strsize.append(v)
             elif t==15:rpath=True
             elif t==29:runpath=True
-        need(end and len(raw)<=64 and len(strtab)==1 and len(strsize)==1
-             and 0<strsize[0]<=1048576,"elf-dyn-roster")
+        phase="role-"+role+"-elf-dyn-"
+        need(end,phase+"no-null")
+        need(len(raw)<=64,phase+"needed-cap")
+        need(len(strtab)==1,phase+"strtab-count")
+        need(len(strsize)==1,phase+"strsize-count")
+        need(strsize[0]>0,phase+"strsize-zero")
+        need(strsize[0]<=1048576,phase+"strsize-cap")
         bs=pread_exact(fd,translate(strtab[0],strsize[0]),strsize[0],size)
         for v in raw:
             need(v<len(bs),"elf-name-offset")
@@ -216,7 +221,7 @@ def observe(imageos,imageversion):
             size0,sha=unique[key];need(size==size0 and st==stamp(os.fstat(fd)),"first-hash")
             q={"role":name,"present":True,"canonicalSystemPath":canonical,"symlinks":len(chain[0]),
                "bytes":size,"sha256":sha}
-            if kind=="elf":q["elf"]=elf(fd,size)
+            if kind=="elf":q["elf"]=elf(fd,size,name)
             items.append((name,path,canonical,chain,fd,st,sha));notes.append(q)
         # Only fixed public system release and selected stock package status fields.
         osr=locate("/etc/os-release",32768,"os-release")
