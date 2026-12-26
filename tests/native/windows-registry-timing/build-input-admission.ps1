@@ -547,7 +547,15 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
     if($m.projection.ContainsKey($identity)){
       $seen=$m.projection[$identity]
       $owner.phase='npm-tar-path-projection-kind'
-      if(-not $directory -and -not $seen.directory){$owner.phase='npm-tar-path-projection-duplicate-file'}
+      if(-not $directory -and -not $seen.directory){
+        $owner.phase='npm-tar-path-projection-duplicate-file'
+        $sameIdentity=[string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal)
+        $sameSpelling=[string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal)
+        if($sameIdentity -and $sameSpelling){$owner.phase='npm-tar-duplicate-file-ordinal-same-spelling'}
+        elseif($sameIdentity){$owner.phase='npm-tar-duplicate-file-ordinal-different-spelling'}
+        elseif($sameSpelling){$owner.phase='npm-tar-duplicate-file-case-same-spelling'}
+        else{$owner.phase='npm-tar-duplicate-file-case-different-spelling'}
+      }
       NeedNodeProof ($directory -and $seen.directory)
       $owner.phase='npm-tar-path-projection-case'
       NeedNodeProof ([string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal))
