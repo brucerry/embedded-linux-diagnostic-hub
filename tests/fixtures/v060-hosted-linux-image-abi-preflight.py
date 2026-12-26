@@ -37,6 +37,8 @@ LIMIT = 32 * 1024 * 1024
 TOTAL = 64 * 1024 * 1024
 END = time.monotonic() + 110
 STAGE = "admission"
+ROLE = "none"
+DETAIL = "none"
 
 def need(ok):
     if not ok:
@@ -49,61 +51,98 @@ def protected(s):
     return s.st_uid == 0 and not s.st_mode & 0o022
 
 def meta(path, remaining):
+    global DETAIL
     # Fixed absolute paths only. Every parent separately held and no links followed.
     parts = path.split("/")[1:]
+    DETAIL="root-open"
     fds = [os.open("/", os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC|os.O_NOFOLLOW)]
     def ancestry():
+        global DETAIL
         for i,fd in enumerate(fds):
             literal="/"+"/".join(parts[:i])
+            DETAIL="ancestor-fstat"
             held=os.fstat(fd)
-            need(stat.S_ISDIR(held.st_mode) and protected(held) and stamp(held)==stamp(os.lstat(literal)))
+            DETAIL="ancestor-kind"
+            need(stat.S_ISDIR(held.st_mode))
+            DETAIL="ancestor-protected"
+            need(protected(held))
+            DETAIL="ancestor-named-parity"
+            need(stamp(held)==stamp(os.lstat(literal)))
     try:
         ancestry()
         for name in parts[:-1]:
             try:
+                DETAIL="parent-open"
                 fd = os.open(name, os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC|os.O_NOFOLLOW, dir_fd=fds[-1])
             except FileNotFoundError:
                 ancestry()
+                DETAIL="parent-absence-readback"
                 try:
                     os.stat(name,dir_fd=fds[-1],follow_symlinks=False)
                 except FileNotFoundError:
                     return {"status":"parent-absent"},0
                 need(False)
             fds.append(fd)
+            DETAIL="parent-protected"
             need(protected(os.fstat(fd)))
         name = parts[-1]
         parent = fds[-1]
+        DETAIL="leaf-lstat"
         try:
             s = os.stat(name,dir_fd=parent,follow_symlinks=False)
         except FileNotFoundError:
             ancestry()
+            DETAIL="leaf-absence-readback"
             try:
                 os.stat(name,dir_fd=parent,follow_symlinks=False)
             except FileNotFoundError:
                 return {"status":"absent"},0
             need(False)
-        need(s.st_uid==0 and stamp(s)==stamp(os.lstat(path)))
+        DETAIL="leaf-owner"
+        need(s.st_uid==0)
+        DETAIL="leaf-named-parity"
+        need(stamp(s)==stamp(os.lstat(path)))
         if stat.S_ISLNK(s.st_mode):
             # The link is classified only; neither its text nor its target is read.
             ancestry()
-            need(stamp(os.stat(name,dir_fd=parent,follow_symlinks=False))==stamp(s) and stamp(os.lstat(path))==stamp(s))
+            DETAIL="link-held-parent-parity"
+            need(stamp(os.stat(name,dir_fd=parent,follow_symlinks=False))==stamp(s))
+            DETAIL="link-named-parity"
+            need(stamp(os.lstat(path))==stamp(s))
             return {"status":"symlink-unresolved"},0
-        need(stat.S_ISREG(s.st_mode) and protected(s))
-        need(s.st_nlink==1 and 0<s.st_size<=min(LIMIT,remaining))
+        DETAIL="leaf-regular"
+        need(stat.S_ISREG(s.st_mode))
+        DETAIL="leaf-protected"
+        need(protected(s))
+        DETAIL="leaf-nlink-one"
+        need(s.st_nlink==1)
+        DETAIL="leaf-size-cap"
+        need(0<s.st_size<=min(LIMIT,remaining))
+        DETAIL="leaf-open"
         fd = os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK,dir_fd=parent)
         try:
-            need(stamp(os.fstat(fd))==stamp(s) and stamp(os.lstat(path))==stamp(s))
+            DETAIL="leaf-held-pre"
+            need(stamp(os.fstat(fd))==stamp(s))
+            DETAIL="leaf-named-pre"
+            need(stamp(os.lstat(path))==stamp(s))
             h = hashlib.sha256()
             count = 0
             while count < s.st_size:
+                DETAIL="leaf-deadline"
                 need(time.monotonic()<END)
+                DETAIL="leaf-read"
                 b = os.read(fd,min(65536,s.st_size-count))
                 need(bool(b))
                 h.update(b)
                 count += len(b)
-            need(os.read(fd,1)==b"" and stamp(os.fstat(fd))==stamp(s))
+            DETAIL="leaf-eof"
+            need(os.read(fd,1)==b"")
+            DETAIL="leaf-held-post"
+            need(stamp(os.fstat(fd))==stamp(s))
+            DETAIL="leaf-parent-post"
             need(stamp(os.stat(name,dir_fd=parent,follow_symlinks=False))==stamp(s))
             ancestry()
+            DETAIL="leaf-named-post"
             need(stamp(os.lstat(path))==stamp(s))
             return {"status":"regular-protected-local","bytes":count,"sha256":h.hexdigest(),"exec":bool(s.st_mode&0o111),"setid":bool(s.st_mode&0o6000)},count
         finally:
@@ -190,7 +229,7 @@ def summary(raw):
         os.close(fd)
 
 def main():
-    global STAGE
+    global STAGE,ROLE,DETAIL
     need(ACTIVE and len(sys.argv)==1 and os.getuid()==os.geteuid()!=0 and os.getgid()==os.getegid())
     need(os.environ.get("RUNNER_OS")=="Linux" and os.environ.get("RUNNER_ARCH")=="X64")
     need(os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("GITHUB_ACTOR")=="brucerry")
@@ -218,15 +257,24 @@ def main():
     rows=[]
     total=0
     for role,path in FILES:
+        ROLE=role
+        DETAIL="none"
         obj,n=meta(path,TOTAL-total)
         rows.append({"role":role,**obj})
         total+=n
     dpkg=rows[-1]
+    ROLE="dpkg-query"
+    DETAIL="dpkg-precondition"
     need(dpkg["status"]=="regular-protected-local" and dpkg["exec"] and not dpkg["setid"])
     STAGE="packages"
+    ROLE="none"
+    DETAIL="none"
     packages=package_rows()
     STAGE="readback"
+    ROLE="dpkg-query"
+    DETAIL="none"
     obj,n=meta(FILES[-1][1],TOTAL-total)
+    DETAIL="dpkg-readback-parity"
     need(obj=={k:v for k,v in dpkg.items() if k!="role"})
     total+=n
     receipt={"schema":1,"kind":"hosted-linux-image-abi-metadata-only","imageOS":im,"imageVersion":ver,
@@ -238,12 +286,21 @@ def main():
     raw=json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True)
     need(len(raw)<=16384)
     STAGE="summary"
+    ROLE="none"
+    DETAIL="none"
     summary(raw)
     print("HUB_HOSTED_LINUX_PREFLIGHT_SUMMARY_READY")
 
 if __name__=="__main__":
     try:
         main()
-    except (OSError,ValueError,UnicodeError,subprocess.SubprocessError):
-        print("HUB_HOSTED_LINUX_PREFLIGHT_REFUSED stage="+STAGE)
+    except (OSError,ValueError,UnicodeError,subprocess.SubprocessError) as exc:
+        cls="guard"
+        if isinstance(exc,OSError):
+            cls={1:"permission",2:"absent",5:"io",13:"permission",20:"not-directory",22:"parameter",40:"symlink",75:"overflow"}.get(exc.errno,"other-oserror")
+        elif isinstance(exc,UnicodeError):
+            cls="encoding"
+        elif isinstance(exc,subprocess.SubprocessError):
+            cls="child"
+        print("HUB_HOSTED_LINUX_PREFLIGHT_REFUSED stage="+STAGE+" role="+ROLE+" detail="+DETAIL+" class="+cls)
         sys.exit(1)
