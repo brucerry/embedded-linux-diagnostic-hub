@@ -4,9 +4,11 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_LL_FIXTURE_COMPILE_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-landlock-unix-fixture-compile-braced-20261226"
+REF="refs/heads/ci/v060-landlock-unix-fixture-machine-evidence-20261226"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
+ORIGINAL={"sourceCommit":"8e933f9710c7649515e12f94634dab4fa3ac247b","sourceTree":"bd60c31a34916ae4bbd5eb9957c7766fd46c19d0","runId":"51941329469","runAttempt":"1","attestationId":"87079003","helperSHA256":"b9bb4696aed13db6b16d3f0588ee65a9b83786bf48c5d0c45b27da16e0b12307","manifestSHA256":"7ff620c08b8fa4e9eaf8603e3504c10cd26eba6d4d6d9fe9412744b9a55f52e1"}
+EXPECTED=ORIGINAL["helperSHA256"]
 SRC=("tests/fixtures/v060-landlock-unix-fixture.c",16743,"e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35","fc5d9fe7c9786f3338c1b76cda02210250b34011")
 VERIFY=("tests/fixtures/v060-landlock-unix-fixture-elf-verify.py",10462,"f619771db33316e2958b354eaf8622db0d25abe7ecec51368fb7f1065b81b117","545654dfbbaf853bade5c3971900add96d5730a6")
 PRIOR="ccc4a64ecdb5806f3348f7c04d60684545a65f2c"
@@ -407,6 +409,8 @@ def main():
   need(run((ld,"-m","elf_x86_64","-static","-nostdlib","-z","noexecstack","--build-id=none","-e","_start","-o","UXSCOPE.EXE","fixture.o"),4096,20,cwd=stage,env=env)==b"")
   stock_recheck();need(local_output(stage+"/fixture.o",262144,0o600)==obj)
   helper=stage+"/UXSCOPE.EXE";hident,hraw=local_output(helper,262144,0o700)
+  PHASE="original-helper-match"
+  need(sha(hraw)==EXPECTED)
   PHASE="disassemble"
   # Pure static object inspection only. Never invoke helper, not even help/version.
   dis=run((dump,"-d","-w","-z","UXSCOPE.EXE"),2*1024**2,20,cwd=stage,env=env)
@@ -418,16 +422,16 @@ def main():
   need(type(v["syscallSites"]) is int and v["syscallSites"]==1 and type(v["directSyscallNumberCandidates"]) is int and 24<=v["directSyscallNumberCandidates"]<=20000 and type(v["textBytes"]) is int and 1024<v["textBytes"]<=65536 and type(v["instructions"]) is int and 0<v["instructions"]<=20000 and type(v["candidateSyscallNumbers"]) is list and len(v["candidateSyscallNumbers"])<=35 and all(type(x) is int and x>=0 for x in v["candidateSyscallNumbers"]) and all(v[k] is True for k in ("runtimeFlagZero","runtimeGateRetained","bodyRetained","staticByteCoverage")) and all(v[k] is False for k in ("perSiteArgumentsProved","controlFlowProved","targetExecuted")))
   stock_recheck();need(local_source(src,*SRC[1:])==i and local_source(ver,*VERIFY[1:])==j and local_output(helper,262144,0o700)==(hident,hraw) and local_output(stage+"/fixture.s",524288,0o600)==assembly and local_output(stage+"/fixture.o",262144,0o600)==obj and local_output(dpath,2*1024**2,0o400)[1]==dis)
   PHASE="manifest"
-  manifest={"schema":"hub-landlock-unix-fixture-compile-only-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"assembly":{"bytes":len(assembly[1]),"sha256":sha(assembly[1])},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"disassembly":{"bytes":len(dis),"sha256":sha(dis)},"inspection":v,"stock":stock_record(),"actualPerSiteArgumentsControlFlowReviewRequired":True,"runtimeAdmission":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
+  manifest={"schema":"hub-landlock-unix-fixture-machine-evidence-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"assembly":{"bytes":len(assembly[1]),"sha256":sha(assembly[1])},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"disassembly":{"bytes":len(dis),"sha256":sha(dis)},"inspection":v,"stock":stock_record(),"actualPerSiteArgumentsControlFlowReviewRequired":True,"original":ORIGINAL,"originalHelperDigestMatched":True,"originalManifestDigestSignedOnly":True,"originalManifestBodyVerified":False,"originalAttestationCryptographicallyVerifiedHere":False,"runtimeAdmission":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
   raw=(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("ascii");need(len(raw)<=262144)
   mpath=stage+"/build-manifest.json";write_exact(mpath,raw)
   stock_recheck();need(local_output(helper,262144,0o700)==(hident,hraw) and local_output(mpath,262144,0o400)[1]==raw and sorted(os.listdir(stage))==["UXSCOPE.EXE","build-manifest.json","disassembly.txt","fixture.o","fixture.s"])
   output=os.environ["GITHUB_OUTPUT"];a=os.lstat(output);need(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and a.st_uid==os.getuid() and not a.st_mode&0o022)
   f=known_open(output,os.O_WRONLY|os.O_APPEND|os.O_NOFOLLOW|os.O_CLOEXEC)
   try:
-   need(stamp(os.fstat(f))==stamp(a));payload=("helper_sha256="+sha(hraw)+"\nmanifest_sha256="+sha(raw)+"\n").encode("ascii");need(os.write(f,payload)==len(payload))
+   need(stamp(os.fstat(f))==stamp(a));payload=("helper_sha256="+sha(hraw)+"\nmanifest_sha256="+sha(raw)+"\nassembly_sha256="+sha(assembly[1])+"\nobject_sha256="+sha(obj[1])+"\ndisassembly_sha256="+sha(dis)+"\n").encode("ascii");need(os.write(f,payload)==len(payload))
   finally:known_close(f)
-  print("HUB_LL_FIXTURE_COMPILE_COMPLETE staticByteCoverage=true numberCandidatesOnly=true perSiteArgumentsProved=false controlFlowProved=false runtimeAdmission=false helperExecuted=false releaseAcceptance=false",flush=True)
+  print("HUB_LL_FIXTURE_MACHINE_EVIDENCE_COMPLETE originalHelperDigestMatched=true originalManifestBodyVerified=false staticByteCoverage=true numberCandidatesOnly=true perSiteArgumentsProved=false controlFlowProved=false runtimeAdmission=false helperExecuted=false releaseAcceptance=false",flush=True)
  finally:
   if ACTIVE or CUSTODY_UNKNOWN:park_unknown()
   stock_close()
