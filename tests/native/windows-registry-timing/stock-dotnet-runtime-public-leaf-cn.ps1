@@ -262,7 +262,7 @@ try{
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
   $p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing','HubDotnetPublicLeafCN.cs')
   HoldOne 'src/HubDotnetPublicLeafCN.cs' $p
-  $v=ReadBounded $p 65536 $true;Need ($v.bytes -eq 4420 -and $v.sha -ceq 'b16976a298ed178631043f8d3c7ad897c309e32b31ffbb1230ebcb8e3b352b56')
+  $v=ReadBounded $p 65536 $true;Need ($v.bytes -eq 5577 -and $v.sha -ceq '696a322906906e836e13406a689d96cb6a19ad476e16f71d406396e2aa5a0599')
   $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
   Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool PublicLeafDataObservationApproved=true;$').Count -eq 1)
   $sourcePath=[string[]]@($p)
@@ -298,9 +298,15 @@ try{
   RecheckHeld $refMap $refDir
   $cn=[string[]]::new(5)
   for($i=0;$i -lt 5;$i++){
-    $phase='public-leaf-role-'+$i.ToString([Globalization.CultureInfo]::InvariantCulture);Live
+    $phase='public-leaf-role-'+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+'-pre';Live
     $r=$selected[$roles[$i]];Need ((Digest $r.raw) -ceq $r.sha)
-    $cn[$i]=$leafType::Observe($r.raw,$i)
+    $phase='public-leaf-role-'+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+'-parser'
+    try{$cn[$i]=$leafType::Observe($r.raw,$i)}catch{
+      $sub=$leafType::LastPhase
+      if($sub -cin @('cn-load','cn-raw','cn-subject','cn-set','cn-attribute','cn-tag','cn-value','cn-other-attribute','cn-attribute-tail','cn-final','cms-content','cms-wrapper','cms-signed','cms-version','cms-digests','cms-encapsulated','cms-cert-set','cms-cert-record','cms-cert-digest','cms-exact-duplicate','cms-other-known-leaf','cms-crls','cms-signerinfos','entry','pe-open','pe-header','pe-directory','win-cert-count','win-cert-header','win-cert-align','win-cert-asn','win-cert-asn-tail','win-cert-padding-inner','win-cert-padding-outer','win-cert-exact-duplicate','win-cert-final-offset','win-cert-no-exact-leaf','complete','cn-grammar','org-grammar','cn-count','org-exact')){$phase+='-'+$sub}
+      throw 'public-leaf-parser-refused'
+    }
+    $phase='public-leaf-role-'+$i.ToString([Globalization.CultureInfo]::InvariantCulture)+'-post'
     Need ($cn[$i] -cmatch '\A[A-Za-z0-9][A-Za-z0-9 .,_()&+/-]{0,127}\z' -and (Digest $r.raw) -ceq $r.sha)
   }
   $phase='public-leaf-parity'
