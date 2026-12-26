@@ -4,13 +4,16 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_LL_FIXTURE_COMPILE_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-landlock-unix-fixture-machine-evidence-20261226"
+REF="refs/heads/ci/v060-landlock-unix-fixture-runtime-one-pair-20261226"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
 ORIGINAL={"sourceCommit":"8e933f9710c7649515e12f94634dab4fa3ac247b","sourceTree":"bd60c31a34916ae4bbd5eb9957c7766fd46c19d0","runId":"51941329469","runAttempt":"1","attestationId":"87079003","helperSHA256":"b9bb4696aed13db6b16d3f0588ee65a9b83786bf48c5d0c45b27da16e0b12307","manifestSHA256":"7ff620c08b8fa4e9eaf8603e3504c10cd26eba6d4d6d9fe9412744b9a55f52e1"}
+ORIGINAL_DISASSEMBLY_SHA="73628413d79e2c4ae78936400b8dd016da9d67358afd2e5e89f5e67f4d4d2653"
+REVIEW_EVIDENCE_SHA="2b775cbe0f1337960ceb071c4811536afc36f92352497d5bba83034bb476f041"
 EXPECTED=ORIGINAL["helperSHA256"]
+WORD_OFFSET=0x3064
 SRC=("tests/fixtures/v060-landlock-unix-fixture.c",16743,"e3edacf87c647ad93671cd0f5cf5cb7e6ddc526044fb7e1520c73075d9e8fe35","fc5d9fe7c9786f3338c1b76cda02210250b34011")
-VERIFY=("tests/fixtures/v060-landlock-unix-fixture-elf-verify.py",10462,"f619771db33316e2958b354eaf8622db0d25abe7ecec51368fb7f1065b81b117","545654dfbbaf853bade5c3971900add96d5730a6")
+VERIFY=("tests/fixtures/v060-landlock-unix-fixture-elf-verify.py",10891,"c07f15d3b8026b3834dcc3b1db987f191746a436294b988ce605f924156e735f","499bc6788133f1c16f728fe68295c9897f2f191c")
 PRIOR="ccc4a64ecdb5806f3348f7c04d60684545a65f2c"
 PRIOR_STOCK_BLOB="f0b222d3e723b06ec45662b425b98fdd79f8677d"
 ENV={"PATH":"/usr/bin:/bin","LC_ALL":"C","LANG":"C","HOME":"/nonexistent"}
@@ -371,10 +374,47 @@ def stock_record():
   "native":[{"path":q,**S_ELF[q]} for q in sorted(S_ELF)],
   "packages":[S_PACKAGES[p] for p in sorted(S_PACKAGES) if S_PACKAGES[p]["name"]==p],
   "scoped_binutils_edges":[{"source":src,"needed":name} for src,name in sorted(S_BINUTILS_EDGES)]}
+def build_case(expected_runtime,root,cc,aspath,ld,dump,src,ver,i,j):
+ global PHASE
+ need(type(expected_runtime) is int and expected_runtime in (0,1))
+ print("HUB_LL_RUNTIME_PAIR_CASE runtime="+str(expected_runtime),flush=True)
+ PHASE="stage"
+ stage=root+("/hub-landlock-unix-fixture-compile" if expected_runtime==0 else "/hub-landlock-unix-fixture-runtime-one");need(not os.path.lexists(stage));os.mkdir(stage,0o700)
+ st=os.lstat(stage);need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o700 and not os.listdir(stage))
+ os.umask(0o077)
+ env=dict(ENV,HOME=stage,TMPDIR=stage,TZ="UTC")
+ PHASE="compile-precheck"
+ stock_recheck();need(local_source(src,*SRC[1:])==i)
+ PHASE="compile-driver"
+ compile_cmd=(cc,"-std=gnu11","-O2","-ffreestanding","-fno-builtin","-fno-stack-protector","-fno-pie","-fno-pic","-fno-asynchronous-unwind-tables","-fno-unwind-tables","-fno-tree-loop-distribute-patterns","-fno-stack-clash-protection","-fcf-protection=none","-fno-ident","-mno-sse","-mno-mmx","-msoft-float","-Wall","-Wextra","-Werror","-nostdinc","-DHUB_LL_FIXTURE_SOURCE_ADMITTED=1",("-DHUB_LL_FIXTURE_RUNTIME_ADMITTED="+str(expected_runtime)),"-S",src,"-o","fixture.s")
+ need(run(compile_cmd,4096,30,cwd=stage,env=env,compile_diagnostic=True)==b"")
+ PHASE="compile-assembly-readback"
+ assembly=local_output(stage+"/fixture.s",524288,0o600)
+ PHASE="assemble"
+ stock_recheck();need(local_source(src,*SRC[1:])==i)
+ need(run((aspath,"--64","-o","fixture.o","fixture.s"),4096,20,cwd=stage,env=env)==b"")
+ obj=local_output(stage+"/fixture.o",262144,0o600)
+ stock_recheck();need(local_output(stage+"/fixture.s",524288,0o600)==assembly)
+ PHASE="link"
+ need(run((ld,"-m","elf_x86_64","-static","-nostdlib","-z","noexecstack","--build-id=none","-e","_start","-o","UXSCOPE.EXE","fixture.o"),4096,20,cwd=stage,env=env)==b"")
+ stock_recheck();need(local_output(stage+"/fixture.o",262144,0o600)==obj)
+ helper=stage+"/UXSCOPE.EXE";hident,hraw=local_output(helper,262144,0o700)
+ need(len(hraw)==15000 and (expected_runtime!=0 or sha(hraw)==EXPECTED))
+ PHASE="disassemble"
+ # Pure static object inspection only. Never invoke helper, not even help/version.
+ dis=run((dump,"-d","-w","-z","UXSCOPE.EXE"),2*1024**2,20,cwd=stage,env=env)
+ need(0<len(dis)<=2*1024**2 and (expected_runtime!=0 or sha(dis)==ORIGINAL_DISASSEMBLY_SHA));dpath=stage+"/disassembly.txt";write_exact(dpath,dis,2*1024**2)
+ stock_recheck();need(local_output(helper,262144,0o700)==(hident,hraw))
+ PHASE="verify"
+ out=run(("/usr/bin/python3","-I","-B","-S",ver,helper,dpath,str(expected_runtime)),8192,20,cwd=stage,env=env)
+ v=json.loads(out.decode("ascii"));need(type(v) is dict and set(v)=={"textBytes","instructions","syscallSites","directSyscallNumberCandidates","candidateSyscallNumbers","staticByteCoverage","perSiteArgumentsProved","controlFlowProved","runtimeFlagZero","runtimeFlagValue","runtimeGateRetained","bodyRetained","targetExecuted"})
+ need(type(v["syscallSites"]) is int and v["syscallSites"]==1 and type(v["directSyscallNumberCandidates"]) is int and 24<=v["directSyscallNumberCandidates"]<=20000 and type(v["textBytes"]) is int and 1024<v["textBytes"]<=65536 and type(v["instructions"]) is int and 0<v["instructions"]<=20000 and type(v["candidateSyscallNumbers"]) is list and len(v["candidateSyscallNumbers"])<=35 and all(type(x) is int and x>=0 for x in v["candidateSyscallNumbers"]) and type(v["runtimeFlagValue"]) is int and v["runtimeFlagValue"]==expected_runtime and v["runtimeFlagZero"] is (expected_runtime==0) and all(v[k] is True for k in ("runtimeGateRetained","bodyRetained","staticByteCoverage")) and all(v[k] is False for k in ("perSiteArgumentsProved","controlFlowProved","targetExecuted")))
+ stock_recheck();need(local_source(src,*SRC[1:])==i and local_source(ver,*VERIFY[1:])==j and local_output(helper,262144,0o700)==(hident,hraw) and local_output(stage+"/fixture.s",524288,0o600)==assembly and local_output(stage+"/fixture.o",262144,0o600)==obj and local_output(dpath,2*1024**2,0o400)[1]==dis)
+ return stage,helper,hident,hraw,assembly,obj,dis,v
 def main():
  global END,PHASE
  need(OWNER_HOSTED_LL_FIXTURE_COMPILE_APPROVED is True and len(sys.argv)==1)
- END=time.monotonic()+240
+ END=time.monotonic()+420
  need(sys.flags.isolated==sys.flags.no_site==1 and sys.dont_write_bytecode and "site" not in sys.modules)
  need(os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and os.environ.get("RUNNER_OS")=="Linux" and os.environ.get("RUNNER_ARCH")=="X64")
  need(os.environ.get("GITHUB_REPOSITORY")==REPO and os.environ.get("GITHUB_REPOSITORY_ID")==REPO_ID and os.environ.get("GITHUB_REF")==REF and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and os.environ.get("GITHUB_EVENT_NAME")=="push")
@@ -388,50 +428,28 @@ def main():
  try:
   cc,aspath,ld,dump,native=narrow_stock()
   print("HUB_LL_FIXTURE_STOCK_COMPLETE",flush=True)
-  PHASE="stage"
-  stage=root+"/hub-landlock-unix-fixture-compile";need(not os.path.lexists(stage));os.mkdir(stage,0o700)
-  st=os.lstat(stage);need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o700 and not os.listdir(stage))
-  os.umask(0o077)
-  env=dict(ENV,HOME=stage,TMPDIR=stage,TZ="UTC")
-  PHASE="compile-precheck"
-  stock_recheck();need(local_source(src,*SRC[1:])==i)
-  PHASE="compile-driver"
-  compile_cmd=(cc,"-std=gnu11","-O2","-ffreestanding","-fno-builtin","-fno-stack-protector","-fno-pie","-fno-pic","-fno-asynchronous-unwind-tables","-fno-unwind-tables","-fno-tree-loop-distribute-patterns","-fno-stack-clash-protection","-fcf-protection=none","-fno-ident","-mno-sse","-mno-mmx","-msoft-float","-Wall","-Wextra","-Werror","-nostdinc","-DHUB_LL_FIXTURE_SOURCE_ADMITTED=1","-DHUB_LL_FIXTURE_RUNTIME_ADMITTED=0","-S",src,"-o","fixture.s")
-  need(run(compile_cmd,4096,30,cwd=stage,env=env,compile_diagnostic=True)==b"")
-  PHASE="compile-assembly-readback"
-  assembly=local_output(stage+"/fixture.s",524288,0o600)
-  PHASE="assemble"
-  stock_recheck();need(local_source(src,*SRC[1:])==i)
-  need(run((aspath,"--64","-o","fixture.o","fixture.s"),4096,20,cwd=stage,env=env)==b"")
-  obj=local_output(stage+"/fixture.o",262144,0o600)
-  stock_recheck();need(local_output(stage+"/fixture.s",524288,0o600)==assembly)
-  PHASE="link"
-  need(run((ld,"-m","elf_x86_64","-static","-nostdlib","-z","noexecstack","--build-id=none","-e","_start","-o","UXSCOPE.EXE","fixture.o"),4096,20,cwd=stage,env=env)==b"")
-  stock_recheck();need(local_output(stage+"/fixture.o",262144,0o600)==obj)
-  helper=stage+"/UXSCOPE.EXE";hident,hraw=local_output(helper,262144,0o700)
-  PHASE="original-helper-match"
-  need(sha(hraw)==EXPECTED)
-  PHASE="disassemble"
-  # Pure static object inspection only. Never invoke helper, not even help/version.
-  dis=run((dump,"-d","-w","-z","UXSCOPE.EXE"),2*1024**2,20,cwd=stage,env=env)
-  need(0<len(dis)<=2*1024**2);dpath=stage+"/disassembly.txt";write_exact(dpath,dis,2*1024**2)
-  stock_recheck();need(local_output(helper,262144,0o700)==(hident,hraw))
-  PHASE="verify"
-  out=run(("/usr/bin/python3","-I","-B","-S",ver,helper,dpath),8192,20,cwd=stage,env=env)
-  v=json.loads(out.decode("ascii"));need(type(v) is dict and set(v)=={"textBytes","instructions","syscallSites","directSyscallNumberCandidates","candidateSyscallNumbers","staticByteCoverage","perSiteArgumentsProved","controlFlowProved","runtimeFlagZero","runtimeGateRetained","bodyRetained","targetExecuted"})
-  need(type(v["syscallSites"]) is int and v["syscallSites"]==1 and type(v["directSyscallNumberCandidates"]) is int and 24<=v["directSyscallNumberCandidates"]<=20000 and type(v["textBytes"]) is int and 1024<v["textBytes"]<=65536 and type(v["instructions"]) is int and 0<v["instructions"]<=20000 and type(v["candidateSyscallNumbers"]) is list and len(v["candidateSyscallNumbers"])<=35 and all(type(x) is int and x>=0 for x in v["candidateSyscallNumbers"]) and all(v[k] is True for k in ("runtimeFlagZero","runtimeGateRetained","bodyRetained","staticByteCoverage")) and all(v[k] is False for k in ("perSiteArgumentsProved","controlFlowProved","targetExecuted")))
-  stock_recheck();need(local_source(src,*SRC[1:])==i and local_source(ver,*VERIFY[1:])==j and local_output(helper,262144,0o700)==(hident,hraw) and local_output(stage+"/fixture.s",524288,0o600)==assembly and local_output(stage+"/fixture.o",262144,0o600)==obj and local_output(dpath,2*1024**2,0o400)[1]==dis)
+  zero_case=build_case(0,root,cc,aspath,ld,dump,src,ver,i,j)
+  PHASE="old-exact-match"
+  zs,zh,zi,zraw,za,zo,zdis,zv=zero_case
+  need(len(zraw)==15000 and sha(zraw)==EXPECTED and sha(zdis)==ORIGINAL_DISASSEMBLY_SHA and zraw[WORD_OFFSET:WORD_OFFSET+4]==bytes(4))
+  stage,helper,hident,hraw,assembly,obj,dis,v=build_case(1,root,cc,aspath,ld,dump,src,ver,i,j)
+  PHASE="raw-pair-equality"
+  need(len(hraw)==len(zraw)==15000 and zraw[WORD_OFFSET:WORD_OFFSET+4]==bytes(4) and hraw[WORD_OFFSET:WORD_OFFSET+4]==b"\x01\x00\x00\x00")
+  need(zraw[:WORD_OFFSET]==hraw[:WORD_OFFSET] and zraw[WORD_OFFSET+4:]==hraw[WORD_OFFSET+4:] and [k for k,(a,c) in enumerate(zip(zraw,hraw)) if a!=c]==[WORD_OFFSET])
+  need(dis==zdis and all(v[k]==zv[k] for k in v if k not in ("runtimeFlagZero","runtimeFlagValue")))
+  stock_recheck();need(local_output(zh,262144,0o700)==(zi,zraw) and local_output(zs+"/fixture.s",524288,0o600)==za and local_output(zs+"/fixture.o",262144,0o600)==zo and local_output(zs+"/disassembly.txt",2*1024**2,0o400)[1]==zdis)
+  need(sorted(os.listdir(zs))==["UXSCOPE.EXE","disassembly.txt","fixture.o","fixture.s"])
   PHASE="manifest"
-  manifest={"schema":"hub-landlock-unix-fixture-machine-evidence-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"assembly":{"bytes":len(assembly[1]),"sha256":sha(assembly[1])},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"disassembly":{"bytes":len(dis),"sha256":sha(dis)},"inspection":v,"stock":stock_record(),"actualPerSiteArgumentsControlFlowReviewRequired":True,"original":ORIGINAL,"originalHelperDigestMatched":True,"originalManifestDigestSignedOnly":True,"originalManifestBodyVerified":False,"originalAttestationCryptographicallyVerifiedHere":False,"runtimeAdmission":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
+  manifest={"schema":"hub-landlock-unix-fixture-runtime-one-pair-v1","repo":REPO,"repositoryId":REPO_ID,"ref":REF,"commit":commit,"tree":tree,"runId":runid,"runAttempt":1,"sourceTreeDigest":src_manifest,"frozenCommit":FROZEN,"frozenTree":FROZEN_TREE,"source":{"bytes":SRC[1],"sha256":SRC[2],"git":SRC[3]},"verifier":{"bytes":VERIFY[1],"sha256":VERIFY[2],"git":VERIFY[3]},"helper":{"bytes":len(hraw),"sha256":sha(hraw)},"assembly":{"bytes":len(assembly[1]),"sha256":sha(assembly[1])},"object":{"bytes":len(obj[1]),"sha256":sha(obj[1])},"disassembly":{"bytes":len(dis),"sha256":sha(dis)},"inspection":v,"oldInspection":zv,"stock":stock_record(),"original":ORIGINAL,"originalDisassemblySHA256":ORIGINAL_DISASSEMBLY_SHA,"dormantReviewEvidenceSHA256":REVIEW_EVIDENCE_SHA,"oldHelperDigestMatched":True,"oldHelperBytes":len(zraw),"runtimeWordOffset":WORD_OFFSET,"oldRuntimeWordHex":zraw[WORD_OFFSET:WORD_OFFSET+4].hex(),"newRuntimeWordHex":hraw[WORD_OFFSET:WORD_OFFSET+4].hex(),"allOtherBytesIdentical":True,"actualChangedByteCount":1,"disassemblyIdentical":True,"originalManifestBodyVerifiedHere":False,"originalAttestationCryptographicallyVerifiedHere":False,"independentPairMachineReviewRequired":True,"runtimeFlagValue":1,"runtimeExecutionAdmission":False,"helperExecuted":False,"policyApplied":False,"releaseAcceptance":False}
   raw=(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("ascii");need(len(raw)<=262144)
   mpath=stage+"/build-manifest.json";write_exact(mpath,raw)
-  stock_recheck();need(local_output(helper,262144,0o700)==(hident,hraw) and local_output(mpath,262144,0o400)[1]==raw and sorted(os.listdir(stage))==["UXSCOPE.EXE","build-manifest.json","disassembly.txt","fixture.o","fixture.s"])
+  stock_recheck();need(local_output(helper,262144,0o700)==(hident,hraw) and local_output(zh,262144,0o700)==(zi,zraw) and local_output(mpath,262144,0o400)[1]==raw and sorted(os.listdir(stage))==["UXSCOPE.EXE","build-manifest.json","disassembly.txt","fixture.o","fixture.s"])
   output=os.environ["GITHUB_OUTPUT"];a=os.lstat(output);need(stat.S_ISREG(a.st_mode) and a.st_nlink==1 and a.st_uid==os.getuid() and not a.st_mode&0o022)
   f=known_open(output,os.O_WRONLY|os.O_APPEND|os.O_NOFOLLOW|os.O_CLOEXEC)
   try:
-   need(stamp(os.fstat(f))==stamp(a));payload=("helper_sha256="+sha(hraw)+"\nmanifest_sha256="+sha(raw)+"\nassembly_sha256="+sha(assembly[1])+"\nobject_sha256="+sha(obj[1])+"\ndisassembly_sha256="+sha(dis)+"\n").encode("ascii");need(os.write(f,payload)==len(payload))
+   need(stamp(os.fstat(f))==stamp(a));payload=("helper_sha256="+sha(hraw)+"\nmanifest_sha256="+sha(raw)+"\n").encode("ascii");need(os.write(f,payload)==len(payload))
   finally:known_close(f)
-  print("HUB_LL_FIXTURE_MACHINE_EVIDENCE_COMPLETE originalHelperDigestMatched=true originalManifestBodyVerified=false staticByteCoverage=true numberCandidatesOnly=true perSiteArgumentsProved=false controlFlowProved=false runtimeAdmission=false helperExecuted=false releaseAcceptance=false",flush=True)
+  print("HUB_LL_RUNTIME_ONE_PAIR_COMPILE_COMPLETE oldDigestMatched=true runtimeWordOffset=0x3064 changedBytes=1 allOtherBytesIdentical=true disassemblyIdentical=true runtimeFlagValue=1 runtimeExecutionAdmission=false independentPairMachineReviewRequired=true helperExecuted=false releaseAcceptance=false",flush=True)
  finally:
   if ACTIVE or CUSTODY_UNKNOWN:park_unknown()
   stock_close()

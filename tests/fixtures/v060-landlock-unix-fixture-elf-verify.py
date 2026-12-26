@@ -17,8 +17,8 @@ def read_exact(path,cap):
         def st(s):return(s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
         need(st(a)==st(os.fstat(fd))==st(os.lstat(path)));return bytes(b)
     finally:os.close(fd)
-def parse_elf(raw):
-    need(64<=len(raw)<=262144)
+def parse_elf(raw,expected_runtime):
+    need(type(expected_runtime) is int and expected_runtime in (0,1) and len(raw)==15000)
     ident,typ,machine,version,entry,phoff,shoff,flags,ehsize,phsize,phnum,shsize,shnum,shstr=struct.unpack_from("<16sHHIQQQIHHHHHH",raw)
     need(ident==b"\x7fELF\x02\x01\x01"+bytes(9) and (typ,machine,version,flags,ehsize,phsize,shsize)==(2,62,1,0,64,56,64))
     need(phoff==64 and 2<=phnum<=8 and phoff+phsize*phnum<=len(raw) and 0<shstr<shnum<=16 and shoff+shsize*shnum==len(raw))
@@ -66,12 +66,15 @@ def parse_elf(raw):
     need(symbols["_start"][0]==entry and symbols["fixture_entry"][1]>=128 and symbols["sandbox_child"][1]>=128 and symbols["descendant"][1]>=64)
     value,size,kind,section=symbols["runtime_admitted"]
     need(size==4 and kind==1 and section[2]&2 and not section[2]&4)
-    if section[1]!=8:need(raw[section[4]+value-section[3]:section[4]+value-section[3]+4]==bytes(4))
-    else:need(any(q[3]+q[5]<=value and value+4<=q[3]+q[6] and q[1]==6 for q in loads))
+    offset=section[4]+value-section[3]
+    need(section[1]==1 and section[2]==3 and value==0x404064 and offset==0x3064)
+    need(raw[offset:offset+4]==expected_runtime.to_bytes(4,"little"))
+    need(sum(q[1]==6 and q[3]<=value and value+4<=q[3]+q[5] and offset==q[2]+value-q[3] for q in loads)==1)
     sc_addr,sc_size,_,_=symbols["sc"];needle=b"\x0f\x05"
     need(text.count(needle)==1 and text[sc_addr-tx[3]:sc_addr-tx[3]+sc_size].count(needle)==1)
     return text,tx[3],symbols
-def disassembly(raw,text,base,symbols):
+def disassembly(raw,text,base,symbols,expected_runtime):
+    need(type(expected_runtime) is int and expected_runtime in (0,1))
     need(0<len(raw)<=2*1024*1024 and raw.endswith(b"\n") and b"\0" not in raw)
     lines=raw.decode("ascii","strict").splitlines();need(len(lines)<=20000)
     ins=[];headers={}
@@ -138,12 +141,13 @@ def disassembly(raw,text,base,symbols):
     need(not any(x[0] in direct and direct[x[0]][1]==sc for x in body))
     entry,esz,_,_=symbols["fixture_entry"];entrybranches=[(a,direct[a]) for a,b,s in ins if entry<=a<entry+esz and a in direct]
     need(bool(entrybranches) and entrybranches[0][1][1]==start and entrybranches[0][1][2] in ("call","callq"))
-    return {"textBytes":len(text),"instructions":len(ins),"syscallSites":1,"directSyscallNumberCandidates":len(calls),"candidateSyscallNumbers":sorted(set(v for _,v in calls)),"staticByteCoverage":True,"perSiteArgumentsProved":False,"controlFlowProved":False,"runtimeFlagZero":True,"runtimeGateRetained":True,"bodyRetained":True,"targetExecuted":False}
+    return {"textBytes":len(text),"instructions":len(ins),"syscallSites":1,"directSyscallNumberCandidates":len(calls),"candidateSyscallNumbers":sorted(set(v for _,v in calls)),"staticByteCoverage":True,"perSiteArgumentsProved":False,"controlFlowProved":False,"runtimeFlagZero":expected_runtime==0,"runtimeFlagValue":expected_runtime,"runtimeGateRetained":True,"bodyRetained":True,"targetExecuted":False}
 if __name__=="__main__":
     try:
-        need(len(sys.argv)==3)
-        raw=read_exact(sys.argv[1],262144);dis=read_exact(sys.argv[2],2*1024*1024)
-        print(json.dumps(disassembly(dis,*parse_elf(raw)),sort_keys=True,separators=(",",":"),allow_nan=False))
+        need(len(sys.argv)==4 and sys.argv[3] in ("0","1"))
+        expected_runtime=int(sys.argv[3])
+        raw=read_exact(sys.argv[1],15000);dis=read_exact(sys.argv[2],2*1024*1024)
+        print(json.dumps(disassembly(dis,*parse_elf(raw,expected_runtime),expected_runtime),sort_keys=True,separators=(",",":"),allow_nan=False))
     except BaseException:
         print("HUB_LL_FIXTURE_ELF_REFUSED")
         sys.exit(1)
