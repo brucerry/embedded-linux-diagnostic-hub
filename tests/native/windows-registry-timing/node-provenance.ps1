@@ -204,8 +204,16 @@ function NodeKbxSelect([byte[]]$raw,[string]$primary,[int]$expectedRecords){
   NeedNodeProof ($at -eq $raw.Length -and $records -eq $expectedRecords -and $null -ne $selected)
   return ,$selected
 }
-function NodeKeyblockPrimary([byte[]]$raw){
+# Exact observed local KBX keyblock roster, not a general trust-packet allowance.
+# Old-format CTB and body lengths only; no key/trust packet body is embedded.
+function NodeSelectedPacketRole([int]$index,[int]$head,[long]$length){
+  $headers=@(153,176,180,176,137,176,180,176,137,176,137,176,180,176,137,176,185,137,176)
+  $lengths=@(525,12,29,12,569,6,31,12,593,6,590,6,33,12,596,6,525,566,6)
+  NeedNodeProof ($index -ge 0 -and $index -lt 19 -and $head -eq $headers[$index] -and $length -eq $lengths[$index])
+}
+function NodeKeyblockPrimary([byte[]]$raw,[bool]$selectedExact=$false){
   NeedNodeProof ($raw.Length -ge 4 -and $raw.Length -le 8192)
+  if($selectedExact){NeedNodeProof ($raw.Length -eq 4180 -and (HashNodeBytes $raw) -ceq '87639b3cc21b7de6b233aa494b461328f4b012a3d696833a045908e620887a3e')}
   $at=0;$packets=0;$primary='';$signatures=0;$uids=0
   while($at -lt $raw.Length){
     NeedNodeProof ($packets -lt 128)
@@ -225,7 +233,9 @@ function NodeKeyblockPrimary([byte[]]$raw){
         default {throw 'node-provenance-refused'}
       }
     }
-    NeedNodeProof ($n -ge 1 -and $n -le $raw.Length-$at -and $tag -in @(2,6,13,14,17))
+    NeedNodeProof ($n -ge 1 -and $n -le $raw.Length-$at)
+    if($selectedExact){NodeSelectedPacketRole $packets $head $n}
+    else{NeedNodeProof ($tag -in @(2,6,13,14,17))}
     if($tag -eq 6){
       NeedNodeProof ($packets -eq 0 -and $primary -ceq '' -and $n -le 65535 -and $raw[$at] -eq 4)
       $framed=[byte[]]::new([int]$n+3);$framed[0]=153;$framed[1]=[byte]($n -shr 8);$framed[2]=[byte]($n -band 255)
@@ -237,6 +247,7 @@ function NodeKeyblockPrimary([byte[]]$raw){
     $at+=[int]$n;$packets++
   }
   NeedNodeProof ($at -eq $raw.Length -and $primary -cmatch '\A[A-F0-9]{40}\z' -and $signatures -gt 0 -and $uids -gt 0)
+  if($selectedExact){NeedNodeProof ($packets -eq 19 -and $signatures -eq 5 -and $uids -eq 3)}
   return $primary
 }
 function NodeSelectedRingHomeFacts([string]$gpgHomePath,[string]$leaf){
@@ -258,7 +269,7 @@ function NewNodeSelectedRing($owner,[string]$gpgHomePath,$heldKbx){
   $fp='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$block=NodeKbxSelect $raw $fp 31
   NeedNodeProof ($block.Length -eq 4180 -and (HashNodeBytes $block) -ceq '87639b3cc21b7de6b233aa494b461328f4b012a3d696833a045908e620887a3e')
   $owner.phase='node-signature-keyblock-primary'
-  NeedNodeProof ((NodeKeyblockPrimary $block) -ceq $fp)
+  NeedNodeProof ((NodeKeyblockPrimary $block $true) -ceq $fp)
   $owner.phase='node-signature-ring-create'
   $null=PlainNodePath $gpgHomePath $true;NeedNodeProof (@([IO.Directory]::EnumerateFileSystemEntries($gpgHomePath)).Count -eq 0)
   $leaf=Join-Path $gpgHomePath 'selected-release.gpg';NeedNodeProof (-not (Test-Path -LiteralPath $leaf) -and -not $owner.ringPending)

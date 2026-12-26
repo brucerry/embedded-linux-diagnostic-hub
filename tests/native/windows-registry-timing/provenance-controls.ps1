@@ -6,7 +6,7 @@ function Refuse($fn){$caught=$false;try{& $fn|Out-Null}catch{$caught=$true};Need
 try{
   $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'node-provenance.ps1')))
   $tok=$null;$err=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($raw,[ref]$tok,[ref]$err);Need ($err.Count -eq 0)
-  $names=@('NeedNodeProof','NodeKbxU16','NodeKbxU32','NodeKbxSelect','NodeKeyblockPrimary','ClassifyNodeSignatureFailure','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
+  $names=@('NeedNodeProof','HashNodeBytes','NodeKbxU16','NodeKbxU32','NodeKbxSelect','NodeSelectedPacketRole','NodeKeyblockPrimary','ClassifyNodeSignatureFailure','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
   $defs=[Collections.Generic.List[string]]::new()
   foreach($name in $names){
     $found=@($ast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
@@ -20,6 +20,17 @@ try{
   $packet=[byte[]]@(0x98,1,4,0xb4,1,65,0x88,1,1)
   $testfp=[Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([byte[]]@(153,0,1,4)))
   Need ((NodeKeyblockPrimary $packet) -ceq $testfp)
+  # Exact role-only synthetic controls: no actual key material or trust bytes.
+  $roles=@(@(153,525),@(176,12),@(180,29),@(176,12),@(137,569),@(176,6),@(180,31),@(176,12),@(137,593),@(176,6),@(137,590),@(176,6),@(180,33),@(176,12),@(137,596),@(176,6),@(185,525),@(137,566),@(176,6))
+  for($j=0;$j -lt $roles.Count;$j++){
+    NodeSelectedPacketRole $j $roles[$j][0] $roles[$j][1]
+    Refuse {NodeSelectedPacketRole $j ($roles[$j][0] -bxor 1) $roles[$j][1]}
+    Refuse {NodeSelectedPacketRole $j $roles[$j][0] ($roles[$j][1]+1)}
+  }
+  Refuse {NodeSelectedPacketRole -1 153 525}
+  Refuse {NodeSelectedPacketRole 19 176 6}
+  Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb0,1,0,0xb4,1,65,0x88,1,1))}
+  Refuse {NodeKeyblockPrimary $packet $true}
   Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65))}
   Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65,0x88,1,1,0x98,1,4))}
   Refuse {NodeKeyblockPrimary ([byte[]]@(0x98,1,4,0xb4,1,65,0x88,2,1))}
