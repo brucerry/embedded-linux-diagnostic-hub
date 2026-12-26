@@ -4,7 +4,7 @@ import hashlib,json,os,re,selectors,stat,struct,subprocess,sys,time
 OWNER_HOSTED_LL_FIXTURE_COMPILE_APPROVED=True
 REPO="brucerry/embedded-linux-diagnostic-hub"
 REPO_ID="1405501450"
-REF="refs/heads/ci/v060-landlock-unix-fixture-compile-20261226"
+REF="refs/heads/ci/v060-landlock-unix-fixture-compile-finite-20261226"
 FROZEN="25940ec4a53b9fc16b681b75ffb31ee156298476"
 FROZEN_TREE="4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9"
 SRC=("tests/fixtures/v060-landlock-unix-fixture.c",16731,"88ea812113f692799701de7127a86ffe9bf540ee8627ff37d41301cd0d5cfc88","51575c8c8442a4579fd38ea63ac26e11eeca4fb5")
@@ -50,12 +50,13 @@ def clean(fd):return not any(k.startswith("system.posix_acl") or k=="security.ca
 def remain(limit=None):
  if limit is None:limit=END
  need(limit is not None);v=min(limit,END)-time.monotonic();need(v>0);return v
-def run(argv,cap,seconds=10,stdin=None,cwd="/",env=ENV,allow_missing=False):
+def run(argv,cap,seconds=10,stdin=None,cwd="/",env=ENV,allow_missing=False,compile_diagnostic=False):
  # Direct known child only; bounded concurrent stdout/stderr, no shell/signals.
  global ACTIVE
  need(not ACTIVE and type(cap) is int and 0<cap<=4*1024**2 and
       type(seconds) is int and 0<seconds<=45 and type(argv) in (tuple,list) and
       bool(argv) and all(type(v) is str and "\0" not in v for v in argv) and argv[0].startswith("/"))
+ need(type(compile_diagnostic) is bool and (not compile_diagnostic or (PHASE=="compile-driver" and cap==4096 and seconds==30 and not allow_missing and "-Werror" in argv and "-S" in argv)))
  limit=min(END,time.monotonic()+seconds);remain(limit);ACTIVE=True
  try:
   p=subprocess.Popen(tuple(argv),stdin=subprocess.DEVNULL if stdin is None else stdin,
@@ -96,6 +97,15 @@ def run(argv,cap,seconds=10,stdin=None,cwd="/",env=ENV,allow_missing=False):
     raise Refused()
   need(not closure_error);ACTIVE=False
  need(p.returncode==code and all(s.closed for s in streams));remain(limit)
+ if compile_diagnostic:
+  # Exact bounded completed-child observation only; never emit compiler text or paths.
+  # Option suffix occurrences on GCC error lines, not inferred root cause or source line.
+  err=bytes(buf[1])
+  tags=(b"[-Werror=misleading-indentation]",b"[-Werror=unused-function]",b"[-Werror=unused-variable]",b"[-Werror=unused-parameter]",b"[-Werror=attributes]",b"[-Werror=return-type]",b"[-Werror=maybe-uninitialized]",b"[-Werror=uninitialized]",b"[-Werror=array-bounds]")
+  lines=[x for x in err.splitlines() if b": error: " in x or b": fatal error: " in x]
+  counts=[sum(x.rstrip().endswith(t) for x in lines) for t in tags]
+  status="zero" if code==0 else "one" if code==1 else "other-positive" if code>0 else "signal"
+  print("HUB_LL_FIXTURE_COMPILER_RETIRED status="+status+" stdout="+str(len(buf[0]))+" stderr="+str(len(err))+" errorLines="+str(len(lines))+" knownOptions="+",".join(str(x) for x in counts)+" otherErrorLines="+str(len(lines)-sum(counts)),flush=True)
  if allow_missing and code==1:
   need(len(argv)==3 and argv[0]=="/usr/bin/dpkg-query" and argv[1]=="-S" and
        not buf[0] and bytes(buf[1])==("dpkg-query: no path found matching pattern "+argv[2]+"\n").encode("ascii"))
@@ -381,10 +391,12 @@ def main():
   st=os.lstat(stage);need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o700 and not os.listdir(stage))
   os.umask(0o077)
   env=dict(ENV,HOME=stage,TMPDIR=stage,TZ="UTC")
-  PHASE="compile-source"
+  PHASE="compile-precheck"
   stock_recheck();need(local_source(src,*SRC[1:])==i)
+  PHASE="compile-driver"
   compile_cmd=(cc,"-std=gnu11","-O2","-ffreestanding","-fno-builtin","-fno-stack-protector","-fno-pie","-fno-pic","-fno-asynchronous-unwind-tables","-fno-unwind-tables","-fno-tree-loop-distribute-patterns","-fno-stack-clash-protection","-fcf-protection=none","-fno-ident","-mno-sse","-mno-mmx","-msoft-float","-Wall","-Wextra","-Werror","-nostdinc","-DHUB_LL_FIXTURE_SOURCE_ADMITTED=1","-DHUB_LL_FIXTURE_RUNTIME_ADMITTED=0","-S",src,"-o","fixture.s")
-  need(run(compile_cmd,4096,30,cwd=stage,env=env)==b"")
+  need(run(compile_cmd,4096,30,cwd=stage,env=env,compile_diagnostic=True)==b"")
+  PHASE="compile-assembly-readback"
   assembly=local_output(stage+"/fixture.s",524288,0o600)
   PHASE="assemble"
   stock_recheck();need(local_source(src,*SRC[1:])==i)
