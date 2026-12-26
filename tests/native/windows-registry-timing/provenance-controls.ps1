@@ -89,6 +89,24 @@ try{
     "bde54a359b563133baa3338f02d2b0d54e7d9cc7d3a9ef6b33ee72936c12ed2a  node-v24.22.0-win-x64.7z`n"+
     "ba93f9a70bd86fce3ebbb39ec758501458453467aa92a34a0a3602d1e3fc2b9c  win-x64/node.exe`n")
   ParseNodeShas $shas
+  # Complete exact final row at EOF is equivalent to one final LF/CRLF.
+  $atEof=$shas.Substring(0,$shas.Length-1)
+  ParseNodeShas $atEof
+  ParseNodeShas ($atEof.Replace("`n","`r`n"))
+  ParseNodeShas ($shas.Replace("`n","`r`n"))
+  Refuse {ParseNodeShas ($atEof.Substring(0,$atEof.Length-1))}
+  Refuse {ParseNodeShas ($atEof+' trailing')}
+  Refuse {ParseNodeShas ($atEof+"`r")}
+  Refuse {ParseNodeShas ($atEof+"`t")}
+  Refuse {ParseNodeShas ($shas+"`n")}
+  Refuse {ParseNodeShas ($shas+$atEof)}
+  $limit=$shas
+  for($r=0;$r -lt 124;$r++){$limit+=('0'*64)+'  synthetic-'+$r+".txt`n"}
+  ParseNodeShas $limit
+  ParseNodeShas ($limit.Substring(0,$limit.Length-1))
+  $over=$limit+('0'*64)+"  synthetic-over.txt`n"
+  Refuse {ParseNodeShas $over}
+  Refuse {ParseNodeShas ($over.Substring(0,$over.Length-1))}
   Refuse {ParseNodeShas ($shas+$shas)}
   Refuse {ParseNodeShas ($shas.Replace('f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3',('0'*64)))}
   Refuse {ParseNodeShas ($shas.Replace('  win-x64/node.exe',' *win-x64/node.exe'))}

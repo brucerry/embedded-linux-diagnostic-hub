@@ -180,11 +180,14 @@ function ParseNodeSignatureStatus([string]$status,$owner=$null){
 }
 function ParseNodeShas([string]$text,$owner=$null){
   if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-count'}
-  $lines=$text.Replace("`r`n","`n").Split("`n");NeedNodeProof ($lines.Count -ge 3 -and $lines.Count -le 128)
-  if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-final'}
-  NeedNodeProof ($lines[-1] -ceq '')
+  $lines=$text.Replace("`r`n","`n").Split("`n")
+  # A complete final record may end at EOF; the cleartext signature separator
+  # before the armor is not itself signed text (RFC 9580 section 7.1).
+  $last=$lines.Count-1
+  if($lines[-1] -ceq ''){$last--}
+  NeedNodeProof ($last -ge 1 -and $last -le 126)
   $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-  foreach($l in $lines[0..($lines.Count-2)]){
+  foreach($l in $lines[0..$last]){
     if($null -ne $owner){$owner.phase='node-signature-clear-shas-row-grammar'}
     NeedNodeProof ($l -cmatch '\A([a-f0-9]{64})  ([A-Za-z0-9._/-]+)\z')
     if($null -ne $owner){$owner.phase='node-signature-clear-shas-row-unique'}
