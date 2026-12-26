@@ -15,6 +15,9 @@ using Microsoft.Win32.SafeHandles;
 
 public static class HubNtdllNamedStockObservation {
  static readonly bool NtdllNamedObservationApproved=true;
+ const int EntryWindowBytes=32;
+ const string ObservedNamedSHA="f47edd6fd2263b2d0336b4e0d37e4ff28c1186e4345befbb5dda2998884858cf";
+ const int ObservedNamedBytes=2541760;
  const int FileAttributeTagInfo=9,FileIdInfo=18;
  const uint VolumeNameGuid=1,ReadAttributes=0x80,ShareRead=1,OpenExisting=3,BackupSemantics=0x02000000,OpenReparsePoint=0x00200000,ReadGeneric=0x80000000;
  const long ImageCap=67108864;
@@ -88,13 +91,17 @@ public static class HubNtdllNamedStockObservation {
  }
  static Owner retained;
  static int attempted;
+ public static string EntryPhase {get;private set;}="prior-custody";
  public static bool Parked {get{return retained!=null&&retained.Parked;}}
  static Owner Current(){Need(retained!=null&&!retained.Parked);return retained;}
  public sealed class Row {
   public readonly string NamedSHA256,SignatureCategory,SignerSHA256,PublisherFacts;
   public readonly long Bytes;
+  public readonly string EntryConfigFacts;
+  public readonly bool EntryWindow32ExactTwice;
   public readonly bool Amd64Native,EmbeddedCertificate,NamedPhysicalEquivalent,ModulePathCorrespondence,ExportAddressCorrespondence,SelectedSignatureWindowsTrusted,CatalogProved,LoadedBytesProved,RoleAdmitted;
-  internal Row(string sha,long bytes,bool embedded,Observation sig){
+  internal Row(string sha,long bytes,bool embedded,Observation sig,string configFacts){
+   EntryWindow32ExactTwice=true;EntryConfigFacts=configFacts;
    NamedSHA256=sha;Bytes=bytes;Amd64Native=true;EmbeddedCertificate=embedded;NamedPhysicalEquivalent=true;ModulePathCorrespondence=true;ExportAddressCorrespondence=true;
    SignatureCategory=sig.Category;SignerSHA256=sig.SignerSHA256;PublisherFacts=sig.PublisherFacts;SelectedSignatureWindowsTrusted=sig.SelectedSignatureWindowsTrusted;
    CatalogProved=false;LoadedBytesProved=false;RoleAdmitted=false;
@@ -423,6 +430,102 @@ public static class HubNtdllNamedStockObservation {
    Map(h,selected,1,true,b.Length,out unused);return selected;
   }
  }
+ // Exact x64 MEMORY_BASIC_INFORMATION native layout from pinned Microsoft winnt.h; checked before first query.
+ [StructLayout(LayoutKind.Explicit,Size=48)] struct EntryMbi {
+  [FieldOffset(0)] public IntPtr BaseAddress;
+  [FieldOffset(8)] public IntPtr AllocationBase;
+  [FieldOffset(16)] public uint AllocationProtect;
+  [FieldOffset(20)] public ushort PartitionId;
+  [FieldOffset(24)] public UIntPtr RegionSize;
+  [FieldOffset(32)] public uint State;
+  [FieldOffset(36)] public uint Protect;
+  [FieldOffset(40)] public uint Type;
+ }
+ [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)]
+ static extern UIntPtr VirtualQuery(IntPtr address,out EntryMbi info,UIntPtr size);
+ [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)]
+ [return:MarshalAs(UnmanagedType.Bool)] static extern bool ReadProcessMemory(IntPtr process,IntPtr address,[Out] byte[] bytes,UIntPtr size,out UIntPtr read);
+ static bool Overlap(long a,long n,long b,long m){return a<b+m&&a+n>b;}
+ static uint RawDirectoryOffset(byte[] raw,int index){
+  Need(index>=0&&index<16);
+  uint pe=U32(raw,60);Need(pe>=64&&pe<=(uint)(raw.Length-264)&&U32(raw,(int)pe)==0x4550);
+  int optional=checked((int)pe+24);Need(U16(raw,optional)==0x20b&&U16(raw,(int)pe+20)==240&&U32(raw,optional+108)==16);
+  return (uint)(optional+112+index*8);
+ }
+ static void StrictDirectory(byte[] raw,PEHeaders h,int index,out uint rva,out uint size){
+  int at=(int)RawDirectoryOffset(raw,index);rva=U32(raw,at);size=U32(raw,at+4);
+  Need((rva==0)==(size==0));
+  if(size>0){long limit=index==4?raw.Length:h.PEHeader.SizeOfImage;Need((long)rva+size<=limit);}
+ }
+ static bool ReadOnlyData(PEHeaders h,uint rva,int size){
+  foreach(var sec in h.SectionHeaders){
+   if(rva>=sec.VirtualAddress&&(long)rva+size<=(long)sec.VirtualAddress+Math.Min(sec.VirtualSize,sec.SizeOfRawData))
+    return ((uint)sec.SectionCharacteristics&0xe0000000U)==0x40000000U;
+  }
+  return false;
+ }
+ static void StrictEntryRelocations(byte[] raw,PEHeaders h,uint selected){
+  uint rva,size;StrictDirectory(raw,h,5,out rva,out size);
+  if(size==0)return;
+  Need(size<=4194304&&ReadOnlyData(h,rva,(int)size));int avail;int at=Map(h,rva,(int)size,false,raw.Length,out avail),end=checked(at+(int)size);
+  uint expRva,expSize;StrictDirectory(raw,h,0,out expRva,out expSize);Need(!Overlap(rva,size,expRva,expSize));
+  int blocks=0,entries=0;long lastPage=-1,lastEnd=-1;
+  while(at<end){
+   Need(++blocks<=1024&&at<=end-8&&(at%4)==0);
+   uint page=U32(raw,at),block=U32(raw,at+4);
+   Need(page%4096==0&&page>lastPage&&page<h.PEHeader.SizeOfImage&&block>=8&&block%4==0&&block<=(uint)(end-at));lastPage=page;
+   int stop=checked(at+(int)block);at+=8;
+   while(at<stop){
+    Need(++entries<=524288);ushort entry=U16(raw,at);at+=2;int type=entry>>12;if(type==0)continue;
+    Need(type==10);long target=(long)page+(entry&0xfff);Need(target>0&&target+8<=h.PEHeader.SizeOfImage&&target>=lastEnd);
+    Map(h,(uint)target,8,false,raw.Length,out avail);Need(!Overlap(target,8,selected,EntryWindowBytes));lastEnd=target+8;
+   }
+   Need(at==stop);
+  }
+  Need(at==end&&blocks>0);
+ }
+ static string ConfigEntryFacts(byte[] raw,PEHeaders h){
+  uint rva,size;StrictDirectory(raw,h,10,out rva,out size);
+  if(size==0)return "config-absent";
+  Need(size>=4&&size<=65536);int avail;int at=Map(h,rva,(int)size,false,raw.Length,out avail);uint form=U32(raw,at);Need(form>=4&&form<=size);
+  // Exact published IMAGE_LOAD_CONFIG_DIRECTORY64 known prefix. Unknown/truncated versions are observations, never absence or admission.
+  if(form<244||form>328)return "config-fields-unknown";
+  bool dynamic=U32(raw,at+192)!=0||U32(raw,at+196)!=0||U32(raw,at+224)!=0||U16(raw,at+228)!=0;
+  bool hot=U32(raw,at+240)!=0;
+  return "config-dynamic-"+(dynamic?"nonzero":"zero")+"-hotpatch-"+(hot?"nonzero":"zero");
+ }
+ static int ExactEntryRaw(byte[] raw,uint rva,out string facts){
+  using(var m=new MemoryStream(raw,false))using(var pe=new PEReader(m,PEStreamOptions.LeaveOpen)){
+   var h=pe.PEHeaders;ValidateSections(h,raw.Length);
+   int avail;int at=Map(h,rva,EntryWindowBytes,true,raw.Length,out avail);int found=0;
+   foreach(var sec in h.SectionHeaders){
+    if(rva>=sec.VirtualAddress&&(long)rva+EntryWindowBytes<=(long)sec.VirtualAddress+Math.Min(sec.VirtualSize,sec.SizeOfRawData)){
+     Need(++found==1&&((uint)sec.SectionCharacteristics&0xe0000020U)==0x60000020U);
+    }
+   }
+   Need(found==1);
+   for(int i=0;i<16;i++){uint d,n;StrictDirectory(raw,h,i,out d,out n);if(n>0)Need(!Overlap(i==4?at:rva,EntryWindowBytes,d,n));}
+   EntryPhase="entry-reloc";StrictEntryRelocations(raw,h,rva);EntryPhase="entry-config";facts=ConfigEntryFacts(raw,h);return at;
+  }
+ }
+ static bool EntryRegion(IntPtr module,IntPtr address,out EntryMbi row){
+  Need(Marshal.SizeOf<EntryMbi>()==48&&Marshal.OffsetOf<EntryMbi>("PartitionId").ToInt32()==20&&Marshal.OffsetOf<EntryMbi>("RegionSize").ToInt32()==24&&Marshal.OffsetOf<EntryMbi>("Type").ToInt32()==40);
+  var count=VirtualQuery(address,out row,new UIntPtr(48));
+  ulong baseAt=unchecked((ulong)row.BaseAddress.ToInt64()),entry=unchecked((ulong)address.ToInt64()),length=row.RegionSize.ToUInt64();
+  return count.ToUInt64()==48&&row.AllocationBase==module&&row.State==0x1000&&row.Type==0x1000000&&row.Protect==0x20&&length>=EntryWindowBytes&&entry>=baseAt&&entry-baseAt<=length-EntryWindowBytes&&baseAt<=ulong.MaxValue-length&&entry<=ulong.MaxValue-EntryWindowBytes;
+ }
+ static bool SameRegion(EntryMbi a,EntryMbi b){
+  return a.BaseAddress==b.BaseAddress&&a.AllocationBase==b.AllocationBase&&a.AllocationProtect==b.AllocationProtect&&a.PartitionId==b.PartitionId&&a.RegionSize==b.RegionSize&&a.State==b.State&&a.Protect==b.Protect&&a.Type==b.Type;
+ }
+ static void ExactEntryRead(Owner o,byte[] raw,int at){
+  EntryPhase="entry-page-before";EntryMbi before,after;Need(EntryRegion(o.Module,o.Export,out before));
+  var observed=new byte[EntryWindowBytes];UIntPtr read;
+  EntryPhase="entry-read";bool ok=ReadProcessMemory(GetCurrentProcess(),o.Export,observed,new UIntPtr((uint)EntryWindowBytes),out read);
+  Need(ok&&read.ToUInt64()==EntryWindowBytes);
+  EntryPhase="entry-page-after";Need(EntryRegion(o.Module,o.Export,out after)&&SameRegion(before,after));
+  EntryPhase="entry-bytes";Need(observed.AsSpan().SequenceEqual(raw.AsSpan(at,EntryWindowBytes)));EntryPhase="prior-custody";
+  // Only the exact byte result is used; no bytes or address leave the owner.
+ }
  static string ModuleName(IntPtr h,bool mapped){
   Need(Valid(h));var b=new StringBuilder(1024);
   uint n=mapped?K32GetMappedFileNameW(GetCurrentProcess(),h,b,(uint)b.Capacity):GetModuleFileNameW(h,b,(uint)b.Capacity);
@@ -458,14 +561,16 @@ public static class HubNtdllNamedStockObservation {
    o.Stream=new FileStream(o.Handle,FileAccess.Read);
    byte[] id=Identity(o.Handle,false);string final=Final(o.Handle),volume=Volume(RootOf(path)),nt=NtFileName(o.Handle);
    Need(FinalMatches(final,path,volume));SameFresh(o.Handle,path,final,volume,id,false);
-   long bytes=o.Stream.Length;byte[] raw=ReadImage(o.Stream,bytes);string sha=Hex(SHA256.HashData(raw));
+   EntryPhase="exact-named-pin";long bytes=o.Stream.Length;Need(bytes==ObservedNamedBytes);byte[] raw=ReadImage(o.Stream,bytes);string sha=Hex(SHA256.HashData(raw));Need(Eq(sha,ObservedNamedSHA));EntryPhase="prior-custody";
    Stable(o.Stream,path,final,id,bytes,sha);
    int imageSize;bool embedded;uint rva=ExportRva(raw,out imageSize,out embedded);
+   EntryPhase="entry-raw";string configFacts;int entryAt=ExactEntryRaw(raw,rva,out configFacts);EntryPhase="prior-custody";
    // Each already-loaded reference is provisionally owned in the retained ledger before predicates.
    bool acquired=GetModuleHandleExW(0,path,out o.Module);o.ModuleOwned=acquired&&Valid(o.Module);Need(o.ModuleOwned);
    o.Export=GetProcAddress(o.Module,"NtCreateFile");Need(Valid(o.Export));
    acquired=GetModuleHandleExAddress(4,o.Export,out o.AddressModule);o.AddressOwned=acquired&&Valid(o.AddressModule);Need(o.AddressOwned&&o.AddressModule==o.Module);
    ModuleCheck(o.Module,o.AddressModule,o.Export,o.Stream,path,final,volume,id,nt,rva,imageSize);RecheckDirs(o.Pins);
+   ExactEntryRead(o,raw,entryAt);ModuleCheck(o.Module,o.AddressModule,o.Export,o.Stream,path,final,volume,id,nt,rva,imageSize);
    o.Stream.Position=0;Observation sig;
    if(embedded){
     sig=ObserveSignature(path,o.Handle,sha);
@@ -475,7 +580,8 @@ public static class HubNtdllNamedStockObservation {
     sig=new Observation("embedded-absent-skipped","",false,false);
    }
    Stable(o.Stream,path,final,id,bytes,sha);ModuleCheck(o.Module,o.AddressModule,o.Export,o.Stream,path,final,volume,id,nt,rva,imageSize);RecheckDirs(o.Pins);
-   var row=new Row(sha,bytes,embedded,sig);
+   ExactEntryRead(o,raw,entryAt);Stable(o.Stream,path,final,id,bytes,sha);ModuleCheck(o.Module,o.AddressModule,o.Export,o.Stream,path,final,volume,id,nt,rva,imageSize);RecheckDirs(o.Pins);
+   var row=new Row(sha,bytes,embedded,sig,configFacts);
    // Known normal retirement only. Managed Dispose/IsClosed is not independent native CloseHandle success proof.
    // On any contradiction/failure stop immediately and park remaining owned state.
    Need(o.AddressOwned&&FreeLibrary(o.AddressModule));o.AddressOwned=false;o.AddressModule=IntPtr.Zero;

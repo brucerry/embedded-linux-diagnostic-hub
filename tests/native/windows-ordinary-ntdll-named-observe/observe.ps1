@@ -23,7 +23,7 @@ function ReadBounded([string]$p,[long]$cap,[bool]$keep=$false){
   $before=[IO.FileInfo]::new($p);Need ($before.Exists -and $before.Length -gt 0 -and $before.Length -le $cap)
   $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   $h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
-  $m=$null;if($keep){Need ($cap -le 65536);$m=[IO.MemoryStream]::new()}
+  $m=$null;if($keep){Need ($cap -le 2097152);$m=[IO.MemoryStream]::new()}
   try{
     Need ($stream.Length -eq $before.Length)
     $buf=[byte[]]::new(65536);$at=[long]0
@@ -65,15 +65,16 @@ function HashHeld($stream,[long]$n){
     return [Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
   }finally{$h.Dispose()}
 }
-function HoldOne([string]$key,[string]$p){
+function HoldOne([string]$key,[string]$p,[long]$cap=268435456){
+  Need ($cap -gt 0 -and $cap -le 268435456)
   Need ($held.Count -lt 256 -and -not $held.ContainsKey($key))
   PlainPath $p $false;$i=[IO.FileInfo]::new($p)
-  Need ($i.Exists -and $i.Length -gt 0 -and $i.Length -le 268435456 -and $budget.total -le 536870912-$i.Length)
+  Need ($i.Exists -and $i.Length -gt 0 -and $i.Length -le $cap -and $budget.total -le 536870912-$i.Length)
   $stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   try{
     $sha=HashHeld $stream $i.Length
     PlainPath $p $false;$j=[IO.FileInfo]::new($p);Need ($j.Length -eq $i.Length -and $j.LastWriteTimeUtc -eq $i.LastWriteTimeUtc)
-    $held.Add($key,[pscustomobject]@{path=$p;stream=$stream;bytes=$i.Length;sha=$sha;stamp=$i.LastWriteTimeUtc})
+    $held.Add($key,[pscustomobject]@{path=$p;stream=$stream;bytes=$i.Length;sha=$sha;stamp=$i.LastWriteTimeUtc;cap=$cap})
     $budget.total+=$i.Length
   }catch{$stream.Dispose();throw}
 }
@@ -83,7 +84,7 @@ function RefRoster([string]$dir){
   $folded=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   foreach($p in [IO.Directory]::EnumerateFileSystemEntries($dir)){
     $name=[IO.Path]::GetFileName($p)
-    Need ($map.Count -lt 248 -and $name -cmatch '\A[A-Za-z0-9._-]{5,128}\.dll\z' -and $folded.Add($name) -and $p -ceq [IO.Path]::Combine($dir,$name))
+    Need ($map.Count -lt 246 -and $name -cmatch '\A[A-Za-z0-9._-]{5,128}\.dll\z' -and $folded.Add($name) -and $p -ceq [IO.Path]::Combine($dir,$name))
     PlainPath $p $false;$map.Add($name,$p)
   }
   Need ($map.Count -gt 0)
@@ -95,7 +96,7 @@ function RecheckHeld($refMap,[string]$dir){
   foreach($name in $refMap.Keys){Need ($now.ContainsKey($name) -and $now[$name] -ceq $refMap[$name])}
   foreach($x in $held.Values){
     Need ((HashHeld $x.stream $x.bytes) -ceq $x.sha)
-    $v=ReadBounded $x.path 268435456
+    $v=ReadBounded $x.path $x.cap
     $i=[IO.FileInfo]::new($x.path)
     Need ($v.bytes -eq $x.bytes -and $v.sha -ceq $x.sha -and $i.LastWriteTimeUtc -eq $x.stamp)
   }
@@ -115,9 +116,29 @@ try{
   $sourcePath=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-ntdll-named-observe','HubNtdllNamedStockObservation.cs')
   HoldOne 'src/signature-helper' $sourcePath
   $v=ReadBounded $sourcePath 65536 $true
-  Need ($v.bytes -eq 36355 -and $v.sha -ceq '7524649cfc5fa27739de50b98b30cb0e54afbd87faede4b0bd35f2f917134ce6' -and $v.sha -ceq $held['src/signature-helper'].sha)
+  Need ($v.bytes -eq 43733 -and $v.sha -ceq 'bcee25a08cd582c7b8c9904b370a740d07120bec78791f3bd120834aeeb14816' -and $v.sha -ceq $held['src/signature-helper'].sha)
   $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
   Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool NtdllNamedObservationApproved=true;$').Count -eq 1)
+  $phase='sdk-entry-abi'
+  $sdk='C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\um'
+  $texts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+  $original=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+  foreach($name in @('winnt.h','memoryapi.h')){
+    $sdkPath=[IO.Path]::Combine($sdk,$name);HoldOne ('sdk/'+$name) $sdkPath 2097152
+    $sv=ReadBounded $sdkPath 2097152 $true;Need ($sv.sha -ceq $held['sdk/'+$name].sha -and $sv.bytes -eq $held['sdk/'+$name].bytes)
+    $st=[Text.UTF8Encoding]::new($false,$true).GetString($sv.raw);$original.Add($name,$st)
+    $texts.Add($name,([Regex]::Replace([Regex]::Replace($st,'//[^\r\n]*',''),'\s+',' ').Trim()))
+  }
+  # The exact public SDK declaration sequence is matched against the held actual installed header.
+  # This is structural ABI evidence, not SDK package signature or loader provenance.
+  Need ([Regex]::Matches($texts['winnt.h'],[Regex]::Escape('typedef struct _MEMORY_BASIC_INFORMATION { PVOID BaseAddress; PVOID AllocationBase; DWORD AllocationProtect; #if defined (_WIN64) WORD PartitionId; #endif SIZE_T RegionSize; DWORD State; DWORD Protect; DWORD Type; } MEMORY_BASIC_INFORMATION, *PMEMORY_BASIC_INFORMATION;')).Count -eq 1)
+  Need ([Regex]::Matches($texts['winnt.h'],[Regex]::Escape('typedef struct _IMAGE_LOAD_CONFIG_CODE_INTEGRITY { WORD Flags; WORD Catalog; DWORD CatalogOffset; DWORD Reserved; } IMAGE_LOAD_CONFIG_CODE_INTEGRITY, *PIMAGE_LOAD_CONFIG_CODE_INTEGRITY;')).Count -eq 1)
+  Need ([Regex]::Matches($texts['winnt.h'],[Regex]::Escape('typedef struct _IMAGE_LOAD_CONFIG_DIRECTORY64 { DWORD Size; DWORD TimeDateStamp; WORD MajorVersion; WORD MinorVersion; DWORD GlobalFlagsClear; DWORD GlobalFlagsSet; DWORD CriticalSectionDefaultTimeout; ULONGLONG DeCommitFreeBlockThreshold; ULONGLONG DeCommitTotalFreeThreshold; ULONGLONG LockPrefixTable; ULONGLONG MaximumAllocationSize; ULONGLONG VirtualMemoryThreshold; ULONGLONG ProcessAffinityMask; DWORD ProcessHeapFlags; WORD CSDVersion; WORD DependentLoadFlags; ULONGLONG EditList; ULONGLONG SecurityCookie; ULONGLONG SEHandlerTable; ULONGLONG SEHandlerCount; ULONGLONG GuardCFCheckFunctionPointer; ULONGLONG GuardCFDispatchFunctionPointer; ULONGLONG GuardCFFunctionTable; ULONGLONG GuardCFFunctionCount; DWORD GuardFlags; IMAGE_LOAD_CONFIG_CODE_INTEGRITY CodeIntegrity; ULONGLONG GuardAddressTakenIatEntryTable; ULONGLONG GuardAddressTakenIatEntryCount; ULONGLONG GuardLongJumpTargetTable; ULONGLONG GuardLongJumpTargetCount; ULONGLONG DynamicValueRelocTable; ULONGLONG CHPEMetadataPointer; ULONGLONG GuardRFFailureRoutine; ULONGLONG GuardRFFailureRoutineFunctionPointer; DWORD DynamicValueRelocTableOffset; WORD DynamicValueRelocTableSection; WORD Reserved2; ULONGLONG GuardRFVerifyStackPointerFunctionPointer; DWORD HotPatchTableOffset;')).Count -eq 1)
+  Need ([Regex]::Matches($texts['memoryapi.h'],[Regex]::Escape('SIZE_T WINAPI VirtualQuery( _In_opt_ LPCVOID lpAddress, _Out_writes_bytes_to_(dwLength,return) PMEMORY_BASIC_INFORMATION lpBuffer, _In_ SIZE_T dwLength );')).Count -eq 1)
+  Need ([Regex]::Matches($texts['memoryapi.h'],[Regex]::Escape('BOOL WINAPI ReadProcessMemory( _In_ HANDLE hProcess, _In_ LPCVOID lpBaseAddress, _Out_writes_bytes_to_(nSize,*lpNumberOfBytesRead) LPVOID lpBuffer, _In_ SIZE_T nSize, _Out_opt_ SIZE_T* lpNumberOfBytesRead );')).Count -eq 1)
+  foreach($macro in @('MEM_COMMIT=00001000','MEM_IMAGE=01000000','PAGE_EXECUTE_READ=20')){
+    $parts=$macro.Split('=');Need ([Regex]::Matches($original['winnt.h'],('(?m)^[ \t]*#define[ \t]+'+$parts[0]+'[ \t]+0x'+$parts[1]+'[ \t]*\r?$')).Count -eq 1)
+  }
   $phase='signature-provider'
   foreach($name in @('Microsoft.PowerShell.Commands.Utility.dll','System.Management.Automation.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','pwsh.dll','System.Private.CoreLib.dll')){HoldOne $name ([IO.Path]::Combine($base,$name))}
   $refDir=[IO.Path]::Combine($base,'ref');$refMap=RefRoster $refDir
@@ -151,6 +172,7 @@ try{
   $phase='named-file-module-export-observe'
   $invoked=$true;$row=$sigType::ObserveDormant()
   Need ($null -ne $row -and $row.NamedSHA256 -cmatch '\A[a-f0-9]{64}\z' -and $row.Bytes -gt 0 -and $row.Bytes -le 67108864 -and $row.Amd64Native -and $row.NamedPhysicalEquivalent -and $row.ModulePathCorrespondence -and $row.ExportAddressCorrespondence -and -not $row.CatalogProved -and -not $row.LoadedBytesProved -and -not $row.RoleAdmitted)
+  Need ($row.Bytes -eq 2541760 -and $row.NamedSHA256 -ceq 'f47edd6fd2263b2d0336b4e0d37e4ff28c1186e4345befbb5dda2998884858cf' -and $row.EntryWindow32ExactTwice -and $row.EntryConfigFacts -cmatch '\A(config-absent|config-fields-unknown|config-dynamic-(zero|nonzero)-hotpatch-(zero|nonzero))\z')
   Need ($row.SignatureCategory -cin @('microsoft-chain-observed','other-publisher-or-chain','selected-signer-ambiguous','unsigned','revocation-unverified','root-untrusted','digest-invalid','other-refused','embedded-absent-skipped'))
   Need ($row.SignerSHA256 -cmatch '\A([a-f0-9]{64})?\z' -and $row.PublisherFacts -cmatch '\A[A-Za-z0-9-]{0,400}\z')
   if(-not $row.EmbeddedCertificate){Need ($row.SignatureCategory -ceq 'embedded-absent-skipped' -and -not $row.SelectedSignatureWindowsTrusted -and $row.SignerSHA256.Length -eq 0 -and $row.PublisherFacts.Length -eq 0)}
@@ -160,8 +182,8 @@ try{
   else{Need (-not $row.SelectedSignatureWindowsTrusted -and $row.SignerSHA256.Length -eq 0)}
   $phase='closure';RecheckHeld $refMap $refDir
   Need ((SetDigest $held 'HUB-NTDLL-NAMED-OBSERVATION-HELPER-V1') -ceq $compilerDigest)
-  [Console]::WriteLine('::notice title=HUB_NTDLL_NAMED_OBSERVATION::bytes='+$row.Bytes.ToString([Globalization.CultureInfo]::InvariantCulture)+' sha='+$row.NamedSHA256+' amd64Native=true embedded='+[int]$row.EmbeddedCertificate+' namedPhysical=true modulePath=true exportAddress=true selectedTrust='+[int]$row.SelectedSignatureWindowsTrusted+' category='+$row.SignatureCategory+' signer='+$row.SignerSHA256+' facts='+$row.PublisherFacts+' catalog=false loadedBytes=false role=false release=false')
-  [Console]::WriteLine('HUB_NTDLL_NAMED_OBSERVATION_OK ntCall=false catalog=false loadedBytes=false role=false release=false')
+  [Console]::WriteLine('::notice title=HUB_NTDLL_NAMED_OBSERVATION::bytes='+$row.Bytes.ToString([Globalization.CultureInfo]::InvariantCulture)+' sha='+$row.NamedSHA256+' amd64Native=true embedded='+[int]$row.EmbeddedCertificate+' namedPhysical=true modulePath=true exportAddress=true selectedTrust='+[int]$row.SelectedSignatureWindowsTrusted+' category='+$row.SignatureCategory+' signer='+$row.SignerSHA256+' facts='+$row.PublisherFacts+' entryWindow32ExactTwice=true entryNoStaticRelocOverlap=true entryPageNonwriteExec=true config='+$row.EntryConfigFacts+' wholeFunction=false catalog=false loadedBytes=false role=false release=false')
+  [Console]::WriteLine('HUB_NTDLL_NAMED_OBSERVATION_OK entryWindow32ExactTwice=true ntCall=false catalog=false loadedBytes=false role=false release=false')
   exit 0
 }catch{
   # On uncertain native owner state retain the exact provider/source streams as well; no forced release/retry.
@@ -169,5 +191,6 @@ try{
     try{$parked=($null -eq $sigType -or $sigType::Parked)}catch{$parked=$true}
     if($parked){$global:HubNtdllNamedObservationProviderPark=$held}
   }
-  [Console]::WriteLine('HUB_NTDLL_NAMED_OBSERVATION_REFUSED phase='+$phase+' parked='+[int]$parked);exit 1
+  $entry='not-invoked';if($invoked){try{$candidate=$sigType::EntryPhase;if($candidate -cin @('prior-custody','exact-named-pin','entry-raw','entry-reloc','entry-config','entry-page-before','entry-read','entry-page-after','entry-bytes')){$entry=$candidate}else{$entry='unknown'}}catch{$entry='unknown'}}
+  [Console]::WriteLine('HUB_NTDLL_NAMED_OBSERVATION_REFUSED phase='+$phase+' entry='+$entry+' parked='+[int]$parked);exit 1
 }finally{if(-not $parked){foreach($x in $held.Values){$x.stream.Dispose()}}}
