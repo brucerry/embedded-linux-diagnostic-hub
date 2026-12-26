@@ -375,3 +375,260 @@ function ReleaseNpmDataOnly($a){
   foreach($r in $d.archives.Values){$r.stream.Dispose();NeedNodeProof ($r.handle.IsClosed)}
   $d.pending=$false;CheckNpmDataOnly $a $false
 }
+
+# Independent bounded decompressed physical TAR verifier for exact held npm
+# cache archives. No package code, tar program, extraction, or name rewrite.
+function NpmTarRead($a,$context,[byte[]]$buf,[int]$count,[bool]$eofAllowed){
+  NeedNodeProof ($count -gt 0 -and $count -le $buf.Length)
+  $at=0
+  while($at -lt $count){
+    BuildInputLive $a
+    $n=$context.gzip.Read($buf,$at,$count-$at)
+    if($n -eq 0){NeedNodeProof ($eofAllowed -and $at -eq 0);return 0}
+    NeedNodeProof ($n -gt 0 -and $n -le $count-$at -and $context.bytes -le 268435456-$n -and $a.owner.npmTarData.decoded -le 1073741824-$n)
+    $context.bytes+=$n;$a.owner.npmTarData.decoded+=$n;$at+=$n
+  }
+  return $at
+}
+function NpmTarZero([byte[]]$buf,[int]$offset,[int]$count){
+  NeedNodeProof ($offset -ge 0 -and $count -ge 0 -and $offset -le $buf.Length-$count)
+  for($i=$offset;$i -lt $offset+$count;$i++){if($buf[$i] -ne 0){return $false}}
+  return $true
+}
+function NpmTarAscii([byte[]]$buf,[int]$offset,[int]$count){
+  NeedNodeProof ($offset -ge 0 -and $count -gt 0 -and $offset -le $buf.Length-$count)
+  $n=0
+  while($n -lt $count -and $buf[$offset+$n] -ne 0){
+    NeedNodeProof ($buf[$offset+$n] -ge 32 -and $buf[$offset+$n] -le 126);$n++
+  }
+  NeedNodeProof (NpmTarZero $buf ($offset+$n) ($count-$n))
+  return [Text.Encoding]::ASCII.GetString($buf,$offset,$n)
+}
+function NpmTarOctal([byte[]]$buf,[int]$offset,[int]$count){
+  NeedNodeProof ($offset -ge 0 -and $count -gt 0 -and $offset -le $buf.Length-$count)
+  $i=$offset;$end=$offset+$count
+  while($i -lt $end -and $buf[$i] -eq 32){$i++}
+  $value=[long]0;$digits=0
+  while($i -lt $end -and $buf[$i] -ge 48 -and $buf[$i] -le 55){
+    NeedNodeProof ($value -le 536870911);$value=$value*8+($buf[$i]-48);$i++;$digits++
+  }
+  NeedNodeProof ($digits -gt 0 -and $i -lt $end)
+  while($i -lt $end){NeedNodeProof ($buf[$i] -eq 0 -or $buf[$i] -eq 32);$i++}
+  return $value
+}
+function NpmTarDirectory($m,[string]$rel,[bool]$explicit){
+  ValidateNodeZipName $rel
+  NeedNodeProof (-not $m.files.ContainsKey($rel))
+  if(-not $m.dirs.Contains($rel)){NeedNodeProof ($m.fold.Add($rel) -and $m.dirs.Add($rel))}
+  if($explicit){NeedNodeProof ($m.explicitDirs.Add($rel))}
+  NeedNodeProof ($m.files.Count+$m.dirs.Count -le 30000)
+}
+function ReadNpmPhysicalTar($a,$archive){
+  $owner=$a.owner;$d=$owner.npmTarData
+  CheckNpmArchiveRow $archive;BuildInputLive $a
+  NeedNodeProof (-not $d.pending -and $null -eq $d.context)
+  $owner.phase='npm-tar-gzip-open';$d.pending=$true
+  $context=[pscustomobject]@{gzip=$null;bytes=0L}
+  $d.context=$context;$archive.stream.Position=0
+  $context.gzip=[IO.Compression.GZipStream]::new($archive.stream,[IO.Compression.CompressionMode]::Decompress,$true)
+  $m=[pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);explicitDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);
+    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootSeen=$false}
+  try{
+    $header=[byte[]]::new(512);$buf=[byte[]]::new(65536)
+    while($true){
+      $owner.phase='npm-tar-header';NeedNodeProof ((NpmTarRead $a $context $header 512 $false) -eq 512)
+      if(NpmTarZero $header 0 512){
+        $owner.phase='npm-tar-end';NeedNodeProof ((NpmTarRead $a $context $header 512 $false) -eq 512 -and (NpmTarZero $header 0 512))
+        $tail=0
+        while($true){
+          # Each trailing physical record is exactly zero; bounded and EOF.
+          $n=NpmTarRead $a $context $header 512 $true
+          if($n -eq 0){break}
+          $tail+=$n;NeedNodeProof ($tail -le 1048576 -and (NpmTarZero $header 0 512))
+        }
+        break
+      }
+      $d.physicalRows++;NeedNodeProof ($d.physicalRows -le 60000)
+      $owner.phase='npm-tar-checksum'
+      $expected=NpmTarOctal $header 148 8;$sum=0L
+      for($i=0;$i -lt 512;$i++){if($i -ge 148 -and $i -lt 156){$sum+=32}else{$sum+=$header[$i]}}
+      NeedNodeProof ($sum -eq $expected)
+      $owner.phase='npm-tar-format'
+      NeedNodeProof ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar' -and $header[262] -eq 0 -and $header[263] -eq 48 -and $header[264] -eq 48 -and (NpmTarZero $header 500 12))
+      $owner.phase='npm-tar-type'
+      $type=[int]$header[156]
+      # Closed finite extension/type categories; no path or metadata exposed.
+      if($type -ne 0 -and $type -ne 48 -and $type -ne 53){
+        $owner.phase=switch($type){120{'npm-tar-type-pax-local'}103{'npm-tar-type-pax-global'}76{'npm-tar-type-gnu-longname'}75{'npm-tar-type-gnu-longlink'}49{'npm-tar-type-hardlink'}50{'npm-tar-type-symlink'}default{'npm-tar-type-other'}}
+        throw 'npm-tar-refused'
+      }
+      NeedNodeProof (NpmTarZero $header 157 100)
+      $isDir=$type -eq 53
+      $owner.phase='npm-tar-name'
+      $name=NpmTarAscii $header 0 100;$prefix=NpmTarAscii $header 345 155
+      NeedNodeProof ($name.Length -gt 0)
+      if($prefix -cne ''){$name=$prefix+'/'+$name}
+      $size=NpmTarOctal $header 124 12
+      $owner.phase='npm-tar-size'
+      NeedNodeProof ($size -ge 0 -and $size -le 134217728 -and (-not $isDir -or $size -eq 0))
+      if($isDir -and ($name -ceq 'package/' -or $name -ceq 'package')){
+        NeedNodeProof (-not $m.rootSeen);$m.rootSeen=$true;continue
+      }
+      $owner.phase='npm-tar-path'
+      NeedNodeProof ($name.StartsWith('package/',[StringComparison]::Ordinal))
+      $rel=$name.Substring(8)
+      if($isDir -and $rel.EndsWith('/')){$rel=$rel.Substring(0,$rel.Length-1)}
+      NeedNodeProof ($rel.Length -gt 0 -and -not $rel.EndsWith('/') -and $rel.Length -le 1024 -and
+        $rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+      ValidateNodeZipName $rel
+      $parts=$rel.Split('/');NeedNodeProof ($parts.Length -le 40)
+      for($i=1;$i -lt $parts.Length;$i++){NpmTarDirectory $m ($parts[0..($i-1)] -join '/') $false}
+      $owner.phase='npm-tar-member'
+      if($isDir){NpmTarDirectory $m $rel $true;continue}
+      NeedNodeProof ($m.fold.Add($rel) -and -not $m.files.ContainsKey($rel))
+      $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+      try{
+        $at=[long]0
+        while($at -lt $size){
+          $n=[int][Math]::Min($buf.Length,$size-$at);NeedNodeProof ((NpmTarRead $a $context $buf $n $false) -eq $n)
+          $hash.AppendData($buf,0,$n);$at+=$n
+        }
+        $sha=[Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+      }finally{$hash.Dispose()}
+      $padding=[int]((512-($size%512))%512)
+      if($padding -gt 0){$owner.phase='npm-tar-padding';NeedNodeProof ((NpmTarRead $a $context $buf $padding $false) -eq $padding -and (NpmTarZero $buf 0 $padding))}
+      $m.files.Add($rel,[pscustomobject]@{size=$size;sha=$sha})
+      NeedNodeProof ($m.files.Count -gt 0 -and $m.files.Count+$m.dirs.Count -le 30000)
+    }
+    NeedNodeProof ($m.files.Count -gt 0 -and $m.files.ContainsKey('package.json'))
+  }finally{
+    $context.gzip.Dispose();$context.gzip=$null;$archive.stream.Position=0;$d.context=$null;$d.pending=$false
+  }
+  CheckNpmArchiveRow $archive
+  return $m
+}
+function MatchNpmTarPackage($a,[string]$packageRel,$manifest,[bool]$hold){
+  $owner=$a.owner;$d=$owner.npmTarData;$npm=$owner.npmData
+  NpmPackagePath $packageRel;NeedNodeProof ($npm.present.ContainsKey($packageRel))
+  $root=Join-Path $npm.project ($packageRel.Replace('/','\'));$null=PlainNodePath $root $true
+  $seenFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($root)
+  while($pending.Count -gt 0){
+    BuildInputLive $a;$current=$pending.Pop();$null=PlainNodePath $current $true
+    foreach($path in [IO.Directory]::EnumerateFileSystemEntries($current)){
+      $owner.phase='npm-tar-installed-path'
+      $relative=[IO.Path]::GetRelativePath($root,$path).Replace('\','/');ValidateNodeZipName $relative
+      NeedNodeProof ([IO.Path]::GetFullPath($path) -ceq $path -and $path.StartsWith($root+'\',[StringComparison]::Ordinal))
+      $i=Get-Item -LiteralPath $path -Force
+      NeedNodeProof (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.FullName -ceq $path)
+      if($relative -ceq 'node_modules'){
+        # Only the exact separately admitted direct nested npm container is
+        # outside this package's tar; not arbitrary similarly named children.
+        NeedNodeProof ($i.PSIsContainer -and -not $manifest.dirs.Contains($relative) -and -not $manifest.files.ContainsKey($relative) -and
+          @($npm.present.Keys|Where-Object{$_.StartsWith($packageRel+'/node_modules/',[StringComparison]::Ordinal)}).Count -gt 0)
+        continue
+      }
+      if($i.PSIsContainer){
+        $owner.phase='npm-tar-installed-directory'
+        NeedNodeProof ($manifest.dirs.Contains($relative) -and $seenDirs.Add($relative));$pending.Push($path)
+        if($hold){$d.installedDirs++;NeedNodeProof ($d.installedDirs -le 30000)}
+      }else{
+        $owner.phase='npm-tar-installed-file'
+        NeedNodeProof ($manifest.files.ContainsKey($relative) -and $seenFiles.Add($relative))
+        $f=$manifest.files[$relative];NeedNodeProof ($i.Length -eq $f.size)
+        if($hold){
+          NeedNodeProof ($d.installedFiles -lt 60000 -and $d.installedBytes -le 1610612736-$f.size -and -not $d.heldByPath.ContainsKey($path))
+          $d.pending=$true
+          $row=HoldNodeProofFile $owner $path $f.size $f.sha 134217728
+          $d.heldByPath.Add($path,$row);$d.installedFiles++;$d.installedBytes+=$f.size;$d.pending=$false
+        }else{
+          NeedNodeProof ($d.heldByPath.ContainsKey($path));$row=$d.heldByPath[$path]
+          NeedNodeProof ($row.path -ceq $path -and $row.sha -ceq $f.sha -and $row.size -eq $f.size -and -not $row.handle.IsClosed -and -not $row.handle.IsInvalid)
+        }
+      }
+    }
+  }
+  $owner.phase='npm-tar-installed-roster'
+  NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
+}
+function ObserveNpmTarDataOnly($a){
+  $owner=$a.owner;$npm=$owner.npmData
+  NeedNodeProof ($npm.verified -and -not $npm.pending -and $null -eq $owner.npmTarData -and -not $owner.childPending -and -not $owner.released)
+  CheckNpmDataOnly $a $true;BuildInputLive $a
+  $d=[pscustomobject]@{pending=$false;context=$null;verified=$false;decoded=0L;physicalRows=0;installedFiles=0;installedDirs=0;installedBytes=0L;
+    manifests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    heldByPath=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)}
+  $owner.npmTarData=$d
+  foreach($rel in $npm.present.Keys){
+    BuildInputLive $a;$hex=NpmLockSRI $npm.present[$rel]
+    NeedNodeProof ($npm.archives.ContainsKey($hex))
+    if(-not $d.manifests.ContainsKey($hex)){$d.manifests.Add($hex,(ReadNpmPhysicalTar $a $npm.archives[$hex]))}
+    MatchNpmTarPackage $a $rel $d.manifests[$hex] $true
+  }
+  $owner.phase='npm-tar-roster'
+  NeedNodeProof ($d.manifests.Count -eq $npm.archives.Count -and $d.heldByPath.Count -eq $d.installedFiles -and $d.installedFiles -gt 0 -and -not $d.pending -and $null -eq $d.context)
+  $d.verified=$true
+  CheckNpmTarDataOnly $a
+}
+function CheckNpmTarContainerRoster($a){
+  $owner=$a.owner;$d=$owner.npmData;$project=$d.project;$hiddenPath=Join-Path $project 'node_modules\.package-lock.json'
+  $owner.phase='npm-tar-container-roster'
+  $containers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $bins=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach($rel in $d.present.Keys){
+    $container=NpmPackageContainer $rel;$name=NpmPackageName $rel
+    if(-not $containers.ContainsKey($container)){$containers.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+    NeedNodeProof ($containers[$container].Add($name))
+    $row=$d.present[$rel]
+    if($row.Contains('bin')){
+      if(-not $bins.ContainsKey($container)){$bins.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+      foreach($name in $row.bin.Keys){
+        NeedNodeProof ($name -cmatch '\A[A-Za-z0-9._-]+\z');ValidateNodeZipName $row.bin[$name]
+        $null=PlainNodePath (Join-Path $project (($rel+'/'+$row.bin[$name]).Replace('/','\'))) $false
+        foreach($suffix in @('','.cmd','.ps1')){$null=$bins[$container].Add($name+$suffix)}
+      }
+    }
+    $nested=$rel+'/node_modules'
+    if(Test-Path -LiteralPath (Join-Path $project ($nested.Replace('/','\')))){NeedNodeProof ($containers.ContainsKey($nested) -or @($d.present.Keys|Where-Object{$_.StartsWith($nested+'/',[StringComparison]::Ordinal)}).Count -gt 0)}
+  }
+  foreach($container in $containers.Keys){
+    $path=Join-Path $project ($container.Replace('/','\'));$null=PlainNodePath $path $true
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $binSeen=$false;$hiddenSeen=$false
+    foreach($member in [IO.Directory]::EnumerateFileSystemEntries($path)){
+      $name=[IO.Path]::GetFileName($member)
+      if($name -ceq '.package-lock.json'){
+        NeedNodeProof ($container -ceq 'node_modules' -and -not $hiddenSeen -and $member -ceq $hiddenPath);$hiddenSeen=$true;continue
+      }
+      if($name -ceq '.bin'){
+        NeedNodeProof (-not $binSeen -and $bins.ContainsKey($container));$binSeen=$true;$null=PlainNodePath $member $true
+        $shims=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        # Generated shim names/regular file bounds only; never invoke them.
+        foreach($shim in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $i=PlainNodePath $shim $false;$sn=[IO.Path]::GetFileName($shim)
+          NeedNodeProof ($bins[$container].Contains($sn) -and $shims.Add($sn) -and $i.Length -gt 0 -and $i.Length -le 16384)
+        }
+        NeedNodeProof ($shims.Count -eq $bins[$container].Count);continue
+      }
+      $null=PlainNodePath $member $true
+      if($name.StartsWith('@',[StringComparison]::Ordinal)){
+        $scopeCount=0
+        foreach($pkg in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $null=PlainNodePath $pkg $true;$n=$name+'/'+[IO.Path]::GetFileName($pkg)
+          NeedNodeProof ($containers[$container].Contains($n) -and $seen.Add($n));$scopeCount++
+        }
+        NeedNodeProof ($scopeCount -gt 0)
+      }else{NeedNodeProof ($containers[$container].Contains($name) -and $seen.Add($name))}
+    }
+    NeedNodeProof ($seen.Count -eq $containers[$container].Count -and $binSeen -eq $bins.ContainsKey($container) -and $hiddenSeen -eq ($container -ceq 'node_modules'))
+  }
+}
+function CheckNpmTarDataOnly($a){
+  $owner=$a.owner;$d=$owner.npmTarData;$npm=$owner.npmData
+  NeedNodeProof ($null -ne $d -and $d.verified -and -not $d.pending -and $null -eq $d.context -and $d.manifests.Count -eq $npm.archives.Count)
+  foreach($rel in $npm.present.Keys){$hex=NpmLockSRI $npm.present[$rel];NeedNodeProof ($d.manifests.ContainsKey($hex));MatchNpmTarPackage $a $rel $d.manifests[$hex] $false}
+  NeedNodeProof ($d.heldByPath.Count -eq $d.installedFiles)
+  CheckNpmTarContainerRoster $a
+}
