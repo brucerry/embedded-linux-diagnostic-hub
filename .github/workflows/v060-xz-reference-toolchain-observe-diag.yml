@@ -1,0 +1,171 @@
+name: v060 XZ stock toolchain link-target diagnostic (proof only)
+on:
+  push:
+    branches:
+      - ci/v060-xz-reference-toolchain-observe-diag-20261227
+permissions:
+  contents: read
+concurrency:
+  group: v060-xz-reference-toolchain-observe-diag-20261227
+  cancel-in-progress: false
+jobs:
+  stock-observation:
+    if: >-
+      ${{ true && github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.repository_id == '1405501450' && github.actor == 'brucerry' &&
+          github.run_attempt == '1' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/ci/v060-xz-reference-toolchain-observe-diag-20261227' &&
+          github.event.created == true && github.event.deleted == false &&
+          github.event.before == '0000000000000000000000000000000000000000' &&
+          github.event.after == github.sha && github.workflow_sha == github.sha &&
+          github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xz-reference-toolchain-observe-diag.yml@refs/heads/ci/v060-xz-reference-toolchain-observe-diag-20261227' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Checkout exact Hub proof commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: hub
+          fetch-depth: 2
+          fetch-tags: false
+          persist-credentials: false
+          lfs: false
+          submodules: false
+          set-safe-directory: false
+          show-progress: false
+      - name: Verify direct selected-source parent and observation-only pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo HUB_XZ_TOOLCHAIN_SOURCE_REFUSED; exit 1' ERR
+          exec 2>/dev/null
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+          test "$GITHUB_REPOSITORY_ID" = 1405501450
+          test "$GITHUB_ACTOR" = brucerry
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/ci/v060-xz-reference-toolchain-observe-diag-20261227
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_REF" = brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xz-reference-toolchain-observe-diag.yml@refs/heads/ci/v060-xz-reference-toolchain-observe-diag-20261227
+          /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/python3 -I -B -S - "$GITHUB_EVENT_PATH" "$GITHUB_SHA" <<'PY'
+          import json, os, stat, sys
+          if len(sys.argv)!=3: sys.exit(1)
+          p,sha=sys.argv[1:]
+          fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
+          try:
+              s=os.fstat(fd)
+              if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=1048576: sys.exit(1)
+              b=bytearray()
+              while len(b)<s.st_size:
+                  q=os.read(fd,min(16384,s.st_size-len(b)))
+                  if not q: sys.exit(1)
+                  b.extend(q)
+              if os.read(fd,1)!=b"": sys.exit(1)
+              if (lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns))(s)!=(lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns))(os.fstat(fd)): sys.exit(1)
+              e=json.loads(b.decode("utf-8"))
+              if not (e["created"] is True and e["deleted"] is False and
+                      e["before"]=="0"*40 and e["after"]==sha and
+                      e["ref"]=="refs/heads/ci/v060-xz-reference-toolchain-observe-diag-20261227" and
+                      e["repository"]["id"]==1405501450 and e["sender"]["login"]=="brucerry"):
+                  sys.exit(1)
+          finally:
+              os.close(fd)
+          PY
+          hub="$GITHUB_WORKSPACE/hub"
+          parent=dcf976e7f6646e7dca37933b37404d932f1144b2
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0
+          test "$(/usr/bin/git -C "$hub" rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          test "$(/usr/bin/git -C "$hub" rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          test "$(/usr/bin/git -C "$hub" rev-parse --verify "$parent^{tree}")" = 41ead250439fd97f8415f1c82bca597fbb10ed14
+          actual=$(/usr/bin/git -C "$hub" diff-tree --no-commit-id --name-status -r --no-renames HEAD)
+          expected=$'M\t.github/scripts/v060-xz-reference-toolchain-observe/observe.py\nA\t.github/workflows/v060-xz-reference-toolchain-observe-diag.yml'
+          test "$actual" = "$expected"
+          old="$hub/.github/scripts/v060-xz-reference-source-roster"
+          test "$(/usr/bin/stat --format=%s "$old/verify.py")" = 8263
+          test "$(/usr/bin/stat --format=%s "$old/roster.json")" = 15602
+          test "$(/usr/bin/sha256sum "$old/verify.py" | /usr/bin/cut -d ' ' -f 1)" = bc50cde30b9ebb92b8095fed7ac280a2436b93bad2eac7dacd7b5cd73a77d956
+          test "$(/usr/bin/sha256sum "$old/roster.json" | /usr/bin/cut -d ' ' -f 1)" = 696598cba3fc69ae944aaa907b01c30b2a63fc70e40fe8159e964f7120dd9454
+          oldwf="$hub/.github/workflows/v060-xz-reference-source-roster.yml"
+          test "$(/usr/bin/stat --format=%s "$oldwf")" = 9767
+          test "$(/usr/bin/sha256sum "$oldwf" | /usr/bin/cut -d ' ' -f 1)" = 6a393b7c95352d7355420b96c97c59ce7e7bbf86f4622c72ab9e08c5ed2e4f7a
+          priorwf="$hub/.github/workflows/v060-xz-reference-toolchain-observe.yml"
+          test "$(/usr/bin/stat --format=%s "$priorwf")" = 9544
+          test "$(/usr/bin/sha256sum "$priorwf" | /usr/bin/cut -d ' ' -f 1)" = 05aea5ca8de7384280b9a965ac2dc263bedd25cbe25e0125a29c589bc1cbfd72
+          p="$hub/.github/scripts/v060-xz-reference-toolchain-observe/observe.py"
+          test "$(/usr/bin/stat --format=%s "$p")" = 14698
+          test "$(/usr/bin/sha256sum "$p" | /usr/bin/cut -d ' ' -f 1)" = 1d54c7d1a87efd88af259ef5b840b0ccbea821049edbf5887cfc9411fe9638b8
+          echo HUB_XZ_TOOLCHAIN_SOURCE_OK proof-only=true
+      - name: Observe stock named toolchain files and static ELF only
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo HUB_XZ_TOOLCHAIN_REFUSED phase=runner; exit 1' ERR
+          exec 2>/dev/null
+          test -n "${ImageOS:-}"
+          test -n "${ImageVersion:-}"
+          exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/python3 -I -B -S - "$GITHUB_WORKSPACE/hub" "$ImageOS" "$ImageVersion" <<'PY'
+          import hashlib, json, os, stat, sys
+          D=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
+          F=os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK
+          def need(x):
+              if not x: raise RuntimeError("wrapper")
+          def stamp(s):
+              return (s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink,
+                      s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+          def read_bound(root,n,sha):
+              held=[]
+              try:
+                  need(root.startswith("/") and root.endswith("/hub") and os.path.normpath(root)==root)
+                  fd=os.open("/",D);held.append(fd)
+                  for sub in root.split("/")[1:]+[".github","scripts","v060-xz-reference-toolchain-observe"]:
+                      need(sub not in ("",".",".."))
+                      a=os.open(sub,D,dir_fd=fd);held.append(a)
+                      s=os.fstat(a)
+                      need(stat.S_ISDIR(s.st_mode) and s.st_uid in (0,os.getuid())
+                           and (s.st_mode&0o7022)==0 and
+                           stamp(s)==stamp(os.stat(sub,dir_fd=fd,follow_symlinks=False)))
+                      fd=a
+                  f=os.open("observe.py",F,dir_fd=fd);held.append(f);s=os.fstat(f)
+                  need(stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and
+                       s.st_nlink==1 and s.st_size==n and (s.st_mode&0o7133)==0)
+                  b=bytearray()
+                  while len(b)<n:
+                      q=os.read(f,min(n-len(b),16384))
+                      need(bool(q));b.extend(q)
+                  need(os.read(f,1)==b"" and
+                       stamp(s)==stamp(os.fstat(f))==stamp(os.stat("observe.py",dir_fd=fd,follow_symlinks=False))
+                       and hashlib.sha256(b).hexdigest()==sha)
+                  return bytes(b)
+              finally:
+                  ok=True
+                  for x in reversed(held):
+                      try: os.close(x)
+                      except OSError: ok=False
+                  need(ok)
+          try:
+              need(len(sys.argv)==4 and os.getuid()!=0)
+              hub,imageos,imageversion=sys.argv[1:]
+              code=read_bound(hub,14698,"1d54c7d1a87efd88af259ef5b840b0ccbea821049edbf5887cfc9411fe9638b8")
+              ns={"__name__":"_hub_toolchain_observer"}
+              exec(compile(code.decode("ascii"),"<exact-proof-observer>","exec"),ns)
+              try:
+                  result=ns["observe"](imageos,imageversion)
+              except ns["Refusal"] as e:
+                  phase=str(e)
+                  if len(phase)>64 or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in phase):
+                      phase="unexpected"
+                  print("HUB_XZ_TOOLCHAIN_REFUSED phase="+phase)
+                  sys.exit(1)
+              # Finite public stock role receipt, no path outside approved system roots.
+              b=json.dumps(result,sort_keys=True,separators=(",",":"),ensure_ascii=True)
+              need(len(b)<=24576 and "\\n" not in b and "\\r" not in b and "%" not in b)
+              print("::notice title=HUB_XZ_TOOLCHAIN_STOCK_OBSERVATION::"+b)
+              print("HUB_XZ_TOOLCHAIN_STOCK_OBSERVATION_OK qualification=false")
+          except SystemExit:
+              raise
+          except BaseException:
+              print("HUB_XZ_TOOLCHAIN_REFUSED phase=wrapper")
+              sys.exit(1)
+          PY

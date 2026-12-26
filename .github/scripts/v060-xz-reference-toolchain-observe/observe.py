@@ -69,7 +69,7 @@ def close_all(fds):
         try: os.close(f)
         except OSError: ok=False
     need(ok,"close")
-def locate(path,cap):
+def locate(path,cap,role):
     need(permitted(path),"fixed-path")
     chain=[];visited={path};topology=[];p=path
     while True:
@@ -95,7 +95,12 @@ def locate(path,cap):
                     before="/"+"/".join(parts[:i])
                     target=posixpath.normpath(target if target.startswith("/") else posixpath.join(before,target))
                     redirect=posixpath.normpath(posixpath.join(target,*parts[i+1:]))
-                    need(permitted(redirect) and redirect not in visited,"link-target")
+                    if not permitted(redirect):
+                        category=("hosted-toolcache" if redirect.startswith("/opt/hostedtoolcache/") else
+                                  "opt" if redirect.startswith("/opt/") else
+                                  "runner-home" if redirect.startswith("/home/runner/") else "outside-other")
+                        raise Refusal("role-"+role+"-link-target-"+category)
+                    need(redirect not in visited,"role-"+role+"-link-target-cycle")
                     visited.add(redirect);chain.append((p,"/"+"/".join(parts[:i+1]),stamp(s),target));break
                 if i+1<len(parts):
                     parent_ok(s)
@@ -194,9 +199,9 @@ def observe(imageos,imageversion):
     fds=[];items=[];notes=[];missing=[];total=0;unique={}
     try:
         for name,path,kind in ROLES:
-            r=locate(path,CAP)
+            r=locate(path,CAP,name)
             if r is None:
-                missing.append(path);notes.append({"role":name,"present":False});continue
+                missing.append((name,path));notes.append({"role":name,"present":False});continue
             canonical,chain,fd,st=r;fds.append(fd);size=st[6]
             key=(st[0],st[1])
             if key not in unique:
@@ -208,9 +213,9 @@ def observe(imageos,imageversion):
             if kind=="elf":q["elf"]=elf(fd,size)
             items.append((name,path,canonical,chain,fd,st,sha));notes.append(q)
         # Only fixed public system release and selected stock package status fields.
-        osr=locate("/etc/os-release",32768)
+        osr=locate("/etc/os-release",32768,"os-release")
         need(osr is not None,"stock-metadata");fds.append(osr[2])
-        ds=locate("/var/lib/dpkg/status",16*1024*1024)
+        ds=locate("/var/lib/dpkg/status",16*1024*1024,"dpkg-status")
         need(ds is not None,"stock-metadata");fds.append(ds[2])
         meta=[]
         for label,path,r in (("os-release","/etc/os-release",osr),("dpkg-status","/var/lib/dpkg/status",ds)):
@@ -244,13 +249,13 @@ def observe(imageos,imageversion):
         need(len(pkg)<=30,"package-cap")
         for role,path,canonical,chain,fd,st,sha in items+meta:
             need(st==stamp(os.fstat(fd)) and hash_file(fd,st[6])==sha and st==stamp(os.fstat(fd)),"held-recheck")
-            fresh=locate(path,16*1024*1024 if role=="dpkg-status" else 32768 if role=="os-release" else CAP)
+            fresh=locate(path,16*1024*1024 if role=="dpkg-status" else 32768 if role=="os-release" else CAP,role)
             need(fresh is not None,"fresh-missing")
             nc,nch,nfd,nst=fresh
             try: need(nc==canonical and nch==chain and nst==st and stamp(os.fstat(nfd))==st,"fresh-identity")
             finally: os.close(nfd)
-        for path in missing:
-            fresh=locate(path,CAP)
+        for role,path in missing:
+            fresh=locate(path,CAP,role)
             if fresh is not None:
                 os.close(fresh[2]);raise Refusal("missing-changed")
         receipt={"imageOS":imageos,"imageVersion":imageversion,"os":version,
