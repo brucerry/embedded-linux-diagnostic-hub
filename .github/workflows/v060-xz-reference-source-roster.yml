@@ -1,0 +1,177 @@
+name: v060 XZ reference source roster (proof only)
+on:
+  push:
+    branches:
+      - ci/v060-xz-reference-source-roster-20261227
+permissions:
+  contents: read
+concurrency:
+  group: v060-xz-reference-source-roster-20261227
+  cancel-in-progress: false
+jobs:
+  selected-roster:
+    if: >-
+      ${{ true && github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+          github.repository_id == '1405501450' && github.actor == 'brucerry' &&
+          github.run_attempt == '1' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/ci/v060-xz-reference-source-roster-20261227' &&
+          github.event.created == true && github.event.deleted == false &&
+          github.event.before == '0000000000000000000000000000000000000000' &&
+          github.event.after == github.sha && github.workflow_sha == github.sha &&
+          github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xz-reference-source-roster.yml@refs/heads/ci/v060-xz-reference-source-roster-20261227' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Checkout exact Hub proof commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: hub
+          fetch-depth: 2
+          fetch-tags: false
+          persist-credentials: false
+          lfs: false
+          submodules: false
+          set-safe-directory: false
+          show-progress: false
+      - name: Verify exact frozen ancestry and proof-only source pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo HUB_XZ_REFERENCE_ROSTER_SOURCE_REFUSED; exit 1' ERR
+          exec 2>/dev/null
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+          test "$GITHUB_REPOSITORY_ID" = 1405501450
+          test "$GITHUB_ACTOR" = brucerry
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/ci/v060-xz-reference-source-roster-20261227
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_REF" = brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-xz-reference-source-roster.yml@refs/heads/ci/v060-xz-reference-source-roster-20261227
+          /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/python3 -I -B -S - "$GITHUB_EVENT_PATH" "$GITHUB_SHA" <<'PY'
+          import json, os, stat, sys
+          if len(sys.argv)!=3: sys.exit(1)
+          p,sha=sys.argv[1:]
+          fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK)
+          try:
+              s=os.fstat(fd)
+              if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=1048576: sys.exit(1)
+              b=bytearray()
+              while len(b)<s.st_size:
+                  q=os.read(fd,min(16384,s.st_size-len(b)))
+                  if not q: sys.exit(1)
+                  b.extend(q)
+              if os.read(fd,1)!=b"": sys.exit(1)
+              if (lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns))(s)!=(lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns))(os.fstat(fd)): sys.exit(1)
+              e=json.loads(b.decode("utf-8"))
+              if not (e["created"] is True and e["deleted"] is False and
+                      e["before"]=="0"*40 and e["after"]==sha and
+                      e["ref"]=="refs/heads/ci/v060-xz-reference-source-roster-20261227" and
+                      e["repository"]["id"]==1405501450 and e["sender"]["login"]=="brucerry"):
+                  sys.exit(1)
+          finally:
+              os.close(fd)
+          PY
+          hub="$GITHUB_WORKSPACE/hub"
+          parent=25940ec4a53b9fc16b681b75ffb31ee156298476
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0
+          test "$(/usr/bin/git -C "$hub" rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          test "$(/usr/bin/git -C "$hub" rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          test "$(/usr/bin/git -C "$hub" rev-parse --verify "$parent^{tree}")" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+          actual=$(/usr/bin/git -C "$hub" diff-tree --no-commit-id --name-status -r --no-renames HEAD)
+          expected=$'A\t.github/scripts/v060-xz-reference-source-roster/roster.json\nA\t.github/scripts/v060-xz-reference-source-roster/verify.py\nA\t.github/workflows/v060-xz-reference-source-roster.yml'
+          test "$actual" = "$expected"
+          p="$hub/.github/scripts/v060-xz-reference-source-roster"
+          test "$(/usr/bin/stat --format=%s "$p/verify.py")" = 8263
+          test "$(/usr/bin/stat --format=%s "$p/roster.json")" = 15602
+          test "$(/usr/bin/sha256sum "$p/verify.py" | /usr/bin/cut -d ' ' -f 1)" = bc50cde30b9ebb92b8095fed7ac280a2436b93bad2eac7dacd7b5cd73a77d956
+          test "$(/usr/bin/sha256sum "$p/roster.json" | /usr/bin/cut -d ' ' -f 1)" = 696598cba3fc69ae944aaa907b01c30b2a63fc70e40fe8159e964f7120dd9454
+          echo HUB_XZ_REFERENCE_ROSTER_SOURCE_OK proof-only=true
+      - name: Checkout selected official public XZ revision (never execute source)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: tukaani-project/xz
+          ref: 4ff438ec456af147cd881dc2e168c7d555ef5b51
+          path: upstream-xz
+          fetch-depth: 1
+          fetch-tags: false
+          persist-credentials: false
+          lfs: false
+          submodules: false
+          set-safe-directory: false
+          show-progress: false
+      - name: Observe exact selected raw source objects only
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo HUB_XZ_REFERENCE_ROSTER_REFUSED phase=upstream-tree; exit 1' ERR
+          exec 2>/dev/null
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0
+          test "$(/usr/bin/git -C "$GITHUB_WORKSPACE/upstream-xz" rev-parse --verify HEAD)" = 4ff438ec456af147cd881dc2e168c7d555ef5b51
+          test "$(/usr/bin/git -C "$GITHUB_WORKSPACE/upstream-xz" rev-parse --verify 'HEAD^{tree}')" = c3837eeac0fd2f123a938737874e61d4aea925c9
+          exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/python3 -I -B -S - "$GITHUB_WORKSPACE/hub" "$GITHUB_WORKSPACE/upstream-xz" <<'PY'
+          import hashlib, json, os, stat, sys
+          D=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
+          F=os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK
+          def need(x):
+              if not x: raise RuntimeError("wrapper")
+          def stamp(s):
+              return (s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink,
+                      s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+          def read_bound(root,name,n,sha):
+              held=[]
+              try:
+                  need(root.startswith("/") and os.path.normpath(root)==root)
+                  fd=os.open("/",D);held.append(fd)
+                  for sub in root.split("/")[1:]+[".github","scripts","v060-xz-reference-source-roster"]:
+                      need(sub not in ("",".",".."))
+                      a=os.open(sub,D,dir_fd=fd);held.append(a)
+                      s=os.fstat(a)
+                      need(stat.S_ISDIR(s.st_mode) and s.st_uid in (0,os.getuid())
+                           and (s.st_mode&0o7022)==0 and
+                           stamp(s)==stamp(os.stat(sub,dir_fd=fd,follow_symlinks=False)))
+                      fd=a
+                  f=os.open(name,F,dir_fd=fd);held.append(f);s=os.fstat(f)
+                  need(stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and
+                       s.st_nlink==1 and s.st_size==n and (s.st_mode&0o7133)==0)
+                  b=bytearray()
+                  while len(b)<n:
+                      q=os.read(f,min(n-len(b),16384))
+                      need(bool(q));b.extend(q)
+                  need(os.read(f,1)==b"" and
+                       stamp(s)==stamp(os.fstat(f))==stamp(os.stat(name,dir_fd=fd,follow_symlinks=False))
+                       and hashlib.sha256(b).hexdigest()==sha)
+                  return bytes(b)
+              finally:
+                  ok=True
+                  for x in reversed(held):
+                      try: os.close(x)
+                      except OSError: ok=False
+                  need(ok)
+          try:
+              need(len(sys.argv)==3 and os.getuid()!=0)
+              hub,up=sys.argv[1:]
+              need(hub.endswith("/hub") and up.endswith("/upstream-xz") and
+                   os.path.dirname(hub)==os.path.dirname(up))
+              code=read_bound(hub,"verify.py",8263,
+                  "bc50cde30b9ebb92b8095fed7ac280a2436b93bad2eac7dacd7b5cd73a77d956")
+              raw=read_bound(hub,"roster.json",15602,
+                  "696598cba3fc69ae944aaa907b01c30b2a63fc70e40fe8159e964f7120dd9454")
+              ns={"__name__":"_hub_roster_guard"}
+              exec(compile(code.decode("ascii"),"<exact-proof-guard>","exec"),ns)
+              try:
+                  result=ns["verify"](up,raw)
+              except ns["Refusal"] as e:
+                  phase=str(e)
+                  if len(phase)>40 or any(c not in "abcdefghijklmnopqrstuvwxyz-" for c in phase):
+                      phase="unexpected"
+                  print("HUB_XZ_REFERENCE_ROSTER_REFUSED phase="+phase)
+                  sys.exit(1)
+              print("HUB_XZ_REFERENCE_ROSTER_OK "+json.dumps(result,sort_keys=True,separators=(",",":")))
+          except SystemExit:
+              raise
+          except BaseException:
+              print("HUB_XZ_REFERENCE_ROSTER_REFUSED phase=wrapper")
+              sys.exit(1)
+          PY
