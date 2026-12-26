@@ -410,7 +410,7 @@ try{
   Need ($materializedTotal -eq $total)
   $phase='full-signature-compiler-source'
   $base=[IO.Path]::Combine($env:ProgramFiles,'PowerShell','7');Need ($PSHOME -ceq $base)
-  $sourcePins=@(@('HubDotnetFullRuntimeSignatureAudit.cs',13006,'4db4472e583801b7ff09c70d43fa276d7310ba540aba04b4adba267c8bddd611'),@('HubDotnetFullRuntimeSignatureCustody.cs',13989,'de8f31d70e23b142c8d391da75c3a4f01d02a3384ba56352da27509ab5eadea6'))
+  $sourcePins=@(@('HubDotnetFullRuntimeSignatureAudit.cs',15201,'babfaf37a5d83ac128546ae2518762656c61cf95f52cd1ede2fcb9296d04e590'),@('HubDotnetFullRuntimeSignatureCustody.cs',13971,'b8a80b19dbe2b18465ad9cc13b9fd8458833998b28cd60b8c62b92c4ceb64399'))
   $sourcePath=[string[]]::new(2)
   for($i=0;$i -lt 2;$i++){
     $r=$sourcePins[$i];$p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing',$r[0])
@@ -467,41 +467,40 @@ try{
   $counts=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
   foreach($kind in @('native','managed')){foreach($cat in $categories){$counts.Add($kind+'/'+$cat,0)}}
   $leafA='35e68cd82f647085ef7da13ce37929fa2d298fae6cb1d41c66a00709d00c8eae';$leafB='b89f8f6bf4f50250528995fd16e228f1b24ee0017d8f87b0c756c1b85b82f58c'
-  $iOut=0;$selectedCount=0;$selectedAccepted=0
-  $unknownEvidence=[Collections.Generic.List[string]]::new()
+  $extraRoles=@('shared/Microsoft.NETCore.App/10.0.16/Microsoft.DiaSymReader.Native.amd64.dll','shared/Microsoft.NETCore.App/10.0.16/mscordaccore.dll','shared/Microsoft.NETCore.App/10.0.16/mscordaccore_amd64_amd64_10.0.1626.57010.dll','shared/Microsoft.NETCore.App/10.0.16/mscordbi.dll','shared/Microsoft.NETCore.App/10.0.16/msquic.dll')
+  $extraFiles=@('ad3e85687b8d2d2eb09d1f097fdf7095372dbb044db5b64179f2d4b8024fed2b','2148bcf82ee5cb627084cefcf6d5a7545ddcfade2da273d8344cc1d5237ef398','2148bcf82ee5cb627084cefcf6d5a7545ddcfade2da273d8344cc1d5237ef398','276484373714cea887e57bd314811858d93defda68aa9a1ca8321894b331142e','5048afe18f0269735b89913785eee8bc4b33f43dc6341e5a639f30fdae18fcee')
+  $extraLeaves=@('d33927e4dda9b91def9f8ed282549a49217ed8cacf54577a690963cbc5eff3ed','f97ba62467304494f95e34cf178a7b04a5b444e487c747d86e882c2f83526f16','f97ba62467304494f95e34cf178a7b04a5b444e487c747d86e882c2f83526f16','f97ba62467304494f95e34cf178a7b04a5b444e487c747d86e882c2f83526f16','c30b441672c82883d92eddac6d24cb57e9960bda4486c7fb5865e74157f35850')
+  $iOut=0;$selectedCount=0;$selectedAccepted=0;$extraCount=0;$extraAccepted=0
   for($i=0;$i -lt $fileCount;$i++){
     if($kinds[$i] -ceq 'data'){continue}
     Need ($kinds[$i] -cin @('native','managed') -and $iOut -lt $out.Count);$ob=$out[$iOut];$iOut++
     Need ($null -ne $ob -and -not $ob.IndependentSignerPin -and -not $ob.RuntimeQualified)
     $roleName=$relativePaths[$i].Substring(8).Replace('\','/')
     $selectedRole=$roleName -cin $roles;if($selectedRole){Need ($kinds[$i] -ceq 'native');$selectedCount++}
-    $expectedLeaf=if($selectedRole){if($roleName -ceq $roles[3]){$leafB}else{$leafA}}else{''}
+    $extraRole=-1;for($j=0;$j -lt 5;$j++){if($roleName -ceq $extraRoles[$j]){Need ($extraRole -eq -1);$extraRole=$j}}
+    if($extraRole -ge 0){Need (-not $selectedRole -and $kinds[$i] -ceq 'native' -and $digests[$i] -ceq $extraFiles[$extraRole]);$extraCount++}
+    $expectedLeaf=if($extraRole -ge 0){$extraLeaves[$extraRole]}elseif($selectedRole){if($roleName -ceq $roles[3]){$leafB}else{$leafA}}else{''}
+    $windowsChain=$extraRole -ge 1 -and $extraRole -le 3
+    $expectedPrefix=if($extraRole -lt 0){'cn1-cm0-cw0-nd1-org1-om1-eku1-cs1-wc0'}elseif($windowsChain){'cn1-cm0-cw0-nd0-org1-om1-eku1-cs1-wc0-dac1'}else{'cn1-cm1-cw0-nd0-org1-om1-eku1-cs1-wc0-dac0'}
+    $expectedIssuer=if($windowsChain){'fe229efc927f6d77b738896752a21803a59736baa17bf5be9a50c72e219cbcd2'}else{'3dadfaf812dd1bbaef45834ccbd188f3cd97139e2ed1aca69c2dd63082142f8f'}
+    $expectedRoot=if($windowsChain){'df545bf919a2439c36983b54cdfc903dfa4f37d3996d8d84b4c31eec6f3c163e'}else{'847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61'}
     if($ob.Category -cin @('selected-microsoft-publisher','selected-other-publisher')){
       Need ($ob.SelectedSignatureWindowsTrusted -and $ob.SignerSHA256 -cmatch '\A[a-f0-9]{64}\z' -and $ob.MicrosoftPublisher -eq ($ob.Category -ceq 'selected-microsoft-publisher'))
-      $known=$ob.SignerSHA256 -cin @($leafA,$leafB)
+      $known=($ob.SignerSHA256 -cin @($leafA,$leafB)) -or ($extraRole -ge 0 -and $ob.SignerSHA256 -ceq $expectedLeaf)
       if($ob.MicrosoftPublisher){
-        Need ($known -and (-not $selectedRole -or $ob.SignerSHA256 -ceq $expectedLeaf) -and $ob.PublisherFacts -ceq ('cn1-cm0-cw0-nd1-org1-om1-eku1-cs1-wc0-n3-self1-role1-chain1-leaf'+$ob.SignerSHA256+'-issuer3dadfaf812dd1bbaef45834ccbd188f3cd97139e2ed1aca69c2dd63082142f8f-term847df6a78497943f27fc72eb93f9a637320a02b561d0a91b09e87a7807ed7c61'))
-        $cat='known-pinned';if($selectedRole){$selectedAccepted++}
+        Need ($known -and (-not $expectedLeaf -or $ob.SignerSHA256 -ceq $expectedLeaf) -and $ob.PublisherFacts -ceq ($expectedPrefix+'-n3-self1-role1-chain1-leaf'+$ob.SignerSHA256+'-issuer'+$expectedIssuer+'-term'+$expectedRoot))
+        $cat='known-pinned';if($selectedRole){$selectedAccepted++};if($extraRole -ge 0){$extraAccepted++}
       }elseif($known){
-        Need ($ob.PublisherFacts -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-nd([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-role[01]-chain[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}\z' -and $Matches[7] -ceq $ob.SignerSHA256)
+        Need ($ob.PublisherFacts -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-nd([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01](?:-dac([0-9]|[12][0-9]|3[0-2]))?-n[1-8]-self[01]-role[01]-chain[01]-leaf[a-f0-9]{64}-issuer[a-f0-9]{64}-term[a-f0-9]{64}\z' -and $ob.PublisherFacts.Contains('-leaf'+$ob.SignerSHA256+'-issuer'))
         $cat='known-pin-refused'
-      }else{
-        $cat='unknown-leaf'
-        if($ob.PublisherFacts){
-          Need ($kinds[$i] -ceq 'native' -and -not $selectedRole -and $unknownEvidence.Count -lt 5 -and
-            $ob.PublisherFacts -cmatch '\Acn([0-9]|[12][0-9]|3[0-2])-cm([0-9]|[12][0-9]|3[0-2])-cw([0-9]|[12][0-9]|3[0-2])-nd([0-9]|[12][0-9]|3[0-2])-org([0-9]|[12][0-9]|3[0-2])-om([0-9]|[12][0-9]|3[0-2])-eku[01]-cs[01]-wc[01]-n[1-8]-self[01]-role0-chain[01]-leaf([a-f0-9]{64})-issuer[a-f0-9]{64}-term[a-f0-9]{64}-adj[01]\z' -and $Matches[7] -ceq $ob.SignerSHA256)
-          $publicLeaf=[IO.Path]::GetFileName($relativePaths[$i])
-          Need ($publicLeaf -cmatch '\A[A-Za-z0-9._-]{1,170}\.(dll|exe)\z' -and $digests[$i] -cmatch '\A[a-f0-9]{64}\z')
-          $unknownEvidence.Add('role='+$publicLeaf+';sha256='+$digests[$i]+';facts='+$ob.PublisherFacts)
-        }
-      }
+      }else{Need (-not $ob.PublisherFacts);$cat='unknown-leaf'}
     }elseif($ob.Category -ceq 'selected-signer-ambiguous'){Need ($ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$cat=$ob.Category}
     else{
       Need ($ob.Category -cin @('unsigned','revocation-unverified','root-untrusted','digest-invalid','other-refused') -and -not $ob.SelectedSignatureWindowsTrusted -and -not $ob.MicrosoftPublisher -and -not $ob.SignerSHA256 -and -not $ob.PublisherFacts);$cat=$ob.Category
     }
     $counts[$kinds[$i]+'/'+$cat]++
   }
-  Need ($iOut -eq $out.Count -and $selectedCount -eq 5)
+  Need ($iOut -eq $out.Count -and $selectedCount -eq 5 -and $extraCount -eq 5 -and $native -eq 16 -and $managed -eq 172)
   $nativeTotal=0;$managedTotal=0
   foreach($cat in $categories){$nativeTotal+=$counts['native/'+$cat];$managedTotal+=$counts['managed/'+$cat]}
   Need ($nativeTotal -eq $native -and $managedTotal -eq $managed)
@@ -519,15 +518,9 @@ try{
   $phase='full-signature-verdict'
   $n=[Collections.Generic.List[string]]::new();$m=[Collections.Generic.List[string]]::new()
   foreach($cat in $categories){$n.Add($counts['native/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture));$m.Add($counts['managed/'+$cat].ToString([Globalization.CultureInfo]::InvariantCulture))}
-  $vector=' categories=known-pinned,unknown-leaf,known-pin-refused,unsigned,revocation-unverified,root-untrusted,digest-invalid,other-refused,selected-signer-ambiguous native='+[string]::Join(',',$n)+' managed='+[string]::Join(',',$m)+' selected='+$selectedAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)
-  if($counts['native/known-pinned'] -ne $native -or $counts['managed/known-pinned'] -ne $managed -or $selectedAccepted -ne 5){
-    [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase=full-signature-verdict'+$vector)
-    # Only the same actual preceding five unknown native roles may emit public archive basename/hash and finite certificate facts.
-    if($native -eq 16 -and $managed -eq 172 -and $counts['native/known-pinned'] -eq 11 -and $counts['native/unknown-leaf'] -eq 5 -and
-       $counts['managed/known-pinned'] -eq 172 -and $selectedAccepted -eq 5 -and $unknownEvidence.Count -eq 5){
-      [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_UNKNOWN_NATIVE_PUBLIC_FACTS count=5 '+[string]::Join('|',$unknownEvidence))
-    }
-    exit 1
+  $vector=' categories=known-pinned,unknown-leaf,known-pin-refused,unsigned,revocation-unverified,root-untrusted,digest-invalid,other-refused,selected-signer-ambiguous native='+[string]::Join(',',$n)+' managed='+[string]::Join(',',$m)+' selected='+$selectedAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)+' exactExtra='+$extraAccepted.ToString([Globalization.CultureInfo]::InvariantCulture)
+  if($counts['native/known-pinned'] -ne 16 -or $counts['managed/known-pinned'] -ne 172 -or $selectedAccepted -ne 5 -or $extraAccepted -ne 5){
+    [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase=full-signature-verdict'+$vector);exit 1
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_COVERAGE_OK sha512=exact inventorySHA='+$manifestSHA+' files='+$fileCount+$vector+' compilerSHA='+$compilerDigest+' allPECacheOnlyKnownLeafChain=true independentLeafAttestation=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
 }catch{

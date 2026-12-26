@@ -173,7 +173,7 @@ public sealed class HubDotnetFullRuntimeSignatureCustody {
    Map();string dos=root+"\\"+admittedPaths[i];Pin p=FixedPin(dos);Need(!p.Directory);Recheck(p);
    Pin q=Open(dos,false,p.Bytes,p.Digest,p.Final,true);
    try{
-    Need(Eq(q.Id,p.Id));Live();result[k]=HubDotnetFullRuntimeSignatureAudit.Observe(dos,p.H,admittedKinds[i]=="native");Live();
+    Need(Eq(q.Id,p.Id));Live();result[k]=HubDotnetFullRuntimeSignatureAudit.Observe(dos,p.H,p.Digest);Live();
     Need(result[k]!=null&&Eq(Identity(q),p.Id)&&Eq(Final(q),p.Final));Digest(q);Recheck(p);k++;
    }finally{q.H.Dispose();}
    Map();
