@@ -467,6 +467,26 @@ function NpmTarDirectory($m,[string]$rel,[bool]$explicit){
   if($explicit){NeedNodeProof ($m.explicitDirs.Add($rel))}
   NeedNodeProof ($m.files.Count+$m.dirs.Count -le 30000)
 }
+function CheckNpmTarDirSpelling([string]$spelling,[string]$identity,[bool]$implied){
+  # Independent revalidation of one generated traversal prefix. A terminal
+  # dot is possible only in a prefix of a longer physical member path.
+  NeedNodeProof ($spelling.Length -gt 0 -and $spelling.Length -le 1024 -and
+    $spelling -cmatch '\A[\x20-\x7e]+\z' -and $spelling -notmatch '[\\:"<>|?*]' -and
+    -not $spelling.StartsWith('/') -and -not $spelling.EndsWith('/') -and -not $spelling.Contains('//'))
+  $rawParts=$spelling.Split('/')
+  NeedNodeProof ($rawParts.Length -le 40 -and ($implied -or $rawParts[-1] -cne '.'))
+  $parts=[Collections.Generic.List[string]]::new()
+  foreach($part in $rawParts){
+    if($part -ceq '.'){continue}
+    ValidateNodeZipName $part
+    $parts.Add($part)
+  }
+  NeedNodeProof ($parts.Count -gt 0)
+  $resolved=$parts -join '/'
+  NeedNodeProof ($resolved -ine 'node_modules' -and -not $resolved.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+  ValidateNodeZipName $resolved
+  NeedNodeProof ([string]::Equals($resolved,$identity,[StringComparison]::Ordinal))
+}
 function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
   # Pacote strip:1, narrowed to one safe ordinal root per archive.
   $owner.phase='npm-tar-path-root'
@@ -522,7 +542,8 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
     # Include dot components on the raw traversal to the next child. Thus
     # a/./b and a/c have different raw spellings for the projected parent a.
     $spelling=$rawParts[0..$last] -join '/'
-    $directory=$isDir -or ($i+1 -lt $parts.Count)
+    $implied=$i+1 -lt $parts.Count
+    $directory=$isDir -or $implied
     if($m.projection.ContainsKey($identity)){
       $seen=$m.projection[$identity]
       $owner.phase='npm-tar-path-projection-kind'
@@ -531,11 +552,22 @@ function NpmTarProjectPath($m,[string]$name,[bool]$isDir,[long]$size,$owner){
       $owner.phase='npm-tar-path-projection-case'
       NeedNodeProof ([string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal))
       $owner.phase='npm-tar-path-projection-spelling'
-      NeedNodeProof ([string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal))
+      NeedNodeProof ($seen.implied -is [bool] -and $seen.explicitSeen -is [bool])
+      if(-not [string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal)){
+        # Both directory and exact ordinal identity already passed above.
+        CheckNpmTarDirSpelling $seen.spelling $identity $seen.implied
+        CheckNpmTarDirSpelling $spelling $identity $implied
+      }
+      $owner.phase='npm-tar-path-projection-explicit-directory'
+      if(-not $implied){
+        NeedNodeProof (-not $seen.explicitSeen)
+        $seen.explicitSeen=$true
+      }
     }else{
       $owner.phase='npm-tar-path-projection-cap'
       NeedNodeProof ($m.projection.Count -lt 30000)
-      $m.projection.Add($identity,[pscustomobject]@{identity=$identity;spelling=$spelling;directory=$directory})
+      $m.projection.Add($identity,[pscustomobject]@{identity=$identity;spelling=$spelling;directory=$directory;
+        implied=$implied;explicitSeen=($directory -and -not $implied)})
     }
   }
   return [pscustomobject]@{rootEntry=$false;relative=$projected}

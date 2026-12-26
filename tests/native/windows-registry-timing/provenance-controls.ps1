@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','NpmTarProjectPath')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -187,7 +187,8 @@ try{
   Need ($p.relative -ceq 'a/b' -and $m.projection.Count -eq 2 -and $m.projection['a'].spelling -ceq './a')
   $p=NpmTarProjectPath $m 'other/./a/c' $false 1 $phaseOwner
   Need ($p.relative -ceq 'a/c' -and $m.projection.Count -eq 3)
-  Refuse {NpmTarProjectPath $m 'other/a/d' $false 1 $phaseOwner}
+  $p=NpmTarProjectPath $m 'other/a/d' $false 1 $phaseOwner
+  Need ($p.relative -ceq 'a/d')
   Refuse {NpmTarProjectPath $m 'other/./A/d' $false 1 $phaseOwner}
   Refuse {NpmTarProjectPath $m 'other/./a/b/c' $false 1 $phaseOwner}
   Refuse {NpmTarProjectPath $m 'other/./a/b' $false 1 $phaseOwner}
@@ -197,13 +198,42 @@ try{
   Need ($p.relative -ceq 'a/b' -and $m.projection['a'].spelling -ceq 'a/.' -and $m.projection['a/b'].directory)
   $p=NpmTarProjectPath $m 'other/a/./b/c' $false 1 $phaseOwner
   Need ($p.relative -ceq 'a/b/c')
-  Refuse {NpmTarProjectPath $m 'other/a/d' $false 1 $phaseOwner}
-  Refuse {NpmTarProjectPath $m 'other/a/b/d' $false 1 $phaseOwner}
+  $p=NpmTarProjectPath $m 'other/a/d' $false 1 $phaseOwner
+  Need ($p.relative -ceq 'a/d')
+  $p=NpmTarProjectPath $m 'other/a/b/d' $false 1 $phaseOwner
+  Need ($p.relative -ceq 'a/b/d')
   Refuse {NpmTarProjectPath $m 'other/a/./b' $false 1 $phaseOwner}
   foreach($bad in @('other/.','other/./.','other/a/.','other/a/./','other/../a','other/a/../b','other/.//a','other/./NUL','other/./node_modules/b','other/.\a/b','other/./a:ads','other/./a.','other/./a ')){
     $m=RootModel;Refuse {NpmTarProjectPath $m $bad $true 0 $phaseOwner}
   }
   $m=RootModel;Refuse {NpmTarProjectPath $m ('other/'+('./'*40)+'a') $false 1 $phaseOwner}
   $m=RootModel;Refuse {NpmTarProjectPath $m ('other/./'+('a'*1023)) $false 1 $phaseOwner}
+  # Independently revalidate the old and new directory prefix spellings.
+  CheckNpmTarDirSpelling './a/.' 'a' $true
+  CheckNpmTarDirSpelling 'a' 'a' $false
+  Refuse {CheckNpmTarDirSpelling 'a/.' 'a' $false}
+  Refuse {CheckNpmTarDirSpelling 'a/../b' 'b' $true}
+  Refuse {CheckNpmTarDirSpelling 'A/.' 'a' $true}
+  Refuse {CheckNpmTarDirSpelling 'a/./b' 'a' $true}
+  Refuse {CheckNpmTarDirSpelling './node_modules/.' 'node_modules' $true}
+  Refuse {CheckNpmTarDirSpelling './.' 'a' $true}
+  Refuse {CheckNpmTarDirSpelling 'a//.' 'a' $true}
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'other/a/./b' $false 1 $phaseOwner
+  Need ($m.projection['a'].implied -and -not $m.projection['a'].explicitSeen)
+  $p=NpmTarProjectPath $m 'other/a/' $true 0 $phaseOwner
+  Need ($p.relative -ceq 'a' -and $m.projection['a'].explicitSeen -and $m.projection['a'].implied -and $m.projection['a'].spelling -ceq 'a/.')
+  Refuse {NpmTarProjectPath $m 'other/./a/' $true 0 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/a/./b' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/a/b' $false 1 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/a/.' $true 0 $phaseOwner}
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'other/a/./b' $false 1 $phaseOwner
+  $m.projection['a'].implied=$false
+  Refuse {NpmTarProjectPath $m 'other/a/c' $false 1 $phaseOwner}
+  $m=RootModel
+  $p=NpmTarProjectPath $m 'other/./a/b' $false 1 $phaseOwner
+  $m.projection['a'].spelling='different'
+  Refuse {NpmTarProjectPath $m 'other/a/c' $false 1 $phaseOwner}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}
