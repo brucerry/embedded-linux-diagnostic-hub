@@ -13,8 +13,8 @@ DIR=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC
 FILE=os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK
 ROLES=(
  ("cc","/usr/bin/cc","elf"),("gcc","/usr/bin/gcc","elf"),
- ("gcc13","/usr/bin/gcc-13","elf"),("cc1-13","/usr/lib/gcc/x86_64-linux-gnu/13/cc1","elf"),
- ("collect2-13","/usr/lib/gcc/x86_64-linux-gnu/13/collect2","elf"),
+ ("gcc13","/usr/bin/gcc-13","elf"),("cc1-13","/usr/libexec/gcc/x86_64-linux-gnu/13/cc1","elf"),
+ ("collect2-13","/usr/libexec/gcc/x86_64-linux-gnu/13/collect2","elf"),
  ("lto-plugin-13","/usr/lib/gcc/x86_64-linux-gnu/13/liblto_plugin.so","elf"),
  ("as","/usr/bin/as","elf"),("ld","/usr/bin/ld","elf"),
  ("ar","/usr/bin/ar","elf"),("ranlib","/usr/bin/ranlib","elf"),
@@ -46,6 +46,9 @@ ROLES=(
 PACKAGES=frozenset(("gcc","gcc-13","gcc-13-x86-64-linux-gnu","cpp-13","cpp-13-x86-64-linux-gnu",
  "binutils","binutils-x86-64-linux-gnu","libc6","libc6-dev","libgcc-13-dev",
  "python3","python3.12","python3.12-minimal","cmake","ninja-build"))
+LIBEXEC={"cc1-13":"/usr/libexec/gcc/x86_64-linux-gnu/13/cc1",
+         "collect2-13":"/usr/libexec/gcc/x86_64-linux-gnu/13/collect2",
+         "lto-plugin-13":"/usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so"}
 class Refusal(Exception): pass
 def need(x,stage):
     if not x: raise Refusal(stage)
@@ -55,12 +58,13 @@ def parent_ok(s):
     need(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and (s.st_mode&0o7022)==0,"directory")
 def namesafe(p):
     return type(p) is str and len(p)<=512 and bool(re.fullmatch(r"/[A-Za-z0-9_.+/-]+",p))
-def permitted(p):
+def permitted(p,role):
     return namesafe(p) and posixpath.normpath(p)==p and (
       p.startswith(("/usr/bin/","/usr/local/bin/","/usr/lib/","/usr/lib64/","/usr/local/lib/",
                     "/usr/include/","/usr/share/cmake-","/usr/local/share/cmake-",
                     "/lib/","/lib64/","/etc/alternatives/")) or
-      p in ("/etc/os-release","/var/lib/dpkg/status"))
+      p in ("/etc/os-release","/var/lib/dpkg/status") or
+      (role in LIBEXEC and p==LIBEXEC[role]))
 def named(fd,n):
     return os.stat(n,dir_fd=fd,follow_symlinks=False)
 def close_all(fds):
@@ -70,10 +74,10 @@ def close_all(fds):
         except OSError: ok=False
     need(ok,"close")
 def locate(path,cap,role):
-    need(permitted(path),"fixed-path")
+    need(permitted(path,role),"fixed-path")
     chain=[];visited={path};topology=[];p=path
     while True:
-        need(len(chain)<=8 and permitted(p),"link-scope")
+        need(len(chain)<=8 and permitted(p,role),"link-scope")
         parts=p.split("/")[1:];fds=[];redirect=None;finalfd=None
         try:
             d=os.open("/",DIR);fds.append(d);parent_ok(os.fstat(d));topology.append(("/",stamp(os.fstat(d))))
@@ -95,7 +99,7 @@ def locate(path,cap,role):
                     before="/"+"/".join(parts[:i])
                     target=posixpath.normpath(target if target.startswith("/") else posixpath.join(before,target))
                     redirect=posixpath.normpath(posixpath.join(target,*parts[i+1:]))
-                    if not permitted(redirect):
+                    if not permitted(redirect,role):
                         category=("hosted-toolcache" if redirect.startswith("/opt/hostedtoolcache/") else
                                   "opt" if redirect.startswith("/opt/") else
                                   "runner-home" if redirect.startswith("/home/runner/") else "outside-other")
@@ -108,6 +112,7 @@ def locate(path,cap,role):
                     need(stamp(s)==stamp(os.fstat(a))==stamp(named(d,n)) and
                          ds==stamp(os.fstat(d)),"directory-identity")
                     topology.append(("/"+"/".join(parts[:i+1]),stamp(s)));d=a;continue
+                need(role not in LIBEXEC or p==LIBEXEC[role],"role-"+role+"-libexec-canonical")
                 need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink>=1 and
                      0<s.st_size<=cap and (s.st_mode&0o7022)==0,"file")
                 f=os.open(n,FILE,dir_fd=d)
@@ -201,6 +206,7 @@ def observe(imageos,imageversion):
         for name,path,kind in ROLES:
             r=locate(path,CAP,name)
             if r is None:
+                need(name not in LIBEXEC,"role-"+name+"-libexec-missing")
                 missing.append((name,path));notes.append({"role":name,"present":False});continue
             canonical,chain,fd,st=r;fds.append(fd);size=st[6]
             key=(st[0],st[1])
