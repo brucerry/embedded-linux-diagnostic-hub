@@ -107,6 +107,57 @@ function LoadedName([string]$name,[string]$path){
   Need ($found.Count -eq 1 -and -not $found[0].IsDynamic -and $found[0].Location -ceq $path)
   return $found[0]
 }
+function ManagedClosure([string]$base){
+  $rows=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $assemblies=[AppDomain]::CurrentDomain.GetAssemblies();Need ($assemblies.Length -le 512)
+  $dynamic=0;$foreign=0;$total=[long]0
+  foreach($a in $assemblies){
+    if($a.IsDynamic){$dynamic++;continue}
+    $path=$a.Location
+    if(-not $path -or -not $path.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase)){$foreign++;continue}
+    $rel=RelativeUnder $path $base
+    if($rows.ContainsKey($rel)){continue}
+    $file=ReadBounded $path 268435456
+    Need ($total -le 536870912-$file.bytes);$total+=$file.bytes
+    $rows.Add($rel,$file)
+  }
+  return [pscustomobject]@{count=$assemblies.Length;files=$rows.Count;dynamic=$dynamic;foreign=$foreign;digest=(SetDigest $rows 'HUB-CONTROLLER-MANAGED-V1')}
+}
+function ModuleClosure([string]$base){
+  # Core cmdlet available in the initial session; do not import modules.
+  $mods=@(Microsoft.PowerShell.Core\Get-Module);Need ($mods.Count -le 64)
+  $rows=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $foreign=0;$total=[long]0
+  foreach($m in $mods){
+    if($m.Name -ceq 'Microsoft.PowerShell.Core' -and -not $m.Path){continue}
+    $directUtility=($m.Name -ceq 'Microsoft.PowerShell.Commands.Utility' -and $m.Path -ceq [IO.Path]::Combine($base,'Microsoft.PowerShell.Commands.Utility.dll'))
+    if((-not $directUtility -and $m.Name -cnotin @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Management','Microsoft.PowerShell.Security','Microsoft.PowerShell.Core')) -or
+       -not $m.Path -or -not $m.Path.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase)){$foreign++;continue}
+    $rel=RelativeUnder $m.Path $base
+    if($rows.ContainsKey($rel)){continue}
+    $file=ReadBounded $m.Path 268435456
+    Need ($total -le 536870912-$file.bytes);$total+=$file.bytes
+    $rows.Add($rel,$file)
+  }
+  return [pscustomobject]@{count=$mods.Count;files=$rows.Count;foreign=$foreign;digest=(SetDigest $rows 'HUB-CONTROLLER-MODULES-V1')}
+}
+function ObserveCount([string]$name,[string]$module,[string]$base){
+  # ListImported prevents implicit command discovery/autoload; no import,
+  # profile or arbitrary user function may be invoked.
+  $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name $name -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+  if($cmd.Count -eq 0){return [pscustomobject]@{available=$false;count=0}}
+  Need ($cmd.Count -eq 1)
+  $assembly=$cmd[0].ImplementingType.Assembly
+  Need ($null -ne $assembly -and -not $assembly.IsDynamic -and $assembly.Location -and
+    $assembly.Location.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase))
+  $directUtility=($module -ceq 'Microsoft.PowerShell.Utility' -and $cmd[0].ModuleName -ceq 'Microsoft.PowerShell.Commands.Utility' -and
+    $assembly.Location -ceq [IO.Path]::Combine($base,'Microsoft.PowerShell.Commands.Utility.dll') -and [object]::ReferenceEquals($assembly,$provider))
+  Need ($cmd[0].ModuleName -ceq $module -or $directUtility)
+  $null=ReadBounded $assembly.Location 268435456
+  $counter=[pscustomobject]@{count=0}
+  & ($cmd[0]) | Microsoft.PowerShell.Core\ForEach-Object {Need ($counter.count -lt 64);$counter.count++}
+  return [pscustomobject]@{available=$true;count=$counter.count}
+}
 $held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $budget=[pscustomobject]@{total=[long]0}
 $holder=$null;$phase='context'
@@ -187,6 +238,30 @@ try{
   $phase='host-readback'
   $hostImage=ReadBounded $exe 268435456
   $holder.VerifyBoundHost($hostImage.bytes,$hostImage.sha)
+  $phase='ambient-host'
+  $version=$PSVersionTable.PSVersion.ToString();Need ($version -cmatch '\A[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?\z')
+  Need ($PSModuleAutoLoadingPreference -ceq 'None')
+  $default=[System.Management.Automation.Runspaces.Runspace]::DefaultRunspace
+  Need ($null -ne $default -and $default.RunspaceStateInfo.State -eq [System.Management.Automation.Runspaces.RunspaceState]::Opened)
+  $phase='ambient-baseline'
+  $beforeModules=ModuleClosure $base;$beforeManaged=ManagedClosure $base
+  # Only observe imported stock cmdlets; absence and instability are evidence, not a pass.
+  $phase='ambient-runspaces'
+  $runspaces=ObserveCount 'Get-Runspace' 'Microsoft.PowerShell.Utility' $base
+  $phase='ambient-jobs'
+  $jobs=ObserveCount 'Get-Job' 'Microsoft.PowerShell.Core' $base
+  $phase='ambient-subscribers'
+  $subscribers=ObserveCount 'Get-EventSubscriber' 'Microsoft.PowerShell.Utility' $base
+  $phase='ambient-events'
+  $events=ObserveCount 'Get-Event' 'Microsoft.PowerShell.Utility' $base
+  $phase='ambient-readback'
+  $afterModules=ModuleClosure $base;$afterManaged=ManagedClosure $base
+  $stable=($beforeModules.count -eq $afterModules.count -and $beforeModules.files -eq $afterModules.files -and $beforeModules.foreign -eq $afterModules.foreign -and $beforeModules.digest -ceq $afterModules.digest -and
+    $beforeManaged.count -eq $afterManaged.count -and $beforeManaged.files -eq $afterManaged.files -and $beforeManaged.dynamic -eq $afterManaged.dynamic -and $beforeManaged.foreign -eq $afterManaged.foreign -and $beforeManaged.digest -ceq $afterManaged.digest)
+  Need ($PSModuleAutoLoadingPreference -ceq 'None')
+  $finalHost=ReadBounded $exe 268435456
+  Need ($finalHost.bytes -eq $hostImage.bytes -and $finalHost.sha -ceq $hostImage.sha)
+  $holder.VerifyBoundHost($finalHost.bytes,$finalHost.sha)
   $phase='final-readback'
   $helperAgain=ReadBounded $sourcePath 65536
   $wrapperAgain=ReadBounded $WrapperPath 65536
@@ -196,9 +271,15 @@ try{
   $phase='normal-close'
   $holder.CloseAfterObservation();Need (-not $holder.Observed);$holder=$null
   foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
-  [Console]::WriteLine('HUB_STOCK_CONTROLLER_IMAGE_IDENTITY_OBSERVED exactNamedIdentity=true hostBytes='+$hostImage.bytes+' hostSHA='+$hostImage.sha+' compilerSHA='+$compilerDigest+' refCount='+$refMap.Count+' signedHost=false loadedImage=false nativeClosure=false exclusive=false nativeJob=false stock=false release=false')
+  [Console]::WriteLine('HUB_STOCK_CONTROLLER_HELD_READONLY_OBSERVED exactNamedIdentity=true version='+$version+' hostBytes='+$hostImage.bytes+' hostSHA='+$hostImage.sha+' wrapperSHA='+$wrapper.sha+
+    ' compilerSHA='+$compilerDigest+' refCount='+$refMap.Count+
+    ' managedCount='+$afterManaged.count+' managedFiles='+$afterManaged.files+' managedDynamic='+$afterManaged.dynamic+' managedForeign='+$afterManaged.foreign+' managedSHA='+$afterManaged.digest+
+    ' modules='+$afterModules.count+' moduleFiles='+$afterModules.files+' moduleForeign='+$afterModules.foreign+' moduleSHA='+$afterModules.digest+
+    ' runspacesAvailable='+[int]$runspaces.available+' runspaces='+$runspaces.count+' jobsAvailable='+[int]$jobs.available+' jobs='+$jobs.count+
+    ' subscribersAvailable='+[int]$subscribers.available+' subscribers='+$subscribers.count+' eventsAvailable='+[int]$events.available+' events='+$events.count+
+    ' argv0Managed='+[int]($argv[0] -ceq $entryPath)+' snapshotStable='+[int]$stable+' signedHost=false loadedImage=false nativeClosure=false exclusive=false nativeJob=false stock=false release=false')
 }catch{
   if($null -ne $holder){try{$holder.CloseRefused()}catch{}}
   foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
-  [Console]::WriteLine('HUB_STOCK_CONTROLLER_IMAGE_IDENTITY_REFUSED phase='+$phase);exit 1
+  [Console]::WriteLine('HUB_STOCK_CONTROLLER_HELD_READONLY_REFUSED phase='+$phase);exit 1
 }
