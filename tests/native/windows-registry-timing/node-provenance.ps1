@@ -169,10 +169,22 @@ function ParseNodeSignatureStatus([string]$status,$owner=$null){
 # Finite failure labels only; preserve all authenticated plaintext predicates.
 function ParseNodeShas([string]$text,$owner=$null){
   if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame'}
-  $lines=$text.Replace("`r`n","`n").Split("`n")
+  $normalized=$text.Replace("`r`n","`n");$lines=$normalized.Split("`n")
   if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-count'}
   NeedNodeProof ($lines.Count -ge 3 -and $lines.Count -le 128)
   if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-tail'}
+  if($lines[-1] -cne ''){
+    # RFC 9580 section 7.1 excludes the separator before the armored signature
+    # from the signed message digest. The actual verifier output had no final LF.
+    # Admit only the exact complete official v24.22.0 34-row canonical text in
+    # this exceptional case, not arbitrary grammar-valid or truncated last rows.
+    if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-tail-nolf-count'}
+    NeedNodeProof ($lines.Count -eq 34)
+    if($null -ne $owner){$owner.phase='node-signature-clear-shas-frame-tail-nolf-content'}
+    $canonical=[Text.UTF8Encoding]::new($false,$true).GetBytes($normalized)
+    NeedNodeProof ($canonical.Length -eq 3170 -and (HashNodeBytes $canonical) -ceq 'fc3c15fef58026a7ff5193053fabc2f37fb92bc32e5e505d38d4fcd3e86e4b85')
+    $lines=@($lines)+@('') # parser-only sentinel; held authenticated file never changed
+  }
   NeedNodeProof ($lines[-1] -ceq '')
   $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
   foreach($l in $lines[0..($lines.Count-2)]){
