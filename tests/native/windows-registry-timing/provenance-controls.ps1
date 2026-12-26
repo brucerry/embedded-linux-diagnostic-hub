@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -235,5 +235,58 @@ try{
   $p=NpmTarProjectPath $m 'other/./a/b' $false 1 $phaseOwner
   $m.projection['a'].spelling='different'
   Refuse {NpmTarProjectPath $m 'other/a/c' $false 1 $phaseOwner}
+  # Diagnostic-only projection sentinel; original strict helper still rejects.
+  $m=RootModel
+  $p=NpmTarProjectPathDiagnostic $m 'other/./a/b' $false 3 $phaseOwner
+  Need (-not $p.duplicateDiagnostic -and $p.relative -ceq 'a/b')
+  $priorCount=$m.projection.Count
+  $p=NpmTarProjectPathDiagnostic $m 'other/a/b' $false 3 $phaseOwner
+  Need ($p.duplicateDiagnostic -and -not $p.sameSpelling -and $p.relative -ceq 'a/b' -and $p.spelling -ceq 'a/b' -and $m.projection.Count -eq $priorCount)
+  $p=NpmTarProjectPathDiagnostic $m 'other/./a/b' $false 3 $phaseOwner
+  Need ($p.duplicateDiagnostic -and $p.sameSpelling -and $m.projection.Count -eq $priorCount)
+  Refuse {NpmTarProjectPathDiagnostic $m 'other/./A/b' $false 3 $phaseOwner}
+  Refuse {NpmTarProjectPathDiagnostic $m 'other/./a/b/' $true 0 $phaseOwner}
+  Refuse {NpmTarProjectPathDiagnostic $m 'other/a/../b' $false 3 $phaseOwner}
+  Refuse {NpmTarProjectPath $m 'other/a/b' $false 3 $phaseOwner}
+  function Header([string]$name){$h=[byte[]]::new(512);$h[156]=48;$bytes=[Text.Encoding]::ASCII.GetBytes($name);[Array]::Copy($bytes,0,$h,0,$bytes.Length);return ,$h}
+  $left=Header 'other/./a/b';$right=Header 'other/a/b'
+  CheckNpmTarAliasFilePath $left 'other/./a/b' 'other' 'a/b' './a/b'
+  CheckNpmTarAliasFilePath $right 'other/a/b' 'other' 'a/b' 'a/b'
+  Refuse {CheckNpmTarAliasFilePath $right 'other/a/b' 'other' 'a/B' 'a/b'}
+  Refuse {CheckNpmTarAliasFilePath $right 'other/a/b' 'other' 'a/b' './a/b'}
+  Refuse {CheckNpmTarAliasFilePath (Header 'other/a/.') 'other/a/.' 'other' 'a' 'a/.'}
+  Refuse {CheckNpmTarAliasFilePath (Header 'other/a/../b') 'other/a/../b' 'other' 'b' 'a/../b'}
+  Need (CompareNpmTarAliasMetadata $left $right)
+  Need (-not (CompareNpmTarAliasExactHeader $left $right))
+  Need (CompareNpmTarAliasExactHeader $left ([byte[]]$left.Clone()))
+  $changed=[byte[]]$right.Clone();$changed[148]=5
+  Need (CompareNpmTarAliasMetadata $left $changed)
+  $changed=[byte[]]$right.Clone();$changed[124]=49
+  Need (-not (CompareNpmTarAliasMetadata $left $changed))
+  $changed=[byte[]]$right.Clone();$changed[156]=0
+  Need (-not (CompareNpmTarAliasMetadata $left $changed))
+  $short=[byte[]]$left.Clone();$short[476]=49
+  Need (-not (CompareNpmTarAliasMetadata $left $short))
+  $short2=[byte[]]$right.Clone();$short2[476]=49
+  Need (CompareNpmTarAliasMetadata $short $short2)
+  $long=[byte[]]$left.Clone();$long[475]=65
+  $long2=[byte[]]$right.Clone();$long2[475]=66
+  Need (CompareNpmTarAliasMetadata $long $long2)
+  Need (-not (CompareNpmTarAliasMetadata $long $right))
+  $long2[265]=49;Need (-not (CompareNpmTarAliasMetadata $long $long2))
+  # Pure in-memory body reader substitute tests the shared diagnostic member
+  # helper's digest and exact padding, not actual gzip/custody or OS behavior.
+  function NpmTarRead($a,$context,[byte[]]$buf,[int]$count,[bool]$eofAllowed){
+    Need ($count -gt 0 -and $count -le $buf.Length -and $context.at -le $context.bytes.Length-$count)
+    [Array]::Copy($context.bytes,$context.at,$buf,0,$count);$context.at+=$count;return $count
+  }
+  $body=[byte[]]::new(512);$body[0]=1;$body[1]=2;$body[2]=3
+  $cx=[pscustomobject]@{bytes=$body;at=0};$scratch=[byte[]]::new(65536)
+  $computed=ReadNpmTarMemberDigest $null $cx $scratch 3 $phaseOwner
+  Need ($computed -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]@(1,2,3))).ToLowerInvariant() -and $cx.at -eq 512)
+  $badBody=[byte[]]$body.Clone();$badBody[511]=1;$cx=[pscustomobject]@{bytes=$badBody;at=0}
+  Refuse {ReadNpmTarMemberDigest $null $cx $scratch 3 $phaseOwner}
+  $cx=[pscustomobject]@{bytes=[byte[]]@(1,2);at=0}
+  Refuse {ReadNpmTarMemberDigest $null $cx $scratch 3 $phaseOwner}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

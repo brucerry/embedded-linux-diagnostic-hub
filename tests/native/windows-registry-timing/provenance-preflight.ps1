@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-duplicate-file-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-named-diagnostic-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -21,7 +21,7 @@ try{
   $pins=@(
     @('node-provenance.ps1',46896,'dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552'),
     @('electron-provenance.ps1',15907,'37e710ba7f68faae6201349a52d04736f05894e262b9177363db8943131f0e4b'),
-    @('build-input-admission.ps1',53045,'89aee13043eb1131a9f7c2d45400a72ad10023953921d128fe600b363da261fd')
+    @('build-input-admission.ps1',71794,'53585148bcd13b7a56aaf070650d9fdc465beac4fc5b3285549615c23734ae85')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force
@@ -71,13 +71,15 @@ try{
   Need ($a.owner.held.Count -eq $beforeNpmRows+4 -and $a.owner.npmData.verified -and -not $a.owner.npmData.pending -and
     -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
   $beforeTarRows=$a.owner.held.Count
-  ObserveNpmTarDataOnly $a
-  $a.owner.phase='npm-tar-data-only-retire';BuildInputLive $a
-  Need ($a.owner.held.Count -eq $beforeTarRows+$a.owner.npmTarData.installedFiles -and $a.owner.npmTarData.verified -and -not $a.owner.npmTarData.pending -and
+  ObserveNpmTarNamedDiagnostic $a
+  $a.owner.phase='npm-tar-diagnostic-retire';BuildInputLive $a
+  $d=$a.owner.npmTarData
+  Need ($a.owner.held.Count -eq $beforeTarRows+$d.installedFiles -and $d.diagnosticMode -and -not $d.verified -and
+    $d.physicalComplete -and $d.currentNamedBytesEquivalent -and -not $d.pending -and $null -eq $d.context -and
     -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
-  CheckNpmTarDataOnly $a;CheckNpmDataOnly $a $true;CheckRegistryTimingElectronZipData $a.owner $true
+  CheckNpmTarCurrentNamedDiagnostic $a;CheckNpmDataOnly $a $true;CheckRegistryTimingElectronZipData $a.owner $true
   RecheckNodeBuildTool $a.owner;BuildInputLive $a
-  CheckNpmTarDataOnly $a
+  CheckNpmTarCurrentNamedDiagnostic $a
   ReleaseNpmDataOnly $a
   $a.owner.phase='node-data-only-release';BuildInputLive $a
   $releasePending=$true
@@ -89,13 +91,23 @@ try{
   Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
   CheckRegistryTimingElectronZipData $a.owner $false
   CheckNpmDataOnly $a $false
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DATA_ONLY_OK node_signature=true node_archive=true private_toolroot=true node_executed=true npm_ci=true lifecycle=false package_archive_sri=true installed_tar_bytes=true package_code_executed=false cache_placed=false electron_archive=true electron_extracted=false sdk=false packageBuilt=false runtime=false')
+  $a.owner.phase='npm-tar-diagnostic-final'
+  Need ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and $d.currentNamedBytesEquivalent -and
+    $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
+    $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending -and $a.owner.released)
+  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=true physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' fileUniqueness=false qualified=false codeAdmission=false release=false')
+  # Distinct diagnostic job result only, never normal TAR admission.
   exit 0
 }catch{
   if($null -ne $a){$phase=$a.owner.phase}
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)
+  $diagnosticRefusal=$null -ne $a -and $null -ne $a.owner.npmTarData -and $a.owner.npmTarData.diagnosticMode
+  if(-not $diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)}
   if($null -ne $a){
-    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or ($null -ne $a.owner.electronData -and $a.owner.electronData.pending) -or ($null -ne $a.owner.npmData -and $a.owner.npmData.pending) -or ($null -ne $a.owner.npmTarData -and $a.owner.npmTarData.pending)){Park}
+    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or ($null -ne $a.owner.electronData -and $a.owner.electronData.pending) -or ($null -ne $a.owner.npmData -and $a.owner.npmData.pending) -or ($null -ne $a.owner.npmTarData -and $a.owner.npmTarData.pending)){
+      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false qualified=false codeAdmission=false release=false')}
+      Park
+    }
     # Only known read-only handles with acknowledged disposal. Preserve private
     # data evidence; no cleanup or continuation after unknown custody.
     try{
@@ -109,7 +121,15 @@ try{
         Need ($null -ne $r.stream -and $null -ne $r.handle)
         if(-not $r.handle.IsClosed){Need (-not $r.handle.IsInvalid);$r.stream.Dispose();Need ($r.handle.IsClosed)}
       }
-    }catch{Park}
+    }catch{
+      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false qualified=false codeAdmission=false release=false')}
+      Park
+    }
+  }
+  if($diagnosticRefusal){
+    if($phase -cnotmatch '\A[a-z0-9-]{1,100}\z'){$phase='unknown'}
+    $physical=if($a.owner.npmTarData.physicalComplete -is [bool] -and $a.owner.npmTarData.physicalComplete){'true'}else{'false'}
+    [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_REFUSED phase='+$phase+' physicalComplete='+$physical+' currentNamedBytesEquivalent=false qualified=false codeAdmission=false release=false')
   }
   exit 1
 }
