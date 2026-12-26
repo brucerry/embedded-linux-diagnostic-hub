@@ -1,7 +1,7 @@
 # Dormant isolated hosted standard account, one ordinary controller / empty-root diagnostic.
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerOrdinaryControllerHostApproved=$true
+$ownerOrdinaryControllerHostApproved=$false
 if(-not $ownerOrdinaryControllerHostApproved){[Console]::WriteLine('HUB_ORDINARY_HOST_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'host-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
@@ -27,6 +27,26 @@ function Pump($r){
 }
 function Reader($s){[pscustomobject]@{stream=$s;buf=[byte[]]::new(257);at=0;task=$null;done=$false}}
 function Live{Need ([KtmFixtureClock]::Now() -lt $deadline)}
+# Only already-retained bounded stream data is classified, never printed.
+$nativeRefusalPattern='\AHUB_ORDINARY_CONTROLLER_NATIVE_REFUSED phase=(context|sdk-export|profile-path|token-open|token-no-impersonation|token-user|token-group|token-statistics|token-policy|profile-map|profile-ancestors|profile-identity|root-absent|root-pre-token|root-create|root-initial-empty|root-post-token|root-final-empty|root-disposition|root-close|root-absence|root-post-identity|ancestor-close|token-final|token-close|complete) detail=(none|deadline|handle-retain|handle-close|primary-open|thread-token|token-type|token-elevation|token-elevation-type|token-statistics|token-fixed-other|sid-size|sid-read|sid-layout|volume-map|file-info|final-path|open-name|named-absence|security-query|security-parse|security-free|root-create-native|roster)\r\n\z'
+$driverRefusalPattern='\AHUB_ORDINARY_CONTROLLER_REFUSED phase=(admission|grant|compiler|self-token|empty-root|post-token|normal-close)\r\n\z'
+$successLine="HUB_ORDINARY_CONTROLLER_OK category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true tokenRetired=true archive=false managedMain=false launch=false product=false release=false`r`n"
+function OutKind($r){
+  if($r.at -eq 0){return 'none'}
+  if($r.at -ge $r.buf.Length){return 'overflow'}
+  $s=[Text.Encoding]::ASCII.GetString($r.buf,0,$r.at)
+  if($s -ceq $successLine){return 'exact-success'}
+  if($s -cmatch $driverRefusalPattern){return 'exact-driver-refusal'}
+  if($s -cmatch $nativeRefusalPattern){return 'exact-native-refusal'}
+  return 'other'
+}
+function ErrKind($r){
+  if($r.at -eq 0){return 'none'}
+  if($r.at -ge $r.buf.Length){return 'overflow'}
+  return 'nonempty'
+}
+function Yn([bool]$v){if($v){return 'yes'}else{return 'no'}}
+
 function CommandUnits([string[]]$all){
   Need ($all.Count -ge 2)
   foreach($arg in $all){Need ($arg -cmatch '\A[\x20-\x7e]+\z' -and $arg -notmatch '["\\]$' -and -not $arg.Contains('"'))}
@@ -39,7 +59,7 @@ function CommandUnits([string[]]$all){
 $phase='admission';$admitted=$false;$accountAttempt=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-active-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-diagnostic-active-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
         $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and
         $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::UserInteractive -and $PSVersionTable.PSVersion.Major -ge 7 -and
         $env:GITHUB_SHA -cmatch '^[a-f0-9]{40}$' -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $PSScriptRoot -ceq (Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-ordinary-empty-root'))
@@ -49,9 +69,9 @@ try{
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
         $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF))
-  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13638 'ed3aad114c96e158400a984ba1b5aa35feae9c455552153694a94727bc5429fb'
+  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 'db2df00152ae57687ff85fee71115094f1de5db92d85d787efdb59ef1a366776'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 16895 '3a4d5d94cfb0fc75de95800da8196c10ed341841842d9b403b0047480124cae4'
+  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 18227 '4030b2e5e1a2836173605826c387378bf8ebb0c8941c7970dc23eb1f0b8bb255'
   $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 22677 'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
@@ -103,7 +123,7 @@ try{
   Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
   $phase='stage-pin'
-  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13638),[string[]]@('ed3aad114c96e158400a984ba1b5aa35feae9c455552153694a94727bc5429fb'));Live
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('db2df00152ae57687ff85fee71115094f1de5db92d85d787efdb59ef1a366776'));Live
   Live;$pin.CaptureExactStageSecurity($owner.Value,$sid,$deadline);Live
   $pin.Recheck();VerifyStageAcl
   $phase='controller-config'
@@ -149,21 +169,34 @@ try{
   $phase='grant-close';$child.StandardInput.Close();Live
   [Console]::WriteLine('HUB_ORDINARY_HOST_GRANT_COMPLETE')
   $phase='credential-dispose';$password.Dispose();Live
-  $phase='ordinary-root'
+  $phase='ordinary-root-wait';$exitObserved='unknown';$zeroObserved='unknown'
   while([KtmFixtureClock]::Now() -lt $deadline){
-    Pump $out;Pump $err
+    $phase='ordinary-root-pump-out';Pump $out
+    $phase='ordinary-root-pump-err';Pump $err
+    $phase='ordinary-root-parse'
     $line=[Text.Encoding]::ASCII.GetString($out.buf,0,$out.at)
-    if($line -cmatch '\AHUB_ORDINARY_CONTROLLER_REFUSED phase=(admission|grant|compiler|self-token|empty-root|post-token|normal-close)\r\n\z'){
+    if($line -cmatch $driverRefusalPattern){
       [Console]::WriteLine('HUB_ORDINARY_HOST_CONTROLLER_REFUSED phase='+$Matches[1]);Park
     }
-    if($out.done -and $err.done -and $child.HasExited){break}
+    if($line -cmatch $nativeRefusalPattern){
+      [Console]::WriteLine('HUB_ORDINARY_HOST_NATIVE_REFUSED phase='+$Matches[1]+' detail='+$Matches[2]);Park
+    }
+    $phase='ordinary-root-wait'
+    if($out.done -and $err.done){
+      $exited=$child.HasExited;$exitObserved=Yn $exited
+      if($exited){break}
+    }
     Start-Sleep -Milliseconds 20
   }
-  Live;Need ($out.done -and $err.done -and $child.HasExited -and $err.at -eq 0)
-  Need ([Text.Encoding]::ASCII.GetString($out.buf,0,$out.at) -ceq "HUB_ORDINARY_CONTROLLER_OK category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true tokenRetired=true archive=false managedMain=false launch=false product=false release=false`r`n")
-  $child.WaitForExit()
-  Need ($child.ExitCode -eq 0 -and $child.Id -eq $pidHeld -and $child.Handle -eq $ptr -and $handle.DangerousGetHandle() -eq $ptr)
-  Live;$child.StandardOutput.Close();$child.StandardError.Close();$child.Dispose();Need ($handle.IsClosed);Live
+  $phase='ordinary-root-deadline';Live
+  $phase='ordinary-root-eof';Need ($out.done -and $err.done)
+  $phase='ordinary-root-exit-observe';$exited=$child.HasExited;$exitObserved=Yn $exited;Need $exited
+  $phase='ordinary-root-stderr';Need ($err.at -eq 0)
+  $phase='ordinary-root-stdout';Need ([Text.Encoding]::ASCII.GetString($out.buf,0,$out.at) -ceq $successLine)
+  $phase='ordinary-root-wait-exit';$child.WaitForExit()
+  $phase='ordinary-root-exit-check';$zero=($child.ExitCode -eq 0);$zeroObserved=Yn $zero
+  Need ($zero -and $child.Id -eq $pidHeld -and $child.Handle -eq $ptr -and $handle.DangerousGetHandle() -eq $ptr)
+  $phase='ordinary-root-close';Live;$child.StandardOutput.Close();$child.StandardError.Close();$child.Dispose();Need ($handle.IsClosed);Live
   $phase='stage-close';Live;$pin.Recheck();VerifyStageAcl;Live
   $pin.RetireExactStage($deadline);$pin=$null;Live
   $phase='cleanup';$current=Get-LocalUser -SID $account.SID;Live
@@ -186,7 +219,11 @@ try{
   [Console]::WriteLine('HUB_ORDINARY_HOST_COMPLETE category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true childRetired=true fixtureRemoved=true archive=false managedMain=false launch=false product=false release=false')
   exit 0
 }catch{
-  [Console]::WriteLine('HUB_ORDINARY_HOST_REFUSED phase='+$phase)
+  if($phase.StartsWith('ordinary-root-',[StringComparison]::Ordinal)){
+    $outKind='unknown';$errKind='unknown';$outEof='unknown';$errEof='unknown'
+    try{$outKind=OutKind $out;$errKind=ErrKind $err;$outEof=Yn $out.done;$errEof=Yn $err.done}catch{}
+    [Console]::WriteLine('HUB_ORDINARY_HOST_REFUSED phase='+$phase+' out='+$outKind+' err='+$errKind+' stdoutEof='+$outEof+' stderrEof='+$errEof+' exit='+$exitObserved+' zero='+$zeroObserved)
+  }else{[Console]::WriteLine('HUB_ORDINARY_HOST_REFUSED phase='+$phase)}
   if($accountAttempt){Park}
   exit 1
 }
