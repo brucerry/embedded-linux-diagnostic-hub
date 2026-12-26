@@ -5,7 +5,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class HubStockJobAbi {
+public static partial class HubStockJobAbi {
     internal const uint CREATE_SUSPENDED=0x00000004;
     internal const uint CREATE_UNICODE_ENVIRONMENT=0x00000400;
     internal const uint EXTENDED_STARTUPINFO_PRESENT=0x00080000;
