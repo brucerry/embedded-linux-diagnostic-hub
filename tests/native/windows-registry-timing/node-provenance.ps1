@@ -294,8 +294,16 @@ function CheckNodeSelectedRing($ring){
 function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
   $owner.phase='node-signature-verifier-bind'
   NeedNodeProof ($owner.held.Count -gt 0 -and $owner.held[0].path -ceq $verifier -and $owner.held[0].sha -ceq $verifierSHA -and $owner.held[0].size -eq $verifierBytes)
-  $owner.phase='node-signature-home'
-  $gpgHomeDir=Join-Path $root 'gpg-home';NeedNodeProof (-not (Test-Path -LiteralPath $gpgHomeDir));$null=New-Item -ItemType Directory -Path $gpgHomeDir
+  $owner.phase='node-signature-home-path'
+  $gpgHomeDir=Join-Path $root 'gpg-home'
+  $owner.phase='node-signature-home-absent'
+  NeedNodeProof (-not (Test-Path -LiteralPath $gpgHomeDir))
+  $owner.phase='node-signature-home-create'
+  $owner.homePending=$true
+  $null=New-Item -ItemType Directory -Path $gpgHomeDir
+  $owner.phase='node-signature-home-created'
+  $owner.homePending=$false
+  $owner.phase='node-signature-home-dispatch'
   $ring=NewNodeSelectedRing $owner $gpgHomeDir $key
   $owner.phase='node-signature-ring-precheck';CheckNodeSelectedRing $ring
   $clear=Join-Path $root 'SHASUMS256.verified.txt'
@@ -427,10 +435,10 @@ function MatchNodeToolcache($owner,[string]$dir,$manifest,[bool]$hold){
   NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
 }
 function NewNodeProvenanceOwner {
-  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;ringPending=$false;ringWriter=$null;process=$null;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
+  [pscustomobject]@{held=[Collections.Generic.List[object]]::new();childPending=$false;homePending=$false;ringPending=$false;ringWriter=$null;process=$null;admitted=$false;released=$false;manifest=$null;toolRoot=$null;phase='initial'}
 }
 function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode,[string]$verifier,[string]$verifierSHA,[long]$verifierBytes){
-  NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending -and -not $owner.ringPending)
+  NeedNodeProof (-not $owner.admitted -and -not $owner.released -and $owner.held.Count -eq 0 -and -not $owner.childPending -and -not $owner.homePending -and -not $owner.ringPending)
   $expected=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64'
   $private=Join-Path $root 'node-verified-24.22.0-x64'
   NeedNodeProof (($mode -ceq 'existing' -and $toolRoot -ceq $expected) -or ($mode -ceq 'private' -and $toolRoot -ceq $private))
@@ -458,7 +466,7 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   $owner.manifest=$manifest;$owner.toolRoot=$toolRoot;$owner.admitted=$true
 }
 function RecheckNodeBuildTool($owner){
-  NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending -and -not $owner.ringPending)
+  NeedNodeProof ($owner.admitted -and -not $owner.released -and -not $owner.childPending -and -not $owner.homePending -and -not $owner.ringPending)
   MatchNodeToolcache $owner $owner.toolRoot $owner.manifest $false
   foreach($row in $owner.held){
     NeedNodeProof ($null -ne $row.stream -and -not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $row.size)
