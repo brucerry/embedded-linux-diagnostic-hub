@@ -1,0 +1,331 @@
+name: Windows full-source ABI8 derived 34-role library-only diagnostic
+on:
+    push:
+        branches: [ci/v060-windows-registration-abi8-derived34-library-20261226]
+permissions:
+    contents: read
+concurrency:
+    group: windows-registration-abi8-derived34-${{ github.ref }}
+    cancel-in-progress: false
+jobs:
+    probe:
+        if: >-
+            ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.actor == 'brucerry' && github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
+            github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha && github.workflow_sha == github.sha &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-registration-abi8-derived34-library.yml@refs/heads/ci/v060-windows-registration-abi8-derived34-library-20261226' &&
+            github.event_name == 'push' && github.ref ==
+            'refs/heads/ci/v060-windows-registration-abi8-derived34-library-20261226' && github.run_attempt == 1 && true }}
+        runs-on: windows-latest
+        timeout-minutes: 8
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - name: Require fresh disposable hosted x64 push
+              run: |
+                  $ErrorActionPreference='Stop'
+                  try{
+                    if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-registration-abi8-derived34-library-20261226' -or
+                        $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+                        $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
+                        -not [Environment]::UserInteractive){throw 'Context'}
+                    $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+                    if($env:GITHUB_ACTOR -cne 'brucerry' -or $env:GITHUB_REPOSITORY_ID -cne '1405501450' -or $event.repository.id -ne 1405501450 -or $event.repository.private -isnot [bool] -or $event.repository.private -or
+                       $event.created -isnot [bool] -or -not $event.created -or $event.deleted -isnot [bool] -or $event.deleted -or $event.before -cne ('0'*40) -or
+                       $env:GITHUB_WORKFLOW_SHA -cne $env:GITHUB_SHA -or $env:GITHUB_WORKFLOW_REF -cne ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registration-abi8-derived34-library.yml@'+$env:GITHUB_REF) -or
+                       $event.repository.full_name -cne 'brucerry/embedded-linux-diagnostic-hub' -or $event.ref -cne $env:GITHUB_REF -or
+                       $event.after -cne $env:GITHUB_SHA){throw 'Event'}
+                    $selection=Join-Path $env:GITHUB_WORKSPACE ('registration-abi8-derived34-'+$env:GITHUB_RUN_ID+'-1')
+                    if(Test-Path -LiteralPath $selection){throw 'Prefix'}
+                    Write-Output 'HUB_REGISTRY_STANDARD_PROBE_HOST_ADMITTED'
+                  }catch{Write-Output 'HUB_REGISTRY_STANDARD_PROBE_REFUSED phase=host';exit 1}
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  path: registration-abi8-derived34-${{ github.run_id }}-1/source
+                  fetch-depth: 2
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
+            - name: Verify exact direct frozen A6 and source roles
+              shell: bash
+              working-directory: registration-abi8-derived34-${{ github.run_id }}-1/source
+              run: |
+                  set -Eeuo pipefail
+                  test "$GITHUB_REF" = refs/heads/ci/v060-windows-registration-abi8-derived34-library-20261226
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 25940ec4a53b9fc16b681b75ffb31ee156298476"
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test "$(git diff-tree --no-commit-id --name-status -r HEAD)" = "$(printf 'A\t%s\n' '.github/workflows/v060-windows-registration-abi8-derived34-library.yml' 'tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt' 'tests/native/windows-registration-abi8-derived34/selection.def' 'tests/native/windows-registration-abi8-derived34/upstream/node_api.def' 'tests/native/windows-registration-abi8-derived34/upstream/symbols.js' 'tests/native/windows-registration-abi8-derived34/validate-structure.py')"
+                  test "$(git rev-parse HEAD:.gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git hash-object --no-filters -- .gitattributes)" = aadd63957f5433c46d44bc98a1951612b745baec
+                  test "$(git ls-tree HEAD -- .gitattributes)" = "$(printf '100644 blob %s\t%s' aadd63957f5433c46d44bc98a1951612b745baec .gitattributes)"
+                  test "$(git rev-parse HEAD:tests/native/windows-installer-authority/authority.cc)" = 8e0abfdf5ae4a6aa177f61bba59e709674b25216
+                  test "$(git hash-object --no-filters -- tests/native/windows-installer-authority/authority.cc)" = 8e0abfdf5ae4a6aa177f61bba59e709674b25216
+                  test "$(git ls-tree HEAD -- tests/native/windows-installer-authority/authority.cc)" = "$(printf '100644 blob %s\t%s' 8e0abfdf5ae4a6aa177f61bba59e709674b25216 tests/native/windows-installer-authority/authority.cc)"
+                  test "$(sha256sum tests/native/windows-installer-authority/authority.cc | cut -d' ' -f1)" = c9618de306b75cdd0a1303ac35125e43415745eb57d7b08636ec734cc3763788
+                  test "$(git rev-parse HEAD:tests/native/windows-installer-authority/binding.gyp)" = e8169042d1a2c7e2a472cc5f362dd5a5ae24b277
+                  test "$(git hash-object --no-filters -- tests/native/windows-installer-authority/binding.gyp)" = e8169042d1a2c7e2a472cc5f362dd5a5ae24b277
+                  test "$(git ls-tree HEAD -- tests/native/windows-installer-authority/binding.gyp)" = "$(printf '100644 blob %s\t%s' e8169042d1a2c7e2a472cc5f362dd5a5ae24b277 tests/native/windows-installer-authority/binding.gyp)"
+                  test "$(sha256sum tests/native/windows-installer-authority/binding.gyp | cut -d' ' -f1)" = c11ac2f295a59e2fd16dca8b1bebc3b6e86889eddb4ae4429d47c1ede5bb0917
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-derived34/selection.def)" = d526a99c0c0548e8c597740d387e1159dd5c7c3c
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-derived34/selection.def)" = d526a99c0c0548e8c597740d387e1159dd5c7c3c
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-derived34/selection.def)" = "$(printf '100644 blob %s\t%s' d526a99c0c0548e8c597740d387e1159dd5c7c3c tests/native/windows-registration-abi8-derived34/selection.def)"
+                  test "$(sha256sum tests/native/windows-registration-abi8-derived34/selection.def | cut -d' ' -f1)" = 514ffbc91e36acdaf8e9d5dd52421ea296601cc94ae782cce38b278e9bb98c73
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-derived34/upstream/node_api.def)" = 1c53ce03e7b800f3de8704790ec7c222b032eeb4
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-derived34/upstream/node_api.def)" = 1c53ce03e7b800f3de8704790ec7c222b032eeb4
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-derived34/upstream/node_api.def)" = "$(printf '100644 blob %s\t%s' 1c53ce03e7b800f3de8704790ec7c222b032eeb4 tests/native/windows-registration-abi8-derived34/upstream/node_api.def)"
+                  test "$(sha256sum tests/native/windows-registration-abi8-derived34/upstream/node_api.def | cut -d' ' -f1)" = e0d5e3da0520a42e26b563f6321291081bd15bdd20821d46818e5f47900f77d6
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-derived34/upstream/symbols.js)" = 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-derived34/upstream/symbols.js)" = 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-derived34/upstream/symbols.js)" = "$(printf '100644 blob %s\t%s' 3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e tests/native/windows-registration-abi8-derived34/upstream/symbols.js)"
+                  test "$(sha256sum tests/native/windows-registration-abi8-derived34/upstream/symbols.js | cut -d' ' -f1)" = f0e076888936048ed171c007bb02f626314cf5253448969669b9c6d92f46168a
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt)" = a32c171a0318ae97696e9835b06a57be176c8d9c
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt)" = a32c171a0318ae97696e9835b06a57be176c8d9c
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt)" = "$(printf '100644 blob %s\t%s' a32c171a0318ae97696e9835b06a57be176c8d9c tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt)"
+                  test "$(sha256sum tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt | cut -d' ' -f1)" = a553508f516031c91f3af1148d44970cb81bbae6c4f091be6835d39cc252238c
+                  test "$(git rev-parse HEAD:tests/native/windows-registration-abi8-derived34/validate-structure.py)" = 0e331e23f4c515e66002742a90bc72f57d0c5b08
+                  test "$(git hash-object --no-filters -- tests/native/windows-registration-abi8-derived34/validate-structure.py)" = 0e331e23f4c515e66002742a90bc72f57d0c5b08
+                  test "$(git ls-tree HEAD -- tests/native/windows-registration-abi8-derived34/validate-structure.py)" = "$(printf '100644 blob %s\t%s' 0e331e23f4c515e66002742a90bc72f57d0c5b08 tests/native/windows-registration-abi8-derived34/validate-structure.py)"
+                  test "$(sha256sum tests/native/windows-registration-abi8-derived34/validate-structure.py | cut -d' ' -f1)" = 54f340f8694cd66ff1a9ebfef50c80ce8489530f5199cf49ffed84845d1bc26b
+                  test "$(git hash-object --no-filters -- .github/workflows/v060-windows-registration-abi8-derived34-library.yml)" = "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-abi8-derived34-library.yml)"
+                  test "$(git ls-tree HEAD -- .github/workflows/v060-windows-registration-abi8-derived34-library.yml)" = "$(printf '100644 blob %s\t%s' "$(git rev-parse HEAD:.github/workflows/v060-windows-registration-abi8-derived34-library.yml)" .github/workflows/v060-windows-registration-abi8-derived34-library.yml)"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - name: Build one exact derived library and validate data only
+              id: compile
+              timeout-minutes: 5
+              working-directory: registration-abi8-derived34-${{ github.run_id }}-1/source
+              run: |
+                  $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
+                  $phase='admission'
+                  try{
+                    foreach($n in @('CL','_CL_','LINK','_LINK_','INCLUDE','LIB','LIBPATH','VSCMD_ARG_TGT_ARCH','VSCMD_ARG_HOST_ARCH','VCToolsVersion','WindowsSDKVersion','WindowsSdkDir')){
+                      if(Test-Path ('Env:'+$n)){throw 'Tool override'}
+                    }
+                    $root=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP ('HubAbi8Derived34-'+$env:GITHUB_RUN_ID)))
+                    if(Test-Path -LiteralPath $root){throw 'Existing root'}
+                    function Plain([string]$p,[bool]$dir=$false){
+                      if(-not [IO.Path]::IsPathFullyQualified($p) -or $p -match '[%!&|<>^"\r\n]' -or $p -match '\\WindowsApps\\'){throw 'Path'}
+                      if([IO.Path]::GetFullPath($p) -cne $p){throw 'Canonical path'}
+                      $anchor=[IO.Path]::GetPathRoot($p);$current=$anchor
+                      $parts=$p.Substring($anchor.Length).Split([char]92)
+                      for($i=0;$i -lt $parts.Length;$i++){
+                        if($parts[$i] -in @('','.','..') -or $parts[$i].EndsWith('.') -or $parts[$i].EndsWith(' ') -or $parts[$i].Contains('~')){throw 'Leaf'}
+                        $current=[IO.Path]::Combine($current,$parts[$i])
+                        $item=Get-Item -LiteralPath $current -Force
+                        if($item.PSIsContainer -ne ($i -lt $parts.Length-1 -or $dir) -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'File kind'}
+                      }
+                    }
+                    Plain $env:RUNNER_TEMP $true
+                    [IO.Directory]::CreateDirectory($root)|Out-Null
+                    $out=Join-Path $root 'out';$logs=Join-Path $root 'logs'
+                    foreach($d in @($root,$out,$logs)){if($d -ne $root){[IO.Directory]::CreateDirectory($d)|Out-Null};Plain $d $true}
+                    $phase='tools'
+                    $programFiles=[Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+                    $vswhere=Join-Path $programFiles 'Microsoft Visual Studio/Installer/vswhere.exe'
+                    Plain $vswhere
+                    $v=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json 2> (Join-Path $logs 'vswhere.err')
+                    if($LASTEXITCODE -ne 0){throw 'VS'}
+                    $instances=@($v|ConvertFrom-Json);if($instances.Count -ne 1){throw 'VS'}
+                    $vs=[IO.Path]::GetFullPath($instances[0].installationPath)
+                    Plain $vs $true
+                    $vc=[IO.File]::ReadAllText((Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
+                    if($vc -cnotmatch '^14\.\d+\.\d+$'){throw 'VC'}
+                    $vcroot=Join-Path $vs ('VC/Tools/MSVC/'+$vc)
+                    $bin=Join-Path $vcroot 'bin/Hostx64/x64'
+                    $lib=Join-Path $bin 'lib.exe';$link=Join-Path $bin 'link.exe'
+                    $dev=Join-Path $vs 'Common7/Tools/VsDevCmd.bat';$cmd=Join-Path $env:SystemRoot 'System32/cmd.exe'
+                    if([IO.Path]::GetFullPath($env:ComSpec) -ine [IO.Path]::GetFullPath($cmd)){throw 'CMD'}
+                    $pythonRoot=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TOOL_CACHE 'Python')).TrimEnd('\')
+                    Plain $pythonRoot $true
+                    $pythonCandidates=@(Get-Command python.exe -CommandType Application -All -TotalCount 33)
+                    if($pythonCandidates.Count -lt 1 -or $pythonCandidates.Count -gt 32){throw 'Python candidates'}
+                    $python=$null
+                    foreach($candidate in $pythonCandidates){
+                      $p=$candidate.Path
+                      if($p -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($p)){continue}
+                      $p=[IO.Path]::GetFullPath($p)
+                      if($p -inotmatch ('^'+[regex]::Escape($pythonRoot)+'\\3\.\d+\.\d+\\x64\\python\.exe$')){continue}
+                      Plain $p;$python=$p;break
+                    }
+                    if($null -eq $python){throw 'Python stock'}
+                    $tools=@($vswhere,$lib,$link,$dev,$cmd,$python)
+                    $toolPins=@{};$toolHeld=[Collections.Generic.List[object]]::new()
+                    foreach($p in $tools){
+                      Plain $p;$f=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$toolHeld.Add([pscustomobject]@{path=$p;stream=$f})
+                      if($f.Length -lt 1 -or $f.Length -gt 268435456 -or $f.Length -ne (Get-Item -LiteralPath $p -Force).Length){throw 'Tool size'}
+                      $h=[Security.Cryptography.SHA256]::Create()
+                      try{$d=[Convert]::ToHexString($h.ComputeHash($f)).ToLowerInvariant()}finally{$h.Dispose()}
+                      if($d -cne (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()){throw 'Tool bytes'}
+                      $toolPins[$p]=$d
+                    }
+                    $phase='source'
+                    $rows=@(
+                      [pscustomobject]@{path='tests/native/windows-installer-authority/authority.cc';blob='8e0abfdf5ae4a6aa177f61bba59e709674b25216';sha='c9618de306b75cdd0a1303ac35125e43415745eb57d7b08636ec734cc3763788';bytes=105343},
+                      [pscustomobject]@{path='tests/native/windows-installer-authority/binding.gyp';blob='e8169042d1a2c7e2a472cc5f362dd5a5ae24b277';sha='c11ac2f295a59e2fd16dca8b1bebc3b6e86889eddb4ae4429d47c1ede5bb0917';bytes=779},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-derived34/selection.def';blob='d526a99c0c0548e8c597740d387e1159dd5c7c3c';sha='514ffbc91e36acdaf8e9d5dd52421ea296601cc94ae782cce38b278e9bb98c73';bytes=753},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-derived34/upstream/node_api.def';blob='1c53ce03e7b800f3de8704790ec7c222b032eeb4';sha='e0d5e3da0520a42e26b563f6321291081bd15bdd20821d46818e5f47900f77d6';bytes=3550},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-derived34/upstream/symbols.js';blob='3cf6b4ebfa7a53bb203c386b4fd0bc2102429f2e';sha='f0e076888936048ed171c007bb02f626314cf5253448969669b9c6d92f46168a';bytes=6771},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-derived34/licenses/Node-API-headers-LICENSE.txt';blob='a32c171a0318ae97696e9835b06a57be176c8d9c';sha='a553508f516031c91f3af1148d44970cb81bbae6c4f091be6835d39cc252238c';bytes=1064},
+                      [pscustomobject]@{path='tests/native/windows-registration-abi8-derived34/validate-structure.py';blob='0e331e23f4c515e66002742a90bc72f57d0c5b08';sha='54f340f8694cd66ff1a9ebfef50c80ce8489530f5199cf49ffed84845d1bc26b';bytes=23776}
+                    )
+                    if($rows.Count -ne 7){throw 'Source count'}
+                    $held=[Collections.Generic.List[object]]::new()
+                    function HeldSource([object]$r,[IO.FileStream]$stream,[string]$full){
+                      Plain $full
+                      if($stream.Length -ne $r.bytes -or (Get-Item -LiteralPath $full -Force).Length -ne $r.bytes){throw 'Source size'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$observed=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if($stream.Length -ne $r.bytes -or $observed -cne $r.sha -or
+                         (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant() -cne $r.sha){throw 'Source bytes'}
+                      if((& git hash-object --no-filters -- $r.path).Trim() -cne $r.blob -or $LASTEXITCODE -ne 0){throw 'Source blob'}
+                    }
+                    foreach($r in $rows){
+                      $full=Join-Path $PWD $r.path;Plain $full
+                      $stream=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $held.Add([pscustomobject]@{row=$r;stream=$stream;full=$full})
+                      HeldSource $r $stream $full
+                    }
+                    if($held.Count -ne 7){throw 'Held source count'}
+                    $selected=[IO.Path]::GetFullPath((Join-Path $PWD 'tests/native/windows-registration-abi8-derived34'))
+                    $def=Join-Path $selected 'selection.def';$validator=Join-Path $selected 'validate-structure.py'
+                    $importer=Join-Path $out 'diagnostic-hub-napi8-derived34.lib';$exp=Join-Path $out 'diagnostic-hub-napi8-derived34.exp'
+                    function NewAscii([string]$path,[string[]]$lines){
+                      if(Test-Path -LiteralPath $path){throw 'Existing command'}
+                      [IO.File]::WriteAllText($path,($lines -join [Environment]::NewLine)+[Environment]::NewLine,[Text.Encoding]::ASCII)
+                      Plain $path
+                    }
+                    function Inventory([string[]]$names){
+                      Plain $out $true
+                      $items=@(Get-ChildItem -LiteralPath $out -Force)
+                      if($items.Count -ne $names.Count){throw 'Output count'}
+                      foreach($item in $items){
+                        if($item.Name -cnotin $names -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                          $item.Length -le 0 -or $item.Length -gt 16777216){throw 'Output inventory'}
+                      }
+                    }
+                    function RunCmd([string]$path,[string]$log){
+                      Plain $path;Push-Location $out
+                      try{& $cmd /d /v:off /c $path *> $log;$result=$LASTEXITCODE}finally{Pop-Location}
+                      return $result
+                    }
+                    function Dig([string]$path,[IO.FileStream]$stream){
+                      Plain $path
+                      if($stream.Length -ne (Get-Item -LiteralPath $path -Force).Length -or $stream.Length -le 0 -or $stream.Length -gt 16777216){throw 'Output size'}
+                      $stream.Position=0;$sha=[Security.Cryptography.SHA256]::Create()
+                      try{$d=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+                      $stream.Position=0
+                      if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $d){throw 'Output bytes'}
+                      return $d
+                    }
+                    $products=[Collections.Generic.List[object]]::new()
+                    function HoldProduct([string]$path){
+                      Plain $path
+                      $s=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                      $x=[pscustomobject]@{path=$path;stream=$s;sha=$null}
+                      $products.Add($x);$x.sha=Dig $path $s
+                      return $x
+                    }
+                    function ExactMarker([byte[]]$actual,[string]$expected){
+                      $want=[Text.Encoding]::ASCII.GetBytes($expected+[Environment]::NewLine)
+                      if($actual.Length -ne $want.Length){return $false}
+                      for($i=0;$i -lt $want.Length;$i++){if($actual[$i] -ne $want[$i]){return $false}}
+                      return $true
+                    }
+                    function ExactValidator([string]$name,[string]$mode,[string]$target){
+                      $command=Join-Path $root ($name+'.cmd');$so=Join-Path $logs ($name+'.out');$se=Join-Path $logs ($name+'.err')
+                      NewAscii $command @('@echo off',
+                        ('"'+$python+'" -I -B -S "'+$validator+'" '+$mode+' "'+$target+'" >"'+$so+'" 2>"'+$se+'"'),
+                        'exit /b %errorlevel%')
+                      $status=RunCmd $command (Join-Path $logs ($name+'.driver'))
+                      Plain $so;Plain $se
+                      $soSize=(Get-Item -LiteralPath $so).Length
+                      if($soSize -lt 1 -or $soSize -gt 256 -or (Get-Item -LiteralPath $se).Length -ne 0){throw 'Marker size'}
+                      $actual=[IO.File]::ReadAllBytes($so)
+                      if($actual.Length -ne $soSize){throw 'Marker read'}
+                      if($status -ne 0){
+                        if($status -eq 1){
+                          foreach($detail in @('args','archive-framing','archive-index','archive-owners','archive-short','msvc-header','msvc-sections','msvc-content','msvc-debug','msvc-ranges','msvc-strings','msvc-symbols','msvc-relocations','support-profile','msvc-equality','legacy-support','root','source','library-read','normalized','unknown')){
+                            if(ExactMarker $actual ('ABI8_DERIVED34_IMPORT_COFF_REFUSED phase='+$detail)){
+                              [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('detail='+$detail+[Environment]::NewLine));break
+                            }
+                          }
+                        }
+                        throw 'Data validator'
+                      }
+                      return ,$actual
+                    }
+                    $phase='source-candidates'
+                    $actual=ExactValidator 'source-check' 'source' ([IO.Path]::GetFullPath($PWD.Path))
+                    if(-not (ExactMarker $actual 'ABI8_DERIVED34_SOURCE_CANDIDATES_OK count=34 actualCOFF=false')){throw 'Source candidates'}
+                    $env1=Join-Path $logs 'tools-lib.txt'
+                    function DevCommands([string]$record,[string]$label){
+                      return @('@echo off',
+                        ('call "'+$dev+'" -no_logo -arch=x64 -host_arch=x64 >"'+(Join-Path $logs ($label+'.devcmd'))+'" 2>&1'),
+                        'if errorlevel 1 exit /b 11',
+                        'if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 12',
+                        'if /I not "%VSCMD_ARG_HOST_ARCH%"=="x64" exit /b 13',
+                        ('set VCToolsVersion >"'+$record+'"'),'if errorlevel 1 exit /b 14',
+                        ('set WindowsSDKVersion >>"'+$record+'"'),'if errorlevel 1 exit /b 14',
+                        ('set WindowsSdkDir >>"'+$record+'"'),'if errorlevel 1 exit /b 14')
+                    }
+                    Inventory @()
+                    $phase='import-generation'
+                    $first=Join-Path $root 'lib.cmd'
+                    $lines=(DevCommands $env1 'first')+@(
+                      ('"'+$lib+'" /NOLOGO /MACHINE:X64 /DEF:"'+$def+'" /OUT:"'+$importer+'"'),
+                      'if errorlevel 1 exit /b 21','exit /b 0')
+                    NewAscii $first $lines
+                    $result=RunCmd $first (Join-Path $logs 'lib.log')
+                    if($result -ne 0){
+                      if($result -in @(11,12,13,14)){$phase='devcmd'}
+                      throw 'Import generator'
+                    }
+                    $phase='toolchain'
+                    Plain $env1
+                    if((Get-Item -LiteralPath $env1).Length -gt 2048){throw 'Tool environment'}
+                    $envRows=@([IO.File]::ReadAllLines($env1))
+                    if($envRows.Count -ne 3 -or $envRows[0].TrimEnd('\') -ine ('VCToolsVersion='+$vc) -or
+                       $envRows[1] -inotmatch '^WindowsSDKVersion=10\.\d+\.\d+\.\d+\\?$' -or
+                       -not $envRows[2].StartsWith('WindowsSdkDir=',[StringComparison]::OrdinalIgnoreCase)){throw 'Tool environment'}
+                    $sdkVersion=$envRows[1].Substring('WindowsSDKVersion='.Length).TrimEnd('\')
+                    $sdkRoot=[IO.Path]::GetFullPath($envRows[2].Substring('WindowsSdkDir='.Length)).TrimEnd('\')
+                    $sdkExpected=[IO.Path]::GetFullPath((Join-Path $programFiles 'Windows Kits/10')).TrimEnd('\')
+                    if($sdkRoot -ine $sdkExpected){throw 'SDK root'}
+                    $phase='import-COFF'
+                    Inventory @('diagnostic-hub-napi8-derived34.lib','diagnostic-hub-napi8-derived34.exp')
+                    $imp=HoldProduct $importer;$impExp=HoldProduct $exp
+                    $actual=ExactValidator 'archive' 'library' $out
+                    $normalized=@{'legacy'='609a0a7b2cd54b1ceb590131e79e413e8afa311b604dbbd429045ee939646e22';'msvc-c11'='a4c4022b7b35dbe728580d50adfe387f564d20569d22f72d7ac46677d7ec5ae3'}
+                    $archiveProfile=$null;$contractSha=$null
+                    foreach($profile in @('legacy','msvc-c11')){
+                      if(ExactMarker $actual ('ABI8_DERIVED34_IMPORT_COFF_OK raw='+$imp.sha+' normalized='+$normalized[$profile]+' profile='+$profile)){$archiveProfile=$profile;$contractSha=$normalized[$profile]}
+                    }
+                    if($null -eq $archiveProfile){throw 'Archive marker'}
+                    $phase='final-readback'
+                    foreach($x in $held){HeldSource $x.row $x.stream $x.full}
+                    foreach($x in $products){if((Dig $x.path $x.stream) -cne $x.sha){throw 'Product drift'}}
+                    foreach($x in $toolHeld){
+                      Plain $x.path
+                      if($x.stream.Length -ne (Get-Item -LiteralPath $x.path -Force).Length){throw 'Tool size'}
+                      $x.stream.Position=0;$h=[Security.Cryptography.SHA256]::Create()
+                      try{$d=[Convert]::ToHexString($h.ComputeHash($x.stream)).ToLowerInvariant()}finally{$h.Dispose()}
+                      if($d -cne $toolPins[$x.path] -or (Get-FileHash -LiteralPath $x.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $d){throw 'Tool drift'}
+                    }
+                    Inventory @('diagnostic-hub-napi8-derived34.lib','diagnostic-hub-napi8-derived34.exp')
+                    foreach($x in $products){$x.stream.Dispose()}
+                    foreach($x in $held){$x.stream.Dispose()}
+                    foreach($x in $toolHeld){$x.stream.Dispose()}
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,'phase=pass'+[Environment]::NewLine)
+                    Write-Output ('HUB_ABI8_DERIVED34_LIBRARY_PASS sourceCandidates=34 shortImportMembers=34 supportMembers=3 coreMembers=37 indexedSymbols=71 raw='+$imp.sha+' exp='+$impExp.sha+' normalized='+$contractSha+' supportProfile='+$archiveProfile+' derived=true originalVendorImporter=false rawRepeatabilityEstablished=false headersAuthenticated=false actualCOFF=false linked=false runtimeExecuted=false releaseAcceptance=false')
+                  }catch{
+                    [IO.File]::AppendAllText($env:GITHUB_OUTPUT,('phase='+$phase+[Environment]::NewLine))
+                    Write-Output ('HUB_ABI8_DERIVED34_LIBRARY_REFUSED phase='+$phase);exit 1
+                  }
