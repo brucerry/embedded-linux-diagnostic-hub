@@ -100,7 +100,9 @@ function DataTextAudit([byte[]]$raw,$diag){
   try{
     try{
       $diag.check='pe-constructor';$pe=[System.Reflection.PortableExecutable.PEReader]::new($m,[System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
-      $diag.check='pe-headers';$headers=$pe.PEHeaders
+      # PowerShell property access suppresses getter exceptions as null. Direct typed getter method preserves the actual exception.
+      $diag.check='pe-type';Need ($pe -is [System.Reflection.PortableExecutable.PEReader] -and $pe.GetType() -eq [System.Reflection.PortableExecutable.PEReader])
+      $diag.check='pe-headers';$headers=$pe.get_PEHeaders()
     }catch{
       $e=$_.Exception
       $diag.wrapper=if($e -is [System.Management.Automation.MethodInvocationException]){'method'}elseif($e -is [System.Management.Automation.GetValueInvocationException]){'getter'}elseif($e -is [BadImageFormatException]){'direct-badimage'}else{'other'}
@@ -522,7 +524,7 @@ try{
   }
   if($phase -ceq 'non-pe-text' -and $dataDiag.kind -cin @('license-txt','thirdparty-txt','version','json','txt','xml','other') -and
     $dataDiag.bom -cin @('none','utf8','utf16le','utf16be','utf32le','utf32be') -and
-    $dataDiag.check -cin @('entry','length','post-bom-length','mz-guard','strict-utf8','controls','control-nul','control-formfeed','control-c0','control-del-c1','pe-memory','pe-constructor','pe-headers','pe-header-class','pe-recognized','pe-close','complete') -and
+    $dataDiag.check -cin @('entry','length','post-bom-length','mz-guard','strict-utf8','controls','control-nul','control-formfeed','control-c0','control-del-c1','pe-memory','pe-constructor','pe-type','pe-headers','pe-header-class','pe-recognized','pe-close','complete') -and
     $dataDiag.wrapper -cin @('none','method','getter','direct-badimage','other') -and $dataDiag.inner -cin @('none','null','badimage','io','argument','runtime-wrapper','other') -and
     $dataDiag.header -cin @('none','null','other-type','inconsistent','pe-image','coff-metadata','coff-inconsistent','coff-only')){
     $phase+='-'+$dataDiag.kind+'-'+$dataDiag.bom+'-'+$dataDiag.check+'-'+$dataDiag.wrapper+'-'+$dataDiag.inner+'-'+$dataDiag.header
