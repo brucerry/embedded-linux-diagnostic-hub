@@ -6,7 +6,7 @@ function Refuse($fn){$caught=$false;try{& $fn|Out-Null}catch{$caught=$true};Need
 try{
   $raw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'node-provenance.ps1')))
   $tok=$null;$err=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($raw,[ref]$tok,[ref]$err);Need ($err.Count -eq 0)
-  $names=@('NeedNodeProof','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
+  $names=@('NeedNodeProof','ClassifyNodeSignatureFailure','ParseNodeSignatureStatus','ParseNodeShas','ValidateNodeZipName')
   $defs=[Collections.Generic.List[string]]::new()
   foreach($name in $names){
     $found=@($ast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
@@ -16,6 +16,22 @@ try{
   $fp='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C'
   $good=("[GNUPG:] NEWSIG`n[GNUPG:] KEY_CONSIDERED "+$fp+" 0`n[GNUPG:] SIG_ID synthetic 2026-10-14 1791980000`n[GNUPG:] GOODSIG C43CEC45C17AB93C Richard Lau`n[GNUPG:] VALIDSIG "+$fp+" 2026-10-14 1791980000 0 4 0 1 8 01 "+$fp+"`n")
   ParseNodeSignatureStatus $good
+  function FailureClass([string]$s){$v=[Text.Encoding]::UTF8.GetBytes($s);ClassifyNodeSignatureFailure $v $v.Length}
+  Need ((FailureClass '') -ceq 'empty-status')
+  Need ((FailureClass "[GNUPG:] NEWSIG`n[GNUPG:] ERRSIG private`n[GNUPG:] NO_PUBKEY private`n") -ceq 'no-public-key')
+  Need ((FailureClass "[GNUPG:] BADSIG private`r`n[GNUPG:] FAILURE private`r`n") -ceq 'bad-signature')
+  Need ((FailureClass "[GNUPG:] EXPKEYSIG private`n") -ceq 'expired-key-signature')
+  Need ((FailureClass "[GNUPG:] REVKEYSIG private`n") -ceq 'revoked-key-signature')
+  Need ((FailureClass "[GNUPG:] NODATA 1`n") -ceq 'no-data')
+  Need ((FailureClass "[GNUPG:] ERRSIG private`n") -ceq 'signature-error')
+  Need ((FailureClass "[GNUPG:] FAILURE private`n") -ceq 'failure-status')
+  Need ((FailureClass "[GNUPG:] ERROR private`n") -ceq 'error-status')
+  Need ((FailureClass "[GNUPG:] BADSIG private`n[GNUPG:] NODATA 1`n") -ceq 'multiple-status-classes')
+  Need ((FailureClass "[GNUPG:] NEW_UNKNOWN private`n") -ceq 'unknown-status-tag')
+  Need ((FailureClass "[GNUPG:] NO_PUBKEY private") -ceq 'invalid-frame')
+  Need ((FailureClass "private`n") -ceq 'invalid-frame')
+  Need ((ClassifyNodeSignatureFailure ([byte[]]@(255,10)) 2) -ceq 'invalid-frame')
+  Need ((FailureClass $good) -ceq 'no-failure-status')
   $owner=[pscustomobject]@{phase='initial'}
   ParseNodeSignatureStatus $good $owner;Need ($owner.phase -ceq 'node-signature-status-count')
   Refuse {ParseNodeSignatureStatus ($good.Replace(' 1 8 01 ',' 1 2 01 ')) $owner};Need ($owner.phase -ceq 'node-signature-status-validsig-algorithm')

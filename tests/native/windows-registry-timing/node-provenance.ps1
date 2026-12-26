@@ -71,6 +71,51 @@ function PumpNodeProof($r){
   }
   if($null -eq $r.task){$r.task=$r.stream.ReadAsync($r.buf,$r.at,$r.buf.Length-$r.at)}
 }
+# Nonzero exit diagnostics only; no status payload, key ID, error code, path,
+# process output, or byte count can escape. Never used for acceptance.
+function ClassifyNodeSignatureFailure([byte[]]$buf,[int]$count){
+  if($count -eq 0){return 'empty-status'}
+  if($count -lt 0 -or $count -gt 16384 -or $count -gt $buf.Length){return 'invalid-frame'}
+  try{$status=[Text.UTF8Encoding]::new($false,$true).GetString($buf,0,$count)}catch{return 'invalid-frame'}
+  $lines=$status.Replace("`r`n","`n").Split("`n")
+  if($lines.Length -lt 2 -or $lines.Length -gt 257 -or $lines[-1] -cne ''){return 'invalid-frame'}
+  $known=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($line in $lines[0..($lines.Length-2)]){
+    if(-not ($line -cmatch '\A\[GNUPG:\] ([A-Z_]+)(?: [^\x00-\x1f\x7f]*)?\z')){return 'invalid-frame'}
+    $tag=$Matches[1]
+    switch -CaseSensitive ($tag){
+      'NEWSIG' {}
+      'KEY_CONSIDERED' {}
+      'SIG_ID' {}
+      'GOODSIG' {}
+      'VALIDSIG' {}
+      'PLAINTEXT' {}
+      'PLAINTEXT_LENGTH' {}
+      'ERRSIG' {$null=$known.Add('signature-error')}
+      'NO_PUBKEY' {$null=$known.Add('no-public-key')}
+      'BADSIG' {$null=$known.Add('bad-signature')}
+      'EXPSIG' {$null=$known.Add('expired-signature')}
+      'EXPKEYSIG' {$null=$known.Add('expired-key-signature')}
+      'REVKEYSIG' {$null=$known.Add('revoked-key-signature')}
+      'KEYEXPIRED' {$null=$known.Add('key-expired-status')}
+      'KEYREVOKED' {$null=$known.Add('key-revoked-status')}
+      'NODATA' {$null=$known.Add('no-data')}
+      'FAILURE' {$null=$known.Add('failure-status')}
+      'ERROR' {$null=$known.Add('error-status')}
+      'UNEXPECTED' {$null=$known.Add('unexpected-status')}
+      default {return 'unknown-status-tag'}
+    }
+  }
+  # GnuPG documents NO_PUBKEY following ERRSIG, not a second independent cause.
+  if($known.Contains('no-public-key')){$null=$known.Remove('signature-error')}
+  # Generic FAILURE/ERROR do not erase a more specific observed status class.
+  $specific=@($known|Where-Object {$_ -cne 'failure-status' -and $_ -cne 'error-status'})
+  if($specific.Count -gt 1){return 'multiple-status-classes'}
+  if($specific.Count -eq 1){return [string]$specific[0]}
+  if($known.Count -gt 1){return 'multiple-status-classes'}
+  if($known.Count -eq 1){return [string](@($known)[0])}
+  return 'no-failure-status'
+}
 function ParseNodeSignatureStatus([string]$status,$owner=$null){
   if($null -ne $owner){$owner.phase='node-signature-status-frame'}
   $primary='C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C';$id=$primary.Substring(24)
@@ -152,7 +197,9 @@ function VerifyNodeSignatures($owner,[string]$root,$key,$signed,[string]$verifie
   $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
   $owner.phase='node-signature-retire-close'
   $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$owner.childPending=$false
-  $owner.phase='node-signature-exit';NeedNodeProof ($code -eq 0)
+  $owner.phase='node-signature-exit'
+  if($code -ne 0){$owner.phase='node-signature-exit-'+(ClassifyNodeSignatureFailure $out.buf $out.at)}
+  NeedNodeProof ($code -eq 0)
   $owner.phase='node-signature-status-utf8'
   ParseNodeSignatureStatus ([Text.UTF8Encoding]::new($false,$true).GetString($out.buf,0,$out.at)) $owner
   # gpgv informational stderr stays private, never consumed as a success proof.
