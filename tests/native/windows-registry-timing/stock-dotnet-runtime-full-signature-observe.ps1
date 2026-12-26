@@ -96,17 +96,32 @@ function DataTextAudit([byte[]]$raw,$diag){
   $diag.check='controls';$bad=[Regex]::Match($text,'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]')
   if($bad.Success){$ch=[int][char]$bad.Value[0];$diag.check=if($ch -eq 0){'control-nul'}elseif($ch -eq 12){'control-formfeed'}elseif($ch -lt 32){'control-c0'}else{'control-del-c1'}}
   Need (-not [Regex]::IsMatch($text,'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]'))
-  $diag.check='pe-memory';$m=[IO.MemoryStream]::new($raw,$false);$pe=$null;$invalid=$false
+  $diag.check='pe-memory';$m=[IO.MemoryStream]::new($raw,$false);$pe=$null;$headers=$null;$invalid=$false
   try{
     try{
       $diag.check='pe-constructor';$pe=[System.Reflection.PortableExecutable.PEReader]::new($m,[System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
-      $diag.check='pe-headers';$null=$pe.PEHeaders
+      $diag.check='pe-headers';$headers=$pe.PEHeaders
     }catch{
       $e=$_.Exception
       $diag.wrapper=if($e -is [System.Management.Automation.MethodInvocationException]){'method'}elseif($e -is [System.Management.Automation.GetValueInvocationException]){'getter'}elseif($e -is [BadImageFormatException]){'direct-badimage'}else{'other'}
       if($e -is [System.Management.Automation.MethodInvocationException] -or $e -is [System.Management.Automation.GetValueInvocationException]){$e=$e.InnerException}
       $diag.inner=if($null -eq $e){'null'}elseif($e.GetType() -eq [BadImageFormatException]){'badimage'}elseif($e -is [IO.IOException]){'io'}elseif($e -is [ArgumentException]){'argument'}elseif($e -is [System.Management.Automation.RuntimeException]){'runtime-wrapper'}else{'other'}
       Need ($null -ne $e -and $e.GetType() -eq [BadImageFormatException]);$invalid=$true
+    }
+    if(-not $invalid){
+      $diag.check='pe-header-class'
+      if($null -eq $headers){$diag.header='null'}
+      elseif($headers -isnot [System.Reflection.PortableExecutable.PEHeaders]){$diag.header='other-type'}
+      else{
+        $coffOnly=$headers.IsCoffOnly;$peHeader=$headers.PEHeader;$coffHeader=$headers.CoffHeader;$corHeader=$headers.CorHeader
+        if($coffOnly -isnot [bool] -or $null -eq $coffHeader){$diag.header='inconsistent'}
+        elseif(-not $coffOnly -and $null -ne $peHeader){$diag.header='pe-image'}
+        elseif($coffOnly -and $null -eq $peHeader){
+          if($null -ne $corHeader -or $headers.MetadataSize -ne 0 -or $pe.HasMetadata){$diag.header='coff-metadata'}
+          elseif($headers.CoffHeaderStartOffset -ne 0 -or $coffHeader.SizeOfOptionalHeader -ne 0){$diag.header='coff-inconsistent'}
+          else{$diag.header='coff-only'}
+        }else{$diag.header='inconsistent'}
+      }
     }
     $diag.check='pe-recognized';Need ($invalid);$diag.check='pe-close'
   }finally{if($null -ne $pe){$pe.Dispose()};$m.Dispose()}
@@ -260,7 +275,7 @@ function CheckPrivateFile([string]$p,$diag=$null){
 $held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $budget=[pscustomobject]@{total=[long]0}
 $materializeDiag=[pscustomobject]@{role=-1;check='entry'}
-$dataDiag=[pscustomobject]@{kind='none';bom='none';check='entry';wrapper='none';inner='none'}
+$dataDiag=[pscustomobject]@{kind='none';bom='none';check='entry';wrapper='none';inner='none';header='none'}
 try{
   Need ($ownerDotnetFullRuntimeSignatureApproved -and $env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
     $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and
@@ -323,7 +338,7 @@ try{
     }else{
       $phase='non-pe-text'
       $dataDiag.kind=if($name -ceq 'LICENSE.txt'){'license-txt'}elseif($name -ceq 'ThirdPartyNotices.txt'){'thirdparty-txt'}elseif($name.EndsWith('/.version',[StringComparison]::Ordinal)){'version'}elseif($name.EndsWith('.json',[StringComparison]::Ordinal)){'json'}elseif($name.EndsWith('.txt',[StringComparison]::Ordinal)){'txt'}elseif($name.EndsWith('.xml',[StringComparison]::Ordinal)){'xml'}else{'other'}
-      $dataDiag.bom='none';$dataDiag.check='entry';$dataDiag.wrapper='none';$dataDiag.inner='none'
+      $dataDiag.bom='none';$dataDiag.check='entry';$dataDiag.wrapper='none';$dataDiag.inner='none';$dataDiag.header='none'
       DataTextAudit $raw $dataDiag
     }
     if($name -cin $roles){Need ($kind -ceq 'native' -and $selected.Count -lt 5);$selected.Add($name,[pscustomobject]@{raw=$raw;bytes=$entry.Length;sha=$sha})}
@@ -507,9 +522,10 @@ try{
   }
   if($phase -ceq 'non-pe-text' -and $dataDiag.kind -cin @('license-txt','thirdparty-txt','version','json','txt','xml','other') -and
     $dataDiag.bom -cin @('none','utf8','utf16le','utf16be','utf32le','utf32be') -and
-    $dataDiag.check -cin @('entry','length','post-bom-length','mz-guard','strict-utf8','controls','control-nul','control-formfeed','control-c0','control-del-c1','pe-memory','pe-constructor','pe-headers','pe-recognized','pe-close','complete') -and
-    $dataDiag.wrapper -cin @('none','method','getter','direct-badimage','other') -and $dataDiag.inner -cin @('none','null','badimage','io','argument','runtime-wrapper','other')){
-    $phase+='-'+$dataDiag.kind+'-'+$dataDiag.bom+'-'+$dataDiag.check+'-'+$dataDiag.wrapper+'-'+$dataDiag.inner
+    $dataDiag.check -cin @('entry','length','post-bom-length','mz-guard','strict-utf8','controls','control-nul','control-formfeed','control-c0','control-del-c1','pe-memory','pe-constructor','pe-headers','pe-header-class','pe-recognized','pe-close','complete') -and
+    $dataDiag.wrapper -cin @('none','method','getter','direct-badimage','other') -and $dataDiag.inner -cin @('none','null','badimage','io','argument','runtime-wrapper','other') -and
+    $dataDiag.header -cin @('none','null','other-type','inconsistent','pe-image','coff-metadata','coff-inconsistent','coff-only')){
+    $phase+='-'+$dataDiag.kind+'-'+$dataDiag.bom+'-'+$dataDiag.check+'-'+$dataDiag.wrapper+'-'+$dataDiag.inner+'-'+$dataDiag.header
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase='+$phase);exit 1
 }
