@@ -78,28 +78,39 @@ function PeAudit([byte[]]$raw){
     }finally{$pe.Dispose()}
   }finally{$m.Dispose()}
 }
-function DataTextAudit([byte[]]$raw){
+function DataTextAudit([byte[]]$raw,$diag){
   # Microsoft PE format requires DOS MZ at the front and PE-NUL-NUL signature.
   # Non-PE leaves in this fixed archive must additionally be strict UTF-8 text,
   # not COFF or any other structurally recognized PEReader object.
-  Need ($raw.Length -gt 0 -and $raw.Length -le 67108864)
+  $diag.check='length';Need ($raw.Length -gt 0 -and $raw.Length -le 67108864)
+  $diag.bom='none'
+  if($raw.Length -ge 4 -and $raw[0] -eq 255 -and $raw[1] -eq 254 -and $raw[2] -eq 0 -and $raw[3] -eq 0){$diag.bom='utf32le'}
+  elseif($raw.Length -ge 4 -and $raw[0] -eq 0 -and $raw[1] -eq 0 -and $raw[2] -eq 254 -and $raw[3] -eq 255){$diag.bom='utf32be'}
+  elseif($raw.Length -ge 3 -and $raw[0] -eq 239 -and $raw[1] -eq 187 -and $raw[2] -eq 191){$diag.bom='utf8'}
+  elseif($raw.Length -ge 2 -and $raw[0] -eq 255 -and $raw[1] -eq 254){$diag.bom='utf16le'}
+  elseif($raw.Length -ge 2 -and $raw[0] -eq 254 -and $raw[1] -eq 255){$diag.bom='utf16be'}
   $at=0;if($raw.Length -ge 3 -and $raw[0] -eq 239 -and $raw[1] -eq 187 -and $raw[2] -eq 191){$at=3}
-  Need ($raw.Length -gt $at)
-  if($raw.Length-$at -ge 2){Need (-not (($raw[$at] -eq 77 -and $raw[$at+1] -eq 90) -or ($raw[$at] -eq 90 -and $raw[$at+1] -eq 77)))}
-  $text=[Text.UTF8Encoding]::new($false,$true).GetString($raw)
+  $diag.check='post-bom-length';Need ($raw.Length -gt $at)
+  $diag.check='mz-guard';if($raw.Length-$at -ge 2){Need (-not (($raw[$at] -eq 77 -and $raw[$at+1] -eq 90) -or ($raw[$at] -eq 90 -and $raw[$at+1] -eq 77)))}
+  $diag.check='strict-utf8';$text=[Text.UTF8Encoding]::new($false,$true).GetString($raw)
+  $diag.check='controls';$bad=[Regex]::Match($text,'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]')
+  if($bad.Success){$ch=[int][char]$bad.Value[0];$diag.check=if($ch -eq 0){'control-nul'}elseif($ch -eq 12){'control-formfeed'}elseif($ch -lt 32){'control-c0'}else{'control-del-c1'}}
   Need (-not [Regex]::IsMatch($text,'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]'))
-  $m=[IO.MemoryStream]::new($raw,$false);$pe=$null;$invalid=$false
+  $diag.check='pe-memory';$m=[IO.MemoryStream]::new($raw,$false);$pe=$null;$invalid=$false
   try{
     try{
-      $pe=[System.Reflection.PortableExecutable.PEReader]::new($m,[System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
-      $null=$pe.PEHeaders
+      $diag.check='pe-constructor';$pe=[System.Reflection.PortableExecutable.PEReader]::new($m,[System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+      $diag.check='pe-headers';$null=$pe.PEHeaders
     }catch{
       $e=$_.Exception
+      $diag.wrapper=if($e -is [System.Management.Automation.MethodInvocationException]){'method'}elseif($e -is [System.Management.Automation.GetValueInvocationException]){'getter'}elseif($e -is [BadImageFormatException]){'direct-badimage'}else{'other'}
       if($e -is [System.Management.Automation.MethodInvocationException] -or $e -is [System.Management.Automation.GetValueInvocationException]){$e=$e.InnerException}
+      $diag.inner=if($null -eq $e){'null'}elseif($e.GetType() -eq [BadImageFormatException]){'badimage'}elseif($e -is [IO.IOException]){'io'}elseif($e -is [ArgumentException]){'argument'}elseif($e -is [System.Management.Automation.RuntimeException]){'runtime-wrapper'}else{'other'}
       Need ($null -ne $e -and $e.GetType() -eq [BadImageFormatException]);$invalid=$true
     }
-    Need ($invalid)
+    $diag.check='pe-recognized';Need ($invalid);$diag.check='pe-close'
   }finally{if($null -ne $pe){$pe.Dispose()};$m.Dispose()}
+  $diag.check='complete'
 }
 function PlainPath([string]$p,[bool]$directory){
   Need ($p -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p -and $p.Length -le 512)
@@ -249,6 +260,7 @@ function CheckPrivateFile([string]$p,$diag=$null){
 $held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $budget=[pscustomobject]@{total=[long]0}
 $materializeDiag=[pscustomobject]@{role=-1;check='entry'}
+$dataDiag=[pscustomobject]@{kind='none';bom='none';check='entry';wrapper='none';inner='none'}
 try{
   Need ($ownerDotnetFullRuntimeSignatureApproved -and $env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
     $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and
@@ -308,7 +320,12 @@ try{
       $cert=[int]$audit.embeddedCertificate;$strongFlag=[int]$audit.strongFlag;$strongTable=[int]$audit.strongTable
       $certificateTables+=$cert;$strongFlags+=$strongFlag;$strongTables+=$strongTable;$refTotal+=$refCount
       if($name -cin @('dotnet.exe','host/fxr/10.0.16/hostfxr.dll','shared/Microsoft.NETCore.App/10.0.16/coreclr.dll','shared/Microsoft.NETCore.App/10.0.16/hostpolicy.dll','shared/Microsoft.NETCore.App/10.0.16/clrjit.dll')){Need (-not $audit.managed -and $audit.amd64)}
-    }else{$phase='non-pe-text';DataTextAudit $raw}
+    }else{
+      $phase='non-pe-text'
+      $dataDiag.kind=if($name -ceq 'LICENSE.txt'){'license-txt'}elseif($name -ceq 'ThirdPartyNotices.txt'){'thirdparty-txt'}elseif($name.EndsWith('/.version',[StringComparison]::Ordinal)){'version'}elseif($name.EndsWith('.json',[StringComparison]::Ordinal)){'json'}elseif($name.EndsWith('.txt',[StringComparison]::Ordinal)){'txt'}elseif($name.EndsWith('.xml',[StringComparison]::Ordinal)){'xml'}else{'other'}
+      $dataDiag.bom='none';$dataDiag.check='entry';$dataDiag.wrapper='none';$dataDiag.inner='none'
+      DataTextAudit $raw $dataDiag
+    }
     if($name -cin $roles){Need ($kind -ceq 'native' -and $selected.Count -lt 5);$selected.Add($name,[pscustomobject]@{raw=$raw;bytes=$entry.Length;sha=$sha})}
     $rows.Add($name,[pscustomobject]@{bytes=$entry.Length;sha=$sha;kind=$kind;refSHA=$refSHA;refCount=$refCount;runtimeMajor=$runtimeMajor;cert=$cert;strongFlag=$strongFlag;strongTable=$strongTable})
   }
@@ -487,6 +504,12 @@ try{
   if($phase -ceq 'full-materialize' -and $materializeDiag.role -ge 0 -and $materializeDiag.role -lt 512 -and
     $materializeDiag.check -cin @('entry','raw-match','create-new','owner-acl-read','owner-set','owner-recheck','write','flush','length','close','acl-plain-path','acl-token','acl-read','acl-rules','acl-token-owner','acl-file-owner','acl-rule-count','acl-rule-match','acl-rule-inherited','acl-rule-allow','acl-rule-rights','acl-rule-inheritance','acl-rule-propagation','readback','readback-match','record')){
     $phase='full-materialize-r'+$materializeDiag.role.ToString([Globalization.CultureInfo]::InvariantCulture)+'-'+$materializeDiag.check
+  }
+  if($phase -ceq 'non-pe-text' -and $dataDiag.kind -cin @('license-txt','thirdparty-txt','version','json','txt','xml','other') -and
+    $dataDiag.bom -cin @('none','utf8','utf16le','utf16be','utf32le','utf32be') -and
+    $dataDiag.check -cin @('entry','length','post-bom-length','mz-guard','strict-utf8','controls','control-nul','control-formfeed','control-c0','control-del-c1','pe-memory','pe-constructor','pe-headers','pe-recognized','pe-close','complete') -and
+    $dataDiag.wrapper -cin @('none','method','getter','direct-badimage','other') -and $dataDiag.inner -cin @('none','null','badimage','io','argument','runtime-wrapper','other')){
+    $phase+='-'+$dataDiag.kind+'-'+$dataDiag.bom+'-'+$dataDiag.check+'-'+$dataDiag.wrapper+'-'+$dataDiag.inner
   }
   [Console]::WriteLine('HUB_DOTNET_RUNTIME_FULL_SIGNATURE_REFUSED phase='+$phase);exit 1
 }
