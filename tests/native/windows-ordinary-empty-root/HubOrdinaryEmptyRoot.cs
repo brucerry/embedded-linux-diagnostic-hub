@@ -13,7 +13,7 @@ using System.Threading;
 
 public sealed class HubOrdinaryEmptyRoot {
  private HubOrdinaryEmptyRoot(){}
- static readonly bool OrdinaryEmptyRootApproved=false;
+ static readonly bool OrdinaryEmptyRootApproved=true;
  const uint TOKEN_QUERY=8,RA=0x80,LD=1,RC=0x20000,DEL=0x10000,SR=1,SW=2,SD=4,OPEN=3,RP=0x400,DIR=0x10,OPEN_RP=0x00200000,BACKUP=0x02000000;
  // CreateDirectory2W documented SYNCHRONIZE wait access; existing FullControl ACL already includes it.
  const uint ROOT_CREATE_ACCESS=RA|LD|RC|DEL|0x00100000;
