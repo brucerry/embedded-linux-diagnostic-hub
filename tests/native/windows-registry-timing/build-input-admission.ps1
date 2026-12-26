@@ -67,16 +67,19 @@ function AdmitRegistryTimingBuildInputs($a){
   NeedNodeProof ($a.sys -match '\A[A-Z]:\\Windows\\System32\z')
   $a.owner.phase='proof-root';PrivateBuildDir $a.root
   $nodeProof=Join-Path $a.root 'node-proof';PrivateBuildDir $nodeProof
-  # Existing exact toolcache may be compared without invoking setup-node, which
-  # itself executes node/npm/yarn --version. If absent, extract signed ZIP safely
-  # into this private job root. No fallback after any actual comparison failure.
+  # Node-data-only observation: compare an existing exact toolcache without
+  # invoking setup-node, Node, npm, or private materialization. No fallback.
+  $a.owner.phase='node-existing-toolcache'
   $expected=Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64'
-  if(Test-Path -LiteralPath $expected){$mode='existing';$toolRoot=$expected}else{$mode='private';$toolRoot=Join-Path $nodeProof 'node-verified-24.22.0-x64'}
+  NeedNodeProof (Test-Path -LiteralPath $expected -PathType Container)
+  $mode='existing';$toolRoot=$expected
   $a.owner.phase='node-verifier';$verifier=Join-Path $env:ProgramFiles 'Git\usr\bin\gpgv.exe'
   $v=PlainNodePath $verifier $false;$verifierSHA=(Get-FileHash -LiteralPath $verifier -Algorithm SHA256).Hash.ToLowerInvariant()
   # GitHub hosted Git installation is admitted runner baseline, not independently
   # signed verifier binary provenance. Exact actual path/bytes are retained.
   AdmitNodeBuildTool $a.owner $nodeProof $toolRoot $mode $verifier $verifierSHA $v.Length
+  $a.owner.phase='node-data-only-verified'
+  return # hard stop before any runtime environment, Node/npm, or Electron path
   $a.owner.phase='node-environment';BuildInputLive $a;$a.nodePath=Join-Path $toolRoot 'node.exe';$a.npm=Join-Path $toolRoot 'node_modules\npm\bin\npm-cli.js'
   $a.local=Join-Path $a.root 'local-appdata';$a.roam=Join-Path $a.root 'roaming-appdata';$a.temp=Join-Path $a.root 'temp';$a.npmCache=Join-Path $a.root 'npm-cache'
   foreach($dir in @($a.local,$a.roam,$a.temp,$a.npmCache)){PrivateBuildDir $dir}

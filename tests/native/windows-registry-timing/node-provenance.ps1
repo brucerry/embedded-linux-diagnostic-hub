@@ -510,9 +510,9 @@ function AdmitNodeBuildTool($owner,[string]$root,[string]$toolRoot,[string]$mode
   $owner.phase='node-shas';$signed=FixedNodeFetch 'signed-shas' $root;$signedRaw=[IO.File]::ReadAllBytes($signed.path)
   $null=HoldNodeProofFile $owner $signed.path $signed.bytes (HashNodeBytes $signedRaw) 8192
   $owner.phase='node-signature';VerifyNodeSignatures $owner $root $heldKey $signed $verifier $verifierSHA $verifierBytes
-  # Terminal diagnostic only. Even a verified signature cannot enter archive/toolcache/npm/cache.
+  # This same live verifier result is required before the previously selected ZIP.
+  # The historical flag refers only to signature completion, not tool admission.
   $owner.phase='node-signature-only-verified';$owner.signatureOnlyVerified=$true
-  throw 'node-signature-only-stop'
   # This independently verifies the equivalent official ZIP, not a claim that
   # actions/setup-node downloaded ZIP (x64 Windows uses 7z or existing cache).
   $owner.phase='node-archive';$zip=FixedNodeFetch 'win-x64-zip' $root
