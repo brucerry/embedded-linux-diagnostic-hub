@@ -95,6 +95,17 @@ function ClassifyNodeSignatureNonzero([string]$status,[string]$diagnostic){
     elseif($line -cmatch "\Agpgv: can't open '[^\r\n]+': [^\r\n]+\z"){$null=$stderrKinds.Add('stderr-file-open')}
     elseif($line -cmatch '\Agpgv: verify signatures failed: [^\r\n]+\z'){$null=$stderrKinds.Add('stderr-verify-failed')}
   }
+  # Fixed category-presence bits only; no payloads or numeric exit/error values.
+  # Status order: NO_PUBKEY BADSIG EXPSIG EXPKEYSIG REVKEYSIG NODATA BADARMOR UNEXPECTED.
+  # Stderr order: key-resource-url keyblock-resource file-open verify-failed.
+  # Snapshot before the original verify-failed suppression, for mixed cases only.
+  $statusBits=@(foreach($item in @('NO_PUBKEY','BADSIG','EXPSIG','EXPKEYSIG','REVKEYSIG','NODATA','BADARMOR','UNEXPECTED')){
+    if($tags.Contains($item)){'1'}else{'0'}
+  }) -join ''
+  $stderrBits=@(foreach($item in @('stderr-key-resource-url','stderr-keyblock-resource','stderr-file-open','stderr-verify-failed')){
+    if($stderrKinds.Contains($item)){'1'}else{'0'}
+  }) -join ''
+  $mixedKind='mixed-known-s'+$statusBits+'-e'+$stderrBits
   $specific=[Collections.Generic.List[string]]::new()
   foreach($item in @('NO_PUBKEY','BADSIG','EXPSIG','EXPKEYSIG','REVKEYSIG','NODATA','BADARMOR','UNEXPECTED')){
     if($tags.Contains($item)){$specific.Add($item.ToLowerInvariant().Replace('_','-'))}
@@ -103,15 +114,15 @@ function ClassifyNodeSignatureNonzero([string]$status,[string]$diagnostic){
   if($keyResource -and $specific.Count -eq 1 -and $specific[0] -ceq 'no-pubkey'){
     if($stderrKinds.Contains('stderr-key-resource-url') -and -not $stderrKinds.Contains('stderr-keyblock-resource')){return 'key-resource-url-no-pubkey'}
     if($stderrKinds.Contains('stderr-keyblock-resource') -and -not $stderrKinds.Contains('stderr-key-resource-url')){return 'keyblock-resource-no-pubkey'}
-    return 'mixed-known'
+    return $mixedKind
   }
-  if($specific.Count -gt 1){return 'mixed-known'}
+  if($specific.Count -gt 1){return $mixedKind}
   if($specific.Count -eq 1){
-    if($keyResource -or $stderrKinds.Contains('stderr-file-open')){return 'mixed-known'}
+    if($keyResource -or $stderrKinds.Contains('stderr-file-open')){return $mixedKind}
     return ('tag-'+$specific[0])
   }
   if($stderrKinds.Count -gt 1 -and $stderrKinds.Contains('stderr-verify-failed')){$null=$stderrKinds.Remove('stderr-verify-failed')}
-  if($stderrKinds.Count -gt 1){return 'mixed-known'}
+  if($stderrKinds.Count -gt 1){return $mixedKind}
   if($stderrKinds.Count -eq 1){foreach($kind in $stderrKinds){return $kind}}
   foreach($item in @('ERRSIG','ERROR','FAILURE')){
     if($tags.Contains($item)){return ('tag-'+$item.ToLowerInvariant())}
