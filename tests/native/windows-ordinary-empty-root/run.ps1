@@ -1,7 +1,7 @@
 # Dormant isolated hosted standard account, one ordinary controller / empty-root diagnostic.
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
-$ownerOrdinaryControllerHostApproved=$true
+$ownerOrdinaryControllerHostApproved=$false
 if(-not $ownerOrdinaryControllerHostApproved){[Console]::WriteLine('HUB_ORDINARY_HOST_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'host-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
@@ -59,7 +59,7 @@ function CommandUnits([string[]]$all){
 $phase='admission';$admitted=$false;$accountAttempt=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-create-error-active-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+        $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-synchronize-active-20261226' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
         $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and
         $env:RUNNER_ARCH -ceq 'X64' -and [Environment]::UserInteractive -and $PSVersionTable.PSVersion.Major -ge 7 -and
         $env:GITHUB_SHA -cmatch '^[a-f0-9]{40}$' -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $PSScriptRoot -ceq (Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-ordinary-empty-root'))
@@ -69,9 +69,9 @@ try{
         $e.repository.id -eq 1405501450 -and $e.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $e.repository.private -is [bool] -and -not $e.repository.private -and
         $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
         $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF))
-  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13638 '30c842edf8e22211bf401f4ded3694b32e3943d235dfd6f69f22d56ccee22620'
+  $driver=ReadSource (Join-Path $PSScriptRoot 'driver.ps1') 13639 'd31dc589028ae817c37928203e64197e7a5460689c9238d9c21ed7fc94544afd'
   $token=ReadSource (Join-Path $env:GITHUB_WORKSPACE 'tests\hosted-windows-standard-downloader\TargetToken.cs') 7546 'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'
-  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 22073 '67be5fcfb4fc5966750a70a0dd6d8432b7529206cf7dd23f184f637bf5d9c220'
+  $ownerSource=ReadSource (Join-Path $PSScriptRoot 'HubOrdinaryEmptyRoot.cs') 22333 '6de3bc5bc2ac2ea1d2234d56fbc631b9ff7503004cd88d2628ae347b9756db64'
   $ktm=ReadSource (Join-Path $PSScriptRoot 'KtmCustody.cs') 22677 'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($token))
   Add-Type -TypeDefinition ([Text.UTF8Encoding]::new($false,$true).GetString($ktm))
@@ -123,7 +123,7 @@ try{
   Live;$f=[IO.File]::Open($stagedDriver,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$f.Write($driver,0,$driver.Length);$f.Flush($true)}finally{$f.Dispose()};Live
   $phase='stage-pin'
-  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13638),[string[]]@('30c842edf8e22211bf401f4ded3694b32e3943d235dfd6f69f22d56ccee22620'));Live
+  Live;$pin=[KtmFixturePins]::Admit($stage,[string[]]@('driver.ps1'),[long[]]@(13639),[string[]]@('d31dc589028ae817c37928203e64197e7a5460689c9238d9c21ed7fc94544afd'));Live
   Live;$pin.CaptureExactStageSecurity($owner.Value,$sid,$deadline);Live
   $pin.Recheck();VerifyStageAcl
   $phase='controller-config'

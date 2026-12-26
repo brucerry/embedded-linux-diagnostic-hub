@@ -13,8 +13,10 @@ using System.Threading;
 
 public sealed class HubOrdinaryEmptyRoot {
  private HubOrdinaryEmptyRoot(){}
- static readonly bool OrdinaryEmptyRootApproved=true;
+ static readonly bool OrdinaryEmptyRootApproved=false;
  const uint TOKEN_QUERY=8,RA=0x80,LD=1,RC=0x20000,DEL=0x10000,SR=1,SW=2,SD=4,OPEN=3,RP=0x400,DIR=0x10,OPEN_RP=0x00200000,BACKUP=0x02000000;
+ // CreateDirectory2W documented SYNCHRONIZE wait access; existing FullControl ACL already includes it.
+ const uint ROOT_CREATE_ACCESS=RA|LD|RC|DEL|0x00100000;
  const int FULL=0x1f01ff,TokenUser=1,TokenPrimaryGroup=5,TokenType=8,TokenStatistics=10,TokenElevationType=18,TokenElevation=20;
  const uint INVALID_ATTRIBUTES=0xffffffff;
  [StructLayout(LayoutKind.Sequential)]
@@ -111,7 +113,8 @@ public sealed class HubOrdinaryEmptyRoot {
   Need(CreationException(new TypeLoadException())=="root-create-exception-type"&&CreationException(new PlatformNotSupportedException())=="root-create-exception-platform");
   Need(CreationException(new System.Security.SecurityException())=="root-create-exception-security"&&CreationException(new AccessViolationException())=="root-create-exception-access-violation");
   Need(CreationException(new InvalidOperationException())=="root-create-exception-other");
-  return 44;
+  Need(ROOT_CREATE_ACCESS==0x00130081&&(ROOT_CREATE_ACCESS&(uint)FULL)==ROOT_CREATE_ACCESS);
+  return 46;
  }
  static void Reject(Action action){bool rejected=false;try{action();}catch(InvalidOperationException){rejected=true;}Need(rejected);}
  void Keep(IntPtr h){detail="handle-retain";if(pending!=IntPtr.Zero)Park();pending=h;if(!Valid(h)||held.Contains(h)||held.Count>=64)Park();held.Add(h);pending=IntPtr.Zero;}
@@ -274,7 +277,7 @@ public sealed class HubOrdinaryEmptyRoot {
    Marshal.Copy(b,0,memory,b.Length);SA sa=new SA{Length=(uint)Marshal.SizeOf<SA>(),Descriptor=memory,Inherit=0};
    Need(sa.Length==24);
    detail="root-create-native";IntPtr h;
-   try{h=CreateDirectory2W(root,RA|LD|RC|DEL,SR|SW,1,ref sa);}
+   try{h=CreateDirectory2W(root,ROOT_CREATE_ACCESS,SR|SW,1,ref sa);}
    catch(Exception e){detail=CreationException(e);Park();throw;}
    // Pure sentinel check, then immediately read cached P/Invoke error before other calls.
    // Any native failure is an uncertain creation. Never try another pathname or fallback.

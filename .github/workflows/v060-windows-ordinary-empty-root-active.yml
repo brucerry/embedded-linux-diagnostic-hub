@@ -1,12 +1,12 @@
-name: Windows hosted ordinary empty root one distinct create-error diagnostic
+name: Windows hosted ordinary empty root synchronize dormant compile
 on:
   push:
-    branches: [ci/v060-windows-ordinary-empty-root-create-error-active-20261226]
+    branches: [ci/v060-windows-ordinary-empty-root-synchronize-compile-20261226]
 permissions:
   contents: read
 jobs:
   compile:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-ordinary-empty-root-create-error-active-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-ordinary-empty-root-synchronize-compile-20261226' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
     runs-on: windows-2025
     timeout-minutes: 18
     steps:
@@ -17,21 +17,21 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Verify exact successful dormant parent and conditional create-error sources
+      - name: Verify exact actual parameter-refused parent and dormant synchronize sources
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
           function Need([bool]$ok){if(-not $ok){throw 'source-refused'}}
           try{
-            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-create-error-active-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-synchronize-compile-20261226' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-ordinary-empty-root-active.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
             $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
             $ev=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
             Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 1aaa8c6352d2be98104d0861a28fef4b55317e22'))
-            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'dfe153357b7843f46326304699e586746fc17136')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' c3480e4a3a865226b0229eaceb62e4330679ac1d'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '7f8e80a9c8af34d31f24cf04e9370474694beff2')
             $diff=@(& git diff-tree --no-commit-id --name-status -r HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $diff.Count -eq 4 -and $diff[0] -ceq "M`t.github/workflows/v060-windows-ordinary-empty-root-active.yml" -and $diff[1] -ceq "M`ttests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs" -and $diff[2] -ceq "M`ttests/native/windows-ordinary-empty-root/driver.ps1" -and $diff[3] -ceq "M`ttests/native/windows-ordinary-empty-root/run.ps1")
-            foreach($row in @(@('tests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs','198d3bcc328b18cde75bc3eb411930d6f22a6eb9','67be5fcfb4fc5966750a70a0dd6d8432b7529206cf7dd23f184f637bf5d9c220',22073),@('tests/native/windows-ordinary-empty-root/KtmCustody.cs','55a1ef6ed20f7c8194bdab49eb041604bfc70688','cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b',22677),@('tests/native/windows-ordinary-empty-root/driver.ps1','2aa8fd30719a5c7a19b7a57054980620a830b324','30c842edf8e22211bf401f4ded3694b32e3943d235dfd6f69f22d56ccee22620',13638),@('tests/native/windows-ordinary-empty-root/run.ps1','992129931a01e41e39d5de8a65ce5cc06c7982bc','dd96198d4644cd8b384ff9d90cf4d66caaa50058ec747a3db7b10d242dc2a743',18443),@('tests/hosted-windows-standard-downloader/TargetToken.cs','d6c0664988e18ac96849bcdf5cac09a94a452c8b','f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9',7546))){
+            foreach($row in @(@('tests/native/windows-ordinary-empty-root/HubOrdinaryEmptyRoot.cs','bcb09f44bf80d5dcb866bb2f067ee5268a36a3cb','6de3bc5bc2ac2ea1d2234d56fbc631b9ff7503004cd88d2628ae347b9756db64',22333),@('tests/native/windows-ordinary-empty-root/KtmCustody.cs','55a1ef6ed20f7c8194bdab49eb041604bfc70688','cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b',22677),@('tests/native/windows-ordinary-empty-root/driver.ps1','3abae47477369dacd0feeb1a71281f13812fde46','d31dc589028ae817c37928203e64197e7a5460689c9238d9c21ed7fc94544afd',13639),@('tests/native/windows-ordinary-empty-root/run.ps1','7ed3379f8e0b5c511283753a5d1ab04d8e77238e','1378dd23e832eedf2f2500f47c17bb3c87d7186668ca13275e5e74346c6cf40f',18443),@('tests/hosted-windows-standard-downloader/TargetToken.cs','d6c0664988e18ac96849bcdf5cac09a94a452c8b','f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9',7546))){
               $h=(& git rev-parse ('HEAD:'+$row[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
               $h=(& git hash-object --no-filters -- $row[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $h -ceq $row[1])
               $i=[IO.FileInfo]::new([IO.Path]::Combine($env:GITHUB_WORKSPACE,$row[0].Replace('/',[string][char]92)));Need ($i.Exists -and $i.Length -eq $row[3] -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
@@ -39,7 +39,7 @@ jobs:
             }
             $pw=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-dotnet-runtime-parent-token-classify.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $pw -ceq 'a13c307ad7ee859d981eab1b696c7b419511ecf1')
             $actualCompile=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-ordinary-empty-root-compile.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $actualCompile -ceq 'd33b5bdc3f334d6fc75ebfb816d2c0a75c9df428')
-            $actualDormant=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-ordinary-empty-root-active.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $actualDormant -ceq '7bdad689291dff97ffb8bdc73121111203b85d79')
+            $actualFailed=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-ordinary-empty-root-active.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $actualFailed -ceq '60b8fb0f6d501e051290531190df0989bf133ad1')
             $wf=(& git rev-parse 'HEAD:.github/workflows/v060-windows-ordinary-empty-root-active.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $wf -cmatch '\A[a-f0-9]{40}\z')
             $wr=(& git hash-object --no-filters -- '.github/workflows/v060-windows-ordinary-empty-root-active.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $wr -ceq $wf)
             $clean=@(& git status --porcelain --untracked-files=all 2>$null);Need ($LASTEXITCODE -eq 0 -and $clean.Count -eq 0)
@@ -165,15 +165,15 @@ jobs:
             $driverSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-empty-root','driver.ps1')
             $hostSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-empty-root','run.ps1')
             $tokenSource=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','hosted-windows-standard-downloader','TargetToken.cs')
-            foreach($row in @(@('root',$rootSource,22073,'67be5fcfb4fc5966750a70a0dd6d8432b7529206cf7dd23f184f637bf5d9c220'),@('ktm',$ktmSource,22677,'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'),@('driver',$driverSource,13638,'30c842edf8e22211bf401f4ded3694b32e3943d235dfd6f69f22d56ccee22620'),@('host',$hostSource,18443,'dd96198d4644cd8b384ff9d90cf4d66caaa50058ec747a3db7b10d242dc2a743'),@('token',$tokenSource,7546,'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'))){
+            foreach($row in @(@('root',$rootSource,22333,'6de3bc5bc2ac2ea1d2234d56fbc631b9ff7503004cd88d2628ae347b9756db64'),@('ktm',$ktmSource,22677,'cb17deecf78016383870da626742e46c3c05d91ff9966ee1487d954844b5723b'),@('driver',$driverSource,13639,'d31dc589028ae817c37928203e64197e7a5460689c9238d9c21ed7fc94544afd'),@('host',$hostSource,18443,'1378dd23e832eedf2f2500f47c17bb3c87d7186668ca13275e5e74346c6cf40f'),@('token',$tokenSource,7546,'f4ce6423cb09e8b78882e6d5b00860e59b05a7e1ab8bff00b19ae25379c2cde9'))){
               HoldOne $row[0] $row[1];$v=ReadBounded $row[1] 65536 $true
               Need ($v.bytes -eq $row[2] -and $v.sha -ceq $row[3])
             }
             $rootText=[Text.UTF8Encoding]::new($false,$true).GetString((ReadBounded $rootSource 65536 $true).raw)
-            Need ([Regex]::Matches($rootText,'(?m)^\s*static readonly bool OrdinaryEmptyRootApproved=true;$').Count -eq 1)
+            Need ([Regex]::Matches($rootText,'(?m)^\s*static readonly bool OrdinaryEmptyRootApproved=false;$').Count -eq 1)
             foreach($row in @(@($driverSource,'ownerOrdinaryControllerApproved'),@($hostSource,'ownerOrdinaryControllerHostApproved'))){
               $txt=[Text.UTF8Encoding]::new($false,$true).GetString((ReadBounded $row[0] 65536 $true).raw)
-              Need ([Regex]::Matches($txt,('(?m)^\$'+$row[1]+'=false$').Replace('=false','=\$true')).Count -eq 1)
+              Need ([Regex]::Matches($txt,('(?m)^\$'+$row[1]+'=false$').Replace('=false','=\$false')).Count -eq 1)
               $tk=$null;$errs=$null;$ast=[System.Management.Automation.Language.Parser]::ParseInput($txt,[ref]$tk,[ref]$errs)
               Need ($null -ne $ast -and $errs.Count -eq 0)
             }
@@ -239,7 +239,7 @@ jobs:
             Need ($null -ne $rootType -and $rootType.IsPublic -and -not $rootType.IsAbstract -and $rootType.IsSealed)
             $phase='metadata-owner-flag'
             $f=$rootType.GetField('OrdinaryEmptyRootApproved',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static)
-            Need ($null -ne $f -and $f.IsPrivate -and $f.IsStatic -and $f.IsInitOnly -and $f.FieldType -eq [bool] -and $f.GetValue($null) -eq $true)
+            Need ($null -ne $f -and $f.IsPrivate -and $f.IsStatic -and $f.IsInitOnly -and $f.FieldType -eq [bool] -and $f.GetValue($null) -eq $false)
             $phase='metadata-method'
             $m=$rootType.GetMethod('CreateDirectory2W',[Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static);Need ($null -ne $m -and $m.ReturnType -eq [IntPtr])
             $phase='metadata-signature'
@@ -266,12 +266,12 @@ jobs:
             $size=$exact[0].Invoke($null,[object[]]@($saType));Need ($size -is [int] -and $size -eq 24)
             $phase='pure'
             $pure=$rootType.GetMethod('PureControls',[Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Static)
-            Need ($null -ne $pure -and $pure.GetParameters().Length -eq 0 -and $pure.ReturnType -eq [int] -and $pure.Invoke($null,@()) -eq 44)
+            Need ($null -ne $pure -and $pure.GetParameters().Length -eq 0 -and $pure.ReturnType -eq [int] -and $pure.Invoke($null,@()) -eq 46)
             $phase='normal-close'
             RecheckHeld $refMap $refDir
             Need ((SetDigest $held 'HUB-ORDINARY-EMPTY-ROOT-COMPILE-V1') -ceq $compilerDigest)
             foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
-            [Console]::WriteLine('HUB_ORDINARY_COMPILE_OK sdkHeader=true ast=2 compiled=3 pure=44 markerPure=12 flags=armed account=false native=false archive=false launch=false release=false')
+            [Console]::WriteLine('HUB_ORDINARY_COMPILE_OK sdkHeader=true ast=2 compiled=3 pure=46 markerPure=12 flags=dormant account=false native=false archive=false launch=false release=false')
             exit 0
           }catch{
             $caught=$_
@@ -305,8 +305,8 @@ jobs:
             $keys=[string[]]@($codes);[Array]::Sort($keys,[StringComparer]::Ordinal)
             [Console]::WriteLine('HUB_ORDINARY_COMPILE_REFUSED phase='+$phase+' helper='+$helper+' diagnostic='+$diagnostic+' codes='+[string]::Join(',',$keys));exit 1
           }
-      - name: Observe one distinct ordinary controller and own empty root create-error diagnostic
-        if: ${{ success() }}
+      - name: Dormant future synchronize correction (not executed)
+        if: ${{ false }}
         shell: pwsh
         timeout-minutes: 14
         run: |
@@ -326,14 +326,14 @@ jobs:
           $attempted=$false;$phase='preflight';$source=$null;$sourceHandle=$null
           try{
             Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
-                  $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-create-error-active-20261226' -and
+                  $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-ordinary-empty-root-synchronize-active-20261226' -and
                   $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
                   (Get-Location).Path -ceq $env:GITHUB_WORKSPACE -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
                   $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64')
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 1aaa8c6352d2be98104d0861a28fef4b55317e22'))
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' c3480e4a3a865226b0229eaceb62e4330679ac1d'))
             $name='tests/native/windows-ordinary-empty-root/run.ps1'
-            $blob=(& git rev-parse ("HEAD:"+$name) 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq '992129931a01e41e39d5de8a65ce5cc06c7982bc')
+            $blob=(& git rev-parse ("HEAD:"+$name) 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq '7ed3379f8e0b5c511283753a5d1ab04d8e77238e')
             $hostFile=Join-Path $env:GITHUB_WORKSPACE $name
             $item=Get-Item -LiteralPath $hostFile -Force
             Need (-not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -eq 18443)
@@ -341,7 +341,7 @@ jobs:
             $bytes=[byte[]]::new(18443);$at=0
             while($at -lt $bytes.Length){$n=$source.Read($bytes,$at,$bytes.Length-$at);Need ($n -gt 0);$at+=$n}
             Need ($source.Length -eq $bytes.Length -and $source.ReadByte() -eq -1 -and
-                  [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ceq 'dd96198d4644cd8b384ff9d90cf4d66caaa50058ec747a3db7b10d242dc2a743')
+                  [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() -ceq '1378dd23e832eedf2f2500f47c17bb3c87d7186668ca13275e5e74346c6cf40f')
             $pwsh=(Get-Process -Id $PID).Path;$p=Get-Item -LiteralPath $pwsh -Force
             Need (-not $p.PSIsContainer -and -not ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
                   $p.Name -ieq 'pwsh.exe' -and $pwsh.StartsWith(($env:ProgramFiles+'\PowerShell\'),[StringComparison]::OrdinalIgnoreCase))
@@ -411,8 +411,8 @@ jobs:
             $proc.StandardOutput.Close();$proc.StandardError.Close();$proc.Dispose();Need ($hold.IsClosed)
             $source.Position=0;$after=[byte[]]::new(18443);$at=0
             while($at -lt $after.Length){$n=$source.Read($after,$at,$after.Length-$at);Need ($n -gt 0);$at+=$n}
-            Need ($source.ReadByte() -eq -1 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($after)).ToLowerInvariant() -ceq 'dd96198d4644cd8b384ff9d90cf4d66caaa50058ec747a3db7b10d242dc2a743' -and
-                  (Get-FileHash -LiteralPath $hostFile -Algorithm SHA256).Hash.ToLowerInvariant() -ceq 'dd96198d4644cd8b384ff9d90cf4d66caaa50058ec747a3db7b10d242dc2a743')
+            Need ($source.ReadByte() -eq -1 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($after)).ToLowerInvariant() -ceq '1378dd23e832eedf2f2500f47c17bb3c87d7186668ca13275e5e74346c6cf40f' -and
+                  (Get-FileHash -LiteralPath $hostFile -Algorithm SHA256).Hash.ToLowerInvariant() -ceq '1378dd23e832eedf2f2500f47c17bb3c87d7186668ca13275e5e74346c6cf40f')
             $source.Dispose();Need ($sourceHandle.IsClosed);$source=$null
             Need ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)
             [Console]::WriteLine('HUB_ORDINARY_HOST_COMPLETE category=primary-non-elevated ownerBound=true emptyRoot=true rootRetired=true childRetired=true fixtureRemoved=true archive=false managedMain=false launch=false product=false release=false')
