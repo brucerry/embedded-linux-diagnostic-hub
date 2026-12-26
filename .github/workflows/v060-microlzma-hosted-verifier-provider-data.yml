@@ -1,0 +1,83 @@
+name: MicroLZMA historical verifier provider data only (no execution)
+on:
+    push:
+        branches: [ci/v060-microlzma-hosted-verifier-provider-data-20261227]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            github.actor == 'brucerry' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-microlzma-hosted-verifier-provider-data-20261227' &&
+            github.run_attempt == 1 &&
+            true
+        runs-on: ubuntu-22.04
+        timeout-minutes: 4
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact historical producer parent and data-only source scope
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_ACTOR" = brucerry
+                  test "$GITHUB_REF" = refs/heads/ci/v060-microlzma-hosted-verifier-provider-data-20261227
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-microlzma-hosted-verifier-provider-data.yml@refs/heads/ci/v060-microlzma-hosted-verifier-provider-data-20261227'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 76b1a6758555bd479efe59dddbcce804571b9a48
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = e287d2aa8032de3abf009a5fdb9485afe4906d53
+                  test "$(/usr/bin/git ls-tree -r --full-tree -z HEAD^ | sha256sum | cut -d' ' -f1)" = 438a23232bfbc5a071b834d0e08aefafb6c2b549132f9db95fe6ccea4b5bae38
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-microlzma-hosted-verifier-provider-data.yml\n' 'A\ttests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py\n' 'A\ttests/fixtures/v060-microlzma-verifier/provider-data.py\n' 'A\ttests/fixtures/v060-microlzma-verifier/trusted_root.raw.json\n')
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = "$(printf '100644 blob 1f09ed7e16c66c44af86f198baf8f67a2f4be04d\ttests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = 1f09ed7e16c66c44af86f198baf8f67a2f4be04d
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py | cut -d' ' -f1)" = 6056f1f7eab8c1b0312b7cd2fcfbf0881d1fb97bd8739814789e1720edcc7ac3
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" -eq 11404
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = "$(printf '100644 blob effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea\ttests/fixtures/v060-microlzma-verifier/trusted_root.raw.json')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json | cut -d' ' -f1)" = 6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" -eq 6787
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = "$(printf '100644 blob 29c95971a99c519e7417a01cd55596d401278275\ttests/fixtures/v060-microlzma-verifier/provider-data.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = 29c95971a99c519e7417a01cd55596d401278275
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-data.py | cut -d' ' -f1)" = 66db5922ce0cc44d1ced9afb0eb769e9ff60ada5b4e11e115c2def76e09a47a8
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-data.py)" -eq 13490
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml)"
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-microlzma-hosted-verifier-provider-data.yml | cut -d' ' -f1)" = 100644
+            - name: Reacquire exact previously authenticated public RPM bytes and inspect static data
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" GITHUB_ACTOR="$GITHUB_ACTOR" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_ARCH="$RUNNER_ARCH" RUNNER_OS="$RUNNER_OS" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" /usr/bin/python3.10 -I -B -S tests/fixtures/v060-microlzma-verifier/provider-data.py
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = "$(printf '100644 blob 1f09ed7e16c66c44af86f198baf8f67a2f4be04d\ttests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" = 1f09ed7e16c66c44af86f198baf8f67a2f4be04d
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py | cut -d' ' -f1)" = 6056f1f7eab8c1b0312b7cd2fcfbf0881d1fb97bd8739814789e1720edcc7ac3
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/gh-rpm-parser.py)" -eq 11404
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = "$(printf '100644 blob effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea\ttests/fixtures/v060-microlzma-verifier/trusted_root.raw.json')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" = effb0a19e6a0b3f69b3f0a2c72b5c2a02a0ddeea
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json | cut -d' ' -f1)" = 6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/trusted_root.raw.json)" -eq 6787
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = "$(printf '100644 blob 29c95971a99c519e7417a01cd55596d401278275\ttests/fixtures/v060-microlzma-verifier/provider-data.py')"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/provider-data.py)" = 29c95971a99c519e7417a01cd55596d401278275
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/provider-data.py | cut -d' ' -f1)" = 66db5922ce0cc44d1ced9afb0eb769e9ff60ada5b4e11e115c2def76e09a47a8
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/provider-data.py)" -eq 13490
