@@ -333,7 +333,8 @@ public sealed class HubOrdinaryNtPositiveDirectory {
  }
  void ProviderModuleCheck(StockProvider p){
   Live();detail="provider-module";Need(Object.ReferenceEquals(stockProvider,p)&&Valid(p.Module)&&p.AddressModule==p.Module&&Valid(p.Export)&&EqCi(ProviderName(p.Module,false),p.DosPath));
-  ModuleInfo info;Need(Marshal.SizeOf<ModuleInfo>()==24&&K32GetModuleInformation(GetCurrentProcess(),p.Module,out info,24)&&info.Base==p.Module&&info.Size>0&&info.Size<=67108864);
+  Need(Marshal.SizeOf<ModuleInfo>()==24);
+  ModuleInfo info;Need(K32GetModuleInformation(GetCurrentProcess(),p.Module,out info,24)&&info.Base==p.Module&&info.Size>0&&info.Size<=67108864);
   ulong start=unchecked((ulong)info.Base.ToInt64()),address=unchecked((ulong)p.Export.ToInt64());
   Need(address>=start&&address-start<info.Size&&GetProcAddress(p.Module,"NtCreateFile")==p.Export&&EqCi(ProviderName(p.Module,true),p.NtPath)&&EqCi(ProviderName(p.Export,true),p.NtPath));
   Live();

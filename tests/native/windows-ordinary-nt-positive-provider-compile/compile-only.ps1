@@ -117,7 +117,7 @@ try{
   $sourcePath=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-ordinary-nt-positive-provider-compile','HubOrdinaryNtPositiveDirectory.cs')
   HoldOne 'src/nt-layout' $sourcePath
   $v=ReadBounded $sourcePath 65536 $true
-  Need ($v.bytes -eq 37705 -and $v.sha -ceq '38f3aca32489690f3446d5bea3143e59e8c5c0fd86e420b4b78c2fc9158089e3' -and $v.sha -ceq $held['src/nt-layout'].sha)
+  Need ($v.bytes -eq 37713 -and $v.sha -ceq '8738003614a1b016c9a565b24ee66185ec01a79737d2bafde579f1546242d01f' -and $v.sha -ceq $held['src/nt-layout'].sha)
   $txt=[Text.UTF8Encoding]::new($false,$true).GetString($v.raw)
   Need ([Regex]::Matches($txt,'(?m)^\s*static readonly bool OrdinaryNtPositiveCapabilityApproved=false;$').Count -eq 1 -and [Regex]::Matches($txt,'(?m)^\s*static readonly bool StockNtProviderApproved=false;$').Count -eq 1)
   $phase='sdk-header'

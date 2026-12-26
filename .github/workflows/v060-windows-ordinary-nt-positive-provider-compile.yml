@@ -1,7 +1,7 @@
 name: Windows ordinary NT positive provider controller compile only (dormant)
 on:
     push:
-        branches: [ci/v060-windows-ordinary-nt-positive-provider-compile-20261226]
+        branches: [ci/v060-windows-ordinary-nt-positive-provider-defassign-compile-20261226]
 permissions:
     contents: read
 concurrency:
@@ -14,9 +14,9 @@ jobs:
             github.actor == 'brucerry' && github.repository_id == '1405501450' && github.event.repository.id == 1405501450 && github.event.repository.private == false &&
             github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' &&
             github.event.after == github.sha && github.workflow_sha == github.sha &&
-            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ordinary-nt-positive-provider-compile.yml@refs/heads/ci/v060-windows-ordinary-nt-positive-provider-compile-20261226' &&
+            github.workflow_ref == 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-windows-ordinary-nt-positive-provider-compile.yml@refs/heads/ci/v060-windows-ordinary-nt-positive-provider-defassign-compile-20261226' &&
             github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-ordinary-nt-positive-provider-compile-20261226' && github.run_attempt == 1 && true }}
+            'refs/heads/ci/v060-windows-ordinary-nt-positive-provider-defassign-compile-20261226' && github.run_attempt == 1 && true }}
         runs-on: windows-latest
         timeout-minutes: 7
         defaults:
@@ -28,7 +28,7 @@ jobs:
                   $ErrorActionPreference='Stop'
                   try{
                     if($env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ordinary-nt-positive-provider-compile-20261226' -or
+                        $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-ordinary-nt-positive-provider-defassign-compile-20261226' -or
                         $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
                         $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
                         -not [Environment]::UserInteractive){throw 'Context'}
@@ -45,7 +45,7 @@ jobs:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ github.sha }}
-                  fetch-depth: 5
+                  fetch-depth: 6
                   persist-credentials: false
                   submodules: false
                   lfs: false
@@ -57,15 +57,17 @@ jobs:
                   set -euo pipefail
                   trap 'echo HUB_ORDINARY_NT_POSITIVE_PROVIDER_SOURCE_REFUSED' ERR
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA 2957fbf8550ed4d6058d7aa02f31e47cf8f95aab"
-                  test "$(git rev-parse HEAD^1^{tree})" = 43ce624a8d64d81983157ef29d324c6cbac4eac4
-                  test "$(git rev-list --parents -n1 HEAD^)" = "2957fbf8550ed4d6058d7aa02f31e47cf8f95aab 051d23b14f52b6caa0af47f298d9c8b3dbfd4b70"
-                  test "$(git rev-parse HEAD~2^{tree})" = 2a72ad0065c2b4f1e9b5143b59fcb0f4b95d360d
-                  test "$(git rev-list --parents -n1 HEAD~2)" = "051d23b14f52b6caa0af47f298d9c8b3dbfd4b70 d15502a9cd75aa86e5aa6d9525a4a196a4b3e2a6"
-                  test "$(git rev-parse HEAD~3^{tree})" = a94fa7e78a1a91e4d1b705c5e2777561a18cd759
-                  test "$(git rev-list --parents -n1 HEAD~3)" = "d15502a9cd75aa86e5aa6d9525a4a196a4b3e2a6 25940ec4a53b9fc16b681b75ffb31ee156298476"
-                  test "$(git rev-parse HEAD~4^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
-                  expected="$(printf 'A\t%s\nA\t%s\nA\t%s\n' '.github/workflows/v060-windows-ordinary-nt-positive-provider-compile.yml' 'tests/native/windows-ordinary-nt-positive-provider-compile/HubOrdinaryNtPositiveDirectory.cs' 'tests/native/windows-ordinary-nt-positive-provider-compile/compile-only.ps1')"
+                  test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA c57d415463067eafefdd33bc2bf5cfaa75ddf786"
+                  test "$(git rev-parse HEAD^1^{tree})" = 0af602f20bb7a42f34625e19df644a60f94e435b
+                  test "$(git rev-list --parents -n1 HEAD^)" = "c57d415463067eafefdd33bc2bf5cfaa75ddf786 2957fbf8550ed4d6058d7aa02f31e47cf8f95aab"
+                  test "$(git rev-parse HEAD~2^{tree})" = 43ce624a8d64d81983157ef29d324c6cbac4eac4
+                  test "$(git rev-list --parents -n1 HEAD~2)" = "2957fbf8550ed4d6058d7aa02f31e47cf8f95aab 051d23b14f52b6caa0af47f298d9c8b3dbfd4b70"
+                  test "$(git rev-parse HEAD~3^{tree})" = 2a72ad0065c2b4f1e9b5143b59fcb0f4b95d360d
+                  test "$(git rev-list --parents -n1 HEAD~3)" = "051d23b14f52b6caa0af47f298d9c8b3dbfd4b70 d15502a9cd75aa86e5aa6d9525a4a196a4b3e2a6"
+                  test "$(git rev-parse HEAD~4^{tree})" = a94fa7e78a1a91e4d1b705c5e2777561a18cd759
+                  test "$(git rev-list --parents -n1 HEAD~4)" = "d15502a9cd75aa86e5aa6d9525a4a196a4b3e2a6 25940ec4a53b9fc16b681b75ffb31ee156298476"
+                  test "$(git rev-parse HEAD~5^{tree})" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  expected="$(printf 'M\t%s\nM\t%s\nM\t%s\n' '.github/workflows/v060-windows-ordinary-nt-positive-provider-compile.yml' 'tests/native/windows-ordinary-nt-positive-provider-compile/HubOrdinaryNtPositiveDirectory.cs' 'tests/native/windows-ordinary-nt-positive-provider-compile/compile-only.ps1')"
                   test "$(git diff-tree --no-commit-id --name-status --no-renames -r HEAD^ HEAD)" = "$expected"
                   pin() {
                     test "$(git ls-tree HEAD -- "$1")" = "$(printf '100644 blob %s\t%s' "$2" "$1")"
@@ -73,8 +75,16 @@ jobs:
                     test "$(wc -c < "$1" | tr -d ' ')" = "$3"
                     test "$(sha256sum "$1" | cut -d' ' -f1)" = "$4"
                   }
-                  pin 'tests/native/windows-ordinary-nt-positive-provider-compile/HubOrdinaryNtPositiveDirectory.cs' 'fb986b93388fd9dd17c94e1bcf1da61116f46971' '37705' '38f3aca32489690f3446d5bea3143e59e8c5c0fd86e420b4b78c2fc9158089e3'
-                  pin 'tests/native/windows-ordinary-nt-positive-provider-compile/compile-only.ps1' '9b6696da039d6caa5b7fecb8606e587cb41af700' '15127' '7dd688164f9fe8c445b5c19cee72d1384e8d4c6e719837f52a94c2d5b1623a5e'
+                  prior_pin() {
+                    test "$(git ls-tree HEAD^ -- "$1")" = "$(printf '100644 blob %s\t%s' "$2" "$1")"
+                    test "$(git cat-file -s "$2")" = "$3"
+                    test "$(git cat-file blob "$2" | sha256sum | cut -d' ' -f1)" = "$4"
+                  }
+                  prior_pin '.github/workflows/v060-windows-ordinary-nt-positive-provider-compile.yml' '93514226eac8a3255e3a9785ad1ecfdb97b19367' '10960' 'a8d565a20944049e629ca953744cd720db35ca7f0936e53ef3ea20a0bea2b182'
+                  prior_pin 'tests/native/windows-ordinary-nt-positive-provider-compile/HubOrdinaryNtPositiveDirectory.cs' 'fb986b93388fd9dd17c94e1bcf1da61116f46971' '37705' '38f3aca32489690f3446d5bea3143e59e8c5c0fd86e420b4b78c2fc9158089e3'
+                  prior_pin 'tests/native/windows-ordinary-nt-positive-provider-compile/compile-only.ps1' '9b6696da039d6caa5b7fecb8606e587cb41af700' '15127' '7dd688164f9fe8c445b5c19cee72d1384e8d4c6e719837f52a94c2d5b1623a5e'
+                  pin 'tests/native/windows-ordinary-nt-positive-provider-compile/HubOrdinaryNtPositiveDirectory.cs' '69f4e02d4d6256f363d0ceee5e0e201113489fe7' '37713' '8738003614a1b016c9a565b24ee66185ec01a79737d2bafde579f1546242d01f'
+                  pin 'tests/native/windows-ordinary-nt-positive-provider-compile/compile-only.ps1' '1832269384679410a31dca9a0e506a787357b723' '15127' 'bf51f8275b6c0a20f82747bf14ec2c8fac32006017c80b048983254d7af5cd91'
                   pin '.github/workflows/v060-windows-ordinary-nt-capability-sources-compile.yml' '368b1861a19c3b03a1fe6c1364a378cb4ee99d8b' '10174' 'e8b373da829c5b1ec147b9ae822ede9a62bf32f6d1ee7ce1be7691554de2d2eb'
                   pin 'tests/native/windows-ordinary-nt-capability-sources-compile/HubOrdinaryNtNegativeMountPointLayout.cs' 'dcb0fadb3369cc7735c178cfcaab610a78635f69' '3501' '5497e3c2c2cc897b6e47a5c98a60a219e3d68d35a0797904c1ea6cf55448b4e0'
                   pin 'tests/native/windows-ordinary-nt-capability-sources-compile/HubOrdinaryNtPositiveDirectory.cs' 'c604667e415d560582be012f14dcb4ba55f9a583' '30250' '88ac87cd8dee8f85874adcc862694edd83af4a532911ffcdbcd8beac72fbedc0'
