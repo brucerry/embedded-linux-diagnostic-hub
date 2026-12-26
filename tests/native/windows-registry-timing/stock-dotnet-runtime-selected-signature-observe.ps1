@@ -413,7 +413,13 @@ try{
   foreach($x in $held.Values){$x.stream.Dispose()};$held.Clear()
   Live;$zip.Dispose();$zip=$null;$archive.Dispose();$archive=$null;Live
   $signerSetSHA=SetDigest $signers 'HUB-DOTNET-SELECTED-SIGNERS-V1'
-  [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_OBSERVED sha512=exact inventorySHA='+$manifestSHA+' selected=5 categories='+[string]::Join(',',$cats)+' trusted='+$trusted+' microsoft='+$ms+' signerSetSHA='+$signerSetSHA+' compilerSHA='+$compilerDigest+' independentSignerPin=false allRuntimeSignatures=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
+  # This stricter pass criterion is only selected Windows-trusted publisher
+  # status, not an independent signer pin or whole runtime signature proof.
+  $phase='selected-verdict'
+  if($trusted -ne 5 -or $ms -ne 5){
+    [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_SIGNATURE_REFUSED phase=selected-verdict categories='+[string]::Join(',',$cats));exit 1
+  }
+  [Console]::WriteLine('HUB_DOTNET_RUNTIME_SELECTED_MICROSOFT_TRUST_OK sha512=exact inventorySHA='+$manifestSHA+' selected=5 categories='+[string]::Join(',',$cats)+' trusted='+$trusted+' microsoft='+$ms+' signerSetSHA='+$signerSetSHA+' compilerSHA='+$compilerDigest+' independentSignerPin=false allRuntimeSignatures=false runtimeLoaded=false runtimeExecuted=false stock=false release=false')
 }catch{
   if($null -ne $holder){try{$holder.CloseRefused()}catch{}}
   foreach($x in $held.Values){try{$x.stream.Dispose()}catch{}}
