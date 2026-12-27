@@ -1,12 +1,12 @@
 name: v0.6.0 Windows official build-input provenance conditional data-only preflight
 on:
   push:
-    branches: [ci/v060-windows-getter-bcl-loaded-provider-observe-20261227]
+    branches: [ci/v060-windows-getter-bcl-declared-refs-observe-20261227]
 permissions:
   contents: read
 jobs:
   provenance-source:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-getter-bcl-loaded-provider-observe-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-getter-bcl-declared-refs-observe-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 46
+          fetch-depth: 47
           persist-credentials: false
           submodules: false
           lfs: false
@@ -25,7 +25,7 @@ jobs:
           function Need([bool]$ok){if(-not $ok){throw 'provenance-source-refused'}}
           try{
             Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-bcl-loaded-provider-observe-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-bcl-declared-refs-observe-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
               $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
               $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
@@ -35,97 +35,99 @@ jobs:
               $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
               $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' c185be44223375cfc6f02f4cf9249b8c78019845'))
-            $ancestor0=(& git rev-list --parents -n 1 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor0 -ceq 'c185be44223375cfc6f02f4cf9249b8c78019845 b8587dfa91580714b9400cfffc2a46a82831c3df')
-            $ancestor1=(& git rev-list --parents -n 1 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor1 -ceq 'b8587dfa91580714b9400cfffc2a46a82831c3df da212fdfff4e6beed0c8074a5a39efec7bf077cd')
-            $ancestor2=(& git rev-list --parents -n 1 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor2 -ceq 'da212fdfff4e6beed0c8074a5a39efec7bf077cd c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5')
-            $ancestor3=(& git rev-list --parents -n 1 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor3 -ceq 'c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5 a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e')
-            $ancestor4=(& git rev-list --parents -n 1 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor4 -ceq 'a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e ecbe38323599941faa4c06ec5f1c805b0d4fe078')
-            $ancestor5=(& git rev-list --parents -n 1 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor5 -ceq 'ecbe38323599941faa4c06ec5f1c805b0d4fe078 c9f704cac051212a16dfe67320b64e06885cf4a7')
-            $ancestor6=(& git rev-list --parents -n 1 'HEAD^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor6 -ceq 'c9f704cac051212a16dfe67320b64e06885cf4a7 b39b6d372c9702b75c7186522556cdf4bbb984eb')
-            $ancestor7=(& git rev-list --parents -n 1 'HEAD^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor7 -ceq 'b39b6d372c9702b75c7186522556cdf4bbb984eb 41e78ec461b117264abfada825a13568a6ee11a2')
-            $ancestor8=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor8 -ceq '41e78ec461b117264abfada825a13568a6ee11a2 94e319ade3c31c14bee3acfedce3ae201d2573da')
-            $ancestor9=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor9 -ceq '94e319ade3c31c14bee3acfedce3ae201d2573da fd6d404905eef0246e3bf268f49ee0d407caa555')
-            $ancestor10=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor10 -ceq 'fd6d404905eef0246e3bf268f49ee0d407caa555 95ee95148920f0c3260891436e4b4c8fcfd833f5')
-            $ancestor11=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor11 -ceq '95ee95148920f0c3260891436e4b4c8fcfd833f5 dfcf820ae940d352b6d8267ad3b9f3088b59e630')
-            $ancestor12=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor12 -ceq 'dfcf820ae940d352b6d8267ad3b9f3088b59e630 4afed14f7337ba2d6623d0daa385f846448d61d9')
-            $ancestor13=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor13 -ceq '4afed14f7337ba2d6623d0daa385f846448d61d9 4134933c139482336a8cbccc9354f777377db3d4')
-            $ancestor14=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor14 -ceq '4134933c139482336a8cbccc9354f777377db3d4 4877036204444898afab4802ce84de5095bf41a0')
-            $ancestor15=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor15 -ceq '4877036204444898afab4802ce84de5095bf41a0 342692f630bda8d736c6fa64b4b387e8c941a505')
-            $ancestor16=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor16 -ceq '342692f630bda8d736c6fa64b4b387e8c941a505 3711c411e6d098ee89835d0aa54332d97bd9da0a')
-            $ancestor17=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor17 -ceq '3711c411e6d098ee89835d0aa54332d97bd9da0a 3ba7eeadac1d0a7d55885e7e92c507253738f0ae')
-            $ancestor18=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor18 -ceq '3ba7eeadac1d0a7d55885e7e92c507253738f0ae b2c8e86fc5087507c0a9219e6210a8cbd5e64374')
-            $ancestor19=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor19 -ceq 'b2c8e86fc5087507c0a9219e6210a8cbd5e64374 849299881ac956b3f6592ee85921572feec7b60e')
-            $ancestor20=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor20 -ceq '849299881ac956b3f6592ee85921572feec7b60e 6624d659ca48208e222a0a74c9458a87fa52177c')
-            $ancestor21=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor21 -ceq '6624d659ca48208e222a0a74c9458a87fa52177c 794c63fd9c88783afb51b1bc5a3d7f41c982b214')
-            $ancestor22=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor22 -ceq '794c63fd9c88783afb51b1bc5a3d7f41c982b214 842c4c083de463f0ae5747b58c876e25a4bf22ae')
-            $ancestor23=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor23 -ceq '842c4c083de463f0ae5747b58c876e25a4bf22ae f66f9a69b8322349b35f2a85ea4471428573712b')
-            $ancestor24=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor24 -ceq 'f66f9a69b8322349b35f2a85ea4471428573712b 58e1e9bce591c9a10248e949c51725f2a26c23e4')
-            $ancestor25=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor25 -ceq '58e1e9bce591c9a10248e949c51725f2a26c23e4 019369529ddcbc17a0971d2fe9d31da4bcb2fe11')
-            $ancestor26=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor26 -ceq '019369529ddcbc17a0971d2fe9d31da4bcb2fe11 074b98eae914eab2f55b697311c1ac714f41c9f2')
-            $ancestor27=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor27 -ceq '074b98eae914eab2f55b697311c1ac714f41c9f2 d702fd2e5f9216d8813570320c734950f3f7e481')
-            $ancestor28=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor28 -ceq 'd702fd2e5f9216d8813570320c734950f3f7e481 9bd2339d9b7c6451cf0317d05cdd7083f1825fd9')
-            $ancestor29=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor29 -ceq '9bd2339d9b7c6451cf0317d05cdd7083f1825fd9 a72e2cdaff4ea8086de3caf6e55068ca8e445a49')
-            $ancestor30=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor30 -ceq 'a72e2cdaff4ea8086de3caf6e55068ca8e445a49 07e4f72453c6a1ce592099444bff5802228186eb')
-            $ancestor31=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor31 -ceq '07e4f72453c6a1ce592099444bff5802228186eb e21b6eaf691197902682f9577b6f35001c3888cf')
-            $ancestor32=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor32 -ceq 'e21b6eaf691197902682f9577b6f35001c3888cf ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221')
-            $ancestor33=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor33 -ceq 'ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221 56db8d6c2eb5024eafa8755604b919ff35c92b02')
-            $ancestor34=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor34 -ceq '56db8d6c2eb5024eafa8755604b919ff35c92b02 d19054c9aa561a593ee5beaa5120330050b0466b')
-            $ancestor35=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor35 -ceq 'd19054c9aa561a593ee5beaa5120330050b0466b 1e3c227bf26ead5f3ace670daa96f588551da5c3')
-            $ancestor36=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor36 -ceq '1e3c227bf26ead5f3ace670daa96f588551da5c3 e3f30259df8636cce72b33ea4cba6ec2981d62a0')
-            $ancestor37=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor37 -ceq 'e3f30259df8636cce72b33ea4cba6ec2981d62a0 69d820bdf353afa2167260d5ece67c198c358dc1')
-            $ancestor38=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor38 -ceq '69d820bdf353afa2167260d5ece67c198c358dc1 cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6')
-            $ancestor39=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor39 -ceq 'cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6 6077b4c7c776e8f66f76acdcbf9b08f317663128')
-            $ancestor40=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor40 -ceq '6077b4c7c776e8f66f76acdcbf9b08f317663128 339e4f7516924190e1309656f483417410b72689')
-            $ancestor41=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor41 -ceq '339e4f7516924190e1309656f483417410b72689 518b6973f765b17ec67f7e84beb16bf26aa5cbde')
-            $ancestor42=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor42 -ceq '518b6973f765b17ec67f7e84beb16bf26aa5cbde 72331e941707af1d9576b057096984d564dda02a')
-            $ancestor43=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor43 -ceq '72331e941707af1d9576b057096984d564dda02a 25940ec4a53b9fc16b681b75ffb31ee156298476')
-            $tree0=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree0 -ceq '30ea97041ef60e4fcdcae432f8a80d83b1650006')
-            $tree1=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree1 -ceq 'c5e77ce505ca578454ba56d26d2a83802b8dcfb0')
-            $tree2=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree2 -ceq '945a3e3d83f4ed5632f7a38e00321f4c530cfdcc')
-            $tree3=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree3 -ceq 'e9d7e5beac0a51b28d8082ee6680810692aa287b')
-            $tree4=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree4 -ceq '5ff83b4eab6612a5138208b9e90aa1d908b10b8b')
-            $tree5=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree5 -ceq 'b91bc3d6c9ee2bf547dc5da21668ea39e0a75cc0')
-            $tree6=(& git rev-parse 'HEAD^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree6 -ceq '228780f18d1b3a8a9511d9144d3e18b955490bf8')
-            $tree7=(& git rev-parse 'HEAD^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree7 -ceq '254c6860fc71444b146df13ccc19d87c582630fd')
-            $tree8=(& git rev-parse 'HEAD^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree8 -ceq 'e8e49cc1ef03e3519d83468cb448f30736ef107a')
-            $tree9=(& git rev-parse 'HEAD^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree9 -ceq '3b47ffbb56f06d6ecc72208fab9729b1d1548bcd')
-            $tree10=(& git rev-parse 'HEAD^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree10 -ceq '4831d24e4f52040d87ca82bbac41178657f751d5')
-            $tree11=(& git rev-parse 'HEAD^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree11 -ceq 'd8dd20e2f253f43f6cd20163e381c38143c9e765')
-            $tree12=(& git rev-parse 'HEAD^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree12 -ceq '2c0d757adfd7d808317e4d77560819236018caf5')
-            $tree13=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree13 -ceq 'bff7458c0a410d4fb1eef5bcc09c76221678cc28')
-            $tree14=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree14 -ceq '28d164af7d7f99a91edcb23a71ecddc383f715b7')
-            $tree15=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree15 -ceq '31a2fd7d2f40fb1538495e4b3d9d71fbe7dbd2ea')
-            $tree16=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree16 -ceq '493370c80eef0b97d00224b21bcae4056898a936')
-            $tree17=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree17 -ceq 'a6c89c74af84c70d48cc5a151bc0c97e4d9e0823')
-            $tree18=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree18 -ceq 'bbfa686414fbc6c501f3f9885c8bbbecf4883a01')
-            $tree19=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree19 -ceq 'f4d869a6bc9beedf8a3d0f4fc3df86a45873f9e0')
-            $tree20=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree20 -ceq '772e3ea1366477be71109af2a505472ea7c58642')
-            $tree21=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree21 -ceq 'a72538efafdb09a4b10ccc55825a97d3085ecd93')
-            $tree22=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree22 -ceq 'afa9b4be034523277cc37eea17a9e153a1d514ed')
-            $tree23=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree23 -ceq 'a033180c36031b8f6003c1c413b384ee19b40920')
-            $tree24=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree24 -ceq '0afaf844cf85dac43445353366aea6ec2d02c8a7')
-            $tree25=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree25 -ceq 'b6cb63772f6bc70d4de01e9192129be67adb1e8a')
-            $tree26=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree26 -ceq 'c3fa3ebd20e4e706be2c5661ce524bbacf9a9171')
-            $tree27=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree27 -ceq 'be358cb2c457bf80392382b0dc45e9ae44a6571a')
-            $tree28=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree28 -ceq '64767e93ce2c10064707cb231221f4c54e6ea400')
-            $tree29=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree29 -ceq '7bee20af353213d81efe18c506159789d605f7e4')
-            $tree30=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree30 -ceq 'e6cec033f56652dfe7092d946b739cf52adc59c9')
-            $tree31=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree31 -ceq '15c589ab721f4f2d27b5c50ac2117f8f9473de9e')
-            $tree32=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree32 -ceq 'e443ec83c2fc8c4c1c731961ff0dfadd1b0ac511')
-            $tree33=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree33 -ceq 'f3390cd34e66b831486bb51a812d2c2dfcab5918')
-            $tree34=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree34 -ceq '1fdd80188cb34b2880607481662935a60781ed16')
-            $tree35=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree35 -ceq '22d555a72525c88deeed3de3949e9534ba077b65')
-            $tree36=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree36 -ceq 'ec48d007e5b398326f363bc30c9cc3b2d9313f94')
-            $tree37=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree37 -ceq '6c438871d91fb66f8d9026ee290dda2f515c50ae')
-            $tree38=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree38 -ceq 'eda8f5096d9740610b0ad8f73ddc66c1baae6468')
-            $tree39=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree39 -ceq 'd48266c3ad40266852c72d25b33569f248d04564')
-            $tree40=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree40 -ceq '771dad71b52bcf2b255541c97303ce5a543f7f0d')
-            $tree41=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree41 -ceq '572b8991f5535b8b1c3536dd8f2f22227b718921')
-            $tree42=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree42 -ceq 'e1dbc0b4e55ce97b4a62bff7a5ea275960446b11')
-            $tree43=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree43 -ceq '05495d122cb7d37671abe68c027200ae17a6fbc3')
-            $tree44=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree44 -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
-            $prior0=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-provenance.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior0 -ceq '9725ea04c1851d7bc904d65e634b297c2de83b91')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' ab242bb1e9c7768f00965e349eac210c4ec50588'))
+            $ancestor0=(& git rev-list --parents -n 1 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor0 -ceq 'ab242bb1e9c7768f00965e349eac210c4ec50588 c185be44223375cfc6f02f4cf9249b8c78019845')
+            $ancestor1=(& git rev-list --parents -n 1 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor1 -ceq 'c185be44223375cfc6f02f4cf9249b8c78019845 b8587dfa91580714b9400cfffc2a46a82831c3df')
+            $ancestor2=(& git rev-list --parents -n 1 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor2 -ceq 'b8587dfa91580714b9400cfffc2a46a82831c3df da212fdfff4e6beed0c8074a5a39efec7bf077cd')
+            $ancestor3=(& git rev-list --parents -n 1 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor3 -ceq 'da212fdfff4e6beed0c8074a5a39efec7bf077cd c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5')
+            $ancestor4=(& git rev-list --parents -n 1 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor4 -ceq 'c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5 a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e')
+            $ancestor5=(& git rev-list --parents -n 1 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor5 -ceq 'a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e ecbe38323599941faa4c06ec5f1c805b0d4fe078')
+            $ancestor6=(& git rev-list --parents -n 1 'HEAD^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor6 -ceq 'ecbe38323599941faa4c06ec5f1c805b0d4fe078 c9f704cac051212a16dfe67320b64e06885cf4a7')
+            $ancestor7=(& git rev-list --parents -n 1 'HEAD^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor7 -ceq 'c9f704cac051212a16dfe67320b64e06885cf4a7 b39b6d372c9702b75c7186522556cdf4bbb984eb')
+            $ancestor8=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor8 -ceq 'b39b6d372c9702b75c7186522556cdf4bbb984eb 41e78ec461b117264abfada825a13568a6ee11a2')
+            $ancestor9=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor9 -ceq '41e78ec461b117264abfada825a13568a6ee11a2 94e319ade3c31c14bee3acfedce3ae201d2573da')
+            $ancestor10=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor10 -ceq '94e319ade3c31c14bee3acfedce3ae201d2573da fd6d404905eef0246e3bf268f49ee0d407caa555')
+            $ancestor11=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor11 -ceq 'fd6d404905eef0246e3bf268f49ee0d407caa555 95ee95148920f0c3260891436e4b4c8fcfd833f5')
+            $ancestor12=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor12 -ceq '95ee95148920f0c3260891436e4b4c8fcfd833f5 dfcf820ae940d352b6d8267ad3b9f3088b59e630')
+            $ancestor13=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor13 -ceq 'dfcf820ae940d352b6d8267ad3b9f3088b59e630 4afed14f7337ba2d6623d0daa385f846448d61d9')
+            $ancestor14=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor14 -ceq '4afed14f7337ba2d6623d0daa385f846448d61d9 4134933c139482336a8cbccc9354f777377db3d4')
+            $ancestor15=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor15 -ceq '4134933c139482336a8cbccc9354f777377db3d4 4877036204444898afab4802ce84de5095bf41a0')
+            $ancestor16=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor16 -ceq '4877036204444898afab4802ce84de5095bf41a0 342692f630bda8d736c6fa64b4b387e8c941a505')
+            $ancestor17=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor17 -ceq '342692f630bda8d736c6fa64b4b387e8c941a505 3711c411e6d098ee89835d0aa54332d97bd9da0a')
+            $ancestor18=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor18 -ceq '3711c411e6d098ee89835d0aa54332d97bd9da0a 3ba7eeadac1d0a7d55885e7e92c507253738f0ae')
+            $ancestor19=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor19 -ceq '3ba7eeadac1d0a7d55885e7e92c507253738f0ae b2c8e86fc5087507c0a9219e6210a8cbd5e64374')
+            $ancestor20=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor20 -ceq 'b2c8e86fc5087507c0a9219e6210a8cbd5e64374 849299881ac956b3f6592ee85921572feec7b60e')
+            $ancestor21=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor21 -ceq '849299881ac956b3f6592ee85921572feec7b60e 6624d659ca48208e222a0a74c9458a87fa52177c')
+            $ancestor22=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor22 -ceq '6624d659ca48208e222a0a74c9458a87fa52177c 794c63fd9c88783afb51b1bc5a3d7f41c982b214')
+            $ancestor23=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor23 -ceq '794c63fd9c88783afb51b1bc5a3d7f41c982b214 842c4c083de463f0ae5747b58c876e25a4bf22ae')
+            $ancestor24=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor24 -ceq '842c4c083de463f0ae5747b58c876e25a4bf22ae f66f9a69b8322349b35f2a85ea4471428573712b')
+            $ancestor25=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor25 -ceq 'f66f9a69b8322349b35f2a85ea4471428573712b 58e1e9bce591c9a10248e949c51725f2a26c23e4')
+            $ancestor26=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor26 -ceq '58e1e9bce591c9a10248e949c51725f2a26c23e4 019369529ddcbc17a0971d2fe9d31da4bcb2fe11')
+            $ancestor27=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor27 -ceq '019369529ddcbc17a0971d2fe9d31da4bcb2fe11 074b98eae914eab2f55b697311c1ac714f41c9f2')
+            $ancestor28=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor28 -ceq '074b98eae914eab2f55b697311c1ac714f41c9f2 d702fd2e5f9216d8813570320c734950f3f7e481')
+            $ancestor29=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor29 -ceq 'd702fd2e5f9216d8813570320c734950f3f7e481 9bd2339d9b7c6451cf0317d05cdd7083f1825fd9')
+            $ancestor30=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor30 -ceq '9bd2339d9b7c6451cf0317d05cdd7083f1825fd9 a72e2cdaff4ea8086de3caf6e55068ca8e445a49')
+            $ancestor31=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor31 -ceq 'a72e2cdaff4ea8086de3caf6e55068ca8e445a49 07e4f72453c6a1ce592099444bff5802228186eb')
+            $ancestor32=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor32 -ceq '07e4f72453c6a1ce592099444bff5802228186eb e21b6eaf691197902682f9577b6f35001c3888cf')
+            $ancestor33=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor33 -ceq 'e21b6eaf691197902682f9577b6f35001c3888cf ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221')
+            $ancestor34=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor34 -ceq 'ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221 56db8d6c2eb5024eafa8755604b919ff35c92b02')
+            $ancestor35=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor35 -ceq '56db8d6c2eb5024eafa8755604b919ff35c92b02 d19054c9aa561a593ee5beaa5120330050b0466b')
+            $ancestor36=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor36 -ceq 'd19054c9aa561a593ee5beaa5120330050b0466b 1e3c227bf26ead5f3ace670daa96f588551da5c3')
+            $ancestor37=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor37 -ceq '1e3c227bf26ead5f3ace670daa96f588551da5c3 e3f30259df8636cce72b33ea4cba6ec2981d62a0')
+            $ancestor38=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor38 -ceq 'e3f30259df8636cce72b33ea4cba6ec2981d62a0 69d820bdf353afa2167260d5ece67c198c358dc1')
+            $ancestor39=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor39 -ceq '69d820bdf353afa2167260d5ece67c198c358dc1 cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6')
+            $ancestor40=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor40 -ceq 'cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6 6077b4c7c776e8f66f76acdcbf9b08f317663128')
+            $ancestor41=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor41 -ceq '6077b4c7c776e8f66f76acdcbf9b08f317663128 339e4f7516924190e1309656f483417410b72689')
+            $ancestor42=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor42 -ceq '339e4f7516924190e1309656f483417410b72689 518b6973f765b17ec67f7e84beb16bf26aa5cbde')
+            $ancestor43=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor43 -ceq '518b6973f765b17ec67f7e84beb16bf26aa5cbde 72331e941707af1d9576b057096984d564dda02a')
+            $ancestor44=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor44 -ceq '72331e941707af1d9576b057096984d564dda02a 25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $tree0=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree0 -ceq '79d44384088a3bae3d618e2d9b0d27f07342fe4b')
+            $tree1=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree1 -ceq '30ea97041ef60e4fcdcae432f8a80d83b1650006')
+            $tree2=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree2 -ceq 'c5e77ce505ca578454ba56d26d2a83802b8dcfb0')
+            $tree3=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree3 -ceq '945a3e3d83f4ed5632f7a38e00321f4c530cfdcc')
+            $tree4=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree4 -ceq 'e9d7e5beac0a51b28d8082ee6680810692aa287b')
+            $tree5=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree5 -ceq '5ff83b4eab6612a5138208b9e90aa1d908b10b8b')
+            $tree6=(& git rev-parse 'HEAD^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree6 -ceq 'b91bc3d6c9ee2bf547dc5da21668ea39e0a75cc0')
+            $tree7=(& git rev-parse 'HEAD^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree7 -ceq '228780f18d1b3a8a9511d9144d3e18b955490bf8')
+            $tree8=(& git rev-parse 'HEAD^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree8 -ceq '254c6860fc71444b146df13ccc19d87c582630fd')
+            $tree9=(& git rev-parse 'HEAD^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree9 -ceq 'e8e49cc1ef03e3519d83468cb448f30736ef107a')
+            $tree10=(& git rev-parse 'HEAD^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree10 -ceq '3b47ffbb56f06d6ecc72208fab9729b1d1548bcd')
+            $tree11=(& git rev-parse 'HEAD^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree11 -ceq '4831d24e4f52040d87ca82bbac41178657f751d5')
+            $tree12=(& git rev-parse 'HEAD^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree12 -ceq 'd8dd20e2f253f43f6cd20163e381c38143c9e765')
+            $tree13=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree13 -ceq '2c0d757adfd7d808317e4d77560819236018caf5')
+            $tree14=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree14 -ceq 'bff7458c0a410d4fb1eef5bcc09c76221678cc28')
+            $tree15=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree15 -ceq '28d164af7d7f99a91edcb23a71ecddc383f715b7')
+            $tree16=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree16 -ceq '31a2fd7d2f40fb1538495e4b3d9d71fbe7dbd2ea')
+            $tree17=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree17 -ceq '493370c80eef0b97d00224b21bcae4056898a936')
+            $tree18=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree18 -ceq 'a6c89c74af84c70d48cc5a151bc0c97e4d9e0823')
+            $tree19=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree19 -ceq 'bbfa686414fbc6c501f3f9885c8bbbecf4883a01')
+            $tree20=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree20 -ceq 'f4d869a6bc9beedf8a3d0f4fc3df86a45873f9e0')
+            $tree21=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree21 -ceq '772e3ea1366477be71109af2a505472ea7c58642')
+            $tree22=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree22 -ceq 'a72538efafdb09a4b10ccc55825a97d3085ecd93')
+            $tree23=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree23 -ceq 'afa9b4be034523277cc37eea17a9e153a1d514ed')
+            $tree24=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree24 -ceq 'a033180c36031b8f6003c1c413b384ee19b40920')
+            $tree25=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree25 -ceq '0afaf844cf85dac43445353366aea6ec2d02c8a7')
+            $tree26=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree26 -ceq 'b6cb63772f6bc70d4de01e9192129be67adb1e8a')
+            $tree27=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree27 -ceq 'c3fa3ebd20e4e706be2c5661ce524bbacf9a9171')
+            $tree28=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree28 -ceq 'be358cb2c457bf80392382b0dc45e9ae44a6571a')
+            $tree29=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree29 -ceq '64767e93ce2c10064707cb231221f4c54e6ea400')
+            $tree30=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree30 -ceq '7bee20af353213d81efe18c506159789d605f7e4')
+            $tree31=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree31 -ceq 'e6cec033f56652dfe7092d946b739cf52adc59c9')
+            $tree32=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree32 -ceq '15c589ab721f4f2d27b5c50ac2117f8f9473de9e')
+            $tree33=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree33 -ceq 'e443ec83c2fc8c4c1c731961ff0dfadd1b0ac511')
+            $tree34=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree34 -ceq 'f3390cd34e66b831486bb51a812d2c2dfcab5918')
+            $tree35=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree35 -ceq '1fdd80188cb34b2880607481662935a60781ed16')
+            $tree36=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree36 -ceq '22d555a72525c88deeed3de3949e9534ba077b65')
+            $tree37=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree37 -ceq 'ec48d007e5b398326f363bc30c9cc3b2d9313f94')
+            $tree38=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree38 -ceq '6c438871d91fb66f8d9026ee290dda2f515c50ae')
+            $tree39=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree39 -ceq 'eda8f5096d9740610b0ad8f73ddc66c1baae6468')
+            $tree40=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree40 -ceq 'd48266c3ad40266852c72d25b33569f248d04564')
+            $tree41=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree41 -ceq '771dad71b52bcf2b255541c97303ce5a543f7f0d')
+            $tree42=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree42 -ceq '572b8991f5535b8b1c3536dd8f2f22227b718921')
+            $tree43=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree43 -ceq 'e1dbc0b4e55ce97b4a62bff7a5ea275960446b11')
+            $tree44=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree44 -ceq '05495d122cb7d37671abe68c027200ae17a6fbc3')
+            $tree45=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree45 -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $prior0=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-provenance.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior0 -ceq 'a7fcf7d6d829b5cf097020eca55c7f56538c83a3')
             $prior1=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/node-provenance.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior1 -ceq '17050f5ef040351cca8df6c62d50c30fd2b376a8')
             $prior2=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-preflight.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior2 -ceq '7d362bd7cf511c35a13af432b84aece589a74450')
             $prior3=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-controls.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior3 -ceq '0a4cb9e0282e67d88214532c8e5636309b63097e')
@@ -137,8 +139,9 @@ jobs:
             $priorIdentity1=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-fixed-process-identity.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorIdentity1 -ceq 'd4aba11b0923e8d8717de3fee2ff0df2b10d4ecf')
             $priorIdentity2=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-fixed-process-identity-shell-body.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorIdentity2 -ceq '87b4f40c5f578253d53e7aaba7ac2071453a0ab0')
             $priorCmdletObservation=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-preloaded-cmdlet-observation.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorCmdletObservation -ceq '7ee947498525d9e8fee3cd0967cdb660fce67138')
-            $priorBclObservation=@(& git ls-tree HEAD^ -- 'tests/native/windows-registry-timing/getter-bcl-loaded-provider-observation.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorBclObservation.Count -eq 0)
-            $direct=@("M`t.github/workflows/v060-windows-registry-timing-provenance.yml","A`ttests/native/windows-registry-timing/getter-bcl-loaded-provider-observation.ps1")
+            $priorBclObservation=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-bcl-loaded-provider-observation.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorBclObservation -ceq 'b8c3a1f3c869153bfb05aeb78095382e7e1749f4')
+            $priorRefsObservation=@(& git ls-tree HEAD^ -- 'tests/native/windows-registry-timing/getter-bcl-declared-refs-observation.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorRefsObservation.Count -eq 0)
+            $direct=@("M`t.github/workflows/v060-windows-registry-timing-provenance.yml","A`ttests/native/windows-registry-timing/getter-bcl-declared-refs-observation.ps1")
             $delta=@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $delta.Count -eq $direct.Count)
             for($i=0;$i -lt $direct.Count;$i++){Need ($delta[$i] -ceq $direct[$i])}
             $expected=@("A`t.github/workflows/v060-windows-registry-timing-provenance.yml",
@@ -147,6 +150,7 @@ jobs:
               "A`ttests/native/windows-registry-timing/electron-cache-entry.mts",
               "A`ttests/native/windows-registry-timing/electron-cache-preflight.ts",
               "A`ttests/native/windows-registry-timing/electron-provenance.ps1",
+              "A`ttests/native/windows-registry-timing/getter-bcl-declared-refs-observation.ps1",
               "A`ttests/native/windows-registry-timing/getter-bcl-loaded-provider-observation.ps1",
               "A`ttests/native/windows-registry-timing/getter-fixed-process-identity-shell-body.ps1",
               "A`ttests/native/windows-registry-timing/getter-fixed-process-identity.ps1",
@@ -156,7 +160,7 @@ jobs:
               "A`ttests/native/windows-registry-timing/node-provenance.ps1",
               "A`ttests/native/windows-registry-timing/provenance-controls.ps1",
               "A`ttests/native/windows-registry-timing/provenance-preflight.ps1")
-            $actual=@(& git diff --no-renames --name-status 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
+            $actual=@(& git diff --no-renames --name-status 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
             for($i=0;$i -lt $expected.Count;$i++){Need ($actual[$i] -ceq $expected[$i])}
             $pins=@(
               @('tests/native/windows-registry-timing/node-provenance.ps1','17050f5ef040351cca8df6c62d50c30fd2b376a8','dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552',46896),
@@ -172,7 +176,8 @@ jobs:
               @('tests/native/windows-registry-timing/getter-fixed-process-identity-shell-body.ps1','87b4f40c5f578253d53e7aaba7ac2071453a0ab0','23ebbf78c81f293631434e30375922c958019191a5687a2c056a86e5578e73f4',1028),
               @('tests/native/windows-registry-timing/getter-fixed-process-identity.ps1','d4aba11b0923e8d8717de3fee2ff0df2b10d4ecf','6176249dc23596f5689207d984bd3f4048fccf29ab939f1144adf80cef504659',38223),
               @('tests/native/windows-registry-timing/getter-preloaded-cmdlet-observation.ps1','7ee947498525d9e8fee3cd0967cdb660fce67138','301e3cec9a236394141ea75307c65f13e52372c7859e35a5621d4b20d5c64f44',11042),
-              @('tests/native/windows-registry-timing/getter-bcl-loaded-provider-observation.ps1','b8c3a1f3c869153bfb05aeb78095382e7e1749f4','c8cfdbaf7c84335abb35c8c9218142524dd92e4fab65a44bcd901dd1b393e75c',7423)
+              @('tests/native/windows-registry-timing/getter-bcl-loaded-provider-observation.ps1','b8c3a1f3c869153bfb05aeb78095382e7e1749f4','c8cfdbaf7c84335abb35c8c9218142524dd92e4fab65a44bcd901dd1b393e75c',7423),
+              @('tests/native/windows-registry-timing/getter-bcl-declared-refs-observation.ps1','3d495d96cff8e891eb4d9b470500958950ebcf90','2199b45b60aad44a809d87f04689406c38b7f1351e803f68bea471e730c16d52',10248)
             )
             foreach($r in $pins){
               $p=Join-Path $env:GITHUB_WORKSPACE $r[0];$i=Get-Item -LiteralPath $p -Force
@@ -182,11 +187,11 @@ jobs:
             }
             $stock=@(@('package.json','5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4'),@('package-lock.json','308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5'),
               @('tsconfig.json','60decebb3e04158cacf75f29ba0cfeb40fc1431c'),@('scripts/package-windows-portable.mjs','939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2'))
-            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
+            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
             $status=@(& git status --porcelain --untracked-files=all --ignored 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
             foreach($p in @('node_modules','release','dist','dist-electron')){Need (-not (Test-Path -LiteralPath $p))}
             $dir=Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-registry-timing'
-            foreach($name in @('node-provenance.ps1','electron-provenance.ps1','build-input-admission.ps1','provenance-preflight.ps1','provenance-controls.ps1','getter-source-ciphertext.ps1','getter-provider-observation.ps1','getter-fixed-process-identity.ps1','getter-fixed-process-identity-shell-body.ps1','getter-preloaded-cmdlet-observation.ps1','getter-bcl-loaded-provider-observation.ps1')){
+            foreach($name in @('node-provenance.ps1','electron-provenance.ps1','build-input-admission.ps1','provenance-preflight.ps1','provenance-controls.ps1','getter-source-ciphertext.ps1','getter-provider-observation.ps1','getter-fixed-process-identity.ps1','getter-fixed-process-identity-shell-body.ps1','getter-preloaded-cmdlet-observation.ps1','getter-bcl-loaded-provider-observation.ps1','getter-bcl-declared-refs-observation.ps1')){
               $src=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir $name)))
               $tok=$null;$errors=$null;$null=[System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tok,[ref]$errors);Need ($errors.Count -eq 0)
             }
@@ -203,31 +208,36 @@ jobs:
             Need ([Regex]::Matches($helperSource,'(?m)^\s*static readonly bool ImageIdentityObservationApproved=false;$').Count -eq 0 -and [Regex]::Matches($helperSource,'(?m)^\s*static readonly bool ImageIdentityObservationApproved=true;$').Count -eq 1)
             $bclSource=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir 'getter-bcl-loaded-provider-observation.ps1')))
             Need ([Regex]::Matches($bclSource,'(?m)^\$ownerGetterBclLoadedObservationApproved=\$false$').Count -eq 0 -and [Regex]::Matches($bclSource,'(?m)^\$ownerGetterBclLoadedObservationApproved=\$true$').Count -eq 1)
-            $ct=$null;$ce=$null;$ca=[System.Management.Automation.Language.Parser]::ParseInput($bclSource,[ref]$ct,[ref]$ce);Need ($ce.Count -eq 0)
+            $declaredSource=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir 'getter-bcl-declared-refs-observation.ps1')))
+            Need ([Regex]::Matches($declaredSource,'(?m)^\$ownerGetterBclDeclaredRefsApproved=\$false$').Count -eq 0 -and [Regex]::Matches($declaredSource,'(?m)^\$ownerGetterBclDeclaredRefsApproved=\$true$').Count -eq 1)
+            $ct=$null;$ce=$null;$ca=[System.Management.Automation.Language.Parser]::ParseInput($declaredSource,[ref]$ct,[ref]$ce);Need ($ce.Count -eq 0)
             $defs=[Collections.Generic.List[string]]::new()
-            foreach($n in @('NeedBcl','GetFixedBclRoles','FormatFixedBclReceipt')){
+            foreach($n in @('NeedBcl','GetFixedBclRoles','FormatFixedRefReceipt')){
               $f=@($ca.FindAll({param($y)$y -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $y.Name -ceq $n},$false))
               Need ($f.Count -eq 1);$defs.Add($f[0].Extent.Text)
             }
             . ([scriptblock]::Create(($defs -join [char]10)))
-            $rows=GetFixedBclRoles;Need ($rows.Length -eq 10 -and ($rows -join ',') -ceq 'System.Private.CoreLib,System.Management.Automation,System.Security.Cryptography,System.IO.FileSystem.AccessControl,System.Security.AccessControl,System.Security.Principal.Windows,System.Text.Json,System.Net.Http,System.Diagnostics.Process,System.IO.Compression')
-            $good=FormatFixedBclReceipt (@('ok')*10) 'exact-lower'
-            Need ($good -cmatch ' directRolesAll=true assemblySetStable=true .* release=false\z')
-            $bad=FormatFixedBclReceipt (@('absent')*10) 'exact-upper-extension'
-            Need ($bad -cmatch ' directRolesAll=false assemblySetStable=true .* release=false\z')
-            $badRoles=@('ok')*10;$badRoles[0]='raw-not-allowed';$caught=$false
-            try{FormatFixedBclReceipt $badRoles 'exact-lower'|Out-Null}catch{$caught=$true};Need $caught
-            [Console]::WriteLine('HUB_GETTER_BCL_LOADED_SOURCE_OK roles=10 pure=true effects=false')
+            $roles=GetFixedBclRoles;Need ($roles.Length -eq 10 -and ($roles -join ',') -ceq 'System.Private.CoreLib,System.Management.Automation,System.Security.Cryptography,System.IO.FileSystem.AccessControl,System.Security.AccessControl,System.Security.Principal.Windows,System.Text.Json,System.Net.Http,System.Diagnostics.Process,System.IO.Compression')
+            $r=[Collections.Generic.List[object]]::new()
+            for($i=0;$i -lt 10;$i++){$r.Add([int[]]@(2,2,0,0,0,0,0,0,1))}
+            $good=FormatFixedRefReceipt ($r.ToArray()) 'exact-lower'
+            Need ($good -cmatch ' edges=20 extraEdges=10 declaredIdentityAll=true assemblySetStable=true tokenMetadata=true explicitCrypto=false .* release=false\z')
+            $r[0]=[int[]]@(2,1,1,0,0,0,0,0,1)
+            $bad=FormatFixedRefReceipt ($r.ToArray()) 'exact-upper-extension'
+            Need ($bad -cmatch ' edges=20 extraEdges=10 declaredIdentityAll=false assemblySetStable=true .* release=false\z')
+            $r[0]=[int[]]@(2,2,0,0,0,0,0,0,3);$caught=$false
+            try{FormatFixedRefReceipt ($r.ToArray()) 'exact-lower'|Out-Null}catch{$caught=$true};Need $caught
+            [Console]::WriteLine('HUB_GETTER_BCL_DECLARED_REFS_SOURCE_OK roles=10 pure=true effects=false')
           }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_ACTIVE_PREFLIGHT_REFUSED');exit 1}
-      # Dormant fixed BCL loaded-provider metadata only, no import or type lookup.
-      - name: Observe fixed loaded BCL provider metadata only
+      # Dormant fixed BCL declared-reference metadata only, no type lookup or import.
+      - name: Observe fixed loaded BCL declared references only
         if: ${{ success() }}
         shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
         run: |-
-          # Fixed loaded BCL provider metadata only. No stock file reads, type lookup, import, invocation, native or key operations.
+          # Fixed loaded BCL declared-reference metadata only. No stock file reads, type lookup, import, invocation, native or key operations.
           $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
-          $ownerGetterBclLoadedObservationApproved=$true
-          if(-not $ownerGetterBclLoadedObservationApproved){[Console]::WriteLine('HUB_GETTER_BCL_LOADED_DISABLED');exit 1}
+          $ownerGetterBclDeclaredRefsApproved=$true
+          if(-not $ownerGetterBclDeclaredRefsApproved){[Console]::WriteLine('HUB_GETTER_BCL_DECLARED_REFS_DISABLED');exit 1}
           function NeedBcl([bool]$ok){if(-not $ok){throw 'bcl-loaded-observation-refused'}}
           function GetFixedBclRoles{
             return ,@('System.Private.CoreLib','System.Management.Automation','System.Security.Cryptography','System.IO.FileSystem.AccessControl',
@@ -236,7 +246,7 @@ jobs:
           function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
             $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
             NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-bcl-loaded-provider-observe-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-bcl-declared-refs-observe-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
               $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
               $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
@@ -270,15 +280,44 @@ jobs:
             if($null -eq $alc -or $alc.IsCollectible -or -not [object]::ReferenceEquals($alc,[Runtime.Loader.AssemblyLoadContext]::Default)){return [pscustomobject]@{category='wrong-alc';value=$null}}
             return [pscustomobject]@{category='ok';value=$a}
           }
-          function FormatFixedBclReceipt([string[]]$categories,[string]$shape){
-            NeedBcl ($categories.Length -eq 10 -and $shape -cin @('exact-lower','exact-upper-extension'))
-            $out=[Collections.Generic.List[string]]::new();$all=$true
+          # Only compare loaded AssemblyName metadata. No resolution/load APIs, no type lookup.
+          function SameToken([byte[]]$a,[byte[]]$b){
+            if($null -eq $a -or $null -eq $b){return ($null -eq $a -and $null -eq $b)}
+            if($a.Length -ne $b.Length -or $a.Length -gt 8){return $false}
+            for($i=0;$i -lt $a.Length;$i++){if($a[$i] -ne $b[$i]){return $false}}
+            return $true
+          }
+          function SameIdentity([Reflection.AssemblyName]$a,[Reflection.AssemblyName]$b){
+            return ($a.Name -ceq $b.Name -and [object]::Equals($a.Version,$b.Version) -and
+              [string]::Equals($a.CultureName,$b.CultureName,[StringComparison]::Ordinal) -and
+              $a.Flags -eq $b.Flags -and (SameToken ($a.GetPublicKeyToken()) ($b.GetPublicKeyToken())))
+          }
+          function CompareLoadedRef($assemblies,[Reflection.AssemblyName]$r,[string]$base){
+            NeedBcl ($null -ne $r -and $r.Name -cmatch '\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z' -and $null -ne $r.Version)
+            $f=FixedAssemblyMetadata $assemblies $r.Name $base
+            if($f.category -cne 'ok'){return $f.category}
+            if(-not (SameIdentity $r ($f.value.GetName()))){return 'identity-mismatch'}
+            return 'ok'
+          }
+          function FormatFixedRefReceipt([object[]]$rows,[string]$shape){
+            NeedBcl ($rows.Length -eq 10 -and $shape -cin @('exact-lower','exact-upper-extension'))
+            $out=[Collections.Generic.List[string]]::new();$all=$true;$edges=0;$extra=0
             for($i=0;$i -lt 10;$i++){
-              NeedBcl ($categories[$i] -cmatch '\A(?:absent|ambiguous|wrong-name|wrong-kind|wrong-path|wrong-alc|ok)\z')
-              $out.Add(([string]($i+1)+':'+$categories[$i]));$all=$all -and $categories[$i] -ceq 'ok'
+              $r=$rows[$i]
+              NeedBcl ($r.Count -eq 9)
+              foreach($n in $r){NeedBcl ($n -is [int] -and $n -ge 0 -and $n -le 128)}
+              $sum=0;for($j=1;$j -lt 8;$j++){$sum+=$r[$j]}
+              NeedBcl ($r[0] -eq $sum -and $r[8] -le $sum -and $edges -le 1024-$sum)
+              $edges+=$sum;$extra+=$r[8];$all=$all -and $r[1] -eq $r[0]
+              $out.Add(([string]($i+1)+':'+($r -join '/')))
             }
-            return ('HUB_GETTER_BCL_LOADED_COMPLETE runtime=major10 ps=7.6.11 shape='+$shape+' assemblies='+($out -join ',')+
-              ' directRolesAll='+$all.ToString().ToLowerInvariant()+' assemblySetStable=true fileRead=false rootAcl=false typeLookup=false import=false invoked=false native=false compile=false key=false kat=false network=false node=false npm=false upload=false providerAdmitted=false codeAdmission=false release=false')
+            return ('HUB_GETTER_BCL_DECLARED_REFS_COMPLETE runtime=major10 ps=7.6.11 shape='+$shape+' directRolesAll=true refs=total/ok/absent/ambiguous/wrong-name/wrong-kind/wrong-path-or-alc/identity-mismatch/extra '+($out -join ',')+
+              ' edges='+$edges+' extraEdges='+$extra+' declaredIdentityAll='+$all.ToString().ToLowerInvariant()+' assemblySetStable=true tokenMetadata=true explicitCrypto=false fileRead=false rootAcl=false typeLookup=false import=false invoked=false native=false compile=false key=false kat=false network=false node=false npm=false upload=false providerAdmitted=false codeAdmission=false release=false')
+          }
+          function SameAssemblySet($before,$after){
+            NeedBcl ($before.Length -gt 0 -and $before.Length -eq $after.Length -and $after.Length -le 512)
+            foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+            foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
           }
           $phase='context'
           try{
@@ -287,28 +326,41 @@ jobs:
             $shape=if($selected -ceq ($base+'\pwsh.exe')){'exact-lower'}else{'exact-upper-extension'}
             $fixedAssemblies=GetFixedBclRoles;NeedBcl ($fixedAssemblies.Length -eq 10)
             $phase='assembly-snapshot';$before=[AppDomain]::CurrentDomain.GetAssemblies();NeedBcl ($before.Length -gt 0 -and $before.Length -le 512)
-            $known=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);$assemblyCategories=[Collections.Generic.List[string]]::new()
+            $known=[Collections.Generic.List[Reflection.Assembly]]::new()
             foreach($name in $fixedAssemblies){
+              $fact=FixedAssemblyMetadata $before $name $base;NeedBcl ($fact.category -ceq 'ok');$known.Add($fact.value)
+            }
+            $phase='declared-refs';$saved=[Collections.Generic.List[object]]::new();$rows=[Collections.Generic.List[object]]::new();$edges=0
+            for($i=0;$i -lt 10;$i++){
               NeedBcl ($PSModuleAutoLoadingPreference -ceq 'None')
-              $fact=FixedAssemblyMetadata $before $name $base;$known.Add($name,$fact);$assemblyCategories.Add($fact.category)
+              $refs=$known[$i].GetReferencedAssemblies()
+              NeedBcl ($refs.Length -le 128 -and $edges -le 1024-$refs.Length);$edges+=$refs.Length
+              $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+              $r=[int[]]::new(9);$r[0]=$refs.Length;$classes=[Collections.Generic.List[string]]::new()
+              foreach($ref in $refs){
+                NeedBcl ($null -ne $ref -and $seen.Add($ref.Name))
+                if($ref.Name -cnotin $fixedAssemblies){$r[8]++}
+                $category=CompareLoadedRef $before $ref $base;$classes.Add($category)
+                $index=switch -CaseSensitive ($category){'ok'{1};'absent'{2};'ambiguous'{3};'wrong-name'{4};'wrong-kind'{5};'wrong-path'{6};'wrong-alc'{6};'identity-mismatch'{7};default{throw 'bcl-ref-category'}}
+                $r[$index]++
+              }
+              $saved.Add([pscustomobject]@{refs=$refs;classes=$classes.ToArray()});$rows.Add($r)
+              SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
             }
-            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies()
-            NeedBcl ($after.Length -eq $before.Length -and $after.Length -le 512)
-            foreach($one in $before){
-              $count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}}
-              NeedBcl ($count -eq 1)
+            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies();SameAssemblySet $before $after
+            for($i=0;$i -lt 10;$i++){
+              $fact=FixedAssemblyMetadata $after $fixedAssemblies[$i] $base
+              NeedBcl ($fact.category -ceq 'ok' -and [object]::ReferenceEquals($fact.value,$known[$i]))
+              $again=$fact.value.GetReferencedAssemblies();$first=$saved[$i]
+              NeedBcl ($again.Length -eq $first.refs.Length)
+              for($j=0;$j -lt $again.Length;$j++){
+                NeedBcl ((SameIdentity $again[$j] $first.refs[$j]) -and (CompareLoadedRef $after $again[$j] $base) -ceq $first.classes[$j])
+              }
             }
-            foreach($one in $after){
-              $count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}}
-              NeedBcl ($count -eq 1)
-            }
-            for($i=0;$i -lt $fixedAssemblies.Length;$i++){
-              $fact=FixedAssemblyMetadata $after $fixedAssemblies[$i] $base;$first=$known[$fixedAssemblies[$i]]
-              NeedBcl ($fact.category -ceq $first.category -and [object]::ReferenceEquals($fact.value,$first.value))
-            }
+            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
             AssertBclObservationContext $wrapperPath $selected
-            $phase='receipt';[Console]::WriteLine((FormatFixedBclReceipt ($assemblyCategories.ToArray()) $shape));exit 0
+            $phase='receipt';[Console]::WriteLine((FormatFixedRefReceipt ($rows.ToArray()) $shape));exit 0
           }catch{
-            if($phase -cnotmatch '\A(?:context|assembly-snapshot|assembly-readback|receipt)\z'){$phase='context'}
-            [Console]::WriteLine('HUB_GETTER_BCL_LOADED_REFUSED phase='+$phase+' fileRead=false rootAcl=false typeLookup=false import=false invoked=false native=false compile=false key=false kat=false network=false node=false npm=false upload=false providerAdmitted=false codeAdmission=false release=false');exit 1
+            if($phase -cnotmatch '\A(?:context|assembly-snapshot|declared-refs|assembly-readback|receipt)\z'){$phase='context'}
+            [Console]::WriteLine('HUB_GETTER_BCL_DECLARED_REFS_REFUSED phase='+$phase+' fileRead=false rootAcl=false typeLookup=false import=false invoked=false native=false compile=false key=false kat=false network=false node=false npm=false upload=false providerAdmitted=false codeAdmission=false release=false');exit 1
           }
