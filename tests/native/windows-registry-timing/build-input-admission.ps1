@@ -879,9 +879,13 @@ function NpmTarProjectPathDiagnostic($m,[string]$name,[bool]$isDir,[long]$size,$
 }
 function CheckNpmTarAliasFilePath([byte[]]$header,[string]$expectedName,[string]$root,[string]$identity,[string]$spelling){
   NeedNodeProof ($header.Length -eq 512 -and ($header[156] -eq 0 -or $header[156] -eq 48) -and (NpmTarZero $header 157 100))
-  $name=NpmTarAscii $header 0 100;$prefix=NpmTarPrefix $header
-  NeedNodeProof ($name.Length -gt 0)
-  if($prefix -cne ''){$name=$prefix+'/'+$name}
+  if(TestNpmTarOldGnuMagic $header){
+    $name=GetNpmTarOldGnuBaseName $header
+  }else{
+    $name=NpmTarAscii $header 0 100;$prefix=NpmTarPrefix $header
+    NeedNodeProof ($name.Length -gt 0)
+    if($prefix -cne ''){$name=$prefix+'/'+$name}
+  }
   NeedNodeProof ($name.Length -le 256 -and [string]::Equals($name,$expectedName,[StringComparison]::Ordinal))
   $slash=$name.IndexOf('/')
   NeedNodeProof ($slash -gt 0 -and $slash -lt ($name.Length-1))
@@ -895,6 +899,9 @@ function CheckNpmTarAliasFilePath([byte[]]$header,[string]$expectedName,[string]
 }
 function CompareNpmTarAliasMetadata([byte[]]$left,[byte[]]$right){
   NeedNodeProof ($left.Length -eq 512 -and $right.Length -eq 512)
+  $leftOld=TestNpmTarOldGnuMagic $left;$rightOld=TestNpmTarOldGnuMagic $right
+  if($leftOld -ne $rightOld){return $false}
+  if($leftOld -and (-not (NpmTarZero $left 345 167) -or -not (NpmTarZero $right 345 167))){return $false}
   $short=$left[475] -eq 0
   if($short -ne ($right[475] -eq 0)){return $false}
   for($i=100;$i -lt 148;$i++){if($left[$i] -ne $right[$i]){return $false}}
@@ -1015,6 +1022,39 @@ function CheckNpmTarFirstCommentHeader([byte[]]$header){
   }
   $null=NpmTarAscii $header 265 32;$null=NpmTarAscii $header 297 32
 }
+# Exact OLDGNU base-only subset for diagnostic named-byte evidence only.
+function TestNpmTarOldGnuMagic([byte[]]$header){
+  NeedNodeProof ($header.Length -eq 512)
+  return ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar' -and
+    $header[262] -eq 32 -and $header[263] -eq 32 -and $header[264] -eq 0)
+}
+function GetNpmTarOldGnuBaseName([byte[]]$header,$owner=$null){
+  if($null -ne $owner){$owner.phase='npm-tar-oldgnu-extension'}
+  NeedNodeProof ((TestNpmTarOldGnuMagic $header) -and (NpmTarZero $header 345 167))
+  if($null -ne $owner){$owner.phase='npm-tar-oldgnu-type-link'}
+  NeedNodeProof (($header[156] -eq 0 -or $header[156] -eq 48 -or $header[156] -eq 53) -and (NpmTarZero $header 157 100))
+  if($null -ne $owner){$owner.phase='npm-tar-oldgnu-core'}
+  foreach($field in @(@(100,8,4095L),@(108,8,4294967295L),@(116,8,4294967295L),@(136,12,4294967295L))){
+    if(-not (NpmTarZero $header $field[0] $field[1])){
+      $n=NpmTarOctal $header $field[0] $field[1]
+      NeedNodeProof ($n -ge 0 -and $n -le $field[2])
+    }
+  }
+  if($null -ne $owner){$owner.phase='npm-tar-oldgnu-ignored-owner-device'}
+  $null=NpmTarAscii $header 265 32;$null=NpmTarAscii $header 297 32
+  foreach($field in @(329,337)){
+    if(-not (NpmTarZero $header $field 8)){
+      $n=NpmTarOctal $header $field 8
+      NeedNodeProof ($n -ge 0 -and $n -le 4294967295L)
+    }
+  }
+  if($null -ne $owner){$owner.phase='npm-tar-oldgnu-base-name'}
+  $name=NpmTarAscii $header 0 100
+  # Pinned consumer coerces a regular trailing slash into directory; refuse
+  # it instead of changing any original literal type/projection rule.
+  NeedNodeProof ($name.Length -gt 0 -and ($header[156] -eq 53 -or -not $name.EndsWith('/')))
+  return $name
+}
 function RefuseNpmTarFormatDiagnostic([byte[]]$header,$owner){
   # Fixed header-window classification only, never admit a variant.
   NeedNodeProof ($header.Length -eq 512)
@@ -1070,16 +1110,25 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       $expected=NpmTarOctal $header 148 8;$sum=0L
       for($i=0;$i -lt 512;$i++){if($i -ge 148 -and $i -lt 156){$sum+=32}else{$sum+=$header[$i]}}
       NeedNodeProof ($sum -eq $expected)
-      $owner.phase='npm-tar-format-magic'
-      if(-not ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar')){RefuseNpmTarFormatDiagnostic $header $owner}
-      $owner.phase='npm-tar-format-terminator'
-      if(-not ($header[262] -eq 0)){RefuseNpmTarFormatDiagnostic $header $owner}
-      $owner.phase='npm-tar-format-version-major'
-      if(-not ($header[263] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
-      $owner.phase='npm-tar-format-version-minor'
-      if(-not ($header[264] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
-      $owner.phase='npm-tar-format-reserved-tail'
-      if(-not (NpmTarZero $header 500 12)){RefuseNpmTarFormatDiagnostic $header $owner}
+      $oldGnu=TestNpmTarOldGnuMagic $header
+      $oldGnuName=$null
+      if($oldGnu){
+        $oldGnuName=GetNpmTarOldGnuBaseName $header $owner
+        $owner.phase='npm-tar-oldgnu-count'
+        NeedNodeProof ($d.oldGnuRows -lt $d.physicalRows)
+        $d.oldGnuRows++
+      }else{
+        $owner.phase='npm-tar-format-magic'
+        if(-not ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar')){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-terminator'
+        if(-not ($header[262] -eq 0)){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-version-major'
+        if(-not ($header[263] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-version-minor'
+        if(-not ($header[264] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-reserved-tail'
+        if(-not (NpmTarZero $header 500 12)){RefuseNpmTarFormatDiagnostic $header $owner}
+      }
       $owner.phase='npm-tar-type'
       $type=[int]$header[156]
       if($type -eq 103){
@@ -1118,13 +1167,19 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
       }
       NeedNodeProof (NpmTarZero $header 157 100)
       $isDir=$type -eq 53
-      $owner.phase='npm-tar-name-field'
-      $name=NpmTarAscii $header 0 100 $owner 'name'
-      $owner.phase='npm-tar-prefix-field'
-      $prefix=NpmTarPrefix $header $owner
-      $owner.phase='npm-tar-name-empty'
-      NeedNodeProof ($name.Length -gt 0)
-      if($prefix -cne ''){$name=$prefix+'/'+$name}
+      if($oldGnu){
+        $owner.phase='npm-tar-oldgnu-base-name'
+        NeedNodeProof ($null -ne $oldGnuName)
+        $name=$oldGnuName
+      }else{
+        $owner.phase='npm-tar-name-field'
+        $name=NpmTarAscii $header 0 100 $owner 'name'
+        $owner.phase='npm-tar-prefix-field'
+        $prefix=NpmTarPrefix $header $owner
+        $owner.phase='npm-tar-name-empty'
+        NeedNodeProof ($name.Length -gt 0)
+        if($prefix -cne ''){$name=$prefix+'/'+$name}
+      }
       $owner.phase='npm-tar-size-octal'
       $size=NpmTarOctal $header 124 12 $owner
       $owner.phase='npm-tar-size'
@@ -1208,7 +1263,7 @@ function ObserveNpmTarNamedDiagnostic($a){
   CheckNpmDataOnly $a $true;BuildInputLive $a
   $d=[pscustomobject]@{diagnosticMode=$true;verified=$false;physicalComplete=$false;currentNamedBytesEquivalent=$false;
     pending=$false;context=$null;decoded=0L;physicalRows=0;installedFiles=0;installedDirs=0;installedBytes=0L;
-    duplicateRows=0;dotAliasRows=0;sameRawRows=0;uniqueRegularRows=0;explicitDirectoryRows=0;rootDirectoryRows=0;ignoredCommentMetadataRows=0;
+    duplicateRows=0;dotAliasRows=0;sameRawRows=0;uniqueRegularRows=0;explicitDirectoryRows=0;rootDirectoryRows=0;ignoredCommentMetadataRows=0;oldGnuRows=0;
     manifests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
     heldByPath=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)}
   $owner.npmTarData=$d
@@ -1222,6 +1277,7 @@ function ObserveNpmTarNamedDiagnostic($a){
     $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and
     $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
     $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $npm.archives.Count -and
+    $d.oldGnuRows -gt 0 -and $d.oldGnuRows -le ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
     $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows))
   $d.physicalComplete=$true
   foreach($rel in $npm.present.Keys){

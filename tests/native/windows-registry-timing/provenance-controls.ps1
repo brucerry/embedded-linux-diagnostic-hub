@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarOctal','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax','CheckNpmTarFirstCommentPosition','CheckNpmTarFirstCommentHeader')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarOctal','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax','CheckNpmTarFirstCommentPosition','CheckNpmTarFirstCommentHeader','TestNpmTarOldGnuMagic','GetNpmTarOldGnuBaseName')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -343,5 +343,38 @@ try{
   $badMeta=[byte[]]$metaHeader.Clone();$badMeta[157]=65;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
   $badMeta=Header '../pax_global_header';$badMeta[156]=103;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
   $badMeta=Header 'pax_global_header/';$badMeta[156]=103;Refuse {CheckNpmTarFirstCommentHeader $badMeta}
+  # Exact oldGNU base-only header/alias controls, no archive data or IO.
+  function OldGnuHeader([string]$name,[int]$type=48){
+    $h=Header $name;$h[156]=[byte]$type
+    [Array]::Copy([byte[]]@(117,115,116,97,114,32,32,0),0,$h,257,8)
+    return ,$h
+  }
+  $oldA=OldGnuHeader 'other/./a/b';$oldB=OldGnuHeader 'other/a/b'
+  Need (TestNpmTarOldGnuMagic $oldA)
+  Need ((GetNpmTarOldGnuBaseName $oldA) -ceq 'other/./a/b')
+  Need ((GetNpmTarOldGnuBaseName (OldGnuHeader 'other/a/' 53)) -ceq 'other/a/')
+  Need ((GetNpmTarOldGnuBaseName (OldGnuHeader 'other/a' 0)) -ceq 'other/a')
+  CheckNpmTarAliasFilePath $oldA 'other/./a/b' 'other' 'a/b' './a/b'
+  CheckNpmTarAliasFilePath $oldB 'other/a/b' 'other' 'a/b' 'a/b'
+  Need (CompareNpmTarAliasMetadata $oldA $oldB)
+  Need (CompareNpmTarAliasExactHeader $oldA ([byte[]]$oldA.Clone()))
+  $canonical=[byte[]]$oldB.Clone();$canonical[262]=0;$canonical[263]=48;$canonical[264]=48
+  Need (-not (TestNpmTarOldGnuMagic $canonical))
+  Need (-not (CompareNpmTarAliasMetadata $oldA $canonical))
+  Refuse {GetNpmTarOldGnuBaseName $canonical}
+  foreach($at in @(345,369,386,482,494,500,511)){
+    $bad=[byte[]]$oldA.Clone();$bad[$at]=1
+    Refuse {GetNpmTarOldGnuBaseName $bad}
+    Need (-not (CompareNpmTarAliasMetadata $oldA $bad))
+  }
+  foreach($type in @(49,50,71,75,76,83,103,120)){
+    Refuse {GetNpmTarOldGnuBaseName (OldGnuHeader 'other/a' $type)}
+  }
+  Refuse {GetNpmTarOldGnuBaseName (OldGnuHeader 'other/a/' 48)}
+  $bad=[byte[]]$oldA.Clone();$bad[157]=65;Refuse {GetNpmTarOldGnuBaseName $bad}
+  $bad=[byte[]]$oldA.Clone();$bad[100]=128;Refuse {GetNpmTarOldGnuBaseName $bad}
+  $bad=[byte[]]$oldA.Clone();$bad[265]=255;Refuse {GetNpmTarOldGnuBaseName $bad}
+  $bad=[byte[]]$oldA.Clone();$bad[329]=56;Refuse {GetNpmTarOldGnuBaseName $bad}
+  $bad=[byte[]]$oldA.Clone();$bad[0]=0;Refuse {GetNpmTarOldGnuBaseName $bad}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

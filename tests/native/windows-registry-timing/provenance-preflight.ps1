@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-format-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-oldgnu-base-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -21,7 +21,7 @@ try{
   $pins=@(
     @('node-provenance.ps1',46896,'dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552'),
     @('electron-provenance.ps1',15907,'37e710ba7f68faae6201349a52d04736f05894e262b9177363db8943131f0e4b'),
-    @('build-input-admission.ps1',79842,'214161021a3cf6f8ed57f12a4ef6b25b06a0b9e24547df69b0801a2fc3a4f72e')
+    @('build-input-admission.ps1',82525,'8dddedfafa5f5da9264b8767ac837367a2f515802d6b8e1a94222dca03fabe82')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force
@@ -95,9 +95,10 @@ try{
   Need ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and $d.currentNamedBytesEquivalent -and
     $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
     $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $a.owner.npmData.archives.Count -and
+    $d.oldGnuRows -gt 0 -and $d.oldGnuRows -le ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
     $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows) -and
     -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending -and $a.owner.released)
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=true physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' ignoredCommentMetadataRows='+$d.ignoredCommentMetadataRows+' fileUniqueness=false qualified=false codeAdmission=false release=false')
+  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=true physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' ignoredCommentMetadataRows='+$d.ignoredCommentMetadataRows+' oldGnuRows='+$d.oldGnuRows+' fileUniqueness=false qualified=false codeAdmission=false release=false')
   # Distinct diagnostic job result only, never normal TAR admission.
   exit 0
 }catch{
