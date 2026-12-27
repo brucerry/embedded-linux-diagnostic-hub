@@ -2,7 +2,8 @@
 param()
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
 $ownerRegistryTimingProvenanceApproved=$true
-if(-not $ownerRegistryTimingProvenanceApproved){[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_DISABLED');exit 1}
+$recipientBindingReady=$true
+if(-not $ownerRegistryTimingProvenanceApproved -or -not $recipientBindingReady){[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_DISABLED');exit 1}
 function Need([bool]$ok){if(-not $ok){throw 'provenance-refused'}}
 function Park{while($true){Start-Sleep -Seconds 10}}
 # Pure fixed source-role metadata classifier. No additional file or process IO.
@@ -358,10 +359,10 @@ function ObserveNpmSignedWindowsRenameDataOnly($a){
   $d.verified=$true;CheckNpmDataOnly $a $true
   RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
 }
-$a=$null;$phase='context';$releasePending=$false
+$a=$null;$c=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-signed-crlf-rename-tree-guard-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-source-table-ciphertext-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -374,7 +375,8 @@ try{
   $pins=@(
     @('node-provenance.ps1',46896,'dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552'),
     @('electron-provenance.ps1',15907,'37e710ba7f68faae6201349a52d04736f05894e262b9177363db8943131f0e4b'),
-    @('build-input-admission.ps1',150417,'258b7422e958024eec5b462b9901091fdaaab350f850d71622f58749ec8c2609')
+    @('build-input-admission.ps1',150417,'258b7422e958024eec5b462b9901091fdaaab350f850d71622f58749ec8c2609'),
+    @('getter-source-ciphertext.ps1',38487,'22ab2563c3d9565029d8c449302e4021ee07f5e384f9d21aea57073af333339a')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force
@@ -382,6 +384,13 @@ try{
     $raw=[IO.File]::ReadAllBytes($p);Need ($raw.Length -eq $r[1] -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq $r[2])
     . ([scriptblock]::Create([Text.UTF8Encoding]::new($false,$true).GetString($raw)))
   }
+  $phase='getter-provider-time';CheckGetterRecipientTime
+  $phase='getter-provider-spki';$der=GetGetterRecipientDer;$null=ParseGetterSpkiGeometry $der
+  $c=NewGetterCryptoOwner
+  $phase='getter-provider-hold';HoldGetterCryptoProvider $c
+  $phase='getter-provider-kat';TestGetterCryptoProvider $c $der
+  Need ($c.ready -and -not $c.pending -and -not $c.closed)
+  [Console]::WriteLine('HUB_GETTER_SOURCE_PROVIDER_OK aesGcm=true rsaOaepSHA256=true emptyLabel=true sourceAcquired=false')
   $root=Join-Path $env:RUNNER_TEMP ('HubRegistryTimingProvenance-'+$env:GITHUB_RUN_ID+'-1')
   $a=NewRegistryTimingBuildAdmission $root
   AdmitRegistryTimingBuildInputs $a
@@ -410,66 +419,63 @@ try{
   }
   Need ($seen.Count -eq $a.owner.manifest.files.Count)
   foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
-  $a.owner.phase='node-data-only-before-electron';RecheckNodeBuildTool $a.owner;BuildInputLive $a
-  $nodeRows=$a.owner.held.Count
-  ObserveRegistryTimingElectronZipData $a.owner $a.root
-  $a.owner.phase='electron-data-only-roster';BuildInputLive $a
-  Need ($a.owner.held.Count -eq $nodeRows+1 -and [object]::ReferenceEquals($a.owner.held[$nodeRows],$a.owner.electronData.row) -and
-    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
-  CheckRegistryTimingElectronZipData $a.owner $true
-  $a.owner.phase='npm-data-only-start';BuildInputLive $a
-  $beforeNpmRows=$a.owner.held.Count
-  ObserveNpmSignedWindowsRenameDataOnly $a
-  $a.owner.phase='npm-data-only-retire';BuildInputLive $a
-  Need ($a.owner.held.Count -eq $beforeNpmRows+5 -and $a.owner.npmData.renameOptionsPre -and $a.owner.npmData.renameInvocationBound -and $a.owner.npmData.renameOptionsPost -and $a.owner.npmData.verified -and -not $a.owner.npmData.pending -and
-    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
-  $beforeTarRows=$a.owner.held.Count
-  ObserveNpmTarDocumentedRenameDiagnostic $a
-  $a.owner.phase='npm-tar-diagnostic-retire';BuildInputLive $a
-  $d=$a.owner.npmTarData
-  Need ($a.owner.held.Count -eq $beforeTarRows+$d.installedFiles -and $d.diagnosticMode -and -not $d.verified -and
-    $d.physicalComplete -and $d.renameDiagnosticMode -and -not $d.currentNamedBytesEquivalent -and $d.documentedTransformCompleteMatch -and -not $d.pending -and $null -eq $d.context -and
-    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
-  CheckNpmTarCurrentDocumentedRenameDiagnostic $a;CheckNpmDataOnly $a $true;CheckRegistryTimingElectronZipData $a.owner $true
-  RecheckNodeBuildTool $a.owner;BuildInputLive $a
-  CheckNpmTarCurrentDocumentedRenameDiagnostic $a
-  $a.owner.phase='npm-rename-option-final-held';CheckNpmRenameConfigs $a $false
+  $a.owner.phase='getter-source-npm-start';RecheckNodeBuildTool $a.owner;BuildInputLive $a
+  Need ($null -eq $a.owner.electronData -and $null -eq $a.owner.npmTarData)
+  ObserveGetterSourceNpmDataOnly $a
+  $a.owner.phase='getter-source-select-archive'
+  Need ($a.owner.npmData.verified -and -not $a.owner.npmData.pending -and -not $a.owner.childPending -and $null -eq $a.owner.electronData -and $null -eq $a.owner.npmTarData)
+  CheckNpmDataOnly $a $true;CheckGetterProviderRows $c $false;BuildInputLive $a
+  $lockRole='node_modules/app-builder-lib/node_modules/@electron/get';$npm=$a.owner.npmData
+  Need ($npm.present.ContainsKey($lockRole))
+  $row=$npm.present[$lockRole]
+  $integrity='sha512-F+nKc0xW+kVbBRhFzaMgPy3KwmuNTYX1fx6+FxxoSnNgwYX6LD7AKBTWkU0MQ6IBoe7dz069CNkR673sPAgkCQ=='
+  Need ($row.version -ceq '3.1.0' -and $row.resolved -ceq 'https://registry.npmjs.org/@electron/get/-/get-3.1.0.tgz' -and $row.integrity -ceq $integrity)
+  $hex=NpmLockSRI $row;Need ($hex -cmatch '\A[a-f0-9]{128}\z' -and $npm.archives.ContainsKey($hex))
+  $archive=$npm.archives[$hex]
+  $expectedCache=Join-Path $a.npmCache ('_cacache\content-v2\sha512\'+$hex.Substring(0,2)+'\'+$hex.Substring(2,2)+'\'+$hex.Substring(4))
+  Need ($archive.path -ceq $expectedCache -and $archive.sha512 -ceq $hex -and -not $archive.handle.IsClosed -and -not $archive.handle.IsInvalid)
+  CheckNpmArchiveRow $archive
+  $wanted=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($name in @('package.json','dist/cjs/index.js','dist/cjs/Cache.js','dist/cjs/artifact-utils.js')){Need ($wanted.Add($name))}
+  $d=[pscustomobject]@{pending=$false;context=$null;verified=$false;decoded=0L;physicalRows=0;wanted=$wanted;selectedBytes=0L;sources=[Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)}
+  $a.owner.npmTarData=$d
+  $manifest=ReadGetterSourceArchive $a $archive
+  $a.owner.phase='getter-source-payload';Need ($d.sources.Count -eq 4 -and -not $d.verified -and -not $d.pending -and $null -eq $d.context)
+  $plain=GetGetterPayload $a $archive $manifest
+  CheckNpmArchiveRow $archive;CheckNpmDataOnly $a $true;RecheckNodeBuildTool $a.owner;BuildInputLive $a
+  $a.owner.phase='getter-source-seal';$cipher=NewGetterEnvelope $c $plain
+  [Array]::Clear($plain,0,$plain.Length);$plain=$null
+  foreach($raw in $d.sources.Values){[Array]::Clear($raw,0,$raw.Length)}
+  $d.sources.Clear()
+  $a.owner.phase='getter-source-cipher-write';$proof=WriteGetterCiphertext $a $c $cipher
+  Need ($proof.size -eq $cipher.Length -and $proof.sha -ceq (HashNodeBytes $cipher));[Array]::Clear($cipher,0,$cipher.Length);$cipher=$null
+  $a.owner.phase='getter-source-retire-npm';CheckNpmArchiveRow $archive;CheckNpmDataOnly $a $true;RecheckNodeBuildTool $a.owner;BuildInputLive $a
   ReleaseNpmDataOnly $a
-  $a.owner.phase='node-data-only-release';BuildInputLive $a
-  $releasePending=$true
+  $a.owner.phase='getter-source-retire-node';$releasePending=$true
   ReleaseNodeBuildTool $a.owner
   Need ($a.owner.released)
   foreach($r in $a.owner.held){Need ($null -ne $r.handle -and $r.handle.IsClosed)}
   $releasePending=$false;BuildInputLive $a
   foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
-  Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
-  CheckRegistryTimingElectronZipData $a.owner $false
   CheckNpmDataOnly $a $false
-  $a.owner.phase='npm-rename-config-retired';CheckNpmRenameConfigs $a $true
-  $a.owner.phase='npm-tar-diagnostic-final'
-  Need ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and $d.renameDiagnosticMode -and -not $d.currentNamedBytesEquivalent -and $d.documentedTransformCompleteMatch -and
-    $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
-    $d.mappedFileRows -gt 0 -and $d.mappedFileRows -eq $d.expectedMappedFileRows -and $d.mappedFileRows -le $d.installedFiles -and
-    $a.owner.npmData.renameOptionsPre -and $a.owner.npmData.renameInvocationBound -and $a.owner.npmData.renameOptionsPost -and
-    $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $a.owner.npmData.archives.Count -and
-    $d.oldGnuRows -gt 0 -and $d.oldGnuRows -le ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
-    $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows) -and
-    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending -and $a.owner.released)
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=false documentedTransformCompleteMatch=true signedWindowsSourceRepresentation=true literalSourceOptionAdmitted=false physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' ignoredCommentMetadataRows='+$d.ignoredCommentMetadataRows+' oldGnuRows='+$d.oldGnuRows+' installedFiles='+$d.installedFiles+' mappedFileRows='+$d.mappedFileRows+' unchangedFileRows='+($d.installedFiles-$d.mappedFileRows)+' fileUniqueness=false qualified=false codeAdmission=false release=false')
-  # Distinct diagnostic job result only, never normal TAR admission.
+  Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
+  $a.owner.phase='getter-source-provider-retire';RetireGetterProvider $c
+  $a.owner.phase='getter-source-final';CheckGetterRecipientTime;CheckNodePrivateFacts $a.owner $proof.facts
+  Need ($proof.row.handle.IsClosed -and (Get-FileHash -LiteralPath $proof.facts.path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $proof.sha -and
+    $c.closed -and -not $c.pending -and $a.owner.released -and -not $a.owner.childPending -and -not $a.owner.npmData.pending -and
+    -not $d.verified -and -not $d.pending -and $d.sources.Count -eq 0 -and $null -eq $d.context -and $null -eq $a.owner.electronData -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and $null -eq $a.cachePath -and $null -eq $a.archive)
+  WriteGetterOutputReceipt $c $proof.size $proof.sha
+  [Console]::WriteLine('HUB_GETTER_SOURCE_CIPHERTEXT_READY bytes='+$proof.size+' sha256='+$proof.sha+' roles=4 sourceReviewCandidateOnly=true getterExecuted=false codeAdmission=false product=false release=false')
   exit 0
 }catch{
   if($null -ne $a){$phase=$a.owner.phase}
-  $diagnosticRefusal=$null -ne $a -and $null -ne $a.owner.npmTarData -and $a.owner.npmTarData.diagnosticMode
-  if(-not $diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)}
-  if($null -ne $a){
-    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or ($null -ne $a.owner.electronData -and $a.owner.electronData.pending) -or ($null -ne $a.owner.npmData -and $a.owner.npmData.pending) -or ($null -ne $a.owner.npmTarData -and $a.owner.npmTarData.pending)){
-      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')}
-      Park
-    }
-    # Only known read-only handles with acknowledged disposal. Preserve private
-    # data evidence; no cleanup or continuation after unknown custody.
-    try{
+  if($phase -cnotmatch '\A[a-z0-9-]{1,100}\z'){$phase='unknown'}
+  [Console]::WriteLine('HUB_GETTER_SOURCE_REFUSED phase='+$phase)
+  if(($null -ne $c -and $c.pending) -or $releasePending -or ($null -ne $a -and ($a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or
+    ($null -ne $a.owner.npmData -and $a.owner.npmData.pending) -or ($null -ne $a.owner.npmTarData -and $a.owner.npmTarData.pending)))){Park}
+  try{
+    if($null -ne $a){
       if($null -ne $a.owner.npmData){
         foreach($r in $a.owner.npmData.archives.Values){
           Need ($null -ne $r.stream -and $null -ne $r.handle)
@@ -480,15 +486,8 @@ try{
         Need ($null -ne $r.stream -and $null -ne $r.handle)
         if(-not $r.handle.IsClosed){Need (-not $r.handle.IsInvalid);$r.stream.Dispose();Need ($r.handle.IsClosed)}
       }
-    }catch{
-      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')}
-      Park
     }
-  }
-  if($diagnosticRefusal){
-    if($phase -cnotmatch '\A[a-z0-9-]{1,100}\z'){$phase='unknown'}
-    $physical=if($a.owner.npmTarData.physicalComplete -is [bool] -and $a.owner.npmTarData.physicalComplete){'true'}else{'false'}
-    [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase='+$phase+' physicalComplete='+$physical+' currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')
-  }
+    if($null -ne $c -and $c.ready -and -not $c.closed){RetireGetterProvider $c}
+  }catch{Park}
   exit 1
 }

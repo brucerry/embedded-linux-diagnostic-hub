@@ -510,5 +510,41 @@ try{
   $model.files[$leaf].sha='0'*64;Refuse {CheckNpmSignedWindowsRenameManifest $model $zipSha}
   $model.files[$leaf].sha=$variants[1].sha
   $null=$model.files.Remove($leaf);Refuse {CheckNpmSignedWindowsRenameManifest $model $zipSha}
+  # Exact separate public source-table transport pure data controls only.
+  $helperRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'getter-source-ciphertext.ps1')))
+  $htok=$null;$herr=$null;$hast=[System.Management.Automation.Language.Parser]::ParseInput($helperRaw,[ref]$htok,[ref]$herr);Need ($herr.Count -eq 0)
+  $hdefs=[Collections.Generic.List[string]]::new()
+  foreach($name in @('GetGetterRecipientDer','ParseGetterSpkiGeometry','AssertGetterJsonTree','GetGetterStrictText','CheckGetterDescriptor','GetterWriteBytes','GetterWriteLength','GetterAscii','CheckGetterTarCore')){
+    $found=@($hast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
+    Need ($found.Count -eq 1);$hdefs.Add($found[0].Extent.Text)
+  }
+  . ([scriptblock]::Create(($hdefs -join [char]10)))
+  $pub=GetGetterRecipientDer;$params=ParseGetterSpkiGeometry $pub
+  Need ($params.Modulus.Length -eq 384 -and [Convert]::ToHexString($params.Exponent) -ceq '010001' -and $null -eq $params.D)
+  foreach($badAt in @(0,9,19,24,29,32,33,416,417,421)){
+    $bad=[byte[]]$pub.Clone()
+    if($badAt -eq 33){$bad[$badAt]=$bad[$badAt] -band 127}
+    elseif($badAt -eq 416){$bad[$badAt]=$bad[$badAt] -band 254}
+    else{$bad[$badAt]=$bad[$badAt] -bxor 1}
+    Refuse {ParseGetterSpkiGeometry $bad}
+  }
+  Refuse {ParseGetterSpkiGeometry ([byte[]]$pub[0..420])}
+  CheckGetterDescriptor (GetterAscii '{"name":"@electron/get","version":"3.1.0"}')
+  Refuse {CheckGetterDescriptor (GetterAscii '{"name":"@electron/get","name":"@electron/get","version":"3.1.0"}')}
+  Refuse {CheckGetterDescriptor (GetterAscii '{"name":"@electron/get","version":"3.1.1"}')}
+  Refuse {GetGetterStrictText ([byte[]]@(239,187,191,65))}
+  Refuse {GetGetterStrictText ([byte[]]@(65,0,66))}
+  Refuse {GetGetterStrictText ([byte[]]@(255))}
+  $mem=[IO.MemoryStream]::new()
+  try{
+    GetterWriteLength $mem 66051;Need ([Convert]::ToHexString($mem.ToArray()) -ceq '00010203')
+    Refuse {GetterWriteLength $mem -1};Refuse {GetterWriteLength $mem 2097153}
+  }finally{$mem.Dispose()}
+  Refuse {GetterAscii ([string][char]13)}
+  $coreHeader=[byte[]]::new(512);CheckGetterTarCore $coreHeader
+  $coreHeader[100]=56;Refuse {CheckGetterTarCore $coreHeader};$coreHeader[100]=0
+  $coreHeader[265]=127;Refuse {CheckGetterTarCore $coreHeader};$coreHeader[265]=0
+  $coreHeader[337]=120;Refuse {CheckGetterTarCore $coreHeader};$coreHeader[337]=0
+  CheckGetterTarCore $coreHeader
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}
