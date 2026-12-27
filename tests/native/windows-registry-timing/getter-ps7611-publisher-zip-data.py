@@ -12,7 +12,7 @@ import zlib
 
 OWNER_DATA = True
 REPO = "brucerry/embedded-linux-diagnostic-hub"
-BRANCH = "refs/heads/ci/v060-windows-getter-ps7611-publisher-zip-data-20261227"
+BRANCH = "refs/heads/ci/v060-windows-getter-ps7611-publisher-zip-source-pin-fix-20261227"
 WORKFLOW = ".github/workflows/v060-windows-registry-timing-provenance.yml"
 HOST = "api.github.com"
 PATH = "/repos/PowerShell/PowerShell/releases/assets/851905300"
