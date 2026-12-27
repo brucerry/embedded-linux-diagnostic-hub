@@ -19,7 +19,7 @@ const root = '/input',
         '.diagnostic-hub-ownership.json',
         'Uninstall Diagnostic Hub.exe',
     ];
-function memory() {
+function memory(rootIno = 1000000) {
     const nodes = new Map();
     let next = 1;
     const log = [];
@@ -37,13 +37,13 @@ function memory() {
             ...extra,
         });
     const stat = (node) => ({
-        dev: 1,
-        ino: node.ino,
-        size: node.declaredSize ?? node.bytes.length,
-        mtimeMs: node.mtimeMs,
-        ctimeMs: node.ctimeMs,
-        mode: node.mode,
-        nlink: node.nlink,
+        dev: 1n,
+        ino: BigInt(node.ino),
+        size: BigInt(node.declaredSize ?? node.bytes.length),
+        mtimeNs: BigInt(node.mtimeMs) * 1000000n,
+        ctimeNs: BigInt(node.ctimeMs) * 1000000n,
+        mode: BigInt(node.mode),
+        nlink: BigInt(node.nlink),
         isFile: () => !node.dir && !node.symlink,
         isDirectory: () => !!node.dir,
         isSymbolicLink: () => node.symlink,
@@ -53,7 +53,7 @@ function memory() {
             return {
                 file,
                 bytes: Buffer.alloc(0),
-                ino: 1000000,
+                ino: rootIno,
                 mtimeMs: 1,
                 ctimeMs: 1,
                 mode: 0o40755,
@@ -76,7 +76,8 @@ function memory() {
                 .filter((n) => path.dirname(n.file) === dir)
                 .map((n) => path.basename(n.file));
         },
-        async lstat(file) {
+        async lstat(file, options) {
+            assert.deepEqual(options, { bigint: true });
             log.push(['lstat', file]);
             return stat(get(file));
         },
@@ -85,7 +86,10 @@ function memory() {
             const node = get(file);
             let at = 0;
             return {
-                stat: async () => stat(node),
+                stat: async (options) => {
+                    assert.deepEqual(options, { bigint: true });
+                    return stat(node);
+                },
                 async read(buffer, offset, length) {
                     log.push(['read', file, length]);
                     if (hook) hook(file, node, at);
@@ -118,6 +122,70 @@ function memory() {
     };
 }
 const inventory = (m) => inventoryWindowsSetupInput(root, { fs: m.fs, reservedNames: reserved });
+test('native-sized Windows directory and file identifiers remain exact through revalidation', async () => {
+    const rootId = 2n ** 54n + 3n;
+    const fileId = 2n ** 56n + 7n;
+    const m = memory(rootId);
+    m.add(root + '/app.bin', 'exact', { ino: fileId });
+    const before = await inventory(m);
+    assert.equal(before.directoryIdentities[0].identity.ino, rootId);
+    assert.equal(before.identities[0].identity.ino, fileId);
+    assert.equal(before.files[0].bytes, 5);
+    assert.equal(before.bytes, 5);
+    const own = await writeSetupPayloadDescriptor(root, name, 'descriptor', m.fs);
+    await revalidateWindowsSetupInput(root, before, {
+        fs: m.fs,
+        reservedNames: reserved,
+        ownDescriptor: own,
+    });
+});
+test('file and directory replacement with a colliding rounded Number identity is refused', async () => {
+    const first = 2n ** 54n + 3n;
+    const second = first + 1n;
+    assert.equal(Number(first), Number(second));
+    for (const target of ['app.bin', 'empty']) {
+        const m = memory();
+        m.add(root + '/empty', '', { dir: true, mode: 0o40755, ino: first });
+        m.add(root + '/app.bin', 'same bytes', { ino: first });
+        const original = await inventory(m);
+        m.nodes.get(root + '/' + target).ino = second;
+        await assert.rejects(
+            revalidateWindowsSetupInput(root, original, { fs: m.fs, reservedNames: reserved }),
+            /payload changed/,
+        );
+    }
+});
+test('a high identity replacement at open is refused before payload content is read', async () => {
+    const first = 2n ** 54n + 3n;
+    const second = first + 1n;
+    assert.equal(Number(first), Number(second));
+    const m = memory();
+    m.add(root + '/app.bin', 'same bytes', { ino: first });
+    const open = m.fs.open;
+    m.fs.open = async (file) => {
+        m.nodes.get(file.toLowerCase()).ino = second;
+        return open(file);
+    };
+    await assert.rejects(inventory(m), /identity changed before reading/);
+    assert.equal(
+        m.log.some((row) => row[0] === 'read'),
+        false,
+    );
+    assert.equal(m.log.filter((row) => row[0] === 'close').length, 1);
+});
+test('unsafe numeric identity is refused rather than reconstructed from a rounded value', async () => {
+    const m = memory();
+    const lstat = m.fs.lstat;
+    m.fs.lstat = async (...args) => {
+        const result = await lstat(...args);
+        return { ...result, ino: Number(2n ** 54n + 3n) };
+    };
+    await assert.rejects(inventory(m), /identity is unavailable or inexact/);
+    assert.equal(
+        m.log.some((row) => row[0] === 'open'),
+        false,
+    );
+});
 test('Windows case alias counterexample is refused while sibling output remains allowed', () => {
     assert.equal('C:\\HUB\\setup.exe'.startsWith('C:\\Hub' + path.win32.sep), false);
     for (const out of [

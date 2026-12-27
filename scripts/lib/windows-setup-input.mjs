@@ -9,23 +9,24 @@ export const WINDOWS_SETUP_INPUT_LIMITS = Object.freeze({
     depth: 64,
     pathBytes: 4096,
 });
+// Windows filesystem identifiers can exceed Number.MAX_SAFE_INTEGER. Use the
+// exact BigIntStats values throughout identity comparison, not rounded numbers.
+function exactSnapshot(stat) {
+    const result = {};
+    for (const key of ['dev', 'ino', 'mode', 'nlink', 'size', 'mtimeNs', 'ctimeNs']) {
+        assert.equal(typeof stat[key], 'bigint', 'Setup identity is unavailable or inexact.');
+        result[key] = stat[key];
+    }
+    assert.ok(result.ino > 0n && result.dev >= 0n && result.size >= 0n);
+    return result;
+}
+
 function directorySnapshot(stat) {
     assert.ok(
         stat.isDirectory() && !stat.isSymbolicLink(),
         'Setup directory must not be an alias.',
     );
-    const result = {};
-    for (const key of ['dev', 'ino', 'mode', 'nlink', 'size', 'mtimeMs', 'ctimeMs']) {
-        assert.ok(Number.isFinite(stat[key]), 'Setup directory identity is unavailable.');
-        result[key] = stat[key];
-    }
-    assert.ok(
-        Number.isSafeInteger(result.ino) &&
-            result.ino > 0 &&
-            Number.isSafeInteger(result.dev) &&
-            result.dev >= 0,
-    );
-    return result;
+    return exactSnapshot(stat);
 }
 
 export function assertWindowsSetupOutput(root, output) {
@@ -40,24 +41,23 @@ export function assertWindowsSetupOutput(root, output) {
 }
 const snapshot = (stat) => {
     assert.ok(
-        stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1,
+        stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1n,
         'Setup input must be a single-link regular file.',
     );
-    const value = {};
-    for (const key of ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'nlink', 'mode']) {
-        assert.ok(Number.isFinite(stat[key]), 'Setup file identity is unavailable.');
-        value[key] = stat[key];
-    }
-    assert.ok(Number.isSafeInteger(value.size) && value.size >= 0);
-    return value;
+    return exactSnapshot(stat);
 };
 async function stableFile(file, limit, fs) {
-    const before = snapshot(await fs.lstat(file));
-    assert.ok(before.size <= limit, 'Setup input exceeds its bounds.');
+    const before = snapshot(await fs.lstat(file, { bigint: true }));
+    assert.ok(
+        Number.isSafeInteger(limit) && limit >= 0 && before.size <= BigInt(limit),
+        'Setup input exceeds its bounds.',
+    );
+    // Only the bounded byte size is converted, never the identity.
+    const size = Number(before.size);
     const handle = await fs.open(file, 'r');
     try {
         assert.deepEqual(
-            snapshot(await handle.stat()),
+            snapshot(await handle.stat({ bigint: true })),
             before,
             'Setup input identity changed before reading.',
         );
@@ -68,7 +68,7 @@ async function stableFile(file, limit, fs) {
             const { bytesRead } = await handle.read(
                 chunk,
                 0,
-                Math.min(chunk.length, before.size - bytes + 1),
+                Math.min(chunk.length, size - bytes + 1),
                 null,
             );
             assert.ok(
@@ -76,17 +76,17 @@ async function stableFile(file, limit, fs) {
             );
             if (!bytesRead) break;
             bytes += bytesRead;
-            assert.ok(bytes <= before.size && bytes <= limit, 'Setup input grew while reading.');
+            assert.ok(bytes <= size && bytes <= limit, 'Setup input grew while reading.');
             digest.update(chunk.subarray(0, bytesRead));
         }
-        assert.equal(bytes, before.size, 'Setup input was truncated while reading.');
+        assert.equal(bytes, size, 'Setup input was truncated while reading.');
         assert.deepEqual(
-            snapshot(await handle.stat()),
+            snapshot(await handle.stat({ bigint: true })),
             before,
             'Setup input changed while reading.',
         );
         assert.deepEqual(
-            snapshot(await fs.lstat(file)),
+            snapshot(await fs.lstat(file, { bigint: true })),
             before,
             'Setup input path changed while reading.',
         );
@@ -114,7 +114,7 @@ export async function inventoryWindowsSetupInput(root, options) {
     );
     async function sampleDirectory(directory) {
         assert.equal(await fs.realpath(directory), directory, 'Setup directory was redirected.');
-        return directorySnapshot(await fs.lstat(directory));
+        return directorySnapshot(await fs.lstat(directory, { bigint: true }));
     }
     async function walk(directory, depth = 0) {
         assert.ok(
@@ -165,7 +165,7 @@ export async function inventoryWindowsSetupInput(root, options) {
                 ownDescriptorSeen = true;
                 continue;
             }
-            const stat = await fs.lstat(file);
+            const stat = await fs.lstat(file, { bigint: true });
             assert.ok(!stat.isSymbolicLink(), 'Windows setup input must not contain aliases.');
             if (stat.isDirectory()) await walk(file, depth + 1);
             else {
