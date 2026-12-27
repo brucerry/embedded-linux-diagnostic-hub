@@ -1,0 +1,281 @@
+# Conditional exact fixed spelling text/physical identity diagnostic only.
+param([Parameter(Mandatory=$true)][string]$WrapperPath)
+$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
+$ownerGetterFixedIdentityApproved=$true
+if(-not $ownerGetterFixedIdentityApproved){[Console]::WriteLine('HUB_GETTER_FIXED_PROCESS_IDENTITY_DISABLED');exit 1}
+# Pure finite lexical classifier. No arbitrary path resolution or I/O.
+function NeedPath([bool]$ok){if(-not $ok){throw 'fixed-path-diagnostic-refused'}}
+function ClassifyGetterProcessPath($p){
+  $lower='C:\Program Files\PowerShell\7\pwsh.exe';$upper='C:\Program Files\PowerShell\7\pwsh.EXE'
+  if($null -eq $p){return [pscustomobject]@{shape='null';lower=$false;upper=$false;fold=$false;dir=$false;leaf=$false;simple=$false}}
+  if($p -isnot [string] -or $p.Length -gt 1024){return [pscustomobject]@{shape='invalid';lower=$false;upper=$false;fold=$false;dir=$false;leaf=$false;simple=$false}}
+  if($p.Length -eq 0){return [pscustomobject]@{shape='empty';lower=$false;upper=$false;fold=$false;dir=$false;leaf=$false;simple=$false}}
+  if($p -cnotmatch '\A[\x20-\x7e]+\z'){return [pscustomobject]@{shape='invalid';lower=$false;upper=$false;fold=$false;dir=$false;leaf=$false;simple=$false}}
+  $l=[string]::Equals($p,$lower,[StringComparison]::Ordinal);$u=[string]::Equals($p,$upper,[StringComparison]::Ordinal)
+  $fold=[string]::Equals($p,$lower,[StringComparison]::OrdinalIgnoreCase)
+  $simple=$p -cmatch '\A[A-Za-z]:\\[^\\]+(?:\\[^\\]+)*\z' -and $p.Substring(2) -notmatch '[/:*?"<>|~]'
+  $dir=$false;$leaf=$false
+  if($simple){
+    $parts=$p.Split('\');$last=$parts[-1];$folder=$parts[0..($parts.Count-2)] -join '\'
+    $dir=[string]::Equals($folder,'C:\Program Files\PowerShell\7',[StringComparison]::OrdinalIgnoreCase)
+    $leaf=[string]::Equals($last,'pwsh.exe',[StringComparison]::OrdinalIgnoreCase)
+  }
+  $shape=if($l){'exact-lower'}elseif($u){'exact-upper-extension'}elseif($fold){'other-case-only'}
+    elseif($p.StartsWith('\\?\',[StringComparison]::Ordinal) -or $p.StartsWith('\\.\',[StringComparison]::Ordinal) -or $p.StartsWith('\??\',[StringComparison]::Ordinal)){'device-prefix'}
+    elseif($p.StartsWith('\\',[StringComparison]::Ordinal)){'unc'}
+    elseif($p.Contains('/') -and [string]::Equals($p.Replace('/','\'),$lower,[StringComparison]::OrdinalIgnoreCase)){'alternate-separator-fixed'}
+    elseif($p.Split('\') -ccontains '.' -or $p.Split('\') -ccontains '..'){'dot-segment'}
+    elseif($p.Contains('~')){'short-name-marker'}
+    elseif($p -cmatch '\A[A-Za-z]:\\' -and -not [string]::Equals($p.Substring(0,2),'C:',[StringComparison]::OrdinalIgnoreCase)){'drive-other'}
+    elseif($simple -and $dir -and -not $leaf){'fixed-dir-other-leaf'}
+    elseif($p -cmatch '\A[A-Za-z]:\\'){'absolute-other'}
+    else{'relative-or-rooted'}
+  return [pscustomobject]@{shape=$shape;lower=$l;upper=$u;fold=$fold;dir=$dir;leaf=$leaf;simple=[bool]$simple}
+}
+function FormatGetterFixedIdentity($v,[string]$runtime,[string]$ps,[bool]$repeat,[bool]$physical,[bool]$same,[string]$category){
+  NeedPath ($v.shape -cmatch '\A(?:null|invalid|empty|exact-lower|exact-upper-extension|other-case-only|device-prefix|unc|alternate-separator-fixed|dot-segment|short-name-marker|drive-other|fixed-dir-other-leaf|absolute-other|relative-or-rooted|unknown)\z' -and
+    $runtime -cmatch '\A(?:major9|major10|other|unknown)\z' -and $ps -cmatch '\A(?:7\.5|7\.6|other|unknown)\z' -and
+    $category -cmatch '\A(?:noncandidate|runtime|patch-unreviewed|text-unstable|same-file)\z')
+  foreach($k in @('lower','upper','fold','dir','leaf','simple')){NeedPath ($v.$k -is [bool])}
+  NeedPath ($physical -eq $same -and (($same -and $repeat -and $category -ceq 'same-file' -and ($v.lower -or $v.upper)) -or (-not $same -and $category -cne 'same-file')))
+  $truth=if($same){'true'}else{'false'}
+  return ('HUB_GETTER_FIXED_PROCESS_IDENTITY_COMPLETE runtime='+$runtime+' ps='+$ps+' shape='+$v.shape+' exactLower='+$v.lower.ToString().ToLowerInvariant()+' exactUpper='+$v.upper.ToString().ToLowerInvariant()+' fullFold='+$v.fold.ToString().ToLowerInvariant()+' fixedDirFold='+$v.dir.ToString().ToLowerInvariant()+' fixedLeafFold='+$v.leaf.ToString().ToLowerInvariant()+' simple='+$v.simple.ToString().ToLowerInvariant()+' secondSame='+$repeat.ToString().ToLowerInvariant()+' category='+$category+' physicalAttempted='+$physical.ToString().ToLowerInvariant()+' sameFileProved='+$truth+' fullId='+$truth+' namedHashesEqual='+$truth+' knownClosed=true loadedImage=false signedHost=false providerAdmitted=false rsaCreated=false kat=false node=false npm=false sourceAcquired=false upload=false codeAdmission=false release=false')
+}
+
+function PlainFixedPath([string]$p,[bool]$dir){
+  NeedPath ($p -and $p.Length -le 512 -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p)
+  $root=[IO.Path]::GetPathRoot($p);NeedPath ($root -cmatch '\A[A-Z]:\\\z')
+  $ra=[IO.File]::GetAttributes($root);NeedPath (($ra -band [IO.FileAttributes]::Directory) -and -not ($ra -band [IO.FileAttributes]::ReparsePoint))
+  if($p -ceq $root){NeedPath $dir;return}
+  $parts=$p.Substring($root.Length).Split([char]92);$current=$root
+  for($i=0;$i -lt $parts.Length;$i++){
+    $leaf=$parts[$i];NeedPath ($leaf -and $leaf -cnotin @('.','..') -and $leaf -notmatch '[~:*?"<>|]' -and -not $leaf.EndsWith('.') -and -not $leaf.EndsWith(' '))
+    $current=[IO.Path]::Combine($current,$leaf);$a=[IO.File]::GetAttributes($current)
+    NeedPath (-not ($a -band [IO.FileAttributes]::ReparsePoint) -and (($a -band [IO.FileAttributes]::Directory) -ne 0) -eq ($i -lt $parts.Length-1 -or $dir))
+  }
+}
+function LiveFixed{NeedPath ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)}
+function TrustedFixedSid([string]$sid){return ($sid -cin @('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'))}
+function FixedStockFacts([string]$p,[bool]$dir,[bool]$drive=$false){
+  LiveFixed;PlainFixedPath $p $dir
+  $i=if($dir){[IO.DirectoryInfo]::new($p)}else{[IO.FileInfo]::new($p)}
+  $i.Refresh();NeedPath ($i.Exists -and $i.FullName -ceq $p -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
+  $acl=[IO.FileSystemAclExtensions]::GetAccessControl($i)
+  NeedPath (TrustedFixedSid ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value))
+  $rights=[Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
+  if(-not $drive){$rights=$rights -bor [Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete}
+  foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+    if($r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band $rights) -and -not ($r.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){NeedPath (TrustedFixedSid $r.IdentityReference.Value)}
+  }
+  $size=if($dir){0}else{$i.Length};NeedPath ($dir -or ($size -gt 0 -and $size -le 134217728))
+  return [pscustomobject]@{path=$p;dir=$dir;bytes=[long]$size;created=$i.CreationTimeUtc;written=$i.LastWriteTimeUtc;attrs=$i.Attributes;acl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Group)}
+}
+function FixedFactsEqual($a,$b){return ($a.path -ceq $b.path -and $a.dir -eq $b.dir -and $a.bytes -eq $b.bytes -and $a.created -eq $b.created -and $a.written -eq $b.written -and $a.attrs -eq $b.attrs -and $a.acl -ceq $b.acl)}
+function FixedRootFacts{
+  $items=[Collections.Generic.List[object]]::new()
+  foreach($p in @('C:\','C:\Program Files','C:\Program Files\PowerShell','C:\Program Files\PowerShell\7','C:\Program Files\PowerShell\7\ref')){
+    $items.Add((FixedStockFacts $p $true ($p -ceq 'C:\')))
+  }
+  return ,$items.ToArray()
+}
+function RecheckFixedRoots{
+  $now=FixedRootFacts;NeedPath ($now.Count -eq 5 -and $co.roots.Count -eq 5)
+  for($i=0;$i -lt 5;$i++){NeedPath (FixedFactsEqual $now[$i] $co.roots[$i])}
+  NeedPath ([Environment]::ProcessPath -ceq $selected)
+}
+function FixedHashHeld($r){
+  LiveFixed;NeedPath ($null -ne $r.stream -and $null -ne $r.handle -and -not $r.handle.IsClosed -and -not $r.handle.IsInvalid -and
+    $r.stream.Length -eq $r.facts.bytes -and $r.facts.bytes -gt 0 -and $r.facts.bytes -le 134217728)
+  $r.stream.Position=0;$h=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+  try{
+    $buf=[byte[]]::new(65536);$at=0L
+    while($at -lt $r.facts.bytes){LiveFixed;$n=$r.stream.Read($buf,0,[int][Math]::Min($buf.Length,$r.facts.bytes-$at));NeedPath ($n -gt 0 -and $at -le $r.facts.bytes-$n);$h.AppendData($buf,0,$n);$at+=$n}
+    NeedPath ($r.stream.ReadByte() -eq -1 -and $r.stream.Length -eq $r.facts.bytes)
+    return [Convert]::ToHexString($h.GetHashAndReset()).ToLowerInvariant()
+  }finally{$h.Dispose()}
+}
+function HoldFixedCompiler([string]$key,[string]$p){
+  RecheckFixedRoots;NeedPath (-not $co.pending -and $co.held.Count -lt 256 -and -not $co.held.ContainsKey($key))
+  $facts=FixedStockFacts $p $false;NeedPath ($co.total -le 536870912-$facts.bytes)
+  $r=[pscustomobject]@{facts=$facts;stream=$null;handle=$null;sha=$null}
+  $co.pending=$true;$co.held.Add($key,$r);RecheckFixedRoots
+  $r.stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$r.handle=$r.stream.SafeFileHandle
+  $r.sha=FixedHashHeld $r;NeedPath (FixedFactsEqual $facts (FixedStockFacts $p $false));RecheckFixedRoots
+  $co.total+=$facts.bytes;$co.pending=$false
+}
+function FixedRefRoster{
+  $ref='C:\Program Files\PowerShell\7\ref';RecheckFixedRoots
+  $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal);$fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach($p in [IO.Directory]::EnumerateFileSystemEntries($ref)){
+    LiveFixed;$name=[IO.Path]::GetFileName($p);NeedPath ($map.Count -lt 248 -and $name -cmatch '\A[A-Za-z0-9._-]{5,128}\.dll\z' -and $fold.Add($name) -and $p -ceq [IO.Path]::Combine($ref,$name))
+    PlainFixedPath $p $false;$map.Add($name,$p)
+  }
+  NeedPath ($map.Count -gt 0);RecheckFixedRoots;return ,$map
+}
+function RecheckFixedCompiler($refMap){
+  NeedPath (-not $co.pending -and $null -eq $co.temp);RecheckFixedRoots
+  $now=FixedRefRoster;NeedPath ($now.Count -eq $refMap.Count)
+  foreach($n in $refMap.Keys){NeedPath ($now.ContainsKey($n) -and $now[$n] -ceq $refMap[$n])}
+  foreach($r in $co.held.Values){
+    LiveFixed;RecheckFixedRoots;NeedPath (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false))
+    NeedPath ((FixedHashHeld $r) -ceq $r.sha)
+    $co.pending=$true;$co.temp=[pscustomobject]@{facts=$r.facts;stream=$null;handle=$null;sha=$null};RecheckFixedRoots
+    $co.temp.stream=[IO.File]::Open($r.facts.path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$co.temp.handle=$co.temp.stream.SafeFileHandle
+    NeedPath ((FixedHashHeld $co.temp) -ceq $r.sha)
+    NeedPath (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));RecheckFixedRoots
+    $co.temp.stream.Dispose();NeedPath ($co.temp.handle.IsClosed);$co.temp=$null
+    RecheckFixedRoots;NeedPath (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));$co.pending=$false
+  }
+}
+function ReadFixedSource([string]$p,[long]$cap){
+  LiveFixed;PlainFixedPath $p $false
+  $i=[IO.FileInfo]::new($p);NeedPath ($i.Exists -and $i.Length -gt 0 -and $i.Length -le $cap -and $cap -le 65536)
+  NeedPath (-not $co.pending -and $null -eq $co.temp)
+  $co.pending=$true;$co.temp=[pscustomobject]@{stream=$null;handle=$null}
+  $co.temp.stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$co.temp.handle=$co.temp.stream.SafeFileHandle
+  NeedPath (-not $co.temp.handle.IsClosed -and -not $co.temp.handle.IsInvalid -and $co.temp.stream.Length -eq $i.Length)
+  $raw=[byte[]]::new([int]$i.Length);$at=0
+  while($at -lt $raw.Length){LiveFixed;$n=$co.temp.stream.Read($raw,$at,$raw.Length-$at);NeedPath ($n -gt 0 -and $n -le $raw.Length-$at);$at+=$n}
+  NeedPath ($co.temp.stream.ReadByte() -eq -1 -and $co.temp.stream.Length -eq $i.Length)
+  PlainFixedPath $p $false;$j=[IO.FileInfo]::new($p);NeedPath ($j.Exists -and $j.Length -eq $i.Length -and $j.CreationTimeUtc -eq $i.CreationTimeUtc -and $j.LastWriteTimeUtc -eq $i.LastWriteTimeUtc)
+  $co.temp.stream.Dispose();NeedPath ($co.temp.handle.IsClosed);$co.temp=$null;$co.pending=$false
+  return [pscustomobject]@{bytes=$raw.Length;sha=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant();raw=$raw}
+}
+function LoadedFixedName([string]$name,[string]$path){
+  $a=[AppDomain]::CurrentDomain.GetAssemblies();NeedPath ($a.Length -le 512)
+  $found=[Collections.Generic.List[Reflection.Assembly]]::new()
+  foreach($x in $a){if($x.GetName().Name -ceq $name){$found.Add($x)}}
+  NeedPath ($found.Count -eq 1 -and -not $found[0].IsDynamic -and $found[0].Location -ceq $path)
+  return $found[0]
+}
+function CheckOptionalFixedRoslyn{
+  # Before Utility import and again immediately before compile, neither simple name can bind a different or duplicate loaded assembly.
+  $all=[AppDomain]::CurrentDomain.GetAssemblies();NeedPath ($all.Length -le 512)
+  foreach($name in @('Microsoft.CodeAnalysis','Microsoft.CodeAnalysis.CSharp')){
+    $path=[IO.Path]::Combine($base,$name+'.dll')
+    NeedPath ($co.held.ContainsKey($name+'.dll') -and $co.held[$name+'.dll'].facts.path -ceq $path)
+    $found=[Collections.Generic.List[Reflection.Assembly]]::new()
+    foreach($x in $all){if([string]::Equals($x.GetName().Name,$name,[StringComparison]::OrdinalIgnoreCase)){$found.Add($x)}}
+    NeedPath ($found.Count -le 1)
+    if($found.Count -eq 1){NeedPath (-not $found[0].IsDynamic -and $found[0].GetName().Name -ceq $name -and $found[0].Location -ceq $path)}
+  }
+}
+function ParkFixed{while($true){[Threading.Thread]::Sleep(10000);[GC]::KeepAlive($co);[GC]::KeepAlive($holder)}}
+$co=[pscustomobject]@{pending=$false;temp=$null;held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);total=0L;roots=$null}
+$holder=$null;$phase='context';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*420)
+try{
+  NeedPath ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-fixed-process-identity-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+    $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+    $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
+  $phase='text'
+  $reported=$null;$repeat=$false
+  try{$reported=[Environment]::ProcessPath;$v=ClassifyGetterProcessPath $reported;$repeat=[string]::Equals($reported,[Environment]::ProcessPath,[StringComparison]::Ordinal)}
+  catch{$v=[pscustomobject]@{shape='unknown';lower=$false;upper=$false;fold=$false;dir=$false;leaf=$false;simple=$false}}
+  $runtime=if([Environment]::Version.Major -eq 9){'major9'}elseif([Environment]::Version.Major -eq 10){'major10'}else{'other'}
+  $ps=if($PSVersionTable.PSVersion.Major -eq 7 -and $PSVersionTable.PSVersion.Minor -eq 5){'7.5'}elseif($PSVersionTable.PSVersion.Major -eq 7 -and $PSVersionTable.PSVersion.Minor -eq 6){'7.6'}else{'other'}
+  if(-not ($v.lower -or $v.upper)){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'noncandidate'));exit 0}
+  if(-not $repeat){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'text-unstable'));exit 0}
+  if($runtime -cne 'major10' -or $ps -cne '7.6'){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'runtime'));exit 0}
+  if($PSVersionTable.PSVersion.ToString() -cne '7.6.11'){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'patch-unreviewed'));exit 0}
+  $phase='stock-context'
+  $base='C:\Program Files\PowerShell\7';$exe=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE'
+  $selected=if($v.lower){$exe}else{$upper}
+  NeedPath ([Environment]::ProcessPath -ceq $selected -and $env:SystemDrive -ceq 'C:' -and $env:ProgramFiles -ceq 'C:\Program Files' -and $PSHOME -ceq $base -and
+    $PSVersionTable.PSEdition -ceq 'Core' -and [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows) -and
+    [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and
+    [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8)
+  $entry=[Reflection.Assembly]::GetEntryAssembly();$entryPath=$base+'\pwsh.dll'
+  NeedPath ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and
+    [object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll') -and [object].Assembly.GetName().Version.Major -eq 10 -and
+    [psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll'))
+  $argv=[Environment]::GetCommandLineArgs();NeedPath ($argv.Length -eq 6 -and $argv[0] -cin @($entryPath,$exe,$upper) -and
+    $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $WrapperPath)
+  NeedPath ([IO.Path]::GetDirectoryName($WrapperPath) -ceq $env:RUNNER_TEMP -and [IO.Path]::GetFileName($WrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
+  $phase='wrapper'
+  $dir=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests','native','windows-registry-timing')
+  $bodyPath=[IO.Path]::Combine($dir,'getter-fixed-process-identity-shell-body.ps1')
+  $body=ReadFixedSource $bodyPath 65536;$wrapper=ReadFixedSource $WrapperPath 65536
+  $utf=[Text.UTF8Encoding]::new($false,$true);$bodyText=$utf.GetString($body.raw)
+  NeedPath (-not $bodyText.EndsWith([char]10) -and -not $bodyText.Contains([char]13))
+  $lf=[char]10;$crlf=[string][char]13+[char]10
+  $expectedText=('$ErrorActionPreference = ''stop'''+$lf+$bodyText+$lf+'if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }').Replace([string]$lf,$crlf)
+  $expected=$utf.GetBytes($expectedText)
+  NeedPath ($wrapper.bytes -eq $expected.Length -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($expected)).ToLowerInvariant() -ceq $wrapper.sha)
+  $phase='helper-source'
+  $sourcePath=[IO.Path]::Combine($dir,'HubGetterFixedProcessImageIdentity.cs')
+  $helper=ReadFixedSource $sourcePath 65536
+  NeedPath ($helper.bytes -eq 12039 -and $helper.sha -ceq '3b69e9916b80337cad80fbf220b6256476b9a22efe098654db018492fa0b59d3')
+  $sourceText=$utf.GetString($helper.raw)
+  NeedPath ([Regex]::Matches($sourceText,'(?m)^\s*static readonly bool ImageIdentityObservationApproved=true;$').Count -eq 1)
+  # Helper's own owner gate remains hard false in this dormant copy.
+  $phase='compiler-roots';$co.roots=FixedRootFacts;RecheckFixedRoots
+  $phase='compiler-hold'
+  foreach($name in @('Microsoft.PowerShell.Commands.Utility.dll','System.Management.Automation.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','pwsh.dll','System.Private.CoreLib.dll')){
+    HoldFixedCompiler $name ([IO.Path]::Combine($base,$name))
+  }
+  $refMap=FixedRefRoster
+  foreach($name in $refMap.Keys){HoldFixedCompiler ('ref/'+$name) $refMap[$name]}
+  RecheckFixedCompiler $refMap
+  $phase='compiler-provider'
+  CheckOptionalFixedRoslyn
+  $utilityPath=$base+'\Microsoft.PowerShell.Commands.Utility.dll'
+  $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name Add-Type -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+  if($cmd.Count -eq 0){
+    $mod=@(Microsoft.PowerShell.Core\Import-Module -Name $utilityPath -PassThru -ErrorAction Stop -WarningAction Stop 2>$null 3>$null 4>$null 5>$null 6>$null)
+    NeedPath ($mod.Count -eq 1 -and $mod[0].Path -ceq $utilityPath)
+    $cmd=@(Microsoft.PowerShell.Core\Get-Command -Name Add-Type -CommandType Cmdlet -ListImported -ErrorAction SilentlyContinue)
+  }
+  NeedPath ($cmd.Count -eq 1 -and $cmd[0].ModuleName -cin @('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Commands.Utility') -and
+    $cmd[0].ImplementingType.FullName -ceq 'Microsoft.PowerShell.Commands.AddTypeCommand' -and $cmd[0].ImplementingType.Assembly.Location -ceq $utilityPath)
+  $provider=LoadedFixedName 'Microsoft.PowerShell.Commands.Utility' $utilityPath
+  NeedPath ([object]::ReferenceEquals($provider,$cmd[0].ImplementingType.Assembly))
+  $before=[AppDomain]::CurrentDomain.GetAssemblies();NeedPath ($before.Length -le 512)
+  foreach($a in $before){NeedPath ($null -eq $a.GetType('HubStockControllerImageIdentity',$false,$false))}
+  RecheckFixedCompiler $refMap
+  $phase='compiler-memory'
+  CheckOptionalFixedRoslyn
+  $co.pending=$true
+  $types=@(& ($cmd[0]) -TypeDefinition $sourceText -Language CSharp -PassThru -ErrorAction Stop -WarningAction Stop 2>$null 3>$null 4>$null 5>$null 6>$null)
+  NeedPath ($types.Count -ge 1 -and $types.Count -le 5)
+  $root=$null
+  foreach($t in $types){NeedPath ($t -is [Type]);if($t.FullName -ceq 'HubStockControllerImageIdentity'){NeedPath ($null -eq $root);$root=$t}}
+  NeedPath ($null -ne $root -and $root.IsPublic -and $root.IsSealed -and -not $root.Assembly.IsDynamic -and -not $root.Assembly.Location -and
+    [object]::ReferenceEquals([Runtime.Loader.AssemblyLoadContext]::GetLoadContext($root.Assembly),[Runtime.Loader.AssemblyLoadContext]::Default))
+  foreach($a in $before){NeedPath (-not [object]::ReferenceEquals($a,$root.Assembly))}
+  foreach($t in $types){NeedPath ([object]::ReferenceEquals($t.Assembly,$root.Assembly))}
+  $null=LoadedFixedName 'Microsoft.CodeAnalysis' ($base+'\Microsoft.CodeAnalysis.dll')
+  $null=LoadedFixedName 'Microsoft.CodeAnalysis.CSharp' ($base+'\Microsoft.CodeAnalysis.CSharp.dll')
+  $co.pending=$false;RecheckFixedCompiler $refMap
+  $phase='named-identity';$co.pending=$true
+  $holder=[Activator]::CreateInstance($root);NeedPath ($null -ne $holder)
+  $holder.Observe();NeedPath ($holder.Observed -and $holder.Outstanding)
+  $co.pending=$false
+  $phase='host-readback';$hf=FixedStockFacts $exe $false
+  # Separate fixed host-named read-only hold with exact provider root/ACL.
+  HoldFixedCompiler 'fixed-host-image' $exe
+  $host=$co.held['fixed-host-image']
+  NeedPath (FixedFactsEqual $hf $host.facts)
+  $co.pending=$true;$holder.VerifyBoundHost([long]$host.facts.bytes,[string]$host.sha);$co.pending=$false
+  $phase='final-readback';RecheckFixedCompiler $refMap
+  $again=ReadFixedSource $sourcePath 65536;$wrapperAgain=ReadFixedSource $WrapperPath 65536;$bodyAgain=ReadFixedSource $bodyPath 65536
+  NeedPath ($again.bytes -eq $helper.bytes -and $again.sha -ceq $helper.sha -and $wrapperAgain.bytes -eq $wrapper.bytes -and $wrapperAgain.sha -ceq $wrapper.sha -and
+    $bodyAgain.bytes -eq $body.bytes -and $bodyAgain.sha -ceq $body.sha -and $PSModuleAutoLoadingPreference -ceq 'None')
+  $phase='normal-close';$co.pending=$true
+  $holder.CloseAfterObservation();NeedPath ($holder.Closed -and -not $holder.Outstanding -and -not $holder.Observed);$co.pending=$false
+  RecheckFixedRoots
+  foreach($r in $co.held.Values){
+    NeedPath (-not $co.pending -and $null -ne $r.handle -and -not $r.handle.IsClosed -and -not $r.handle.IsInvalid)
+    $co.pending=$true;$r.stream.Dispose();NeedPath ($r.handle.IsClosed)
+    NeedPath (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));RecheckFixedRoots;$co.pending=$false
+  }
+  $co.held.Clear();NeedPath (-not $co.pending -and $null -eq $co.temp -and $holder.Closed -and -not $holder.Outstanding)
+  [Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $true $true $true 'same-file'))
+  exit 0
+}catch{
+  if($phase -cnotmatch '\A[a-z-]{1,64}\z'){$phase='unknown'}
+  [Console]::WriteLine('HUB_GETTER_FIXED_PROCESS_IDENTITY_REFUSED phase='+$phase)
+  if($co.pending -or $co.held.Count -gt 0 -or ($null -ne $holder -and -not $holder.Closed)){ParkFixed}
+  exit 1
+}
