@@ -443,7 +443,7 @@ try{
   }
   . ([scriptblock]::Create(($rdefs -join "`n")))
   $roles=GetNpmRenameOptionPins;$variants=GetNpmSourceRoleCrlfCandidates;CheckNpmSourceRoleExpected $roles $variants
-  Need ($roles.Count -eq 31 -and $variants.Count -eq 24 -and $variants[1].size -eq 10718 -and -not $variants.ContainsKey(23))
+  Need ($roles.Count -eq 31 -and $variants.Count -eq 31 -and $variants[1].size -eq 10718 -and $variants[23].size -eq 3200 -and $variants[31].size -eq 632)
   $wrong=[object[]]$roles.Clone();$wrong[1]=$wrong[0];Refuse {CheckNpmSourceRoleExpected $wrong $variants}
   $badVariants=GetNpmSourceRoleCrlfCandidates;$null=$badVariants.Remove(1);Refuse {CheckNpmSourceRoleExpected $roles $badVariants}
   $badVariants=GetNpmSourceRoleCrlfCandidates;$badVariants[1].size++;Refuse {CheckNpmSourceRoleExpected $roles $badVariants}
@@ -466,6 +466,11 @@ try{
   $model.files[$leaf].size=$p1[1];$v=GetNpmSourceRoleMetadataVector $model;Need ($v.other -eq 1 -and $v.vector.StartsWith('digest,'))
   $model.files[$leaf].sha=$p1[2];$model.files[$roles[22][0]].size++;$v=GetNpmSourceRoleMetadataVector $model
   Need ($v.other -eq 1 -and $v.vector.Split(',')[22] -ceq 'size')
+  for($j=0;$j -lt 31;$j++){
+    $alt=$variants[$j+1];$model.files[$roles[$j][0]].size=$alt.size;$model.files[$roles[$j][0]].sha=$alt.sha
+  }
+  $v=GetNpmSourceRoleMetadataVector $model
+  Need ($v.exact -eq 0 -and $v.crlf -eq 31 -and $v.other -eq 0 -and $v.vector -ceq ((@('crlf-candidate')*31) -join ','))
   $missing=SourceRoleModel;AddRoleParents $missing $leaf;$fold=NewNpmRenameFoldedManifest $missing
   Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'missing')
   $null=$missing.dirs.Add($leaf);$fold=NewNpmRenameFoldedManifest $missing

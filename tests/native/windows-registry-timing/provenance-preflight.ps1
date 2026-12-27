@@ -30,15 +30,22 @@ function GetNpmSourceRoleCrlfCandidates{
     @(20,99,2889,'8b88c29ed63376298cd30145f84bd90ab740fec1520a621bf89b2728f5a13cf6'),
     @(21,80,2036,'f5f5f5c08f8480bb5b734a5ab5fa8de623cfd577527e2c25a0b891650f59cf10'),
     @(22,298,8137,'95c2b5f991679a566e2492169bb26a584b49fd1c61f5d173becc5f09dbdf923f'),
+    @(23,63,3200,'83eb0daab4f9156e153292f263952eef9bf5386af8dc7b8f2d2c3a57a96ba45a'),
+    @(24,87,3534,'0043163442a18c24b20eb24a76b3ddc3f112659693c2115026283d613e6b9c23'),
+    @(25,347,14441,'3b32cadfb060ef0e5edffe79d70bcfff902725c272b13de8a9749ac94cd770c8'),
+    @(26,654,25260,'9516e7bc2266aad5307b81d5cd2d3e0c1cb6cdd8187d6b352277a1a785ada7da'),
+    @(27,135,4529,'24a949d86f43f66fe0dbc2fd177765787a9e1511a610ed6f5c8c29dc64e77237'),
     @(28,4,102757,'15a5346068f288e7a319d1a9bea8a492598c5170602e2234b63afcec3d518bcc'),
-    @(29,6,279,'bc8edb93b1878cf69d5338be92a67b6d28726d8f954790f258a3898ecab9c64a')
+    @(29,6,279,'bc8edb93b1878cf69d5338be92a67b6d28726d8f954790f258a3898ecab9c64a'),
+    @(30,86,2315,'5ea7f66b8afaeb7d1dc00eb80ba7cf4a9dea3c46670dfd0208c78c72318e7552'),
+    @(31,16,632,'c60ea0332bdfa351cd156b636e263c0c6b22dfde396aa68142aec10a02a05af9')
   )
   $d=[Collections.Generic.Dictionary[int,object]]::new()
   foreach($r in $rows){$d.Add([int]$r[0],[pscustomobject]@{lf=[int]$r[1];size=[long]$r[2];sha=[string]$r[3]})}
   return ,$d
 }
 function CheckNpmSourceRoleExpected($pins,$alts){
-  NeedNodeProof ($pins.Count -eq 31 -and $alts.Count -eq 24)
+  NeedNodeProof ($pins.Count -eq 31 -and $alts.Count -eq 31)
   $ord=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   $fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   for($i=0;$i -lt 31;$i++){
@@ -46,12 +53,10 @@ function CheckNpmSourceRoleExpected($pins,$alts){
       $p[0].StartsWith('node_modules/npm/',[StringComparison]::Ordinal) -and $p[1] -gt 0 -and $p[1] -le 1048576 -and
       $p[2] -cmatch '\A[a-f0-9]{64}\z' -and $ord.Add($p[0]) -and $fold.Add($p[0]))
     ValidateNodeZipName $p[0]
-    $n=$i+1;$has=($n -le 22 -or $n -eq 28 -or $n -eq 29)
-    NeedNodeProof ($alts.ContainsKey($n) -eq $has)
-    if($has){
-      $alt=$alts[$n];NeedNodeProof ($alt.lf -gt 0 -and $alt.size -eq ($p[1]+$alt.lf) -and
-        $alt.size -le 1048576 -and $alt.sha -cmatch '\A[a-f0-9]{64}\z' -and $alt.sha -cne $p[2])
-    }
+    $n=$i+1
+    NeedNodeProof ($alts.ContainsKey($n))
+    $alt=$alts[$n];NeedNodeProof ($alt.lf -gt 0 -and $alt.size -eq ($p[1]+$alt.lf) -and
+      $alt.size -le 1048576 -and $alt.sha -cmatch '\A[a-f0-9]{64}\z' -and $alt.sha -cne $p[2])
   }
 }
 function ClassifyNpmSourceRoleMetadata($manifest,$fold,$p,$alt){
@@ -105,7 +110,7 @@ function CheckNpmSourceRoleAuditStage($a,[bool]$retired){
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-option-role-metadata-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-option-role-crlf-metadata-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
