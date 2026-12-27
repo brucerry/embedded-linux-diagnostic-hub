@@ -433,5 +433,59 @@ try{
   $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/./.gitignore';Refuse {NewNpmTarRenameManifest $rm}
   $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/a/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/.NPMIGNORE';Refuse {NewNpmTarRenameManifest $rm}
   $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/a/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/.npmignore/x';Refuse {NewNpmTarRenameManifest $rm}
+  # Extract only fixed pure role-audit definitions from dormant runner AST.
+  $rrraw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'provenance-preflight.ps1')))
+  $rtok=$null;$rerr=$null;$rast=[System.Management.Automation.Language.Parser]::ParseInput($rrraw,[ref]$rtok,[ref]$rerr);Need ($rerr.Count -eq 0)
+  $rdefs=[Collections.Generic.List[string]]::new()
+  foreach($name in @('GetNpmSourceRoleCrlfCandidates','CheckNpmSourceRoleExpected','ClassifyNpmSourceRoleMetadata','GetNpmSourceRoleMetadataVector','CheckNpmSourceRoleAuditStage')){
+    $found=@($rast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
+    Need ($found.Count -eq 1);$rdefs.Add($found[0].Extent.Text)
+  }
+  . ([scriptblock]::Create(($rdefs -join "`n")))
+  $roles=GetNpmRenameOptionPins;$variants=GetNpmSourceRoleCrlfCandidates;CheckNpmSourceRoleExpected $roles $variants
+  Need ($roles.Count -eq 31 -and $variants.Count -eq 24 -and $variants[1].size -eq 10718 -and -not $variants.ContainsKey(23))
+  $wrong=[object[]]$roles.Clone();$wrong[1]=$wrong[0];Refuse {CheckNpmSourceRoleExpected $wrong $variants}
+  $badVariants=GetNpmSourceRoleCrlfCandidates;$null=$badVariants.Remove(1);Refuse {CheckNpmSourceRoleExpected $roles $badVariants}
+  $badVariants=GetNpmSourceRoleCrlfCandidates;$badVariants[1].size++;Refuse {CheckNpmSourceRoleExpected $roles $badVariants}
+  function SourceRoleModel{
+    [pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+      dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)}
+  }
+  function AddRoleParents($model,[string]$rel){
+    $parts=$rel.Split('/')
+    for($j=1;$j -lt $parts.Length;$j++){$null=$model.dirs.Add(($parts[0..($j-1)] -join '/'))}
+  }
+  $model=SourceRoleModel
+  foreach($p in $roles){AddRoleParents $model $p[0];$model.files.Add($p[0],[pscustomobject]@{size=$p[1];sha=$p[2]})}
+  $v=GetNpmSourceRoleMetadataVector $model
+  Need ($v.exact -eq 31 -and $v.crlf -eq 0 -and $v.other -eq 0 -and $v.vector -ceq ((@('exact')*31) -join ','))
+  $p1=$roles[0];$leaf=$p1[0]
+  $model.files[$leaf].size=$variants[1].size;$model.files[$leaf].sha=$variants[1].sha
+  $v=GetNpmSourceRoleMetadataVector $model;Need ($v.exact -eq 30 -and $v.crlf -eq 1 -and $v.other -eq 0 -and $v.vector.StartsWith('crlf-candidate,'))
+  $model.files[$leaf].sha='0'*64;$v=GetNpmSourceRoleMetadataVector $model;Need ($v.other -eq 1 -and $v.vector.StartsWith('size,'))
+  $model.files[$leaf].size=$p1[1];$v=GetNpmSourceRoleMetadataVector $model;Need ($v.other -eq 1 -and $v.vector.StartsWith('digest,'))
+  $model.files[$leaf].sha=$p1[2];$model.files[$roles[22][0]].size++;$v=GetNpmSourceRoleMetadataVector $model
+  Need ($v.other -eq 1 -and $v.vector.Split(',')[22] -ceq 'size')
+  $missing=SourceRoleModel;AddRoleParents $missing $leaf;$fold=NewNpmRenameFoldedManifest $missing
+  Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'missing')
+  $null=$missing.dirs.Add($leaf);$fold=NewNpmRenameFoldedManifest $missing
+  Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'kind')
+  $null=$missing.dirs.Remove($leaf);$alias=$leaf.ToUpperInvariant();$missing.files.Add($alias,[pscustomobject]@{size=1;sha=('a'*64)})
+  $fold=NewNpmRenameFoldedManifest $missing;Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'fold')
+  $missing=SourceRoleModel;$fold=NewNpmRenameFoldedManifest $missing
+  Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'parent-missing')
+  $missing.files.Add('node_modules',[pscustomobject]@{size=1;sha=('a'*64)});$fold=NewNpmRenameFoldedManifest $missing
+  Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'parent-kind')
+  $missing=SourceRoleModel;$null=$missing.dirs.Add('NODE_MODULES');$fold=NewNpmRenameFoldedManifest $missing
+  Need ((ClassifyNpmSourceRoleMetadata $missing $fold $p1 $variants[1]) -ceq 'parent-fold')
+  $own=[pscustomobject]@{signatureOnlyVerified=$true;admitted=$true;released=$false;childPending=$false;homePending=$false;ringPending=$false;materializePending=$false;
+    electronData=$null;npmData=$null;npmTarData=$null}
+  $stage=[pscustomobject]@{owner=$own;admitted=$false;builderStarted=$false;builderClosed=$false;nodePath=$null;npm=$null;local=$null;roam=$null;temp=$null;
+    usercfg=$null;globalcfg=$null;npmCache=$null;cachePath=$null;archive=$null}
+  CheckNpmSourceRoleAuditStage $stage $false
+  $own.childPending=$true;Refuse {CheckNpmSourceRoleAuditStage $stage $false};$own.childPending=$false
+  $own.npmData=@{};Refuse {CheckNpmSourceRoleAuditStage $stage $false};$own.npmData=$null
+  $stage.nodePath='synthetic';Refuse {CheckNpmSourceRoleAuditStage $stage $false};$stage.nodePath=$null
+  $own.released=$true;Refuse {CheckNpmSourceRoleAuditStage $stage $false};CheckNpmSourceRoleAuditStage $stage $true
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}
