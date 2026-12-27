@@ -9,11 +9,13 @@ function GetFixedBclRoles{
 }
 function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
   $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
+  if($script:postPure){$script:pureCheckpoint='post-context-repo'}
   NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-postguard-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
     $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml@'+$env:GITHUB_REF))
+  if($script:postPure){$script:pureCheckpoint='post-context-shell'}
   NeedBcl ($selected -cin @($lower,$upper) -and [Environment]::ProcessPath -ceq $selected -and $env:SystemDrive -ceq 'C:' -and
     $env:ProgramFiles -ceq 'C:\Program Files' -and $PSHOME -ceq $base -and $PSVersionTable.PSEdition -ceq 'Core' -and
     $PSVersionTable.PSVersion.ToString() -ceq '7.6.11' -and [Environment]::Version.Major -eq 10 -and
@@ -21,13 +23,16 @@ function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
     [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and
     $PSModuleAutoLoadingPreference -ceq 'None')
+  if($script:postPure){$script:pureCheckpoint='post-context-entry'}
   $entry=[Reflection.Assembly]::GetEntryAssembly()
   NeedBcl ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and
     [object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll') -and [object].Assembly.GetName().Version.Major -eq 10 -and
     [psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll'))
+  if($script:postPure){$script:pureCheckpoint='post-context-argv'}
   $argv=[Environment]::GetCommandLineArgs()
   NeedBcl ($argv.Length -eq 6 -and $argv[0] -cin @($entryPath,$lower,$upper) -and
     $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $wrapperPath)
+  if($script:postPure){$script:pureCheckpoint='post-context-wrapper'}
   NeedBcl ([IO.Path]::GetDirectoryName($wrapperPath) -ceq $env:RUNNER_TEMP -and
     [IO.Path]::GetFileName($wrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
 }
@@ -51,6 +56,19 @@ function GetFixedNamedMapRoles{
 function SameAssemblySet($before,$after){
   NeedBcl ($before.Length -gt 0 -and $before.Length -eq $after.Length -and $after.Length -le 512)
   foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+  foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+}
+function SamePostPureAssemblySet($before,$after){
+  $script:pureCheckpoint='post-set-before';NeedBcl ($before.Length -gt 0)
+  $script:pureCheckpoint='post-set-count'
+  if($after.Length -gt 512){$script:postCountDirection='overcap'}
+  elseif($after.Length -gt $before.Length){$script:postCountDirection='expanded'}
+  elseif($after.Length -lt $before.Length){$script:postCountDirection='contracted'}
+  NeedBcl ($before.Length -eq $after.Length)
+  $script:pureCheckpoint='post-set-cap';NeedBcl ($after.Length -le 512)
+  $script:pureCheckpoint='post-set-before-reference'
+  foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+  $script:pureCheckpoint='post-set-after-reference'
   foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
 }
 function ReadPeSlice($src,[long]$at,[int]$count){
@@ -231,7 +249,7 @@ function RunCompilerPePure{
   $script:pureOrdinal=17;$script:pureCheckpoint='fixture-construct'
   $b=NewCompilerPeFixture;$script:pureCheckpoint='fixture-mutate';$short=[byte[]]::new(700);[Array]::Copy($b,$short,700);ExpectCompilerPeRefusal $short
 }
-$script:pureOrdinal=0;$script:pureCheckpoint='context';$script:pureOriginalCategory='none'
+$script:pureOrdinal=0;$script:pureCheckpoint='context';$script:pureOriginalCategory='none';$script:postPure=$false;$script:postCountDirection='none'
 $phase='context';$co=[pscustomobject]@{pending=$false;hashPending=$false;hash=$null;temp=$null;held=[Collections.Generic.List[object]]::new();total=0L;roots=$null;retiring=$false}
 try{
   $origin=[Diagnostics.Stopwatch]::GetTimestamp();$workUntil=$origin+[long]([Diagnostics.Stopwatch]::Frequency*120);$retireUntil=$origin+[long]([Diagnostics.Stopwatch]::Frequency*150)
@@ -247,14 +265,22 @@ try{
   }
   foreach($name in $mapNames){NeedBcl ((FixedAssemblyMetadata $before $name $base).category -ceq 'absent')}
   SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-  $phase='pure';RunCompilerPePure;$script:pureCheckpoint='after-pure-set';SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-  AssertBclObservationContext $wrapperPath $selected;LiveFixed
-  NeedBcl ($script:pureOrdinal -eq 17 -and $script:pureOriginalCategory -ceq 'none' -and -not $ownerStageZeroCompilerNamedPeApproved -and $co.held.Count -eq 0 -and -not $co.pending -and -not $co.hashPending)
+  $phase='pure';RunCompilerPePure;$script:postPure=$true;$script:pureCheckpoint='post-set-snapshot'
+  $after=[AppDomain]::CurrentDomain.GetAssemblies();SamePostPureAssemblySet $before $after
+  $script:pureCheckpoint='post-context';AssertBclObservationContext $wrapperPath $selected
+  $script:pureCheckpoint='post-deadline';LiveFixed
+  $script:pureCheckpoint='post-ordinal';NeedBcl ($script:pureOrdinal -eq 17)
+  $script:pureCheckpoint='post-category';NeedBcl ($script:pureOriginalCategory -ceq 'none')
+  $script:pureCheckpoint='post-named-owner';NeedBcl (-not $ownerStageZeroCompilerNamedPeApproved)
+  $script:pureCheckpoint='post-held-count';NeedBcl ($co.held.Count -eq 0)
+  $script:pureCheckpoint='post-pending';NeedBcl (-not $co.pending)
+  $script:pureCheckpoint='post-hash-pending';NeedBcl (-not $co.hashPending)
   [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_COMPLETE controls=17 assemblySetStable=true namedRead=false qualification=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 0
 }catch{
   if($phase -cnotmatch '\A(?:context|assembly-snapshot|pure)\z'){$phase='context'}
   $ordinal=$script:pureOrdinal;if($ordinal -lt 0 -or $ordinal -gt 17){$ordinal=0}
-  $cp=$script:pureCheckpoint;if($cp -cnotmatch '\A(?:context|fixture-construct|fixture-mutate|pure-entry|dos|pe|optional|sections|cli-map|cli-header|metadata-map|native-map|metadata-root|version|stream-count|stream-header|stream-range|result|positive-assert|negative-wrong-error|negative-unexpected-pass|after-pure-set)\z'){$cp='context'}
+  $cp=$script:pureCheckpoint;if($cp -cnotmatch '\A(?:context|fixture-construct|fixture-mutate|pure-entry|dos|pe|optional|sections|cli-map|cli-header|metadata-map|native-map|metadata-root|version|stream-count|stream-header|stream-range|result|positive-assert|negative-wrong-error|negative-unexpected-pass|post-set-snapshot|post-set-before|post-set-count|post-set-cap|post-set-before-reference|post-set-after-reference|post-context|post-context-repo|post-context-shell|post-context-entry|post-context-argv|post-context-wrapper|post-deadline|post-ordinal|post-category|post-named-owner|post-held-count|post-pending|post-hash-pending)\z'){$cp='context'}
   $category=if($script:pureOriginalCategory -ceq 'other'){'other'}elseif($_.Exception.Message -ceq 'bcl-loaded-observation-refused'){'need'}else{'other'}
-  [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_REFUSED phase='+$phase+' ordinal='+$ordinal+' checkpoint='+$cp+' category='+$category+' namedRead=false qualification=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 1
+  $direction=$script:postCountDirection;if($direction -cnotin @('none','expanded','contracted','overcap')){$direction='none'}
+  [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_REFUSED phase='+$phase+' ordinal='+$ordinal+' checkpoint='+$cp+' category='+$category+' countDirection='+$direction+' namedRead=false qualification=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 1
 }

@@ -1,12 +1,12 @@
-name: v0.6.0 Windows stage-zero compiler PE pure refusal phases only
+name: v0.6.0 Windows stage-zero compiler PE pure postguard phases only
 on:
   push:
-    branches: [ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-phases-20261227]
+    branches: [ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-postguard-20261227]
 permissions:
   contents: read
 jobs:
   stage-zero-compiler-pe-pure:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-phases-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-postguard-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
           submodules: false
           lfs: false
@@ -55,7 +55,7 @@ jobs:
           }
           try{
             Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-postguard-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
               $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
               $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
@@ -68,30 +68,32 @@ jobs:
               $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
               $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 7fc708b4c94db9e417df56dfa3852b722ebb3a82'))
-            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'dce53313d26b4620b2083cd9bb95218236525f51')
-            $prior=(& git rev-parse 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior -ceq 'fdb6e4d96d3b25d14c9efad28ffe0123e8852497')
-            $priorTree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorTree -ceq '1a1c3dd846335d02d2e4aee16e620fbdcfbb53ae')
-            $frozen=(& git rev-parse 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozen -ceq '25940ec4a53b9fc16b681b75ffb31ee156298476')
-            $frozenTree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozenTree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 0527ed97347461fa64c6b626ecab8e8045d9c911'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '96f7e439681a81d614d60f84078b0e5adfc622a6')
+            $prior=(& git rev-parse 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior -ceq '7fc708b4c94db9e417df56dfa3852b722ebb3a82')
+            $priorTree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorTree -ceq 'dce53313d26b4620b2083cd9bb95218236525f51')
+            $presence=(& git rev-parse 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $presence -ceq 'fdb6e4d96d3b25d14c9efad28ffe0123e8852497')
+            $presenceTree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $presenceTree -ceq '1a1c3dd846335d02d2e4aee16e620fbdcfbb53ae')
+            $frozen=(& git rev-parse 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozen -ceq '25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $frozenTree=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozenTree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
             $delta=[string[]]@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
             $exact=[string[]]@("M`t.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml","M`ttests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1")
             [Array]::Sort($delta,[StringComparer]::Ordinal);[Array]::Sort($exact,[StringComparer]::Ordinal)
             Need ($delta.Length -eq 2 -and ($delta -join [char]10) -ceq ($exact -join [char]10))
-            $cumulative=[string[]]@(& git diff --no-renames --name-status 'HEAD^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
+            $cumulative=[string[]]@(& git diff --no-renames --name-status 'HEAD^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
             $all=[string[]]@("A`t.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml","A`ttests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1","A`t.github/workflows/v060-windows-stock-stage-zero-compiler-presence.yml","A`ttests/native/windows-registry-timing/stock-stage-zero-compiler-presence.ps1")
             [Array]::Sort($cumulative,[StringComparer]::Ordinal);[Array]::Sort($all,[StringComparer]::Ordinal)
             Need ($cumulative.Length -eq 4 -and ($cumulative -join [char]10) -ceq ($all -join [char]10))
             $status=@(& git status --porcelain=v1 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
             $p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests\native\windows-registry-timing\stock-stage-zero-compiler-named-pe.ps1')
-            $blob=(& git rev-parse 'HEAD:tests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq '7a468d001119a848bfd7f24a30c69378d6180341')
-            $raw=ReadScopedBounded $p 21147 21147;Need ($raw.Length -eq 21147 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq 'b2ea1d782c0ccae4481d2d4d7f4b62f0d47d0ec4c2d2e9fb1e663e568930ec67')
+            $blob=(& git rev-parse 'HEAD:tests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq '0e0faca7ed4ca6bf0aec2d6d87c682b2e2a843f9')
+            $raw=ReadScopedBounded $p 23312 23312;Need ($raw.Length -eq 23312 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq 'a5e03be6c280843f57485945bd34649990e5548ac16bdb57fcf67b1dc445b980')
             $utf=[Text.UTF8Encoding]::new($false,$true);$text=$utf.GetString($raw);Need ([Convert]::ToHexString($utf.GetBytes($text)) -ceq [Convert]::ToHexString($raw))
             $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors);Need ($null -ne $ast -and $errors.Count -eq 0)
             Need ([Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerNamedPeApproved=\$false$').Count -eq 1 -and [Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerPePureApproved=\$true$').Count -eq 1)
             [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_SOURCE_OK sources=1 ast=1 namedOwner=false pureOwner=true effects=false')
           }catch{[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_SOURCE_REFUSED');if($script:readPending){while($true){[Threading.Thread]::Sleep(1000)}};exit 1}
-      - name: Exact pure-only compiler PE phase discriminator
+      - name: Exact pure-only compiler PE postguard discriminator
         if: ${{ success() }}
         shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
         run: |-
@@ -106,11 +108,13 @@ jobs:
           }
           function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
             $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
+            if($script:postPure){$script:pureCheckpoint='post-context-repo'}
             NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-pe-pure-postguard-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
               $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
               $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml@'+$env:GITHUB_REF))
+            if($script:postPure){$script:pureCheckpoint='post-context-shell'}
             NeedBcl ($selected -cin @($lower,$upper) -and [Environment]::ProcessPath -ceq $selected -and $env:SystemDrive -ceq 'C:' -and
               $env:ProgramFiles -ceq 'C:\Program Files' -and $PSHOME -ceq $base -and $PSVersionTable.PSEdition -ceq 'Core' -and
               $PSVersionTable.PSVersion.ToString() -ceq '7.6.11' -and [Environment]::Version.Major -eq 10 -and
@@ -118,13 +122,16 @@ jobs:
               [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and
               [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and
               $PSModuleAutoLoadingPreference -ceq 'None')
+            if($script:postPure){$script:pureCheckpoint='post-context-entry'}
             $entry=[Reflection.Assembly]::GetEntryAssembly()
             NeedBcl ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and
               [object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll') -and [object].Assembly.GetName().Version.Major -eq 10 -and
               [psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll'))
+            if($script:postPure){$script:pureCheckpoint='post-context-argv'}
             $argv=[Environment]::GetCommandLineArgs()
             NeedBcl ($argv.Length -eq 6 -and $argv[0] -cin @($entryPath,$lower,$upper) -and
               $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $wrapperPath)
+            if($script:postPure){$script:pureCheckpoint='post-context-wrapper'}
             NeedBcl ([IO.Path]::GetDirectoryName($wrapperPath) -ceq $env:RUNNER_TEMP -and
               [IO.Path]::GetFileName($wrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
           }
@@ -148,6 +155,19 @@ jobs:
           function SameAssemblySet($before,$after){
             NeedBcl ($before.Length -gt 0 -and $before.Length -eq $after.Length -and $after.Length -le 512)
             foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+            foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+          }
+          function SamePostPureAssemblySet($before,$after){
+            $script:pureCheckpoint='post-set-before';NeedBcl ($before.Length -gt 0)
+            $script:pureCheckpoint='post-set-count'
+            if($after.Length -gt 512){$script:postCountDirection='overcap'}
+            elseif($after.Length -gt $before.Length){$script:postCountDirection='expanded'}
+            elseif($after.Length -lt $before.Length){$script:postCountDirection='contracted'}
+            NeedBcl ($before.Length -eq $after.Length)
+            $script:pureCheckpoint='post-set-cap';NeedBcl ($after.Length -le 512)
+            $script:pureCheckpoint='post-set-before-reference'
+            foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+            $script:pureCheckpoint='post-set-after-reference'
             foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
           }
           function ReadPeSlice($src,[long]$at,[int]$count){
@@ -328,7 +348,7 @@ jobs:
             $script:pureOrdinal=17;$script:pureCheckpoint='fixture-construct'
             $b=NewCompilerPeFixture;$script:pureCheckpoint='fixture-mutate';$short=[byte[]]::new(700);[Array]::Copy($b,$short,700);ExpectCompilerPeRefusal $short
           }
-          $script:pureOrdinal=0;$script:pureCheckpoint='context';$script:pureOriginalCategory='none'
+          $script:pureOrdinal=0;$script:pureCheckpoint='context';$script:pureOriginalCategory='none';$script:postPure=$false;$script:postCountDirection='none'
           $phase='context';$co=[pscustomobject]@{pending=$false;hashPending=$false;hash=$null;temp=$null;held=[Collections.Generic.List[object]]::new();total=0L;roots=$null;retiring=$false}
           try{
             $origin=[Diagnostics.Stopwatch]::GetTimestamp();$workUntil=$origin+[long]([Diagnostics.Stopwatch]::Frequency*120);$retireUntil=$origin+[long]([Diagnostics.Stopwatch]::Frequency*150)
@@ -344,14 +364,22 @@ jobs:
             }
             foreach($name in $mapNames){NeedBcl ((FixedAssemblyMetadata $before $name $base).category -ceq 'absent')}
             SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-            $phase='pure';RunCompilerPePure;$script:pureCheckpoint='after-pure-set';SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-            AssertBclObservationContext $wrapperPath $selected;LiveFixed
-            NeedBcl ($script:pureOrdinal -eq 17 -and $script:pureOriginalCategory -ceq 'none' -and -not $ownerStageZeroCompilerNamedPeApproved -and $co.held.Count -eq 0 -and -not $co.pending -and -not $co.hashPending)
+            $phase='pure';RunCompilerPePure;$script:postPure=$true;$script:pureCheckpoint='post-set-snapshot'
+            $after=[AppDomain]::CurrentDomain.GetAssemblies();SamePostPureAssemblySet $before $after
+            $script:pureCheckpoint='post-context';AssertBclObservationContext $wrapperPath $selected
+            $script:pureCheckpoint='post-deadline';LiveFixed
+            $script:pureCheckpoint='post-ordinal';NeedBcl ($script:pureOrdinal -eq 17)
+            $script:pureCheckpoint='post-category';NeedBcl ($script:pureOriginalCategory -ceq 'none')
+            $script:pureCheckpoint='post-named-owner';NeedBcl (-not $ownerStageZeroCompilerNamedPeApproved)
+            $script:pureCheckpoint='post-held-count';NeedBcl ($co.held.Count -eq 0)
+            $script:pureCheckpoint='post-pending';NeedBcl (-not $co.pending)
+            $script:pureCheckpoint='post-hash-pending';NeedBcl (-not $co.hashPending)
             [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_COMPLETE controls=17 assemblySetStable=true namedRead=false qualification=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 0
           }catch{
             if($phase -cnotmatch '\A(?:context|assembly-snapshot|pure)\z'){$phase='context'}
             $ordinal=$script:pureOrdinal;if($ordinal -lt 0 -or $ordinal -gt 17){$ordinal=0}
-            $cp=$script:pureCheckpoint;if($cp -cnotmatch '\A(?:context|fixture-construct|fixture-mutate|pure-entry|dos|pe|optional|sections|cli-map|cli-header|metadata-map|native-map|metadata-root|version|stream-count|stream-header|stream-range|result|positive-assert|negative-wrong-error|negative-unexpected-pass|after-pure-set)\z'){$cp='context'}
+            $cp=$script:pureCheckpoint;if($cp -cnotmatch '\A(?:context|fixture-construct|fixture-mutate|pure-entry|dos|pe|optional|sections|cli-map|cli-header|metadata-map|native-map|metadata-root|version|stream-count|stream-header|stream-range|result|positive-assert|negative-wrong-error|negative-unexpected-pass|post-set-snapshot|post-set-before|post-set-count|post-set-cap|post-set-before-reference|post-set-after-reference|post-context|post-context-repo|post-context-shell|post-context-entry|post-context-argv|post-context-wrapper|post-deadline|post-ordinal|post-category|post-named-owner|post-held-count|post-pending|post-hash-pending)\z'){$cp='context'}
             $category=if($script:pureOriginalCategory -ceq 'other'){'other'}elseif($_.Exception.Message -ceq 'bcl-loaded-observation-refused'){'need'}else{'other'}
-            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_REFUSED phase='+$phase+' ordinal='+$ordinal+' checkpoint='+$cp+' category='+$category+' namedRead=false qualification=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 1
+            $direction=$script:postCountDirection;if($direction -cnotin @('none','expanded','contracted','overcap')){$direction='none'}
+            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PE_PURE_REFUSED phase='+$phase+' ordinal='+$ordinal+' checkpoint='+$cp+' category='+$category+' countDirection='+$direction+' namedRead=false qualification=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 1
           }
