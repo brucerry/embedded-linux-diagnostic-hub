@@ -1257,6 +1257,122 @@ function ReadNpmPhysicalTarDiagnostic($a,$archive){
   }
   return $m
 }
+# Diagnostic-only duplicate of the existing held-reader predicates; no new
+# file opens, reads, fallback, acceptance or retirement behavior.
+function HoldNpmTarDiagnosticFile($owner,[string]$path,[long]$size,[string]$sha,[long]$cap){
+  $owner.phase='npm-tar-installed-file-hold-path'
+  $item=PlainNodePath $path $false
+  $owner.phase='npm-tar-installed-file-hold-named-size'
+  NeedNodeProof ($item.Length -eq $size)
+  $owner.phase='npm-tar-installed-file-hold-owner'
+  $row=[pscustomobject]@{path=$path;size=$size;sha=$sha;stream=$null;handle=$null}
+  $owner.held.Add($row) # provisional custody; failure must retain this owner
+  $owner.phase='npm-tar-installed-file-hold-open'
+  $row.stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  $owner.phase='npm-tar-installed-file-hold-handle'
+  $row.handle=$row.stream.SafeFileHandle
+  NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid)
+  $owner.phase='npm-tar-installed-file-hold-stream-size'
+  NeedNodeProof ($row.stream.Length -eq $size)
+  $owner.phase='npm-tar-installed-file-hold-read'
+  $actualSha=StreamNodeHash $row.stream $size $cap
+  $owner.phase='npm-tar-installed-file-hold-digest'
+  NeedNodeProof ($actualSha -ceq $sha)
+  $owner.phase='npm-tar-installed-file-hold-reset'
+  $row.stream.Position=0;return $row
+}
+function TestNpmTarDiagnosticDeclaredBin($npm,[string]$packageRel,[string]$relative){
+  # On a failed size predicate only, classify a literal locked bin target.
+  # Never infer that an actual transform occurred.
+  $lockRow=$npm.present[$packageRel]
+  if(-not $lockRow.Contains('bin')){return $false}
+  foreach($key in $lockRow.bin.Keys){
+    if([string]::Equals($lockRow.bin[$key],$relative,[StringComparison]::Ordinal)){return $true}
+  }
+  return $false
+}
+function MatchNpmTarPackageDiagnostic($a,[string]$packageRel,$manifest,[bool]$hold){
+  $owner=$a.owner;$d=$owner.npmTarData;$npm=$owner.npmData
+  NeedNodeProof ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete)
+  NpmPackagePath $packageRel;NeedNodeProof ($npm.present.ContainsKey($packageRel))
+  $root=Join-Path $npm.project ($packageRel.Replace('/','\'));$null=PlainNodePath $root $true
+  $seenFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($root)
+  while($pending.Count -gt 0){
+    BuildInputLive $a;$current=$pending.Pop();$null=PlainNodePath $current $true
+    foreach($path in [IO.Directory]::EnumerateFileSystemEntries($current)){
+      $owner.phase='npm-tar-installed-path'
+      $relative=[IO.Path]::GetRelativePath($root,$path).Replace('\','/');ValidateNodeZipName $relative
+      NeedNodeProof ([IO.Path]::GetFullPath($path) -ceq $path -and $path.StartsWith($root+'\',[StringComparison]::Ordinal))
+      $i=Get-Item -LiteralPath $path -Force
+      NeedNodeProof (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.FullName -ceq $path)
+      if($relative -ceq 'node_modules'){
+        # Only the exact separately admitted direct nested npm container is
+        # outside this package's tar; not arbitrary similarly named children.
+        NeedNodeProof ($i.PSIsContainer -and -not $manifest.dirs.Contains($relative) -and -not $manifest.files.ContainsKey($relative) -and
+          @($npm.present.Keys|Where-Object{$_.StartsWith($packageRel+'/node_modules/',[StringComparison]::Ordinal)}).Count -gt 0)
+        continue
+      }
+      if($i.PSIsContainer){
+        $owner.phase='npm-tar-installed-directory'
+        NeedNodeProof ($manifest.dirs.Contains($relative) -and $seenDirs.Add($relative));$pending.Push($path)
+        if($hold){$d.installedDirs++;NeedNodeProof ($d.installedDirs -le 30000)}
+      }else{
+        $owner.phase='npm-tar-installed-file-missing'
+        if(-not $manifest.files.ContainsKey($relative)){
+          if($manifest.dirs.Contains($relative)){$owner.phase='npm-tar-installed-file-missing-kind'}
+          elseif($manifest.fold.Contains($relative)){$owner.phase='npm-tar-installed-file-missing-folded'}
+          else{
+            $slash=$relative.LastIndexOf('/')
+            $leaf=$relative.Substring($slash+1)
+            if($leaf -ceq '.npmignore'){
+              $candidate=$relative.Substring(0,$slash+1)+'.gitignore'
+              if($manifest.files.ContainsKey($candidate)){$owner.phase='npm-tar-installed-file-missing-gitignore-candidate'}
+            }
+          }
+          NeedNodeProof $false
+        }
+        $owner.phase='npm-tar-installed-file-seen'
+        NeedNodeProof ($seenFiles.Add($relative))
+        $f=$manifest.files[$relative]
+        $owner.phase='npm-tar-installed-file-size'
+        if($i.Length -ne $f.size){
+          if(TestNpmTarDiagnosticDeclaredBin $npm $packageRel $relative){
+            if($f.size -gt 0 -and $i.Length -eq ($f.size-1)){$owner.phase='npm-tar-installed-file-size-bin-minus-one'}
+            else{$owner.phase='npm-tar-installed-file-size-bin-other'}
+          }
+          NeedNodeProof $false
+        }
+        if($hold){
+          $owner.phase='npm-tar-installed-file-cap-count'
+          NeedNodeProof ($d.installedFiles -lt 60000)
+          $owner.phase='npm-tar-installed-file-cap-bytes'
+          NeedNodeProof ($d.installedBytes -le 1610612736-$f.size)
+          $owner.phase='npm-tar-installed-file-held-duplicate'
+          NeedNodeProof (-not $d.heldByPath.ContainsKey($path))
+          $d.pending=$true
+          $row=HoldNpmTarDiagnosticFile $owner $path $f.size $f.sha 134217728
+          $owner.phase='npm-tar-installed-file-held-add'
+          $d.heldByPath.Add($path,$row);$d.installedFiles++;$d.installedBytes+=$f.size;$d.pending=$false
+        }else{
+          $owner.phase='npm-tar-installed-file-held-missing'
+          NeedNodeProof ($d.heldByPath.ContainsKey($path));$row=$d.heldByPath[$path]
+          $owner.phase='npm-tar-installed-file-held-path'
+          NeedNodeProof ($row.path -ceq $path)
+          $owner.phase='npm-tar-installed-file-held-digest'
+          NeedNodeProof ($row.sha -ceq $f.sha)
+          $owner.phase='npm-tar-installed-file-held-size'
+          NeedNodeProof ($row.size -eq $f.size)
+          $owner.phase='npm-tar-installed-file-held-handle'
+          NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid)
+        }
+      }
+    }
+  }
+  $owner.phase='npm-tar-installed-roster'
+  NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
+}
 function ObserveNpmTarNamedDiagnostic($a){
   $owner=$a.owner;$npm=$owner.npmData
   NeedNodeProof ($npm.verified -and -not $npm.pending -and $null -eq $owner.npmTarData -and -not $owner.childPending -and -not $owner.released)
@@ -1283,7 +1399,7 @@ function ObserveNpmTarNamedDiagnostic($a){
   foreach($rel in $npm.present.Keys){
     BuildInputLive $a;$hex=NpmLockSRI $npm.present[$rel]
     NeedNodeProof ($d.manifests.ContainsKey($hex))
-    MatchNpmTarPackage $a $rel $d.manifests[$hex] $true
+    MatchNpmTarPackageDiagnostic $a $rel $d.manifests[$hex] $true
   }
   NeedNodeProof ($d.heldByPath.Count -eq $d.installedFiles -and $d.installedFiles -gt 0)
   CheckNpmTarCurrentNamedDiagnostic $a
@@ -1293,7 +1409,7 @@ function CheckNpmTarCurrentNamedDiagnostic($a){
   $owner=$a.owner;$d=$owner.npmTarData;$npm=$owner.npmData
   NeedNodeProof ($null -ne $d -and $d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and
     -not $d.pending -and $null -eq $d.context -and $d.manifests.Count -eq $npm.archives.Count)
-  foreach($rel in $npm.present.Keys){$hex=NpmLockSRI $npm.present[$rel];NeedNodeProof ($d.manifests.ContainsKey($hex));MatchNpmTarPackage $a $rel $d.manifests[$hex] $false}
+  foreach($rel in $npm.present.Keys){$hex=NpmLockSRI $npm.present[$rel];NeedNodeProof ($d.manifests.ContainsKey($hex));MatchNpmTarPackageDiagnostic $a $rel $d.manifests[$hex] $false}
   NeedNodeProof ($d.heldByPath.Count -eq $d.installedFiles -and $d.installedFiles -gt 0)
   CheckNpmTarContainerRoster $a
 }
