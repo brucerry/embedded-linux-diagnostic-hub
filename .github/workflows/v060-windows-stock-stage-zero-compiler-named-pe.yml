@@ -1,12 +1,12 @@
-name: v0.6.0 Windows stage-zero compiler named byte custody only
+name: v0.6.0 Windows stage-zero compiler stock roots phases only
 on:
   push:
-    branches: [ci/v060-windows-stock-stage-zero-compiler-named-custody-20261227]
+    branches: [ci/v060-windows-stock-stage-zero-compiler-stock-roots-phases-20261227]
 permissions:
   contents: read
 jobs:
-  stage-zero-compiler-named-custody:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-custody-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+  stage-zero-compiler-stock-roots:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-stock-roots-phases-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 6
+          fetch-depth: 7
           persist-credentials: false
           submodules: false
           lfs: false
@@ -55,7 +55,7 @@ jobs:
           }
           try{
             Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-custody-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-stock-roots-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
               $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
               $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
@@ -68,43 +68,46 @@ jobs:
               $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
               $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 1fe580c0ba6f4df298d1795234926a95adad1e24'))
-            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '3db6fc82ca2feacb72c72bfe8af8d464483ed717')
-            $prior=(& git rev-parse 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior -ceq '0527ed97347461fa64c6b626ecab8e8045d9c911')
-            $priorTree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorTree -ceq '96f7e439681a81d614d60f84078b0e5adfc622a6')
-            $namedPe=(& git rev-parse 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $namedPe -ceq '7fc708b4c94db9e417df56dfa3852b722ebb3a82')
-            $namedPeTree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $namedPeTree -ceq 'dce53313d26b4620b2083cd9bb95218236525f51')
-            $presence=(& git rev-parse 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $presence -ceq 'fdb6e4d96d3b25d14c9efad28ffe0123e8852497')
-            $presenceTree=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $presenceTree -ceq '1a1c3dd846335d02d2e4aee16e620fbdcfbb53ae')
-            $frozen=(& git rev-parse 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozen -ceq '25940ec4a53b9fc16b681b75ffb31ee156298476')
-            $frozenTree=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $frozenTree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 3ec38f5577bec18819389519240e387e96c07267'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq 'bc9937987a34c2a0b1394a64fb3865b20a6b693b')
+            $ancestor1=(& git rev-parse 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor1 -ceq '1fe580c0ba6f4df298d1795234926a95adad1e24')
+            $ancestor1Tree=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor1Tree -ceq '3db6fc82ca2feacb72c72bfe8af8d464483ed717')
+            $ancestor2=(& git rev-parse 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor2 -ceq '0527ed97347461fa64c6b626ecab8e8045d9c911')
+            $ancestor2Tree=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor2Tree -ceq '96f7e439681a81d614d60f84078b0e5adfc622a6')
+            $ancestor3=(& git rev-parse 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor3 -ceq '7fc708b4c94db9e417df56dfa3852b722ebb3a82')
+            $ancestor3Tree=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor3Tree -ceq 'dce53313d26b4620b2083cd9bb95218236525f51')
+            $ancestor4=(& git rev-parse 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor4 -ceq 'fdb6e4d96d3b25d14c9efad28ffe0123e8852497')
+            $ancestor4Tree=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor4Tree -ceq '1a1c3dd846335d02d2e4aee16e620fbdcfbb53ae')
+            $ancestor5=(& git rev-parse 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor5 -ceq '25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $ancestor5Tree=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor5Tree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
             $delta=[string[]]@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
             $exact=[string[]]@("M`t.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml","M`ttests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1")
             [Array]::Sort($delta,[StringComparer]::Ordinal);[Array]::Sort($exact,[StringComparer]::Ordinal)
             Need ($delta.Length -eq 2 -and ($delta -join [char]10) -ceq ($exact -join [char]10))
-            $cumulative=[string[]]@(& git diff --no-renames --name-status 'HEAD^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
+            $cumulative=[string[]]@(& git diff --no-renames --name-status 'HEAD^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
             $all=[string[]]@("A`t.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml","A`ttests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1","A`t.github/workflows/v060-windows-stock-stage-zero-compiler-presence.yml","A`ttests/native/windows-registry-timing/stock-stage-zero-compiler-presence.ps1")
             [Array]::Sort($cumulative,[StringComparer]::Ordinal);[Array]::Sort($all,[StringComparer]::Ordinal)
             Need ($cumulative.Length -eq 4 -and ($cumulative -join [char]10) -ceq ($all -join [char]10))
             $status=@(& git status --porcelain=v1 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
             $p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests\native\windows-registry-timing\stock-stage-zero-compiler-named-pe.ps1')
-            $blob=(& git rev-parse 'HEAD:tests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq 'f2bbef33a0a7b931fbe6893b36781883b2e8ca4d')
-            $raw=ReadScopedBounded $p 16299 16299;Need ($raw.Length -eq 16299 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq 'b5252d4905548bcd0a43bcaed8b612e2956fd57b80e5ece0c6548e1e90add181')
+            $blob=(& git rev-parse 'HEAD:tests/native/windows-registry-timing/stock-stage-zero-compiler-named-pe.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq '0211f7d66b62b6ac2d065c65962b8d42f882139d')
+            $raw=ReadScopedBounded $p 14078 14078;Need ($raw.Length -eq 14078 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq '59e857042acc90adce334eb1bd20fa7823973e12ec927193075df346d484c5c8')
             $utf=[Text.UTF8Encoding]::new($false,$true);$text=$utf.GetString($raw);Need ([Convert]::ToHexString($utf.GetBytes($text)) -ceq [Convert]::ToHexString($raw))
             $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors);Need ($null -ne $ast -and $errors.Count -eq 0)
-            Need ([Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerNamedPeApproved=\$false$').Count -eq 1 -and [Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerPePureApproved=\$false$').Count -eq 1 -and [Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerNamedCustodyApproved=\$true$').Count -eq 1)
-            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_NAMED_CUSTODY_SOURCE_OK sources=1 ast=1 namedPeOwner=false pureOwner=false custodyOwner=true effects=false')
-          }catch{[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_NAMED_CUSTODY_SOURCE_REFUSED');if($script:readPending){while($true){[Threading.Thread]::Sleep(1000)}};exit 1}
-      - name: Exact fixed four compiler named-byte custody only
+            Need ([Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerNamedPeApproved=\$false$').Count -eq 1 -and [Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerPePureApproved=\$false$').Count -eq 1 -and [Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerNamedCustodyApproved=\$false$').Count -eq 1 -and [Regex]::Matches($text,'(?m)^\$ownerStageZeroCompilerStockRootsApproved=\$true$').Count -eq 1)
+            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_STOCK_ROOTS_SOURCE_OK sources=1 ast=1 namedPeOwner=false pureOwner=false custodyOwner=false rootsOwner=true effects=false')
+          }catch{[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_STOCK_ROOTS_SOURCE_REFUSED');if($script:readPending){while($true){[Threading.Thread]::Sleep(1000)}};exit 1}
+      - name: Exact four stock compiler ancestry roots metadata only
         if: ${{ success() }}
         shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
         run: |-
-          # Fixed four compiler named-byte custody only. No PE parsing, fixture execution, type/ref discovery/import/native/compile/key or product operations.
+          # Four fixed stock compiler ancestry roots metadata/ACL only. No compiler files, PE parsing, fixture execution, type/ref discovery/import/native/compile/key or product operations.
           $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
           $ownerStageZeroCompilerNamedPeApproved=$false
           $ownerStageZeroCompilerPePureApproved=$false
-          $ownerStageZeroCompilerNamedCustodyApproved=$true
-          if($ownerStageZeroCompilerNamedPeApproved -or $ownerStageZeroCompilerPePureApproved -or -not $ownerStageZeroCompilerNamedCustodyApproved){[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_NAMED_CUSTODY_DISABLED');exit 1}
+          $ownerStageZeroCompilerNamedCustodyApproved=$false
+          $ownerStageZeroCompilerStockRootsApproved=$true
+          if($ownerStageZeroCompilerNamedPeApproved -or $ownerStageZeroCompilerPePureApproved -or $ownerStageZeroCompilerNamedCustodyApproved -or -not $ownerStageZeroCompilerStockRootsApproved){[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_STOCK_ROOTS_DISABLED');exit 1}
           function NeedBcl([bool]$ok){if(-not $ok){throw 'bcl-loaded-observation-refused'}}
           function GetFixedBclRoles{
             return ,@('System.Private.CoreLib','System.Management.Automation','System.Security.Cryptography','System.IO.FileSystem.AccessControl','System.Security.AccessControl','System.Security.Principal.Windows')
@@ -112,7 +115,7 @@ jobs:
           function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
             $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
             NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-named-custody-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-stock-roots-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
               $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
               $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-named-pe.yml@'+$env:GITHUB_REF))
@@ -147,101 +150,65 @@ jobs:
             return [pscustomobject]@{category='ok';value=$a}
           }
           function PlainFixedPath([string]$p,[bool]$dir){
-            NeedBcl ($p -and $p.Length -le 512 -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p)
-            $root=[IO.Path]::GetPathRoot($p);NeedBcl ($root -cmatch '\A[A-Z]:\\\z')
-            $ra=[IO.File]::GetAttributes($root);NeedBcl (($ra -band [IO.FileAttributes]::Directory) -and -not ($ra -band [IO.FileAttributes]::ReparsePoint))
+            $script:rootCheckpoint='path-canonical';NeedBcl ($p -and $p.Length -le 512 -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p)
+            $script:rootCheckpoint='drive-root';$root=[IO.Path]::GetPathRoot($p);NeedBcl ($root -cmatch '\A[A-Z]:\\\z')
+            $script:componentOrdinal=0;$script:rootCheckpoint='root-attrs';$ra=[IO.File]::GetAttributes($root);NeedBcl (($ra -band [IO.FileAttributes]::Directory) -and -not ($ra -band [IO.FileAttributes]::ReparsePoint))
             if($p -ceq $root){NeedBcl $dir;return}
             $parts=$p.Substring($root.Length).Split([char]92);$current=$root
             for($i=0;$i -lt $parts.Length;$i++){
-              $leaf=$parts[$i];NeedBcl ($leaf -and $leaf -cnotin @('.','..') -and $leaf -notmatch '[~:*?"<>|]' -and -not $leaf.EndsWith('.') -and -not $leaf.EndsWith(' '))
-              $current=[IO.Path]::Combine($current,$leaf);$a=[IO.File]::GetAttributes($current)
+              $script:componentOrdinal=$i+1;$script:rootCheckpoint='component-grammar';$leaf=$parts[$i];NeedBcl ($leaf -and $leaf -cnotin @('.','..') -and $leaf -notmatch '[~:*?"<>|]' -and -not $leaf.EndsWith('.') -and -not $leaf.EndsWith(' '))
+              $script:rootCheckpoint='component-attrs';$current=[IO.Path]::Combine($current,$leaf);$a=[IO.File]::GetAttributes($current)
               NeedBcl (-not ($a -band [IO.FileAttributes]::ReparsePoint) -and (($a -band [IO.FileAttributes]::Directory) -ne 0) -eq ($i -lt $parts.Length-1 -or $dir))
             }
           }
           function LiveFixed{NeedBcl ([Diagnostics.Stopwatch]::GetTimestamp() -lt $(if($co.retiring){$retireUntil}else{$workUntil}))}
           function TrustedFixedSid([string]$sid){return ($sid -cin @('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'))}
           function FixedStockFacts([string]$p,[bool]$dir,[bool]$drive=$false){
-            AssertFixedStable;LiveFixed;PlainFixedPath $p $dir
-            $i=if($dir){[IO.DirectoryInfo]::new($p)}else{[IO.FileInfo]::new($p)}
-            $i.Refresh();NeedBcl ($i.Exists -and $i.FullName -ceq $p -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
-            $acl=[IO.FileSystemAclExtensions]::GetAccessControl($i)
-            NeedBcl (TrustedFixedSid ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value))
-            $rights=[Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
+            $script:rootCheckpoint='before-root-set';AssertFixedStable;$script:rootCheckpoint='live';LiveFixed;PlainFixedPath $p $dir
+            NeedBcl $dir;$script:rootCheckpoint='item-refresh';$i=[IO.DirectoryInfo]::new($p)
+            $i.Refresh();$script:rootCheckpoint='item-facts';NeedBcl ($i.Exists -and $i.FullName -ceq $p -and -not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
+            $script:rootCheckpoint='acl-get';$acl=[IO.FileSystemAclExtensions]::GetAccessControl($i)
+            $script:rootCheckpoint='acl-owner';NeedBcl (TrustedFixedSid ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value))
+            $script:rootCheckpoint='acl-rights';$rights=[Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
             if(-not $drive){$rights=$rights -bor [Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete}
-            foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
-              if($r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band $rights) -and -not ($r.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){NeedBcl (TrustedFixedSid $r.IdentityReference.Value)}
+            $script:rootCheckpoint='acl-rules-get';foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+              $script:rootCheckpoint='acl-rule';if($r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band $rights) -and -not ($r.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){NeedBcl (TrustedFixedSid $r.IdentityReference.Value)}
             }
-            $size=if($dir){0}else{$i.Length};NeedBcl ($dir -or ($size -gt 0 -and $size -le 134217728))
+            $script:rootCheckpoint='named-facts';$size=0;NeedBcl $dir
             $fact=[pscustomobject]@{path=$p;dir=$dir;bytes=[long]$size;created=$i.CreationTimeUtc;written=$i.LastWriteTimeUtc;attrs=$i.Attributes;acl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Group)}
-            AssertFixedStable;return $fact
+            $script:rootCheckpoint='after-root-set';AssertFixedStable;return $fact
           }
           function FixedFactsEqual($a,$b){return ($a.path -ceq $b.path -and $a.dir -eq $b.dir -and $a.bytes -eq $b.bytes -and $a.created -eq $b.created -and $a.written -eq $b.written -and $a.attrs -eq $b.attrs -and $a.acl -ceq $b.acl)}
           function FixedRootFacts{
-            $items=[Collections.Generic.List[object]]::new()
+            $script:rootCheckpoint='root-array';$items=[Collections.Generic.List[object]]::new()
             foreach($p in @('C:\','C:\Program Files','C:\Program Files\PowerShell','C:\Program Files\PowerShell\7')){
-              $items.Add((FixedStockFacts $p $true ($p -ceq 'C:\')))
+              $script:rootOrdinal=$items.Count+1;$script:componentOrdinal=0;$items.Add((FixedStockFacts $p $true ($p -ceq 'C:\')))
             }
-            return ,$items.ToArray()
+            $script:rootCheckpoint='root-array';return ,$items.ToArray()
           }
           function RecheckFixedRoots{
-            $now=FixedRootFacts;NeedBcl ($now.Count -eq 4 -and $co.roots.Count -eq 4)
-            for($i=0;$i -lt 4;$i++){NeedBcl (FixedFactsEqual $now[$i] $co.roots[$i])}
-            NeedBcl ([Environment]::ProcessPath -ceq $selected)
+            $now=FixedRootFacts;$script:rootCheckpoint='comparison-count';NeedBcl ($now.Count -eq 4 -and $co.roots.Count -eq 4)
+            for($i=0;$i -lt 4;$i++){$script:rootOrdinal=$i+1;$script:rootCheckpoint='compare-facts';NeedBcl (FixedFactsEqual $now[$i] $co.roots[$i])}
+            $script:rootOrdinal=0;$script:componentOrdinal=0;$script:rootCheckpoint='process-path';NeedBcl ([Environment]::ProcessPath -ceq $selected)
           }
           function GetFixedNamedMapRoles{
             return ,@('Microsoft.CodeAnalysis','Microsoft.CodeAnalysis.CSharp','System.Reflection.Metadata','System.Collections.Immutable')
           }
           function SameAssemblySet($before,$after){
-            NeedBcl ($before.Length -gt 0 -and $before.Length -eq $after.Length -and $after.Length -le 512)
-            foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
-            foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+            $script:setStage='before';NeedBcl ($before.Length -gt 0)
+            $script:setStage='count';$script:countDirection='none'
+            if($after.Length -gt 512){$script:countDirection='overcap'}elseif($after.Length -gt $before.Length){$script:countDirection='expanded'}elseif($after.Length -lt $before.Length){$script:countDirection='contracted'}
+            NeedBcl ($before.Length -eq $after.Length)
+            $script:setStage='cap';NeedBcl ($after.Length -le 512)
+            $script:setStage='before-reference';foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+            $script:setStage='after-reference';foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
+            $script:setStage='none'
           }
           function AssertFixedStable{
-            LiveFixed;SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
+            $script:setStage='live-before';LiveFixed;$script:setStage='snapshot';SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());$script:setStage='live-after';LiveFixed;$script:setStage='none'
           }
-          function FixedHashHeld($r){
-            AssertFixedStable;LiveFixed;NeedBcl ($null -ne $r.stream -and $null -ne $r.handle -and -not $r.handle.IsClosed -and -not $r.handle.IsInvalid -and
-              $r.stream.Length -eq $r.facts.bytes -and $r.facts.bytes -gt 0 -and $r.facts.bytes -le 134217728 -and -not $co.hashPending -and $null -eq $co.hash)
-            $co.hashPending=$true;$r.stream.Position=0
-            $co.hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256);AssertFixedStable
-            $buf=[byte[]]::new(65536);$at=0L
-            while($at -lt $r.facts.bytes){LiveFixed;$n=$r.stream.Read($buf,0,[int][Math]::Min($buf.Length,$r.facts.bytes-$at));NeedBcl ($n -gt 0 -and $at -le $r.facts.bytes-$n);$co.hash.AppendData($buf,0,$n);$at+=$n}
-            NeedBcl ($r.stream.ReadByte() -eq -1 -and $r.stream.Length -eq $r.facts.bytes)
-            $sha=[Convert]::ToHexString($co.hash.GetHashAndReset()).ToLowerInvariant();NeedBcl ($sha -cmatch '\A[a-f0-9]{64}\z')
-            AssertFixedStable;$co.hash.Dispose();$co.hash=$null;AssertFixedStable;$co.hashPending=$false
-            return $sha
-          }
-          function HoldFixedMapRole([int]$index){
-            RecheckFixedRoots;NeedBcl (-not $co.pending -and -not $co.hashPending -and $co.held.Count -eq $index -and $index -ge 0 -and $index -lt 4)
-            $p=$base+'\'+$mapNames[$index]+'.dll';$facts=FixedStockFacts $p $false
-            NeedBcl ($facts.bytes -gt 0L -and $facts.bytes -le 134217728L -and $co.total -le 536870912L-$facts.bytes)
-            $r=[pscustomobject]@{facts=$facts;stream=$null;handle=$null;sha=$null}
-            $co.pending=$true;$co.held.Add($r);RecheckFixedRoots;NeedBcl (FixedFactsEqual $facts (FixedStockFacts $p $false))
-            $r.stream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$r.handle=$r.stream.SafeFileHandle;AssertFixedStable
-            $r.sha=FixedHashHeld $r;NeedBcl ($r.sha -cmatch '\A[a-f0-9]{64}\z' -and (FixedFactsEqual $facts (FixedStockFacts $p $false)));RecheckFixedRoots
-            $co.total+=$facts.bytes;$co.pending=$false
-          }
-          function RecheckFixedMapRole([int]$index){
-            NeedBcl (-not $co.pending -and -not $co.hashPending -and $null -eq $co.temp -and $co.held.Count -eq 4 -and $index -ge 0 -and $index -lt 4)
-            $r=$co.held[$index];NeedBcl ($r.facts.path -ceq ($base+'\'+$mapNames[$index]+'.dll'))
-            LiveFixed;RecheckFixedRoots;NeedBcl (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false))
-            NeedBcl ((FixedHashHeld $r) -ceq $r.sha)
-            $co.pending=$true;$co.temp=[pscustomobject]@{facts=$r.facts;stream=$null;handle=$null;sha=$null};RecheckFixedRoots;NeedBcl (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false))
-            $co.temp.stream=[IO.File]::Open($r.facts.path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$co.temp.handle=$co.temp.stream.SafeFileHandle;AssertFixedStable
-            NeedBcl ((FixedHashHeld $co.temp) -ceq $r.sha)
-            NeedBcl (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));RecheckFixedRoots
-            $co.temp.stream.Dispose();NeedBcl ($co.temp.handle.IsClosed);AssertFixedStable
-            RecheckFixedRoots;NeedBcl (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));AssertFixedStable;$co.temp=$null;$co.pending=$false
-          }
-          function CloseFixedMapRole([int]$index){
-            NeedBcl (-not $co.pending -and -not $co.hashPending -and $null -eq $co.temp -and $co.held.Count -eq ($index+1) -and $index -ge 0 -and $index -lt 4)
-            $r=$co.held[$index];NeedBcl ($r.facts.path -ceq ($base+'\'+$mapNames[$index]+'.dll') -and $null -ne $r.handle -and -not $r.handle.IsClosed -and -not $r.handle.IsInvalid)
-            $co.pending=$true;LiveFixed;RecheckFixedRoots;NeedBcl (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false))
-            RecheckFixedRoots;$r.stream.Dispose();NeedBcl ($r.handle.IsClosed);AssertFixedStable
-            LiveFixed;RecheckFixedRoots;NeedBcl (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));RecheckFixedRoots
-            $co.held.RemoveAt($index);$co.pending=$false
-          }
-          $phase='context';$co=[pscustomobject]@{pending=$false;hashPending=$false;hash=$null;temp=$null;held=[Collections.Generic.List[object]]::new();total=0L;roots=$null;retiring=$false}
+          $script:rootPass='none';$script:rootOrdinal=0;$script:componentOrdinal=0;$script:rootCheckpoint='context';$script:setStage='none';$script:countDirection='none'
+          $phase='context';$co=[pscustomobject]@{roots=$null;retiring=$false}
           try{
             $origin=[Diagnostics.Stopwatch]::GetTimestamp();$workUntil=$origin+[long]([Diagnostics.Stopwatch]::Frequency*120);$retireUntil=$origin+[long]([Diagnostics.Stopwatch]::Frequency*150)
             $base='C:\Program Files\PowerShell\7';$selected=[Environment]::ProcessPath;$wrapperPath=$PSCommandPath
@@ -257,33 +224,19 @@ jobs:
             foreach($name in $mapNames){NeedBcl ((FixedAssemblyMetadata $before $name $base).category -ceq 'absent')}
             SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
             AssertFixedStable
-            $phase='stock-roots';$co.roots=FixedRootFacts;RecheckFixedRoots;AssertFixedStable
-            for($i=0;$i -lt 4;$i++){
-              $phase='hold-'+($i+1);HoldFixedMapRole $i;AssertFixedStable
-            }
-            $phase='rehash'
-            for($i=0;$i -lt 4;$i++){
-              $phase='recheck-'+($i+1);RecheckFixedMapRole $i;AssertFixedStable
-            }
-            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies();SameAssemblySet $before $after
-            for($i=0;$i -lt 6;$i++){
-              $fact=FixedAssemblyMetadata $after $fixedAssemblies[$i] $base
-              NeedBcl ($fact.category -ceq 'ok' -and [object]::ReferenceEquals($fact.value,$known[$i]))
-            }
-            foreach($name in $mapNames){NeedBcl ((FixedAssemblyMetadata $after $name $base).category -ceq 'absent')}
-            AssertFixedStable
-            LiveFixed;$co.retiring=$true
-            for($i=3;$i -ge 0;$i--){
-              $phase='retire-'+($i+1);CloseFixedMapRole $i;AssertFixedStable
-            }
-            NeedBcl (-not $co.pending -and -not $co.hashPending -and $null -eq $co.hash -and $null -eq $co.temp -and $co.held.Count -eq 0)
-            RecheckFixedRoots;AssertBclObservationContext $wrapperPath $selected;AssertFixedStable;LiveFixed
-            $phase='receipt'
-            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_NAMED_CUSTODY_COMPLETE runtime=major10 ps=7.6.11 shape='+$shape+' roles=1:ok,2:ok,3:ok,4:ok compilerAbsent=true assemblySetStable=true namedRead=true namedAcl=true heldFreshHash=true managedRetired=true envelope=false pure=false publisher=false assemblyIdentity=false references=false loadedImage=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 0
+            $phase='stock-roots';$script:rootPass='first';$co.roots=FixedRootFacts
+            $script:rootPass='recheck';RecheckFixedRoots
+            $script:rootPass='final';$script:rootOrdinal=0;$script:componentOrdinal=0;$script:rootCheckpoint='final-set';AssertFixedStable
+            $script:rootCheckpoint='receipt'
+            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_STOCK_ROOTS_COMPLETE runtime=major10 ps=7.6.11 shape='+$shape+' roots=4 exactParity=true compilerAbsent=true assemblySetStable=true rootMetadata=true namedRead=false physicalId=false envelope=false pure=false qualification=false publisher=false assemblyIdentity=false references=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 0
           }catch{
-            if($phase -cnotmatch '\A(?:context|assembly-snapshot|stock-roots|hold-[1-4]|rehash|recheck-[1-4]|assembly-readback|retire-[1-4]|receipt)\z'){$phase='context'}
-            $parked=($co.pending -or $co.hashPending -or $null -ne $co.hash -or $null -ne $co.temp -or $co.held.Count -gt 0)
-            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_NAMED_CUSTODY_REFUSED phase='+$phase+' parked='+$parked.ToString().ToLowerInvariant()+' qualification=false envelope=false pure=false publisher=false assemblyIdentity=false references=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false')
-            if($parked){while($true){[Threading.Thread]::Sleep(1000)}}
-            exit 1
+            if($phase -cnotmatch '\A(?:context|assembly-snapshot|stock-roots)\z'){$phase='context'}
+            $pass=$script:rootPass;if($pass -cnotin @('none','first','recheck','final')){$pass='none'}
+            $ordinal=$script:rootOrdinal;if($ordinal -lt 0 -or $ordinal -gt 4){$ordinal=0}
+            $component=$script:componentOrdinal;if($component -lt 0 -or $component -gt 3){$component=0}
+            $cp=$script:rootCheckpoint;if($cp -cnotmatch '\A(?:context|before-root-set|live|path-canonical|drive-root|root-attrs|component-grammar|component-attrs|item-refresh|item-facts|acl-get|acl-owner|acl-rights|acl-rules-get|acl-rule|named-facts|after-root-set|root-array|comparison-count|compare-facts|process-path|final-set|receipt)\z'){$cp='context'}
+            $ss=$script:setStage;if($ss -cnotin @('none','live-before','snapshot','before','count','cap','before-reference','after-reference','live-after')){$ss='none'}
+            $direction=$script:countDirection;if($direction -cnotin @('none','expanded','contracted','overcap')){$direction='none'}
+            $category=if($_.Exception.Message -ceq 'bcl-loaded-observation-refused'){'need'}else{'other'}
+            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_STOCK_ROOTS_REFUSED phase='+$phase+' pass='+$pass+' ordinal='+$ordinal+' component='+$component+' checkpoint='+$cp+' setStage='+$ss+' countDirection='+$direction+' category='+$category+' qualification=false namedRead=false envelope=false pure=false publisher=false assemblyIdentity=false references=false typeLookup=false import=false load=false native=false compile=false providerAdmitted=false codeAdmission=false release=false');exit 1
           }
