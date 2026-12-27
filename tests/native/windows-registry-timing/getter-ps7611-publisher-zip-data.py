@@ -10,9 +10,9 @@ import time
 import urllib.request
 import zlib
 
-OWNER_DATA = True
+OWNER_DATA = False
 REPO = "brucerry/embedded-linux-diagnostic-hub"
-BRANCH = "refs/heads/ci/v060-windows-getter-ps7611-publisher-zip-source-pin-fix-20261227"
+BRANCH = "refs/heads/ci/v060-windows-getter-ps7611-publisher-zip-offline-diagnostic-20261227"
 WORKFLOW = ".github/workflows/v060-windows-registry-timing-provenance.yml"
 HOST = "api.github.com"
 PATH = "/repos/PowerShell/PowerShell/releases/assets/851905300"
@@ -196,32 +196,57 @@ def sample(name=b"a.dll", payload=b"abc", desc=False, deflate=False):
     return local+central+tail
 
 def offline():
+    global PHASE
     now=time.monotonic()+15
+    PHASE="offline-hash"
     need(hashlib.sha256(b"abc").hexdigest()=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    PHASE="offline-crc"
     need(zlib.crc32(b"123456789")==0xcbf43926)
+    index=0
     for desc in (False,True):
         for deflate in (False,True):
+            index+=1
+            PHASE="offline-fixture-build-"+str(index)
             a=sample(desc=desc,deflate=deflate)
+            PHASE="offline-fixture-geometry-"+str(index)
             rows,n=parse_zip(a,now)
+            PHASE="offline-fixture-selected-"+str(index)
             need(n==1 and selected(a,rows["a.dll"],now)==(3,hashlib.sha256(b"abc").hexdigest()))
-    for a in (sample(name=b"../x"),sample(name=b"CON.txt"),sample()+b"x",b"x"+sample()):
+    PHASE="offline-negative-build"
+    for i,a in enumerate((sample(name=b"../x"),sample(name=b"CON.txt"),sample()+b"x",b"x"+sample()),1):
+        PHASE="offline-negative-geometry-"+str(i)
         try:
             parse_zip(a,now)
         except Refused:
             pass
         else:
             raise Refused()
+    PHASE="offline-corrupt-build"
     a=bytearray(sample());a[35]^=1
     try:
-        rows,_=parse_zip(a,now);selected(a,rows["a.dll"],now)
+        PHASE="offline-corrupt-geometry"
+        rows,_=parse_zip(a,now)
+        PHASE="offline-corrupt-selected"
+        selected(a,rows["a.dll"],now)
     except Refused:
         pass
     else:
         raise Refused()
     # Stock platform TLS context capability, not a signed CA or provider proof.
-    need(not any(os.environ.get(k) for k in ("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR")))
+    PHASE="offline-ssl-keylog-env"
+    need(not os.environ.get("SSLKEYLOGFILE"))
+    PHASE="offline-ssl-cert-file-env"
+    need(not os.environ.get("SSL_CERT_FILE"))
+    PHASE="offline-ssl-cert-dir-env"
+    need(not os.environ.get("SSL_CERT_DIR"))
+    PHASE="offline-ssl-context"
     ctx=ssl.create_default_context()
-    need(ctx.verify_mode==ssl.CERT_REQUIRED and ctx.check_hostname and ctx.minimum_version>=ssl.TLSVersion.TLSv1_2)
+    PHASE="offline-ssl-verify"
+    need(ctx.verify_mode==ssl.CERT_REQUIRED)
+    PHASE="offline-ssl-hostname"
+    need(ctx.check_hostname)
+    PHASE="offline-ssl-min-tls"
+    need(ctx.minimum_version>=ssl.TLSVersion.TLSv1_2)
     return ctx
 
 def fetch(ctx,deadline):
@@ -289,7 +314,7 @@ if __name__ == "__main__":
     try:
         main()
     except BaseException:
-        if PHASE not in ("context","offline","owner","route","transport","headers","body","geometry","selected"):
+        if not re.fullmatch(r"(?:context|offline|owner|route|transport|headers|body|geometry|selected|offline-(?:hash|crc|fixture-(?:build|geometry|selected)-[1-4]|negative-(?:build|geometry-[1-4])|corrupt-(?:build|geometry|selected)|ssl-(?:keylog-env|cert-file-env|cert-dir-env|context|verify|hostname|min-tls)))",PHASE):
             PHASE="context"
         print("HUB_GETTER_PS7611_ZIP_REFUSED phase="+PHASE+" signature=false providerAdmitted=false codeAdmission=false release=false")
         sys.exit(1)
