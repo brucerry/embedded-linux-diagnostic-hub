@@ -230,12 +230,97 @@ function CheckOptionalFixedRoslyn{
     if($found.Count -eq 1){NeedPath (-not $found[0].IsDynamic -and $found[0].GetName().Name -ceq $name -and $found[0].Location -ceq $path)}
   }
 }
+function GetGetterV10RecipientDer{
+  $der=[Convert]::FromBase64String('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyoUXp7iKb+x3LO7+HvV+eNO+q9dDNugWAzbPmDDMUetIxY84DBZch7B02S8AzV3dHayMRZiBVWLr8X2kpjwJwayhO0JZCcRs3OKSK00ZQjZZpmyIq3tkiWtPDXbqsmv7Qg1lt2JrwEJ6/W135Q2ydNSDYWTn0ZBT4cyEx9ud86GsAkad3VntR+mXct44K7CqtkGrVBrKfY9vqCfV5v2VOfme/HRKiPWZ7eDwLcmFjWon4wj4DhC+n6SNqTMVWZOhg9Z1jpcWbNYhhvtUa2r5kmDOAqQNZaPFYRvvuNYvpILQGFj/098UE4uLhYMJ69LDz3M933wIjHf453p6sGx1KsxUHJqpJBA+frBvRuYVnTlEz0GeOPbbkLM2yhz2pbA3xY+QsW9rUIt6rA/dKYDbR+MZAci67SdWYSpWtfG6QDkDWIfnqGPyilNR+V+XhHpsvF+HyGZlmVy7MKhbahB2iruP5efrPl9b91qLKLMpoSkngRWZ1O37Slz7UrB/4o5pAgMBAAE=')
+  NeedPath ($der.Length -eq 422 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($der)).ToLowerInvariant() -ceq '7f8fb640c74a62c6f163e2e5931f5ed6b52fb72e22207cdaad66918839a8d179')
+  return ,$der
+}
+function CheckGetterV10RecipientTime{
+  NeedPath ([DateTimeOffset]::UtcNow -lt [DateTimeOffset]::ParseExact('2026-12-28T03:17:58Z','yyyy-MM-ddTHH:mm:ssZ',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal))
+}
+function ParseGetterV10SpkiGeometry([byte[]]$der){
+  NeedPath ($der.Length -eq 422)
+  $prefix='308201a2300d06092a864886f70d01010105000382018f003082018a0282018100'
+  NeedPath ([Convert]::ToHexString($der,0,33).ToLowerInvariant() -ceq $prefix -and
+    ($der[33] -band 128) -ne 0 -and $der[416]%2 -eq 1 -and [Convert]::ToHexString($der,417,5) -ceq '0203010001')
+  $p=[Security.Cryptography.RSAParameters]::new();$p.Modulus=[byte[]]::new(384);$p.Exponent=[byte[]]@(1,0,1)
+  [Buffer]::BlockCopy($der,33,$p.Modulus,0,384)
+  NeedPath ($null -eq $p.D -and $null -eq $p.P -and $null -eq $p.Q -and $null -eq $p.DP -and $null -eq $p.DQ -and $null -eq $p.InverseQ)
+  return $p
+}
+function CheckGetterV10ProviderContext([string]$base){
+  LiveFixed
+  $core=[object].Assembly;$crypto=[Security.Cryptography.AesGcm].Assembly;$rsa=[Security.Cryptography.RSA].Assembly;$automation=[psobject].Assembly
+  NeedPath ([Environment]::Version.Major -eq 10 -and $PSVersionTable.PSVersion.ToString() -ceq '7.6.11' -and
+    [Security.Cryptography.AesGcm]::IsSupported -and [object]::ReferenceEquals($crypto,$rsa) -and
+    $core.Location -ceq ($base+'\System.Private.CoreLib.dll') -and $core.GetName().Version.Major -eq 10 -and
+    $crypto.Location -ceq ($base+'\System.Security.Cryptography.dll') -and $crypto.GetName().Name -ceq 'System.Security.Cryptography' -and $crypto.GetName().Version.Major -eq 10 -and
+    $automation.Location -ceq ($base+'\System.Management.Automation.dll'))
+  $all=[AppDomain]::CurrentDomain.GetAssemblies();NeedPath ($all.Length -le 512)
+  $found=[Collections.Generic.List[Reflection.Assembly]]::new()
+  foreach($entry in $all){if([string]::Equals($entry.GetName().Name,'System.Security.Cryptography',[StringComparison]::OrdinalIgnoreCase)){$found.Add($entry)}}
+  NeedPath ($found.Count -eq 1 -and -not $found[0].IsDynamic -and $found[0].GetName().Name -ceq 'System.Security.Cryptography' -and
+    $found[0].Location -ceq ($base+'\System.Security.Cryptography.dll') -and [object]::ReferenceEquals($found[0],$crypto))
+}
+function RunGetterV10ProviderKat($c,[byte[]]$der,[string]$base){
+  NeedPath ($co.pending -and -not $c.done -and $null -eq $c.rsa -and $null -eq $c.aes)
+  $c.stage='provider-kat-public-spki';LiveFixed
+  $p=ParseGetterV10SpkiGeometry $der
+  $c.stage='provider-kat-rsa-create';LiveFixed
+  $c.rsa=[Security.Cryptography.RSA]::Create()
+  $c.stage='provider-kat-rsa-type';LiveFixed
+  NeedPath ($null -ne $c.rsa -and $c.rsa.GetType().FullName -ceq 'System.Security.Cryptography.RSABCrypt' -and
+    $c.rsa.GetType().Assembly.GetName().Name -ceq 'System.Security.Cryptography' -and $c.rsa.GetType().Assembly.GetName().Version.Major -eq 10 -and
+    $c.rsa.GetType().Assembly.Location -ceq ($base+'\System.Security.Cryptography.dll') -and
+    [object]::ReferenceEquals($c.rsa.GetType().Assembly,[Security.Cryptography.RSA].Assembly))
+  $c.stage='provider-kat-rsa-import';LiveFixed
+  $c.rsa.ImportParameters($p);NeedPath ($c.rsa.KeySize -eq 3072 -and [Convert]::ToHexString($c.rsa.ExportSubjectPublicKeyInfo()) -ceq [Convert]::ToHexString($der))
+  $c.stage='provider-kat-rsa-public';LiveFixed
+  $public=$c.rsa.ExportParameters($false)
+  NeedPath ($null -eq $public.D -and $null -eq $public.P -and $null -eq $public.Q -and $null -eq $public.DP -and $null -eq $public.DQ -and $null -eq $public.InverseQ)
+  $c.stage='provider-kat-rsa-oaep';LiveFixed
+  $pad=[Security.Cryptography.RSAEncryptionPadding]::OaepSHA256
+  NeedPath ($pad.Mode -eq [Security.Cryptography.RSAEncryptionPaddingMode]::Oaep -and $pad.OaepHashAlgorithm.Name -ceq 'SHA256')
+  $c.synthetic=[byte[]]::new(32);$c.trial=$c.rsa.Encrypt($c.synthetic,$pad)
+  NeedPath ($c.trial.Length -eq 384)
+  # Exact official v10 NIST CaseId16, byte array overload, explicit 16-byte tag.
+  $c.stage='provider-kat-aes-create';LiveFixed
+  $c.key=[Convert]::FromHexString('feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308')
+  $c.nonce=[Convert]::FromHexString('cafebabefacedbaddecaf888')
+  $c.plain=[Convert]::FromHexString('d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39')
+  $c.aad=[Convert]::FromHexString('feedfacedeadbeeffeedfacedeadbeefabaddad2')
+  $c.cipher=[byte[]]::new(60);$c.tag=[byte[]]::new(16);$c.out=[byte[]]::new(60)
+  $c.aes=[Security.Cryptography.AesGcm]::new([byte[]]$c.key,16)
+  $c.stage='provider-kat-aes-encrypt';LiveFixed
+  $c.aes.Encrypt([byte[]]$c.nonce,[byte[]]$c.plain,[byte[]]$c.cipher,[byte[]]$c.tag,[byte[]]$c.aad)
+  NeedPath ([Convert]::ToHexString($c.cipher).ToLowerInvariant() -ceq '522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662' -and
+    [Convert]::ToHexString($c.tag).ToLowerInvariant() -ceq '76fc6ece0f4e1768cddf8853bb2d551b')
+  $c.stage='provider-kat-aes-decrypt';LiveFixed
+  $c.aes.Decrypt([byte[]]$c.nonce,[byte[]]$c.cipher,[byte[]]$c.tag,[byte[]]$c.out,[byte[]]$c.aad)
+  NeedPath ([Convert]::ToHexString($c.out) -ceq [Convert]::ToHexString($c.plain))
+  $c.stage='provider-kat-aes-tamper';LiveFixed
+  $c.tag[0]=$c.tag[0] -bxor 1;$caught=$false
+  try{$c.aes.Decrypt([byte[]]$c.nonce,[byte[]]$c.cipher,[byte[]]$c.tag,[byte[]]$c.out,[byte[]]$c.aad)}catch{
+    $caught=$_.Exception -is [Security.Cryptography.AuthenticationTagMismatchException] -or $_.Exception.InnerException -is [Security.Cryptography.AuthenticationTagMismatchException]
+  }
+  NeedPath ($caught)
+  $c.stage='provider-kat-aes-close';LiveFixed
+  $c.aes.Dispose();$c.aes=$null
+  $c.stage='provider-kat-rsa-close';LiveFixed
+  $c.rsa.Dispose();$c.rsa=$null
+  $c.stage='provider-kat-buffer-clear';LiveFixed
+  foreach($k in @('synthetic','trial','key','nonce','plain','aad','cipher','tag','out')){
+    NeedPath ($c.$k -is [byte[]]);[Array]::Clear($c.$k,0,$c.$k.Length);$c.$k=$null
+  }
+  LiveFixed;$c.done=$true
+}
+
 function ParkFixed{while($true){[Threading.Thread]::Sleep(10000);[GC]::KeepAlive($co);[GC]::KeepAlive($holder)}}
-$co=[pscustomobject]@{pending=$false;temp=$null;held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);total=0L;roots=$null}
+$co=[pscustomobject]@{pending=$false;temp=$null;held=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);total=0L;roots=$null;crypto=$null}
 $holder=$null;$phase='context';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*420)
 try{
   NeedPath ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-fixed-process-host-binding-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-v10-provider-kat-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
     $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
@@ -245,10 +330,10 @@ try{
   catch{$v=[pscustomobject]@{shape='unknown';lower=$false;upper=$false;fold=$false;dir=$false;leaf=$false;simple=$false}}
   $runtime=if([Environment]::Version.Major -eq 9){'major9'}elseif([Environment]::Version.Major -eq 10){'major10'}else{'other'}
   $ps=if($PSVersionTable.PSVersion.Major -eq 7 -and $PSVersionTable.PSVersion.Minor -eq 5){'7.5'}elseif($PSVersionTable.PSVersion.Major -eq 7 -and $PSVersionTable.PSVersion.Minor -eq 6){'7.6'}else{'other'}
-  if(-not ($v.lower -or $v.upper)){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'noncandidate'));exit 0}
-  if(-not $repeat){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'text-unstable'));exit 0}
-  if($runtime -cne 'major10' -or $ps -cne '7.6'){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'runtime'));exit 0}
-  if($PSVersionTable.PSVersion.ToString() -cne '7.6.11'){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'patch-unreviewed'));exit 0}
+  if(-not ($v.lower -or $v.upper)){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'noncandidate'));exit 1}
+  if(-not $repeat){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'text-unstable'));exit 1}
+  if($runtime -cne 'major10' -or $ps -cne '7.6'){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'runtime'));exit 1}
+  if($PSVersionTable.PSVersion.ToString() -cne '7.6.11'){[Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $repeat $false $false 'patch-unreviewed'));exit 1}
   $phase='stock-context'
   $base='C:\Program Files\PowerShell\7';$exe=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE'
   $selected=if($v.lower){$exe}else{$upper}
@@ -280,9 +365,10 @@ try{
   $sourceText=$utf.GetString($helper.raw)
   NeedPath ([Regex]::Matches($sourceText,'(?m)^\s*static readonly bool ImageIdentityObservationApproved=true;$').Count -eq 1)
   # Helper's own owner gate remains hard false in this dormant copy.
+  $phase='provider-context';CheckGetterV10ProviderContext $base;CheckGetterV10RecipientTime
   $phase='compiler-roots';$co.roots=FixedRootFacts;RecheckFixedRoots
   $phase='compiler-hold'
-  foreach($name in @('Microsoft.PowerShell.Commands.Utility.dll','System.Management.Automation.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','pwsh.dll','System.Private.CoreLib.dll')){
+  foreach($name in @('Microsoft.PowerShell.Commands.Utility.dll','System.Management.Automation.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','pwsh.dll','System.Private.CoreLib.dll','System.Security.Cryptography.dll')){
     HoldFixedCompiler $name ([IO.Path]::Combine($base,$name))
   }
   $refMap=FixedRefRoster
@@ -328,6 +414,17 @@ try{
   $phase='host-readback-row';$fixedHostRow=$co.held['fixed-host-image']
   $phase='host-readback-facts-equal';NeedPath (FixedFactsEqual $hf $fixedHostRow.facts)
   $phase='host-readback-native-bind';$co.pending=$true;$holder.VerifyBoundHost([long]$fixedHostRow.facts.bytes,[string]$fixedHostRow.sha);$co.pending=$false
+  $phase='provider-kat-precheck';RecheckFixedCompiler $refMap;CheckGetterV10ProviderContext $base;CheckGetterV10RecipientTime
+  NeedPath ($co.held.ContainsKey('System.Security.Cryptography.dll') -and $holder.Observed -and $holder.Outstanding)
+  $co.pending=$true;$holder.VerifyBoundHost([long]$fixedHostRow.facts.bytes,[string]$fixedHostRow.sha);$co.pending=$false
+  $der=GetGetterV10RecipientDer
+  $co.crypto=[pscustomobject]@{stage='provider-kat-init';done=$false;rsa=$null;aes=$null;synthetic=$null;trial=$null;key=$null;nonce=$null;plain=$null;aad=$null;cipher=$null;tag=$null;out=$null}
+  $phase='provider-kat';$co.pending=$true
+  RunGetterV10ProviderKat $co.crypto $der $base
+  NeedPath ($co.crypto.done -and $null -eq $co.crypto.rsa -and $null -eq $co.crypto.aes)
+  $co.pending=$false
+  $phase='provider-kat-postcheck';CheckGetterV10ProviderContext $base;CheckGetterV10RecipientTime
+  $co.pending=$true;$holder.VerifyBoundHost([long]$fixedHostRow.facts.bytes,[string]$fixedHostRow.sha);$co.pending=$false
   $phase='final-readback';RecheckFixedCompiler $refMap
   $again=ReadFixedSource $sourcePath 65536;$wrapperAgain=ReadFixedSource $WrapperPath 65536;$bodyAgain=ReadFixedSource $bodyPath 65536
   NeedPath ($again.bytes -eq $helper.bytes -and $again.sha -ceq $helper.sha -and $wrapperAgain.bytes -eq $wrapper.bytes -and $wrapperAgain.sha -ceq $wrapper.sha -and
@@ -341,9 +438,12 @@ try{
     NeedPath (FixedFactsEqual $r.facts (FixedStockFacts $r.facts.path $false));RecheckFixedRoots;$co.pending=$false
   }
   $co.held.Clear();NeedPath (-not $co.pending -and $null -eq $co.temp -and $holder.Closed -and -not $holder.Outstanding)
-  [Console]::WriteLine((FormatGetterFixedIdentity $v $runtime $ps $true $true $true 'same-file'))
+  $phase='provider-kat-terminal';LiveFixed;CheckGetterV10RecipientTime
+  NeedPath ($co.crypto.done -and $null -eq $co.crypto.rsa -and $null -eq $co.crypto.aes -and $v.shape -cin @('exact-lower','exact-upper-extension'))
+  [Console]::WriteLine('HUB_GETTER_V10_PROVIDER_KAT_COMPLETE runtime=major10 ps=7.6.11 shape='+$v.shape+' sameFileProved=true fullId=true namedHashesEqual=true knownClosed=true rsaType=true rsaPublicOnly=true rsaOaepSHA256=true oaepTrialLength=true aesGcmEncrypt=true aesGcmDecrypt=true aesGcmTamperRefused=true emptyLabel=true crossRuntimeUnwrap=false loadedImage=false signedHost=false providerAdmitted=false node=false npm=false sourceAcquired=false upload=false codeAdmission=false release=false')
   exit 0
 }catch{
+  if($phase -ceq 'provider-kat' -and $null -ne $co.crypto){$phase=$co.crypto.stage}
   if($phase -cnotmatch '\A[a-z-]{1,64}\z'){$phase='unknown'}
   if($phase -ceq 'stock-context'){
     try{[Console]::WriteLine((ObserveStockContextRefusal $v $selected $base $WrapperPath))}catch{[Console]::WriteLine('HUB_GETTER_FIXED_PROCESS_IDENTITY_REFUSED phase=stock-context-vector')}
