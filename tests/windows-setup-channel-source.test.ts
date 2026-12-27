@@ -28,12 +28,33 @@ function ordered(text: string, tokens: readonly string[]) {
     }
 }
 
+test('NSIS source expands only its own plugin directory before extracting or constructing worker paths', () => {
+    const extract = nsi.match(/Function \$\{PREFIX\}ExtractWorker\n([\s\S]*?)\nFunctionEnd/)?.[1];
+    assert.ok(extract);
+    ordered(extract, [
+        'InitPluginsDir',
+        'GetLongPathNameW(w "$PLUGINSDIR"',
+        'StrCpy $HubPluginDir $0',
+        'GetLongPathNameW(w "$HubPluginDir"',
+        'GetShortPathNameW(w "$PLUGINSDIR"',
+        'GetShortPathNameW(w "$HubPluginDir"',
+        'GetFileAttributesW(w "$PLUGINSDIR")',
+        'GetFileAttributesW(w "$HubPluginDir")',
+        'IntOp $2 $1 & 1024',
+        'SetOutPath "$HubPluginDir\\payload"',
+        'File /r ',
+    ]);
+    assert.doesNotMatch(block, /\$PLUGINSDIR/);
+    assert.ok(nsi.includes('WriteUninstaller "$HubPluginDir\\Uninstall Diagnostic Hub.exe"'));
+    assert.ok(block.includes('IntOp $2 $2 + 126'));
+});
+
 test('NSIS source creates a new bounded request channel before each worker call', () => {
     ordered(block, [
         'StrCmp $HubChannelParked 1 workerChannelParked',
         'IntOp $HubCallIndex $HubCallIndex + 1',
         '$HubCallIndex > 1024',
-        'StrCpy $5 "$PLUGINSDIR\\hub-call-$HubCallIndex"',
+        'StrCpy $5 "$HubPluginDir\\hub-call-$HubCallIndex"',
         'StrCpy $HubRequest "$5\\setup-request.ini"',
         'StrCpy $HubResponse "$5\\setup-response.ini"',
         'CreateDirectoryW(w r5, p 0) i.r1',

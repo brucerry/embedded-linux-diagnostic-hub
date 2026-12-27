@@ -25,6 +25,7 @@ VIAddVersionKey "FileVersion" "${FILE_VERSION}"
 VIAddVersionKey "FileDescription" "Current-user Diagnostic Hub setup"
 VIAddVersionKey "LegalCopyright" "Diagnostic Hub contributors"
 
+Var HubPluginDir
 Var HubRequest
 Var HubResponse
 Var HubCallIndex
@@ -188,10 +189,78 @@ FunctionEnd
 !macro WorkerFunctions PREFIX
 Function ${PREFIX}ExtractWorker
   InitPluginsDir
-  SetOutPath "$PLUGINSDIR\payload"
+  ; NSIS can expose its own native plugin directory through an 8.3 alias.
+  ; Expand only that installer-owned path; never normalize a user target or
+  ; weaken the worker's strict canonical-path/ancestor checks.
+  StrCpy $HubPluginDir ""
+  System::Call 'kernel32::GetLongPathNameW(w "$PLUGINSDIR", w .r0, i ${NSIS_MAX_STRLEN}) i.r1'
+  ${If} $1 == 0
+  ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
+    Goto pluginDirectoryFailed
+  ${EndIf}
+  StrLen $2 $0
+  StrCmp $2 $1 +2
+  Goto pluginDirectoryFailed
+  StrCpy $HubPluginDir $0
+  IntOp $2 $1 + 32
+  ${If} $2 >= ${NSIS_MAX_STRLEN}
+    Goto pluginDirectoryFailed
+  ${EndIf}
+  StrCpy $2 $HubPluginDir 2 1
+  StrCmpS $2 ":\" +2
+  Goto pluginDirectoryFailed
+  ; Re-expand the long spelling and require exact stable text.
+  System::Call 'kernel32::GetLongPathNameW(w "$HubPluginDir", w .r0, i ${NSIS_MAX_STRLEN}) i.r1'
+  StrLen $2 $0
+  ${If} $1 == 0
+  ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
+  ${OrIf} $1 != $2
+    Goto pluginDirectoryFailed
+  ${EndIf}
+  StrCmpS $0 $HubPluginDir +2
+  Goto pluginDirectoryFailed
+  ; Both names must resolve to the same short-path spelling (which may itself
+  ; be long where short names are disabled) and the same plain-directory flags.
+  ; This is named-path equivalence, not a hostile-namespace/physical hold claim.
+  System::Call 'kernel32::GetShortPathNameW(w "$PLUGINSDIR", w .r0, i ${NSIS_MAX_STRLEN}) i.r1'
+  StrLen $2 $0
+  ${If} $1 == 0
+  ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
+  ${OrIf} $1 != $2
+    Goto pluginDirectoryFailed
+  ${EndIf}
+  StrCpy $3 $0
+  System::Call 'kernel32::GetShortPathNameW(w "$HubPluginDir", w .r0, i ${NSIS_MAX_STRLEN}) i.r1'
+  StrLen $2 $0
+  ${If} $1 == 0
+  ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
+  ${OrIf} $1 != $2
+    Goto pluginDirectoryFailed
+  ${EndIf}
+  StrCmp $0 $3 +2
+  Goto pluginDirectoryFailed
+  System::Call 'kernel32::GetFileAttributesW(w "$PLUGINSDIR") i.r0'
+  System::Call 'kernel32::GetFileAttributesW(w "$HubPluginDir") i.r1'
+  StrCmp $0 -1 pluginDirectoryFailed
+  StrCmp $1 -1 pluginDirectoryFailed
+  StrCmp $0 $1 +2
+  Goto pluginDirectoryFailed
+  IntOp $2 $1 & 16
+  StrCmp $2 16 +2
+  Goto pluginDirectoryFailed
+  IntOp $2 $1 & 1024
+  StrCmp $2 0 +2
+  Goto pluginDirectoryFailed
+  ; All worker paths are expanded from this same canonical plugin directory.
+  SetOutPath "$HubPluginDir\payload"
   File /r "${PAYLOAD_DIR}\*"
-  StrCpy $HubRequest "$PLUGINSDIR\setup-request.ini"
-  StrCpy $HubResponse "$PLUGINSDIR\setup-response.ini"
+  StrCpy $HubRequest "$HubPluginDir\setup-request.ini"
+  StrCpy $HubResponse "$HubPluginDir\setup-response.ini"
+  Return
+pluginDirectoryFailed:
+  MessageBox MB_OK|MB_ICONSTOP "Setup could not resolve its private worker directory. (HUB-SETUP-CHANNEL-PATH)"
+  SetErrorLevel 64
+  Quit
 FunctionEnd
 
 Function ${PREFIX}CallWorker
@@ -207,11 +276,11 @@ Function ${PREFIX}CallWorker
   ${OrIf} $HubCallIndex > 1024
     Goto requestDirectoryFailed
   ${EndIf}
-  StrLen $1 "$PLUGINSDIR"
+  StrLen $1 "$HubPluginDir"
   StrLen $2 "$HubCallIndex"
   IntOp $2 $2 + $1
   IntOp $2 $2 + 10
-  StrCpy $5 "$PLUGINSDIR\hub-call-$HubCallIndex"
+  StrCpy $5 "$HubPluginDir\hub-call-$HubCallIndex"
   StrLen $1 $5
   StrCmp $1 $2 +2
   Goto requestDirectoryFailed
@@ -295,7 +364,7 @@ Function ${PREFIX}CallWorker
     Goto requestLengthFailed
   ${EndIf}
   IntOp $2 $2 + $4
-  StrLen $1 "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
+  StrLen $1 "$HubPluginDir\Uninstall Diagnostic Hub.exe"
   IntOp $4 $1 + 14
   ${If} $4 > 1022
     Goto requestLengthFailed
@@ -327,7 +396,7 @@ Function ${PREFIX}CallWorker
   IfErrors requestWriteFailed
   FileWriteUTF16LE $0 "launch=$HubLaunch$\r$\n"
   IfErrors requestWriteFailed
-  FileWriteUTF16LE $0 "uninstaller=$PLUGINSDIR\Uninstall Diagnostic Hub.exe$\r$\n"
+  FileWriteUTF16LE $0 "uninstaller=$HubPluginDir\Uninstall Diagnostic Hub.exe$\r$\n"
   IfErrors requestWriteFailed
   System::Call 'kernel32::FlushFileBuffers(p r0) i.r1'
   StrCmp $1 0 requestWriteFailed
@@ -386,7 +455,7 @@ Function ${PREFIX}CallWorker
   ClearErrors
   FileReadUTF16LE $0 $1
   IfErrors requestReadFailed
-  StrCmpS $1 "uninstaller=$PLUGINSDIR\Uninstall Diagnostic Hub.exe$\r$\n" +2
+  StrCmpS $1 "uninstaller=$HubPluginDir\Uninstall Diagnostic Hub.exe$\r$\n" +2
   Goto requestReadFailed
   StrCpy $1 -1
   FileSeek $0 0 CUR $1
@@ -430,10 +499,21 @@ workerEnvironmentReady:
   Goto requestDirectoryFailed
   StrCmp $4 2 +2
   Goto requestDirectoryFailed
+  ; Bound the fully expanded command before NSIS can truncate it.
+  StrLen $1 $HubPluginDir
+  IntOp $2 $1 * 2
+  StrLen $1 $HubRequest
+  IntOp $2 $2 + $1
+  StrLen $1 $HubResponse
+  IntOp $2 $2 + $1
+  IntOp $2 $2 + 126
+  ${If} $2 >= ${NSIS_MAX_STRLEN}
+    Goto requestLengthFailed
+  ${EndIf}
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
   ClearErrors
-  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+  ExecWait '$\"$HubPluginDir\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$HubPluginDir\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
   IfErrors workerLaunchFailed
   StrCpy $3 $0
   ; Distinguish an absent/malformed response from a reported worker refusal.
@@ -624,7 +704,7 @@ Function .onInit
     StrCpy $INSTDIR "$HubObserverInstallRoot"
   ${EndIf}
   Call ExtractWorker
-  WriteUninstaller "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
+  WriteUninstaller "$HubPluginDir\Uninstall Diagnostic Hub.exe"
 FunctionEnd
 
 Function LocationCreate

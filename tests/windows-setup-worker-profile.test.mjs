@@ -12,7 +12,7 @@ test('both NSIS modes run their worker bootstrap inside the private extraction',
     assert.equal(rows.length, 1);
     assert.ok(
         rows[0].includes(
-            String.raw`--user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker`,
+            String.raw`--user-data-dir=$\"$HubPluginDir\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker`,
         ),
     );
     assert.ok(
@@ -21,7 +21,7 @@ test('both NSIS modes run their worker bootstrap inside the private extraction',
     assert.match(nsi, /!insertmacro WorkerFunctions ""\n!insertmacro WorkerFunctions "un\."/);
     assert.match(
         nsi,
-        /Function \$\{PREFIX\}ExtractWorker\n  InitPluginsDir\n  SetOutPath "\$PLUGINSDIR\\payload"/,
+        /Function \$\{PREFIX\}ExtractWorker\n  InitPluginsDir[\s\S]*?SetOutPath "\$HubPluginDir\\payload"/,
     );
 });
 
