@@ -1,0 +1,140 @@
+name: MicroLZMA public RFC7516 vector direct response classification
+on:
+    push:
+        branches: [ci/v060-mlz-cloud-public-vector-response-20261228]
+permissions:
+    contents: read
+jobs:
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.repository_id == '1405501450' &&
+            github.actor == 'brucerry' &&
+            toJSON(github.event.repository.private) == 'false' &&
+            toJSON(github.event.created) == 'true' &&
+            toJSON(github.event.deleted) == 'false' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.event.after == github.sha &&
+            github.ref == 'refs/heads/ci/v060-mlz-cloud-public-vector-response-20261228' &&
+            github.run_attempt == 1 &&
+            true
+        runs-on: ubuntu-22.04
+        timeout-minutes: 3
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify exact public RFC7516 vector source only
+              id: validate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  test "$GITHUB_REPOSITORY_ID" = 1405501450
+                  test "$GITHUB_ACTOR" = brucerry
+                  test "$GITHUB_REF" = refs/heads/ci/v060-mlz-cloud-public-vector-response-20261228
+                  test "$GITHUB_EVENT_NAME" = push
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$RUNNER_ENVIRONMENT" = github-hosted
+                  test "$RUNNER_OS" = Linux
+                  test "$RUNNER_ARCH" = X64
+                  test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-mlz-cloud-public-vector-response.yml@refs/heads/ci/v060-mlz-cloud-public-vector-response-20261228'
+                  test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+                  test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+                  test -z "$(/usr/bin/git ls-tree HEAD^ -- .github/workflows/v060-mlz-cloud-public-vector-response.yml tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)"
+                  /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-mlz-cloud-public-vector-response.yml\n' 'A\ttests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin\n')
+                  # Public immutable encrypted-key octets from RFC7516 Appendix A.1.3.
+                  # Published vector uses default RSA-OAEP (SHA-1), no decryption or crypto admission.
+                  cipher_sha='c3a2c76809794d763fa4a0e1862801e96b577e03f0e5866b16554d872fa3ca31'
+                  cipher_git='b3e3cc1848fde499a32c11f5add01f200bcff5c6'
+                  true
+                  test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)" = "$(printf '100644 blob %s\ttests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin' "$cipher_git")"
+                  export LC_ALL=C TZ=UTC
+                  cipher_identity() {
+                    test "$GITHUB_WORKSPACE" = /home/runner/work/embedded-linux-diagnostic-hub/embedded-linux-diagnostic-hub || return 1
+                    test "$PWD" = "$GITHUB_WORKSPACE" && test "$(pwd -P)" = "$GITHUB_WORKSPACE" || return 1
+                    for ancestor in / /home /home/runner /home/runner/work /home/runner/work/embedded-linux-diagnostic-hub "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/tests" "$GITHUB_WORKSPACE/tests/fixtures" "$GITHUB_WORKSPACE/tests/fixtures/v060-microlzma-verifier"; do
+                      test -d "$ancestor" && test ! -L "$ancestor" || return 1
+                    done
+                    test -f 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin' && test ! -L 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin' || return 1
+                    test "$(/usr/bin/stat -c '%h' 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin')" -eq 1 || return 1
+                    local ident
+                    ident=$(/usr/bin/stat -c '%d:%i:%s:%f:%u:%g:%h:%y:%z' 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin') || return 1
+                    [[ "$ident" =~ ^[0-9]+:[0-9]+:256:[a-f0-9]+:[0-9]+:[0-9]+:1:[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\ \+0000:[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\ \+0000$ ]] || return 1
+                    printf '%s\n' "$ident"
+                  }
+                  identity=$(cipher_identity)
+                  test "$(cipher_identity)" = "$identity"
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)" = "$cipher_git"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin | cut -d' ' -f1)" = "$cipher_sha"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)" -eq 256
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-mlz-cloud-public-vector-response.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-mlz-cloud-public-vector-response.yml)"
+                  test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-mlz-cloud-public-vector-response.yml | cut -d' ' -f1)" = 100644
+                  test "$(cipher_identity)" = "$identity"
+                  printf 'cipher_identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
+                  printf 'HUB_MLZ_PUBLIC_VECTOR_OK bytes=256 sha256=%s publicVectorOnly=true hostedCryptoExecuted=false decrypted=false releaseAcceptance=false\n' "$cipher_sha"
+            - name: Immediate exact public vector recheck only
+              shell: bash
+              env:
+                  EXPECTED_CIPHER_IDENTITY: ${{ steps.validate.outputs.cipher_identity }}
+              run: |
+                  set -euo pipefail
+                  # Exact same public vector immediately before its sole upload.
+                  cipher_sha='c3a2c76809794d763fa4a0e1862801e96b577e03f0e5866b16554d872fa3ca31'
+                  cipher_git='b3e3cc1848fde499a32c11f5add01f200bcff5c6'
+                  true
+                  export LC_ALL=C TZ=UTC
+                  cipher_identity() {
+                    test "$GITHUB_WORKSPACE" = /home/runner/work/embedded-linux-diagnostic-hub/embedded-linux-diagnostic-hub || return 1
+                    test "$PWD" = "$GITHUB_WORKSPACE" && test "$(pwd -P)" = "$GITHUB_WORKSPACE" || return 1
+                    for ancestor in / /home /home/runner /home/runner/work /home/runner/work/embedded-linux-diagnostic-hub "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/tests" "$GITHUB_WORKSPACE/tests/fixtures" "$GITHUB_WORKSPACE/tests/fixtures/v060-microlzma-verifier"; do
+                      test -d "$ancestor" && test ! -L "$ancestor" || return 1
+                    done
+                    test -f 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin' && test ! -L 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin' || return 1
+                    test "$(/usr/bin/stat -c '%h' 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin')" -eq 1 || return 1
+                    local ident
+                    ident=$(/usr/bin/stat -c '%d:%i:%s:%f:%u:%g:%h:%y:%z' 'tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin') || return 1
+                    [[ "$ident" =~ ^[0-9]+:[0-9]+:256:[a-f0-9]+:[0-9]+:[0-9]+:1:[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\ \+0000:[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}\ \+0000$ ]] || return 1
+                    printf '%s\n' "$ident"
+                  }
+                  identity=$(cipher_identity)
+                  test "$identity" = "$EXPECTED_CIPHER_IDENTITY"
+                  test "$(cipher_identity)" = "$identity"
+                  test -z "$(/usr/bin/git status --porcelain --untracked-files=no)"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test -z "$(/usr/bin/git ls-tree HEAD^ -- .github/workflows/v060-mlz-cloud-public-vector-response.yml tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)" = "$cipher_git"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(sha256sum tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin | cut -d' ' -f1)" = "$cipher_sha"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(wc -c < tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin)" -eq 256
+                  test "$(cipher_identity)" = "$identity"
+                  test "$(cipher_identity)" = "$identity"
+                  printf 'HUB_MLZ_PUBLIC_VECTOR_RECHECK bytes=256 sha256=%s\n' "$cipher_sha"
+            - name: Sole public immutable vector artifact
+              if: ${{ true }}
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                  name: hub-mlz-cloud-public-vector-response-v1
+                  path: tests/fixtures/v060-microlzma-verifier/rfc7516-a1-3-encrypted-key.bin
+                  if-no-files-found: error
+                  retention-days: 1
+                  compression-level: 0
+                  overwrite: false
