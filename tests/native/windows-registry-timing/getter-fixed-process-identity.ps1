@@ -235,7 +235,7 @@ $co=[pscustomobject]@{pending=$false;temp=$null;held=[Collections.Generic.Dictio
 $holder=$null;$phase='context';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*420)
 try{
   NeedPath ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-fixed-process-shell-context-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-fixed-process-host-binding-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
     $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
@@ -322,12 +322,12 @@ try{
   $holder=[Activator]::CreateInstance($root);NeedPath ($null -ne $holder)
   $holder.Observe();NeedPath ($holder.Observed -and $holder.Outstanding)
   $co.pending=$false
-  $phase='host-readback';$hf=FixedStockFacts $exe $false
+  $phase='host-readback-facts';$hf=FixedStockFacts $exe $false
   # Separate fixed host-named read-only hold with exact provider root/ACL.
-  HoldFixedCompiler 'fixed-host-image' $exe
-  $host=$co.held['fixed-host-image']
-  NeedPath (FixedFactsEqual $hf $host.facts)
-  $co.pending=$true;$holder.VerifyBoundHost([long]$host.facts.bytes,[string]$host.sha);$co.pending=$false
+  $phase='host-readback-hold';HoldFixedCompiler 'fixed-host-image' $exe
+  $phase='host-readback-row';$fixedHostRow=$co.held['fixed-host-image']
+  $phase='host-readback-facts-equal';NeedPath (FixedFactsEqual $hf $fixedHostRow.facts)
+  $phase='host-readback-native-bind';$co.pending=$true;$holder.VerifyBoundHost([long]$fixedHostRow.facts.bytes,[string]$fixedHostRow.sha);$co.pending=$false
   $phase='final-readback';RecheckFixedCompiler $refMap
   $again=ReadFixedSource $sourcePath 65536;$wrapperAgain=ReadFixedSource $WrapperPath 65536;$bodyAgain=ReadFixedSource $bodyPath 65536
   NeedPath ($again.bytes -eq $helper.bytes -and $again.sha -ceq $helper.sha -and $wrapperAgain.bytes -eq $wrapper.bytes -and $wrapperAgain.sha -ceq $wrapper.sha -and
