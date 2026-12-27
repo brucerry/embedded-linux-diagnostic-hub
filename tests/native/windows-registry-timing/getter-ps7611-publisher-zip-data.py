@@ -10,9 +10,9 @@ import time
 import urllib.request
 import zlib
 
-OWNER_DATA = False
+OWNER_DATA = True
 REPO = "brucerry/embedded-linux-diagnostic-hub"
-BRANCH = "refs/heads/ci/v060-windows-getter-ps7611-publisher-zip-offline-diagnostic-20261227"
+BRANCH = "refs/heads/ci/v060-windows-getter-ps7611-publisher-zip-tls12-20261227"
 WORKFLOW = ".github/workflows/v060-windows-registry-timing-provenance.yml"
 HOST = "api.github.com"
 PATH = "/repos/PowerShell/PowerShell/releases/assets/851905300"
@@ -245,11 +245,28 @@ def offline():
     need(ctx.verify_mode==ssl.CERT_REQUIRED)
     PHASE="offline-ssl-hostname"
     need(ctx.check_hostname)
+    PHASE="offline-ssl-min-class"
+    before_min=ctx.minimum_version
+    low=(ssl.TLSVersion.MINIMUM_SUPPORTED,ssl.TLSVersion.SSLv3,ssl.TLSVersion.TLSv1,ssl.TLSVersion.TLSv1_1)
+    high=(ssl.TLSVersion.TLSv1_2,ssl.TLSVersion.TLSv1_3)
+    need(before_min in low+high)
+    expected=ssl.TLSVersion.TLSv1_2 if before_min in low else before_min
+    PHASE="offline-ssl-min-snapshot"
+    before=(ctx.options,ctx.maximum_version,ctx.security_level,ctx.protocol,ctx.verify_flags,ctx.verify_mode,ctx.check_hostname)
+    need(before[3]==ssl.PROTOCOL_TLS_CLIENT and before[5]==ssl.CERT_REQUIRED and before[6])
+    PHASE="offline-ssl-max"
+    need(before[1]==ssl.TLSVersion.MAXIMUM_SUPPORTED or (before[1] in high and before[1]>=expected))
+    if before_min in low:
+        PHASE="offline-ssl-strengthen"
+        ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     PHASE="offline-ssl-min-tls"
-    need(ctx.minimum_version>=ssl.TLSVersion.TLSv1_2)
-    return ctx
+    need(ctx.minimum_version==expected and ctx.minimum_version>=ssl.TLSVersion.TLSv1_2)
+    PHASE="offline-ssl-parity"
+    need((ctx.options,ctx.maximum_version,ctx.security_level,ctx.protocol,ctx.verify_flags,ctx.verify_mode,ctx.check_hostname)==before)
+    need(ctx.verify_mode==ssl.CERT_REQUIRED and ctx.check_hostname)
+    return ctx,expected,before
 
-def fetch(ctx,deadline):
+def fetch(ctx,expected_min,protected_before,deadline):
     global PHASE
     PHASE="route"
     # Normal runner route only. Do not clear/override proxy or TLS env. Refuse
@@ -257,7 +274,8 @@ def fetch(ctx,deadline):
     need(not any(k.lower().endswith("_proxy") and bool(v) for k,v in os.environ.items()))
     need(not urllib.request.getproxies())
     need(not any(os.environ.get(k) for k in ("GITHUB_TOKEN","GH_TOKEN","GITHUB_PAT","SSLKEYLOGFILE")))
-    need(ctx.verify_mode==ssl.CERT_REQUIRED and ctx.check_hostname)
+    need(ctx.verify_mode==ssl.CERT_REQUIRED and ctx.check_hostname and ctx.minimum_version in (ssl.TLSVersion.TLSv1_2,ssl.TLSVersion.TLSv1_3))
+    need(ctx.minimum_version==expected_min and (ctx.options,ctx.maximum_version,ctx.security_level,ctx.protocol,ctx.verify_flags,ctx.verify_mode,ctx.check_hostname)==protected_before)
     PHASE="transport"
     c=None;r=None
     try:
@@ -289,14 +307,14 @@ def main():
     context()
     need(sys.argv[1:] in (["--pure"],["--data"]))
     PHASE="offline"
-    ctx=offline()
+    ctx,expected_min,protected_before=offline()
     if sys.argv[1:] == ["--pure"]:
-        print("HUB_GETTER_PS7611_ZIP_PURE_OK platformStock=true sslContext=true zipSynthetic=true network=false qualification=false")
+        print("HUB_GETTER_PS7611_ZIP_PURE_OK platformStock=true sslContext=true tlsMinimumConfigured=true zipSynthetic=true network=false qualification=false")
         return
     PHASE="owner"
     need(OWNER_DATA)
     deadline=time.monotonic()+240
-    archive=fetch(ctx,deadline)
+    archive=fetch(ctx,expected_min,protected_before,deadline)
     PHASE="geometry"
     rows,n=parse_zip(archive,deadline)
     PHASE="selected"
@@ -314,7 +332,7 @@ if __name__ == "__main__":
     try:
         main()
     except BaseException:
-        if not re.fullmatch(r"(?:context|offline|owner|route|transport|headers|body|geometry|selected|offline-(?:hash|crc|fixture-(?:build|geometry|selected)-[1-4]|negative-(?:build|geometry-[1-4])|corrupt-(?:build|geometry|selected)|ssl-(?:keylog-env|cert-file-env|cert-dir-env|context|verify|hostname|min-tls)))",PHASE):
+        if not re.fullmatch(r"(?:context|offline|owner|route|transport|headers|body|geometry|selected|offline-(?:hash|crc|fixture-(?:build|geometry|selected)-[1-4]|negative-(?:build|geometry-[1-4])|corrupt-(?:build|geometry|selected)|ssl-(?:keylog-env|cert-file-env|cert-dir-env|context|verify|hostname|min-class|min-snapshot|max|strengthen|min-tls|parity)))",PHASE):
             PHASE="context"
         print("HUB_GETTER_PS7611_ZIP_REFUSED phase="+PHASE+" signature=false providerAdmitted=false codeAdmission=false release=false")
         sys.exit(1)
