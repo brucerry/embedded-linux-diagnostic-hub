@@ -1,12 +1,12 @@
 name: v0.6.0 Windows official build-input provenance conditional data-only preflight
 on:
   push:
-    branches: [ci/v060-windows-getter-rsa-public-math-kat-20261227]
+    branches: [ci/v060-windows-getter-rsa-public-math-snapshot-diagnostic-20261227]
 permissions:
   contents: read
 jobs:
   provenance-source:
-    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-getter-rsa-public-math-kat-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-getter-rsa-public-math-snapshot-diagnostic-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 60
+          fetch-depth: 61
           persist-credentials: false
           submodules: false
           lfs: false
@@ -25,7 +25,7 @@ jobs:
           function Need([bool]$ok){if(-not $ok){throw 'provenance-source-refused'}}
           try{
             Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-rsa-public-math-kat-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-rsa-public-math-snapshot-diagnostic-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
               $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
               $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
@@ -35,125 +35,127 @@ jobs:
               $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
               $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
             $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
-            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 0ef25bda7b49a85098c1e3dc86a11f5f09cb25f3'))
-            $ancestor0=(& git rev-list --parents -n 1 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor0 -ceq '0ef25bda7b49a85098c1e3dc86a11f5f09cb25f3 2cd2fadc8c88ca685c4f6cee964df9989e452255')
-            $tree0=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree0 -ceq '3f1aadbe270f4c5b47245559f1c9ba20026959b8')
-            $ancestor1=(& git rev-list --parents -n 1 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor1 -ceq '2cd2fadc8c88ca685c4f6cee964df9989e452255 3395af7849f2ef6905d0ea72347aa41806391b7d')
-            $tree1=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree1 -ceq '69aa5a87110456de3fa0b988d4ce9ac1624c93ec')
-            $ancestor2=(& git rev-list --parents -n 1 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor2 -ceq '3395af7849f2ef6905d0ea72347aa41806391b7d d7bab7722faeb1b559e4d7a09d7fe12608d5b026')
-            $tree2=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree2 -ceq '664b48a3f1ec6912d00a3905d817b58b6e07aa35')
-            $ancestor3=(& git rev-list --parents -n 1 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor3 -ceq 'd7bab7722faeb1b559e4d7a09d7fe12608d5b026 0690795065b8849041194e3327e5b55d5db78117')
-            $tree3=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree3 -ceq '98748cdb530e8ddfdeddb069f891ca0d6955b92a')
-            $ancestor4=(& git rev-list --parents -n 1 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor4 -ceq '0690795065b8849041194e3327e5b55d5db78117 ffb1121600568e93ad68fd932fa93b66234563ad')
-            $tree4=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree4 -ceq '0b0f985eb0e5baa751369536e8ff4ab356d3b737')
-            $ancestor5=(& git rev-list --parents -n 1 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor5 -ceq 'ffb1121600568e93ad68fd932fa93b66234563ad 4cfab1c722e03e256e0da5bad4a9b665d92bfe6a')
-            $tree5=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree5 -ceq 'b4eacac86377b70f833cf54501819687c9a3e665')
-            $ancestor6=(& git rev-list --parents -n 1 'HEAD^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor6 -ceq '4cfab1c722e03e256e0da5bad4a9b665d92bfe6a 4e603b37fa786cd36d3a505aa87152c37765a1b7')
-            $tree6=(& git rev-parse 'HEAD^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree6 -ceq '2e80a6961af8f67f7c71f9818f2e48b67aaf8f93')
-            $ancestor7=(& git rev-list --parents -n 1 'HEAD^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor7 -ceq '4e603b37fa786cd36d3a505aa87152c37765a1b7 f6d37bc747fcc2517451eafc77fee2a8d50ac257')
-            $tree7=(& git rev-parse 'HEAD^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree7 -ceq '0e81a92a1eec6c96f1554b3a37174ed809ca89db')
-            $ancestor8=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor8 -ceq 'f6d37bc747fcc2517451eafc77fee2a8d50ac257 9cf4c0d1b58d12a63c994df27dc4960a26c49333')
-            $tree8=(& git rev-parse 'HEAD^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree8 -ceq 'b15fca965b806851ef2e91ba06066844c03b2f7d')
-            $ancestor9=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor9 -ceq '9cf4c0d1b58d12a63c994df27dc4960a26c49333 c3e71154c044f2603c93da03914fd9f41c75c2fc')
-            $tree9=(& git rev-parse 'HEAD^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree9 -ceq 'c8b2c6fd4e59636f27a5c1aa5f461c61c4a50742')
-            $ancestor10=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor10 -ceq 'c3e71154c044f2603c93da03914fd9f41c75c2fc e71534a2f9a0a83db46a1e12ef8316e48abf2617')
-            $tree10=(& git rev-parse 'HEAD^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree10 -ceq 'a537f4171dbc128371626fd5f01d3aec5edca21d')
-            $ancestor11=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor11 -ceq 'e71534a2f9a0a83db46a1e12ef8316e48abf2617 14faf8797ec70aacc7a4ed6e7c9bb3f5d0e69f9c')
-            $tree11=(& git rev-parse 'HEAD^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree11 -ceq '5bd8ace4989e57790c5699821dc6635c3208a7ad')
-            $ancestor12=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor12 -ceq '14faf8797ec70aacc7a4ed6e7c9bb3f5d0e69f9c ab242bb1e9c7768f00965e349eac210c4ec50588')
-            $tree12=(& git rev-parse 'HEAD^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree12 -ceq 'e94ee636473199118840fa1887b4dd77fdd33993')
-            $ancestor13=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor13 -ceq 'ab242bb1e9c7768f00965e349eac210c4ec50588 c185be44223375cfc6f02f4cf9249b8c78019845')
-            $tree13=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree13 -ceq '79d44384088a3bae3d618e2d9b0d27f07342fe4b')
-            $ancestor14=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor14 -ceq 'c185be44223375cfc6f02f4cf9249b8c78019845 b8587dfa91580714b9400cfffc2a46a82831c3df')
-            $tree14=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree14 -ceq '30ea97041ef60e4fcdcae432f8a80d83b1650006')
-            $ancestor15=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor15 -ceq 'b8587dfa91580714b9400cfffc2a46a82831c3df da212fdfff4e6beed0c8074a5a39efec7bf077cd')
-            $tree15=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree15 -ceq 'c5e77ce505ca578454ba56d26d2a83802b8dcfb0')
-            $ancestor16=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor16 -ceq 'da212fdfff4e6beed0c8074a5a39efec7bf077cd c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5')
-            $tree16=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree16 -ceq '945a3e3d83f4ed5632f7a38e00321f4c530cfdcc')
-            $ancestor17=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor17 -ceq 'c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5 a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e')
-            $tree17=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree17 -ceq 'e9d7e5beac0a51b28d8082ee6680810692aa287b')
-            $ancestor18=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor18 -ceq 'a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e ecbe38323599941faa4c06ec5f1c805b0d4fe078')
-            $tree18=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree18 -ceq '5ff83b4eab6612a5138208b9e90aa1d908b10b8b')
-            $ancestor19=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor19 -ceq 'ecbe38323599941faa4c06ec5f1c805b0d4fe078 c9f704cac051212a16dfe67320b64e06885cf4a7')
-            $tree19=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree19 -ceq 'b91bc3d6c9ee2bf547dc5da21668ea39e0a75cc0')
-            $ancestor20=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor20 -ceq 'c9f704cac051212a16dfe67320b64e06885cf4a7 b39b6d372c9702b75c7186522556cdf4bbb984eb')
-            $tree20=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree20 -ceq '228780f18d1b3a8a9511d9144d3e18b955490bf8')
-            $ancestor21=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor21 -ceq 'b39b6d372c9702b75c7186522556cdf4bbb984eb 41e78ec461b117264abfada825a13568a6ee11a2')
-            $tree21=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree21 -ceq '254c6860fc71444b146df13ccc19d87c582630fd')
-            $ancestor22=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor22 -ceq '41e78ec461b117264abfada825a13568a6ee11a2 94e319ade3c31c14bee3acfedce3ae201d2573da')
-            $tree22=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree22 -ceq 'e8e49cc1ef03e3519d83468cb448f30736ef107a')
-            $ancestor23=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor23 -ceq '94e319ade3c31c14bee3acfedce3ae201d2573da fd6d404905eef0246e3bf268f49ee0d407caa555')
-            $tree23=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree23 -ceq '3b47ffbb56f06d6ecc72208fab9729b1d1548bcd')
-            $ancestor24=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor24 -ceq 'fd6d404905eef0246e3bf268f49ee0d407caa555 95ee95148920f0c3260891436e4b4c8fcfd833f5')
-            $tree24=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree24 -ceq '4831d24e4f52040d87ca82bbac41178657f751d5')
-            $ancestor25=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor25 -ceq '95ee95148920f0c3260891436e4b4c8fcfd833f5 dfcf820ae940d352b6d8267ad3b9f3088b59e630')
-            $tree25=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree25 -ceq 'd8dd20e2f253f43f6cd20163e381c38143c9e765')
-            $ancestor26=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor26 -ceq 'dfcf820ae940d352b6d8267ad3b9f3088b59e630 4afed14f7337ba2d6623d0daa385f846448d61d9')
-            $tree26=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree26 -ceq '2c0d757adfd7d808317e4d77560819236018caf5')
-            $ancestor27=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor27 -ceq '4afed14f7337ba2d6623d0daa385f846448d61d9 4134933c139482336a8cbccc9354f777377db3d4')
-            $tree27=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree27 -ceq 'bff7458c0a410d4fb1eef5bcc09c76221678cc28')
-            $ancestor28=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor28 -ceq '4134933c139482336a8cbccc9354f777377db3d4 4877036204444898afab4802ce84de5095bf41a0')
-            $tree28=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree28 -ceq '28d164af7d7f99a91edcb23a71ecddc383f715b7')
-            $ancestor29=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor29 -ceq '4877036204444898afab4802ce84de5095bf41a0 342692f630bda8d736c6fa64b4b387e8c941a505')
-            $tree29=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree29 -ceq '31a2fd7d2f40fb1538495e4b3d9d71fbe7dbd2ea')
-            $ancestor30=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor30 -ceq '342692f630bda8d736c6fa64b4b387e8c941a505 3711c411e6d098ee89835d0aa54332d97bd9da0a')
-            $tree30=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree30 -ceq '493370c80eef0b97d00224b21bcae4056898a936')
-            $ancestor31=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor31 -ceq '3711c411e6d098ee89835d0aa54332d97bd9da0a 3ba7eeadac1d0a7d55885e7e92c507253738f0ae')
-            $tree31=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree31 -ceq 'a6c89c74af84c70d48cc5a151bc0c97e4d9e0823')
-            $ancestor32=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor32 -ceq '3ba7eeadac1d0a7d55885e7e92c507253738f0ae b2c8e86fc5087507c0a9219e6210a8cbd5e64374')
-            $tree32=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree32 -ceq 'bbfa686414fbc6c501f3f9885c8bbbecf4883a01')
-            $ancestor33=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor33 -ceq 'b2c8e86fc5087507c0a9219e6210a8cbd5e64374 849299881ac956b3f6592ee85921572feec7b60e')
-            $tree33=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree33 -ceq 'f4d869a6bc9beedf8a3d0f4fc3df86a45873f9e0')
-            $ancestor34=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor34 -ceq '849299881ac956b3f6592ee85921572feec7b60e 6624d659ca48208e222a0a74c9458a87fa52177c')
-            $tree34=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree34 -ceq '772e3ea1366477be71109af2a505472ea7c58642')
-            $ancestor35=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor35 -ceq '6624d659ca48208e222a0a74c9458a87fa52177c 794c63fd9c88783afb51b1bc5a3d7f41c982b214')
-            $tree35=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree35 -ceq 'a72538efafdb09a4b10ccc55825a97d3085ecd93')
-            $ancestor36=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor36 -ceq '794c63fd9c88783afb51b1bc5a3d7f41c982b214 842c4c083de463f0ae5747b58c876e25a4bf22ae')
-            $tree36=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree36 -ceq 'afa9b4be034523277cc37eea17a9e153a1d514ed')
-            $ancestor37=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor37 -ceq '842c4c083de463f0ae5747b58c876e25a4bf22ae f66f9a69b8322349b35f2a85ea4471428573712b')
-            $tree37=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree37 -ceq 'a033180c36031b8f6003c1c413b384ee19b40920')
-            $ancestor38=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor38 -ceq 'f66f9a69b8322349b35f2a85ea4471428573712b 58e1e9bce591c9a10248e949c51725f2a26c23e4')
-            $tree38=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree38 -ceq '0afaf844cf85dac43445353366aea6ec2d02c8a7')
-            $ancestor39=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor39 -ceq '58e1e9bce591c9a10248e949c51725f2a26c23e4 019369529ddcbc17a0971d2fe9d31da4bcb2fe11')
-            $tree39=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree39 -ceq 'b6cb63772f6bc70d4de01e9192129be67adb1e8a')
-            $ancestor40=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor40 -ceq '019369529ddcbc17a0971d2fe9d31da4bcb2fe11 074b98eae914eab2f55b697311c1ac714f41c9f2')
-            $tree40=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree40 -ceq 'c3fa3ebd20e4e706be2c5661ce524bbacf9a9171')
-            $ancestor41=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor41 -ceq '074b98eae914eab2f55b697311c1ac714f41c9f2 d702fd2e5f9216d8813570320c734950f3f7e481')
-            $tree41=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree41 -ceq 'be358cb2c457bf80392382b0dc45e9ae44a6571a')
-            $ancestor42=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor42 -ceq 'd702fd2e5f9216d8813570320c734950f3f7e481 9bd2339d9b7c6451cf0317d05cdd7083f1825fd9')
-            $tree42=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree42 -ceq '64767e93ce2c10064707cb231221f4c54e6ea400')
-            $ancestor43=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor43 -ceq '9bd2339d9b7c6451cf0317d05cdd7083f1825fd9 a72e2cdaff4ea8086de3caf6e55068ca8e445a49')
-            $tree43=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree43 -ceq '7bee20af353213d81efe18c506159789d605f7e4')
-            $ancestor44=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor44 -ceq 'a72e2cdaff4ea8086de3caf6e55068ca8e445a49 07e4f72453c6a1ce592099444bff5802228186eb')
-            $tree44=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree44 -ceq 'e6cec033f56652dfe7092d946b739cf52adc59c9')
-            $ancestor45=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor45 -ceq '07e4f72453c6a1ce592099444bff5802228186eb e21b6eaf691197902682f9577b6f35001c3888cf')
-            $tree45=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree45 -ceq '15c589ab721f4f2d27b5c50ac2117f8f9473de9e')
-            $ancestor46=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor46 -ceq 'e21b6eaf691197902682f9577b6f35001c3888cf ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221')
-            $tree46=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree46 -ceq 'e443ec83c2fc8c4c1c731961ff0dfadd1b0ac511')
-            $ancestor47=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor47 -ceq 'ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221 56db8d6c2eb5024eafa8755604b919ff35c92b02')
-            $tree47=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree47 -ceq 'f3390cd34e66b831486bb51a812d2c2dfcab5918')
-            $ancestor48=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor48 -ceq '56db8d6c2eb5024eafa8755604b919ff35c92b02 d19054c9aa561a593ee5beaa5120330050b0466b')
-            $tree48=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree48 -ceq '1fdd80188cb34b2880607481662935a60781ed16')
-            $ancestor49=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor49 -ceq 'd19054c9aa561a593ee5beaa5120330050b0466b 1e3c227bf26ead5f3ace670daa96f588551da5c3')
-            $tree49=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree49 -ceq '22d555a72525c88deeed3de3949e9534ba077b65')
-            $ancestor50=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor50 -ceq '1e3c227bf26ead5f3ace670daa96f588551da5c3 e3f30259df8636cce72b33ea4cba6ec2981d62a0')
-            $tree50=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree50 -ceq 'ec48d007e5b398326f363bc30c9cc3b2d9313f94')
-            $ancestor51=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor51 -ceq 'e3f30259df8636cce72b33ea4cba6ec2981d62a0 69d820bdf353afa2167260d5ece67c198c358dc1')
-            $tree51=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree51 -ceq '6c438871d91fb66f8d9026ee290dda2f515c50ae')
-            $ancestor52=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor52 -ceq '69d820bdf353afa2167260d5ece67c198c358dc1 cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6')
-            $tree52=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree52 -ceq 'eda8f5096d9740610b0ad8f73ddc66c1baae6468')
-            $ancestor53=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor53 -ceq 'cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6 6077b4c7c776e8f66f76acdcbf9b08f317663128')
-            $tree53=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree53 -ceq 'd48266c3ad40266852c72d25b33569f248d04564')
-            $ancestor54=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor54 -ceq '6077b4c7c776e8f66f76acdcbf9b08f317663128 339e4f7516924190e1309656f483417410b72689')
-            $tree54=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree54 -ceq '771dad71b52bcf2b255541c97303ce5a543f7f0d')
-            $ancestor55=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor55 -ceq '339e4f7516924190e1309656f483417410b72689 518b6973f765b17ec67f7e84beb16bf26aa5cbde')
-            $tree55=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree55 -ceq '572b8991f5535b8b1c3536dd8f2f22227b718921')
-            $ancestor56=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor56 -ceq '518b6973f765b17ec67f7e84beb16bf26aa5cbde 72331e941707af1d9576b057096984d564dda02a')
-            $tree56=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree56 -ceq 'e1dbc0b4e55ce97b4a62bff7a5ea275960446b11')
-            $ancestor57=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor57 -ceq '72331e941707af1d9576b057096984d564dda02a 25940ec4a53b9fc16b681b75ffb31ee156298476')
-            $tree57=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree57 -ceq '05495d122cb7d37671abe68c027200ae17a6fbc3')
-            $tree58=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree58 -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
-            $prior0=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-provenance.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior0 -ceq 'd0b1a62cb58ffdea6f7517741177a9c1d5f88a1e')
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' e4f3a0a373c6a841917c6364f5b11c2396b0ac3b'))
+            $ancestor0=(& git rev-list --parents -n 1 'HEAD^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor0 -ceq 'e4f3a0a373c6a841917c6364f5b11c2396b0ac3b 0ef25bda7b49a85098c1e3dc86a11f5f09cb25f3')
+            $tree0=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree0 -ceq '01031d8e9a7cee486a6db318cb32e87510caa67d')
+            $ancestor1=(& git rev-list --parents -n 1 'HEAD^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor1 -ceq '0ef25bda7b49a85098c1e3dc86a11f5f09cb25f3 2cd2fadc8c88ca685c4f6cee964df9989e452255')
+            $tree1=(& git rev-parse 'HEAD^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree1 -ceq '3f1aadbe270f4c5b47245559f1c9ba20026959b8')
+            $ancestor2=(& git rev-list --parents -n 1 'HEAD^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor2 -ceq '2cd2fadc8c88ca685c4f6cee964df9989e452255 3395af7849f2ef6905d0ea72347aa41806391b7d')
+            $tree2=(& git rev-parse 'HEAD^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree2 -ceq '69aa5a87110456de3fa0b988d4ce9ac1624c93ec')
+            $ancestor3=(& git rev-list --parents -n 1 'HEAD^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor3 -ceq '3395af7849f2ef6905d0ea72347aa41806391b7d d7bab7722faeb1b559e4d7a09d7fe12608d5b026')
+            $tree3=(& git rev-parse 'HEAD^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree3 -ceq '664b48a3f1ec6912d00a3905d817b58b6e07aa35')
+            $ancestor4=(& git rev-list --parents -n 1 'HEAD^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor4 -ceq 'd7bab7722faeb1b559e4d7a09d7fe12608d5b026 0690795065b8849041194e3327e5b55d5db78117')
+            $tree4=(& git rev-parse 'HEAD^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree4 -ceq '98748cdb530e8ddfdeddb069f891ca0d6955b92a')
+            $ancestor5=(& git rev-list --parents -n 1 'HEAD^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor5 -ceq '0690795065b8849041194e3327e5b55d5db78117 ffb1121600568e93ad68fd932fa93b66234563ad')
+            $tree5=(& git rev-parse 'HEAD^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree5 -ceq '0b0f985eb0e5baa751369536e8ff4ab356d3b737')
+            $ancestor6=(& git rev-list --parents -n 1 'HEAD^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor6 -ceq 'ffb1121600568e93ad68fd932fa93b66234563ad 4cfab1c722e03e256e0da5bad4a9b665d92bfe6a')
+            $tree6=(& git rev-parse 'HEAD^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree6 -ceq 'b4eacac86377b70f833cf54501819687c9a3e665')
+            $ancestor7=(& git rev-list --parents -n 1 'HEAD^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor7 -ceq '4cfab1c722e03e256e0da5bad4a9b665d92bfe6a 4e603b37fa786cd36d3a505aa87152c37765a1b7')
+            $tree7=(& git rev-parse 'HEAD^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree7 -ceq '2e80a6961af8f67f7c71f9818f2e48b67aaf8f93')
+            $ancestor8=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor8 -ceq '4e603b37fa786cd36d3a505aa87152c37765a1b7 f6d37bc747fcc2517451eafc77fee2a8d50ac257')
+            $tree8=(& git rev-parse 'HEAD^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree8 -ceq '0e81a92a1eec6c96f1554b3a37174ed809ca89db')
+            $ancestor9=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor9 -ceq 'f6d37bc747fcc2517451eafc77fee2a8d50ac257 9cf4c0d1b58d12a63c994df27dc4960a26c49333')
+            $tree9=(& git rev-parse 'HEAD^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree9 -ceq 'b15fca965b806851ef2e91ba06066844c03b2f7d')
+            $ancestor10=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor10 -ceq '9cf4c0d1b58d12a63c994df27dc4960a26c49333 c3e71154c044f2603c93da03914fd9f41c75c2fc')
+            $tree10=(& git rev-parse 'HEAD^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree10 -ceq 'c8b2c6fd4e59636f27a5c1aa5f461c61c4a50742')
+            $ancestor11=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor11 -ceq 'c3e71154c044f2603c93da03914fd9f41c75c2fc e71534a2f9a0a83db46a1e12ef8316e48abf2617')
+            $tree11=(& git rev-parse 'HEAD^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree11 -ceq 'a537f4171dbc128371626fd5f01d3aec5edca21d')
+            $ancestor12=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor12 -ceq 'e71534a2f9a0a83db46a1e12ef8316e48abf2617 14faf8797ec70aacc7a4ed6e7c9bb3f5d0e69f9c')
+            $tree12=(& git rev-parse 'HEAD^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree12 -ceq '5bd8ace4989e57790c5699821dc6635c3208a7ad')
+            $ancestor13=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor13 -ceq '14faf8797ec70aacc7a4ed6e7c9bb3f5d0e69f9c ab242bb1e9c7768f00965e349eac210c4ec50588')
+            $tree13=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree13 -ceq 'e94ee636473199118840fa1887b4dd77fdd33993')
+            $ancestor14=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor14 -ceq 'ab242bb1e9c7768f00965e349eac210c4ec50588 c185be44223375cfc6f02f4cf9249b8c78019845')
+            $tree14=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree14 -ceq '79d44384088a3bae3d618e2d9b0d27f07342fe4b')
+            $ancestor15=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor15 -ceq 'c185be44223375cfc6f02f4cf9249b8c78019845 b8587dfa91580714b9400cfffc2a46a82831c3df')
+            $tree15=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree15 -ceq '30ea97041ef60e4fcdcae432f8a80d83b1650006')
+            $ancestor16=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor16 -ceq 'b8587dfa91580714b9400cfffc2a46a82831c3df da212fdfff4e6beed0c8074a5a39efec7bf077cd')
+            $tree16=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree16 -ceq 'c5e77ce505ca578454ba56d26d2a83802b8dcfb0')
+            $ancestor17=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor17 -ceq 'da212fdfff4e6beed0c8074a5a39efec7bf077cd c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5')
+            $tree17=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree17 -ceq '945a3e3d83f4ed5632f7a38e00321f4c530cfdcc')
+            $ancestor18=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor18 -ceq 'c76c83a6ff5071bff6dfb0b02cd6d582b2d83ac5 a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e')
+            $tree18=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree18 -ceq 'e9d7e5beac0a51b28d8082ee6680810692aa287b')
+            $ancestor19=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor19 -ceq 'a67d5b6df0fe1c67b02dda3cbd1e56f77c38b03e ecbe38323599941faa4c06ec5f1c805b0d4fe078')
+            $tree19=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree19 -ceq '5ff83b4eab6612a5138208b9e90aa1d908b10b8b')
+            $ancestor20=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor20 -ceq 'ecbe38323599941faa4c06ec5f1c805b0d4fe078 c9f704cac051212a16dfe67320b64e06885cf4a7')
+            $tree20=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree20 -ceq 'b91bc3d6c9ee2bf547dc5da21668ea39e0a75cc0')
+            $ancestor21=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor21 -ceq 'c9f704cac051212a16dfe67320b64e06885cf4a7 b39b6d372c9702b75c7186522556cdf4bbb984eb')
+            $tree21=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree21 -ceq '228780f18d1b3a8a9511d9144d3e18b955490bf8')
+            $ancestor22=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor22 -ceq 'b39b6d372c9702b75c7186522556cdf4bbb984eb 41e78ec461b117264abfada825a13568a6ee11a2')
+            $tree22=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree22 -ceq '254c6860fc71444b146df13ccc19d87c582630fd')
+            $ancestor23=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor23 -ceq '41e78ec461b117264abfada825a13568a6ee11a2 94e319ade3c31c14bee3acfedce3ae201d2573da')
+            $tree23=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree23 -ceq 'e8e49cc1ef03e3519d83468cb448f30736ef107a')
+            $ancestor24=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor24 -ceq '94e319ade3c31c14bee3acfedce3ae201d2573da fd6d404905eef0246e3bf268f49ee0d407caa555')
+            $tree24=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree24 -ceq '3b47ffbb56f06d6ecc72208fab9729b1d1548bcd')
+            $ancestor25=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor25 -ceq 'fd6d404905eef0246e3bf268f49ee0d407caa555 95ee95148920f0c3260891436e4b4c8fcfd833f5')
+            $tree25=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree25 -ceq '4831d24e4f52040d87ca82bbac41178657f751d5')
+            $ancestor26=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor26 -ceq '95ee95148920f0c3260891436e4b4c8fcfd833f5 dfcf820ae940d352b6d8267ad3b9f3088b59e630')
+            $tree26=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree26 -ceq 'd8dd20e2f253f43f6cd20163e381c38143c9e765')
+            $ancestor27=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor27 -ceq 'dfcf820ae940d352b6d8267ad3b9f3088b59e630 4afed14f7337ba2d6623d0daa385f846448d61d9')
+            $tree27=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree27 -ceq '2c0d757adfd7d808317e4d77560819236018caf5')
+            $ancestor28=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor28 -ceq '4afed14f7337ba2d6623d0daa385f846448d61d9 4134933c139482336a8cbccc9354f777377db3d4')
+            $tree28=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree28 -ceq 'bff7458c0a410d4fb1eef5bcc09c76221678cc28')
+            $ancestor29=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor29 -ceq '4134933c139482336a8cbccc9354f777377db3d4 4877036204444898afab4802ce84de5095bf41a0')
+            $tree29=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree29 -ceq '28d164af7d7f99a91edcb23a71ecddc383f715b7')
+            $ancestor30=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor30 -ceq '4877036204444898afab4802ce84de5095bf41a0 342692f630bda8d736c6fa64b4b387e8c941a505')
+            $tree30=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree30 -ceq '31a2fd7d2f40fb1538495e4b3d9d71fbe7dbd2ea')
+            $ancestor31=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor31 -ceq '342692f630bda8d736c6fa64b4b387e8c941a505 3711c411e6d098ee89835d0aa54332d97bd9da0a')
+            $tree31=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree31 -ceq '493370c80eef0b97d00224b21bcae4056898a936')
+            $ancestor32=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor32 -ceq '3711c411e6d098ee89835d0aa54332d97bd9da0a 3ba7eeadac1d0a7d55885e7e92c507253738f0ae')
+            $tree32=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree32 -ceq 'a6c89c74af84c70d48cc5a151bc0c97e4d9e0823')
+            $ancestor33=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor33 -ceq '3ba7eeadac1d0a7d55885e7e92c507253738f0ae b2c8e86fc5087507c0a9219e6210a8cbd5e64374')
+            $tree33=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree33 -ceq 'bbfa686414fbc6c501f3f9885c8bbbecf4883a01')
+            $ancestor34=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor34 -ceq 'b2c8e86fc5087507c0a9219e6210a8cbd5e64374 849299881ac956b3f6592ee85921572feec7b60e')
+            $tree34=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree34 -ceq 'f4d869a6bc9beedf8a3d0f4fc3df86a45873f9e0')
+            $ancestor35=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor35 -ceq '849299881ac956b3f6592ee85921572feec7b60e 6624d659ca48208e222a0a74c9458a87fa52177c')
+            $tree35=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree35 -ceq '772e3ea1366477be71109af2a505472ea7c58642')
+            $ancestor36=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor36 -ceq '6624d659ca48208e222a0a74c9458a87fa52177c 794c63fd9c88783afb51b1bc5a3d7f41c982b214')
+            $tree36=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree36 -ceq 'a72538efafdb09a4b10ccc55825a97d3085ecd93')
+            $ancestor37=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor37 -ceq '794c63fd9c88783afb51b1bc5a3d7f41c982b214 842c4c083de463f0ae5747b58c876e25a4bf22ae')
+            $tree37=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree37 -ceq 'afa9b4be034523277cc37eea17a9e153a1d514ed')
+            $ancestor38=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor38 -ceq '842c4c083de463f0ae5747b58c876e25a4bf22ae f66f9a69b8322349b35f2a85ea4471428573712b')
+            $tree38=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree38 -ceq 'a033180c36031b8f6003c1c413b384ee19b40920')
+            $ancestor39=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor39 -ceq 'f66f9a69b8322349b35f2a85ea4471428573712b 58e1e9bce591c9a10248e949c51725f2a26c23e4')
+            $tree39=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree39 -ceq '0afaf844cf85dac43445353366aea6ec2d02c8a7')
+            $ancestor40=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor40 -ceq '58e1e9bce591c9a10248e949c51725f2a26c23e4 019369529ddcbc17a0971d2fe9d31da4bcb2fe11')
+            $tree40=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree40 -ceq 'b6cb63772f6bc70d4de01e9192129be67adb1e8a')
+            $ancestor41=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor41 -ceq '019369529ddcbc17a0971d2fe9d31da4bcb2fe11 074b98eae914eab2f55b697311c1ac714f41c9f2')
+            $tree41=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree41 -ceq 'c3fa3ebd20e4e706be2c5661ce524bbacf9a9171')
+            $ancestor42=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor42 -ceq '074b98eae914eab2f55b697311c1ac714f41c9f2 d702fd2e5f9216d8813570320c734950f3f7e481')
+            $tree42=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree42 -ceq 'be358cb2c457bf80392382b0dc45e9ae44a6571a')
+            $ancestor43=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor43 -ceq 'd702fd2e5f9216d8813570320c734950f3f7e481 9bd2339d9b7c6451cf0317d05cdd7083f1825fd9')
+            $tree43=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree43 -ceq '64767e93ce2c10064707cb231221f4c54e6ea400')
+            $ancestor44=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor44 -ceq '9bd2339d9b7c6451cf0317d05cdd7083f1825fd9 a72e2cdaff4ea8086de3caf6e55068ca8e445a49')
+            $tree44=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree44 -ceq '7bee20af353213d81efe18c506159789d605f7e4')
+            $ancestor45=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor45 -ceq 'a72e2cdaff4ea8086de3caf6e55068ca8e445a49 07e4f72453c6a1ce592099444bff5802228186eb')
+            $tree45=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree45 -ceq 'e6cec033f56652dfe7092d946b739cf52adc59c9')
+            $ancestor46=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor46 -ceq '07e4f72453c6a1ce592099444bff5802228186eb e21b6eaf691197902682f9577b6f35001c3888cf')
+            $tree46=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree46 -ceq '15c589ab721f4f2d27b5c50ac2117f8f9473de9e')
+            $ancestor47=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor47 -ceq 'e21b6eaf691197902682f9577b6f35001c3888cf ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221')
+            $tree47=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree47 -ceq 'e443ec83c2fc8c4c1c731961ff0dfadd1b0ac511')
+            $ancestor48=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor48 -ceq 'ba0f46acd21b8539a0f8aac1b3f8ad0b4a78a221 56db8d6c2eb5024eafa8755604b919ff35c92b02')
+            $tree48=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree48 -ceq 'f3390cd34e66b831486bb51a812d2c2dfcab5918')
+            $ancestor49=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor49 -ceq '56db8d6c2eb5024eafa8755604b919ff35c92b02 d19054c9aa561a593ee5beaa5120330050b0466b')
+            $tree49=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree49 -ceq '1fdd80188cb34b2880607481662935a60781ed16')
+            $ancestor50=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor50 -ceq 'd19054c9aa561a593ee5beaa5120330050b0466b 1e3c227bf26ead5f3ace670daa96f588551da5c3')
+            $tree50=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree50 -ceq '22d555a72525c88deeed3de3949e9534ba077b65')
+            $ancestor51=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor51 -ceq '1e3c227bf26ead5f3ace670daa96f588551da5c3 e3f30259df8636cce72b33ea4cba6ec2981d62a0')
+            $tree51=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree51 -ceq 'ec48d007e5b398326f363bc30c9cc3b2d9313f94')
+            $ancestor52=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor52 -ceq 'e3f30259df8636cce72b33ea4cba6ec2981d62a0 69d820bdf353afa2167260d5ece67c198c358dc1')
+            $tree52=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree52 -ceq '6c438871d91fb66f8d9026ee290dda2f515c50ae')
+            $ancestor53=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor53 -ceq '69d820bdf353afa2167260d5ece67c198c358dc1 cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6')
+            $tree53=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree53 -ceq 'eda8f5096d9740610b0ad8f73ddc66c1baae6468')
+            $ancestor54=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor54 -ceq 'cf9c132e9e346ff64bc2a426a6ee96f68b39c5f6 6077b4c7c776e8f66f76acdcbf9b08f317663128')
+            $tree54=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree54 -ceq 'd48266c3ad40266852c72d25b33569f248d04564')
+            $ancestor55=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor55 -ceq '6077b4c7c776e8f66f76acdcbf9b08f317663128 339e4f7516924190e1309656f483417410b72689')
+            $tree55=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree55 -ceq '771dad71b52bcf2b255541c97303ce5a543f7f0d')
+            $ancestor56=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor56 -ceq '339e4f7516924190e1309656f483417410b72689 518b6973f765b17ec67f7e84beb16bf26aa5cbde')
+            $tree56=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree56 -ceq '572b8991f5535b8b1c3536dd8f2f22227b718921')
+            $ancestor57=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor57 -ceq '518b6973f765b17ec67f7e84beb16bf26aa5cbde 72331e941707af1d9576b057096984d564dda02a')
+            $tree57=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree57 -ceq 'e1dbc0b4e55ce97b4a62bff7a5ea275960446b11')
+            $ancestor58=(& git rev-list --parents -n 1 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' 2>$null);Need ($LASTEXITCODE -eq 0 -and $ancestor58 -ceq '72331e941707af1d9576b057096984d564dda02a 25940ec4a53b9fc16b681b75ffb31ee156298476')
+            $tree58=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree58 -ceq '05495d122cb7d37671abe68c027200ae17a6fbc3')
+            $tree59=(& git rev-parse 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree59 -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $prior0=(& git rev-parse 'HEAD^:.github/workflows/v060-windows-registry-timing-provenance.yml' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior0 -ceq '4f916fcb94c7e5c518e826f481461fd2b84b5d73')
             $prior1=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/node-provenance.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior1 -ceq '17050f5ef040351cca8df6c62d50c30fd2b376a8')
             $prior2=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-preflight.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior2 -ceq '7d362bd7cf511c35a13af432b84aece589a74450')
             $prior3=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/provenance-controls.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $prior3 -ceq '0a4cb9e0282e67d88214532c8e5636309b63097e')
@@ -179,8 +181,9 @@ jobs:
             $priorImage=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-bcl-map-authenticode-image-digest.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorImage -ceq '6e7293e421a9bce37c56bd7144b3eb6a5a0faa92')
             $priorAttrs=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-bcl-map-authenticated-attributes.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorAttrs -ceq '6072ac7a7b9c057609ee3cfd1bf05a7535ef7754')
             $priorRsa=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-bcl-map-rsa-descriptor.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorRsa -ceq 'c7351a83f0c6f27efe9f3256e57e54d20291d999')
-            $priorMath=@(& git ls-tree HEAD^ -- 'tests/native/windows-registry-timing/getter-rsa-public-math-kat.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorMath.Count -eq 0)
-            $direct=@("M`t.github/workflows/v060-windows-registry-timing-provenance.yml","A`ttests/native/windows-registry-timing/getter-rsa-public-math-kat.ps1")
+            $priorMath=(& git rev-parse 'HEAD^:tests/native/windows-registry-timing/getter-rsa-public-math-kat.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorMath -ceq '6914634c97a87da610d446e50c82401c1c3c4511')
+            $priorMathSnapshot=@(& git ls-tree HEAD^ -- 'tests/native/windows-registry-timing/getter-rsa-public-math-snapshot-diagnostic.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $priorMathSnapshot.Count -eq 0)
+            $direct=@("M`t.github/workflows/v060-windows-registry-timing-provenance.yml","A`ttests/native/windows-registry-timing/getter-rsa-public-math-snapshot-diagnostic.ps1")
             $delta=@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $delta.Count -eq $direct.Count)
             for($i=0;$i -lt $direct.Count;$i++){Need ($delta[$i] -ceq $direct[$i])}
             $expected=@("A`t.github/workflows/v060-windows-registry-timing-provenance.yml",
@@ -208,11 +211,12 @@ jobs:
               "A`ttests/native/windows-registry-timing/getter-preloaded-cmdlet-observation.ps1",
               "A`ttests/native/windows-registry-timing/getter-provider-observation.ps1",
               "A`ttests/native/windows-registry-timing/getter-rsa-public-math-kat.ps1",
+              "A`ttests/native/windows-registry-timing/getter-rsa-public-math-snapshot-diagnostic.ps1",
               "A`ttests/native/windows-registry-timing/getter-source-ciphertext.ps1",
               "A`ttests/native/windows-registry-timing/node-provenance.ps1",
               "A`ttests/native/windows-registry-timing/provenance-controls.ps1",
               "A`ttests/native/windows-registry-timing/provenance-preflight.ps1")
-            $actual=@(& git diff --no-renames --name-status 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
+            $actual=@(& git diff --no-renames --name-status 'HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $actual.Count -eq $expected.Count)
             for($i=0;$i -lt $expected.Count;$i++){Need ($actual[$i] -ceq $expected[$i])}
             $pins=@(
               @('tests/native/windows-registry-timing/node-provenance.ps1','17050f5ef040351cca8df6c62d50c30fd2b376a8','dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552',46896),
@@ -242,7 +246,8 @@ jobs:
               @('tests/native/windows-registry-timing/getter-bcl-map-authenticode-image-digest.ps1','6e7293e421a9bce37c56bd7144b3eb6a5a0faa92','86643b8c79f623c8ea08e193107a9777c761bf016cbf98aef6555d93f5d32f4e',46390),
               @('tests/native/windows-registry-timing/getter-bcl-map-authenticated-attributes.ps1','6072ac7a7b9c057609ee3cfd1bf05a7535ef7754','cfd9ec6cc556e31513202a6909da51eff1bfba30abcf30bc27392d97b7ce8293',55821),
               @('tests/native/windows-registry-timing/getter-bcl-map-rsa-descriptor.ps1','c7351a83f0c6f27efe9f3256e57e54d20291d999','48f4f443a0f0f54518555849acc038bfcf22f82fae11c43f0a7b8537d01abd0a',63908),
-              @('tests/native/windows-registry-timing/getter-rsa-public-math-kat.ps1','6914634c97a87da610d446e50c82401c1c3c4511','a8c4e8bf5cedea3c281e315b7755a7dc23afabd4cf414078aa50e0f57d22d55f',28069)
+              @('tests/native/windows-registry-timing/getter-rsa-public-math-kat.ps1','6914634c97a87da610d446e50c82401c1c3c4511','a8c4e8bf5cedea3c281e315b7755a7dc23afabd4cf414078aa50e0f57d22d55f',28069),
+              @('tests/native/windows-registry-timing/getter-rsa-public-math-snapshot-diagnostic.ps1','4eef9f7e327340b292148908c1973a74abc59917','c1fee64a43b2e11e08944c58f83e8f94d65d1c4a2528064588fc7f353408a010',7939)
             )
             foreach($r in $pins){
               $p=Join-Path $env:GITHUB_WORKSPACE $r[0];$i=Get-Item -LiteralPath $p -Force
@@ -252,11 +257,11 @@ jobs:
             }
             $stock=@(@('package.json','5d9a5b7eb184cbbac01f3ae736bb2c1ace01d1f4'),@('package-lock.json','308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5'),
               @('tsconfig.json','60decebb3e04158cacf75f29ba0cfeb40fc1431c'),@('scripts/package-windows-portable.mjs','939d4b3a74e48c6596f63d4b4df26ccb6e4e40b2'))
-            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
+            foreach($r in $stock){$raw=(& git hash-object --no-filters -- $r[0] 2>$null);Need ($LASTEXITCODE -eq 0 -and $raw -ceq $r[1]);$base=(& git rev-parse ('HEAD^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:'+$r[0]) 2>$null);Need ($LASTEXITCODE -eq 0 -and $base -ceq $r[1])}
             $status=@(& git status --porcelain --untracked-files=all --ignored 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
             foreach($p in @('node_modules','release','dist','dist-electron')){Need (-not (Test-Path -LiteralPath $p))}
             $dir=Join-Path $env:GITHUB_WORKSPACE 'tests\native\windows-registry-timing'
-            foreach($name in @('node-provenance.ps1','electron-provenance.ps1','build-input-admission.ps1','provenance-preflight.ps1','provenance-controls.ps1','getter-source-ciphertext.ps1','getter-provider-observation.ps1','getter-fixed-process-identity.ps1','getter-fixed-process-identity-shell-body.ps1','getter-preloaded-cmdlet-observation.ps1','getter-bcl-loaded-provider-observation.ps1','getter-bcl-declared-refs-observation.ps1','getter-bcl-ref-reasons-observation.ps1','getter-bcl-json-ref-intersection-observation.ps1','getter-bcl-json-ref-intersection-diagnostic.ps1','getter-bcl-json-ref-intersection-slots.ps1','getter-bcl-specialized-ref-intersection-observation.ps1','getter-bcl-specialized-presence-observation.ps1','getter-bcl-map-named-custody-observation.ps1','getter-bcl-map-pe-certificate-presence.ps1','getter-bcl-map-pkcs7-candidate.ps1','getter-bcl-map-authenticode-image-digest.ps1','getter-bcl-map-authenticated-attributes.ps1','getter-bcl-map-rsa-descriptor.ps1','getter-rsa-public-math-kat.ps1')){
+            foreach($name in @('node-provenance.ps1','electron-provenance.ps1','build-input-admission.ps1','provenance-preflight.ps1','provenance-controls.ps1','getter-source-ciphertext.ps1','getter-provider-observation.ps1','getter-fixed-process-identity.ps1','getter-fixed-process-identity-shell-body.ps1','getter-preloaded-cmdlet-observation.ps1','getter-bcl-loaded-provider-observation.ps1','getter-bcl-declared-refs-observation.ps1','getter-bcl-ref-reasons-observation.ps1','getter-bcl-json-ref-intersection-observation.ps1','getter-bcl-json-ref-intersection-diagnostic.ps1','getter-bcl-json-ref-intersection-slots.ps1','getter-bcl-specialized-ref-intersection-observation.ps1','getter-bcl-specialized-presence-observation.ps1','getter-bcl-map-named-custody-observation.ps1','getter-bcl-map-pe-certificate-presence.ps1','getter-bcl-map-pkcs7-candidate.ps1','getter-bcl-map-authenticode-image-digest.ps1','getter-bcl-map-authenticated-attributes.ps1','getter-bcl-map-rsa-descriptor.ps1','getter-rsa-public-math-kat.ps1','getter-rsa-public-math-snapshot-diagnostic.ps1')){
               $src=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir $name)))
               $tok=$null;$errors=$null;$null=[System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tok,[ref]$errors);Need ($errors.Count -eq 0)
             }
@@ -392,19 +397,26 @@ jobs:
             $mathNames=@('NeedBcl','GetFixedBclRoles','AssertBclObservationContext','FixedAssemblyMetadata','SameAssemblySet','LiveFixed','ChargeKat','HexKat','LimbsKat','CompareKat','NormalizeKat','EncodeKat','NPrimeKat','MontKat','PublicMathKat','EmsaKat','GetPublicKatVectors','RunPublicKat');$mf=@($mast.FindAll({param($y)$y -is [System.Management.Automation.Language.FunctionDefinitionAst]},$true));Need ($mf.Count -eq $mathNames.Count)
             foreach($n in $mathNames){Need (@($mf|Where-Object {$_.Name -ceq $n}).Count -eq 1)}
             [Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_SOURCE_OK vectors=7 namedDispatch=false effects=false')
+            $snapshotSource=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $dir 'getter-rsa-public-math-snapshot-diagnostic.ps1')))
+            Need ([Regex]::Matches($snapshotSource,'(?m)^\$ownerGetterRsaMathSnapshotApproved=\$false$').Count -eq 0 -and [Regex]::Matches($snapshotSource,'(?m)^\$ownerGetterRsaMathSnapshotApproved=\$true$').Count -eq 1 -and [Regex]::Matches($snapshotSource,'(?m)^\$ownerGetterRsaPublicMathKatApproved=\$false$').Count -eq 1 -and [Regex]::Matches($snapshotSource,'(?m)^\$ownerGetterRsaPublicMathKatApproved=\$true$').Count -eq 0 -and [Regex]::Matches($snapshotSource,'(?m)^\$ownerGetterNamedVerificationApproved=\$false$').Count -eq 1 -and [Regex]::Matches($snapshotSource,'(?m)^\$ownerGetterNamedVerificationApproved=\$true$').Count -eq 0)
+            $stok=$null;$serr=$null;$sast=[System.Management.Automation.Language.Parser]::ParseInput($snapshotSource,[ref]$stok,[ref]$serr);Need ($serr.Count -eq 0)
+            $snapshotNames=@('NeedBcl','GetFixedBclRoles','AssertBclObservationContext','FixedAssemblyMetadata','SameAssemblySet');$sf=@($sast.FindAll({param($y)$y -is [System.Management.Automation.Language.FunctionDefinitionAst]},$true));Need ($sf.Count -eq $snapshotNames.Count)
+            foreach($n in $snapshotNames){Need (@($sf|Where-Object {$_.Name -ceq $n}).Count -eq 1)}
+            [Console]::WriteLine('HUB_GETTER_RSA_MATH_SNAPSHOT_SOURCE_OK width=2048 mathDispatch=false namedDispatch=false effects=false')
           }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_ACTIVE_PREFLIGHT_REFUSED');exit 1}
-      # Pure published public mathematical KAT only. Named-stock dispatch physically absent.
-      - name: Public RSA mathematical KAT 2048
+      # Exact original 2048 snapshot prefix only. KAT and named-stock dispatch physically absent.
+      - name: Observe finite 2048 pre-math snapshot refusal discriminator
         if: ${{ success() }}
         env:
           HUB_RSA_KAT_WIDTH: '2048'
         shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
         run: |-
-          # Fixed published public-only RSA mathematical KAT. No named-stock dispatch, RSA provider, key import, native, compiler, file, signature trust, or release authority.
+          # Fixed original 2048 pre-math snapshot diagnostic only. No mathematics, vector decode, named-stock dispatch, provider repair or file operations.
           $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
-          $ownerGetterRsaPublicMathKatApproved=$true
+          $ownerGetterRsaMathSnapshotApproved=$true
+          $ownerGetterRsaPublicMathKatApproved=$false
           $ownerGetterNamedVerificationApproved=$false
-          if(-not $ownerGetterRsaPublicMathKatApproved -or $ownerGetterNamedVerificationApproved){[Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_DISABLED');exit 1}
+          if(-not $ownerGetterRsaMathSnapshotApproved -or $ownerGetterRsaPublicMathKatApproved -or $ownerGetterNamedVerificationApproved){[Console]::WriteLine('HUB_GETTER_RSA_MATH_SNAPSHOT_DISABLED');exit 1}
           function NeedBcl([bool]$ok){if(-not $ok){throw 'bcl-loaded-observation-refused'}}
           function GetFixedBclRoles{
             return ,@('System.Private.CoreLib','System.Management.Automation','System.Security.Cryptography','System.IO.FileSystem.AccessControl',
@@ -413,7 +425,7 @@ jobs:
           function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
             $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
             NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-rsa-public-math-kat-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-rsa-public-math-snapshot-diagnostic-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
               $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
               $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
               $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
@@ -452,665 +464,36 @@ jobs:
             foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
             foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
           }
-          function LiveFixed{NeedBcl ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)}
-          # Work units are exact charged limb/byte loop iterations. Charge complete fixed loops before entering; no early success or uncharged variable loop.
-          function ChargeKat([long[]]$work,[long]$n){
-            LiveFixed;NeedBcl ($work.Length -eq 2 -and $n -gt 0L -and $work[0] -ge 0L -and $work[1] -ge 0L -and $work[0] -le 8000000L-$n -and $work[1] -le 24000000L-$n)
-            $work[0]+=$n;$work[1]+=$n
-          }
-          function HexKat([string]$v,[int]$bytes,[long[]]$work){
-            NeedBcl ($bytes -ge 1 -and $bytes -le 512 -and $v.Length -eq 2*$bytes)
-            $out=[byte[]]::new($bytes);ChargeKat $work ([long]$bytes*2L)
-            for($i=0;$i -lt $bytes;$i++){
-              if(($i -band 127) -eq 0){LiveFixed};$x=0L
-              for($j=0;$j -lt 2;$j++){
-                $c=[long][char]$v[$i*2+$j];$n=-1L
-                if($c -ge 48L -and $c -le 57L){$n=$c-48L}elseif($c -ge 97L -and $c -le 102L){$n=$c-87L}
-                NeedBcl ($n -ge 0L -and $n -le 15L);$x=$x*16L+$n
-              }
-              NeedBcl ($x -is [long] -and $x -ge 0L -and $x -le 255L);$out[$i]=[byte]$x
-            }
-            return ,$out
-          }
-          function LimbsKat([byte[]]$b,[int]$L,[long[]]$work){
-            NeedBcl ($L -in @(128,192,256) -and $b.Length -eq 2*$L);$v=[long[]]::new($L);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};$at=$b.Length-2-2*$i;$v[$i]=([long]$b[$at] -shl 8)+[long]$b[$at+1]}
-            return ,$v
-          }
-          function CompareKat([long[]]$a,[long[]]$b,[int]$L,[long[]]$work){
-            NeedBcl ($L -in @(128,192,256) -and $a.Length -eq $L -and $b.Length -eq $L);ChargeKat $work $L;$order=0
-            for($i=$L-1;$i -ge 0;$i--){
-              if(($i -band 127) -eq 0){LiveFixed};$x=$a[$i];$y=$b[$i]
-              if($x -lt 0L -or $x -gt 65535L -or $y -lt 0L -or $y -gt 65535L){throw 'bcl-loaded-observation-refused'}
-              if($order -eq 0){if($x -lt $y){$order=-1}elseif($x -gt $y){$order=1}}
-            }
-            return $order
-          }
-          function NormalizeKat([long[]]$a,[long]$high,[long[]]$n,[int]$L,[long[]]$work){
-            NeedBcl ($high -ge 0L -and $high -le 1L)
-            $order=CompareKat $a $n $L $work
-            if($high -ne 0L -or $order -ge 0){
-              ChargeKat $work $L;$borrow=0L
-              for($i=0;$i -lt $L;$i++){
-                if(($i -band 127) -eq 0){LiveFixed};$x=[long]$a[$i]-[long]$n[$i]-$borrow
-                if($x -isnot [long] -or $x -lt -65536L -or $x -gt 65535L){throw 'bcl-loaded-observation-refused'};$borrow=0L
-                if($x -lt 0L){$x+=65536L;$borrow=1L};$a[$i]=$x
-              }
-              $high-=$borrow
-            }
-            NeedBcl ($high -eq 0L -and (CompareKat $a $n $L $work) -eq -1);return ,$a
-          }
-          function EncodeKat([long[]]$a,[long[]]$n,[int]$L,[long[]]$work){
-            NeedBcl ((CompareKat $a $n $L $work) -eq -1);$x=[long[]]::new($L);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){$x[$i]=$a[$i]}
-            for($round=0;$round -lt 16*$L;$round++){
-              LiveFixed;ChargeKat $work $L;$carry=0L
-              for($i=0;$i -lt $L;$i++){
-                if(($i -band 127) -eq 0){LiveFixed};$v=[long]$x[$i]*2L+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 131071L){throw 'bcl-loaded-observation-refused'};$x[$i]=$v -band 65535L;$carry=$v -shr 16
-              }
-              $x=NormalizeKat $x $carry $n $L $work;NeedBcl ($x -is [long[]] -and $x.Length -eq $L)
-            }
-            return ,$x
-          }
-          function NPrimeKat([long]$n0,[long[]]$work){
-            NeedBcl ($n0 -gt 0L -and $n0 -le 65535L -and ($n0 -band 1L) -eq 1L);$inv=1L;ChargeKat $work 4L
-            for($i=0;$i -lt 4;$i++){
-              LiveFixed;$v=[long]$inv*(2L-$n0*$inv)
-              NeedBcl ($v -is [long] -and $v -ge -281474976710656L -and $v -le 281474976710656L);$inv=$v -band 65535L
-            }
-            $prime=(-$inv) -band 65535L;NeedBcl ((($n0*$prime+1L) -band 65535L) -eq 0L);return $prime
-          }
-          function MontKat([long[]]$a,[long[]]$b,[long[]]$n,[int]$L,[long]$prime,[long[]]$work){
-            NeedBcl ((CompareKat $a $n $L $work) -eq -1 -and (CompareKat $b $n $L $work) -eq -1 -and $prime -ge 0L -and $prime -le 65535L -and (($n[0]*$prime+1L) -band 65535L) -eq 0L)
-            $t=[long[]]::new(2*$L+2)
-            for($i=0;$i -lt $L;$i++){
-              LiveFixed;ChargeKat $work $L;$carry=0L
-              for($j=0;$j -lt $L;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$at=$i+$j
-                $v=[long]$t[$at]+[long]$a[$i]*[long]$b[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 4294967295L){throw 'bcl-loaded-observation-refused'}
-                $t[$at]=$v -band 65535L;$carry=$v -shr 16
-              }
-              ChargeKat $work 1L;NeedBcl ($t[$i+$L] -eq 0L -and $carry -ge 0L -and $carry -le 65535L);$t[$i+$L]=$carry
-            }
-            for($i=0;$i -lt $L;$i++){
-              LiveFixed;ChargeKat $work ($L+1L);$m=([long]$t[$i]*$prime) -band 65535L;$carry=0L
-              for($j=0;$j -lt $L;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$at=$i+$j
-                $v=[long]$t[$at]+$m*[long]$n[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 4294967295L){throw 'bcl-loaded-observation-refused'}
-                $t[$at]=$v -band 65535L;$carry=$v -shr 16
-              }
-              ChargeKat $work ([long](2*$L+2-($i+$L)))
-              for($j=$i+$L;$j -lt 2*$L+2;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$v=[long]$t[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 131070L){throw 'bcl-loaded-observation-refused'};$t[$j]=$v -band 65535L;$carry=$v -shr 16
-              }
-              NeedBcl ($carry -eq 0L -and $t[$i] -eq 0L)
-            }
-            NeedBcl ($t[2*$L+1] -eq 0L -and $t[2*$L] -le 1L);$x=[long[]]::new($L);ChargeKat $work ([long]$L*2L)
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};NeedBcl ($t[$i] -eq 0L);$x[$i]=$t[$i+$L]}
-            return ,(NormalizeKat $x $t[2*$L] $n $L $work)
-          }
-          function PublicMathKat([byte[]]$mod,[byte[]]$sig,[long[]]$work){
-            NeedBcl ($mod.Length -in @(256,384,512) -and $sig.Length -eq $mod.Length -and ($mod[0] -band 128) -ne 0 -and ($mod[$mod.Length-1] -band 1) -eq 1)
-            $L=$mod.Length -shr 1;$n=LimbsKat $mod $L $work;$s=LimbsKat $sig $L $work
-            NeedBcl ($n -is [long[]] -and $s -is [long[]] -and $n.Length -eq $L -and $s.Length -eq $L)
-            if((CompareKat $s $n $L $work) -ne -1){throw 'rsa-kat-representative-range-refused'};$zero=[long[]]::new($L);if((CompareKat $s $zero $L $work) -ne 1){throw 'rsa-kat-representative-range-refused'}
-            $prime=NPrimeKat $n[0] $work;$x=EncodeKat $s $n $L $work;NeedBcl ($prime -is [long] -and $x -is [long[]] -and $x.Length -eq $L);$y=$x
-            for($i=0;$i -lt 16;$i++){LiveFixed;$y=MontKat $y $y $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L)}
-            $y=MontKat $y $x $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L);$one=[long[]]::new($L);$one[0]=1L;$y=MontKat $y $one $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L)
-            $out=[byte[]]::new($mod.Length);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};NeedBcl ($y[$i] -ge 0L -and $y[$i] -le 65535L);$at=$out.Length-2-2*$i;$out[$at]=[byte]($y[$i] -shr 8);$out[$at+1]=[byte]($y[$i] -band 255L)}
-            return ,$out
-          }
-          function EmsaKat([byte[]]$em,[byte[]]$digest,[long[]]$work){
-            NeedBcl ($em.Length -in @(256,384,512) -and $digest.Length -eq 32)
-            $prefix=HexKat '3031300d060960864801650304020105000420' 19 $work;NeedBcl ($prefix -is [byte[]] -and $prefix.Length -eq 19)
-            $pad=$em.Length-54;NeedBcl ($pad -ge 8);$match=$true;ChargeKat $work $em.Length
-            for($i=0;$i -lt $em.Length;$i++){
-              if(($i -band 127) -eq 0){LiveFixed};$want=0
-              if($i -eq 1){$want=1}elseif($i -ge 2 -and $i -lt 2+$pad){$want=255}elseif($i -ge 3+$pad -and $i -lt 22+$pad){$want=$prefix[$i-(3+$pad)]}elseif($i -ge 22+$pad){$want=$digest[$i-(22+$pad)]}
-              if($em[$i] -ne $want){$match=$false}
-            }
-            return $match
-          }
-          function GetPublicKatVectors{
-            return ,@(
-              [pscustomobject]@{id=1;bits=2048;valid=$true;modulus='b17cee77b459a465928d7f55778039ba22ba29a5ffe553fb4098a835e52d0adc85176ee4d6938220718de9ddc9d5bd3047ee59b9e6a8799e47968e63cda6289d7b6d83aa68e246d61c8c2ba1c40412ae6107af6fe92b485ccac20e52712103e0051c07c056fd8a617a95394baa5a9d036d7a513e7ae4abedb40a88803c07ed1921a2dcd79c3f3b195933398a25dbce8d8e10dab13832ca59a1693c23765037b3bf73587738c5160360360d318cbea5122fe516ad1c800150eb3c867922d37fd49085b8ebb07dd8c88bbb88befeb8baad61c7f96820b2a91db4dcb05bc7b3f2833543b0ae192ba6fa8848b9fbb3cdf8a99c206f6323e5c285cd757a5504a40899';exponent='010001';digest='185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969';signature='2c749823f4387f4982b655cfc3254fe34b17e7edea581e635758cdb506d6ca132881e6e08bdcc605353540737661674294f7540eb6309a70c306c159a7896638025c5202174eec21e92485cb5642ab213a19c39506badbd9897cb9ec1d8b5a6487af3671ac0a2bc77d2f44aab41cbe0b0a4eeaf87540d94a821c828197c2f1c8a74b459a668e352ee51a2b0bf9abc42ae047722ac2d8c6fd9130d245a47f0f3980bca9bdeca5036f01f619d52bd940cd7fef0f9d9302cd89b82cc7d6fdaa126e4c063508617927e1ea4675085b51a1807802ea3eec29d28bc59e7da4858dad7339176482464aa434f0cc2f9f55a4eaecc9a7abbaa88414626b9b972d8cb21c16'},
-              [pscustomobject]@{id=2;bits=3072;valid=$true;modulus='c6fe23792566023c265287c5ac6f71541c0994d11d059ee6403986efa21c24b51bd91d8862f9df79a4e328e3e27c83df260b25a9b43420affc44b51e8d7525b6f29c372a405104732007527a62ed82fac73f4892a80e09682a41a58cd347017f3be7d801334f92d9321aafd53b51bffabfc752cfccae0b1ee03bdaff9e428cc1c117f1ac96b4fe23f8c23e6381186a66fd59289339ae55c4bcdadbff84abdaa532240d4e1d28b2d0481dadd3b246557ca8fe18092817730b39e6ee378ffcc85b19ffdc916a9b991a6b66d4a9c7bab5f5e7a3722101142e7a4108c15d573b15289e07e46eaea07b42c2abcba330e99554b4656165bb4c0db2b6393a07eca575c51a93c4e15bdb0f747909447e3efe34c67ca8954b530e56a20a1b6d84d45ed1bcd3aa58ec06f184ee5857aaa819e1cca9a26f4e28d6b977d33916db9896d252d1afa762e287cb0d384cc75bfe53f4e922d02dd0a481c042e2d306b4b3c189371e575b25e0005a164cf69dd0976e4d5be476806ea6be6084e71ab4f5ac5c1b1203';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='157ffb942b1363b5989ec4beb93fb0187ef016de4ce055620825d13c3dafd4fff621c71920e884ba28c5e98b328baac29ad4bfc4d2cae2f0ecb9d1b6c9fbdfc385aa565aaf6c5b3150e085e0316e21d7d440a873074e5d2700d961114ed420478647a4769d832691f7a004d934a89dc249c9343341902d5d0c3d1a623001265634216beacd5f756821f21c3b58111790657690918a2eafa9e85ab1ee44edd3d8bb89e892acf411ba9eaaeef88eca37dffbda72751c117364fd1b38c840d7b42318fcd011a4449aeffc2de32836d3a4f704d4c8ad4e078315d0d1758f098f2ea749ccce62aac592ac4041b5e733ba0431b88332a39a2af7f68f9bb1f469a793b280b964f285ce5cd1ff3adcd7dbd464a7c9414ed45791073f08415be2dd9f01dc2fec8c3a26fe97d9778e2b2fccf71a1ea5e9ce017d2d46778d7e37bb832ebd5825b3257a7852db5cb6c132bcf9ba3522a670b0e866585444ed3601fd32a922818ef6611626eee3ea99cfcfeeaa4c370567cc65e0479bd35e091b772d7445cade'},
-              [pscustomobject]@{id=3;bits=3072;valid=$false;modulus='c6fe23792566023c265287c5ac6f71541c0994d11d059ee6403986efa21c24b51bd91d8862f9df79a4e328e3e27c83df260b25a9b43420affc44b51e8d7525b6f29c372a405104732007527a62ed82fac73f4892a80e09682a41a58cd347017f3be7d801334f92d9321aafd53b51bffabfc752cfccae0b1ee03bdaff9e428cc1c117f1ac96b4fe23f8c23e6381186a66fd59289339ae55c4bcdadbff84abdaa532240d4e1d28b2d0481dadd3b246557ca8fe18092817730b39e6ee378ffcc85b19ffdc916a9b991a6b66d4a9c7bab5f5e7a3722101142e7a4108c15d573b15289e07e46eaea07b42c2abcba330e99554b4656165bb4c0db2b6393a07eca575c51a93c4e15bdb0f747909447e3efe34c67ca8954b530e56a20a1b6d84d45ed1bcd3aa58ec06f184ee5857aaa819e1cca9a26f4e28d6b977d33916db9896d252d1afa762e287cb0d384cc75bfe53f4e922d02dd0a481c042e2d306b4b3c189371e575b25e0005a164cf69dd0976e4d5be476806ea6be6084e71ab4f5ac5c1b1203';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='46da0267738cab66df530dbea6fbbebbe904ad3d6ea7e7a06e39a3b5f3e38bf5856624185080fc756941b226a52c8e6126d07714deb781f6f7944f47147c680aeb0dce310c7d6f429429ac73e562510678c23042b635116174a2c2f4e8e8becfee1e4ba3cfbf4e2ee541c7f7c27b1916a2aa165cdeeaafb9f81c84e9754d196c3a9bdc777fc55d86b6bbd16270bc4d3cc75c2960f2a7a661105184b436a31de2cefad722a14abc1cd2f2c75738b2c81580fecff78d7d385b20d1a03d4aa2c21a168e13da18fd628e34be16d821b48136b6dcf7594ab3e1243c0a2a9e785fe40436cc6fc460879b673b068cd35a9114b59c2dc61fb875310e103610b74aa5e3620c51a257dcc3b9b0adbe774426ede0f779ea9d370f18a19d8844ed9f5d90ebfc4e0607a467645711da2b500840d4851e3de63723283bda8d08acc51a012699df0e8f5aabe269206f93ba4ca6597e17cdc01d2ead46b5dd2433b82237da01518ee3168b133b6a42e9a73194fcf9162b71d08528254c34b20d692e141c657c969d'},
-              [pscustomobject]@{id=4;bits=4096;valid=$true;modulus='956353ecb7561945dc5544e4602466078c93f28507701ffd39e2a9813c8ac8740e6ad61c955d484e513b3dcea527e001a018ee2c207c1806a96763280236cd3c820dff79837c9b709cb4b522d3ddbc9192242259c43be75ea244d37ccfa8a4c75024a2cf7cc76e842ea69cc7ca1227405b070047387a5068e4976e4b8ed5f9aadd7b4db024fbb8d7bd8a040d8f6610c1c6eb1d4b606dfd182235d0360880304d5a750603af0c424b8c8e6dbc12c3697d2d609c97547e774e2e362ea96d1690dc9432112c535258b3db2c4c32ad510d6c07ad0788357883869efb8b629298724847925cf42b34386be700f02903db5852276bee2370941f397bdc3905e30964a0b5e73602703340960c3ed6078263b611f197955fecce4b9a32e43cd1d2e5e87c4ceb65edc8853a7ee31d28e16e5adffb8ac7b760fbfc63d5f174f4d0936461dbb12c964a6b6d6cee752e5fca1ab4a9fd238dd3e8860a1d763d2019f9e7b99ed7666d4e038710f90e0093bc566987d6c0092f571376e705b342d066c54e6e2578927b92c1f0928de44e9a6e1f49b907c6aa4f605ec9c398d55df81c67373b03cc8110162fb417f96fd321048647dfcbb392455115cd912ea83351853e6a185284648842adcbd25e67174a3b93b8a64ce2ce9de0e8577b8b662ce32e2565782665dd38e5bb5fcc4fe12e4320dab7773b545a09c6d39d9dbad459f21f3e624ee6ed';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='368105195f0dc82c2cd37e8edc6ddc0c983dc13ddcf6f9db9a24b52921e5280319a1bcf797f774066d643e5c99b811f0ad9df2a3f430f4848a03ddb97e06daa4d01ddd50bf2b638935cd26b19d6ffccba884a4e7cba35830c6cc5ccce38bc0fcc4ea421347e241711a551c67923b3daaf2e9c51635d416cc2393a9a4f108f84f26990c11dbaacea75e39dc6082b539cd2c0c8dda6c78cbad12e14a352b9dd5c92a3702d8538fcce0e92e26489ea83d75c174ab671210fbc6c397be2167864b519b5136d23a4363ef773ebc140e1da4b0a788d7b1f15a300375ee42b27261675fdfc60c29bab7022dc2e624c7d1f31e278ac089c5880e701bec41f63c8f897c0cecc5eff0a801dbc58d7d4df6e860c20e61f31d9ab2d50e8fbec7471070d8ed06c4c9c725cb63afde0cc4475d3dcb7dcad7eabd874ddf7294cd9d2a66b13b6367a14dfe3827da0c6c8b9e734deece80fd79609ce5ce0a16de6610fd04a09b0b2411bae2bc3222ab4c02867838d0c8346c60589e6204b226efb401841fb95da05ff32989ef935425b943d1b5d2f8af5113491a36c60a98c90b6453144f5fe00a0df3de8d02f0f59c7b94ddc7c8895b1dff8d88f69a9a2cfbb55eda0837800950601fc9e230a5514c9674fb576df8391c51ba0febc29c267462ed5337326b6f40d243ad7d81459ecabbd00126b2142e6ba10d9f903a9918d2280c63ee84b47062e1'},
-              [pscustomobject]@{id=5;bits=4096;valid=$false;modulus='956353ecb7561945dc5544e4602466078c93f28507701ffd39e2a9813c8ac8740e6ad61c955d484e513b3dcea527e001a018ee2c207c1806a96763280236cd3c820dff79837c9b709cb4b522d3ddbc9192242259c43be75ea244d37ccfa8a4c75024a2cf7cc76e842ea69cc7ca1227405b070047387a5068e4976e4b8ed5f9aadd7b4db024fbb8d7bd8a040d8f6610c1c6eb1d4b606dfd182235d0360880304d5a750603af0c424b8c8e6dbc12c3697d2d609c97547e774e2e362ea96d1690dc9432112c535258b3db2c4c32ad510d6c07ad0788357883869efb8b629298724847925cf42b34386be700f02903db5852276bee2370941f397bdc3905e30964a0b5e73602703340960c3ed6078263b611f197955fecce4b9a32e43cd1d2e5e87c4ceb65edc8853a7ee31d28e16e5adffb8ac7b760fbfc63d5f174f4d0936461dbb12c964a6b6d6cee752e5fca1ab4a9fd238dd3e8860a1d763d2019f9e7b99ed7666d4e038710f90e0093bc566987d6c0092f571376e705b342d066c54e6e2578927b92c1f0928de44e9a6e1f49b907c6aa4f605ec9c398d55df81c67373b03cc8110162fb417f96fd321048647dfcbb392455115cd912ea83351853e6a185284648842adcbd25e67174a3b93b8a64ce2ce9de0e8577b8b662ce32e2565782665dd38e5bb5fcc4fe12e4320dab7773b545a09c6d39d9dbad459f21f3e624ee6ed';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='634e2546cbbf631eba9a721e58cddebbea603786719da3487dab0cef6377cd53630b6d8ab0ea5df7af38f5991310501bb5cb916187e5714448ee3392042761275eadec78119bc7a035ebe9581ba9b346f9c0c3b71df34122d2b5c8f599dd4521d99e68ecdec77c05298a70b34eccbd4da59f3f92cb1377bfb470f89c799a240a716d7cb1cbc5de194e585e309116124c27df4adf3d9381da1232881be26eedd9c4d2708e042ee6a0b34bfb28a0c2226fcf91e4fc75ddd3689b4a6420ea6e5eef85e19caf611ffe7485dcfd8d782906773a3677890544b008137647e382d24d03131753eadb341bc8d050fb45b9ab7e6891791aabf271437798bca4626614e0f3942ac86920d673523f4dc73792c845fbc160f891c647f5329e2f9524baabcfe9703b20f295a98d5f1da53400d178f9861497923fd984fa92020c59b5a2e8fb17d0833c6b4907c8fc90dad9d7929105432f4f62049e8335b6eadbf33d4bb008d2fe672711fcb2ff0c82f882493b0c44dadc212c23d763555b19ac7fd462d56372d710e28be32dded1018dad3df8a6feeb447b71418819501b9ab837162a8663ab9ce993654cb427dee90b6fca769c35308eee682d8d33beba8321dff25915a4bb1d358abfd1f6ffd0c553354f226d9e587d876ad559cd96e04424b91cd9e087ac160b2d428553b47dc1f3f58aa762250ddeb5a20be46b1190fd3db95a40052b94'},
-              [pscustomobject]@{id=6;bits=2048;valid=$true;modulus='a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='840f5dac53106dd1f9c57219224cf51289290c42f20466875ba8e830ac5690e541536fcc8ab03b731f82bf66d83f194e7e180b3963ec7a2f3f7904a7ce49aed47da4d4b79421eaf937d301b3e696169297b797c32c076a12be4de0b58e003c5123051a84a10c62f8dac2f42a8640008eb3c7cccd6760ff5b51b689763922582845f048fb8150e5a7a6ca2eccc7bdc85349ad5b26c52137a79fa3fe5c29ab5cd7615013219c1941b6708e9c3c23feff5febaf0c8ebca5750b54e3e6e99a3e876b396f27860b7f3ec4e9191703c6332d944f6f69751167680c79c4f6b57f1cc8755d24b6ec158ccdbacdb23107a33cb6b332516c13274d1f9dccc21dced869e486'},
-              [pscustomobject]@{id=7;bits=2048;valid=$false;modulus='a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='8a0e82d4f334aca72a718b6f8f643f69c6048d619d5eba71263a5d2d3ac7a7af133b780c7595ca2c982c006e861948f543cd0210c758691f9626842c25de2843ea314ca8eff285d47e0cffa54180af416004017034962a80a5959c3d3f1bfc154a4824462a93c014f6dfe920824f414a6e30e0e5944d480b99949ec7bf64c4a7461575933b17d7d6b0178b5192392ace3ed8469e8ac1dacae51ad5d3ad73dcb213e056d04596e64d8c0703def3110c7cecc93ba8ac8059f0f3d66b89d8712c62b41d407e4b4a104f4569558b0290c213cad6d0653898b9df8f4a453ab07d13bfb7598d505abbd0c4987e4f1ac66e1a523e113e370ab7cf990f0cc63f50f4f0a4'}
-            )
-          }
-          function RunPublicKat([int]$bits,$before){
-            NeedBcl ($bits -in @(2048,3072,4096));$v=GetPublicKatVectors;NeedBcl ($v.Length -eq 7)
-            $expected=2;if($bits -eq 2048){$expected=3};$work=[long[]]::new(2);$count=0;$valid=0;$invalid=0
-            for($i=0;$i -lt $v.Length;$i++){
-              $row=$v[$i];NeedBcl ($row.id -eq $i+1 -and $row.exponent -ceq '010001')
-              if($row.bits -ne $bits){continue}
-              LiveFixed;$work[0]=0L;$width=$bits -shr 3
-              $mod=HexKat $row.modulus $width $work;$sig=HexKat $row.signature $width $work;$digest=HexKat $row.digest 32 $work
-              NeedBcl ($mod -is [byte[]] -and $sig -is [byte[]] -and $digest -is [byte[]] -and $mod.Length -eq $width -and $sig.Length -eq $width -and $digest.Length -eq 32)
-              $em=PublicMathKat $mod $sig $work;NeedBcl ($em -is [byte[]] -and $em.Length -eq $width);$actual=EmsaKat $em $digest $work
-              NeedBcl ($actual -is [bool] -and $actual -eq $row.valid)
-              if($row.valid){
-                $valid++;$wrong=[byte[]]::new(32);ChargeKat $work 32L
-                for($j=0;$j -lt 32;$j++){$wrong[$j]=$digest[$j]};$wrong[0]=$wrong[0] -bxor 1
-                NeedBcl (-not (EmsaKat $em $wrong $work))
-                $zeroSig=[byte[]]::new($width);$caught=$false
-                try{$null=PublicMathKat $mod $zeroSig $work}catch{NeedBcl ($_.Exception.Message -ceq 'rsa-kat-representative-range-refused');$caught=$true};NeedBcl $caught
-                $caught=$false;try{$null=PublicMathKat $mod $mod $work}catch{NeedBcl ($_.Exception.Message -ceq 'rsa-kat-representative-range-refused');$caught=$true};NeedBcl $caught
-              }else{$invalid++}
-              $count++;NeedBcl ($work[0] -gt 0L -and $work[0] -le 8000000L -and $work[1] -le 24000000L)
-              SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
-            }
-            NeedBcl ($count -eq $expected -and $valid -eq $expected-1 -and $invalid -eq 1)
-            return [pscustomobject]@{count=$count;valid=$valid;invalid=$invalid;work=$work[1]}
-          }
           $phase='context'
           try{
             $base='C:\Program Files\PowerShell\7';$selected=[Environment]::ProcessPath;$wrapperPath=$PSCommandPath
             AssertBclObservationContext $wrapperPath $selected
             NeedBcl ($env:HUB_RSA_KAT_WIDTH -cin @('2048','3072','4096'));$bits=[int]$env:HUB_RSA_KAT_WIDTH
-            $phase='assembly-snapshot';$before=[AppDomain]::CurrentDomain.GetAssemblies();NeedBcl ($before.Length -gt 0 -and $before.Length -le 512);$fixed=GetFixedBclRoles
-            $known=[object[]]::new(10);NeedBcl ($fixed.Length -eq 10)
-            for($i=0;$i -lt 10;$i++){$f=FixedAssemblyMetadata $before $fixed[$i] $base;NeedBcl ($f.category -ceq 'ok');$known[$i]=$f.value}
-            $provider=FixedAssemblyMetadata $before 'System.Collections.Specialized' $base;NeedBcl ($provider.category -ceq 'ok')
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-            $until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*90)
-            $phase='public-math';$result=RunPublicKat $bits $before
-            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies();SameAssemblySet $before $after
-            for($i=0;$i -lt 10;$i++){$f=FixedAssemblyMetadata $after $fixed[$i] $base;NeedBcl ($f.category -ceq 'ok' -and [object]::ReferenceEquals($f.value,$known[$i]))}
-            $again=FixedAssemblyMetadata $after 'System.Collections.Specialized' $base;NeedBcl ($again.category -ceq 'ok' -and [object]::ReferenceEquals($again.value,$provider.value))
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed;AssertBclObservationContext $wrapperPath $selected
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
-            $phase='receipt';[Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_COMPLETE width='+$bits+' vectors='+$result.count+' valid='+$result.valid+' invalid='+$result.invalid+' work='+$result.work+' assemblySetStable=true SHAComputed=false actualNamedRead=false physicalId=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 0
+            NeedBcl ($bits -eq 2048)
+            $phase='snapshot-acquire';$before=[AppDomain]::CurrentDomain.GetAssemblies()
+            $phase='snapshot-shape';NeedBcl ($before.Length -gt 0 -and $before.Length -le 512)
+            $phase='snapshot-roster-call';$fixed=GetFixedBclRoles
+            $phase='snapshot-slot-allocate';$known=[object[]]::new(10)
+            $phase='snapshot-roster-shape';NeedBcl ($fixed.Length -eq 10)
+            for($i=0;$i -lt 10;$i++){
+              $prefix='snapshot-role-'+($i+1);$phase=$prefix+'-call';$f=FixedAssemblyMetadata $before $fixed[$i] $base
+              $phase=$prefix+'-category'
+              if($f.category -cne 'ok'){
+                if($f.category -cin @('absent','ambiguous','wrong-name','wrong-kind','wrong-path','wrong-alc')){$phase=$prefix+'-'+$f.category}else{$phase=$prefix+'-unknown-category'}
+              }
+              NeedBcl ($f.category -ceq 'ok')
+              $phase=$prefix+'-store';$known[$i]=$f.value
+            }
+            $phase='snapshot-specialized-call';$provider=FixedAssemblyMetadata $before 'System.Collections.Specialized' $base
+            $phase='snapshot-specialized-category'
+            if($provider.category -cne 'ok'){
+              if($provider.category -cin @('absent','ambiguous','wrong-name','wrong-kind','wrong-path','wrong-alc')){$phase='snapshot-specialized-'+$provider.category}else{$phase='snapshot-specialized-unknown-category'}
+            }
+            NeedBcl ($provider.category -ceq 'ok')
+            $phase='snapshot-set-parity';SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
+            $phase='snapshot-deadline';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*90)
+            $phase='receipt';[Console]::WriteLine('HUB_GETTER_RSA_MATH_SNAPSHOT_COMPLETE metadataPreconditionsPassed=true width=2048 assemblySetStable=true mathExecuted=false actualNamedRead=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 0
           }catch{
-            if($phase -cnotmatch '\A(?:context|assembly-snapshot|public-math|assembly-readback|receipt)\z'){$phase='context'}
-            [Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_REFUSED phase='+$phase+' qualification=false actualNamedRead=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 1
-          }
-      - name: Public RSA mathematical KAT 3072
-        if: ${{ success() }}
-        env:
-          HUB_RSA_KAT_WIDTH: '3072'
-        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
-        run: |-
-          # Fixed published public-only RSA mathematical KAT. No named-stock dispatch, RSA provider, key import, native, compiler, file, signature trust, or release authority.
-          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
-          $ownerGetterRsaPublicMathKatApproved=$true
-          $ownerGetterNamedVerificationApproved=$false
-          if(-not $ownerGetterRsaPublicMathKatApproved -or $ownerGetterNamedVerificationApproved){[Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_DISABLED');exit 1}
-          function NeedBcl([bool]$ok){if(-not $ok){throw 'bcl-loaded-observation-refused'}}
-          function GetFixedBclRoles{
-            return ,@('System.Private.CoreLib','System.Management.Automation','System.Security.Cryptography','System.IO.FileSystem.AccessControl',
-              'System.Security.AccessControl','System.Security.Principal.Windows','System.Text.Json','System.Net.Http','System.Diagnostics.Process','System.IO.Compression')
-          }
-          function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
-            $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
-            NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-rsa-public-math-kat-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
-              $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
-              $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
-              $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
-            NeedBcl ($selected -cin @($lower,$upper) -and [Environment]::ProcessPath -ceq $selected -and $env:SystemDrive -ceq 'C:' -and
-              $env:ProgramFiles -ceq 'C:\Program Files' -and $PSHOME -ceq $base -and $PSVersionTable.PSEdition -ceq 'Core' -and
-              $PSVersionTable.PSVersion.ToString() -ceq '7.6.11' -and [Environment]::Version.Major -eq 10 -and
-              [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows) -and
-              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and
-              [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and
-              $PSModuleAutoLoadingPreference -ceq 'None')
-            $entry=[Reflection.Assembly]::GetEntryAssembly()
-            NeedBcl ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and
-              [object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll') -and [object].Assembly.GetName().Version.Major -eq 10 -and
-              [psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll'))
-            $argv=[Environment]::GetCommandLineArgs()
-            NeedBcl ($argv.Length -eq 6 -and $argv[0] -cin @($entryPath,$lower,$upper) -and
-              $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $wrapperPath)
-            NeedBcl ([IO.Path]::GetDirectoryName($wrapperPath) -ceq $env:RUNNER_TEMP -and
-              [IO.Path]::GetFileName($wrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
-          }
-          function FixedAssemblyMetadata($assemblies,[string]$name,[string]$base){
-            $found=[Collections.Generic.List[Reflection.Assembly]]::new()
-            foreach($a in $assemblies){if([string]::Equals($a.GetName().Name,$name,[StringComparison]::OrdinalIgnoreCase)){$found.Add($a)}}
-            if($found.Count -eq 0){return [pscustomobject]@{category='absent';value=$null}}
-            if($found.Count -ne 1){return [pscustomobject]@{category='ambiguous';value=$null}}
-            $a=$found[0]
-            if($a.GetName().Name -cne $name){return [pscustomobject]@{category='wrong-name';value=$null}}
-            if($a.IsDynamic){return [pscustomobject]@{category='wrong-kind';value=$null}}
-            if($a.Location -cne ($base+'\'+$name+'.dll')){return [pscustomobject]@{category='wrong-path';value=$null}}
-            $alc=[Runtime.Loader.AssemblyLoadContext]::GetLoadContext($a)
-            if($null -eq $alc -or $alc.IsCollectible -or -not [object]::ReferenceEquals($alc,[Runtime.Loader.AssemblyLoadContext]::Default)){return [pscustomobject]@{category='wrong-alc';value=$null}}
-            return [pscustomobject]@{category='ok';value=$a}
-          }
-          function SameAssemblySet($before,$after){
-            NeedBcl ($before.Length -gt 0 -and $before.Length -eq $after.Length -and $after.Length -le 512)
-            foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
-            foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
-          }
-          function LiveFixed{NeedBcl ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)}
-          # Work units are exact charged limb/byte loop iterations. Charge complete fixed loops before entering; no early success or uncharged variable loop.
-          function ChargeKat([long[]]$work,[long]$n){
-            LiveFixed;NeedBcl ($work.Length -eq 2 -and $n -gt 0L -and $work[0] -ge 0L -and $work[1] -ge 0L -and $work[0] -le 8000000L-$n -and $work[1] -le 24000000L-$n)
-            $work[0]+=$n;$work[1]+=$n
-          }
-          function HexKat([string]$v,[int]$bytes,[long[]]$work){
-            NeedBcl ($bytes -ge 1 -and $bytes -le 512 -and $v.Length -eq 2*$bytes)
-            $out=[byte[]]::new($bytes);ChargeKat $work ([long]$bytes*2L)
-            for($i=0;$i -lt $bytes;$i++){
-              if(($i -band 127) -eq 0){LiveFixed};$x=0L
-              for($j=0;$j -lt 2;$j++){
-                $c=[long][char]$v[$i*2+$j];$n=-1L
-                if($c -ge 48L -and $c -le 57L){$n=$c-48L}elseif($c -ge 97L -and $c -le 102L){$n=$c-87L}
-                NeedBcl ($n -ge 0L -and $n -le 15L);$x=$x*16L+$n
-              }
-              NeedBcl ($x -is [long] -and $x -ge 0L -and $x -le 255L);$out[$i]=[byte]$x
-            }
-            return ,$out
-          }
-          function LimbsKat([byte[]]$b,[int]$L,[long[]]$work){
-            NeedBcl ($L -in @(128,192,256) -and $b.Length -eq 2*$L);$v=[long[]]::new($L);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};$at=$b.Length-2-2*$i;$v[$i]=([long]$b[$at] -shl 8)+[long]$b[$at+1]}
-            return ,$v
-          }
-          function CompareKat([long[]]$a,[long[]]$b,[int]$L,[long[]]$work){
-            NeedBcl ($L -in @(128,192,256) -and $a.Length -eq $L -and $b.Length -eq $L);ChargeKat $work $L;$order=0
-            for($i=$L-1;$i -ge 0;$i--){
-              if(($i -band 127) -eq 0){LiveFixed};$x=$a[$i];$y=$b[$i]
-              if($x -lt 0L -or $x -gt 65535L -or $y -lt 0L -or $y -gt 65535L){throw 'bcl-loaded-observation-refused'}
-              if($order -eq 0){if($x -lt $y){$order=-1}elseif($x -gt $y){$order=1}}
-            }
-            return $order
-          }
-          function NormalizeKat([long[]]$a,[long]$high,[long[]]$n,[int]$L,[long[]]$work){
-            NeedBcl ($high -ge 0L -and $high -le 1L)
-            $order=CompareKat $a $n $L $work
-            if($high -ne 0L -or $order -ge 0){
-              ChargeKat $work $L;$borrow=0L
-              for($i=0;$i -lt $L;$i++){
-                if(($i -band 127) -eq 0){LiveFixed};$x=[long]$a[$i]-[long]$n[$i]-$borrow
-                if($x -isnot [long] -or $x -lt -65536L -or $x -gt 65535L){throw 'bcl-loaded-observation-refused'};$borrow=0L
-                if($x -lt 0L){$x+=65536L;$borrow=1L};$a[$i]=$x
-              }
-              $high-=$borrow
-            }
-            NeedBcl ($high -eq 0L -and (CompareKat $a $n $L $work) -eq -1);return ,$a
-          }
-          function EncodeKat([long[]]$a,[long[]]$n,[int]$L,[long[]]$work){
-            NeedBcl ((CompareKat $a $n $L $work) -eq -1);$x=[long[]]::new($L);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){$x[$i]=$a[$i]}
-            for($round=0;$round -lt 16*$L;$round++){
-              LiveFixed;ChargeKat $work $L;$carry=0L
-              for($i=0;$i -lt $L;$i++){
-                if(($i -band 127) -eq 0){LiveFixed};$v=[long]$x[$i]*2L+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 131071L){throw 'bcl-loaded-observation-refused'};$x[$i]=$v -band 65535L;$carry=$v -shr 16
-              }
-              $x=NormalizeKat $x $carry $n $L $work;NeedBcl ($x -is [long[]] -and $x.Length -eq $L)
-            }
-            return ,$x
-          }
-          function NPrimeKat([long]$n0,[long[]]$work){
-            NeedBcl ($n0 -gt 0L -and $n0 -le 65535L -and ($n0 -band 1L) -eq 1L);$inv=1L;ChargeKat $work 4L
-            for($i=0;$i -lt 4;$i++){
-              LiveFixed;$v=[long]$inv*(2L-$n0*$inv)
-              NeedBcl ($v -is [long] -and $v -ge -281474976710656L -and $v -le 281474976710656L);$inv=$v -band 65535L
-            }
-            $prime=(-$inv) -band 65535L;NeedBcl ((($n0*$prime+1L) -band 65535L) -eq 0L);return $prime
-          }
-          function MontKat([long[]]$a,[long[]]$b,[long[]]$n,[int]$L,[long]$prime,[long[]]$work){
-            NeedBcl ((CompareKat $a $n $L $work) -eq -1 -and (CompareKat $b $n $L $work) -eq -1 -and $prime -ge 0L -and $prime -le 65535L -and (($n[0]*$prime+1L) -band 65535L) -eq 0L)
-            $t=[long[]]::new(2*$L+2)
-            for($i=0;$i -lt $L;$i++){
-              LiveFixed;ChargeKat $work $L;$carry=0L
-              for($j=0;$j -lt $L;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$at=$i+$j
-                $v=[long]$t[$at]+[long]$a[$i]*[long]$b[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 4294967295L){throw 'bcl-loaded-observation-refused'}
-                $t[$at]=$v -band 65535L;$carry=$v -shr 16
-              }
-              ChargeKat $work 1L;NeedBcl ($t[$i+$L] -eq 0L -and $carry -ge 0L -and $carry -le 65535L);$t[$i+$L]=$carry
-            }
-            for($i=0;$i -lt $L;$i++){
-              LiveFixed;ChargeKat $work ($L+1L);$m=([long]$t[$i]*$prime) -band 65535L;$carry=0L
-              for($j=0;$j -lt $L;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$at=$i+$j
-                $v=[long]$t[$at]+$m*[long]$n[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 4294967295L){throw 'bcl-loaded-observation-refused'}
-                $t[$at]=$v -band 65535L;$carry=$v -shr 16
-              }
-              ChargeKat $work ([long](2*$L+2-($i+$L)))
-              for($j=$i+$L;$j -lt 2*$L+2;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$v=[long]$t[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 131070L){throw 'bcl-loaded-observation-refused'};$t[$j]=$v -band 65535L;$carry=$v -shr 16
-              }
-              NeedBcl ($carry -eq 0L -and $t[$i] -eq 0L)
-            }
-            NeedBcl ($t[2*$L+1] -eq 0L -and $t[2*$L] -le 1L);$x=[long[]]::new($L);ChargeKat $work ([long]$L*2L)
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};NeedBcl ($t[$i] -eq 0L);$x[$i]=$t[$i+$L]}
-            return ,(NormalizeKat $x $t[2*$L] $n $L $work)
-          }
-          function PublicMathKat([byte[]]$mod,[byte[]]$sig,[long[]]$work){
-            NeedBcl ($mod.Length -in @(256,384,512) -and $sig.Length -eq $mod.Length -and ($mod[0] -band 128) -ne 0 -and ($mod[$mod.Length-1] -band 1) -eq 1)
-            $L=$mod.Length -shr 1;$n=LimbsKat $mod $L $work;$s=LimbsKat $sig $L $work
-            NeedBcl ($n -is [long[]] -and $s -is [long[]] -and $n.Length -eq $L -and $s.Length -eq $L)
-            if((CompareKat $s $n $L $work) -ne -1){throw 'rsa-kat-representative-range-refused'};$zero=[long[]]::new($L);if((CompareKat $s $zero $L $work) -ne 1){throw 'rsa-kat-representative-range-refused'}
-            $prime=NPrimeKat $n[0] $work;$x=EncodeKat $s $n $L $work;NeedBcl ($prime -is [long] -and $x -is [long[]] -and $x.Length -eq $L);$y=$x
-            for($i=0;$i -lt 16;$i++){LiveFixed;$y=MontKat $y $y $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L)}
-            $y=MontKat $y $x $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L);$one=[long[]]::new($L);$one[0]=1L;$y=MontKat $y $one $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L)
-            $out=[byte[]]::new($mod.Length);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};NeedBcl ($y[$i] -ge 0L -and $y[$i] -le 65535L);$at=$out.Length-2-2*$i;$out[$at]=[byte]($y[$i] -shr 8);$out[$at+1]=[byte]($y[$i] -band 255L)}
-            return ,$out
-          }
-          function EmsaKat([byte[]]$em,[byte[]]$digest,[long[]]$work){
-            NeedBcl ($em.Length -in @(256,384,512) -and $digest.Length -eq 32)
-            $prefix=HexKat '3031300d060960864801650304020105000420' 19 $work;NeedBcl ($prefix -is [byte[]] -and $prefix.Length -eq 19)
-            $pad=$em.Length-54;NeedBcl ($pad -ge 8);$match=$true;ChargeKat $work $em.Length
-            for($i=0;$i -lt $em.Length;$i++){
-              if(($i -band 127) -eq 0){LiveFixed};$want=0
-              if($i -eq 1){$want=1}elseif($i -ge 2 -and $i -lt 2+$pad){$want=255}elseif($i -ge 3+$pad -and $i -lt 22+$pad){$want=$prefix[$i-(3+$pad)]}elseif($i -ge 22+$pad){$want=$digest[$i-(22+$pad)]}
-              if($em[$i] -ne $want){$match=$false}
-            }
-            return $match
-          }
-          function GetPublicKatVectors{
-            return ,@(
-              [pscustomobject]@{id=1;bits=2048;valid=$true;modulus='b17cee77b459a465928d7f55778039ba22ba29a5ffe553fb4098a835e52d0adc85176ee4d6938220718de9ddc9d5bd3047ee59b9e6a8799e47968e63cda6289d7b6d83aa68e246d61c8c2ba1c40412ae6107af6fe92b485ccac20e52712103e0051c07c056fd8a617a95394baa5a9d036d7a513e7ae4abedb40a88803c07ed1921a2dcd79c3f3b195933398a25dbce8d8e10dab13832ca59a1693c23765037b3bf73587738c5160360360d318cbea5122fe516ad1c800150eb3c867922d37fd49085b8ebb07dd8c88bbb88befeb8baad61c7f96820b2a91db4dcb05bc7b3f2833543b0ae192ba6fa8848b9fbb3cdf8a99c206f6323e5c285cd757a5504a40899';exponent='010001';digest='185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969';signature='2c749823f4387f4982b655cfc3254fe34b17e7edea581e635758cdb506d6ca132881e6e08bdcc605353540737661674294f7540eb6309a70c306c159a7896638025c5202174eec21e92485cb5642ab213a19c39506badbd9897cb9ec1d8b5a6487af3671ac0a2bc77d2f44aab41cbe0b0a4eeaf87540d94a821c828197c2f1c8a74b459a668e352ee51a2b0bf9abc42ae047722ac2d8c6fd9130d245a47f0f3980bca9bdeca5036f01f619d52bd940cd7fef0f9d9302cd89b82cc7d6fdaa126e4c063508617927e1ea4675085b51a1807802ea3eec29d28bc59e7da4858dad7339176482464aa434f0cc2f9f55a4eaecc9a7abbaa88414626b9b972d8cb21c16'},
-              [pscustomobject]@{id=2;bits=3072;valid=$true;modulus='c6fe23792566023c265287c5ac6f71541c0994d11d059ee6403986efa21c24b51bd91d8862f9df79a4e328e3e27c83df260b25a9b43420affc44b51e8d7525b6f29c372a405104732007527a62ed82fac73f4892a80e09682a41a58cd347017f3be7d801334f92d9321aafd53b51bffabfc752cfccae0b1ee03bdaff9e428cc1c117f1ac96b4fe23f8c23e6381186a66fd59289339ae55c4bcdadbff84abdaa532240d4e1d28b2d0481dadd3b246557ca8fe18092817730b39e6ee378ffcc85b19ffdc916a9b991a6b66d4a9c7bab5f5e7a3722101142e7a4108c15d573b15289e07e46eaea07b42c2abcba330e99554b4656165bb4c0db2b6393a07eca575c51a93c4e15bdb0f747909447e3efe34c67ca8954b530e56a20a1b6d84d45ed1bcd3aa58ec06f184ee5857aaa819e1cca9a26f4e28d6b977d33916db9896d252d1afa762e287cb0d384cc75bfe53f4e922d02dd0a481c042e2d306b4b3c189371e575b25e0005a164cf69dd0976e4d5be476806ea6be6084e71ab4f5ac5c1b1203';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='157ffb942b1363b5989ec4beb93fb0187ef016de4ce055620825d13c3dafd4fff621c71920e884ba28c5e98b328baac29ad4bfc4d2cae2f0ecb9d1b6c9fbdfc385aa565aaf6c5b3150e085e0316e21d7d440a873074e5d2700d961114ed420478647a4769d832691f7a004d934a89dc249c9343341902d5d0c3d1a623001265634216beacd5f756821f21c3b58111790657690918a2eafa9e85ab1ee44edd3d8bb89e892acf411ba9eaaeef88eca37dffbda72751c117364fd1b38c840d7b42318fcd011a4449aeffc2de32836d3a4f704d4c8ad4e078315d0d1758f098f2ea749ccce62aac592ac4041b5e733ba0431b88332a39a2af7f68f9bb1f469a793b280b964f285ce5cd1ff3adcd7dbd464a7c9414ed45791073f08415be2dd9f01dc2fec8c3a26fe97d9778e2b2fccf71a1ea5e9ce017d2d46778d7e37bb832ebd5825b3257a7852db5cb6c132bcf9ba3522a670b0e866585444ed3601fd32a922818ef6611626eee3ea99cfcfeeaa4c370567cc65e0479bd35e091b772d7445cade'},
-              [pscustomobject]@{id=3;bits=3072;valid=$false;modulus='c6fe23792566023c265287c5ac6f71541c0994d11d059ee6403986efa21c24b51bd91d8862f9df79a4e328e3e27c83df260b25a9b43420affc44b51e8d7525b6f29c372a405104732007527a62ed82fac73f4892a80e09682a41a58cd347017f3be7d801334f92d9321aafd53b51bffabfc752cfccae0b1ee03bdaff9e428cc1c117f1ac96b4fe23f8c23e6381186a66fd59289339ae55c4bcdadbff84abdaa532240d4e1d28b2d0481dadd3b246557ca8fe18092817730b39e6ee378ffcc85b19ffdc916a9b991a6b66d4a9c7bab5f5e7a3722101142e7a4108c15d573b15289e07e46eaea07b42c2abcba330e99554b4656165bb4c0db2b6393a07eca575c51a93c4e15bdb0f747909447e3efe34c67ca8954b530e56a20a1b6d84d45ed1bcd3aa58ec06f184ee5857aaa819e1cca9a26f4e28d6b977d33916db9896d252d1afa762e287cb0d384cc75bfe53f4e922d02dd0a481c042e2d306b4b3c189371e575b25e0005a164cf69dd0976e4d5be476806ea6be6084e71ab4f5ac5c1b1203';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='46da0267738cab66df530dbea6fbbebbe904ad3d6ea7e7a06e39a3b5f3e38bf5856624185080fc756941b226a52c8e6126d07714deb781f6f7944f47147c680aeb0dce310c7d6f429429ac73e562510678c23042b635116174a2c2f4e8e8becfee1e4ba3cfbf4e2ee541c7f7c27b1916a2aa165cdeeaafb9f81c84e9754d196c3a9bdc777fc55d86b6bbd16270bc4d3cc75c2960f2a7a661105184b436a31de2cefad722a14abc1cd2f2c75738b2c81580fecff78d7d385b20d1a03d4aa2c21a168e13da18fd628e34be16d821b48136b6dcf7594ab3e1243c0a2a9e785fe40436cc6fc460879b673b068cd35a9114b59c2dc61fb875310e103610b74aa5e3620c51a257dcc3b9b0adbe774426ede0f779ea9d370f18a19d8844ed9f5d90ebfc4e0607a467645711da2b500840d4851e3de63723283bda8d08acc51a012699df0e8f5aabe269206f93ba4ca6597e17cdc01d2ead46b5dd2433b82237da01518ee3168b133b6a42e9a73194fcf9162b71d08528254c34b20d692e141c657c969d'},
-              [pscustomobject]@{id=4;bits=4096;valid=$true;modulus='956353ecb7561945dc5544e4602466078c93f28507701ffd39e2a9813c8ac8740e6ad61c955d484e513b3dcea527e001a018ee2c207c1806a96763280236cd3c820dff79837c9b709cb4b522d3ddbc9192242259c43be75ea244d37ccfa8a4c75024a2cf7cc76e842ea69cc7ca1227405b070047387a5068e4976e4b8ed5f9aadd7b4db024fbb8d7bd8a040d8f6610c1c6eb1d4b606dfd182235d0360880304d5a750603af0c424b8c8e6dbc12c3697d2d609c97547e774e2e362ea96d1690dc9432112c535258b3db2c4c32ad510d6c07ad0788357883869efb8b629298724847925cf42b34386be700f02903db5852276bee2370941f397bdc3905e30964a0b5e73602703340960c3ed6078263b611f197955fecce4b9a32e43cd1d2e5e87c4ceb65edc8853a7ee31d28e16e5adffb8ac7b760fbfc63d5f174f4d0936461dbb12c964a6b6d6cee752e5fca1ab4a9fd238dd3e8860a1d763d2019f9e7b99ed7666d4e038710f90e0093bc566987d6c0092f571376e705b342d066c54e6e2578927b92c1f0928de44e9a6e1f49b907c6aa4f605ec9c398d55df81c67373b03cc8110162fb417f96fd321048647dfcbb392455115cd912ea83351853e6a185284648842adcbd25e67174a3b93b8a64ce2ce9de0e8577b8b662ce32e2565782665dd38e5bb5fcc4fe12e4320dab7773b545a09c6d39d9dbad459f21f3e624ee6ed';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='368105195f0dc82c2cd37e8edc6ddc0c983dc13ddcf6f9db9a24b52921e5280319a1bcf797f774066d643e5c99b811f0ad9df2a3f430f4848a03ddb97e06daa4d01ddd50bf2b638935cd26b19d6ffccba884a4e7cba35830c6cc5ccce38bc0fcc4ea421347e241711a551c67923b3daaf2e9c51635d416cc2393a9a4f108f84f26990c11dbaacea75e39dc6082b539cd2c0c8dda6c78cbad12e14a352b9dd5c92a3702d8538fcce0e92e26489ea83d75c174ab671210fbc6c397be2167864b519b5136d23a4363ef773ebc140e1da4b0a788d7b1f15a300375ee42b27261675fdfc60c29bab7022dc2e624c7d1f31e278ac089c5880e701bec41f63c8f897c0cecc5eff0a801dbc58d7d4df6e860c20e61f31d9ab2d50e8fbec7471070d8ed06c4c9c725cb63afde0cc4475d3dcb7dcad7eabd874ddf7294cd9d2a66b13b6367a14dfe3827da0c6c8b9e734deece80fd79609ce5ce0a16de6610fd04a09b0b2411bae2bc3222ab4c02867838d0c8346c60589e6204b226efb401841fb95da05ff32989ef935425b943d1b5d2f8af5113491a36c60a98c90b6453144f5fe00a0df3de8d02f0f59c7b94ddc7c8895b1dff8d88f69a9a2cfbb55eda0837800950601fc9e230a5514c9674fb576df8391c51ba0febc29c267462ed5337326b6f40d243ad7d81459ecabbd00126b2142e6ba10d9f903a9918d2280c63ee84b47062e1'},
-              [pscustomobject]@{id=5;bits=4096;valid=$false;modulus='956353ecb7561945dc5544e4602466078c93f28507701ffd39e2a9813c8ac8740e6ad61c955d484e513b3dcea527e001a018ee2c207c1806a96763280236cd3c820dff79837c9b709cb4b522d3ddbc9192242259c43be75ea244d37ccfa8a4c75024a2cf7cc76e842ea69cc7ca1227405b070047387a5068e4976e4b8ed5f9aadd7b4db024fbb8d7bd8a040d8f6610c1c6eb1d4b606dfd182235d0360880304d5a750603af0c424b8c8e6dbc12c3697d2d609c97547e774e2e362ea96d1690dc9432112c535258b3db2c4c32ad510d6c07ad0788357883869efb8b629298724847925cf42b34386be700f02903db5852276bee2370941f397bdc3905e30964a0b5e73602703340960c3ed6078263b611f197955fecce4b9a32e43cd1d2e5e87c4ceb65edc8853a7ee31d28e16e5adffb8ac7b760fbfc63d5f174f4d0936461dbb12c964a6b6d6cee752e5fca1ab4a9fd238dd3e8860a1d763d2019f9e7b99ed7666d4e038710f90e0093bc566987d6c0092f571376e705b342d066c54e6e2578927b92c1f0928de44e9a6e1f49b907c6aa4f605ec9c398d55df81c67373b03cc8110162fb417f96fd321048647dfcbb392455115cd912ea83351853e6a185284648842adcbd25e67174a3b93b8a64ce2ce9de0e8577b8b662ce32e2565782665dd38e5bb5fcc4fe12e4320dab7773b545a09c6d39d9dbad459f21f3e624ee6ed';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='634e2546cbbf631eba9a721e58cddebbea603786719da3487dab0cef6377cd53630b6d8ab0ea5df7af38f5991310501bb5cb916187e5714448ee3392042761275eadec78119bc7a035ebe9581ba9b346f9c0c3b71df34122d2b5c8f599dd4521d99e68ecdec77c05298a70b34eccbd4da59f3f92cb1377bfb470f89c799a240a716d7cb1cbc5de194e585e309116124c27df4adf3d9381da1232881be26eedd9c4d2708e042ee6a0b34bfb28a0c2226fcf91e4fc75ddd3689b4a6420ea6e5eef85e19caf611ffe7485dcfd8d782906773a3677890544b008137647e382d24d03131753eadb341bc8d050fb45b9ab7e6891791aabf271437798bca4626614e0f3942ac86920d673523f4dc73792c845fbc160f891c647f5329e2f9524baabcfe9703b20f295a98d5f1da53400d178f9861497923fd984fa92020c59b5a2e8fb17d0833c6b4907c8fc90dad9d7929105432f4f62049e8335b6eadbf33d4bb008d2fe672711fcb2ff0c82f882493b0c44dadc212c23d763555b19ac7fd462d56372d710e28be32dded1018dad3df8a6feeb447b71418819501b9ab837162a8663ab9ce993654cb427dee90b6fca769c35308eee682d8d33beba8321dff25915a4bb1d358abfd1f6ffd0c553354f226d9e587d876ad559cd96e04424b91cd9e087ac160b2d428553b47dc1f3f58aa762250ddeb5a20be46b1190fd3db95a40052b94'},
-              [pscustomobject]@{id=6;bits=2048;valid=$true;modulus='a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='840f5dac53106dd1f9c57219224cf51289290c42f20466875ba8e830ac5690e541536fcc8ab03b731f82bf66d83f194e7e180b3963ec7a2f3f7904a7ce49aed47da4d4b79421eaf937d301b3e696169297b797c32c076a12be4de0b58e003c5123051a84a10c62f8dac2f42a8640008eb3c7cccd6760ff5b51b689763922582845f048fb8150e5a7a6ca2eccc7bdc85349ad5b26c52137a79fa3fe5c29ab5cd7615013219c1941b6708e9c3c23feff5febaf0c8ebca5750b54e3e6e99a3e876b396f27860b7f3ec4e9191703c6332d944f6f69751167680c79c4f6b57f1cc8755d24b6ec158ccdbacdb23107a33cb6b332516c13274d1f9dccc21dced869e486'},
-              [pscustomobject]@{id=7;bits=2048;valid=$false;modulus='a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='8a0e82d4f334aca72a718b6f8f643f69c6048d619d5eba71263a5d2d3ac7a7af133b780c7595ca2c982c006e861948f543cd0210c758691f9626842c25de2843ea314ca8eff285d47e0cffa54180af416004017034962a80a5959c3d3f1bfc154a4824462a93c014f6dfe920824f414a6e30e0e5944d480b99949ec7bf64c4a7461575933b17d7d6b0178b5192392ace3ed8469e8ac1dacae51ad5d3ad73dcb213e056d04596e64d8c0703def3110c7cecc93ba8ac8059f0f3d66b89d8712c62b41d407e4b4a104f4569558b0290c213cad6d0653898b9df8f4a453ab07d13bfb7598d505abbd0c4987e4f1ac66e1a523e113e370ab7cf990f0cc63f50f4f0a4'}
-            )
-          }
-          function RunPublicKat([int]$bits,$before){
-            NeedBcl ($bits -in @(2048,3072,4096));$v=GetPublicKatVectors;NeedBcl ($v.Length -eq 7)
-            $expected=2;if($bits -eq 2048){$expected=3};$work=[long[]]::new(2);$count=0;$valid=0;$invalid=0
-            for($i=0;$i -lt $v.Length;$i++){
-              $row=$v[$i];NeedBcl ($row.id -eq $i+1 -and $row.exponent -ceq '010001')
-              if($row.bits -ne $bits){continue}
-              LiveFixed;$work[0]=0L;$width=$bits -shr 3
-              $mod=HexKat $row.modulus $width $work;$sig=HexKat $row.signature $width $work;$digest=HexKat $row.digest 32 $work
-              NeedBcl ($mod -is [byte[]] -and $sig -is [byte[]] -and $digest -is [byte[]] -and $mod.Length -eq $width -and $sig.Length -eq $width -and $digest.Length -eq 32)
-              $em=PublicMathKat $mod $sig $work;NeedBcl ($em -is [byte[]] -and $em.Length -eq $width);$actual=EmsaKat $em $digest $work
-              NeedBcl ($actual -is [bool] -and $actual -eq $row.valid)
-              if($row.valid){
-                $valid++;$wrong=[byte[]]::new(32);ChargeKat $work 32L
-                for($j=0;$j -lt 32;$j++){$wrong[$j]=$digest[$j]};$wrong[0]=$wrong[0] -bxor 1
-                NeedBcl (-not (EmsaKat $em $wrong $work))
-                $zeroSig=[byte[]]::new($width);$caught=$false
-                try{$null=PublicMathKat $mod $zeroSig $work}catch{NeedBcl ($_.Exception.Message -ceq 'rsa-kat-representative-range-refused');$caught=$true};NeedBcl $caught
-                $caught=$false;try{$null=PublicMathKat $mod $mod $work}catch{NeedBcl ($_.Exception.Message -ceq 'rsa-kat-representative-range-refused');$caught=$true};NeedBcl $caught
-              }else{$invalid++}
-              $count++;NeedBcl ($work[0] -gt 0L -and $work[0] -le 8000000L -and $work[1] -le 24000000L)
-              SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
-            }
-            NeedBcl ($count -eq $expected -and $valid -eq $expected-1 -and $invalid -eq 1)
-            return [pscustomobject]@{count=$count;valid=$valid;invalid=$invalid;work=$work[1]}
-          }
-          $phase='context'
-          try{
-            $base='C:\Program Files\PowerShell\7';$selected=[Environment]::ProcessPath;$wrapperPath=$PSCommandPath
-            AssertBclObservationContext $wrapperPath $selected
-            NeedBcl ($env:HUB_RSA_KAT_WIDTH -cin @('2048','3072','4096'));$bits=[int]$env:HUB_RSA_KAT_WIDTH
-            $phase='assembly-snapshot';$before=[AppDomain]::CurrentDomain.GetAssemblies();NeedBcl ($before.Length -gt 0 -and $before.Length -le 512);$fixed=GetFixedBclRoles
-            $known=[object[]]::new(10);NeedBcl ($fixed.Length -eq 10)
-            for($i=0;$i -lt 10;$i++){$f=FixedAssemblyMetadata $before $fixed[$i] $base;NeedBcl ($f.category -ceq 'ok');$known[$i]=$f.value}
-            $provider=FixedAssemblyMetadata $before 'System.Collections.Specialized' $base;NeedBcl ($provider.category -ceq 'ok')
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-            $until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*90)
-            $phase='public-math';$result=RunPublicKat $bits $before
-            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies();SameAssemblySet $before $after
-            for($i=0;$i -lt 10;$i++){$f=FixedAssemblyMetadata $after $fixed[$i] $base;NeedBcl ($f.category -ceq 'ok' -and [object]::ReferenceEquals($f.value,$known[$i]))}
-            $again=FixedAssemblyMetadata $after 'System.Collections.Specialized' $base;NeedBcl ($again.category -ceq 'ok' -and [object]::ReferenceEquals($again.value,$provider.value))
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed;AssertBclObservationContext $wrapperPath $selected
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
-            $phase='receipt';[Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_COMPLETE width='+$bits+' vectors='+$result.count+' valid='+$result.valid+' invalid='+$result.invalid+' work='+$result.work+' assemblySetStable=true SHAComputed=false actualNamedRead=false physicalId=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 0
-          }catch{
-            if($phase -cnotmatch '\A(?:context|assembly-snapshot|public-math|assembly-readback|receipt)\z'){$phase='context'}
-            [Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_REFUSED phase='+$phase+' qualification=false actualNamedRead=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 1
-          }
-      - name: Public RSA mathematical KAT 4096
-        if: ${{ success() }}
-        env:
-          HUB_RSA_KAT_WIDTH: '4096'
-        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
-        run: |-
-          # Fixed published public-only RSA mathematical KAT. No named-stock dispatch, RSA provider, key import, native, compiler, file, signature trust, or release authority.
-          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
-          $ownerGetterRsaPublicMathKatApproved=$true
-          $ownerGetterNamedVerificationApproved=$false
-          if(-not $ownerGetterRsaPublicMathKatApproved -or $ownerGetterNamedVerificationApproved){[Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_DISABLED');exit 1}
-          function NeedBcl([bool]$ok){if(-not $ok){throw 'bcl-loaded-observation-refused'}}
-          function GetFixedBclRoles{
-            return ,@('System.Private.CoreLib','System.Management.Automation','System.Security.Cryptography','System.IO.FileSystem.AccessControl',
-              'System.Security.AccessControl','System.Security.Principal.Windows','System.Text.Json','System.Net.Http','System.Diagnostics.Process','System.IO.Compression')
-          }
-          function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
-            $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
-            NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-rsa-public-math-kat-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
-              $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
-              $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
-              $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
-            NeedBcl ($selected -cin @($lower,$upper) -and [Environment]::ProcessPath -ceq $selected -and $env:SystemDrive -ceq 'C:' -and
-              $env:ProgramFiles -ceq 'C:\Program Files' -and $PSHOME -ceq $base -and $PSVersionTable.PSEdition -ceq 'Core' -and
-              $PSVersionTable.PSVersion.ToString() -ceq '7.6.11' -and [Environment]::Version.Major -eq 10 -and
-              [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows) -and
-              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and
-              [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and
-              $PSModuleAutoLoadingPreference -ceq 'None')
-            $entry=[Reflection.Assembly]::GetEntryAssembly()
-            NeedBcl ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and
-              [object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll') -and [object].Assembly.GetName().Version.Major -eq 10 -and
-              [psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll'))
-            $argv=[Environment]::GetCommandLineArgs()
-            NeedBcl ($argv.Length -eq 6 -and $argv[0] -cin @($entryPath,$lower,$upper) -and
-              $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $wrapperPath)
-            NeedBcl ([IO.Path]::GetDirectoryName($wrapperPath) -ceq $env:RUNNER_TEMP -and
-              [IO.Path]::GetFileName($wrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
-          }
-          function FixedAssemblyMetadata($assemblies,[string]$name,[string]$base){
-            $found=[Collections.Generic.List[Reflection.Assembly]]::new()
-            foreach($a in $assemblies){if([string]::Equals($a.GetName().Name,$name,[StringComparison]::OrdinalIgnoreCase)){$found.Add($a)}}
-            if($found.Count -eq 0){return [pscustomobject]@{category='absent';value=$null}}
-            if($found.Count -ne 1){return [pscustomobject]@{category='ambiguous';value=$null}}
-            $a=$found[0]
-            if($a.GetName().Name -cne $name){return [pscustomobject]@{category='wrong-name';value=$null}}
-            if($a.IsDynamic){return [pscustomobject]@{category='wrong-kind';value=$null}}
-            if($a.Location -cne ($base+'\'+$name+'.dll')){return [pscustomobject]@{category='wrong-path';value=$null}}
-            $alc=[Runtime.Loader.AssemblyLoadContext]::GetLoadContext($a)
-            if($null -eq $alc -or $alc.IsCollectible -or -not [object]::ReferenceEquals($alc,[Runtime.Loader.AssemblyLoadContext]::Default)){return [pscustomobject]@{category='wrong-alc';value=$null}}
-            return [pscustomobject]@{category='ok';value=$a}
-          }
-          function SameAssemblySet($before,$after){
-            NeedBcl ($before.Length -gt 0 -and $before.Length -eq $after.Length -and $after.Length -le 512)
-            foreach($one in $before){$count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
-            foreach($one in $after){$count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}};NeedBcl ($count -eq 1)}
-          }
-          function LiveFixed{NeedBcl ([Diagnostics.Stopwatch]::GetTimestamp() -lt $until)}
-          # Work units are exact charged limb/byte loop iterations. Charge complete fixed loops before entering; no early success or uncharged variable loop.
-          function ChargeKat([long[]]$work,[long]$n){
-            LiveFixed;NeedBcl ($work.Length -eq 2 -and $n -gt 0L -and $work[0] -ge 0L -and $work[1] -ge 0L -and $work[0] -le 8000000L-$n -and $work[1] -le 24000000L-$n)
-            $work[0]+=$n;$work[1]+=$n
-          }
-          function HexKat([string]$v,[int]$bytes,[long[]]$work){
-            NeedBcl ($bytes -ge 1 -and $bytes -le 512 -and $v.Length -eq 2*$bytes)
-            $out=[byte[]]::new($bytes);ChargeKat $work ([long]$bytes*2L)
-            for($i=0;$i -lt $bytes;$i++){
-              if(($i -band 127) -eq 0){LiveFixed};$x=0L
-              for($j=0;$j -lt 2;$j++){
-                $c=[long][char]$v[$i*2+$j];$n=-1L
-                if($c -ge 48L -and $c -le 57L){$n=$c-48L}elseif($c -ge 97L -and $c -le 102L){$n=$c-87L}
-                NeedBcl ($n -ge 0L -and $n -le 15L);$x=$x*16L+$n
-              }
-              NeedBcl ($x -is [long] -and $x -ge 0L -and $x -le 255L);$out[$i]=[byte]$x
-            }
-            return ,$out
-          }
-          function LimbsKat([byte[]]$b,[int]$L,[long[]]$work){
-            NeedBcl ($L -in @(128,192,256) -and $b.Length -eq 2*$L);$v=[long[]]::new($L);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};$at=$b.Length-2-2*$i;$v[$i]=([long]$b[$at] -shl 8)+[long]$b[$at+1]}
-            return ,$v
-          }
-          function CompareKat([long[]]$a,[long[]]$b,[int]$L,[long[]]$work){
-            NeedBcl ($L -in @(128,192,256) -and $a.Length -eq $L -and $b.Length -eq $L);ChargeKat $work $L;$order=0
-            for($i=$L-1;$i -ge 0;$i--){
-              if(($i -band 127) -eq 0){LiveFixed};$x=$a[$i];$y=$b[$i]
-              if($x -lt 0L -or $x -gt 65535L -or $y -lt 0L -or $y -gt 65535L){throw 'bcl-loaded-observation-refused'}
-              if($order -eq 0){if($x -lt $y){$order=-1}elseif($x -gt $y){$order=1}}
-            }
-            return $order
-          }
-          function NormalizeKat([long[]]$a,[long]$high,[long[]]$n,[int]$L,[long[]]$work){
-            NeedBcl ($high -ge 0L -and $high -le 1L)
-            $order=CompareKat $a $n $L $work
-            if($high -ne 0L -or $order -ge 0){
-              ChargeKat $work $L;$borrow=0L
-              for($i=0;$i -lt $L;$i++){
-                if(($i -band 127) -eq 0){LiveFixed};$x=[long]$a[$i]-[long]$n[$i]-$borrow
-                if($x -isnot [long] -or $x -lt -65536L -or $x -gt 65535L){throw 'bcl-loaded-observation-refused'};$borrow=0L
-                if($x -lt 0L){$x+=65536L;$borrow=1L};$a[$i]=$x
-              }
-              $high-=$borrow
-            }
-            NeedBcl ($high -eq 0L -and (CompareKat $a $n $L $work) -eq -1);return ,$a
-          }
-          function EncodeKat([long[]]$a,[long[]]$n,[int]$L,[long[]]$work){
-            NeedBcl ((CompareKat $a $n $L $work) -eq -1);$x=[long[]]::new($L);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){$x[$i]=$a[$i]}
-            for($round=0;$round -lt 16*$L;$round++){
-              LiveFixed;ChargeKat $work $L;$carry=0L
-              for($i=0;$i -lt $L;$i++){
-                if(($i -band 127) -eq 0){LiveFixed};$v=[long]$x[$i]*2L+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 131071L){throw 'bcl-loaded-observation-refused'};$x[$i]=$v -band 65535L;$carry=$v -shr 16
-              }
-              $x=NormalizeKat $x $carry $n $L $work;NeedBcl ($x -is [long[]] -and $x.Length -eq $L)
-            }
-            return ,$x
-          }
-          function NPrimeKat([long]$n0,[long[]]$work){
-            NeedBcl ($n0 -gt 0L -and $n0 -le 65535L -and ($n0 -band 1L) -eq 1L);$inv=1L;ChargeKat $work 4L
-            for($i=0;$i -lt 4;$i++){
-              LiveFixed;$v=[long]$inv*(2L-$n0*$inv)
-              NeedBcl ($v -is [long] -and $v -ge -281474976710656L -and $v -le 281474976710656L);$inv=$v -band 65535L
-            }
-            $prime=(-$inv) -band 65535L;NeedBcl ((($n0*$prime+1L) -band 65535L) -eq 0L);return $prime
-          }
-          function MontKat([long[]]$a,[long[]]$b,[long[]]$n,[int]$L,[long]$prime,[long[]]$work){
-            NeedBcl ((CompareKat $a $n $L $work) -eq -1 -and (CompareKat $b $n $L $work) -eq -1 -and $prime -ge 0L -and $prime -le 65535L -and (($n[0]*$prime+1L) -band 65535L) -eq 0L)
-            $t=[long[]]::new(2*$L+2)
-            for($i=0;$i -lt $L;$i++){
-              LiveFixed;ChargeKat $work $L;$carry=0L
-              for($j=0;$j -lt $L;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$at=$i+$j
-                $v=[long]$t[$at]+[long]$a[$i]*[long]$b[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 4294967295L){throw 'bcl-loaded-observation-refused'}
-                $t[$at]=$v -band 65535L;$carry=$v -shr 16
-              }
-              ChargeKat $work 1L;NeedBcl ($t[$i+$L] -eq 0L -and $carry -ge 0L -and $carry -le 65535L);$t[$i+$L]=$carry
-            }
-            for($i=0;$i -lt $L;$i++){
-              LiveFixed;ChargeKat $work ($L+1L);$m=([long]$t[$i]*$prime) -band 65535L;$carry=0L
-              for($j=0;$j -lt $L;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$at=$i+$j
-                $v=[long]$t[$at]+$m*[long]$n[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 4294967295L){throw 'bcl-loaded-observation-refused'}
-                $t[$at]=$v -band 65535L;$carry=$v -shr 16
-              }
-              ChargeKat $work ([long](2*$L+2-($i+$L)))
-              for($j=$i+$L;$j -lt 2*$L+2;$j++){
-                if(($j -band 127) -eq 0){LiveFixed};$v=[long]$t[$j]+$carry
-                if($v -isnot [long] -or $v -lt 0L -or $v -gt 131070L){throw 'bcl-loaded-observation-refused'};$t[$j]=$v -band 65535L;$carry=$v -shr 16
-              }
-              NeedBcl ($carry -eq 0L -and $t[$i] -eq 0L)
-            }
-            NeedBcl ($t[2*$L+1] -eq 0L -and $t[2*$L] -le 1L);$x=[long[]]::new($L);ChargeKat $work ([long]$L*2L)
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};NeedBcl ($t[$i] -eq 0L);$x[$i]=$t[$i+$L]}
-            return ,(NormalizeKat $x $t[2*$L] $n $L $work)
-          }
-          function PublicMathKat([byte[]]$mod,[byte[]]$sig,[long[]]$work){
-            NeedBcl ($mod.Length -in @(256,384,512) -and $sig.Length -eq $mod.Length -and ($mod[0] -band 128) -ne 0 -and ($mod[$mod.Length-1] -band 1) -eq 1)
-            $L=$mod.Length -shr 1;$n=LimbsKat $mod $L $work;$s=LimbsKat $sig $L $work
-            NeedBcl ($n -is [long[]] -and $s -is [long[]] -and $n.Length -eq $L -and $s.Length -eq $L)
-            if((CompareKat $s $n $L $work) -ne -1){throw 'rsa-kat-representative-range-refused'};$zero=[long[]]::new($L);if((CompareKat $s $zero $L $work) -ne 1){throw 'rsa-kat-representative-range-refused'}
-            $prime=NPrimeKat $n[0] $work;$x=EncodeKat $s $n $L $work;NeedBcl ($prime -is [long] -and $x -is [long[]] -and $x.Length -eq $L);$y=$x
-            for($i=0;$i -lt 16;$i++){LiveFixed;$y=MontKat $y $y $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L)}
-            $y=MontKat $y $x $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L);$one=[long[]]::new($L);$one[0]=1L;$y=MontKat $y $one $n $L $prime $work;NeedBcl ($y -is [long[]] -and $y.Length -eq $L)
-            $out=[byte[]]::new($mod.Length);ChargeKat $work $L
-            for($i=0;$i -lt $L;$i++){if(($i -band 127) -eq 0){LiveFixed};NeedBcl ($y[$i] -ge 0L -and $y[$i] -le 65535L);$at=$out.Length-2-2*$i;$out[$at]=[byte]($y[$i] -shr 8);$out[$at+1]=[byte]($y[$i] -band 255L)}
-            return ,$out
-          }
-          function EmsaKat([byte[]]$em,[byte[]]$digest,[long[]]$work){
-            NeedBcl ($em.Length -in @(256,384,512) -and $digest.Length -eq 32)
-            $prefix=HexKat '3031300d060960864801650304020105000420' 19 $work;NeedBcl ($prefix -is [byte[]] -and $prefix.Length -eq 19)
-            $pad=$em.Length-54;NeedBcl ($pad -ge 8);$match=$true;ChargeKat $work $em.Length
-            for($i=0;$i -lt $em.Length;$i++){
-              if(($i -band 127) -eq 0){LiveFixed};$want=0
-              if($i -eq 1){$want=1}elseif($i -ge 2 -and $i -lt 2+$pad){$want=255}elseif($i -ge 3+$pad -and $i -lt 22+$pad){$want=$prefix[$i-(3+$pad)]}elseif($i -ge 22+$pad){$want=$digest[$i-(22+$pad)]}
-              if($em[$i] -ne $want){$match=$false}
-            }
-            return $match
-          }
-          function GetPublicKatVectors{
-            return ,@(
-              [pscustomobject]@{id=1;bits=2048;valid=$true;modulus='b17cee77b459a465928d7f55778039ba22ba29a5ffe553fb4098a835e52d0adc85176ee4d6938220718de9ddc9d5bd3047ee59b9e6a8799e47968e63cda6289d7b6d83aa68e246d61c8c2ba1c40412ae6107af6fe92b485ccac20e52712103e0051c07c056fd8a617a95394baa5a9d036d7a513e7ae4abedb40a88803c07ed1921a2dcd79c3f3b195933398a25dbce8d8e10dab13832ca59a1693c23765037b3bf73587738c5160360360d318cbea5122fe516ad1c800150eb3c867922d37fd49085b8ebb07dd8c88bbb88befeb8baad61c7f96820b2a91db4dcb05bc7b3f2833543b0ae192ba6fa8848b9fbb3cdf8a99c206f6323e5c285cd757a5504a40899';exponent='010001';digest='185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969';signature='2c749823f4387f4982b655cfc3254fe34b17e7edea581e635758cdb506d6ca132881e6e08bdcc605353540737661674294f7540eb6309a70c306c159a7896638025c5202174eec21e92485cb5642ab213a19c39506badbd9897cb9ec1d8b5a6487af3671ac0a2bc77d2f44aab41cbe0b0a4eeaf87540d94a821c828197c2f1c8a74b459a668e352ee51a2b0bf9abc42ae047722ac2d8c6fd9130d245a47f0f3980bca9bdeca5036f01f619d52bd940cd7fef0f9d9302cd89b82cc7d6fdaa126e4c063508617927e1ea4675085b51a1807802ea3eec29d28bc59e7da4858dad7339176482464aa434f0cc2f9f55a4eaecc9a7abbaa88414626b9b972d8cb21c16'},
-              [pscustomobject]@{id=2;bits=3072;valid=$true;modulus='c6fe23792566023c265287c5ac6f71541c0994d11d059ee6403986efa21c24b51bd91d8862f9df79a4e328e3e27c83df260b25a9b43420affc44b51e8d7525b6f29c372a405104732007527a62ed82fac73f4892a80e09682a41a58cd347017f3be7d801334f92d9321aafd53b51bffabfc752cfccae0b1ee03bdaff9e428cc1c117f1ac96b4fe23f8c23e6381186a66fd59289339ae55c4bcdadbff84abdaa532240d4e1d28b2d0481dadd3b246557ca8fe18092817730b39e6ee378ffcc85b19ffdc916a9b991a6b66d4a9c7bab5f5e7a3722101142e7a4108c15d573b15289e07e46eaea07b42c2abcba330e99554b4656165bb4c0db2b6393a07eca575c51a93c4e15bdb0f747909447e3efe34c67ca8954b530e56a20a1b6d84d45ed1bcd3aa58ec06f184ee5857aaa819e1cca9a26f4e28d6b977d33916db9896d252d1afa762e287cb0d384cc75bfe53f4e922d02dd0a481c042e2d306b4b3c189371e575b25e0005a164cf69dd0976e4d5be476806ea6be6084e71ab4f5ac5c1b1203';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='157ffb942b1363b5989ec4beb93fb0187ef016de4ce055620825d13c3dafd4fff621c71920e884ba28c5e98b328baac29ad4bfc4d2cae2f0ecb9d1b6c9fbdfc385aa565aaf6c5b3150e085e0316e21d7d440a873074e5d2700d961114ed420478647a4769d832691f7a004d934a89dc249c9343341902d5d0c3d1a623001265634216beacd5f756821f21c3b58111790657690918a2eafa9e85ab1ee44edd3d8bb89e892acf411ba9eaaeef88eca37dffbda72751c117364fd1b38c840d7b42318fcd011a4449aeffc2de32836d3a4f704d4c8ad4e078315d0d1758f098f2ea749ccce62aac592ac4041b5e733ba0431b88332a39a2af7f68f9bb1f469a793b280b964f285ce5cd1ff3adcd7dbd464a7c9414ed45791073f08415be2dd9f01dc2fec8c3a26fe97d9778e2b2fccf71a1ea5e9ce017d2d46778d7e37bb832ebd5825b3257a7852db5cb6c132bcf9ba3522a670b0e866585444ed3601fd32a922818ef6611626eee3ea99cfcfeeaa4c370567cc65e0479bd35e091b772d7445cade'},
-              [pscustomobject]@{id=3;bits=3072;valid=$false;modulus='c6fe23792566023c265287c5ac6f71541c0994d11d059ee6403986efa21c24b51bd91d8862f9df79a4e328e3e27c83df260b25a9b43420affc44b51e8d7525b6f29c372a405104732007527a62ed82fac73f4892a80e09682a41a58cd347017f3be7d801334f92d9321aafd53b51bffabfc752cfccae0b1ee03bdaff9e428cc1c117f1ac96b4fe23f8c23e6381186a66fd59289339ae55c4bcdadbff84abdaa532240d4e1d28b2d0481dadd3b246557ca8fe18092817730b39e6ee378ffcc85b19ffdc916a9b991a6b66d4a9c7bab5f5e7a3722101142e7a4108c15d573b15289e07e46eaea07b42c2abcba330e99554b4656165bb4c0db2b6393a07eca575c51a93c4e15bdb0f747909447e3efe34c67ca8954b530e56a20a1b6d84d45ed1bcd3aa58ec06f184ee5857aaa819e1cca9a26f4e28d6b977d33916db9896d252d1afa762e287cb0d384cc75bfe53f4e922d02dd0a481c042e2d306b4b3c189371e575b25e0005a164cf69dd0976e4d5be476806ea6be6084e71ab4f5ac5c1b1203';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='46da0267738cab66df530dbea6fbbebbe904ad3d6ea7e7a06e39a3b5f3e38bf5856624185080fc756941b226a52c8e6126d07714deb781f6f7944f47147c680aeb0dce310c7d6f429429ac73e562510678c23042b635116174a2c2f4e8e8becfee1e4ba3cfbf4e2ee541c7f7c27b1916a2aa165cdeeaafb9f81c84e9754d196c3a9bdc777fc55d86b6bbd16270bc4d3cc75c2960f2a7a661105184b436a31de2cefad722a14abc1cd2f2c75738b2c81580fecff78d7d385b20d1a03d4aa2c21a168e13da18fd628e34be16d821b48136b6dcf7594ab3e1243c0a2a9e785fe40436cc6fc460879b673b068cd35a9114b59c2dc61fb875310e103610b74aa5e3620c51a257dcc3b9b0adbe774426ede0f779ea9d370f18a19d8844ed9f5d90ebfc4e0607a467645711da2b500840d4851e3de63723283bda8d08acc51a012699df0e8f5aabe269206f93ba4ca6597e17cdc01d2ead46b5dd2433b82237da01518ee3168b133b6a42e9a73194fcf9162b71d08528254c34b20d692e141c657c969d'},
-              [pscustomobject]@{id=4;bits=4096;valid=$true;modulus='956353ecb7561945dc5544e4602466078c93f28507701ffd39e2a9813c8ac8740e6ad61c955d484e513b3dcea527e001a018ee2c207c1806a96763280236cd3c820dff79837c9b709cb4b522d3ddbc9192242259c43be75ea244d37ccfa8a4c75024a2cf7cc76e842ea69cc7ca1227405b070047387a5068e4976e4b8ed5f9aadd7b4db024fbb8d7bd8a040d8f6610c1c6eb1d4b606dfd182235d0360880304d5a750603af0c424b8c8e6dbc12c3697d2d609c97547e774e2e362ea96d1690dc9432112c535258b3db2c4c32ad510d6c07ad0788357883869efb8b629298724847925cf42b34386be700f02903db5852276bee2370941f397bdc3905e30964a0b5e73602703340960c3ed6078263b611f197955fecce4b9a32e43cd1d2e5e87c4ceb65edc8853a7ee31d28e16e5adffb8ac7b760fbfc63d5f174f4d0936461dbb12c964a6b6d6cee752e5fca1ab4a9fd238dd3e8860a1d763d2019f9e7b99ed7666d4e038710f90e0093bc566987d6c0092f571376e705b342d066c54e6e2578927b92c1f0928de44e9a6e1f49b907c6aa4f605ec9c398d55df81c67373b03cc8110162fb417f96fd321048647dfcbb392455115cd912ea83351853e6a185284648842adcbd25e67174a3b93b8a64ce2ce9de0e8577b8b662ce32e2565782665dd38e5bb5fcc4fe12e4320dab7773b545a09c6d39d9dbad459f21f3e624ee6ed';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='368105195f0dc82c2cd37e8edc6ddc0c983dc13ddcf6f9db9a24b52921e5280319a1bcf797f774066d643e5c99b811f0ad9df2a3f430f4848a03ddb97e06daa4d01ddd50bf2b638935cd26b19d6ffccba884a4e7cba35830c6cc5ccce38bc0fcc4ea421347e241711a551c67923b3daaf2e9c51635d416cc2393a9a4f108f84f26990c11dbaacea75e39dc6082b539cd2c0c8dda6c78cbad12e14a352b9dd5c92a3702d8538fcce0e92e26489ea83d75c174ab671210fbc6c397be2167864b519b5136d23a4363ef773ebc140e1da4b0a788d7b1f15a300375ee42b27261675fdfc60c29bab7022dc2e624c7d1f31e278ac089c5880e701bec41f63c8f897c0cecc5eff0a801dbc58d7d4df6e860c20e61f31d9ab2d50e8fbec7471070d8ed06c4c9c725cb63afde0cc4475d3dcb7dcad7eabd874ddf7294cd9d2a66b13b6367a14dfe3827da0c6c8b9e734deece80fd79609ce5ce0a16de6610fd04a09b0b2411bae2bc3222ab4c02867838d0c8346c60589e6204b226efb401841fb95da05ff32989ef935425b943d1b5d2f8af5113491a36c60a98c90b6453144f5fe00a0df3de8d02f0f59c7b94ddc7c8895b1dff8d88f69a9a2cfbb55eda0837800950601fc9e230a5514c9674fb576df8391c51ba0febc29c267462ed5337326b6f40d243ad7d81459ecabbd00126b2142e6ba10d9f903a9918d2280c63ee84b47062e1'},
-              [pscustomobject]@{id=5;bits=4096;valid=$false;modulus='956353ecb7561945dc5544e4602466078c93f28507701ffd39e2a9813c8ac8740e6ad61c955d484e513b3dcea527e001a018ee2c207c1806a96763280236cd3c820dff79837c9b709cb4b522d3ddbc9192242259c43be75ea244d37ccfa8a4c75024a2cf7cc76e842ea69cc7ca1227405b070047387a5068e4976e4b8ed5f9aadd7b4db024fbb8d7bd8a040d8f6610c1c6eb1d4b606dfd182235d0360880304d5a750603af0c424b8c8e6dbc12c3697d2d609c97547e774e2e362ea96d1690dc9432112c535258b3db2c4c32ad510d6c07ad0788357883869efb8b629298724847925cf42b34386be700f02903db5852276bee2370941f397bdc3905e30964a0b5e73602703340960c3ed6078263b611f197955fecce4b9a32e43cd1d2e5e87c4ceb65edc8853a7ee31d28e16e5adffb8ac7b760fbfc63d5f174f4d0936461dbb12c964a6b6d6cee752e5fca1ab4a9fd238dd3e8860a1d763d2019f9e7b99ed7666d4e038710f90e0093bc566987d6c0092f571376e705b342d066c54e6e2578927b92c1f0928de44e9a6e1f49b907c6aa4f605ec9c398d55df81c67373b03cc8110162fb417f96fd321048647dfcbb392455115cd912ea83351853e6a185284648842adcbd25e67174a3b93b8a64ce2ce9de0e8577b8b662ce32e2565782665dd38e5bb5fcc4fe12e4320dab7773b545a09c6d39d9dbad459f21f3e624ee6ed';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='634e2546cbbf631eba9a721e58cddebbea603786719da3487dab0cef6377cd53630b6d8ab0ea5df7af38f5991310501bb5cb916187e5714448ee3392042761275eadec78119bc7a035ebe9581ba9b346f9c0c3b71df34122d2b5c8f599dd4521d99e68ecdec77c05298a70b34eccbd4da59f3f92cb1377bfb470f89c799a240a716d7cb1cbc5de194e585e309116124c27df4adf3d9381da1232881be26eedd9c4d2708e042ee6a0b34bfb28a0c2226fcf91e4fc75ddd3689b4a6420ea6e5eef85e19caf611ffe7485dcfd8d782906773a3677890544b008137647e382d24d03131753eadb341bc8d050fb45b9ab7e6891791aabf271437798bca4626614e0f3942ac86920d673523f4dc73792c845fbc160f891c647f5329e2f9524baabcfe9703b20f295a98d5f1da53400d178f9861497923fd984fa92020c59b5a2e8fb17d0833c6b4907c8fc90dad9d7929105432f4f62049e8335b6eadbf33d4bb008d2fe672711fcb2ff0c82f882493b0c44dadc212c23d763555b19ac7fd462d56372d710e28be32dded1018dad3df8a6feeb447b71418819501b9ab837162a8663ab9ce993654cb427dee90b6fca769c35308eee682d8d33beba8321dff25915a4bb1d358abfd1f6ffd0c553354f226d9e587d876ad559cd96e04424b91cd9e087ac160b2d428553b47dc1f3f58aa762250ddeb5a20be46b1190fd3db95a40052b94'},
-              [pscustomobject]@{id=6;bits=2048;valid=$true;modulus='a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5';exponent='010001';digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';signature='840f5dac53106dd1f9c57219224cf51289290c42f20466875ba8e830ac5690e541536fcc8ab03b731f82bf66d83f194e7e180b3963ec7a2f3f7904a7ce49aed47da4d4b79421eaf937d301b3e696169297b797c32c076a12be4de0b58e003c5123051a84a10c62f8dac2f42a8640008eb3c7cccd6760ff5b51b689763922582845f048fb8150e5a7a6ca2eccc7bdc85349ad5b26c52137a79fa3fe5c29ab5cd7615013219c1941b6708e9c3c23feff5febaf0c8ebca5750b54e3e6e99a3e876b396f27860b7f3ec4e9191703c6332d944f6f69751167680c79c4f6b57f1cc8755d24b6ec158ccdbacdb23107a33cb6b332516c13274d1f9dccc21dced869e486'},
-              [pscustomobject]@{id=7;bits=2048;valid=$false;modulus='a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5';exponent='010001';digest='bb5a52f42f9c9261ed4361f59422a1e30036e7c32b270c8807a419feca605023';signature='8a0e82d4f334aca72a718b6f8f643f69c6048d619d5eba71263a5d2d3ac7a7af133b780c7595ca2c982c006e861948f543cd0210c758691f9626842c25de2843ea314ca8eff285d47e0cffa54180af416004017034962a80a5959c3d3f1bfc154a4824462a93c014f6dfe920824f414a6e30e0e5944d480b99949ec7bf64c4a7461575933b17d7d6b0178b5192392ace3ed8469e8ac1dacae51ad5d3ad73dcb213e056d04596e64d8c0703def3110c7cecc93ba8ac8059f0f3d66b89d8712c62b41d407e4b4a104f4569558b0290c213cad6d0653898b9df8f4a453ab07d13bfb7598d505abbd0c4987e4f1ac66e1a523e113e370ab7cf990f0cc63f50f4f0a4'}
-            )
-          }
-          function RunPublicKat([int]$bits,$before){
-            NeedBcl ($bits -in @(2048,3072,4096));$v=GetPublicKatVectors;NeedBcl ($v.Length -eq 7)
-            $expected=2;if($bits -eq 2048){$expected=3};$work=[long[]]::new(2);$count=0;$valid=0;$invalid=0
-            for($i=0;$i -lt $v.Length;$i++){
-              $row=$v[$i];NeedBcl ($row.id -eq $i+1 -and $row.exponent -ceq '010001')
-              if($row.bits -ne $bits){continue}
-              LiveFixed;$work[0]=0L;$width=$bits -shr 3
-              $mod=HexKat $row.modulus $width $work;$sig=HexKat $row.signature $width $work;$digest=HexKat $row.digest 32 $work
-              NeedBcl ($mod -is [byte[]] -and $sig -is [byte[]] -and $digest -is [byte[]] -and $mod.Length -eq $width -and $sig.Length -eq $width -and $digest.Length -eq 32)
-              $em=PublicMathKat $mod $sig $work;NeedBcl ($em -is [byte[]] -and $em.Length -eq $width);$actual=EmsaKat $em $digest $work
-              NeedBcl ($actual -is [bool] -and $actual -eq $row.valid)
-              if($row.valid){
-                $valid++;$wrong=[byte[]]::new(32);ChargeKat $work 32L
-                for($j=0;$j -lt 32;$j++){$wrong[$j]=$digest[$j]};$wrong[0]=$wrong[0] -bxor 1
-                NeedBcl (-not (EmsaKat $em $wrong $work))
-                $zeroSig=[byte[]]::new($width);$caught=$false
-                try{$null=PublicMathKat $mod $zeroSig $work}catch{NeedBcl ($_.Exception.Message -ceq 'rsa-kat-representative-range-refused');$caught=$true};NeedBcl $caught
-                $caught=$false;try{$null=PublicMathKat $mod $mod $work}catch{NeedBcl ($_.Exception.Message -ceq 'rsa-kat-representative-range-refused');$caught=$true};NeedBcl $caught
-              }else{$invalid++}
-              $count++;NeedBcl ($work[0] -gt 0L -and $work[0] -le 8000000L -and $work[1] -le 24000000L)
-              SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
-            }
-            NeedBcl ($count -eq $expected -and $valid -eq $expected-1 -and $invalid -eq 1)
-            return [pscustomobject]@{count=$count;valid=$valid;invalid=$invalid;work=$work[1]}
-          }
-          $phase='context'
-          try{
-            $base='C:\Program Files\PowerShell\7';$selected=[Environment]::ProcessPath;$wrapperPath=$PSCommandPath
-            AssertBclObservationContext $wrapperPath $selected
-            NeedBcl ($env:HUB_RSA_KAT_WIDTH -cin @('2048','3072','4096'));$bits=[int]$env:HUB_RSA_KAT_WIDTH
-            $phase='assembly-snapshot';$before=[AppDomain]::CurrentDomain.GetAssemblies();NeedBcl ($before.Length -gt 0 -and $before.Length -le 512);$fixed=GetFixedBclRoles
-            $known=[object[]]::new(10);NeedBcl ($fixed.Length -eq 10)
-            for($i=0;$i -lt 10;$i++){$f=FixedAssemblyMetadata $before $fixed[$i] $base;NeedBcl ($f.category -ceq 'ok');$known[$i]=$f.value}
-            $provider=FixedAssemblyMetadata $before 'System.Collections.Specialized' $base;NeedBcl ($provider.category -ceq 'ok')
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies())
-            $until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*90)
-            $phase='public-math';$result=RunPublicKat $bits $before
-            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies();SameAssemblySet $before $after
-            for($i=0;$i -lt 10;$i++){$f=FixedAssemblyMetadata $after $fixed[$i] $base;NeedBcl ($f.category -ceq 'ok' -and [object]::ReferenceEquals($f.value,$known[$i]))}
-            $again=FixedAssemblyMetadata $after 'System.Collections.Specialized' $base;NeedBcl ($again.category -ceq 'ok' -and [object]::ReferenceEquals($again.value,$provider.value))
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed;AssertBclObservationContext $wrapperPath $selected
-            SameAssemblySet $before ([AppDomain]::CurrentDomain.GetAssemblies());LiveFixed
-            $phase='receipt';[Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_COMPLETE width='+$bits+' vectors='+$result.count+' valid='+$result.valid+' invalid='+$result.invalid+' work='+$result.work+' assemblySetStable=true SHAComputed=false actualNamedRead=false physicalId=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 0
-          }catch{
-            if($phase -cnotmatch '\A(?:context|assembly-snapshot|public-math|assembly-readback|receipt)\z'){$phase='context'}
-            [Console]::WriteLine('HUB_GETTER_RSA_PUBLIC_MATH_KAT_REFUSED phase='+$phase+' qualification=false actualNamedRead=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 1
+            if($phase -cnotmatch '\A(?:context|snapshot-(?:acquire|shape|roster-call|slot-allocate|roster-shape|set-parity|deadline)|snapshot-role-(?:[1-9]|10)-(?:call|category|store|absent|ambiguous|wrong-name|wrong-kind|wrong-path|wrong-alc|unknown-category)|snapshot-specialized-(?:call|category|absent|ambiguous|wrong-name|wrong-kind|wrong-path|wrong-alc|unknown-category)|receipt)\z'){$phase='context'}
+            [Console]::WriteLine('HUB_GETTER_RSA_MATH_SNAPSHOT_REFUSED phase='+$phase+' qualification=false mathExecuted=false actualNamedRead=false providerAdmitted=false signatureTrust=false keyImport=false typeLookup=false import=false native=false compile=false network=false node=false npm=false upload=false codeAdmission=false release=false');exit 1
           }
