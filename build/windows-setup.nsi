@@ -27,6 +27,8 @@ VIAddVersionKey "LegalCopyright" "Diagnostic Hub contributors"
 
 Var HubRequest
 Var HubResponse
+Var HubCallIndex
+Var HubChannelParked
 Var HubOperation
 Var HubToken
 Var HubConsent
@@ -193,33 +195,377 @@ Function ${PREFIX}ExtractWorker
 FunctionEnd
 
 Function ${PREFIX}CallWorker
-  FileOpen $0 "$HubRequest" w
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  StrCmp $HubChannelParked 1 workerChannelParked
+  ; A fresh exclusive per-call directory prevents an earlier worker response
+  ; from being mistaken for this operation's response.
+  IntOp $HubCallIndex $HubCallIndex + 1
+  ${If} $HubCallIndex < 1
+  ${OrIf} $HubCallIndex > 1024
+    Goto requestDirectoryFailed
+  ${EndIf}
+  StrLen $1 "$PLUGINSDIR"
+  StrLen $2 "$HubCallIndex"
+  IntOp $2 $2 + $1
+  IntOp $2 $2 + 10
+  StrCpy $5 "$PLUGINSDIR\hub-call-$HubCallIndex"
+  StrLen $1 $5
+  StrCmp $1 $2 +2
+  Goto requestDirectoryFailed
+  StrCpy $HubRequest "$5\setup-request.ini"
+  StrCpy $HubResponse "$5\setup-response.ini"
+  IntOp $1 $2 + 18
+  StrLen $4 $HubRequest
+  StrCmp $4 $1 +2
+  Goto requestDirectoryFailed
+  IntOp $1 $2 + 19
+  StrLen $4 $HubResponse
+  StrCmp $4 $1 +2
+  Goto requestDirectoryFailed
+  System::Call 'kernel32::CreateDirectoryW(w r5, p 0) i.r1'
+  StrCmp $1 0 requestDirectoryFailed
+  System::Call 'kernel32::GetFileAttributesW(w r5) i.r1'
+  StrCmp $1 -1 requestDirectoryFailed
+  IntOp $4 $1 & 16
+  StrCmp $4 16 +2
+  Goto requestDirectoryFailed
+  IntOp $4 $1 & 1024
+  StrCmp $4 0 +2
+  Goto requestDirectoryFailed
+  System::Call 'kernel32::SetLastError(i 0)'
+  System::Call 'kernel32::GetFileAttributesW(w "$HubRequest") i.r1 ?e'
+  Pop $4
+  StrCmp $1 -1 +2
+  Goto requestDirectoryFailed
+  StrCmp $4 2 +2
+  Goto requestDirectoryFailed
+  System::Call 'kernel32::SetLastError(i 0)'
+  System::Call 'kernel32::GetFileAttributesW(w "$HubResponse") i.r1 ?e'
+  Pop $4
+  StrCmp $1 -1 +2
+  Goto requestDirectoryFailed
+  StrCmp $4 2 +2
+  Goto requestDirectoryFailed
+  ; Write the exact worker INI protocol as one checked UTF-16LE stream.
+  ; No Win32 profile writer/cache participates in the worker request.
+  StrCpy $HubResultText ""
+  StrCpy $2 9
+  StrLen $1 "$HubOperation"
+  IntOp $4 $1 + 12
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$INSTDIR"
+  IntOp $4 $1 + 7
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$HubToken"
+  IntOp $4 $1 + 8
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$HubConsent"
+  IntOp $4 $1 + 10
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$HubStartMenu"
+  IntOp $4 $1 + 12
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$HubDesktop"
+  IntOp $4 $1 + 10
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$HubLaunch"
+  IntOp $4 $1 + 9
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  StrLen $1 "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
+  IntOp $4 $1 + 14
+  ${If} $4 > 1022
+    Goto requestLengthFailed
+  ${EndIf}
+  IntOp $2 $2 + $4
+  IntOp $2 $2 * 2
+  IntOp $2 $2 + 2
+  ${If} $2 > 16384
+    Goto requestLengthFailed
+  ${EndIf}
+  ; CREATE_NEW refuses a raced existing leaf; never truncate a prior file.
+  System::Call 'kernel32::CreateFileW(w "$HubRequest", i 0x40000000, i 0, p 0, i 1, i 0x80, p 0) p.r0'
+  IntCmp $0 -1 requestOpenFailed
+  IntCmp $0 0 requestOpenFailed
+  ClearErrors
   FileWriteUTF16LE /BOM $0 "[setup]$\r$\n"
-  FileClose $0
-  WriteINIStr "$HubRequest" setup operation "$HubOperation"
-  WriteINIStr "$HubRequest" setup root "$INSTDIR"
-  WriteINIStr "$HubRequest" setup token "$HubToken"
-  WriteINIStr "$HubRequest" setup consent "$HubConsent"
-  WriteINIStr "$HubRequest" setup startMenu "$HubStartMenu"
-  WriteINIStr "$HubRequest" setup desktop "$HubDesktop"
-  WriteINIStr "$HubRequest" setup launch "$HubLaunch"
-  WriteINIStr "$HubRequest" setup uninstaller "$PLUGINSDIR\Uninstall Diagnostic Hub.exe"
-  System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "operation=$HubOperation$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "root=$INSTDIR$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "token=$HubToken$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "consent=$HubConsent$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "startMenu=$HubStartMenu$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "desktop=$HubDesktop$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "launch=$HubLaunch$\r$\n"
+  IfErrors requestWriteFailed
+  FileWriteUTF16LE $0 "uninstaller=$PLUGINSDIR\Uninstall Diagnostic Hub.exe$\r$\n"
+  IfErrors requestWriteFailed
+  System::Call 'kernel32::FlushFileBuffers(p r0) i.r1'
+  StrCmp $1 0 requestWriteFailed
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 requestCloseFailed
+  ; A fresh direct reader checks the entire protocol, including line boundaries
+  ; and byte count, before the worker is launched.
+  ClearErrors
+  FileOpen $0 "$HubRequest" r
+  IfErrors requestReadOpenFailed
+  ClearErrors
+  FileReadWord $0 $1
+  IfErrors requestReadFailed
+  StrCmp $1 65279 +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "[setup]$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "operation=$HubOperation$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "root=$INSTDIR$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "token=$HubToken$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "consent=$HubConsent$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "startMenu=$HubStartMenu$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "desktop=$HubDesktop$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "launch=$HubLaunch$\r$\n" +2
+  Goto requestReadFailed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors requestReadFailed
+  StrCmpS $1 "uninstaller=$PLUGINSDIR\Uninstall Diagnostic Hub.exe$\r$\n" +2
+  Goto requestReadFailed
+  StrCpy $1 -1
+  FileSeek $0 0 CUR $1
+  StrCmp $1 -1 requestReadFailed
+  StrCmp $1 $2 +2
+  Goto requestReadFailed
+  StrCpy $1 -1
+  FileSeek $0 0 END $1
+  StrCmp $1 -1 requestReadFailed
+  StrCmp $1 $2 +2
+  Goto requestReadFailed
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 requestCloseFailed
+  ; Check deletion only if a variable exists. Confirm absent with the exact
+  ; Win32 ERROR_ENVVAR_NOT_FOUND status, not an empty-string approximation.
+  System::Call 'kernel32::SetLastError(i 0)'
+  System::Call 'kernel32::GetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0, i 0) i.r1 ?e'
+  Pop $4
+  ${If} $1 == 0
+  ${AndIf} $4 == 203
+    Goto workerEnvironmentReady
+  ${EndIf}
+  ${If} $1 == 0
+  ${AndIf} $4 != 0
+    Goto workerEnvironmentFailed
+  ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0) i.r1'
+  StrCmp $1 0 workerEnvironmentFailed
+  System::Call 'kernel32::SetLastError(i 0)'
+  System::Call 'kernel32::GetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0, i 0) i.r1 ?e'
+  Pop $4
+  StrCmp $1 0 +2
+  Goto workerEnvironmentFailed
+  StrCmp $4 203 +2
+  Goto workerEnvironmentFailed
+workerEnvironmentReady:
+  System::Call 'kernel32::SetLastError(i 0)'
+  System::Call 'kernel32::GetFileAttributesW(w "$HubResponse") i.r1 ?e'
+  Pop $4
+  StrCmp $1 -1 +2
+  Goto requestDirectoryFailed
+  StrCmp $4 2 +2
+  Goto requestDirectoryFailed
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
+  ClearErrors
   ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
-  ReadINIStr $1 "$HubResponse" setup ok
-  ReadINIStr $HubResultText "$HubResponse" setup message
-  ${If} $0 != 0
-  ${OrIf} $1 != "1"
-    ${If} $HubResultText == ""
-      StrCpy $HubResultText "Setup could not verify this operation. The application and data have not been declared ready."
-    ${EndIf}
-    MessageBox MB_OK|MB_ICONSTOP "$HubResultText"
-    StrCpy $0 "failed"
-  ${Else}
-    StrCpy $0 "ok"
+  IfErrors workerLaunchFailed
+  StrCpy $3 $0
+  ; Distinguish an absent/malformed response from a reported worker refusal.
+  ; The worker writes these three fixed lines before its other fields.
+  ClearErrors
+  FileOpen $0 "$HubResponse" r
+  IfErrors workerResponseMissing
+  StrCpy $1 -1
+  FileSeek $0 0 END $1
+  ${If} $1 < 2
+  ${OrIf} $1 > 65536
+    Goto workerResponseMalformed
   ${EndIf}
+  IntOp $4 $1 & 1
+  StrCmp $4 0 +2
+  Goto workerResponseMalformed
+  StrCpy $1 -1
+  FileSeek $0 0 SET $1
+  StrCmp $1 0 +2
+  Goto workerResponseMalformed
+  ClearErrors
+  FileReadWord $0 $1
+  IfErrors workerResponseMalformed
+  StrCmp $1 65279 +2
+  Goto workerResponseMalformed
+  ClearErrors
+  FileReadUTF16LE $0 $1
+  IfErrors workerResponseMalformed
+  StrCmpS $1 "[setup]$\r$\n" +2
+  Goto workerResponseMalformed
+  FileReadUTF16LE $0 $1
+  IfErrors workerResponseMalformed
+  StrCmpS $1 "product=DiagnosticHub$\r$\n" +2
+  Goto workerResponseMalformed
+  FileReadUTF16LE $0 $1
+  IfErrors workerResponseMalformed
+  StrCmpS $1 "ok=1$\r$\n" workerResponseOK
+  StrCmpS $1 "ok=0$\r$\n" workerResponseRefused workerResponseMalformed
+workerResponseOK:
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 workerResponseCloseFailed
+  StrCmp $3 0 +2
+  Goto workerExitFailed
+  ; A profile cache flush returns zero by API contract. Do not treat that
+  ; return as success/failure. The direct header is authoritative for ok.
+  System::Call 'kernel32::WritePrivateProfileStringW(p 0, p 0, p 0, w "$HubResponse")'
+  ClearErrors
+  ReadINIStr $1 "$HubResponse" setup ok
+  IfErrors workerCachedResponseFailed
+  StrCmpS $1 "1" +2
+  Goto workerCachedResponseFailed
+  ClearErrors
+  ReadINIStr $HubResultText "$HubResponse" setup message
+  IfErrors workerCachedResponseFailed
+  StrCpy $0 "ok"
+  Goto workerDone
+workerResponseRefused:
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 workerResponseCloseFailed
+  StrCmp $3 0 workerCachedResponseFailed
+  System::Call 'kernel32::WritePrivateProfileStringW(p 0, p 0, p 0, w "$HubResponse")'
+  ClearErrors
+  ReadINIStr $1 "$HubResponse" setup ok
+  IfErrors workerCachedResponseFailed
+  StrCmpS $1 "0" +2
+  Goto workerCachedResponseFailed
+  ClearErrors
+  ReadINIStr $HubResultText "$HubResponse" setup message
+  IfErrors workerCachedResponseFailed
+  ${If} $HubResultText == ""
+    StrCpy $HubResultText "Setup worker refused this operation. (HUB-SETUP-WORKER-REFUSED)"
+  ${EndIf}
+  Goto workerFailed
+requestDirectoryFailed:
+  StrCpy $HubResultText "Setup could not establish a fresh request channel. (HUB-SETUP-CHANNEL-CREATE)"
+  Goto workerFailed
+requestLengthFailed:
+  StrCpy $HubResultText "Setup request exceeds its supported bounds. (HUB-SETUP-REQUEST-LENGTH)"
+  Goto workerFailed
+requestCloseFailed:
+  StrCpy $HubChannelParked 1
+  StrCpy $HubResultText "Setup could not close its request channel. (HUB-SETUP-REQUEST-CLOSE)"
+  Goto workerFailed
+workerEnvironmentFailed:
+  StrCpy $HubResultText "Setup could not establish its worker environment. (HUB-SETUP-WORKER-ENV)"
+  Goto workerFailed
+requestOpenFailed:
+  StrCpy $HubResultText "Setup could not open its request. (HUB-SETUP-REQUEST-OPEN)"
+  Goto workerFailed
+requestWriteFailed:
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 requestCloseFailed
+  StrCpy $HubResultText "Setup could not write and flush its request. (HUB-SETUP-REQUEST-WRITE)"
+  Goto workerFailed
+requestReadFailed:
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 requestCloseFailed
+requestReadOpenFailed:
+  StrCpy $HubResultText "Setup request readback did not match. (HUB-SETUP-REQUEST-READBACK)"
+  Goto workerFailed
+workerLaunchFailed:
+  StrCpy $HubChannelParked 1
+  StrCpy $HubResultText "Setup could not launch its worker. (HUB-SETUP-WORKER-LAUNCH)"
+  Goto workerFailed
+workerResponseMissing:
+  StrCpy $HubResultText "Setup worker did not return a readable response. (HUB-SETUP-RESPONSE-MISSING)"
+  Goto workerFailed
+workerResponseMalformed:
+  System::Call 'kernel32::CloseHandle(p r0) i.r1'
+  StrCmp $1 0 workerResponseCloseFailed
+  StrCpy $HubResultText "Setup worker response was invalid. (HUB-SETUP-RESPONSE-INVALID)"
+  Goto workerFailed
+workerResponseCloseFailed:
+  StrCpy $HubChannelParked 1
+  StrCpy $HubResultText "Setup could not close its worker response. (HUB-SETUP-RESPONSE-CLOSE)"
+  Goto workerFailed
+workerExitFailed:
+  StrCpy $HubResultText "Setup worker exited unsuccessfully. (HUB-SETUP-WORKER-EXIT)"
+  Goto workerFailed
+workerCachedResponseFailed:
+  StrCpy $HubResultText "Setup could not verify its response fields. (HUB-SETUP-RESPONSE-READBACK)"
+  Goto workerFailed
+workerChannelParked:
+  StrCpy $HubResultText "Setup cannot reuse an uncertain worker channel. Close this wizard. (HUB-SETUP-CHANNEL-PARKED)"
+workerFailed:
+  MessageBox MB_OK|MB_ICONSTOP "$HubResultText"
+  StrCpy $0 "failed"
+workerDone:
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
 FunctionEnd
 !macroend
 !insertmacro WorkerFunctions ""
