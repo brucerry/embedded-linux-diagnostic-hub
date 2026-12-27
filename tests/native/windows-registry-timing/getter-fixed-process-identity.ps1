@@ -42,6 +42,76 @@ function FormatGetterFixedIdentity($v,[string]$runtime,[string]$ps,[bool]$repeat
   return ('HUB_GETTER_FIXED_PROCESS_IDENTITY_COMPLETE runtime='+$runtime+' ps='+$ps+' shape='+$v.shape+' exactLower='+$v.lower.ToString().ToLowerInvariant()+' exactUpper='+$v.upper.ToString().ToLowerInvariant()+' fullFold='+$v.fold.ToString().ToLowerInvariant()+' fixedDirFold='+$v.dir.ToString().ToLowerInvariant()+' fixedLeafFold='+$v.leaf.ToString().ToLowerInvariant()+' simple='+$v.simple.ToString().ToLowerInvariant()+' secondSame='+$repeat.ToString().ToLowerInvariant()+' category='+$category+' physicalAttempted='+$physical.ToString().ToLowerInvariant()+' sameFileProved='+$truth+' fullId='+$truth+' namedHashesEqual='+$truth+' knownClosed=true loadedImage=false signedHost=false providerAdmitted=false rsaCreated=false kat=false node=false npm=false sourceAcquired=false upload=false codeAdmission=false release=false')
 }
 
+function StockContextFact([scriptblock]$f){
+  try{if((& $f) -eq $true){return 'pass'}else{return 'fail'}}catch{return 'unknown'}
+}
+function StockContextFlag($x,[string]$expected){
+  if($null -eq $x){return 'missing'}
+  if($x -isnot [string]){return 'unknown'}
+  if($x -ceq $expected){return 'exact'}
+  if([string]::Equals($x,$expected,[StringComparison]::OrdinalIgnoreCase)){return 'case-only'}
+  if($x -ieq '-Command'){return 'command'}
+  if($x -ieq '-File'){return 'file'}
+  return 'other'
+}
+function FormatStockContextRefusal($r){
+  $facts=@('selected','systemDrive','programFiles','psHome','coreEdition','windows','processX64','osX64','pointer8','entryPresent','entryNonDynamic','entryLocation','coreLocation','coreMajor10','automationLocation','wrapperDir','wrapperGuid','argv5')
+  NeedPath ($r.Count -eq ($facts.Count+7) -and $r.candidate -cmatch '\A(?:exact-lower|exact-upper-extension|unknown)\z' -and
+    $r.argvArity -cmatch '\A(?:six|other|unknown)\z' -and $r.argv0 -cmatch '\A(?:entry|lower|upper|other|missing|unknown|not-attempted)\z')
+  $out='HUB_GETTER_FIXED_PROCESS_IDENTITY_REFUSED phase=stock-context snapshot=post-refusal candidate='+$r.candidate+' argvArity='+$r.argvArity+' argv0='+$r.argv0
+  foreach($k in @('argv1','argv2','argv3','argv4')){
+    NeedPath ($r[$k] -cmatch '\A(?:exact|case-only|command|file|other|missing|unknown|not-attempted)\z')
+    $out+=' '+$k+'='+$r[$k]
+  }
+  foreach($k in $facts){
+    NeedPath ($r[$k] -cmatch '\A(?:pass|fail|unknown|not-attempted)\z')
+    $out+=' '+$k+'='+$r[$k]
+  }
+  return ($out+' physicalAttempted=false sameFileProved=false providerAdmitted=false rsaCreated=false kat=false node=false npm=false upload=false release=false')
+}
+function ObserveStockContextRefusal($v,[string]$selected,[string]$base,[string]$WrapperPath){
+  $r=[ordered]@{candidate='unknown';argvArity='unknown';argv0='not-attempted';argv1='not-attempted';argv2='not-attempted';argv3='not-attempted';argv4='not-attempted'}
+  if($v.lower){$r.candidate='exact-lower'}elseif($v.upper){$r.candidate='exact-upper-extension'}
+  $r.selected=StockContextFact {[Environment]::ProcessPath -ceq $selected}
+  $r.systemDrive=StockContextFact {$env:SystemDrive -ceq 'C:'}
+  $r.programFiles=StockContextFact {$env:ProgramFiles -ceq 'C:\Program Files'}
+  $r.psHome=StockContextFact {$PSHOME -ceq $base}
+  $r.coreEdition=StockContextFact {$PSVersionTable.PSEdition -ceq 'Core'}
+  $r.windows=StockContextFact {[Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)}
+  $r.processX64=StockContextFact {[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64}
+  $r.osX64=StockContextFact {[Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64}
+  $r.pointer8=StockContextFact {[IntPtr]::Size -eq 8}
+  $r.entryPresent='unknown';$r.entryNonDynamic='not-attempted';$r.entryLocation='not-attempted'
+  try{
+    $e=[Reflection.Assembly]::GetEntryAssembly()
+    $r.entryPresent=if($null -ne $e){'pass'}else{'fail'}
+    if($null -ne $e){
+      $r.entryNonDynamic=StockContextFact {-not $e.IsDynamic}
+      if($r.entryNonDynamic -ceq 'pass'){$r.entryLocation=StockContextFact {$e.Location -ceq ($base+'\pwsh.dll')}}
+    }
+  }catch{}
+  $r.coreLocation=StockContextFact {[object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll')}
+  $r.coreMajor10=StockContextFact {[object].Assembly.GetName().Version.Major -eq 10}
+  $r.automationLocation=StockContextFact {[psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll')}
+  $r.wrapperDir=StockContextFact {[IO.Path]::GetDirectoryName($WrapperPath) -ceq $env:RUNNER_TEMP}
+  $r.wrapperGuid=StockContextFact {[IO.Path]::GetFileName($WrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z'}
+  $r.argv5='not-attempted'
+  try{
+    $a=[Environment]::GetCommandLineArgs()
+    $r.argvArity=if($a.Length -eq 6){'six'}else{'other'}
+    if($a.Length -le 16){
+      $r.argv0=if($a.Length -lt 1){'missing'}elseif($a[0] -ceq ($base+'\pwsh.dll')){'entry'}elseif($a[0] -ceq ($base+'\pwsh.exe')){'lower'}elseif($a[0] -ceq ($base+'\pwsh.EXE')){'upper'}else{'other'}
+      $expected=@('-NoLogo','-NoProfile','-NonInteractive','-File')
+      for($i=1;$i -le 4;$i++){
+        $k='argv'+$i
+        $r[$k]=if($a.Length -le $i){'missing'}else{StockContextFlag $a[$i] $expected[$i-1]}
+      }
+      if($a.Length -gt 5){$r.argv5=StockContextFact {$a[5] -ceq $WrapperPath}}
+    }
+  }catch{}
+  return (FormatStockContextRefusal $r)
+}
+
 function PlainFixedPath([string]$p,[bool]$dir){
   NeedPath ($p -and $p.Length -le 512 -and [IO.Path]::IsPathFullyQualified($p) -and [IO.Path]::GetFullPath($p) -ceq $p)
   $root=[IO.Path]::GetPathRoot($p);NeedPath ($root -cmatch '\A[A-Z]:\\\z')
@@ -165,7 +235,7 @@ $co=[pscustomobject]@{pending=$false;temp=$null;held=[Collections.Generic.Dictio
 $holder=$null;$phase='context';$until=[Diagnostics.Stopwatch]::GetTimestamp()+[long]([Diagnostics.Stopwatch]::Frequency*420)
 try{
   NeedPath ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-fixed-process-identity-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-getter-fixed-process-shell-context-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
     $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-registry-timing-provenance.yml@'+$env:GITHUB_REF))
@@ -275,7 +345,9 @@ try{
   exit 0
 }catch{
   if($phase -cnotmatch '\A[a-z-]{1,64}\z'){$phase='unknown'}
-  [Console]::WriteLine('HUB_GETTER_FIXED_PROCESS_IDENTITY_REFUSED phase='+$phase)
+  if($phase -ceq 'stock-context'){
+    try{[Console]::WriteLine((ObserveStockContextRefusal $v $selected $base $WrapperPath))}catch{[Console]::WriteLine('HUB_GETTER_FIXED_PROCESS_IDENTITY_REFUSED phase=stock-context-vector')}
+  }else{[Console]::WriteLine('HUB_GETTER_FIXED_PROCESS_IDENTITY_REFUSED phase='+$phase)}
   if($co.pending -or $co.held.Count -gt 0 -or ($null -ne $holder -and -not $holder.Closed)){ParkFixed}
   exit 1
 }
