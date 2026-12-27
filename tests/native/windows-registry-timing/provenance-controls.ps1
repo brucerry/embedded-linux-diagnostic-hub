@@ -437,7 +437,7 @@ try{
   $rrraw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'provenance-preflight.ps1')))
   $rtok=$null;$rerr=$null;$rast=[System.Management.Automation.Language.Parser]::ParseInput($rrraw,[ref]$rtok,[ref]$rerr);Need ($rerr.Count -eq 0)
   $rdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('GetNpmSourceRoleCrlfCandidates','CheckNpmSourceRoleExpected','ClassifyNpmSourceRoleMetadata','GetNpmSourceRoleMetadataVector','CheckNpmSourceRoleAuditStage')){
+  foreach($name in @('GetNpmSourceRoleCrlfCandidates','CheckNpmSourceRoleExpected','ClassifyNpmSourceRoleMetadata','GetNpmSourceRoleMetadataVector','CheckNpmSourceRoleAuditStage','GetNpmSignedWindowsRenameOptionPins','CheckNpmSignedWindowsRenameManifest')){
     $found=@($rast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$rdefs.Add($found[0].Extent.Text)
   }
@@ -492,5 +492,23 @@ try{
   $own.npmData=@{};Refuse {CheckNpmSourceRoleAuditStage $stage $false};$own.npmData=$null
   $stage.nodePath='synthetic';Refuse {CheckNpmSourceRoleAuditStage $stage $false};$stage.nodePath=$null
   $own.released=$true;Refuse {CheckNpmSourceRoleAuditStage $stage $false};CheckNpmSourceRoleAuditStage $stage $true
+  # Exact separate representation diagnostic: no LF/mixed fallback.
+  $zipSha='f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3'
+  $fixedCrlf=GetNpmSignedWindowsRenameOptionPins
+  Need ($fixedCrlf.Count -eq 31)
+  for($j=0;$j -lt 31;$j++){
+    $p=$fixedCrlf[$j];$alt=$variants[$j+1]
+    Need ($p[0] -ceq $roles[$j][0] -and $p[1] -eq $alt.size -and $p[2] -ceq $alt.sha)
+  }
+  CheckNpmSignedWindowsRenameManifest $model $zipSha
+  Refuse {CheckNpmSignedWindowsRenameManifest $model ('0'*64)}
+  $model.files[$leaf].size=$p1[1];$model.files[$leaf].sha=$p1[2]
+  Refuse {CheckNpmSignedWindowsRenameManifest $model $zipSha}
+  foreach($p in $roles){$model.files[$p[0]].size=$p[1];$model.files[$p[0]].sha=$p[2]}
+  Refuse {CheckNpmSignedWindowsRenameManifest $model $zipSha}
+  foreach($p in $fixedCrlf){$model.files[$p[0]].size=$p[1];$model.files[$p[0]].sha=$p[2]}
+  $model.files[$leaf].sha='0'*64;Refuse {CheckNpmSignedWindowsRenameManifest $model $zipSha}
+  $model.files[$leaf].sha=$variants[1].sha
+  $null=$model.files.Remove($leaf);Refuse {CheckNpmSignedWindowsRenameManifest $model $zipSha}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}

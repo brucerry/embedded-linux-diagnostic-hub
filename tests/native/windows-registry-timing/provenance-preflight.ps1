@@ -107,10 +107,261 @@ function CheckNpmSourceRoleAuditStage($a,[bool]$retired){
     $null -eq $a.usercfg -and $null -eq $a.globalcfg -and $null -eq $a.npmCache -and $null -eq $a.cachePath -and $null -eq $a.archive -and
     $null -eq $owner.electronData -and $null -eq $owner.npmData -and $null -eq $owner.npmTarData)
 }
+# Separate fixed signed-Windows artifact representation, diagnostic only.
+# No source text rewriting, mixed representation or literal gate fallback.
+function GetNpmSignedWindowsRenameOptionPins{
+  $literal=GetNpmRenameOptionPins;$alternates=GetNpmSourceRoleCrlfCandidates
+  CheckNpmSourceRoleExpected $literal $alternates
+  $rows=[Collections.Generic.List[object]]::new()
+  for($i=0;$i -lt 31;$i++){
+    $p=$literal[$i];$alt=$alternates[$i+1]
+    $rows.Add(@($p[0],$alt.size,$alt.sha))
+  }
+  NeedNodeProof ($rows.Count -eq 31)
+  return ,$rows.ToArray()
+}
+function CheckNpmSignedWindowsRenameManifest($manifest,[string]$archiveSha){
+  NeedNodeProof ($archiveSha -ceq 'f9683a19877e12a9b167305c8db71040d812876359de21f0d2e97c3f321f80c3')
+  $v=GetNpmSourceRoleMetadataVector $manifest
+  NeedNodeProof ($v.exact -eq 0 -and $v.crlf -eq 31 -and $v.other -eq 0 -and $v.vector -ceq ((@('crlf-candidate')*31) -join ','))
+}
+function CheckNpmSignedWindowsRenameOptionSource($a,[bool]$post){
+  $owner=$a.owner;$manifest=$owner.manifest
+  $stage=if($post){'post'}else{'pre'}
+  $prefix='npm-rename-signed-crlf-'+$stage+'-'
+  $owner.phase=$prefix+'source-roster'
+  NeedNodeProof ($owner.admitted -and $owner.signatureOnlyVerified -and -not $owner.released -and -not $owner.childPending -and
+    $null -ne $owner.materializeFacts -and -not $owner.materializePending)
+  $owner.phase=$prefix+'archive'
+  $archivePath=Join-Path (Join-Path $a.root 'node-proof') 'node-v24.22.0-win-x64.zip'
+  $archiveRows=@($owner.held|Where-Object{$_.path -ceq $archivePath})
+  NeedNodeProof ($archiveRows.Count -eq 1 -and $archiveRows[0].size -gt 0 -and $archiveRows[0].size -le 67108864 -and
+    $null -ne $archiveRows[0].stream -and $null -ne $archiveRows[0].handle -and -not $archiveRows[0].handle.IsClosed -and -not $archiveRows[0].handle.IsInvalid -and
+    $archiveRows[0].stream.Length -eq $archiveRows[0].size)
+  CheckNpmSignedWindowsRenameManifest $manifest $archiveRows[0].sha
+  $fold=NewNpmRenameFoldedManifest $manifest
+  $root=Join-Path $owner.toolRoot 'node_modules\npm'
+  NeedNodeProof ($owner.materializeFacts.ContainsKey($root));CheckNodePrivateFacts $owner $owner.materializeFacts[$root]
+  $owner.phase=$prefix+'source-resolution'
+  foreach($route in @(
+    @('node_modules/npm/lib/npm.js','@npmcli/config'),
+    @('node_modules/npm/lib/commands/ci.js','@npmcli/arborist'),
+    @('node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/reify.js','pacote'),
+    @('node_modules/npm/node_modules/pacote/lib/fetcher.js','tar')
+  )){CheckNpmRenameCjsRoute $manifest $fold $route[0] $route[1]}
+  $definitions='node_modules/npm/node_modules/@npmcli/config/lib/definitions'
+  NeedNodeProof ($manifest.dirs.Contains($definitions) -and -not $fold.Contains($definitions+'/package.json'))
+  foreach($suffix in @('.js','.json','.node')){NeedNodeProof (-not $fold.Contains($definitions+$suffix))}
+  $owner.phase=$prefix+'source-pin'
+  $pins=GetNpmSignedWindowsRenameOptionPins;NeedNodeProof ($pins.Count -eq 31)
+  $ordinal=0
+  foreach($p in $pins){
+    $ordinal++;$owner.phase=$prefix+'source-pin-'+$ordinal
+    BuildInputLive $a;$rel=$p[0];NeedNodeProof ($manifest.files.ContainsKey($rel))
+    $f=$manifest.files[$rel];NeedNodeProof ($f.size -eq $p[1] -and $f.sha -ceq $p[2])
+    $path=Join-Path $owner.toolRoot ($rel.Replace('/','\'))
+    NeedNodeProof ($path.StartsWith($root+'\',[StringComparison]::Ordinal) -and $owner.materializeFacts.ContainsKey($path))
+    $row=GetNpmRenameHeldRow $owner $path $p[1] $p[2];$facts=$owner.materializeFacts[$path]
+    NeedNodeProof (-not $facts.dir -and (NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    CheckNodePrivateFacts $owner $facts
+  }
+  $owner.phase=$prefix+'builtin'
+  $category=GetNpmRenameBuiltinCategory $manifest $fold
+  if($category -ceq 'unsupported'){$owner.phase=$prefix+'builtin-unpinned';NeedNodeProof $false}
+  NeedNodeProof ($category -ceq 'absent' -or $category -ceq 'empty')
+  $builtinMatches=0;$count=0
+  foreach($member in [IO.Directory]::EnumerateFileSystemEntries($root)){
+    $count++;NeedNodeProof ($count -le 256)
+    if([string]::Equals([IO.Path]::GetFileName($member),'npmrc',[StringComparison]::OrdinalIgnoreCase)){
+      NeedNodeProof ([IO.Path]::GetFileName($member) -ceq 'npmrc');$builtinMatches++
+    }
+  }
+  if($category -ceq 'empty'){
+    NeedNodeProof ($builtinMatches -eq 1)
+    $path=Join-Path $root 'npmrc';NeedNodeProof ($owner.materializeFacts.ContainsKey($path))
+    $row=GetNpmRenameHeldRow $owner $path 0 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    $facts=$owner.materializeFacts[$path]
+    NeedNodeProof (-not $facts.dir -and (NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    CheckNodePrivateFacts $owner $facts
+  }else{NeedNodeProof ($builtinMatches -eq 0)}
+  CheckNodePrivateFacts $owner $owner.materializeFacts[$root]
+  return $category
+}
+function ObserveNpmSignedWindowsRenameDataOnly($a){
+  $owner=$a.owner
+  NeedNodeProof ($owner.admitted -and $owner.signatureOnlyVerified -and -not $owner.released -and -not $owner.childPending -and
+    $null -eq $owner.npmData -and $owner.electronData.verified -and -not $owner.electronData.pending)
+  RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
+  $owner.phase='npm-data-root'
+  $project=Join-Path $a.root 'npm-project'
+  $d=[pscustomobject]@{pending=$true;verified=$false;project=$project;dirFacts=[Collections.Generic.List[object]]::new();sourceFacts=[Collections.Generic.List[object]]::new();
+    metadata=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    archives=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    present=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);writer=$null;handle=$null;
+    configFacts=[Collections.Generic.List[object]]::new();renameOptionsPre=$false;renameOptionsPost=$false;renameInvocationBound=$false;renameBuiltin=$null}
+  $owner.npmData=$d
+  $a.nodePath=Join-Path $owner.toolRoot 'node.exe';$a.npm=Join-Path $owner.toolRoot 'node_modules\npm\bin\npm-cli.js'
+  foreach($p in @($a.nodePath,$a.npm)){NeedNodeProof (@($owner.held|Where-Object{$_.path -ceq $p -and -not $_.handle.IsClosed -and -not $_.handle.IsInvalid}).Count -eq 1)}
+  $a.local=Join-Path $a.root 'local-appdata';$a.roam=Join-Path $a.root 'roaming-appdata';$a.temp=Join-Path $a.root 'temp';$a.npmCache=Join-Path $a.root 'npm-cache'
+  foreach($dir in @($project,$a.local,$a.roam,$a.temp,$a.npmCache)){
+    PrivateBuildDir $dir;$d.dirFacts.Add((NodePrivateNamedFacts $dir $owner.materializeSid $true))
+  }
+  $a.usercfg=Join-Path $a.root 'user.npmrc';$a.globalcfg=Join-Path $a.root 'global.npmrc'
+  # New documented diagnostic fixture only: explicit protected zero-byte
+  # project/user/global configs created once and held across npm retirement.
+  $projectConfig=Join-Path $project '.npmrc'
+  $sid=[Security.Principal.SecurityIdentifier]::new($owner.materializeSid)
+  $system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+  foreach($p in @($a.usercfg,$a.globalcfg,$projectConfig)){
+    $owner.phase='npm-rename-config-create'
+    NeedNodeProof (-not (Test-Path -LiteralPath $p))
+    $sec=[Security.AccessControl.FileSecurity]::new();$sec.SetOwner($sid);$sec.SetAccessRuleProtection($true,$false)
+    foreach($principal in @($sid,$system)){$sec.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','Allow'))}
+    $rights=[Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::ReadPermissions
+    $d.writer=[IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($p),[IO.FileMode]::CreateNew,$rights,[IO.FileShare]::None,65536,[IO.FileOptions]::None,$sec)
+    $d.handle=$d.writer.SafeFileHandle
+    NeedNodeProof (-not $d.handle.IsClosed -and -not $d.handle.IsInvalid -and $d.writer.Length -eq 0)
+    $acl=NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($d.writer)) $owner.materializeSid $false
+    $d.writer.Dispose();NeedNodeProof ($d.handle.IsClosed);$d.writer=$null;$d.handle=$null
+    $facts=NodePrivateNamedFacts $p $owner.materializeSid $false
+    NeedNodeProof ($facts.size -eq 0 -and $facts.acl -ceq $acl)
+    $row=HoldNodeProofFile $owner $p 0 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' 0
+    NeedNodeProof ((NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    CheckNodePrivateFacts $owner $facts;$d.configFacts.Add($facts)
+  }
+  $owner.phase='npm-data-lock'
+  foreach($f in @(@('package.json',7974,'2c47a95efffbdbaa201965a91d18226377cfb887a98c6c6670e2c66012f1662c'),@('package-lock.json',231759,'8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d'))){
+    $source=Join-Path $env:GITHUB_WORKSPACE $f[0];$copy=Join-Path $project $f[0]
+    $i=PlainNodePath $source $false;NeedNodeProof ($i.Length -eq $f[1] -and -not (Test-Path -LiteralPath $copy))
+    $raw=[IO.File]::ReadAllBytes($source);NeedNodeProof ($raw.Length -eq $f[1] -and (HashNodeBytes $raw) -ceq $f[2])
+    $d.writer=[IO.File]::Open($copy,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$d.handle=$d.writer.SafeFileHandle
+    NeedNodeProof (-not $d.handle.IsClosed -and -not $d.handle.IsInvalid)
+    $d.writer.Write($raw,0,$raw.Length);$d.writer.Flush($true);NeedNodeProof ($d.writer.Length -eq $f[1])
+    $d.writer.Dispose();NeedNodeProof ($d.handle.IsClosed);$d.writer=$null;$d.handle=$null
+    $null=HoldNodeProofFile $owner $copy $f[1] $f[2] $f[1]
+    $d.sourceFacts.Add([pscustomobject]@{source=$source;copy=$copy;size=$f[1];sha=$f[2]})
+  }
+  $lock=(ReadNpmPinnedJson (Join-Path $project 'package-lock.json') 231759).value
+  NeedNodeProof ($lock.lockfileVersion -eq 3 -and $lock.packages.Count -eq 416 -and $lock.packages[''].name -ceq 'embedded-linux-diagnostic-hub' -and $lock.packages[''].version -ceq '0.6.0')
+  $selected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $required=0;$optional=0;$excluded=0;$fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach($rel in $lock.packages.Keys){
+    if($rel -ceq ''){continue};NpmPackagePath $rel;$row=$lock.packages[$rel]
+    NeedNodeProof ($fold.Add($rel) -and $row.version -is [string] -and $row.version.Length -gt 0 -and $row.version.Length -le 128 -and
+      -not $row.link -and -not $row.inBundle -and $row.resolved -is [string] -and $row.resolved -cmatch '\Ahttps://registry\.npmjs\.org/[A-Za-z0-9@._%/-]+\.tgz\z')
+    $null=NpmLockSRI $row
+    if(NpmLockPlatform $row){$selected.Add($rel,$row);if($row.optional -eq $true){$optional++}else{$required++}}
+    else{NeedNodeProof ($row.optional -eq $true);$excluded++}
+  }
+  NeedNodeProof ($required -eq 316 -and $optional -eq 30 -and $excluded -eq 69)
+  $d.pending=$false
+  $owner.phase='npm-data-node-version'
+  RunAdmittedBuildNode $a @('-e','if(process.version!=="v24.22.0"||process.platform!=="win32"||process.arch!=="x64")process.exitCode=1') $false $project
+  $owner.phase='npm-data-ci'
+  NeedNodeProof (-not (Test-Path -LiteralPath (Join-Path $project 'node_modules')))
+  $owner.phase='npm-rename-signed-crlf-pre-config';CheckNpmRenameConfigs $a $false
+  $d.renameBuiltin=CheckNpmSignedWindowsRenameOptionSource $a $false
+  $d.renameOptionsPre=$true
+  $owner.phase='npm-data-ci'
+  RunAdmittedRenameBuildNode $a (GetNpmRenameFixedArgs $a $project) $false $project
+  $owner.phase='npm-rename-signed-crlf-post-config';CheckNpmRenameConfigs $a $false
+  NeedNodeProof ($d.renameInvocationBound -and (CheckNpmSignedWindowsRenameOptionSource $a $true) -ceq $d.renameBuiltin)
+  $d.renameOptionsPost=$true
+  $owner.phase='npm-data-installed'
+  $modules=Join-Path $project 'node_modules';$null=PlainNodePath $modules $true
+  $hiddenPath=Join-Path $modules '.package-lock.json';$hidden=ReadNpmPinnedJson $hiddenPath 524288
+  NeedNodeProof ($hidden.value.lockfileVersion -eq 3 -and $hidden.value.packages.Count -ge 316 -and $hidden.value.packages.Count -le 346)
+  $d.metadata.Add($hiddenPath,[pscustomobject]@{path=$hiddenPath;size=$hidden.size;sha=$hidden.sha})
+  foreach($rel in $hidden.value.packages.Keys){
+    NpmPackagePath $rel;NeedNodeProof ($selected.ContainsKey($rel))
+    $r=$selected[$rel];$h=$hidden.value.packages[$rel]
+    NeedNodeProof ($h.version -ceq $r.version -and $h.resolved -ceq $r.resolved -and $h.integrity -ceq $r.integrity)
+    $path=Join-Path $project ($rel.Replace('/','\'));$null=PlainNodePath $path $true
+    $metaPath=Join-Path $path 'package.json';$meta=ReadNpmPinnedJson $metaPath 262144
+    $name=if($r.Contains('name')){$r.name}else{NpmPackageName $rel}
+    NeedNodeProof ($meta.value.name -ceq $name -and $meta.value.version -ceq $r.version)
+    $d.metadata.Add($metaPath,[pscustomobject]@{path=$metaPath;size=$meta.size;sha=$meta.sha});$d.present.Add($rel,$r)
+  }
+  foreach($rel in $selected.Keys){if($selected[$rel].optional -ne $true){NeedNodeProof ($d.present.ContainsKey($rel))}}
+  NpmCheckRequiredEdges '' $lock.packages[''] $d.present
+  foreach($rel in $d.present.Keys){NpmCheckRequiredEdges $rel $d.present[$rel] $d.present}
+  foreach($role in @('electron','electron-builder','app-builder-lib','app-builder-lib/node_modules/@electron/get','typescript','tsx','esbuild','@esbuild/win32-x64','rolldown','@rolldown/binding-win32-x64-msvc','lightningcss','lightningcss-win32-x64-msvc')){
+    NeedNodeProof ($d.present.ContainsKey('node_modules/'+$role))
+  }
+  $owner.phase='npm-data-package-roster'
+  $containers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $bins=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach($rel in $d.present.Keys){
+    $container=NpmPackageContainer $rel;$name=NpmPackageName $rel
+    if(-not $containers.ContainsKey($container)){$containers.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+    NeedNodeProof ($containers[$container].Add($name))
+    $row=$d.present[$rel]
+    if($row.Contains('bin')){
+      if(-not $bins.ContainsKey($container)){$bins.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+      foreach($name in $row.bin.Keys){
+        NeedNodeProof ($name -cmatch '\A[A-Za-z0-9._-]+\z');ValidateNodeZipName $row.bin[$name]
+        $null=PlainNodePath (Join-Path $project (($rel+'/'+$row.bin[$name]).Replace('/','\'))) $false
+        foreach($suffix in @('','.cmd','.ps1')){$null=$bins[$container].Add($name+$suffix)}
+      }
+    }
+    $nested=$rel+'/node_modules'
+    if(Test-Path -LiteralPath (Join-Path $project ($nested.Replace('/','\')))){NeedNodeProof ($containers.ContainsKey($nested) -or @($d.present.Keys|Where-Object{$_.StartsWith($nested+'/',[StringComparison]::Ordinal)}).Count -gt 0)}
+  }
+  foreach($container in $containers.Keys){
+    $path=Join-Path $project ($container.Replace('/','\'));$null=PlainNodePath $path $true
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $binSeen=$false;$hiddenSeen=$false
+    foreach($member in [IO.Directory]::EnumerateFileSystemEntries($path)){
+      $name=[IO.Path]::GetFileName($member)
+      if($name -ceq '.package-lock.json'){
+        NeedNodeProof ($container -ceq 'node_modules' -and -not $hiddenSeen -and $member -ceq $hiddenPath);$hiddenSeen=$true;continue
+      }
+      if($name -ceq '.bin'){
+        NeedNodeProof (-not $binSeen -and $bins.ContainsKey($container));$binSeen=$true;$null=PlainNodePath $member $true
+        $shims=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        # Generated shim names/regular file bounds only; never invoke them.
+        foreach($shim in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $i=PlainNodePath $shim $false;$sn=[IO.Path]::GetFileName($shim)
+          NeedNodeProof ($bins[$container].Contains($sn) -and $shims.Add($sn) -and $i.Length -gt 0 -and $i.Length -le 16384)
+        }
+        NeedNodeProof ($shims.Count -eq $bins[$container].Count);continue
+      }
+      $null=PlainNodePath $member $true
+      if($name.StartsWith('@',[StringComparison]::Ordinal)){
+        $scopeCount=0
+        foreach($pkg in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $null=PlainNodePath $pkg $true;$n=$name+'/'+[IO.Path]::GetFileName($pkg)
+          NeedNodeProof ($containers[$container].Contains($n) -and $seen.Add($n));$scopeCount++
+        }
+        NeedNodeProof ($scopeCount -gt 0)
+      }else{NeedNodeProof ($containers[$container].Contains($name) -and $seen.Add($name))}
+    }
+    NeedNodeProof ($seen.Count -eq $containers[$container].Count -and $binSeen -eq $bins.ContainsKey($container) -and $hiddenSeen -eq ($container -ceq 'node_modules'))
+  }
+  $owner.phase='npm-data-cache-sri'
+  $cacheBase=Join-Path $a.npmCache '_cacache\content-v2\sha512'
+  $null=PlainNodePath $cacheBase $true;$total=[long]0
+  foreach($rel in $d.present.Keys){
+    $hex=NpmLockSRI $d.present[$rel]
+    if($d.archives.ContainsKey($hex)){continue}
+    $path=Join-Path $cacheBase ($hex.Substring(0,2)+'\'+$hex.Substring(2,2)+'\'+$hex.Substring(4))
+    $item=PlainNodePath $path $false
+    NeedNodeProof ($item.Length -gt 0 -and $item.Length -le 134217728 -and $total -le 536870912-$item.Length)
+    $total+=$item.Length
+    $row=[pscustomobject]@{path=$path;size=$item.Length;sha512=$hex;created=$item.CreationTimeUtc;written=$item.LastWriteTimeUtc;stream=$null;handle=$null}
+    $d.pending=$true;$d.archives.Add($hex,$row)
+    $row.stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$row.handle=$row.stream.SafeFileHandle
+    CheckNpmArchiveRow $row;$d.pending=$false
+  }
+  NeedNodeProof ($d.archives.Count -gt 0)
+  NeedNodeProof ($d.renameOptionsPre -and $d.renameInvocationBound -and $d.renameOptionsPost)
+  $d.verified=$true;CheckNpmDataOnly $a $true
+  RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
+}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-node-option-role-crlf-metadata-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-signed-crlf-rename-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -159,49 +410,85 @@ try{
   }
   Need ($seen.Count -eq $a.owner.manifest.files.Count)
   foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
-  $a.owner.phase='node-option-role-live-recheck';RecheckNodeBuildTool $a.owner;BuildInputLive $a
-  CheckNpmSourceRoleAuditStage $a $false
-  $a.owner.phase='node-option-role-metadata'
-  $audit=GetNpmSourceRoleMetadataVector $a.owner.manifest
-  Need ($audit.exact -ge 0 -and $audit.crlf -ge 0 -and $audit.other -ge 0 -and $audit.exact+$audit.crlf+$audit.other -eq 31)
-  CheckNpmSourceRoleAuditStage $a $false;BuildInputLive $a
-  $a.owner.phase='node-option-role-release';$releasePending=$true
+  $a.owner.phase='node-data-only-before-electron';RecheckNodeBuildTool $a.owner;BuildInputLive $a
+  $nodeRows=$a.owner.held.Count
+  ObserveRegistryTimingElectronZipData $a.owner $a.root
+  $a.owner.phase='electron-data-only-roster';BuildInputLive $a
+  Need ($a.owner.held.Count -eq $nodeRows+1 -and [object]::ReferenceEquals($a.owner.held[$nodeRows],$a.owner.electronData.row) -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
+  CheckRegistryTimingElectronZipData $a.owner $true
+  $a.owner.phase='npm-data-only-start';BuildInputLive $a
+  $beforeNpmRows=$a.owner.held.Count
+  ObserveNpmSignedWindowsRenameDataOnly $a
+  $a.owner.phase='npm-data-only-retire';BuildInputLive $a
+  Need ($a.owner.held.Count -eq $beforeNpmRows+5 -and $a.owner.npmData.renameOptionsPre -and $a.owner.npmData.renameInvocationBound -and $a.owner.npmData.renameOptionsPost -and $a.owner.npmData.verified -and -not $a.owner.npmData.pending -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
+  $beforeTarRows=$a.owner.held.Count
+  ObserveNpmTarDocumentedRenameDiagnostic $a
+  $a.owner.phase='npm-tar-diagnostic-retire';BuildInputLive $a
+  $d=$a.owner.npmTarData
+  Need ($a.owner.held.Count -eq $beforeTarRows+$d.installedFiles -and $d.diagnosticMode -and -not $d.verified -and
+    $d.physicalComplete -and $d.renameDiagnosticMode -and -not $d.currentNamedBytesEquivalent -and $d.documentedTransformCompleteMatch -and -not $d.pending -and $null -eq $d.context -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
+  CheckNpmTarCurrentDocumentedRenameDiagnostic $a;CheckNpmDataOnly $a $true;CheckRegistryTimingElectronZipData $a.owner $true
+  RecheckNodeBuildTool $a.owner;BuildInputLive $a
+  CheckNpmTarCurrentDocumentedRenameDiagnostic $a
+  $a.owner.phase='npm-rename-option-final-held';CheckNpmRenameConfigs $a $false
+  ReleaseNpmDataOnly $a
+  $a.owner.phase='node-data-only-release';BuildInputLive $a
+  $releasePending=$true
   ReleaseNodeBuildTool $a.owner
   Need ($a.owner.released)
   foreach($r in $a.owner.held){Need ($null -ne $r.handle -and $r.handle.IsClosed)}
   $releasePending=$false;BuildInputLive $a
   foreach($facts in $a.owner.materializeFacts.Values){CheckNodePrivateFacts $a.owner $facts}
   Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
-  CheckNpmSourceRoleAuditStage $a $true
-  $a.owner.phase='node-option-role-final'
-  Need ($audit.vector -cmatch '\A(?:exact|crlf-candidate|kind|fold|parent-kind|parent-fold|parent-missing|missing|size|digest)(?:,(?:exact|crlf-candidate|kind|fold|parent-kind|parent-fold|parent-missing|missing|size|digest)){30}\z')
-  $cats=$audit.vector.Split(',')
-  Need (@($cats|Where-Object{$_ -ceq 'exact'}).Count -eq $audit.exact -and
-    @($cats|Where-Object{$_ -ceq 'crlf-candidate'}).Count -eq $audit.crlf -and
-    @($cats|Where-Object{$_ -cne 'exact' -and $_ -cne 'crlf-candidate'}).Count -eq $audit.other)
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NODE_OPTION_ROLE_METADATA_COMPLETE metadataComplete=true roles=31 exact='+$audit.exact+' crlfCandidate='+$audit.crlf+' other='+$audit.other+' vector='+$audit.vector+' sourceOptionAdmitted=false nodeExecuted=false npmExecuted=false electronFetched=false registry=false qualified=false codeAdmission=false release=false')
-  if($audit.exact -eq 31){exit 0}
-  exit 1
+  CheckRegistryTimingElectronZipData $a.owner $false
+  CheckNpmDataOnly $a $false
+  $a.owner.phase='npm-rename-config-retired';CheckNpmRenameConfigs $a $true
+  $a.owner.phase='npm-tar-diagnostic-final'
+  Need ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and $d.renameDiagnosticMode -and -not $d.currentNamedBytesEquivalent -and $d.documentedTransformCompleteMatch -and
+    $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
+    $d.mappedFileRows -gt 0 -and $d.mappedFileRows -eq $d.expectedMappedFileRows -and $d.mappedFileRows -le $d.installedFiles -and
+    $a.owner.npmData.renameOptionsPre -and $a.owner.npmData.renameInvocationBound -and $a.owner.npmData.renameOptionsPost -and
+    $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $a.owner.npmData.archives.Count -and
+    $d.oldGnuRows -gt 0 -and $d.oldGnuRows -le ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
+    $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows) -and
+    -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending -and $a.owner.released)
+  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=false documentedTransformCompleteMatch=true signedWindowsSourceRepresentation=true literalSourceOptionAdmitted=false physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' ignoredCommentMetadataRows='+$d.ignoredCommentMetadataRows+' oldGnuRows='+$d.oldGnuRows+' installedFiles='+$d.installedFiles+' mappedFileRows='+$d.mappedFileRows+' unchangedFileRows='+($d.installedFiles-$d.mappedFileRows)+' fileUniqueness=false qualified=false codeAdmission=false release=false')
+  # Distinct diagnostic job result only, never normal TAR admission.
+  exit 0
 }catch{
   if($null -ne $a){$phase=$a.owner.phase}
+  $diagnosticRefusal=$null -ne $a -and $null -ne $a.owner.npmTarData -and $a.owner.npmTarData.diagnosticMode
+  if(-not $diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)}
   if($null -ne $a){
-    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or
-      $null -ne $a.owner.electronData -or $null -ne $a.owner.npmData -or $null -ne $a.owner.npmTarData){
-      [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase=held-retirement')
+    if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or ($null -ne $a.owner.electronData -and $a.owner.electronData.pending) -or ($null -ne $a.owner.npmData -and $a.owner.npmData.pending) -or ($null -ne $a.owner.npmTarData -and $a.owner.npmTarData.pending)){
+      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')}
       Park
     }
-    # Same known read-only retirement: never continue or emit a role vector on uncertainty.
+    # Only known read-only handles with acknowledged disposal. Preserve private
+    # data evidence; no cleanup or continuation after unknown custody.
     try{
+      if($null -ne $a.owner.npmData){
+        foreach($r in $a.owner.npmData.archives.Values){
+          Need ($null -ne $r.stream -and $null -ne $r.handle)
+          if(-not $r.handle.IsClosed){Need (-not $r.handle.IsInvalid);$r.stream.Dispose();Need ($r.handle.IsClosed)}
+        }
+      }
       foreach($r in $a.owner.held){
         Need ($null -ne $r.stream -and $null -ne $r.handle)
         if(-not $r.handle.IsClosed){Need (-not $r.handle.IsInvalid);$r.stream.Dispose();Need ($r.handle.IsClosed)}
       }
     }catch{
-      [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase=held-retirement')
+      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')}
       Park
     }
   }
-  if($phase -cnotmatch '\A[a-z0-9-]{1,100}\z'){$phase='unknown'}
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)
+  if($diagnosticRefusal){
+    if($phase -cnotmatch '\A[a-z0-9-]{1,100}\z'){$phase='unknown'}
+    $physical=if($a.owner.npmTarData.physicalComplete -is [bool] -and $a.owner.npmTarData.physicalComplete){'true'}else{'false'}
+    [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase='+$phase+' physicalComplete='+$physical+' currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')
+  }
   exit 1
 }
