@@ -222,6 +222,415 @@ function CheckNpmDataOnly($a,[bool]$live){
   NeedNodeProof (-not (Test-Path -LiteralPath (Join-Path $d.project 'node_modules\electron\dist')) -and -not (Test-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'node_modules')))
   foreach($row in $d.archives.Values){if($live){CheckNpmArchiveRow $row}else{NeedNodeProof ($row.handle.IsClosed)}}
 }
+# Exact same-job held stock option route, no runtime config interrogation.
+function GetNpmRenameOptionPins{
+  return ,@(
+    @('node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/index.js',10396,'eab368e9ba8b9c3990b5ab02e084bd3ccef724d8cc1c9ceadad92b5cc7a97001'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/index.js',32085,'938b85a17fde9f2355497fd4befc9bac45d406fb4afacd8af63322796697ff06'),
+    @('node_modules/npm/lib/npm.js',17009,'dd258b095bff5a0a16636bcc4cb457330624999485f64e1944d57424cbebebea'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/definitions/index.js',2747,'8b5b0eb773ffad839fc9c6489dcf2222fd22d38e189ed7224e3427fb75fdb254'),
+    @('node_modules/npm/node_modules/pacote/lib/index.js',808,'3f4a6a8d7ae3eb72ad61e567bae8d05356cc0a7439e9f7006701728a3af95d32'),
+    @('node_modules/npm/node_modules/pacote/lib/registry.js',14658,'306ffe4b4176c78c1118f09ee594616e843b7d708780dba930a82965a56c3d31'),
+    @('node_modules/npm/node_modules/pacote/lib/remote.js',2661,'d4843de4eec468b75632de2f431eb769a333dbd345b1b294f57a4a9eb077192c'),
+    @('node_modules/npm/bin/npm-cli.js',54,'8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7'),
+    @('node_modules/npm/lib/cli.js',407,'67666f06479f9b0bbc01412c198caadd4287d34d5ed74a02871ea78f186451e7'),
+    @('node_modules/npm/lib/cli/entry.js',2991,'667a44c1fa8795fdbba8ad843736ca7f8f24e64511985e9a7060b002123560c6'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/set-envs.js',3761,'c44cbecae83242cb8e422fb0915c15489764647829f8008bbd2ea89bb0c94975'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/definitions/definition.js',6697,'c0fb4c24347e23ff02f0ab18189e4a433a9f0b676947bb825f4c89248e32d93a'),
+    @('node_modules/npm/package.json',6597,'f6478d5600180a23f73e4217610c7709a71cedb4ae13f6c3e15ecb457f5d4fd6'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/definitions/definitions.js',91720,'f9cffb281460dfc5aa98f4f2e91a47052b814faece72fc9a80eaf3fff2ceb8eb'),
+    @('node_modules/npm/lib/commands/ci.js',4851,'fb9ed5eb26d841dfcdf8cffaa3c33be3edda6ee27797b5db5ccbfbaba86e4315'),
+    @('node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/reify.js',79593,'bcd9de86dc8bdb70797bf9ee2e5a73f1eab653dd7446e0c3ca09eab5e3d29dcd'),
+    @('node_modules/npm/node_modules/pacote/lib/fetcher.js',17791,'97dbf9a402ad3329c517aa35928da4c115a2e3a77b51f513729a8e253ee1144a'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/unpack.js',36414,'03515ed98f5df6ec0f23177b7016274f8cdc91b038d0dcd036f438a70e614eed'),
+    @('node_modules/npm/node_modules/@npmcli/config/package.json',1439,'17e999d89f983a3cc9f8149cffbf4c5e3dec7f4f505b81d072398286c39deaad'),
+    @('node_modules/npm/node_modules/@npmcli/arborist/package.json',2790,'5d91b99a8f0115a31fc50931eb3cf04771739cb4316400e1acf431b7cfc4c40c'),
+    @('node_modules/npm/node_modules/pacote/package.json',1956,'17aaee65ad940680ff9073f0b6f144994270283f55824056377c7f2e8590c90f'),
+    @('node_modules/npm/node_modules/tar/package.json',7839,'31b18f4fb83ba7183f54fa9e2cdca610897108c37ba80570c2c6fa7ccf112d97'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/index.js',3137,'b5c4c31f353da9fe11ed352a95c6c247946549fec4f1326e871a3cd32158f9bf'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/extract.js',3447,'a1aa096322772eb0b341c39fc732857f8a3efbbd4934a0c5376a9b3b18129acd'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/header.js',14094,'2840b352ffdee3ed31cb30b87e51d9b96c6255ea484ced0fe2437ad46f49ad93'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/parse.js',24606,'001a0acf17fbd8f92c04177690eaa2af248f89d4642de4ac3b85889b76ab90d4'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/read-entry.js',4394,'3152ca6809643af42d413214fbb268736c5f60285941746a9b9d78086e666062'),
+    @('node_modules/npm/node_modules/tar/dist/commonjs/index.min.js',102753,'b9464172723801f6ad013a1a819b5f31838753559d56c879202d7fb3c1326167'),
+    @('node_modules/npm/node_modules/@npmcli/arborist/lib/index.js',273,'da8c11620eada2c05b7c3466df0abebc42d278bef3b5bb3b135c6c63d85f60d2'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/parse-field.js',2229,'e80d5fa3875f1317ed4ab070d2e6644c741ba22e64e3abc20ec74c421f0be7aa'),
+    @('node_modules/npm/node_modules/@npmcli/config/lib/env-replace.js',616,'6c7cd1f825e7f4b6aea247140a381705b6d12231dc63f0ce94b781256eccd45c')
+  )
+}
+function NewNpmRenameFoldedManifest($manifest){
+  $fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  NeedNodeProof ($manifest.files.Count+$manifest.dirs.Count -le 30000)
+  foreach($key in $manifest.files.Keys){NeedNodeProof ($fold.Add($key))}
+  foreach($key in $manifest.dirs){NeedNodeProof ($fold.Add($key))}
+  return ,$fold
+}
+function GetNpmRenameBuiltinCategory($manifest,$fold){
+  $rel='node_modules/npm/npmrc'
+  $empty='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+  if(-not $fold.Contains($rel)){return 'absent'}
+  if($manifest.files.ContainsKey($rel) -and $manifest.files[$rel].size -eq 0 -and $manifest.files[$rel].sha -ceq $empty){return 'empty'}
+  return 'unsupported'
+}
+function CheckNpmRenameCjsRoute($manifest,$fold,[string]$caller,[string]$pkg){
+  NeedNodeProof ($manifest.files.ContainsKey($caller) -and $caller.StartsWith('node_modules/npm/',[StringComparison]::Ordinal))
+  $expected='node_modules/npm/node_modules/'+$pkg
+  NeedNodeProof ($manifest.dirs.Contains($expected))
+  $parts=$caller.Split('/');$found=$false
+  NeedNodeProof ($parts.Length -le 20)
+  for($i=$parts.Length-2;$i -ge 1;$i--){
+    if($parts[$i] -ceq 'node_modules'){continue}
+    $candidate=($parts[0..$i] -join '/')+'/node_modules/'+$pkg
+    foreach($suffix in @('.js','.json','.node')){NeedNodeProof (-not $fold.Contains($candidate+$suffix))}
+    if([string]::Equals($candidate,$expected,[StringComparison]::Ordinal)){$found=$true;break}
+    NeedNodeProof (-not $fold.Contains($candidate))
+  }
+  NeedNodeProof $found
+}
+function GetNpmRenameHeldRow($owner,[string]$path,[long]$size,[string]$sha){
+  $rows=@($owner.held|Where-Object{$_.path -ceq $path});NeedNodeProof ($rows.Count -eq 1)
+  $row=$rows[0]
+  NeedNodeProof ($row.size -eq $size -and $row.sha -ceq $sha -and $null -ne $row.stream -and
+    -not $row.handle.IsClosed -and -not $row.handle.IsInvalid -and $row.stream.Length -eq $size)
+  $item=PlainNodePath $path $false;NeedNodeProof ($item.Length -eq $size)
+  $row.stream.Position=0
+  NeedNodeProof ((StreamNodeHash $row.stream $size 1048576) -ceq $sha)
+  NeedNodeProof ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $sha)
+  $row.stream.Position=0
+  return $row
+}
+function CheckNpmRenameOptionSource($a){
+  $owner=$a.owner;$manifest=$owner.manifest
+  $owner.phase='npm-rename-option-source-roster'
+  NeedNodeProof ($owner.admitted -and $owner.signatureOnlyVerified -and -not $owner.released -and -not $owner.childPending -and
+    $null -ne $owner.materializeFacts -and -not $owner.materializePending)
+  $fold=NewNpmRenameFoldedManifest $manifest
+  $root=Join-Path $owner.toolRoot 'node_modules\npm'
+  NeedNodeProof ($owner.materializeFacts.ContainsKey($root));CheckNodePrivateFacts $owner $owner.materializeFacts[$root]
+  $owner.phase='npm-rename-option-source-resolution'
+  foreach($route in @(
+    @('node_modules/npm/lib/npm.js','@npmcli/config'),
+    @('node_modules/npm/lib/commands/ci.js','@npmcli/arborist'),
+    @('node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/reify.js','pacote'),
+    @('node_modules/npm/node_modules/pacote/lib/fetcher.js','tar')
+  )){CheckNpmRenameCjsRoute $manifest $fold $route[0] $route[1]}
+  $definitions='node_modules/npm/node_modules/@npmcli/config/lib/definitions'
+  NeedNodeProof ($manifest.dirs.Contains($definitions) -and -not $fold.Contains($definitions+'/package.json'))
+  foreach($suffix in @('.js','.json','.node')){NeedNodeProof (-not $fold.Contains($definitions+$suffix))}
+  $owner.phase='npm-rename-option-source-pin'
+  $pins=GetNpmRenameOptionPins;NeedNodeProof ($pins.Count -eq 31)
+  $ordinal=0
+  foreach($p in $pins){
+    $ordinal++;$owner.phase='npm-rename-option-source-pin-'+$ordinal
+    BuildInputLive $a;$rel=$p[0];NeedNodeProof ($manifest.files.ContainsKey($rel))
+    $f=$manifest.files[$rel];NeedNodeProof ($f.size -eq $p[1] -and $f.sha -ceq $p[2])
+    $path=Join-Path $owner.toolRoot ($rel.Replace('/','\'))
+    NeedNodeProof ($path.StartsWith($root+'\',[StringComparison]::Ordinal) -and $owner.materializeFacts.ContainsKey($path))
+    $row=GetNpmRenameHeldRow $owner $path $p[1] $p[2];$facts=$owner.materializeFacts[$path]
+    NeedNodeProof (-not $facts.dir -and (NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    CheckNodePrivateFacts $owner $facts
+  }
+  $owner.phase='npm-rename-option-builtin'
+  $category=GetNpmRenameBuiltinCategory $manifest $fold
+  if($category -ceq 'unsupported'){$owner.phase='npm-rename-option-builtin-unpinned';NeedNodeProof $false}
+  NeedNodeProof ($category -ceq 'absent' -or $category -ceq 'empty')
+  $builtinMatches=0;$count=0
+  foreach($member in [IO.Directory]::EnumerateFileSystemEntries($root)){
+    $count++;NeedNodeProof ($count -le 256)
+    if([string]::Equals([IO.Path]::GetFileName($member),'npmrc',[StringComparison]::OrdinalIgnoreCase)){
+      NeedNodeProof ([IO.Path]::GetFileName($member) -ceq 'npmrc');$builtinMatches++
+    }
+  }
+  if($category -ceq 'empty'){
+    NeedNodeProof ($builtinMatches -eq 1)
+    $path=Join-Path $root 'npmrc';NeedNodeProof ($owner.materializeFacts.ContainsKey($path))
+    $row=GetNpmRenameHeldRow $owner $path 0 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    $facts=$owner.materializeFacts[$path]
+    NeedNodeProof (-not $facts.dir -and (NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    CheckNodePrivateFacts $owner $facts
+  }else{NeedNodeProof ($builtinMatches -eq 0)}
+  CheckNodePrivateFacts $owner $owner.materializeFacts[$root]
+  return $category
+}
+function CheckNpmRenameConfigs($a,[bool]$closed){
+  $owner=$a.owner;$d=$owner.npmData
+  NeedNodeProof ($d.configFacts.Count -eq 3)
+  $empty='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+  $paths=@($a.usercfg,$a.globalcfg,(Join-Path $d.project '.npmrc'))
+  for($i=0;$i -lt 3;$i++){
+    $path=$paths[$i];$facts=$d.configFacts[$i]
+    NeedNodeProof ($facts.path -ceq $path -and -not $facts.dir -and $facts.size -eq 0)
+    CheckNodePrivateFacts $owner $facts
+    if($closed){
+      $rows=@($owner.held|Where-Object{$_.path -ceq $path})
+      NeedNodeProof ($rows.Count -eq 1 -and $rows[0].size -eq 0 -and $rows[0].sha -ceq $empty -and $rows[0].handle.IsClosed)
+    }else{
+      $row=GetNpmRenameHeldRow $owner $path 0 $empty
+      NeedNodeProof ((NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    }
+  }
+  foreach($facts in $d.dirFacts){CheckNodePrivateFacts $owner $facts}
+}
+function CheckNpmRenameExactSequence([string[]]$actual,[string[]]$expected){
+  NeedNodeProof ($actual.Count -eq $expected.Count)
+  for($i=0;$i -lt $expected.Count;$i++){NeedNodeProof ([string]::Equals($actual[$i],$expected[$i],[StringComparison]::Ordinal))}
+}
+function CheckNpmRenameExactEnvironment($actual,$expected){
+  NeedNodeProof ($actual.Count -eq $expected.Count)
+  $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($key in $expected.Keys){NeedNodeProof ($keys.Add([string]$key))}
+  foreach($key in $actual.Keys){
+    NeedNodeProof ($keys.Remove([string]$key) -and [string]::Equals([string]$actual[$key],[string]$expected[$key],[StringComparison]::Ordinal))
+  }
+  NeedNodeProof ($keys.Count -eq 0)
+}
+function GetNpmRenameFixedArgs($a,[string]$project){
+  NeedNodeProof ([IO.Path]::IsPathFullyQualified($project) -and [IO.Path]::GetFullPath($project) -ceq $project -and
+    $project -cmatch '\A[A-Za-z]:\\[\x20-\x7e]+\z' -and $project -notmatch '[\$"<>|?*]' -and $project.Substring(2) -notmatch '[:/]' -and -not $project.EndsWith('\'))
+  foreach($path in @($a.usercfg,$a.globalcfg,$a.npmCache)){
+    NeedNodeProof ([IO.Path]::IsPathFullyQualified($path) -and [IO.Path]::GetFullPath($path) -ceq $path -and
+      $path -cmatch '\A[A-Za-z]:\\[\x20-\x7e]+\z' -and $path -notmatch '[\$"<>|?*]' -and $path.Substring(2) -notmatch '[:/]')
+  }
+  return ,@($a.npm,'ci','--ignore-scripts','--no-audit','--no-fund','--fetch-retries=0','--registry=https://registry.npmjs.org/',
+    ('--userconfig='+$a.usercfg),('--globalconfig='+$a.globalcfg),('--cache='+$a.npmCache),('--prefix='+$project))
+}
+function CheckNpmRenameInvocation($a,[string]$project,$psi){
+  NeedNodeProof ($project -ceq $a.owner.npmData.project -and $project -ceq (Join-Path $a.root 'npm-project') -and
+    $psi.FileName -ceq $a.nodePath -and $psi.WorkingDirectory -ceq $project -and -not $psi.UseShellExecute -and
+    $psi.RedirectStandardInput -and $psi.RedirectStandardOutput -and $psi.RedirectStandardError)
+  CheckNpmRenameExactSequence @($psi.ArgumentList) (GetNpmRenameFixedArgs $a $project)
+  $expected=[ordered]@{}
+  foreach($key in @('COMPUTERNAME','USERDOMAIN','USERNAME','ProgramFiles','ProgramData','SystemDrive','USERPROFILE')){
+    $v=[Environment]::GetEnvironmentVariable($key,'Process');NeedNodeProof (-not [string]::IsNullOrEmpty($v));$expected[$key]=$v
+  }
+  $expected['SystemRoot']=$a.win;$expected['WINDIR']=$a.win
+  $expected['PATH']=([IO.Path]::GetDirectoryName($a.nodePath)+';'+$a.sys+';'+$a.win+';'+(Join-Path $env:ProgramFiles 'Git\cmd'))
+  $expected['ComSpec']=$a.sys+'\cmd.exe'
+  $expected['LOCALAPPDATA']=$a.local;$expected['APPDATA']=$a.roam;$expected['TEMP']=$a.temp;$expected['TMP']=$a.temp
+  $expected['npm_config_userconfig']=$a.usercfg;$expected['npm_config_globalconfig']=$a.globalcfg
+  $expected['npm_config_cache']=$a.npmCache;$expected['npm_config_registry']='https://registry.npmjs.org/'
+  $expected['npm_config_fetch_retries']='0';$expected['npm_config_audit']='false';$expected['npm_config_fund']='false'
+  NeedNodeProof ($expected.Count -eq 22)
+  CheckNpmRenameExactEnvironment $psi.Environment $expected
+}
+
+function RunAdmittedRenameBuildNode($a,[string[]]$argsList,[bool]$metadata,[string]$privateProject=''){
+  NeedNodeProof (-not $metadata -and $privateProject -cne '' -and $a.owner.npmData.renameOptionsPre -and -not $a.owner.npmData.renameInvocationBound)
+  NeedNodeProof ($a.owner.admitted -and -not $a.owner.released -and -not $a.owner.childPending)
+  BuildInputLive $a
+  $psi=[Diagnostics.ProcessStartInfo]::new();$psi.FileName=$a.nodePath;$psi.WorkingDirectory=$env:GITHUB_WORKSPACE;$psi.UseShellExecute=$false
+  if($privateProject -cne ''){
+    NeedNodeProof ($null -ne $a.owner.npmData -and $privateProject -ceq $a.owner.npmData.project -and $privateProject -ceq (Join-Path $a.root 'npm-project') -and -not $metadata)
+    $psi.WorkingDirectory=$privateProject
+  }
+  $psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+  foreach($arg in $argsList){$psi.ArgumentList.Add($arg)}
+  $psi.Environment.Clear()
+  foreach($key in @('COMPUTERNAME','USERDOMAIN','USERNAME','ProgramFiles','ProgramData','SystemDrive','USERPROFILE')){
+    $v=[Environment]::GetEnvironmentVariable($key,'Process');NeedNodeProof (-not [string]::IsNullOrEmpty($v));$psi.Environment[$key]=$v
+  }
+  $psi.Environment['SystemRoot']=$a.win;$psi.Environment['WINDIR']=$a.win
+  $psi.Environment['PATH']=([IO.Path]::GetDirectoryName($a.nodePath)+';'+$a.sys+';'+$a.win+';'+(Join-Path $env:ProgramFiles 'Git\cmd'))
+  $psi.Environment['ComSpec']=$a.sys+'\cmd.exe'
+  $psi.Environment['LOCALAPPDATA']=$a.local;$psi.Environment['APPDATA']=$a.roam;$psi.Environment['TEMP']=$a.temp;$psi.Environment['TMP']=$a.temp
+  # Explicit own npm config paths; same for lock install and later stock builder.
+  $psi.Environment['npm_config_userconfig']=$a.usercfg;$psi.Environment['npm_config_globalconfig']=$a.globalcfg
+  $psi.Environment['npm_config_cache']=$a.npmCache;$psi.Environment['npm_config_registry']='https://registry.npmjs.org/'
+  $psi.Environment['npm_config_fetch_retries']='0';$psi.Environment['npm_config_audit']='false';$psi.Environment['npm_config_fund']='false'
+  $a.owner.phase='npm-rename-option-invocation'
+  CheckNpmRenameInvocation $a $privateProject $psi
+  $a.owner.childPending=$true;$p=[Diagnostics.Process]::Start($psi);NeedNodeProof ($null -ne $p);$a.owner.process=$p
+  $h=$p.SafeHandle;NeedNodeProof (-not $h.IsClosed -and -not $h.IsInvalid);$id=$p.Id;$ptr=$h.DangerousGetHandle();$p.StandardInput.Close()
+  if($metadata){
+    $out=NodeProofReader $p.StandardOutput.BaseStream 4096;$err=NodeProofReader $p.StandardError.BaseStream 256
+    while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
+    BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited -and $err.at -eq 0)
+  }elseif($privateProject -cne ''){
+    # Bounded private discarded output, no package stdout exposed.
+    $out=NodeProofReader $p.StandardOutput.BaseStream 1048576;$err=NodeProofReader $p.StandardError.BaseStream 1048576
+    while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){PumpNodeProof $out;PumpNodeProof $err;if($out.done -and $err.done -and $p.HasExited){break};Start-Sleep -Milliseconds 20}
+    BuildInputLive $a;NeedNodeProof ($out.done -and $err.done -and $p.HasExited)
+  }else{
+    $out=$p.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null);$err=$p.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+    while([Diagnostics.Stopwatch]::GetTimestamp() -lt $a.until){if($out.IsCompleted -and $err.IsCompleted -and $p.HasExited){break};Start-Sleep -Milliseconds 50}
+    BuildInputLive $a;NeedNodeProof ($out.IsCompleted -and $err.IsCompleted -and $p.HasExited)
+    $out.GetAwaiter().GetResult();$err.GetAwaiter().GetResult()
+  }
+  $p.WaitForExit();$code=$p.ExitCode;NeedNodeProof ($p.Id -eq $id -and $p.Handle -eq $ptr -and $h.DangerousGetHandle() -eq $ptr)
+  $p.StandardOutput.Close();$p.StandardError.Close();$p.Dispose();NeedNodeProof ($h.IsClosed);$a.owner.childPending=$false;NeedNodeProof ($code -eq 0)
+  $a.owner.npmData.renameInvocationBound=$true
+}
+function ObserveNpmRenameDataOnly($a){
+  $owner=$a.owner
+  NeedNodeProof ($owner.admitted -and $owner.signatureOnlyVerified -and -not $owner.released -and -not $owner.childPending -and
+    $null -eq $owner.npmData -and $owner.electronData.verified -and -not $owner.electronData.pending)
+  RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
+  $owner.phase='npm-data-root'
+  $project=Join-Path $a.root 'npm-project'
+  $d=[pscustomobject]@{pending=$true;verified=$false;project=$project;dirFacts=[Collections.Generic.List[object]]::new();sourceFacts=[Collections.Generic.List[object]]::new();
+    metadata=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    archives=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    present=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);writer=$null;handle=$null;
+    configFacts=[Collections.Generic.List[object]]::new();renameOptionsPre=$false;renameOptionsPost=$false;renameInvocationBound=$false;renameBuiltin=$null}
+  $owner.npmData=$d
+  $a.nodePath=Join-Path $owner.toolRoot 'node.exe';$a.npm=Join-Path $owner.toolRoot 'node_modules\npm\bin\npm-cli.js'
+  foreach($p in @($a.nodePath,$a.npm)){NeedNodeProof (@($owner.held|Where-Object{$_.path -ceq $p -and -not $_.handle.IsClosed -and -not $_.handle.IsInvalid}).Count -eq 1)}
+  $a.local=Join-Path $a.root 'local-appdata';$a.roam=Join-Path $a.root 'roaming-appdata';$a.temp=Join-Path $a.root 'temp';$a.npmCache=Join-Path $a.root 'npm-cache'
+  foreach($dir in @($project,$a.local,$a.roam,$a.temp,$a.npmCache)){
+    PrivateBuildDir $dir;$d.dirFacts.Add((NodePrivateNamedFacts $dir $owner.materializeSid $true))
+  }
+  $a.usercfg=Join-Path $a.root 'user.npmrc';$a.globalcfg=Join-Path $a.root 'global.npmrc'
+  # New documented diagnostic fixture only: explicit protected zero-byte
+  # project/user/global configs created once and held across npm retirement.
+  $projectConfig=Join-Path $project '.npmrc'
+  $sid=[Security.Principal.SecurityIdentifier]::new($owner.materializeSid)
+  $system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+  foreach($p in @($a.usercfg,$a.globalcfg,$projectConfig)){
+    $owner.phase='npm-rename-config-create'
+    NeedNodeProof (-not (Test-Path -LiteralPath $p))
+    $sec=[Security.AccessControl.FileSecurity]::new();$sec.SetOwner($sid);$sec.SetAccessRuleProtection($true,$false)
+    foreach($principal in @($sid,$system)){$sec.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','Allow'))}
+    $rights=[Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::ReadPermissions
+    $d.writer=[IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($p),[IO.FileMode]::CreateNew,$rights,[IO.FileShare]::None,65536,[IO.FileOptions]::None,$sec)
+    $d.handle=$d.writer.SafeFileHandle
+    NeedNodeProof (-not $d.handle.IsClosed -and -not $d.handle.IsInvalid -and $d.writer.Length -eq 0)
+    $acl=NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($d.writer)) $owner.materializeSid $false
+    $d.writer.Dispose();NeedNodeProof ($d.handle.IsClosed);$d.writer=$null;$d.handle=$null
+    $facts=NodePrivateNamedFacts $p $owner.materializeSid $false
+    NeedNodeProof ($facts.size -eq 0 -and $facts.acl -ceq $acl)
+    $row=HoldNodeProofFile $owner $p 0 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' 0
+    NeedNodeProof ((NodePrivateAclFacts ([IO.FileSystemAclExtensions]::GetAccessControl($row.stream)) $owner.materializeSid $false) -ceq $facts.acl)
+    CheckNodePrivateFacts $owner $facts;$d.configFacts.Add($facts)
+  }
+  $owner.phase='npm-data-lock'
+  foreach($f in @(@('package.json',7974,'2c47a95efffbdbaa201965a91d18226377cfb887a98c6c6670e2c66012f1662c'),@('package-lock.json',231759,'8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d'))){
+    $source=Join-Path $env:GITHUB_WORKSPACE $f[0];$copy=Join-Path $project $f[0]
+    $i=PlainNodePath $source $false;NeedNodeProof ($i.Length -eq $f[1] -and -not (Test-Path -LiteralPath $copy))
+    $raw=[IO.File]::ReadAllBytes($source);NeedNodeProof ($raw.Length -eq $f[1] -and (HashNodeBytes $raw) -ceq $f[2])
+    $d.writer=[IO.File]::Open($copy,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$d.handle=$d.writer.SafeFileHandle
+    NeedNodeProof (-not $d.handle.IsClosed -and -not $d.handle.IsInvalid)
+    $d.writer.Write($raw,0,$raw.Length);$d.writer.Flush($true);NeedNodeProof ($d.writer.Length -eq $f[1])
+    $d.writer.Dispose();NeedNodeProof ($d.handle.IsClosed);$d.writer=$null;$d.handle=$null
+    $null=HoldNodeProofFile $owner $copy $f[1] $f[2] $f[1]
+    $d.sourceFacts.Add([pscustomobject]@{source=$source;copy=$copy;size=$f[1];sha=$f[2]})
+  }
+  $lock=(ReadNpmPinnedJson (Join-Path $project 'package-lock.json') 231759).value
+  NeedNodeProof ($lock.lockfileVersion -eq 3 -and $lock.packages.Count -eq 416 -and $lock.packages[''].name -ceq 'embedded-linux-diagnostic-hub' -and $lock.packages[''].version -ceq '0.6.0')
+  $selected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $required=0;$optional=0;$excluded=0;$fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach($rel in $lock.packages.Keys){
+    if($rel -ceq ''){continue};NpmPackagePath $rel;$row=$lock.packages[$rel]
+    NeedNodeProof ($fold.Add($rel) -and $row.version -is [string] -and $row.version.Length -gt 0 -and $row.version.Length -le 128 -and
+      -not $row.link -and -not $row.inBundle -and $row.resolved -is [string] -and $row.resolved -cmatch '\Ahttps://registry\.npmjs\.org/[A-Za-z0-9@._%/-]+\.tgz\z')
+    $null=NpmLockSRI $row
+    if(NpmLockPlatform $row){$selected.Add($rel,$row);if($row.optional -eq $true){$optional++}else{$required++}}
+    else{NeedNodeProof ($row.optional -eq $true);$excluded++}
+  }
+  NeedNodeProof ($required -eq 316 -and $optional -eq 30 -and $excluded -eq 69)
+  $d.pending=$false
+  $owner.phase='npm-data-node-version'
+  RunAdmittedBuildNode $a @('-e','if(process.version!=="v24.22.0"||process.platform!=="win32"||process.arch!=="x64")process.exitCode=1') $false $project
+  $owner.phase='npm-data-ci'
+  NeedNodeProof (-not (Test-Path -LiteralPath (Join-Path $project 'node_modules')))
+  $owner.phase='npm-rename-option-config-pre';CheckNpmRenameConfigs $a $false
+  $d.renameBuiltin=CheckNpmRenameOptionSource $a
+  $d.renameOptionsPre=$true
+  $owner.phase='npm-data-ci'
+  RunAdmittedRenameBuildNode $a (GetNpmRenameFixedArgs $a $project) $false $project
+  $owner.phase='npm-rename-option-config-post';CheckNpmRenameConfigs $a $false
+  NeedNodeProof ($d.renameInvocationBound -and (CheckNpmRenameOptionSource $a) -ceq $d.renameBuiltin)
+  $d.renameOptionsPost=$true
+  $owner.phase='npm-data-installed'
+  $modules=Join-Path $project 'node_modules';$null=PlainNodePath $modules $true
+  $hiddenPath=Join-Path $modules '.package-lock.json';$hidden=ReadNpmPinnedJson $hiddenPath 524288
+  NeedNodeProof ($hidden.value.lockfileVersion -eq 3 -and $hidden.value.packages.Count -ge 316 -and $hidden.value.packages.Count -le 346)
+  $d.metadata.Add($hiddenPath,[pscustomobject]@{path=$hiddenPath;size=$hidden.size;sha=$hidden.sha})
+  foreach($rel in $hidden.value.packages.Keys){
+    NpmPackagePath $rel;NeedNodeProof ($selected.ContainsKey($rel))
+    $r=$selected[$rel];$h=$hidden.value.packages[$rel]
+    NeedNodeProof ($h.version -ceq $r.version -and $h.resolved -ceq $r.resolved -and $h.integrity -ceq $r.integrity)
+    $path=Join-Path $project ($rel.Replace('/','\'));$null=PlainNodePath $path $true
+    $metaPath=Join-Path $path 'package.json';$meta=ReadNpmPinnedJson $metaPath 262144
+    $name=if($r.Contains('name')){$r.name}else{NpmPackageName $rel}
+    NeedNodeProof ($meta.value.name -ceq $name -and $meta.value.version -ceq $r.version)
+    $d.metadata.Add($metaPath,[pscustomobject]@{path=$metaPath;size=$meta.size;sha=$meta.sha});$d.present.Add($rel,$r)
+  }
+  foreach($rel in $selected.Keys){if($selected[$rel].optional -ne $true){NeedNodeProof ($d.present.ContainsKey($rel))}}
+  NpmCheckRequiredEdges '' $lock.packages[''] $d.present
+  foreach($rel in $d.present.Keys){NpmCheckRequiredEdges $rel $d.present[$rel] $d.present}
+  foreach($role in @('electron','electron-builder','app-builder-lib','app-builder-lib/node_modules/@electron/get','typescript','tsx','esbuild','@esbuild/win32-x64','rolldown','@rolldown/binding-win32-x64-msvc','lightningcss','lightningcss-win32-x64-msvc')){
+    NeedNodeProof ($d.present.ContainsKey('node_modules/'+$role))
+  }
+  $owner.phase='npm-data-package-roster'
+  $containers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $bins=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach($rel in $d.present.Keys){
+    $container=NpmPackageContainer $rel;$name=NpmPackageName $rel
+    if(-not $containers.ContainsKey($container)){$containers.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+    NeedNodeProof ($containers[$container].Add($name))
+    $row=$d.present[$rel]
+    if($row.Contains('bin')){
+      if(-not $bins.ContainsKey($container)){$bins.Add($container,[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))}
+      foreach($name in $row.bin.Keys){
+        NeedNodeProof ($name -cmatch '\A[A-Za-z0-9._-]+\z');ValidateNodeZipName $row.bin[$name]
+        $null=PlainNodePath (Join-Path $project (($rel+'/'+$row.bin[$name]).Replace('/','\'))) $false
+        foreach($suffix in @('','.cmd','.ps1')){$null=$bins[$container].Add($name+$suffix)}
+      }
+    }
+    $nested=$rel+'/node_modules'
+    if(Test-Path -LiteralPath (Join-Path $project ($nested.Replace('/','\')))){NeedNodeProof ($containers.ContainsKey($nested) -or @($d.present.Keys|Where-Object{$_.StartsWith($nested+'/',[StringComparison]::Ordinal)}).Count -gt 0)}
+  }
+  foreach($container in $containers.Keys){
+    $path=Join-Path $project ($container.Replace('/','\'));$null=PlainNodePath $path $true
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $binSeen=$false;$hiddenSeen=$false
+    foreach($member in [IO.Directory]::EnumerateFileSystemEntries($path)){
+      $name=[IO.Path]::GetFileName($member)
+      if($name -ceq '.package-lock.json'){
+        NeedNodeProof ($container -ceq 'node_modules' -and -not $hiddenSeen -and $member -ceq $hiddenPath);$hiddenSeen=$true;continue
+      }
+      if($name -ceq '.bin'){
+        NeedNodeProof (-not $binSeen -and $bins.ContainsKey($container));$binSeen=$true;$null=PlainNodePath $member $true
+        $shims=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        # Generated shim names/regular file bounds only; never invoke them.
+        foreach($shim in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $i=PlainNodePath $shim $false;$sn=[IO.Path]::GetFileName($shim)
+          NeedNodeProof ($bins[$container].Contains($sn) -and $shims.Add($sn) -and $i.Length -gt 0 -and $i.Length -le 16384)
+        }
+        NeedNodeProof ($shims.Count -eq $bins[$container].Count);continue
+      }
+      $null=PlainNodePath $member $true
+      if($name.StartsWith('@',[StringComparison]::Ordinal)){
+        $scopeCount=0
+        foreach($pkg in [IO.Directory]::EnumerateFileSystemEntries($member)){
+          $null=PlainNodePath $pkg $true;$n=$name+'/'+[IO.Path]::GetFileName($pkg)
+          NeedNodeProof ($containers[$container].Contains($n) -and $seen.Add($n));$scopeCount++
+        }
+        NeedNodeProof ($scopeCount -gt 0)
+      }else{NeedNodeProof ($containers[$container].Contains($name) -and $seen.Add($name))}
+    }
+    NeedNodeProof ($seen.Count -eq $containers[$container].Count -and $binSeen -eq $bins.ContainsKey($container) -and $hiddenSeen -eq ($container -ceq 'node_modules'))
+  }
+  $owner.phase='npm-data-cache-sri'
+  $cacheBase=Join-Path $a.npmCache '_cacache\content-v2\sha512'
+  $null=PlainNodePath $cacheBase $true;$total=[long]0
+  foreach($rel in $d.present.Keys){
+    $hex=NpmLockSRI $d.present[$rel]
+    if($d.archives.ContainsKey($hex)){continue}
+    $path=Join-Path $cacheBase ($hex.Substring(0,2)+'\'+$hex.Substring(2,2)+'\'+$hex.Substring(4))
+    $item=PlainNodePath $path $false
+    NeedNodeProof ($item.Length -gt 0 -and $item.Length -le 134217728 -and $total -le 536870912-$item.Length)
+    $total+=$item.Length
+    $row=[pscustomobject]@{path=$path;size=$item.Length;sha512=$hex;created=$item.CreationTimeUtc;written=$item.LastWriteTimeUtc;stream=$null;handle=$null}
+    $d.pending=$true;$d.archives.Add($hex,$row)
+    $row.stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$row.handle=$row.stream.SafeFileHandle
+    CheckNpmArchiveRow $row;$d.pending=$false
+  }
+  NeedNodeProof ($d.archives.Count -gt 0)
+  NeedNodeProof ($d.renameOptionsPre -and $d.renameInvocationBound -and $d.renameOptionsPost)
+  $d.verified=$true;CheckNpmDataOnly $a $true
+  RecheckNodeBuildTool $owner;CheckRegistryTimingElectronZipData $owner $true;BuildInputLive $a
+}
 function ObserveNpmDataOnly($a){
   $owner=$a.owner
   NeedNodeProof ($owner.admitted -and $owner.signatureOnlyVerified -and -not $owner.released -and -not $owner.childPending -and
@@ -1373,6 +1782,496 @@ function MatchNpmTarPackageDiagnostic($a,[string]$packageRel,$manifest,[bool]$ho
   $owner.phase='npm-tar-installed-roster'
   NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count)
 }
+function NpmTarProjectPathRenameDiagnostic($m,[string]$name,[bool]$isDir,[long]$size,$owner){
+  # Pacote strip:1, narrowed to one safe ordinal root per archive.
+  $owner.phase='npm-tar-path-root'
+  $slash=$name.IndexOf('/')
+  $root=if($slash -lt 0){$name}else{$name.Substring(0,$slash)}
+  NeedNodeProof ($root.Length -gt 0 -and $root.Length -le 255)
+  ValidateNodeZipName $root $owner 'root'
+  $owner.phase='npm-tar-path-root-uniform'
+  if($null -eq $m.rootName){$m.rootName=$root}
+  NeedNodeProof ([string]::Equals($m.rootName,$root,[StringComparison]::Ordinal))
+  if($slash -lt 0 -or $slash -eq ($name.Length-1)){
+    $owner.phase='npm-tar-path-root-entry'
+    NeedNodeProof ($isDir -and $size -eq 0 -and -not $m.rootSeen)
+    $m.rootSeen=$true
+    return [pscustomobject]@{rootEntry=$true;relative='';spelling='';duplicateDiagnostic=$false}
+  }
+  $rel=$name.Substring($slash+1)
+  if($isDir -and $rel.EndsWith('/')){$rel=$rel.Substring(0,$rel.Length-1)}
+  $owner.phase='npm-tar-path-empty'
+  NeedNodeProof ($rel.Length -gt 0)
+  $owner.phase='npm-tar-path-terminal'
+  NeedNodeProof (-not $rel.EndsWith('/'))
+  $owner.phase='npm-tar-path-length'
+  NeedNodeProof ($rel.Length -le 1024)
+  $owner.phase='npm-tar-path-reserved'
+  NeedNodeProof ($rel -ine 'node_modules' -and -not $rel.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+  # Same post-strip Windows resolve effect for literal '.' only. Validate raw
+  # syntax and depth before removing components; do not resolve any other spelling.
+  $owner.phase='npm-tar-path-projection-raw'
+  NeedNodeProof ($rel -cmatch '\A[\x20-\x7e]+\z' -and $rel -notmatch '[\\:"<>|?*]' -and
+    -not $rel.StartsWith('/') -and -not $rel.Contains('//'))
+  $owner.phase='npm-tar-path-depth'
+  $rawParts=$rel.Split('/');NeedNodeProof ($rawParts.Length -le 40)
+  $owner.phase='npm-tar-path-projection-terminal'
+  NeedNodeProof ($rawParts[-1] -cne '.')
+  $parts=[Collections.Generic.List[string]]::new()
+  $indices=[Collections.Generic.List[int]]::new()
+  for($i=0;$i -lt $rawParts.Length;$i++){
+    if($rawParts[$i] -ceq '.'){continue}
+    ValidateNodeZipName $rawParts[$i] $owner 'remainder'
+    $parts.Add($rawParts[$i]);$indices.Add($i)
+  }
+  $owner.phase='npm-tar-path-projection-empty'
+  NeedNodeProof ($parts.Count -gt 0)
+  $projected=$parts -join '/'
+  $owner.phase='npm-tar-path-projection-reserved'
+  NeedNodeProof ($projected -ine 'node_modules' -and -not $projected.StartsWith('node_modules/',[StringComparison]::OrdinalIgnoreCase))
+  ValidateNodeZipName $projected $owner 'remainder'
+  $owner.phase='npm-tar-path-projection-alias'
+  for($i=0;$i -lt $parts.Count;$i++){
+    $identity=$parts.GetRange(0,$i+1) -join '/'
+    $last=if($i+1 -lt $parts.Count){$indices[$i+1]-1}else{$rawParts.Length-1}
+    # Include dot components on the raw traversal to the next child. Thus
+    # a/./b and a/c have different raw spellings for the projected parent a.
+    $spelling=$rawParts[0..$last] -join '/'
+    $implied=$i+1 -lt $parts.Count
+    $directory=$isDir -or $implied
+    if($directory -and -not [string]::Equals($identity,$spelling,[StringComparison]::Ordinal)){
+      NeedNodeProof ($m.unsafeRenameDirs.Contains($identity) -or $m.unsafeRenameDirs.Count -lt 30000)
+      $null=$m.unsafeRenameDirs.Add($identity)
+    }
+    if($m.projection.ContainsKey($identity)){
+      $seen=$m.projection[$identity]
+      $owner.phase='npm-tar-path-projection-kind'
+      if(-not $directory -and -not $seen.directory){
+        $owner.phase='npm-tar-path-projection-duplicate-file'
+        $sameIdentity=[string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal)
+        $sameSpelling=[string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal)
+        if($sameIdentity -and -not $implied -and -not $isDir){
+          return [pscustomobject]@{rootEntry=$false;relative=$identity;spelling=$spelling;duplicateDiagnostic=$true;sameSpelling=$sameSpelling}
+        }
+        if($sameIdentity -and $sameSpelling){$owner.phase='npm-tar-duplicate-file-ordinal-same-spelling'}
+        elseif($sameIdentity){$owner.phase='npm-tar-duplicate-file-ordinal-different-spelling'}
+        elseif($sameSpelling){$owner.phase='npm-tar-duplicate-file-case-same-spelling'}
+        else{$owner.phase='npm-tar-duplicate-file-case-different-spelling'}
+      }
+      NeedNodeProof ($directory -and $seen.directory)
+      $owner.phase='npm-tar-path-projection-case'
+      NeedNodeProof ([string]::Equals($seen.identity,$identity,[StringComparison]::Ordinal))
+      $owner.phase='npm-tar-path-projection-spelling'
+      NeedNodeProof ($seen.implied -is [bool] -and $seen.explicitSeen -is [bool])
+      if(-not [string]::Equals($seen.spelling,$spelling,[StringComparison]::Ordinal)){
+        # Both directory and exact ordinal identity already passed above.
+        CheckNpmTarDirSpelling $seen.spelling $identity $seen.implied
+        CheckNpmTarDirSpelling $spelling $identity $implied
+      }
+      $owner.phase='npm-tar-path-projection-explicit-directory'
+      if(-not $implied){
+        NeedNodeProof (-not $seen.explicitSeen)
+        $seen.explicitSeen=$true
+      }
+    }else{
+      $owner.phase='npm-tar-path-projection-cap'
+      NeedNodeProof ($m.projection.Count -lt 30000)
+      $m.projection.Add($identity,[pscustomobject]@{identity=$identity;spelling=$spelling;directory=$directory;
+        implied=$implied;explicitSeen=($directory -and -not $implied)})
+    }
+  }
+  return [pscustomobject]@{rootEntry=$false;relative=$projected;spelling=$rel;duplicateDiagnostic=$false}
+}
+function ReadNpmPhysicalTarRenameDiagnostic($a,$archive){
+  $owner=$a.owner;$d=$owner.npmTarData
+  NeedNodeProof ($d.diagnosticMode -and $d.renameDiagnosticMode -and -not $d.verified -and -not $d.physicalComplete)
+  $startRows=$d.physicalRows;$startDuplicates=$d.duplicateRows
+  CheckNpmArchiveRow $archive;BuildInputLive $a
+  NeedNodeProof (-not $d.pending -and $null -eq $d.context)
+  $owner.phase='npm-tar-gzip-open';$d.pending=$true
+  $context=[pscustomobject]@{gzip=$null;bytes=0L}
+  $d.context=$context;$archive.stream.Position=0
+  $context.gzip=[IO.Compression.GZipStream]::new($archive.stream,[IO.Compression.CompressionMode]::Decompress,$true)
+  $m=[pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);explicitDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);
+    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);rootName=$null;rootSeen=$false;
+    projection=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase);
+    unsafeRenameDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)}
+  $headers=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $paxResult=$null;$metaSeen=$false
+  try{
+    $header=[byte[]]::new(512);$buf=[byte[]]::new(65536)
+    while($true){
+      $owner.phase='npm-tar-header';NeedNodeProof ((NpmTarRead $a $context $header 512 $false) -eq 512)
+      if(NpmTarZero $header 0 512){
+        $owner.phase='npm-tar-end';NeedNodeProof ((NpmTarRead $a $context $header 512 $false) -eq 512 -and (NpmTarZero $header 0 512))
+        $tail=0
+        while($true){
+          # Each trailing physical record is exactly zero; bounded and EOF.
+          $n=NpmTarRead $a $context $header 512 $true
+          if($n -eq 0){break}
+          $tail+=$n;NeedNodeProof ($tail -le 1048576 -and (NpmTarZero $header 0 512))
+        }
+        break
+      }
+      $d.physicalRows++;NeedNodeProof ($d.physicalRows -le 60000)
+      $owner.phase='npm-tar-checksum'
+      $expected=NpmTarOctal $header 148 8;$sum=0L
+      for($i=0;$i -lt 512;$i++){if($i -ge 148 -and $i -lt 156){$sum+=32}else{$sum+=$header[$i]}}
+      NeedNodeProof ($sum -eq $expected)
+      $oldGnu=TestNpmTarOldGnuMagic $header
+      $oldGnuName=$null
+      if($oldGnu){
+        $oldGnuName=GetNpmTarOldGnuBaseName $header $owner
+        $owner.phase='npm-tar-oldgnu-count'
+        NeedNodeProof ($d.oldGnuRows -lt $d.physicalRows)
+        $d.oldGnuRows++
+      }else{
+        $owner.phase='npm-tar-format-magic'
+        if(-not ([Text.Encoding]::ASCII.GetString($header,257,5) -ceq 'ustar')){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-terminator'
+        if(-not ($header[262] -eq 0)){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-version-major'
+        if(-not ($header[263] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-version-minor'
+        if(-not ($header[264] -eq 48)){RefuseNpmTarFormatDiagnostic $header $owner}
+        $owner.phase='npm-tar-format-reserved-tail'
+        if(-not (NpmTarZero $header 500 12)){RefuseNpmTarFormatDiagnostic $header $owner}
+      }
+      $owner.phase='npm-tar-type'
+      $type=[int]$header[156]
+      if($type -eq 103){
+        $owner.phase='npm-tar-pax-global-position'
+        NeedNodeProof ($m.unsafeRenameDirs.Count -eq 0)
+        CheckNpmTarFirstCommentPosition $m $headers $metaSeen $startRows $d.physicalRows
+        $owner.phase='npm-tar-pax-global-header'
+        CheckNpmTarFirstCommentHeader $header
+        $owner.phase='npm-tar-pax-global-size';$metaSize=NpmTarOctal $header 124 12
+        NeedNodeProof ($metaSize -gt 0 -and $metaSize -le 65536)
+        $owner.phase='npm-tar-pax-global-body'
+        $meta=[byte[]]::new([int]$metaSize)
+        try{
+          NeedNodeProof ((NpmTarRead $a $context $meta ([int]$metaSize) $false) -eq $metaSize)
+          $pad=[int]((512-($metaSize%512))%512)
+          if($pad -gt 0){
+            $owner.phase='npm-tar-pax-global-padding'
+            NeedNodeProof ((NpmTarRead $a $context $buf $pad $false) -eq $pad -and (NpmTarZero $buf 0 $pad))
+          }
+          $owner.phase='npm-tar-pax-global-grammar'
+          $paxResult='npm-tar-pax-global-'+(ClassifyNpmTarGlobalPax $meta)
+        }finally{[Array]::Clear($meta,0,$meta.Length)}
+        if($paxResult -ceq 'npm-tar-pax-global-comment-only'){
+          $owner.phase='npm-tar-pax-global-comment-count'
+          NeedNodeProof (-not $metaSeen -and $d.ignoredCommentMetadataRows -lt $a.owner.npmData.archives.Count)
+          # Exact consumer-specific nonempty ASCII comment metadata is inert for
+          # named bytes. No GEX/root/path/manifest state is applied.
+          $metaSeen=$true;$d.ignoredCommentMetadataRows++;$paxResult=$null
+          continue
+        }
+        break
+      }
+      # Closed finite extension/type categories; no path or metadata exposed.
+      if($type -ne 0 -and $type -ne 48 -and $type -ne 53){
+        $owner.phase=switch($type){120{'npm-tar-type-pax-local'}103{'npm-tar-type-pax-global'}76{'npm-tar-type-gnu-longname'}75{'npm-tar-type-gnu-longlink'}49{'npm-tar-type-hardlink'}50{'npm-tar-type-symlink'}default{'npm-tar-type-other'}}
+        throw 'npm-tar-refused'
+      }
+      NeedNodeProof (NpmTarZero $header 157 100)
+      $isDir=$type -eq 53
+      if($oldGnu){
+        $owner.phase='npm-tar-oldgnu-base-name'
+        NeedNodeProof ($null -ne $oldGnuName)
+        $name=$oldGnuName
+      }else{
+        $owner.phase='npm-tar-name-field'
+        $name=NpmTarAscii $header 0 100 $owner 'name'
+        $owner.phase='npm-tar-prefix-field'
+        $prefix=NpmTarPrefix $header $owner
+        $owner.phase='npm-tar-name-empty'
+        NeedNodeProof ($name.Length -gt 0)
+        if($prefix -cne ''){$name=$prefix+'/'+$name}
+      }
+      $owner.phase='npm-tar-size-octal'
+      $size=NpmTarOctal $header 124 12 $owner
+      $owner.phase='npm-tar-size'
+      NeedNodeProof ($size -ge 0 -and $size -le 134217728 -and (-not $isDir -or $size -eq 0))
+      $before=@($m.files.Count,$m.dirs.Count,$m.explicitDirs.Count,$m.fold.Count,$m.projection.Count)
+      $projected=NpmTarProjectPathRenameDiagnostic $m $name $isDir $size $owner
+      if($projected.rootEntry){continue}
+      $rel=$projected.relative;$parts=$rel.Split('/')
+      if($projected.duplicateDiagnostic){
+        $owner.phase='npm-tar-diagnostic-duplicate-path'
+        NeedNodeProof (-not $isDir -and $m.files.Count -eq $before[0] -and $m.dirs.Count -eq $before[1] -and
+          $m.explicitDirs.Count -eq $before[2] -and $m.fold.Count -eq $before[3] -and $m.projection.Count -eq $before[4] -and
+          $headers.ContainsKey($rel) -and $m.files.ContainsKey($rel) -and $m.fold.Contains($rel) -and $rel -cne '')
+        $prior=$headers[$rel];$previous=$m.files[$rel];$seen=$m.projection[$rel]
+        NeedNodeProof (-not $seen.directory -and [string]::Equals($seen.identity,$rel,[StringComparison]::Ordinal) -and
+          [string]::Equals($seen.spelling,$prior.spelling,[StringComparison]::Ordinal) -and
+          $projected.sameSpelling -eq [string]::Equals($prior.spelling,$projected.spelling,[StringComparison]::Ordinal) -and
+          $prior.size -eq $previous.size -and $previous.sha -cmatch '\A[a-f0-9]{64}\z')
+        CheckNpmTarAliasFilePath $prior.header $prior.name $m.rootName $rel $prior.spelling
+        CheckNpmTarAliasFilePath $header $name $m.rootName $rel $projected.spelling
+        $owner.phase='npm-tar-diagnostic-duplicate-transform'
+        $leaf=$parts[-1]
+        NeedNodeProof ($leaf -ine '.gitignore' -and $leaf -ine '.npmignore')
+        $owner.phase='npm-tar-diagnostic-duplicate-metadata'
+        NeedNodeProof ($prior.type -eq $type -and $prior.size -eq $size)
+        if($projected.sameSpelling){
+          NeedNodeProof ([string]::Equals($prior.name,$name,[StringComparison]::Ordinal) -and (CompareNpmTarAliasExactHeader $prior.header $header))
+        }else{
+          NeedNodeProof (-not [string]::Equals($prior.name,$name,[StringComparison]::Ordinal) -and (CompareNpmTarAliasMetadata $prior.header $header))
+        }
+        $owner.phase='npm-tar-diagnostic-duplicate-body'
+        $sha=ReadNpmTarMemberDigest $a $context $buf $size $owner
+        $owner.phase='npm-tar-diagnostic-duplicate-digest'
+        NeedNodeProof ($sha -ceq $previous.sha -and $d.duplicateRows -lt 60000 -and $d.duplicateRows -lt $d.physicalRows)
+        $d.duplicateRows++
+        if($projected.sameSpelling){$d.sameRawRows++}else{$d.dotAliasRows++}
+        # Immutable first row; no projection or manifest insertion or replacement.
+        continue
+      }
+      $owner.phase='npm-tar-path-implied-directory'
+      for($i=1;$i -lt $parts.Length;$i++){NpmTarDirectory $m ($parts[0..($i-1)] -join '/') $false}
+      $owner.phase='npm-tar-member'
+      if($isDir){NpmTarDirectory $m $rel $true;continue}
+      NeedNodeProof ($m.fold.Add($rel) -and -not $m.files.ContainsKey($rel))
+      $sha=ReadNpmTarMemberDigest $a $context $buf $size $owner
+      $m.files.Add($rel,[pscustomobject]@{size=$size;sha=$sha})
+      # Only complete accepted first rows; private per-archive bounded clone ledger.
+      $owner.phase='npm-tar-header-ledger'
+      NeedNodeProof ($headers.Count -lt 30000 -and -not $headers.ContainsKey($rel) -and $name.Length -le 256)
+      $headers.Add($rel,[pscustomobject]@{header=[byte[]]$header.Clone();name=$name;spelling=$projected.spelling;type=$type;size=$size})
+      NeedNodeProof ($m.files.Count -gt 0 -and $m.files.Count+$m.dirs.Count -le 30000)
+    }
+    if($null -eq $paxResult){
+      NeedNodeProof ($m.files.Count -gt 0 -and $m.files.ContainsKey('package.json') -and $m.projection.Count -eq ($m.files.Count+$m.dirs.Count) -and $headers.Count -eq $m.files.Count)
+      $owner.phase='npm-tar-diagnostic-physical-rows'
+      $rootRows=if($m.rootSeen){1}else{0}
+      $duplicates=$d.duplicateRows-$startDuplicates
+      $metadataRows=if($metaSeen){1}else{0}
+      NeedNodeProof ($duplicates -ge 0 -and $d.physicalRows-$startRows -eq ($m.files.Count+$m.explicitDirs.Count+$rootRows+$duplicates+$metadataRows))
+      $d.uniqueRegularRows+=$m.files.Count;$d.explicitDirectoryRows+=$m.explicitDirs.Count;$d.rootDirectoryRows+=$rootRows
+    }
+  }finally{
+    $priorPhase=$owner.phase;$owner.phase='npm-tar-diagnostic-local-retirement'
+    $context.gzip.Dispose();$context.gzip=$null;$archive.stream.Position=0;$headers.Clear();$d.context=$null;$d.pending=$false
+    $owner.phase=$priorPhase
+  }
+  $owner.phase='npm-tar-diagnostic-archive-recheck'
+  CheckNpmArchiveRow $archive;BuildInputLive $a
+  NeedNodeProof (-not $d.verified -and -not $d.pending -and $null -eq $d.context -and
+    -not $archive.handle.IsClosed -and -not $archive.handle.IsInvalid -and $archive.stream.Position -eq 0)
+  if($null -ne $paxResult){
+    # No GEX applied, no subsequent row or manifest publication.
+    $owner.phase=$paxResult
+    throw 'npm-tar-global-pax-refused'
+  }
+  return $m
+}
+# Diagnostic-only duplicate of the existing held-reader predicates; no new
+# file opens, reads, fallback, acceptance or retirement behavior.
+# Immutable all-candidate rename projection. Never mutate the original m.
+function NewNpmTarRenameManifest($m){
+  NeedNodeProof ($m.files.Count -gt 0 -and $m.files.Count+$m.dirs.Count -le 30000 -and
+    $m.projection.Count -eq ($m.files.Count+$m.dirs.Count) -and $m.unsafeRenameDirs.Count -le $m.dirs.Count)
+  $out=[pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);
+    fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);
+    forward=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal);
+    inverse=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal);mapped=0}
+  foreach($dir in $m.dirs){NeedNodeProof ($out.dirs.Add($dir) -and $out.fold.Add($dir))}
+  foreach($source in $m.files.Keys){
+    NeedNodeProof ($m.projection.ContainsKey($source) -and $m.fold.Contains($source))
+    $row=$m.projection[$source];$f=$m.files[$source]
+    NeedNodeProof (-not $row.directory -and [string]::Equals($row.identity,$source,[StringComparison]::Ordinal) -and
+      $f.sha -cmatch '\A[a-f0-9]{64}\z' -and $f.size -ge 0 -and $f.size -le 134217728)
+    $slash=$source.LastIndexOf('/');$leaf=$source.Substring($slash+1);$dest=$source;$renamed=$false
+    if($leaf -ceq '.gitignore'){
+      NeedNodeProof ([string]::Equals($row.spelling,$source,[StringComparison]::Ordinal))
+      $parts=$source.Split('/')
+      for($i=1;$i -lt $parts.Length;$i++){
+        $parent=$parts[0..($i-1)] -join '/'
+        NeedNodeProof ($m.dirs.Contains($parent) -and $m.projection.ContainsKey($parent) -and
+          -not $m.unsafeRenameDirs.Contains($parent))
+        $pr=$m.projection[$parent]
+        NeedNodeProof ($pr.directory -and [string]::Equals($pr.identity,$parent,[StringComparison]::Ordinal) -and
+          [string]::Equals($pr.spelling,$parent,[StringComparison]::Ordinal))
+      }
+      $dest=$source.Substring(0,$slash+1)+'.npmignore'
+      ValidateNodeZipName $dest
+      NeedNodeProof (-not $m.fold.Contains($dest) -and -not $m.files.ContainsKey($dest) -and -not $m.dirs.Contains($dest))
+      $renamed=$true;$out.mapped++
+    }
+    NeedNodeProof ($out.fold.Add($dest) -and -not $out.files.ContainsKey($dest) -and -not $out.forward.ContainsKey($source) -and -not $out.inverse.ContainsKey($dest))
+    $out.forward.Add($source,$dest);$out.inverse.Add($dest,$source)
+    $out.files.Add($dest,[pscustomobject]@{size=$f.size;sha=$f.sha;source=$source;renamed=$renamed})
+  }
+  NeedNodeProof ($out.files.Count -eq $m.files.Count -and $out.dirs.Count -eq $m.dirs.Count -and
+    $out.forward.Count -eq $out.files.Count -and $out.inverse.Count -eq $out.files.Count -and
+    $out.fold.Count -eq ($out.files.Count+$out.dirs.Count) -and $out.mapped -ge 0 -and $out.mapped -le $out.files.Count)
+  return $out
+}
+function CheckNpmTarRenameManifest($original,$actual){
+  $expected=NewNpmTarRenameManifest $original
+  NeedNodeProof ($actual.files.Count -eq $expected.files.Count -and $actual.dirs.Count -eq $expected.dirs.Count -and
+    $actual.forward.Count -eq $expected.forward.Count -and $actual.inverse.Count -eq $expected.inverse.Count -and
+    $actual.fold.Count -eq $expected.fold.Count -and $actual.mapped -eq $expected.mapped)
+  foreach($dir in $expected.dirs){NeedNodeProof ($actual.dirs.Contains($dir) -and $actual.fold.Contains($dir))}
+  foreach($dest in $expected.files.Keys){
+    $e=$expected.files[$dest]
+    NeedNodeProof ($actual.files.ContainsKey($dest) -and $actual.fold.Contains($dest) -and
+      $actual.forward.ContainsKey($e.source) -and $actual.inverse.ContainsKey($dest))
+    $f=$actual.files[$dest]
+    NeedNodeProof ($f.size -eq $e.size -and $f.sha -ceq $e.sha -and $f.source -ceq $e.source -and
+      $f.renamed -is [bool] -and $f.renamed -eq $e.renamed -and $actual.forward[$e.source] -ceq $dest -and $actual.inverse[$dest] -ceq $e.source)
+  }
+}
+
+function MatchNpmTarPackageRenameDiagnostic($a,[string]$packageRel,$manifest,[bool]$hold){
+  $owner=$a.owner;$d=$owner.npmTarData;$npm=$owner.npmData
+  NeedNodeProof ($d.diagnosticMode -and $d.renameDiagnosticMode -and -not $d.verified -and $d.physicalComplete)
+  NpmPackagePath $packageRel;NeedNodeProof ($npm.present.ContainsKey($packageRel))
+  $root=Join-Path $npm.project ($packageRel.Replace('/','\'));$null=PlainNodePath $root $true
+  $seenFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenFold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($root)
+  while($pending.Count -gt 0){
+    BuildInputLive $a;$current=$pending.Pop();$null=PlainNodePath $current $true
+    foreach($path in [IO.Directory]::EnumerateFileSystemEntries($current)){
+      $owner.phase='npm-tar-installed-path'
+      $relative=[IO.Path]::GetRelativePath($root,$path).Replace('\','/');ValidateNodeZipName $relative
+      NeedNodeProof ([IO.Path]::GetFullPath($path) -ceq $path -and $path.StartsWith($root+'\',[StringComparison]::Ordinal))
+      $i=Get-Item -LiteralPath $path -Force
+      NeedNodeProof (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.FullName -ceq $path)
+      if($relative -ceq 'node_modules'){
+        # Only the exact separately admitted direct nested npm container is
+        # outside this package's tar; not arbitrary similarly named children.
+        NeedNodeProof ($i.PSIsContainer -and -not $manifest.dirs.Contains($relative) -and -not $manifest.files.ContainsKey($relative) -and
+          @($npm.present.Keys|Where-Object{$_.StartsWith($packageRel+'/node_modules/',[StringComparison]::Ordinal)}).Count -gt 0)
+        continue
+      }
+      $owner.phase='npm-rename-installed-fold'
+      NeedNodeProof ($seenFold.Add($relative))
+      if($i.PSIsContainer){
+        $owner.phase='npm-tar-installed-directory'
+        NeedNodeProof ($manifest.dirs.Contains($relative) -and $seenDirs.Add($relative));$pending.Push($path)
+        if($hold){$d.installedDirs++;NeedNodeProof ($d.installedDirs -le 30000)}
+      }else{
+        $owner.phase='npm-tar-installed-file-missing'
+        if(-not $manifest.files.ContainsKey($relative)){
+          if($manifest.dirs.Contains($relative)){$owner.phase='npm-tar-installed-file-missing-kind'}
+          elseif($manifest.fold.Contains($relative)){$owner.phase='npm-tar-installed-file-missing-folded'}
+          NeedNodeProof $false
+        }
+        $owner.phase='npm-tar-installed-file-seen'
+        NeedNodeProof ($seenFiles.Add($relative))
+        $f=$manifest.files[$relative]
+        $owner.phase='npm-tar-installed-file-size'
+        if($i.Length -ne $f.size){
+          if(TestNpmTarDiagnosticDeclaredBin $npm $packageRel $relative){
+            if($f.size -gt 0 -and $i.Length -eq ($f.size-1)){$owner.phase='npm-tar-installed-file-size-bin-minus-one'}
+            else{$owner.phase='npm-tar-installed-file-size-bin-other'}
+          }
+          NeedNodeProof $false
+        }
+        if($hold){
+          $owner.phase='npm-tar-installed-file-cap-count'
+          NeedNodeProof ($d.installedFiles -lt 60000)
+          $owner.phase='npm-tar-installed-file-cap-bytes'
+          NeedNodeProof ($d.installedBytes -le 1610612736-$f.size)
+          $owner.phase='npm-tar-installed-file-held-duplicate'
+          NeedNodeProof (-not $d.heldByPath.ContainsKey($path))
+          $d.pending=$true
+          $row=HoldNpmTarDiagnosticFile $owner $path $f.size $f.sha 134217728
+          $owner.phase='npm-tar-installed-file-held-add'
+          $d.heldByPath.Add($path,$row);$d.installedFiles++;$d.installedBytes+=$f.size
+          if($f.renamed){$d.mappedFileRows++}
+          $d.pending=$false
+        }else{
+          $owner.phase='npm-tar-installed-file-held-missing'
+          NeedNodeProof ($d.heldByPath.ContainsKey($path));$row=$d.heldByPath[$path]
+          $owner.phase='npm-tar-installed-file-held-path'
+          NeedNodeProof ($row.path -ceq $path)
+          $owner.phase='npm-tar-installed-file-held-digest'
+          NeedNodeProof ($row.sha -ceq $f.sha)
+          $owner.phase='npm-tar-installed-file-held-size'
+          NeedNodeProof ($row.size -eq $f.size)
+          $owner.phase='npm-tar-installed-file-held-handle'
+          NeedNodeProof (-not $row.handle.IsClosed -and -not $row.handle.IsInvalid)
+        }
+      }
+    }
+  }
+  $owner.phase='npm-tar-installed-roster'
+  NeedNodeProof ($seenFiles.Count -eq $manifest.files.Count -and $seenDirs.Count -eq $manifest.dirs.Count -and $seenFold.Count -eq ($seenFiles.Count+$seenDirs.Count))
+}
+function ObserveNpmTarDocumentedRenameDiagnostic($a){
+  $owner=$a.owner;$npm=$owner.npmData
+  NeedNodeProof ($npm.renameOptionsPre -and $npm.renameInvocationBound -and $npm.renameOptionsPost -and
+    $npm.verified -and -not $npm.pending -and $null -eq $owner.npmTarData -and -not $owner.childPending -and -not $owner.released)
+  CheckNpmDataOnly $a $true;BuildInputLive $a
+  $d=[pscustomobject]@{diagnosticMode=$true;renameDiagnosticMode=$true;verified=$false;physicalComplete=$false;currentNamedBytesEquivalent=$false;documentedTransformCompleteMatch=$false;
+    pending=$false;context=$null;decoded=0L;physicalRows=0;installedFiles=0;installedDirs=0;installedBytes=0L;
+    duplicateRows=0;dotAliasRows=0;sameRawRows=0;uniqueRegularRows=0;explicitDirectoryRows=0;rootDirectoryRows=0;ignoredCommentMetadataRows=0;oldGnuRows=0;
+    mappedFileRows=0;expectedMappedFileRows=0;
+    manifests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    renameManifests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+    heldByPath=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)}
+  $owner.npmTarData=$d
+  foreach($rel in $npm.present.Keys){
+    BuildInputLive $a;$hex=NpmLockSRI $npm.present[$rel]
+    NeedNodeProof ($npm.archives.ContainsKey($hex))
+    if(-not $d.manifests.ContainsKey($hex)){$d.manifests.Add($hex,(ReadNpmPhysicalTarRenameDiagnostic $a $npm.archives[$hex]))}
+  }
+  $owner.phase='npm-tar-diagnostic-physical-complete'
+  NeedNodeProof (-not $d.verified -and $d.manifests.Count -eq $npm.archives.Count -and -not $d.pending -and $null -eq $d.context -and
+    $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and
+    $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
+    $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $npm.archives.Count -and
+    $d.oldGnuRows -gt 0 -and $d.oldGnuRows -le ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
+    $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows))
+  $d.physicalComplete=$true
+  $owner.phase='npm-rename-document-map'
+  foreach($hex in $d.manifests.Keys){
+    BuildInputLive $a;$mapped=NewNpmTarRenameManifest $d.manifests[$hex]
+    $d.renameManifests.Add($hex,$mapped)
+  }
+  NeedNodeProof ($d.renameManifests.Count -eq $d.manifests.Count)
+  foreach($rel in $npm.present.Keys){
+    BuildInputLive $a;$hex=NpmLockSRI $npm.present[$rel]
+    NeedNodeProof ($d.renameManifests.ContainsKey($hex))
+    $mapped=$d.renameManifests[$hex]
+    NeedNodeProof ($d.expectedMappedFileRows -le 60000-$mapped.mapped)
+    $d.expectedMappedFileRows+=$mapped.mapped
+    MatchNpmTarPackageRenameDiagnostic $a $rel $mapped $true
+  }
+  NeedNodeProof ($d.heldByPath.Count -eq $d.installedFiles -and $d.installedFiles -gt 0 -and
+    $d.mappedFileRows -gt 0 -and $d.mappedFileRows -eq $d.expectedMappedFileRows -and $d.mappedFileRows -le $d.installedFiles)
+  CheckNpmTarCurrentDocumentedRenameDiagnostic $a
+  $d.documentedTransformCompleteMatch=$true
+}
+function CheckNpmTarCurrentDocumentedRenameDiagnostic($a){
+  $owner=$a.owner;$d=$owner.npmTarData;$npm=$owner.npmData
+  NeedNodeProof ($null -ne $d -and $d.diagnosticMode -and $d.renameDiagnosticMode -and -not $d.verified -and
+    $d.physicalComplete -and -not $d.currentNamedBytesEquivalent -and -not $d.pending -and $null -eq $d.context -and
+    $d.manifests.Count -eq $npm.archives.Count -and $d.renameManifests.Count -eq $d.manifests.Count -and
+    $d.mappedFileRows -gt 0 -and $d.mappedFileRows -eq $d.expectedMappedFileRows -and $d.mappedFileRows -le $d.installedFiles)
+  $owner.phase='npm-rename-document-map-recheck'
+  foreach($hex in $d.manifests.Keys){
+    BuildInputLive $a;NeedNodeProof ($d.renameManifests.ContainsKey($hex))
+    CheckNpmTarRenameManifest $d.manifests[$hex] $d.renameManifests[$hex]
+  }
+  $mappedCount=0
+  foreach($rel in $npm.present.Keys){
+    BuildInputLive $a;$hex=NpmLockSRI $npm.present[$rel];NeedNodeProof ($d.renameManifests.ContainsKey($hex))
+    $mapped=$d.renameManifests[$hex];NeedNodeProof ($mappedCount -le 60000-$mapped.mapped)
+    $mappedCount+=$mapped.mapped
+    MatchNpmTarPackageRenameDiagnostic $a $rel $mapped $false
+  }
+  NeedNodeProof ($mappedCount -eq $d.mappedFileRows -and $d.heldByPath.Count -eq $d.installedFiles -and $d.installedFiles -gt 0)
+  CheckNpmTarContainerRoster $a
+}
+
 function ObserveNpmTarNamedDiagnostic($a){
   $owner=$a.owner;$npm=$owner.npmData
   NeedNodeProof ($npm.verified -and -not $npm.pending -and $null -eq $owner.npmTarData -and -not $owner.childPending -and -not $owner.released)

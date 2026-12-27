@@ -8,7 +8,7 @@ function Park{while($true){Start-Sleep -Seconds 10}}
 $a=$null;$phase='context';$releasePending=$false
 try{
   Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
-    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-installed-file-phases-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+    $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-registry-timing-provenance-npm-tar-documented-rename-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
     $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
     $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and
     $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and $env:GITHUB_RUN_ID -cmatch '\A[1-9][0-9]*\z' -and
@@ -21,7 +21,7 @@ try{
   $pins=@(
     @('node-provenance.ps1',46896,'dbe60618fd8498e52a1467da285c9e5b1532beb95cbb23cc3ecdf57b7f0c9552'),
     @('electron-provenance.ps1',15907,'37e710ba7f68faae6201349a52d04736f05894e262b9177363db8943131f0e4b'),
-    @('build-input-admission.ps1',89091,'f0633f64cd1d1adf241dff3f6bcf0cab38055427abe272ed2b158e44cb9f8585')
+    @('build-input-admission.ps1',150417,'258b7422e958024eec5b462b9901091fdaaab350f850d71622f58749ec8c2609')
   )
   foreach($r in $pins){
     $p=Join-Path $PSScriptRoot $r[0];$item=Get-Item -LiteralPath $p -Force
@@ -66,20 +66,21 @@ try{
   CheckRegistryTimingElectronZipData $a.owner $true
   $a.owner.phase='npm-data-only-start';BuildInputLive $a
   $beforeNpmRows=$a.owner.held.Count
-  ObserveNpmDataOnly $a
+  ObserveNpmRenameDataOnly $a
   $a.owner.phase='npm-data-only-retire';BuildInputLive $a
-  Need ($a.owner.held.Count -eq $beforeNpmRows+4 -and $a.owner.npmData.verified -and -not $a.owner.npmData.pending -and
+  Need ($a.owner.held.Count -eq $beforeNpmRows+5 -and $a.owner.npmData.renameOptionsPre -and $a.owner.npmData.renameInvocationBound -and $a.owner.npmData.renameOptionsPost -and $a.owner.npmData.verified -and -not $a.owner.npmData.pending -and
     -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
   $beforeTarRows=$a.owner.held.Count
-  ObserveNpmTarNamedDiagnostic $a
+  ObserveNpmTarDocumentedRenameDiagnostic $a
   $a.owner.phase='npm-tar-diagnostic-retire';BuildInputLive $a
   $d=$a.owner.npmTarData
   Need ($a.owner.held.Count -eq $beforeTarRows+$d.installedFiles -and $d.diagnosticMode -and -not $d.verified -and
-    $d.physicalComplete -and $d.currentNamedBytesEquivalent -and -not $d.pending -and $null -eq $d.context -and
+    $d.physicalComplete -and $d.renameDiagnosticMode -and -not $d.currentNamedBytesEquivalent -and $d.documentedTransformCompleteMatch -and -not $d.pending -and $null -eq $d.context -and
     -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending)
-  CheckNpmTarCurrentNamedDiagnostic $a;CheckNpmDataOnly $a $true;CheckRegistryTimingElectronZipData $a.owner $true
+  CheckNpmTarCurrentDocumentedRenameDiagnostic $a;CheckNpmDataOnly $a $true;CheckRegistryTimingElectronZipData $a.owner $true
   RecheckNodeBuildTool $a.owner;BuildInputLive $a
-  CheckNpmTarCurrentNamedDiagnostic $a
+  CheckNpmTarCurrentDocumentedRenameDiagnostic $a
+  $a.owner.phase='npm-rename-option-final-held';CheckNpmRenameConfigs $a $false
   ReleaseNpmDataOnly $a
   $a.owner.phase='node-data-only-release';BuildInputLive $a
   $releasePending=$true
@@ -91,14 +92,17 @@ try{
   Need (-not (Test-Path -LiteralPath (Join-Path $env:RUNNER_TOOL_CACHE 'node\24.22.0\x64')))
   CheckRegistryTimingElectronZipData $a.owner $false
   CheckNpmDataOnly $a $false
+  $a.owner.phase='npm-rename-config-retired';CheckNpmRenameConfigs $a $true
   $a.owner.phase='npm-tar-diagnostic-final'
-  Need ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and $d.currentNamedBytesEquivalent -and
+  Need ($d.diagnosticMode -and -not $d.verified -and $d.physicalComplete -and $d.renameDiagnosticMode -and -not $d.currentNamedBytesEquivalent -and $d.documentedTransformCompleteMatch -and
     $d.physicalRows -gt 0 -and $d.physicalRows -le 60000 -and $d.duplicateRows -gt 0 -and $d.duplicateRows -eq ($d.dotAliasRows+$d.sameRawRows) -and
+    $d.mappedFileRows -gt 0 -and $d.mappedFileRows -eq $d.expectedMappedFileRows -and $d.mappedFileRows -le $d.installedFiles -and
+    $a.owner.npmData.renameOptionsPre -and $a.owner.npmData.renameInvocationBound -and $a.owner.npmData.renameOptionsPost -and
     $d.ignoredCommentMetadataRows -gt 0 -and $d.ignoredCommentMetadataRows -le $a.owner.npmData.archives.Count -and
     $d.oldGnuRows -gt 0 -and $d.oldGnuRows -le ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows) -and
     $d.physicalRows -eq ($d.uniqueRegularRows+$d.explicitDirectoryRows+$d.rootDirectoryRows+$d.duplicateRows+$d.ignoredCommentMetadataRows) -and
     -not $a.admitted -and -not $a.builderStarted -and -not $a.builderClosed -and -not $a.owner.childPending -and $a.owner.released)
-  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=true physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' ignoredCommentMetadataRows='+$d.ignoredCommentMetadataRows+' oldGnuRows='+$d.oldGnuRows+' fileUniqueness=false qualified=false codeAdmission=false release=false')
+  [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_COMPLETE physicalComplete=true currentNamedBytesEquivalent=false documentedTransformCompleteMatch=true physicalRows='+$d.physicalRows+' duplicateRows='+$d.duplicateRows+' dotAliasRows='+$d.dotAliasRows+' sameRawRows='+$d.sameRawRows+' uniqueRegularRows='+$d.uniqueRegularRows+' explicitDirectoryRows='+$d.explicitDirectoryRows+' rootDirectoryRows='+$d.rootDirectoryRows+' ignoredCommentMetadataRows='+$d.ignoredCommentMetadataRows+' oldGnuRows='+$d.oldGnuRows+' installedFiles='+$d.installedFiles+' mappedFileRows='+$d.mappedFileRows+' unchangedFileRows='+($d.installedFiles-$d.mappedFileRows)+' fileUniqueness=false qualified=false codeAdmission=false release=false')
   # Distinct diagnostic job result only, never normal TAR admission.
   exit 0
 }catch{
@@ -107,7 +111,7 @@ try{
   if(-not $diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_BUILD_INPUTS_REFUSED phase='+$phase)}
   if($null -ne $a){
     if($releasePending -or $a.owner.childPending -or $a.owner.homePending -or $a.owner.ringPending -or $a.owner.materializePending -or ($null -ne $a.owner.electronData -and $a.owner.electronData.pending) -or ($null -ne $a.owner.npmData -and $a.owner.npmData.pending) -or ($null -ne $a.owner.npmTarData -and $a.owner.npmTarData.pending)){
-      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false qualified=false codeAdmission=false release=false')}
+      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')}
       Park
     }
     # Only known read-only handles with acknowledged disposal. Preserve private
@@ -124,14 +128,14 @@ try{
         if(-not $r.handle.IsClosed){Need (-not $r.handle.IsInvalid);$r.stream.Dispose();Need ($r.handle.IsClosed)}
       }
     }catch{
-      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false qualified=false codeAdmission=false release=false')}
+      if($diagnosticRefusal){[Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase=held-retirement physicalComplete=false currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')}
       Park
     }
   }
   if($diagnosticRefusal){
     if($phase -cnotmatch '\A[a-z0-9-]{1,100}\z'){$phase='unknown'}
     $physical=if($a.owner.npmTarData.physicalComplete -is [bool] -and $a.owner.npmTarData.physicalComplete){'true'}else{'false'}
-    [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_NAMED_DIAGNOSTIC_REFUSED phase='+$phase+' physicalComplete='+$physical+' currentNamedBytesEquivalent=false qualified=false codeAdmission=false release=false')
+    [Console]::WriteLine('HUB_REGISTRY_TIMING_NPM_TAR_DOCUMENTED_RENAME_DIAGNOSTIC_REFUSED phase='+$phase+' physicalComplete='+$physical+' currentNamedBytesEquivalent=false documentedTransformCompleteMatch=false qualified=false codeAdmission=false release=false')
   }
   exit 1
 }

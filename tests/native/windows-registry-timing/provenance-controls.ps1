@@ -122,7 +122,7 @@ try{
   $buildRaw=[Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'build-input-admission.ps1')))
   $btok=$null;$berr=$null;$bast=[System.Management.Automation.Language.Parser]::ParseInput($buildRaw,[ref]$btok,[ref]$berr);Need ($berr.Count -eq 0)
   $bdefs=[Collections.Generic.List[string]]::new()
-  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarOctal','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax','CheckNpmTarFirstCommentPosition','CheckNpmTarFirstCommentHeader','TestNpmTarOldGnuMagic','GetNpmTarOldGnuBaseName')){
+  foreach($name in @('NpmTarZero','NpmTarAscii','NpmTarOctal','NpmTarTimestamp','NpmTarPrefix','CheckNpmTarDirSpelling','NpmTarProjectPath','NpmTarProjectPathDiagnostic','CheckNpmTarAliasFilePath','CompareNpmTarAliasMetadata','CompareNpmTarAliasExactHeader','ReadNpmTarMemberDigest','ClassifyNpmTarGlobalPax','CheckNpmTarFirstCommentPosition','CheckNpmTarFirstCommentHeader','TestNpmTarOldGnuMagic','GetNpmTarOldGnuBaseName','NewNpmRenameFoldedManifest','GetNpmRenameBuiltinCategory','CheckNpmRenameCjsRoute','CheckNpmRenameExactSequence','CheckNpmRenameExactEnvironment','GetNpmRenameFixedArgs','GetNpmRenameOptionPins','NpmTarProjectPathRenameDiagnostic','NewNpmTarRenameManifest','CheckNpmTarRenameManifest')){
     $found=@($bast.FindAll({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     Need ($found.Count -eq 1);$bdefs.Add($found[0].Extent.Text)
   }
@@ -376,5 +376,62 @@ try{
   $bad=[byte[]]$oldA.Clone();$bad[265]=255;Refuse {GetNpmTarOldGnuBaseName $bad}
   $bad=[byte[]]$oldA.Clone();$bad[329]=56;Refuse {GetNpmTarOldGnuBaseName $bad}
   $bad=[byte[]]$oldA.Clone();$bad[0]=0;Refuse {GetNpmTarOldGnuBaseName $bad}
+  # Pure new documented-rename source/config and roster guards only.
+  Need ((GetNpmRenameOptionPins).Count -eq 31)
+  $fm=[pscustomobject]@{files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)}
+  $call='node_modules/npm/lib/npm.js';$base='node_modules/npm/node_modules/@npmcli/config'
+  $fm.files.Add($call,[pscustomobject]@{size=1;sha=('a'*64)});$null=$fm.dirs.Add($base)
+  $ff=NewNpmRenameFoldedManifest $fm
+  CheckNpmRenameCjsRoute $fm $ff $call '@npmcli/config'
+  Need ((GetNpmRenameBuiltinCategory $fm $ff) -ceq 'absent')
+  $rc='node_modules/npm/npmrc';$fm.files.Add($rc,[pscustomobject]@{size=0;sha='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'})
+  $ff=NewNpmRenameFoldedManifest $fm;Need ((GetNpmRenameBuiltinCategory $fm $ff) -ceq 'empty')
+  $fm.files[$rc].size=1;Need ((GetNpmRenameBuiltinCategory $fm $ff) -ceq 'unsupported');$fm.files[$rc].size=0
+  $ff=NewNpmRenameFoldedManifest $fm;$null=$ff.Add('node_modules/npm/lib/node_modules/@npmcli/config.JS')
+  Refuse {CheckNpmRenameCjsRoute $fm $ff $call '@npmcli/config'}
+  $ff=NewNpmRenameFoldedManifest $fm;$null=$ff.Add($base+'.node')
+  Refuse {CheckNpmRenameCjsRoute $fm $ff $call '@npmcli/config'}
+  $fg=NewNpmRenameFoldedManifest $fm;$fm.files.Add('NODE_MODULES/npm/npmrc',[pscustomobject]@{size=0;sha=('a'*64)})
+  Refuse {NewNpmRenameFoldedManifest $fm};$null=$fm.files.Remove('NODE_MODULES/npm/npmrc')
+  $fake=[pscustomobject]@{npm='C:\Hub\node_modules\npm\bin\npm-cli.js';usercfg='C:\Hub\user.npmrc';globalcfg='C:\Hub\global.npmrc';npmCache='C:\Hub\cache'}
+  $fixed=GetNpmRenameFixedArgs $fake 'C:\Hub\npm-project';Need ($fixed[-1] -ceq '--prefix=C:\Hub\npm-project')
+  CheckNpmRenameExactSequence $fixed ([string[]]$fixed.Clone())
+  Refuse {CheckNpmRenameExactSequence $fixed[0..($fixed.Count-2)] $fixed}
+  Refuse {GetNpmRenameFixedArgs $fake 'C:\Hub\${X}'}
+  CheckNpmRenameExactEnvironment ([ordered]@{a='x';b='y'}) ([ordered]@{a='x';b='y'})
+  Refuse {CheckNpmRenameExactEnvironment ([ordered]@{a='x';b='y';NODE_OPTIONS='z'}) ([ordered]@{a='x';b='y'})}
+  Refuse {CheckNpmRenameExactEnvironment ([ordered]@{A='x';b='y'}) ([ordered]@{a='x';b='y'})}
+  function RenameModel{
+    [pscustomobject]@{rootName=$null;rootSeen=$false;
+      files=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);
+      dirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);
+      fold=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);
+      projection=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase);
+      unsafeRenameDirs=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)}
+  }
+  function AddRenameSyntheticFile($m,[string]$raw){
+    $v=NpmTarProjectPathRenameDiagnostic $m $raw $false 3 $phaseOwner
+    Need (-not $v.rootEntry -and -not $v.duplicateDiagnostic)
+    $parts=$v.relative.Split('/')
+    for($i=1;$i -lt $parts.Length;$i++){
+      $dir=$parts[0..($i-1)] -join '/'
+      if($m.dirs.Add($dir)){Need ($m.fold.Add($dir))}
+    }
+    Need ($m.fold.Add($v.relative))
+    $m.files.Add($v.relative,[pscustomobject]@{size=3;sha=('b'*64)})
+  }
+  $rm=RenameModel
+  AddRenameSyntheticFile $rm 'pkg/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/x'
+  $ren=NewNpmTarRenameManifest $rm
+  Need ($ren.mapped -eq 2 -and $ren.files.Count -eq 3 -and $ren.files.ContainsKey('.npmignore') -and
+    $ren.files.ContainsKey('a/.npmignore') -and $ren.files.ContainsKey('a/x') -and -not $ren.fold.Contains('a/.gitignore') -and
+    $rm.files.ContainsKey('a/.gitignore') -and -not $rm.files.ContainsKey('a/.npmignore'))
+  CheckNpmTarRenameManifest $rm $ren
+  $ren.files['a/.npmignore'].sha='c'*64;Refuse {CheckNpmTarRenameManifest $rm $ren}
+  $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/a/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/./x'
+  Need ($rm.unsafeRenameDirs.Contains('a'));Refuse {NewNpmTarRenameManifest $rm}
+  $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/./.gitignore';Refuse {NewNpmTarRenameManifest $rm}
+  $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/a/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/.NPMIGNORE';Refuse {NewNpmTarRenameManifest $rm}
+  $rm=RenameModel;AddRenameSyntheticFile $rm 'pkg/a/.gitignore';AddRenameSyntheticFile $rm 'pkg/a/.npmignore/x';Refuse {NewNpmTarRenameManifest $rm}
   [Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_OK effects=false')
 }catch{[Console]::WriteLine('HUB_REGISTRY_TIMING_PROVENANCE_PURE_REFUSED');exit 1}
