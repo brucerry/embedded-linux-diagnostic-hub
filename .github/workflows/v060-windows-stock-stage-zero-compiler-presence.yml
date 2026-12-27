@@ -1,0 +1,176 @@
+name: v0.6.0 Windows frozen stage-zero compiler presence metadata only
+on:
+  push:
+    branches: [ci/v060-windows-stock-stage-zero-compiler-presence-20261227]
+permissions:
+  contents: read
+jobs:
+  stage-zero-compiler-presence:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.actor == 'brucerry' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-presence-20261227' && github.run_attempt == '1' && github.event.created && !github.event.deleted && true
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Exact diagnostic source checkout only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Exact frozen parent and source gate only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSNativeCommandUseErrorActionPreference=$false
+          function Need([bool]$ok){if(-not $ok){throw 'stage-zero-source-refused'}}
+          $script:readPending=$false
+          function ReadScopedBounded([string]$p,[long]$cap,[long]$exact){
+            if($cap -lt 1 -or $cap -gt 262144 -or $exact -lt 0 -or $exact -gt $cap){throw 'source-bound'}
+            $i=[IO.FileInfo]::new($p)
+            if(-not $i.Exists -or ($i.Attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) -or $i.Length -lt 1 -or $i.Length -gt $cap -or ($exact -ne 0 -and $i.Length -ne $exact)){throw 'source-bound'}
+            $length=$i.Length;$created=$i.CreationTimeUtc;$written=$i.LastWriteTimeUtc;$attrs=$i.Attributes
+            if($script:readPending){throw 'source-pending'}
+            $script:readPending=$true;$script:readStream=$null;$script:readHandle=$null
+            $script:readStream=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            $script:readHandle=$script:readStream.SafeFileHandle
+            try{
+              if($script:readHandle.IsClosed -or $script:readHandle.IsInvalid -or $script:readStream.Length -ne $length){throw 'source-bound'}
+              $raw=[byte[]]::new([int]$length);$at=0
+              while($at -lt $raw.Length){
+                $n=$script:readStream.Read($raw,$at,$raw.Length-$at)
+                if($n -lt 1 -or $n -gt $raw.Length-$at){throw 'source-bound'}
+                $at+=$n
+              }
+              if($script:readStream.ReadByte() -ne -1 -or $script:readStream.Length -ne $length){throw 'source-bound'}
+              $j=[IO.FileInfo]::new($p)
+              if(-not $j.Exists -or $j.Attributes -ne $attrs -or $j.Length -ne $length -or $j.CreationTimeUtc -ne $created -or $j.LastWriteTimeUtc -ne $written){throw 'source-bound'}
+            }finally{
+              $script:readStream.Dispose()
+              if(-not $script:readHandle.IsClosed){throw 'source-close'}
+              $script:readStream=$null;$script:readHandle=$null;$script:readPending=$false
+            }
+            $j=[IO.FileInfo]::new($p)
+            if(-not $j.Exists -or $j.Attributes -ne $attrs -or $j.Length -ne $length -or $j.CreationTimeUtc -ne $created -or $j.LastWriteTimeUtc -ne $written){throw 'source-bound'}
+            return ,$raw
+          }
+          try{
+            Need ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-presence-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and $env:GITHUB_EVENT_NAME -ceq 'push' -and
+              $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and
+              $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+              $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-presence.yml@'+$env:GITHUB_REF) -and (Get-Location).Path -ceq $env:GITHUB_WORKSPACE)
+            $ei=Get-Item -LiteralPath $env:GITHUB_EVENT_PATH -Force;Need (-not $ei.PSIsContainer -and -not ($ei.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $ei.Length -gt 0 -and $ei.Length -le 262144)
+            $eventRaw=ReadScopedBounded $env:GITHUB_EVENT_PATH 262144 0
+            $eventUtf=[Text.UTF8Encoding]::new($false,$true);$eventText=$eventUtf.GetString($eventRaw)
+            Need ([Convert]::ToHexString($eventUtf.GetBytes($eventText)) -ceq [Convert]::ToHexString($eventRaw))
+            $ev=$eventText|ConvertFrom-Json
+            Need ($ev.created -is [bool] -and $ev.created -and $ev.deleted -is [bool] -and -not $ev.deleted -and $ev.before -ceq ('0'*40) -and
+              $ev.after -ceq $env:GITHUB_SHA -and $ev.ref -ceq $env:GITHUB_REF -and $ev.repository.id -eq 1405501450 -and
+              $ev.repository.full_name -ceq $env:GITHUB_REPOSITORY -and $ev.repository.private -is [bool] -and -not $ev.repository.private)
+            $head=(& git rev-parse HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA)
+            $parents=(& git rev-list --parents -n 1 HEAD 2>$null);Need ($LASTEXITCODE -eq 0 -and $parents -ceq ($env:GITHUB_SHA+' 25940ec4a53b9fc16b681b75ffb31ee156298476'))
+            $tree=(& git rev-parse 'HEAD^^{tree}' 2>$null);Need ($LASTEXITCODE -eq 0 -and $tree -ceq '4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9')
+            $delta=[string[]]@(& git diff --no-renames --name-status 'HEAD^' HEAD 2>$null);Need ($LASTEXITCODE -eq 0)
+            $exact=[string[]]@("A`t.github/workflows/v060-windows-stock-stage-zero-compiler-presence.yml","A`ttests/native/windows-registry-timing/stock-stage-zero-compiler-presence.ps1")
+            [Array]::Sort($delta,[StringComparer]::Ordinal);[Array]::Sort($exact,[StringComparer]::Ordinal)
+            Need ($delta.Length -eq 2 -and ($delta -join [char]10) -ceq ($exact -join [char]10))
+            $status=@(& git status --porcelain=v1 2>$null);Need ($LASTEXITCODE -eq 0 -and $status.Count -eq 0)
+            $p=[IO.Path]::Combine($env:GITHUB_WORKSPACE,'tests\native\windows-registry-timing\stock-stage-zero-compiler-presence.ps1')
+            $blob=(& git rev-parse 'HEAD:tests/native/windows-registry-timing/stock-stage-zero-compiler-presence.ps1' 2>$null);Need ($LASTEXITCODE -eq 0 -and $blob -ceq 'fcc2937eac3eae14d0b77b805e21851a62b525c2')
+            $raw=ReadScopedBounded $p 7359 7359;Need ($raw.Length -eq 7359 -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)).ToLowerInvariant() -ceq '7010fd50c076839a27e3b2a265c6cf6368eca0015475e7ee110cff0bd71288a9')
+            $utf=[Text.UTF8Encoding]::new($false,$true);$text=$utf.GetString($raw);Need ([Convert]::ToHexString($utf.GetBytes($text)) -ceq [Convert]::ToHexString($raw))
+            $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors);Need ($null -ne $ast -and $errors.Count -eq 0)
+            Need ([Regex]::Matches($text,'(?m)^\$ownerStockStageZeroCompilerPresenceApproved=\$true$').Count -eq 1)
+            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PRESENCE_SOURCE_OK sources=1 ast=1 owner=true effects=false')
+          }catch{[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PRESENCE_SOURCE_REFUSED');if($script:readPending){while($true){[Threading.Thread]::Sleep(1000)}};exit 1}
+      - name: Exact current compiler presence metadata only
+        if: ${{ success() }}
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
+        run: |-
+          # Fixed loaded compiler assembly presence metadata only. No stock file reads, type lookup, import, invocation, native or key operations.
+          $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$PSModuleAutoLoadingPreference='None'
+          $ownerStockStageZeroCompilerPresenceApproved=$true
+          if(-not $ownerStockStageZeroCompilerPresenceApproved){[Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PRESENCE_DISABLED');exit 1}
+          function NeedBcl([bool]$ok){if(-not $ok){throw 'bcl-loaded-observation-refused'}}
+          function GetFixedBclRoles{
+            return ,@('Microsoft.CodeAnalysis','Microsoft.CodeAnalysis.CSharp','System.Reflection.Metadata','System.Collections.Immutable')
+          }
+          function AssertBclObservationContext([string]$wrapperPath,[string]$selected){
+            $base='C:\Program Files\PowerShell\7';$lower=$base+'\pwsh.exe';$upper=$base+'\pwsh.EXE';$entryPath=$base+'\pwsh.dll'
+            NeedBcl ($env:GITHUB_REPOSITORY -ceq 'brucerry/embedded-linux-diagnostic-hub' -and $env:GITHUB_REPOSITORY_ID -ceq '1405501450' -and
+              $env:GITHUB_REF -ceq 'refs/heads/ci/v060-windows-stock-stage-zero-compiler-presence-20261227' -and $env:GITHUB_ACTOR -ceq 'brucerry' -and
+              $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+              $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64' -and $env:GITHUB_SHA -cmatch '\A[a-f0-9]{40}\z' -and $env:GITHUB_WORKFLOW_SHA -ceq $env:GITHUB_SHA -and
+              $env:GITHUB_WORKFLOW_REF -ceq ($env:GITHUB_REPOSITORY+'/.github/workflows/v060-windows-stock-stage-zero-compiler-presence.yml@'+$env:GITHUB_REF))
+            NeedBcl ($selected -cin @($lower,$upper) -and [Environment]::ProcessPath -ceq $selected -and $env:SystemDrive -ceq 'C:' -and
+              $env:ProgramFiles -ceq 'C:\Program Files' -and $PSHOME -ceq $base -and $PSVersionTable.PSEdition -ceq 'Core' -and
+              $PSVersionTable.PSVersion.ToString() -ceq '7.6.11' -and [Environment]::Version.Major -eq 10 -and
+              [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows) -and
+              [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and
+              [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64 -and [IntPtr]::Size -eq 8 -and
+              $PSModuleAutoLoadingPreference -ceq 'None')
+            $entry=[Reflection.Assembly]::GetEntryAssembly()
+            NeedBcl ($null -ne $entry -and -not $entry.IsDynamic -and $entry.Location -ceq $entryPath -and
+              [object].Assembly.Location -ceq ($base+'\System.Private.CoreLib.dll') -and [object].Assembly.GetName().Version.Major -eq 10 -and
+              [psobject].Assembly.Location -ceq ($base+'\System.Management.Automation.dll'))
+            $argv=[Environment]::GetCommandLineArgs()
+            NeedBcl ($argv.Length -eq 6 -and $argv[0] -cin @($entryPath,$lower,$upper) -and
+              $argv[1] -ceq '-NoLogo' -and $argv[2] -ceq '-NoProfile' -and $argv[3] -ceq '-NonInteractive' -and $argv[4] -ceq '-File' -and $argv[5] -ceq $wrapperPath)
+            NeedBcl ([IO.Path]::GetDirectoryName($wrapperPath) -ceq $env:RUNNER_TEMP -and
+              [IO.Path]::GetFileName($wrapperPath) -cmatch '\A[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.ps1\z')
+          }
+          function FixedAssemblyMetadata($assemblies,[string]$name,[string]$base){
+            $found=[Collections.Generic.List[Reflection.Assembly]]::new()
+            foreach($a in $assemblies){if([string]::Equals($a.GetName().Name,$name,[StringComparison]::OrdinalIgnoreCase)){$found.Add($a)}}
+            if($found.Count -eq 0){return [pscustomobject]@{category='absent';value=$null}}
+            if($found.Count -ne 1){return [pscustomobject]@{category='ambiguous';value=$null}}
+            $a=$found[0]
+            if($a.GetName().Name -cne $name){return [pscustomobject]@{category='wrong-name';value=$null}}
+            if($a.IsDynamic){return [pscustomobject]@{category='wrong-kind';value=$null}}
+            if($a.Location -cne ($base+'\'+$name+'.dll')){return [pscustomobject]@{category='wrong-path';value=$null}}
+            $alc=[Runtime.Loader.AssemblyLoadContext]::GetLoadContext($a)
+            if($null -eq $alc -or $alc.IsCollectible -or -not [object]::ReferenceEquals($alc,[Runtime.Loader.AssemblyLoadContext]::Default)){return [pscustomobject]@{category='wrong-alc';value=$null}}
+            return [pscustomobject]@{category='ok';value=$a}
+          }
+          function FormatFixedBclReceipt([string[]]$categories,[string]$shape){
+            NeedBcl ($categories.Length -eq 4 -and $shape -cin @('exact-lower','exact-upper-extension'))
+            $out=[Collections.Generic.List[string]]::new();$all=$true
+            for($i=0;$i -lt 4;$i++){
+              NeedBcl ($categories[$i] -cmatch '\A(?:absent|ambiguous|wrong-name|wrong-kind|wrong-path|wrong-alc|ok)\z')
+              $out.Add(([string]($i+1)+':'+$categories[$i]));$all=$all -and $categories[$i] -ceq 'ok'
+            }
+            return ('HUB_STAGE_ZERO_COMPILER_PRESENCE_COMPLETE runtime=major10 ps=7.6.11 shape='+$shape+' assemblies='+($out -join ',')+
+              ' compilerRolesAll='+$all.ToString().ToLowerInvariant()+' assemblySetStable=true closureAdmitted=false fileRead=false rootAcl=false typeLookup=false import=false invoked=false native=false compile=false key=false kat=false network=false node=false npm=false upload=false providerAdmitted=false codeAdmission=false release=false')
+          }
+          $phase='context'
+          try{
+            $base='C:\Program Files\PowerShell\7';$selected=[Environment]::ProcessPath;$wrapperPath=$PSCommandPath
+            AssertBclObservationContext $wrapperPath $selected
+            $shape=if($selected -ceq ($base+'\pwsh.exe')){'exact-lower'}else{'exact-upper-extension'}
+            $fixedAssemblies=GetFixedBclRoles;NeedBcl ($fixedAssemblies.Length -eq 4)
+            $phase='assembly-snapshot';$before=[AppDomain]::CurrentDomain.GetAssemblies();NeedBcl ($before.Length -gt 0 -and $before.Length -le 512)
+            $known=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);$assemblyCategories=[Collections.Generic.List[string]]::new()
+            foreach($name in $fixedAssemblies){
+              NeedBcl ($PSModuleAutoLoadingPreference -ceq 'None')
+              $fact=FixedAssemblyMetadata $before $name $base;$known.Add($name,$fact);$assemblyCategories.Add($fact.category)
+            }
+            $phase='assembly-readback';$after=[AppDomain]::CurrentDomain.GetAssemblies()
+            NeedBcl ($after.Length -eq $before.Length -and $after.Length -le 512)
+            foreach($one in $before){
+              $count=0;foreach($two in $after){if([object]::ReferenceEquals($one,$two)){$count++}}
+              NeedBcl ($count -eq 1)
+            }
+            foreach($one in $after){
+              $count=0;foreach($two in $before){if([object]::ReferenceEquals($one,$two)){$count++}}
+              NeedBcl ($count -eq 1)
+            }
+            for($i=0;$i -lt $fixedAssemblies.Length;$i++){
+              $fact=FixedAssemblyMetadata $after $fixedAssemblies[$i] $base;$first=$known[$fixedAssemblies[$i]]
+              NeedBcl ($fact.category -ceq $first.category -and [object]::ReferenceEquals($fact.value,$first.value))
+            }
+            AssertBclObservationContext $wrapperPath $selected
+            $phase='receipt';[Console]::WriteLine((FormatFixedBclReceipt ($assemblyCategories.ToArray()) $shape));exit 0
+          }catch{
+            if($phase -cnotmatch '\A(?:context|assembly-snapshot|assembly-readback|receipt)\z'){$phase='context'}
+            [Console]::WriteLine('HUB_STAGE_ZERO_COMPILER_PRESENCE_REFUSED phase='+$phase+' closureAdmitted=false fileRead=false rootAcl=false typeLookup=false import=false invoked=false native=false compile=false key=false kat=false network=false node=false npm=false upload=false providerAdmitted=false codeAdmission=false release=false');exit 1
+          }
