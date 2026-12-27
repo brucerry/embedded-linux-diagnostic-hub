@@ -1,0 +1,114 @@
+name: Bound Linux KVM eligibility observation
+on:
+  push:
+    branches:
+      - ci/v060-linux-native-kvm-eligibility-20261228
+permissions: {}
+jobs:
+  observe:
+    if: ${{ true && github.run_attempt == 1 && github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.repository_id == '1405501450' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-linux-native-kvm-eligibility-20261228' && github.event.created == true && github.event.deleted == false && github.event.before == '0000000000000000000000000000000000000000' && github.actor_id == '88369201' && github.event.sender.id == 88369201 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Observe exactly one read-only KVM API version
+        if: ${{ true && success() }}
+        shell: bash
+        env:
+          KVM_OBSERVE_OWNER: 'true'
+        run: |
+          set -eu
+          /usr/bin/python3 -I -S -B - <<'PY'
+          import errno, fcntl, os, stat, sys, time
+          start=time.monotonic()
+          deadline=start+30
+          path='/dev/kvm'
+          phase='gate'
+          fd=None
+          open_attempted=False
+          known_closed=False
+          close_attempted=False
+          result='not-attempted'
+          def need(x):
+              if not x or time.monotonic()>=deadline:
+                  raise RuntimeError('REFUSE')
+          def identity(s):
+              return (s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink,s.st_rdev)
+          def response(category):
+              print('HUB_KVM_ELIGIBILITY_OBSERVED category='+category
+                    +' openAttempted='+str(open_attempted).lower()
+                    +' knownClosed='+str(known_closed).lower()
+                    +' vmCreated=false vmBooted=false nestedQualified=false'
+                    +' fedoraQualified=false productExecuted=false release=false')
+          try:
+              need(os.environ.get('KVM_OBSERVE_OWNER')=='true')
+              expected_env={
+                  'GITHUB_ACTIONS':'true',
+                  'RUNNER_ENVIRONMENT':'github-hosted',
+                  'RUNNER_OS':'Linux',
+                  'RUNNER_ARCH':'X64',
+                  'GITHUB_REPOSITORY':'brucerry/embedded-linux-diagnostic-hub',
+                  'GITHUB_REPOSITORY_ID':'1405501450',
+                  'GITHUB_REF':'refs/heads/ci/v060-linux-native-kvm-eligibility-20261228',
+                  'GITHUB_REF_TYPE':'branch',
+                  'GITHUB_ACTOR_ID':'88369201',
+                  'GITHUB_EVENT_NAME':'push',
+                  'GITHUB_RUN_ATTEMPT':'1',
+              }
+              need(all(os.environ.get(k)==v for k,v in expected_env.items()))
+              need(sys.flags.isolated==1 and sys.platform=='linux' and os.uname().machine=='x86_64')
+              need(os.getuid()==os.geteuid()!=0 and os.getgid()==os.getegid())
+              phase='metadata'
+              parent=os.lstat('/dev')
+              need(stat.S_ISDIR(parent.st_mode) and not stat.S_ISLNK(parent.st_mode))
+              try:
+                  before=os.lstat(path)
+              except FileNotFoundError:
+                  response('absent')
+                  sys.exit(0)
+              need(stat.S_ISCHR(before.st_mode) and not stat.S_ISLNK(before.st_mode))
+              need(os.major(before.st_rdev)==10 and os.minor(before.st_rdev)==232)
+              need(identity(parent)==identity(os.lstat('/dev')))
+              phase='open'
+              open_attempted=True
+              try:
+                  fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
+              except OSError as e:
+                  if e.errno in (errno.EACCES,errno.EPERM):
+                      response('access-denied')
+                      sys.exit(0)
+                  raise
+              need(identity(os.fstat(fd))==identity(before)==identity(os.lstat(path)))
+              phase='api'
+              # Linux UAPI KVM_GET_API_VERSION = _IO(0xae,0x00); argument zero.
+              # Do not query extensions, change state, or create a VM.
+              try:
+                  version=fcntl.ioctl(fd,0xae00,0)
+                  result='api12' if version==12 else 'api-other'
+              except OSError as e:
+                  result='api-denied' if e.errno in (errno.EACCES,errno.EPERM) else 'api-unavailable'
+              need(identity(os.fstat(fd))==identity(before)==identity(os.lstat(path)))
+              phase='close'
+              close_attempted=True
+              os.close(fd)
+              fd=None
+              known_closed=True
+              need(identity(before)==identity(os.lstat(path)) and identity(parent)==identity(os.lstat('/dev')))
+              response(result)
+          except (OSError,RuntimeError):
+              # No second open, ioctl, or workaround. If an acquired fd remains
+              # live, attempt only its exact close; do not claim implicit close.
+              if fd is not None and not close_attempted:
+                  try:
+                      close_attempted=True
+                      os.close(fd)
+                      fd=None
+                      known_closed=True
+                  except OSError:
+                      known_closed=False
+              print('HUB_KVM_ELIGIBILITY_REFUSED phase='+phase
+                    +' openAttempted='+str(open_attempted).lower()
+                    +' knownClosed='+str(known_closed).lower()
+                    +' vmCreated=false vmBooted=false nestedQualified=false'
+                    +' fedoraQualified=false productExecuted=false release=false')
+              sys.exit(1)
+          PY
