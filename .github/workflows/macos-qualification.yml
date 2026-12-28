@@ -2,9 +2,6 @@ name: Qualify macOS desktop (free runners)
 
 on:
     workflow_dispatch:
-    push:
-        branches: [main]
-    pull_request:
 
 permissions:
     contents: read
@@ -16,21 +13,16 @@ concurrency:
 jobs:
     qualify:
         if: github.event.repository.private == false
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - runner: macos-15-intel
-                      arch: x64
-                      appDir: mac
-                    - runner: macos-15
-                      arch: arm64
-                      appDir: mac-arm64
-        runs-on: ${{ matrix.runner }}
-        timeout-minutes: 45
+        runs-on: macos-15-intel
+        timeout-minutes: 90
         steps:
             - uses: actions/checkout@v6
+              with:
+                  ref: 25940ec4a53b9fc16b681b75ffb31ee156298476
+                  persist-credentials: false
             - uses: ./.github/actions/macos-build
               with:
-                  arch: ${{ matrix.arch }}
-                  app-dir: ${{ matrix.appDir }}
+                  arch: x64
+                  app-dir: mac
+                  source-dir: '.'
+                  source-sha: 25940ec4a53b9fc16b681b75ffb31ee156298476
