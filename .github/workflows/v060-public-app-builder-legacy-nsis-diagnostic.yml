@@ -1,0 +1,88 @@
+name: Public app-builder-lib 26.15.3 legacy NSIS selection diagnosis
+on:
+  push:
+    branches: [ci/v060-public-app-builder-legacy-nsis-diagnostic-20261228]
+permissions:
+  contents: read
+jobs:
+  source:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.repository_id == '1405501450' &&
+      github.actor == 'brucerry' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.created) == 'true' &&
+      toJSON(github.event.deleted) == 'false' &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.after == github.sha &&
+      github.ref == 'refs/heads/ci/v060-public-app-builder-legacy-nsis-diagnostic-20261228' &&
+      github.run_attempt == 1 &&
+      true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit only exact source roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+          test "$GITHUB_REPOSITORY_ID" = 1405501450
+          test "$GITHUB_ACTOR" = brucerry
+          test "$GITHUB_REF" = refs/heads/ci/v060-public-app-builder-legacy-nsis-diagnostic-20261228
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_WORKFLOW_REF" = 'brucerry/embedded-linux-diagnostic-hub/.github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml@refs/heads/ci/v060-public-app-builder-legacy-nsis-diagnostic-20261228'
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_WORKSPACE" = /home/runner/work/embedded-linux-diagnostic-hub/embedded-linux-diagnostic-hub
+          test "$PWD" = "$GITHUB_WORKSPACE" && test "$(pwd -P)" = "$GITHUB_WORKSPACE"
+          for p in / /home /home/runner /home/runner/work /home/runner/work/embedded-linux-diagnostic-hub "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/tests" "$GITHUB_WORKSPACE/tests/fixtures" "$GITHUB_WORKSPACE/.github" "$GITHUB_WORKSPACE/.github/workflows"; do
+            test -d "$p" && test ! -L "$p"
+          done
+          for p in tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py .github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml; do
+            test -f "$p" && test ! -L "$p" && test "$(/usr/bin/stat -c %h "$p")" = 1
+          done
+          test "$(/usr/bin/git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(/usr/bin/git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+          test "$(/usr/bin/git rev-parse HEAD^)" = 25940ec4a53b9fc16b681b75ffb31ee156298476
+          test "$(/usr/bin/git rev-parse 'HEAD^^{tree}')" = 4f59db3c83e58009c4d5c0c2b70ae149ddb7e5a9
+          test -z "$(/usr/bin/git ls-tree HEAD^ -- .github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)"
+          /usr/bin/git diff-tree --no-commit-id --name-status -r HEAD | diff -u - <(printf '%b' 'A\t.github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml\n' 'A\ttests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py\n')
+          test "$(/usr/bin/git ls-tree HEAD -- tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" = "$(printf '100644 blob 19b672949c26957c0b466562f47d749dbc23e1d3\ttests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py')"
+          test "$(/usr/bin/git ls-tree HEAD -- .github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml | cut -d' ' -f1)" = 100644
+          test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" = 19b672949c26957c0b466562f47d749dbc23e1d3
+          test "$(/usr/bin/git rev-parse HEAD:.github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml)" = "$(/usr/bin/git hash-object --no-filters -- .github/workflows/v060-public-app-builder-legacy-nsis-diagnostic.yml)"
+          test "$(sha256sum tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py | cut -d' ' -f1)" = ae8b2ba9febab2be54864a376362aae931d883eed4fc451a937ab251ba4e650f
+          test "$(wc -c < tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" -eq 23297
+          test -f package-lock.json && test ! -L package-lock.json && test "$(/usr/bin/stat -c %h package-lock.json)" = 1
+          test "$(/usr/bin/git rev-parse HEAD:package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+          test "$(/usr/bin/git hash-object --no-filters -- package-lock.json)" = 308bc9e8e01cd9cbba160d3cf3e0981af6eb5fa5
+          test "$(sha256sum package-lock.json | cut -d' ' -f1)" = 8ef39b7f12d0b127c48dd4cc5b4dba45d485faa7e6067f0f38343b9430210c6d
+          test "$(wc -c < package-lock.json)" -eq 231759
+          true
+      - name: One bounded public immutable source read
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_WORKSPACE" = /home/runner/work/embedded-linux-diagnostic-hub/embedded-linux-diagnostic-hub
+          test "$PWD" = "$GITHUB_WORKSPACE" && test "$(pwd -P)" = "$GITHUB_WORKSPACE"
+          for p in / /home /home/runner /home/runner/work /home/runner/work/embedded-linux-diagnostic-hub "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/tests" "$GITHUB_WORKSPACE/tests/fixtures"; do
+            test -d "$p" && test ! -L "$p"
+          done
+          test -f tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py && test ! -L tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py && test "$(/usr/bin/stat -c %h tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" = 1
+          before=$(/usr/bin/stat -c '%d:%i:%s:%f:%u:%g:%h:%y:%z' tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)
+          test "$(sha256sum tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py | cut -d' ' -f1)" = ae8b2ba9febab2be54864a376362aae931d883eed4fc451a937ab251ba4e650f
+          test "$(/usr/bin/git hash-object --no-filters -- tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" = 19b672949c26957c0b466562f47d749dbc23e1d3
+          test "$(wc -c < tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" -eq 23297
+          test "$(/usr/bin/stat -c '%d:%i:%s:%f:%u:%g:%h:%y:%z' tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" = "$before"
+          true
+          /usr/bin/python3 -I -B -S tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py
+          test "$(/usr/bin/stat -c '%d:%i:%s:%f:%u:%g:%h:%y:%z' tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py)" = "$before"
+          test "$(sha256sum tests/fixtures/v060-public-app-builder-legacy-nsis-diagnostic.py | cut -d' ' -f1)" = ae8b2ba9febab2be54864a376362aae931d883eed4fc451a937ab251ba4e650f
