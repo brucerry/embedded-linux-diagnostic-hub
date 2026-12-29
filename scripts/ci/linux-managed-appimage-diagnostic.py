@@ -174,7 +174,7 @@ def make_home(work, label):
     return home
 
 
-def run_setup(home, source, operation, label, evidence, busy=False):
+def run_setup(home, source, operation, label, evidence, busy=False, interrupt=False):
     root = home / 'installed'
     envelope = home / f'envelope-{label}'
     env = environment(home)
@@ -197,9 +197,12 @@ def run_setup(home, source, operation, label, evidence, busy=False):
     output = bytearray()
     confirmed = False
     exit_code = None
+    cut = None
     try:
         while time.monotonic() < deadline:
-            if not select.select([master], [], [], 0.05)[0]:
+            if interrupt and confirmed and cut is None:
+                cut = interrupt_deleting_session(home, source, envelope, child)
+            if not select.select([master], [], [], 0.005 if interrupt and confirmed else 0.05)[0]:
                 continue
             try:
                 chunk = os.read(master, 4096)
@@ -231,7 +234,17 @@ def run_setup(home, source, operation, label, evidence, busy=False):
             time.sleep(0.025)
         evidence.update({'operation': operation, 'confirmationSubmitted': confirmed, 'exitCode': exit_code})
         require(exit_code is not None, f'{label}: setup exceeded its deadline')
-        if busy:
+        if interrupt:
+            require(cut is not None and confirmed and exit_code == -signal.SIGKILL and
+                    wait_for_group_exit(child),
+                    'No verified durable interruption and exact installer session closure')
+            after = removal_progress(home)
+            require(after is not None and after['phase'] == 'deleting' and
+                    after['snapshotSHA256'] == cut['progress']['snapshotSHA256'] and
+                    after['index'] >= cut['progress']['index'],
+                    'Uninstall durable cursor changed incompatibly after interruption')
+            evidence['interruption'] = {**cut, 'progressAfterExit': after, 'ownedSessionGone': True}
+        elif busy:
             require(exit_code == 78 and not confirmed and REFUSED in output,
                     'Busy setup did not refuse cleanly before a prompt')
         else:
@@ -263,6 +276,68 @@ def run_setup(home, source, operation, label, evidence, busy=False):
 def maintenance(home):
     root = home / 'installed'
     return home / ('.DiagnosticHub-maintenance-' + hashlib.sha256(os.fsencode(root)).hexdigest()[:20])
+
+
+def removal_progress(home):
+    state = Path(f'{maintenance(home)}-uninstall') / 'state.json'
+    try:
+        require(state.parent.resolve(strict=True) == state.parent, 'Unsafe removal state directory')
+        fd = os.open(state, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, 'rb') as reader:
+        row = os.fstat(reader.fileno())
+        require(stat.S_ISREG(row.st_mode) and row.st_uid == os.getuid() and row.st_nlink == 1 and
+                0 < row.st_size <= 8192 and not row.st_mode & 0o077, 'Unsafe removal state file')
+        data = reader.read(8193)
+        after = os.fstat(reader.fileno())
+    try:
+        current = state.lstat()
+    except FileNotFoundError:
+        return None
+    if stable(row) != stable(after) or stable(row) != stable(current):
+        return None
+    require(len(data) == row.st_size, 'Removal state read was incomplete')
+    progress = json.loads(data)
+    require(progress['schemaVersion'] == 1 and re.fullmatch('[a-f0-9]{64}', progress['snapshotSHA256']) and
+            type(progress['index']) is int and 0 <= progress['index'] <= 20000,
+            'Removal progress identity is invalid')
+    return progress
+
+
+def removal_snapshot(home):
+    snapshot = Path(f'{maintenance(home)}-uninstall') / 'snapshot.json'
+    return read_json(snapshot, 4 * 1024**2)[1]
+
+
+def interrupt_deleting_session(home, source, envelope, child):
+    progress = removal_progress(home)
+    if not progress or progress['phase'] != 'deleting':
+        return None
+    require(not os.path.lexists(home / 'installed'), 'Removal journal advanced while root remained active')
+    snapshot = removal_snapshot(home)
+    require(snapshot['sha256'] == progress['snapshotSHA256'], 'Removal snapshot does not match its cursor')
+    # The direct PTY bootstrap remains unreaped. Verify one exact installer child in its own session.
+    try:
+        keeper = process_info(child)
+        children = Path(f'/proc/{child}/task/{child}/children').read_text(encoding='ascii').split()
+        require(len(children) == 1 and children[0].isdigit(), 'Unexpected PTY installer child inventory')
+        worker = process_info(int(children[0]))
+        require(keeper['parent'] == os.getpid() and keeper['exe'] == str(source.executable) and
+                worker['parent'] == child and worker['exe'] == str(envelope / 'app' / 'diagnostic-hub') and
+                os.getpgid(child) == os.getsid(child) == os.getpgid(worker['pid']) ==
+                os.getsid(worker['pid']) == child, 'Uninstall processes are outside their owned PTY session')
+        last = removal_progress(home)
+        if not last or last['phase'] != 'deleting':
+            return None
+        require(last['snapshotSHA256'] == progress['snapshotSHA256'] and last['index'] >= progress['index'] and
+                process_info(child) == keeper and process_info(worker['pid']) == worker,
+                'Owned installer or durable removal progress changed before interruption')
+        os.killpg(child, signal.SIGKILL)
+    except (FileNotFoundError, ProcessLookupError):
+        return None  # A naturally closing process cannot be an interrupted fixture.
+    return {'progress': last, 'snapshot': snapshot, 'bootstrap': keeper, 'installer': worker,
+            'signal': int(signal.SIGKILL)}
 
 
 def current_payload(home, source, slot=None):
@@ -613,6 +688,34 @@ def run(args, receipt):
     removal['absentAfter'] = {'payload': True, 'ownedMenu': True}
     removal['preservation'] = check_sentinels(preservation)
 
+    if args.interrupt_uninstall:
+        cases['interruptedRecovery'] = recovery = {'source': {}, 'initialInstall': {},
+                                                   'interrupted': {}, 'resumed': {}}
+        disposable = make_home(work, 'recovery')
+        recovery_source = Source(args.artifact_dir, args.source_sha, args.version, disposable,
+                                 'candidate', recovery['source'])
+        run_setup(disposable, recovery_source, 'install', 'install', recovery['initialInstall'])
+        installed = current_payload(disposable, recovery_source)
+        sentinels = add_sentinels(disposable, installed['installationId'])
+        run_setup(disposable, recovery_source, 'uninstall-current', 'interrupt-uninstall',
+                  recovery['interrupted'], interrupt=True)
+        paused = recovery['interrupted']['interruption']
+        require(flock_probe(disposable, disposable / 'installed')['probeExitCode'] == 0,
+                'Uncertain activity reservation remained after interrupted session closure')
+        check_sentinels(sentinels)
+        run_setup(disposable, recovery_source, 'uninstall-current', 'resume-uninstall', recovery['resumed'])
+        complete = removal_progress(disposable)
+        require(complete is not None and complete['phase'] == 'complete' and complete['leaf'] == 'source' and
+                complete['menu'] == 'removed' and
+                complete['snapshotSHA256'] == paused['progressAfterExit']['snapshotSHA256'] and
+                complete['index'] > paused['progressAfterExit']['index'] and
+                removal_snapshot(disposable) == paused['snapshot'] and
+                not os.path.lexists(disposable / 'installed') and
+                not os.path.lexists(menu_path(disposable, installed['installationId'])),
+                'Resumed uninstall did not retire the same durable cursor and owned payload/menu')
+        recovery['finalProgress'] = complete
+        recovery['preservation'] = check_sentinels(sentinels)
+
     if args.predecessor_artifact_dir:
         cases['distinctUpdate'] = update = {'predecessorSource': {}, 'candidateSource': {}, 'initialInstall': {}}
         upgrade = make_home(work, 'update')
@@ -640,6 +743,8 @@ def main():
     parser.add_argument('--predecessor-artifact-dir', type=Path)
     parser.add_argument('--predecessor-source-sha')
     parser.add_argument('--predecessor-version')
+    parser.add_argument('--interrupt-uninstall', action='store_true',
+                        help='Cut an owned uninstall at observed durable deleting progress, then resume')
     args = parser.parse_args()
     os.umask(0o077)
     inspect_host(args)
@@ -651,7 +756,7 @@ def main():
     receipt = {'schemaVersion': 1, 'kind': 'linux-managed-appimage-native-lifecycle-diagnostic',
                'sourceCommit': args.source_sha, 'releaseAcceptance': False, 'status': 'incomplete',
                'cases': {'interruptedRecovery': {'status': 'skipped',
-                         'reason': 'This run has no deterministic managed AppImage interruption point'}},
+                         'reason': '--interrupt-uninstall was not requested'}},
                'host': {'kernel': platform.release(), 'uid': os.getuid(),
                         'mountNamespace': os.readlink('/proc/self/ns/mnt'),
                         'pidNamespace': os.readlink('/proc/self/ns/pid'),
