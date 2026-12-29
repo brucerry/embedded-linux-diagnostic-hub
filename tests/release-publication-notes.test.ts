@@ -170,6 +170,8 @@ async function fixture(
     const git = (...args: string[]) =>
         execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
     await cp('scripts', path.join(root, 'scripts'), { recursive: true });
+    await mkdir(path.join(root, 'shared'));
+    await cp('shared/installation.ts', path.join(root, 'shared/installation.ts'));
     await mkdir(path.join(root, 'public'));
     for (const name of ['download-run.ps1', 'download-run.sh', 'download-run-macos.sh'])
         await cp(path.join('public', name), path.join(root, 'public', name));
