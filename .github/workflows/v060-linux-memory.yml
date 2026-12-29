@@ -1,0 +1,111 @@
+name: Collect or enforce an exact Linux fast memory policy
+run-name: Linux fast memory calibration for a486fa488345
+
+on:
+    push:
+        branches: ['ci/v060-linux-memory-calibration-a486fa488345']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: v060-stock-linux-fast-memory
+    cancel-in-progress: false
+
+jobs:
+    memory:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/heads/ci/v060-linux-memory-calibration-a486fa488345'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 95
+        env:
+            TARGET_COMMIT: 'a486fa488345f1419e838caf4c6a8e8299ac2442'
+            TARGET_TREE: '1ed5cb251114414f7cbc3001d3fe1a82fab277f8'
+            TARGET_MODE: 'calibration'
+            APPROVED_POLICY_SHA256: ''
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.TARGET_COMMIT }}
+                  persist-credentials: false
+            - name: Confirm the exact candidate and hosted runner
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TARGET_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+                  test "${ImageOS:-}" = ubuntu22
+                  mkdir -p validation/memory/exact-fast
+                  node -e 'const e=process.env; console.log(JSON.stringify({commit:e.TARGET_COMMIT,tree:e.TARGET_TREE,mode:e.TARGET_MODE,workflowCommit:e.GITHUB_SHA,workflowRef:e.GITHUB_REF,runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,image:e.ImageOS,imageVersion:e.ImageVersion}));' > validation/memory/exact-fast/hosted-source.json
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Capture the stock identity on both sides of ordinary verification
+              timeout-minutes: 28
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(node -p 'process.versions.node')" = 24.22.2
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/exact-fast/identity-before.json
+                  npm run verify
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/exact-fast/identity-after.json
+                  cmp validation/memory/exact-fast/identity-before.json validation/memory/exact-fast/identity-after.json
+            - name: Collect ten stock sampled and unsampled fast pairs
+              if: env.TARGET_MODE == 'calibration'
+              timeout-minutes: 50
+              run: >-
+                  node scripts/memory-runtime.mjs --entry=calibrate --profile=fast
+                  --out=validation/memory/exact-fast/pairs
+            - name: Collect five provisional retention controls for independent review
+              if: env.TARGET_MODE == 'calibration'
+              timeout-minutes: 12
+              run: >-
+                  node scripts/memory-runtime.mjs --entry=negative --controls=js,buffer,listener,timer,pin
+                  --out=validation/memory/exact-fast/negative
+            - name: Stage exact bytes from repository policy variables
+              id: policy
+              if: env.TARGET_MODE == 'reviewed'
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test -n "$HUB_MEMORY_POLICY_JSON"
+                  test "$HUB_MEMORY_POLICY_SHA256" = "$APPROVED_POLICY_SHA256"
+                  node scripts/memory-runtime.mjs --entry=policy --policy-kind=fast --profile=fast --out=validation/memory/exact-fast/staged-reviewed-policy.json
+                  policy_path=$(node -e 'const p=require("./validation/memory/exact-fast/staged-reviewed-policy.json"); if (p.status!=="staged-reviewed-policy-bytes" || p.policySHA256!==process.env.APPROVED_POLICY_SHA256 || !require("node:path").isAbsolute(p.policyPath)) process.exit(1); process.stdout.write(p.policyPath);')
+                  cmp <(printf '%s' "$HUB_MEMORY_POLICY_JSON") "$policy_path"
+                  printf 'path=%s\n' "$policy_path" >> "$GITHUB_OUTPUT"
+            - name: Enforce the independently reviewed policy in the stock positive lane
+              if: env.TARGET_MODE == 'reviewed'
+              timeout-minutes: 3
+              env:
+                  STAGED_POLICY_PATH: ${{ steps.policy.outputs.path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run test:memory:fast -- --policy="$STAGED_POLICY_PATH" --policy-sha256="$APPROVED_POLICY_SHA256" --out=validation/memory/exact-fast/positive
+            - name: Confirm all five retention controls under that identical policy
+              if: env.TARGET_MODE == 'reviewed'
+              timeout-minutes: 12
+              env:
+                  STAGED_POLICY_PATH: ${{ steps.policy.outputs.path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node scripts/memory-runtime.mjs --entry=negative --policy="$STAGED_POLICY_PATH" --policy-sha256="$APPROVED_POLICY_SHA256" --controls=js,buffer,listener,timer,pin --out=validation/memory/exact-fast/negative
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: v060-linux-fast-calibration-${{ github.run_attempt }}
+                  path: validation/memory/exact-fast/
+                  if-no-files-found: warn
+                  retention-days: 30
