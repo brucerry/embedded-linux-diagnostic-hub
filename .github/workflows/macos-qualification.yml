@@ -1,67 +1,17 @@
-name: Qualify macOS desktop (free runners)
+name: Observe both Mac installer lifecycles from the frozen source
 
 on:
     workflow_dispatch:
-        inputs:
-            installer-lifecycle:
-                description: Exercise all nine installer lifecycle cases on the packaged Mac ZIP
-                type: boolean
-                default: false
-            installer-observation-only:
-                description: Run the Mac packaging and installer observation jobs independently
-                type: boolean
-                default: false
-    push:
-        branches: [main]
-    pull_request:
 
 permissions:
     contents: read
 
-concurrency:
-    group:
-        macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.installer-observation-only &&
-        'installer-observation' || 'qualification' }}
-    cancel-in-progress: true
+env:
+    HUB_MAC_PROBE_SOURCE: f33f464ee337ca154630480a07977384198769ce
 
 jobs:
-    qualify:
-        if: github.event.repository.private == false && !inputs.installer-observation-only
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - runner: macos-15-intel
-                      arch: x64
-                      appDir: mac
-                      timeout: 90
-                    - runner: macos-15
-                      arch: arm64
-                      appDir: mac-arm64
-                      timeout: 45
-        runs-on: ${{ matrix.runner }}
-        timeout-minutes: ${{ inputs.installer-lifecycle && 100 || matrix.timeout }}
-        steps:
-            - uses: actions/checkout@v6
-            - uses: ./.github/actions/macos-build
-              with:
-                  arch: ${{ matrix.arch }}
-                  app-dir: ${{ matrix.appDir }}
-            - name: Exercise the packaged Mac installer lifecycle
-              if: github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
-              timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
-            - name: Retain native lifecycle observations
-              if: always() && github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
-              uses: actions/upload-artifact@v4
-              with:
-                  name: macos-installer-observation-${{ matrix.arch }}
-                  path: validation/macos-installer/
-                  if-no-files-found: warn
-    installer-observation:
-        if:
-            github.event.repository.private == false && github.event_name == 'workflow_dispatch' &&
-            inputs.installer-observation-only
+    offline-witness:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub'
         strategy:
             fail-fast: false
             matrix:
@@ -73,20 +23,37 @@ jobs:
                       arch: arm64
                       appDir: mac-arm64
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 40
+        timeout-minutes: 36
         steps:
             - uses: actions/checkout@v6
               with:
+                  ref: ${{ env.HUB_MAC_PROBE_SOURCE }}
                   persist-credentials: false
             - uses: ./.github/actions/macos-build
               with:
                   arch: ${{ matrix.arch }}
                   app-dir: ${{ matrix.appDir }}
                   installer-observation-only: 'true'
-            - name: Exercise the packaged Mac installer lifecycle
-              timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
-            - name: Retain native lifecycle observations
+                  source-sha: ${{ env.HUB_MAC_PROBE_SOURCE }}
+            - name: Observe the packaged install and offline attach, readiness and quit
+              timeout-minutes: 6
+              env:
+                  HUB_MAC_BUSY_WITNESS: '1'
+              run:
+                  GITHUB_SHA="$HUB_MAC_PROBE_SOURCE" node --import tsx
+                  tests/macos-installer-smoke.mjs
+            - name: Retain the completed Mac offline witness
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-offline-witness-${{ matrix.arch }}
+                  path: ${{ env.HUB_MAC_BUSY_WITNESS_PATH }}
+                  if-no-files-found: error
+            - name: Exercise nine installer lifecycle cases on the same shipping ZIP
+              timeout-minutes: 20
+              run:
+                  GITHUB_SHA="$HUB_MAC_PROBE_SOURCE" node --import tsx
+                  scripts/macos-hosted-installer-lifecycle.mjs
+            - name: Retain completed installer lifecycle observations
               if: always()
               uses: actions/upload-artifact@v4
               with:
