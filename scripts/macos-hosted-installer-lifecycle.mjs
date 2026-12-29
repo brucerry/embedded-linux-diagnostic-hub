@@ -17,6 +17,8 @@ import {
     NATIVE_WORKSPACE,
 } from './lib/macos-native-adapter.mjs';
 import { digest, hashFile, installerCases, laneFiles } from './lib/staged-artifact-gate.mjs';
+import { readBoundedReceiptBytes } from './lib/bounded-receipt-json.mjs';
+import { produceMacOfflineLifecycle } from './lib/macos-offline-lifecycle.mjs';
 import { finishMacNativeEntry, runMacNativeCLI } from '../tests/macos-installer-native-cli.mjs';
 
 const repository = 'brucerry/embedded-linux-diagnostic-hub';
@@ -231,13 +233,13 @@ async function main() {
         const output = path.join(sourceRoot, 'validation/macos-installer');
         await mkdir(output, { recursive: true, mode: 0o700 });
         const retained = [];
-        async function retain(relative) {
-            const source = path.join(root, relative),
-                destination = path.join(output, relative);
+        async function retain(relative, source = path.join(root, relative)) {
+            const destination = path.join(output, relative);
             assert.equal(await realpath(source), source);
             await mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
             await copyFile(source, destination, constants.COPYFILE_EXCL);
-            retained.push(await hashFile(destination, relative));
+            const { bytes, sha256 } = await hashFile(destination, relative);
+            retained.push({ path: relative, bytes, sha256 });
         }
         for (const name of [
             'admission.json',
@@ -257,6 +259,48 @@ async function main() {
             for (const name of files.sort())
                 if (/^(installed-payload-[0-9]+|app-[0-9]+-(prequit|closure))\.json$/.test(name))
                     await retain(directory + '/' + name);
+        }
+        const offline = result.state.actions.result.cases.find(
+            (item) => item.id === 'macos-bundle:offline-launch',
+        );
+        if (offline.status === 'verified') {
+            const shippingInfo = 'evidence/' + manifestName;
+            await retain(shippingInfo, inputs.current.info);
+            assert.deepEqual(retained.at(-1), {
+                path: shippingInfo,
+                bytes: selected(manifestName).bytes,
+                sha256: selected(manifestName).sha256,
+            });
+            const paths = {
+                prequit: 'offline-launch/evidence/app-1-prequit.json',
+                closed: 'offline-launch/evidence/app-1-closure.json',
+                installedPayload: 'offline-launch/evidence/installed-payload-1.json',
+                shippingBuildInfo: shippingInfo,
+            };
+            const records = Object.fromEntries(
+                Object.entries(paths).map(([role, file]) => [
+                    role,
+                    retained.find((entry) => entry.path === file),
+                ]),
+            );
+            const offlineRecord = await produceMacOfflineLifecycle(
+                {
+                    version,
+                    sourceCommit,
+                    sourceTree,
+                    lane,
+                    runId: GITHUB_RUN_ID,
+                    runAttempt: GITHUB_RUN_ATTEMPT,
+                    artifacts,
+                },
+                records,
+                (relative, maximum) =>
+                    readBoundedReceiptBytes(path.join(output, relative), maximum),
+            );
+            const file = path.join(output, offlineRecord.lifecycleEvidence.path);
+            await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+            await writeFile(file, offlineRecord.bytes, { flag: 'wx', mode: 0o600 });
+            retained.push(offlineRecord.lifecycleEvidence);
         }
         await writeFile(
             path.join(output, 'hosted-installer-observation.json'),
