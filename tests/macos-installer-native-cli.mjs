@@ -303,6 +303,9 @@ export async function runMacNativeCLI(argv, dependencies = {}) {
 
 function publicHostedHoldState(io, actions) {
     const owner = io?.state.desktops?.at(-1)?.desktop?.owner;
+    const traffic = owner?.attachTraffic;
+    const socketCounts = ({ open, close }) => ({ open, close });
+    const commandCounts = ({ sent, replies, errors }) => ({ sent, replies, errors });
     return {
         effect: actions?.custody.pending?.method ?? null,
         operations: [...(io?.state.pending?.values() ?? [])]
@@ -311,6 +314,14 @@ function publicHostedHoldState(io, actions) {
         desktop: owner
             ? {
                   reason: owner.reason,
+                  pendingPhases: owner.diagnosticPendingPhases().slice(-8),
+                  attachTraffic: {
+                      node: socketCounts(traffic.node),
+                      browser: socketCounts(traffic.browser),
+                      enable: commandCounts(traffic.enable),
+                      offlineHook: commandCounts(traffic.offlineHook),
+                      resume: commandCounts(traffic.resume),
+                  },
                   attachReturned: owner.attachReturned,
                   quitIntent: owner.quitIntent,
                   quitScheduledAck: owner.quitScheduledAck,

@@ -1627,18 +1627,39 @@ test('missing legacy API with uncertain normal-quit return remains UNKNOWN and r
     const m = model({ legacyPrior: true, missingLegacyExport: true });
     class BadQuit extends m.Desktop {
         async normalQuit() {
-            if (this.options.profile.includes('/update-distinct-version/'))
+            if (this.options.profile.includes('/update-distinct-version/')) {
+                const command = { sent: 1, replies: 1, errors: 0, value: 'PRIVATE_REPLY' };
+                const socket = { open: true, close: false, url: 'PRIVATE_ENDPOINT' };
+                Object.assign(this.owner, {
+                    diagnosticPendingPhases: () => ['transport-close'],
+                    attachTraffic: {
+                        node: socket,
+                        browser: socket,
+                        enable: command,
+                        offlineHook: command,
+                        resume: command,
+                    },
+                });
                 throw Error('PRIVATE_QUIT_CANARY');
+            }
             return super.normalQuit();
         }
     }
     m.deps.createEffects = (admitted) =>
         createMacNativeEffects(admitted, m.io, { Desktop: BadQuit });
-    const result = await runMacNativeCLI(m.argv('--run'), m.deps);
+    const result = await runMacNativeCLI(m.argv('--run'), { ...m.deps, hostedDiagnostics: true });
     assert.equal(result.state.actions.result.status, 'unknown');
     assert.equal(result.state.holdRequired, true);
-    assert.equal(JSON.parse(result.output).actions.status, 'unknown');
-    assert.ok(!result.output.includes('PRIVATE_QUIT_CANARY'));
+    const output = JSON.parse(result.output);
+    assert.equal(output.actions.status, 'unknown');
+    assert.deepEqual(output.heldState.desktop.pendingPhases, ['transport-close']);
+    assert.deepEqual(output.heldState.desktop.attachTraffic.browser, { open: true, close: false });
+    assert.deepEqual(output.heldState.desktop.attachTraffic.offlineHook, {
+        sent: 1,
+        replies: 1,
+        errors: 0,
+    });
+    assert.ok(!result.output.includes('PRIVATE_'));
 });
 test('unavailable result validator rejects missing settlement, arbitrary reason or continued later work', async () => {
     const m = model({ legacyPrior: true, missingLegacyExport: true }),
