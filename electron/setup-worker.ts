@@ -11,6 +11,7 @@ import {
 import { matchesSetupSuccessor, type NativeSetupWindow } from './setup-successor';
 import { setupChannel } from './setup-channel';
 import { windowsPowerShellPath } from './windows-powershell';
+import { matchesWindowsSetupOwnerCreation, windowsSetupSelfOwner } from './windows-setup-owner';
 import type { App, Shell, Dialog } from 'electron';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -395,14 +396,11 @@ export async function setupWorkerMain(
                 return Boolean(
                     current &&
                     same(current.executable, owner.executable) &&
-                    current.createdAt === owner.createdAt,
+                    matchesWindowsSetupOwnerCreation(owner.createdAt, current.createdAt),
                 );
             },
-            processIdentity: async () => {
-                const current = identity(process.pid);
-                if (!current) throw Error('Cannot attest setup process.');
-                return current;
-            },
+            processIdentity: async () =>
+                windowsSetupSelfOwner(app.getAppMetrics(), process.pid, process.execPath),
             successorObserved: async (root, expected, version) =>
                 matchesSetupSuccessor(root, expected, version, identity(expected.pid, true)),
             launch: async (root) => {
