@@ -54,6 +54,11 @@ jobs:
                   if-no-files-found: error
             - run: npx playwright install --with-deps chromium
             - run: npm run test:e2e
+            - name: Prepare the verified private Node SDK for native compilation
+              timeout-minutes: 5
+              # The native builder requires canonical SDK ancestors with owner-only write access.
+              # Keep the calibrated Node runtime above and use the pinned SDK for packaging.
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
             - run: npm run package:linux
             - run: npm run verify:linux
             - name: Run the packaged Linux application over loopback SSH

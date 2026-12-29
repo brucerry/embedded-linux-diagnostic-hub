@@ -177,12 +177,6 @@ jobs:
                     - runner: ubuntu-22.04
                       lane: linux-x64
                       platform: linux
-                    - runner: macos-15-intel
-                      lane: darwin-x64
-                      platform: darwin
-                    - runner: macos-15
-                      lane: darwin-arm64
-                      platform: darwin
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 30
         permissions:
@@ -202,11 +196,6 @@ jobs:
                   pattern: Diagnostic-Hub-*
                   merge-multiple: true
                   path: release
-            - name: Read native Mac draft bytes directly (no Mac binary Actions artifact)
-              if: matrix.platform == 'darwin'
-              run: node scripts/release-draft.mjs download
-              env:
-                  GH_TOKEN: ${{ github.token }}
             - name: Download required independently reviewed installer lifecycle evidence
               # Producers must qualify this final source AND these exact staged package hashes.
               # Missing evidence remains blocked; portable/model checks are not a substitute.
@@ -227,6 +216,64 @@ jobs:
             - name: Run exact staged Linux packages with the normal sandbox
               if: matrix.platform == 'linux'
               run: xvfb-run -a node scripts/staged-artifact-gate.mjs consume ${{ matrix.lane }}
+            - name: Retain source/artifact/runtime-bound receipts and failure evidence only
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: platform-qualification-${{ matrix.lane }}
+                  path: validation/platform/
+                  if-no-files-found: error
+    qualify-staged-macos:
+        name: Consume final staged artifacts (${{ matrix.lane }})
+        needs: [website, desktop, linux, macos]
+        if: github.event.repository.private == false
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      lane: darwin-x64
+                    - runner: macos-15
+                      lane: darwin-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        permissions:
+            # GitHub exposes unpublished draft releases to callers with repository push access.
+            contents: write
+            actions: read
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts
+            - name: Download the source-matched Mac helper and checksum
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - name: Read native Mac draft bytes directly
+              run: node scripts/release-draft.mjs download
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Download required independently reviewed installer lifecycle evidence
+              uses: actions/download-artifact@v4
+              with:
+                  pattern: installer-qualification-${{ matrix.lane }}
+                  merge-multiple: true
+                  path: validation/installers
+            - name: Download required final packaged desktop product qualification
+              uses: actions/download-artifact@v4
+              with:
+                  pattern: artifact-qualification-${{ matrix.lane }}
+                  merge-multiple: true
+                  path: validation/products
+            - name: Run exact staged package, runtime and installer gates
+              run: node scripts/staged-artifact-gate.mjs consume ${{ matrix.lane }}
             - name: Retain source/artifact/runtime-bound receipts and failure evidence only
               if: always()
               uses: actions/upload-artifact@v4
@@ -271,7 +318,16 @@ jobs:
                   path: validation/platform/
                   if-no-files-found: error
     publish:
-        needs: [website, desktop, linux, macos, qualify-staged, qualify-staged-producers]
+        needs:
+            [
+                website,
+                desktop,
+                linux,
+                macos,
+                qualify-staged,
+                qualify-staged-macos,
+                qualify-staged-producers,
+            ]
         runs-on: ubuntu-latest
         timeout-minutes: 15
         permissions:

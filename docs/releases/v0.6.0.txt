@@ -1,0 +1,20 @@
+📋 Description:
+Diagnostic Hub v0.6.0 adds stored Automation results and a flow viewer for inspecting SSH and Serial command plans. It also improves how the terminal and Automation recover when a connection drops.
+Intel and Apple Silicon Mac apps use ad-hoc integrity signatures. Updating on macOS uses manual bundle replacement.
+
+🔧 Changes:
+- Inspect the authored, active or latest completed Automation plan in the flow viewer, and export the graph and full commands as SVG, PNG or PDF.
+- Browse stored SSH and Serial Automation captures and export selected, filtered or all retained results. JSON exports preserve received bytes, timing and capture completeness.
+- Preserve owned SSH results when the connection drops unexpectedly, and retire gateway terminal streams before the session closes.
+- Recover stalled browser capture exports after the previous reader has closed, and allow cancellation of native Results exports.
+- Add a guided Windows x64 setup option alongside the portable executable. Setup separates the app from its profile so maintenance can preserve settings and reports.
+- Add explicit Linux folder setup from the verified tar archive alongside portable AppImage and archive use.
+
+🔖 Commits:
+- The release generator fills in the complete commit range from the previous published release.
+
+🔗 Links:
+[Downloads and setup](https://github.com/brucerry/embedded-linux-diagnostic-hub/blob/v0.6.0/docs/downloads.md)
+[Automation capture and exports](https://github.com/brucerry/embedded-linux-diagnostic-hub/blob/v0.6.0/docs/automation.md)
+[Automation flow viewer](https://github.com/brucerry/embedded-linux-diagnostic-hub/blob/v0.6.0/docs/automation-flow-viewer.md)
+[Windows setup and maintenance](https://github.com/brucerry/embedded-linux-diagnostic-hub/blob/v0.6.0/docs/windows-setup.md)

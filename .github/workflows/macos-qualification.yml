@@ -23,11 +23,13 @@ jobs:
                     - runner: macos-15-intel
                       arch: x64
                       appDir: mac
+                      timeout: 90
                     - runner: macos-15
                       arch: arm64
                       appDir: mac-arm64
+                      timeout: 45
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 45
+        timeout-minutes: ${{ matrix.timeout }}
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/macos-build

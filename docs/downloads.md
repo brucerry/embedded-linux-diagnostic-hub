@@ -74,17 +74,27 @@ is available and explicitly selected, the helper extracts the AppImage for execu
 installation or mount permissions, then removes its temporary extraction after the application
 closes. The verified AppImage remains available for later offline use.
 
-The public download helper remains portable-only: it refuses permanent setup options before
-downloading or installing and adds no shortcuts or installed identity. Use `--portable` to select
-that route explicitly or `--download-only` to save without launching.
+Use `--portable` to select portable delivery explicitly or `--download-only` to save without
+launching. Portable delivery adds no shortcuts or installed identity.
 
-For a separately prepared, verified permanent setup envelope, the packaged setup entry supports an
-explicit initial-install removal. A menu-enabled installation requires the `uninstall-current`
-operation with `--menu` and matching confirmation; a no-menu installation uses the corresponding
-no-menu selection (`--no-menu`). The operation removes only the reviewed, inactive current payload
-and its owned shortcut, retains the profile and original transaction records, and refuses changed
-ownership or unresolved state. This is not an automatic update or an unrestricted removal of
-previous installation generations. The public portable helper does not expose this setup path.
+The v0.6.0 candidate also implements an explicit folder installer. Once a qualified release is
+available, save that release's `download-run.sh` and run it with the matching release tag and an
+absolute destination under your home directory.
+
+```sh
+bash ./download-run.sh --version v0.6.0 --install-directory "$HOME/DiagnosticHub" --no-menu --terminal
+```
+
+The helper verifies the selected Linux tar archive and its release metadata, then prepares the setup
+files under your home directory. The installer asks for confirmation before changing the
+destination. Use `--menu` to request an owned menu entry. The same setup entry offers explicit
+`--operation repair` and `--operation update` actions. The candidate's native installer
+qualification remains pending.
+
+For a verified installation, the packaged setup entry supports `uninstall-current` with matching
+`--menu` or `--no-menu` selection and confirmation. This removes the inactive current payload and
+its owned shortcut while keeping the profile and transaction records. It refuses changed ownership
+or unresolved state.
 
 Linux packages include Electron but still need a compatible glibc graphical desktop and its system
 libraries. The packaged `AppRun` checks missing shared libraries before starting. On Ubuntu/Debian

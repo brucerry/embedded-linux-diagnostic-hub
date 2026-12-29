@@ -456,7 +456,16 @@ test('release checker validates actual setup bytes and descriptor without instal
 test('workflow orders exact staged native gates before publication and public URL checks after it', async () => {
     const workflow = await readFile('.github/workflows/release.yml', 'utf8');
     assert.match(workflow, /qualify-staged:[\s\S]*needs: \[website, desktop, linux, macos\]/);
-    assert.match(workflow, /publish:\s+needs:[\s\S]*?qualify-staged-producers/);
+    assert.match(
+        workflow,
+        /publish:\s+needs:[\s\S]*?qualify-staged-macos,\s*qualify-staged-producers/,
+    );
+    const [, desktop, macos] = workflow.split(/\n    qualify-staged(?:-macos|-producers)?:\n/);
+    assert.match(desktop, /contents: read/);
+    assert.doesNotMatch(desktop, /contents: write|release-draft\.mjs download/);
+    assert.match(macos, /contents: write/);
+    assert.match(macos, /persist-credentials: false/);
+    assert.match(macos, /release-draft\.mjs download/);
     assert.match(workflow, /published-assets:\s+needs: publish/);
     assert.match(workflow, /published-macos:\s+needs: published-assets/);
     for (const lane of PLATFORM_LANES) assert.ok(workflow.includes('lane: ' + lane.id));
