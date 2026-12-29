@@ -805,9 +805,10 @@ async function main() {
             page.getByRole('dialog', { name: 'Resetting session data' }),
         ).not.toBeVisible();
         await page.locator('.hardware-tile').first().click();
+        // Opening evidence after reset waits for a full SSH collection.
         await expect(
             page.getByRole('dialog').getByRole('tab', { name: 'Standard output' }),
-        ).toBeVisible();
+        ).toBeVisible({ timeout: 15_000 });
         await expect(
             page.getByRole('dialog', { name: 'Connect a Linux device' }),
         ).not.toBeVisible();
