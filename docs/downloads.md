@@ -109,7 +109,10 @@ directory and keeps settings and reports in the dedicated profile outside the in
 launch and maintenance share a per-installation lock and require the Linux `flock` utility. Repeat
 the command with `--operation repair`, `--operation update`, `--operation resume`, or
 `--operation uninstall-current` as needed. For removal, match the installed menu choice with
-`--menu` or `--no-menu`.
+`--menu` or `--no-menu`. An initial installation and its first completed repair or update can be
+removed. If the repair or update retained a predecessor, setup keeps that AppImage and the original
+journals together in the removal records. A second replacement with an installed menu entry is
+currently unsupported while the earlier payload remains retained.
 
 Linux packages include Electron but still need a compatible glibc graphical desktop and its system
 libraries. The packaged `AppRun` checks missing shared libraries before starting. On Ubuntu/Debian

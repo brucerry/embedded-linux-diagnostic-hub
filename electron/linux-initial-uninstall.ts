@@ -965,10 +965,13 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
     const captureReplacement = (view: LinuxModelView) => {
         const { name, expected } = replacementFiles(view);
         return [...expected.keys()].sort().map((file) => {
-            const info = io.stat(work + '/' + file);
-            return file === name
-                ? entry(file, info, 'directory')
-                : entry(file, info, 'file', io.hash(work + '/' + file, info.size));
+            const selected = work + '/' + file,
+                info = io.stat(selected);
+            if (file === name) return entry(file, info, 'directory');
+            const limit = expected.get(file)!.bytes ?? MAX_INSTALLATION_MANIFEST_BYTES;
+            if (!Number.isSafeInteger(info.size) || info.size < 1 || info.size > limit)
+                throw Error('LINUX_UNINSTALL_REPLACEMENT_ENTRY');
+            return entry(file, info, 'file', io.hash(selected, info.size));
         });
     };
     const makeSnapshot = async (): Promise<Snapshot> => {
