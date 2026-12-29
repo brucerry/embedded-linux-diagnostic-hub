@@ -35,7 +35,7 @@ jobs:
                     - runner: macos-15
                       arch: arm64
                       appDir: mac-arm64
-                      timeout: 45
+                      timeout: 60
         runs-on: ${{ matrix.runner }}
         timeout-minutes: ${{ matrix.timeout }}
         steps:
@@ -54,6 +54,19 @@ jobs:
                   app-dir: ${{ matrix.appDir }}
                   source-dir: ${{ inputs.tooling-ref && 'release-source' || '.' }}
                   source-sha: ${{ inputs.source-sha || github.sha }}
+            - name: Exercise the final Mac installer lifecycle before staging the same ZIP
+              if: github.ref_name == 'v0.6.0' && inputs.source-ref == '' && inputs.tooling-ref == ''
+              timeout-minutes: 25
+              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+            - name: Retain native lifecycle observations
+              if:
+                  always() && github.ref_name == 'v0.6.0' && inputs.source-ref == '' &&
+                  inputs.tooling-ref == ''
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-installer-observation-${{ matrix.arch }}
+                  path: validation/macos-installer/
+                  if-no-files-found: warn
             - name: Stage only this architecture in the guarded private draft
               working-directory: ${{ inputs.tooling-ref && 'release-source' || '.' }}
               env:

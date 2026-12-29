@@ -21,7 +21,7 @@ export function createMacNativeIO(start = performance.now(), dependencies = {}) 
         root: null,
         claim: null,
         rootAllocated: false,
-        deadline: start + NATIVE_LIMITS.windowMs,
+        deadline: start + (dependencies.windowMs ?? NATIVE_LIMITS.windowMs),
         reason: null,
         sequence: 0,
         pending: new Map(),

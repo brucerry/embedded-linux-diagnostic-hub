@@ -260,7 +260,15 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 path.join(NATIVE_WORKSPACE, 'public/download-run-macos.sh'),
                 65536,
             );
-            io.publish(helper, offlineHelperSource(helperBytes), 65536, 0o700);
+            const selectedHelper = admitted.approval.pins.find((pin) => pin.role === 'helper');
+            assert.equal(helperBytes.length, selectedHelper.bytes);
+            assert.equal(digest(helperBytes), selectedHelper.sha256);
+            io.publish(
+                helper,
+                dependencies.exactHelper ? helperBytes : offlineHelperSource(helperBytes),
+                65536,
+                0o700,
+            );
             io.publish(path.join(root, 'bin/curl.mjs'), Buffer.from(mirrorProgram), 65536);
             io.publish(
                 path.join(root, 'bin/curl'),

@@ -164,7 +164,12 @@ export function normalizeMacTree(value) {
     );
     return [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
-export async function validateMacNativeRequest(parsed, io, expectedSourcePins) {
+export async function validateMacNativeRequest(
+    parsed,
+    io,
+    expectedSourcePins,
+    windowMs = NATIVE_LIMITS.windowMs,
+) {
     assert.notEqual(parsed.mode, 'help');
     const taskRoot = validateMacNativeTaskRoot(parsed['task-root']);
     assert.equal(io.taskRoot, taskRoot);
@@ -202,7 +207,7 @@ export async function validateMacNativeRequest(parsed, io, expectedSourcePins) {
     assert.ok(
         approval.sourceRoot !== parsed.root && !approval.sourceRoot.startsWith(parsed.root + '/'),
     );
-    assert.equal(approval.windowMs, NATIVE_LIMITS.windowMs);
+    assert.equal(approval.windowMs, windowMs);
     assert.ok(
         Number.isSafeInteger(approval.clockAllowanceMs) &&
             approval.clockAllowanceMs >= 0 &&

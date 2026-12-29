@@ -139,6 +139,7 @@ export async function runMacNativeCLI(argv, dependencies = {}) {
         publicationComplete: false,
     };
     const now = dependencies.now ?? (() => performance.now());
+    const windowMs = dependencies.windowMs ?? NATIVE_LIMITS.windowMs;
     const start = now();
     let parsed;
     try {
@@ -148,11 +149,12 @@ export async function runMacNativeCLI(argv, dependencies = {}) {
         const makeIO =
             dependencies.createIO ??
             (await import('../scripts/lib/macos-native-io.mjs')).createMacNativeIO;
-        const io = (state.io = makeIO(start, { taskRoot: parsed['task-root'] }));
+        const io = (state.io = makeIO(start, { taskRoot: parsed['task-root'], windowMs }));
         const admitted = (state.admitted = await validateMacNativeRequest(
             parsed,
             io,
             (dependencies.sourcePins ?? macNativeSourcePins)(parsed),
+            windowMs,
         ));
         io.gate();
         if (parsed.mode === 'validate')
@@ -177,7 +179,9 @@ export async function runMacNativeCLI(argv, dependencies = {}) {
         await io.sourceContext(admitted.approval.sourceRoot, admitted.approval);
         io.allocateRoot();
         state.phase = 'adapter-initialization';
-        const effects = await (dependencies.createEffects ?? createMacNativeEffects)(admitted, io);
+        const effects = await (dependencies.createEffects ?? createMacNativeEffects)(admitted, io, {
+            exactHelper: dependencies.exactHelper === true,
+        });
         await effects.initialize();
         io.publish(
             path.join(parsed.root, 'evidence/admission.json'),
