@@ -7,7 +7,7 @@ export const callbackSourcePins: Readonly<Record<string, string>> = Object.freez
     'src/features/serial/SerialPage.tsx':
         '827a50016dee4ddba1bb1e8b9c61363a0fba1b37eba6ff511eb9d31a0309ee60',
     'src/features/automation/AutomationPage.tsx':
-        '53c4e9f4d6348698e09ffad6a151aa87a1408d2c58207a6833b634223cae36e2',
+        '80c21da1288610df787c0c9bd4b7698aa38214f72ea32a92a5eedffd10f58e14',
     'src/hooks/useDeviceClock.ts':
         '012a51e6ea44c36c771c0e4c7f4d78da21435c56a6902f98b2b9723ba9f67e30',
     'src/features/automation/capture/use-console-results.ts':
