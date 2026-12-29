@@ -5,7 +5,9 @@ import { mkdir, readFile, writeFile, copyFile, mkdtemp, readdir, realpath } from
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { includesWindowsSetup } from './lib/release-assets.mjs';
+import { includesWindowsSetup, LINUX_ARCHIVE, LINUX_ASSET } from './lib/release-assets.mjs';
+import { observeLinuxAppImagePayload } from './lib/linux-appimage-payload.mjs';
+import { assertPublishedLinuxMetadataMode } from './lib/linux-build-record.mjs';
 import { WINDOWS_SETUP_ASSET } from './lib/windows-setup-release.mjs';
 import { createCaseLogLifecycle } from './lib/case-log-lifecycle.mjs';
 import { readBoundedReceiptBytes } from './lib/bounded-receipt-json.mjs';
@@ -346,7 +348,26 @@ if (mode === 'build-setup') {
             await desktop('installed-desktop', executable);
             await windows('installed-native-windows', executable);
         } else {
-            const executable = path.join(release, 'Diagnostic-Hub-linux-x64.AppImage');
+            const executable = path.join(release, LINUX_ASSET);
+            const appImage = expected.artifacts.find((asset) => asset.name === LINUX_ASSET);
+            assert.ok(appImage, 'Missing the selected Linux AppImage.');
+            const build = await readBoundedJSON(path.join(release, 'linux-build-info.json'), 65536);
+            assertPublishedLinuxMetadataMode(build);
+            assert.equal(build.version, version);
+            assert.equal(build.commit, selected.sourceCommit);
+            assert.equal(build.platform, lane.platform);
+            assert.equal(build.arch, lane.arch);
+            for (const name of [LINUX_ASSET, LINUX_ARCHIVE]) {
+                const asset = expected.artifacts.find((entry) => entry.name === name);
+                assert.ok(asset);
+                assert.equal(build.assets?.[name], asset.sha256, 'Linux build metadata differs.');
+            }
+            await observeLinuxAppImagePayload(executable, {
+                version,
+                sourceCommit: selected.sourceCommit,
+                bytes: appImage.bytes,
+                sha256: appImage.sha256,
+            });
             await runCase(
                 'prepare-executable',
                 ['chmod', '+x', executable],
@@ -355,12 +376,9 @@ if (mode === 'build-setup') {
                 output,
                 [],
             );
-            await identity(
-                'appimage-runtime-identity',
-                executable,
-                'Diagnostic-Hub-linux-x64.AppImage',
-                { HUB_TEST_APPIMAGE: '1' },
-            );
+            await identity('appimage-runtime-identity', executable, LINUX_ASSET, {
+                HUB_TEST_APPIMAGE: '1',
+            });
             await desktop('appimage-desktop', executable, { HUB_TEST_APPIMAGE: '1' });
             await windows('appimage-native-windows', executable, { HUB_TEST_APPIMAGE: '1' });
             const unpack = await mkdtemp(path.join(os.tmpdir(), 'hub-staged-archive-'));
