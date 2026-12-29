@@ -7,6 +7,10 @@ on:
                 description: Exercise all nine installer lifecycle cases on the packaged Mac ZIP
                 type: boolean
                 default: false
+            installer-observation-only:
+                description: Run the Mac packaging and installer observation jobs independently
+                type: boolean
+                default: false
     push:
         branches: [main]
     pull_request:
@@ -15,12 +19,14 @@ permissions:
     contents: read
 
 concurrency:
-    group: macos-${{ github.workflow }}-${{ github.ref }}
+    group:
+        macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.installer-observation-only &&
+        'installer-observation' || 'qualification' }}
     cancel-in-progress: true
 
 jobs:
     qualify:
-        if: github.event.repository.private == false
+        if: github.event.repository.private == false && !inputs.installer-observation-only
         strategy:
             fail-fast: false
             matrix:
@@ -47,6 +53,41 @@ jobs:
               run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
             - name: Retain native lifecycle observations
               if: always() && github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-installer-observation-${{ matrix.arch }}
+                  path: validation/macos-installer/
+                  if-no-files-found: warn
+    installer-observation:
+        if:
+            github.event.repository.private == false && github.event_name == 'workflow_dispatch' &&
+            inputs.installer-observation-only
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      appDir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      appDir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.appDir }}
+                  installer-observation-only: 'true'
+            - name: Exercise the packaged Mac installer lifecycle
+              timeout-minutes: 25
+              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+            - name: Retain native lifecycle observations
+              if: always()
               uses: actions/upload-artifact@v4
               with:
                   name: macos-installer-observation-${{ matrix.arch }}

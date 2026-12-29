@@ -15,6 +15,9 @@ inputs:
     source-sha:
         default: ''
         description: Pinned app source; defaults to the current workflow source
+    installer-observation-only:
+        default: 'false'
+        description: Build the exact package and helper for an isolated installer observation
 runs:
     using: composite
     steps:
@@ -50,23 +53,28 @@ runs:
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: node scripts/verify-shipping-ssh2.cjs
-        - shell: bash
+        - if: inputs.installer-observation-only != 'true'
+          shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run verify
         - shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run build
-        - shell: bash
+        - if: inputs.installer-observation-only != 'true'
+          shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run build:web
-        - shell: bash
+        - if: inputs.installer-observation-only != 'true'
+          shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run build:gateway
-        - shell: bash
+        - if: inputs.installer-observation-only != 'true'
+          shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npx playwright install chromium
         - name: Run the full browser suite with one worker
           id: browser-suite
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run test:e2e -- --workers=1
@@ -81,6 +89,7 @@ runs:
               if-no-files-found: warn
               retention-days: 3
         - name: Verify development SSH, trust, clock, reset and unsupported updates
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npx tsx tests/desktop-smoke.ts
@@ -116,16 +125,19 @@ runs:
               shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
               shasum -a 256 -c download-run-macos.sh.sha256
         - name: Exercise installer rejection, rollback, spaces and native installed app
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           env:
               HUB_MAC_SOURCE_SHA: ${{ inputs.source-sha || github.sha }}
           run: GITHUB_SHA="$HUB_MAC_SOURCE_SHA" node tests/macos-installer-smoke.mjs
         - name: Verify installed SSH, trust, clock, reset and unsupported updates
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npx tsx tests/desktop-smoke.ts
         - name: Verify native manual-update guidance and launchable bundle paths
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: |
@@ -137,12 +149,14 @@ runs:
                   printf '%s\n' 'Legacy source: later Mac manual-guidance test unavailable; existing unsupported-update and installer checks retained.'
               fi
         - name: Stress installed native windows and in-place terminal
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npx tsx tests/native-window-smoke.ts
           env:
               HUB_NATIVE_CYCLES: '100'
         - name: State qualification limits
+          if: inputs.installer-observation-only != 'true'
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run:
