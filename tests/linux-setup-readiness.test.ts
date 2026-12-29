@@ -22,7 +22,7 @@ import { linuxReadbackPair } from './fixtures/linux-readback-port.ts';
 import type { LinuxSetupReadiness } from '../shared/types.ts';
 
 const pins = {
-    'electron/main.ts': '1671d63b1f17305cb40d4306d62c7bf398b7496726770f883e53d94214dec839',
+    'electron/main.ts': '138900dbecb41f358057c7d6f9f2df516cb8e526205ea15a605d40c7f85a57e5',
     'electron/linux-native-backend.ts':
         '9f87da055bb2b28b8aa35f031fefd91675199d1f4f376070fe1fe2558cf818d4',
     'electron/linux-transaction-model.ts':

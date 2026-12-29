@@ -82,7 +82,11 @@ test(
         assert.ok(maintenance);
         const lock = lockPath(parent);
         try {
-            maintenance.assertHeld();
+            maintenance.assertHeld(root);
+            assert.throws(
+                () => maintenance.assertHeld(path.join(parent, 'Other root')),
+                /RESERVATION_ROOT_CHANGED/,
+            );
             const launch = startOwner(root);
             try {
                 assert.equal(await launch.ready, 'busy');

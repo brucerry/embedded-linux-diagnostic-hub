@@ -29,6 +29,7 @@ export interface DesktopStartupContext {
     environment: NodeJS.ProcessEnv;
     appData: string;
     profileOverride?: string;
+    appImageReservation?: LinuxManagedAppImageReservation;
 }
 
 export interface DesktopStartup {
@@ -173,7 +174,8 @@ export function selectDesktopStartup(context: DesktopStartupContext): DesktopSta
         (managedIntent || markedInstallation(path.dirname(currentPath)))
             ? currentPath
             : undefined;
-    if (managedIntent && !appImage) throw Error('Managed AppImage launch path is unavailable.');
+    if ((managedIntent || context.appImageReservation) && !appImage)
+        throw Error('Managed AppImage launch path is unavailable.');
     if (appImage) roots = [path.dirname(appImage)];
     for (const root of roots) {
         if (!markedInstallation(root)) {
@@ -181,14 +183,23 @@ export function selectDesktopStartup(context: DesktopStartupContext): DesktopSta
             continue;
         }
         const lease = appImage
-            ? verifyLinuxManagedAppImageLauncher(appImage, context.executable, context.environment)
+            ? verifyLinuxManagedAppImageLauncher(
+                  appImage,
+                  context.executable,
+                  context.environment,
+                  context.appImageReservation,
+              )
             : undefined;
         const installation = observeRoot(
             root,
             appImage ? { ...context, executable: appImage } : context,
         );
         if (appImage) {
-            verifyLinuxManagedAppImageFiles(installation.root, installation.manifest);
+            verifyLinuxManagedAppImageFiles(
+                installation.root,
+                installation.manifest,
+                installation.record.installationId,
+            );
             lease!.assertHeld();
         }
         let profilePath: string | undefined;

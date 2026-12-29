@@ -3,15 +3,20 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { physicalFS as fs } from './physical-fs.ts';
 import { verifyLinuxAppImageRuntimeSync } from '../scripts/lib/linux-appimage-runtime.mjs';
-import { acquireLinuxManagedAppImageReservation } from './linux-managed-appimage-reservation.ts';
+import {
+    acquireLinuxManagedAppImageReservation,
+    type LinuxManagedAppImageReservation,
+} from './linux-managed-appimage-reservation.ts';
+import { readSetupMetadataBytesSync, SETUP_OWNER } from './installation-maintenance.ts';
 import { LINUX_MANAGED_APPIMAGE_LAUNCHER } from './linux-setup-ui.ts';
 import { validateLinuxPayloadManifest } from './linux-transaction-model.ts';
-import type { InstallationManifest } from '../shared/installation.ts';
+import { INSTALLATION_PRODUCT, type InstallationManifest } from '../shared/installation.ts';
 
 export function verifyLinuxManagedAppImageLauncher(
     outer: string,
     executable: string,
     environment: NodeJS.ProcessEnv,
+    reservation?: LinuxManagedAppImageReservation,
 ) {
     const { APPDIR: appDir, DIAGNOSTIC_HUB_MANAGED_APPIMAGE_SCRATCH: scratch } = environment;
     if (
@@ -32,9 +37,10 @@ export function verifyLinuxManagedAppImageLauncher(
         assert.equal(fs.realpathSync(directory), directory);
     }
     const root = path.posix.dirname(outer);
-    const lease = acquireLinuxManagedAppImageReservation(root);
+    const lease = reservation ?? acquireLinuxManagedAppImageReservation(root);
     if (!lease) throw Error('Managed AppImage installation is busy.');
     try {
+        lease.assertHeld(root);
         // Check the running inodes while maintenance is excluded, including a same-version repair.
         const guardian = verifyLinuxAppImageRuntimeSync(outer, {
             launcher: process.ppid,
@@ -68,6 +74,7 @@ export function verifyLinuxManagedAppImageLauncher(
         lease.assertHeld();
         return lease;
     } catch (error) {
+        if (reservation) throw error;
         try {
             lease.release();
         } catch (releaseError) {
@@ -78,9 +85,29 @@ export function verifyLinuxManagedAppImageLauncher(
 }
 
 /** Hash the selected physical installed files before creating the dedicated profile. */
-export function verifyLinuxManagedAppImageFiles(root: string, input: InstallationManifest) {
+export function verifyLinuxManagedAppImageFiles(
+    root: string,
+    input: InstallationManifest,
+    installationId: string,
+) {
     const manifest = validateLinuxPayloadManifest(input);
     assert.equal(manifest.layout, 'linux-appimage');
+    const metadata = path.join(root, SETUP_OWNER);
+    const owner = JSON.parse(
+        readSetupMetadataBytesSync(
+            metadata,
+            16384,
+            fs,
+            fs.lstatSync(metadata, { bigint: true }),
+        ).toString('utf8'),
+    );
+    if (
+        owner?.schemaVersion !== 1 ||
+        owner.product !== INSTALLATION_PRODUCT ||
+        owner.root !== root ||
+        owner.installationId !== installationId
+    )
+        throw Error('Managed AppImage is outside its active installation.');
     for (const file of manifest.files) {
         assert.equal(file.kind, 'file');
         const filename = path.posix.join(root, file.path);

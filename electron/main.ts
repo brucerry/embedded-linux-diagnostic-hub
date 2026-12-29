@@ -869,6 +869,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
                 environment: process.env,
                 appData: app.getPath('appData'),
                 profileOverride: app.getPath('userData'),
+                appImageReservation: startup.appImageReservation,
             });
             if (observed.delivery !== 'installed' || !observed.currentPath)
                 throw Error('The installed application location changed.');

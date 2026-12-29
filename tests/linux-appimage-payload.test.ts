@@ -15,7 +15,8 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { SETUP_PAYLOAD } from '../electron/installation-maintenance.ts';
+import { SETUP_OWNER, SETUP_PAYLOAD } from '../electron/installation-maintenance.ts';
+import { verifyLinuxManagedAppImageFiles } from '../electron/linux-managed-appimage-startup.ts';
 import { LINUX_MANAGED_APPIMAGE_LAUNCHER } from '../electron/linux-setup-ui.ts';
 import { prepareLinuxManagedAppImagePayload } from '../scripts/lib/linux-managed-appimage-envelope.ts';
 import { observeLinuxAppImagePayload } from '../scripts/lib/linux-appimage-payload.mjs';
@@ -158,5 +159,19 @@ test(
             { kind: 'file', path: LINUX_ASSET, bytes: selected.bytes, sha256: selected.sha256 },
             { ...manifest.files[0], path: LINUX_MANAGED_APPIMAGE_LAUNCHER },
         ]);
+        const ownership = path.join(destination, SETUP_OWNER);
+        const owner = {
+            schemaVersion: 1,
+            product: INSTALLATION_PRODUCT,
+            root: path.join(root, 'active-installation'),
+            installationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        };
+        await writeFile(ownership, JSON.stringify(owner), { mode: 0o600 });
+        assert.throws(
+            () => verifyLinuxManagedAppImageFiles(destination, payload, owner.installationId),
+            /outside its active installation/,
+        );
+        await writeFile(ownership, JSON.stringify({ ...owner, root: destination }));
+        verifyLinuxManagedAppImageFiles(destination, payload, owner.installationId);
     },
 );

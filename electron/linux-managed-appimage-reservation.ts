@@ -10,7 +10,7 @@ const FLOCK_TIMEOUT_MS = 5000;
 
 export interface LinuxManagedAppImageReservation {
     /** Recheck the original directory and lock inode before any guarded operation. */
-    assertHeld(): void;
+    assertHeld(expectedRoot?: string): void;
     /** Close only this owner's descriptors. The permanent lock inode remains in place. */
     release(): void;
 }
@@ -175,8 +175,9 @@ export function acquireLinuxManagedAppImageReservation(
             return null;
         }
         return Object.freeze({
-            assertHeld() {
+            assertHeld(expectedRoot = root) {
                 if (retired || lost) throw Error('LINUX_APPIMAGE_RESERVATION_LOST');
+                if (expectedRoot !== root) throw Error('LINUX_APPIMAGE_RESERVATION_ROOT_CHANGED');
                 try {
                     checkBinding();
                 } catch (error) {
