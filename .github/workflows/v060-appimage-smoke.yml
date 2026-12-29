@@ -1,0 +1,70 @@
+name: Observe portable v0.6.0 Linux AppImage
+on:
+    push:
+        branches: [ci/v060-appimage-smoke-20261229]
+permissions:
+    contents: read
+jobs:
+    appimage:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.ref == 'refs/heads/ci/v060-appimage-smoke-20261229' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 28
+        env:
+            HUB_SOURCE: d2884f9136fd506d6c7a28c70020136af190064f
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_SOURCE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+            - name: Verify the candidate source and prepare the private SDK
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_SOURCE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Package the candidate using its verified private Node SDK
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export GITHUB_SHA="$HUB_SOURCE"
+                  PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
+                  npm run verify:linux
+                  mkdir -p validation/appimage-observation
+                  sha256sum release/Diagnostic-Hub-linux-x64.AppImage > validation/appimage-observation/base.sha256
+                  printf '%s\n' "$HUB_SOURCE" > validation/appimage-observation/source.txt
+            - name: Verify the real AppImage running the sandboxed desktop smoke test
+              run: xvfb-run -a npx --no-install tsx tests/desktop-smoke.ts
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_TEST_APPIMAGE: '1'
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub-linux-x64.AppImage
+            - name: Verify a distinct portable update really relaunches the AppImage
+              shell: bash
+              env:
+                  HUB_TEST_SANDBOX: '1'
+              run: |
+                  set -euo pipefail
+                  node scripts/build-update-fixture.mjs
+                  sha256sum release/update-fixture/Diagnostic-Hub-linux-x64.AppImage > validation/appimage-observation/next.sha256
+                  test "$(cut -d ' ' -f 1 validation/appimage-observation/base.sha256)" != "$(cut -d ' ' -f 1 validation/appimage-observation/next.sha256)"
+                  xvfb-run -a npm run test:desktop-update
+                  sha256sum -c validation/appimage-observation/base.sha256
+                  sha256sum -c validation/appimage-observation/next.sha256
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              if: ${{ !cancelled() }}
+              with:
+                  name: v060-portable-appimage-observation
+                  path: |
+                      validation/appimage-observation/
+                      validation/update-handoff/
+                  if-no-files-found: warn
+                  retention-days: 5
