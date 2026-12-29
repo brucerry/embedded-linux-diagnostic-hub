@@ -13,7 +13,14 @@ import {
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const packageName = 'Diagnostic-Hub-linux-x64.tar.gz';
 const scope = Object.freeze({
-    lifecycle: ['install', 'offline-launch', 'busy-refusal', 'remove'],
+    lifecycle: [
+        'install',
+        'offline-launch',
+        'busy-refusal',
+        'profile-report-preservation',
+        'owned-integrations',
+        'remove',
+    ],
     repair: ['install', 'repair'],
 });
 
@@ -126,7 +133,7 @@ export async function collectLinuxFolderBatch(expected, readCase) {
         unverified: [
             'distinct-version-update',
             'interrupted-recovery',
-            'complete-profile-report-preservation',
+            'profile-report-preservation-across-repair-and-update',
             'independent-release-review',
         ],
     };

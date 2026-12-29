@@ -4,6 +4,9 @@ export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:offline-launch': 'linux-native-folder-offline-launch/v1',
     'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
     'linux-folder:repair': 'linux-native-folder-pristine-repair/v1',
+    'linux-folder:profile-report-preservation':
+        'linux-native-folder-profile-report-preservation/v1',
+    'linux-folder:owned-integrations': 'linux-native-folder-owned-integrations/v1',
     'linux-folder:remove': 'linux-native-folder-remove/v1',
 });
 const SHA = /^[a-f0-9]{64}$/;
@@ -228,6 +231,42 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
             assert.deepEqual(effect[label + 'Before'], effect[label + 'After']);
         }
         return 'pristine-native-replacement-and-retained-predecessor-unqualified';
+    }
+    if (item.id === 'linux-folder:profile-report-preservation') {
+        keys(effect, ['exitCode', 'signal', 'operation', 'filesBefore', 'filesAfter']);
+        assert.equal(effect.operation, 'remove');
+        for (const files of [effect.filesBefore, effect.filesAfter]) {
+            keys(files, ['knownHosts', 'updateReport']);
+            digest(files.knownHosts, 8192);
+            digest(files.updateReport, 4 * 1024 ** 2);
+        }
+        assert.deepEqual(effect.filesAfter, effect.filesBefore);
+        return 'profile-host-trust-and-saved-update-report-preserved-unqualified';
+    }
+    if (item.id === 'linux-folder:owned-integrations') {
+        keys(effect, [
+            'exitCode',
+            'signal',
+            'beforeNames',
+            'installedNames',
+            'afterNames',
+            'ownedMenuName',
+            'installedMenu',
+            'unrelatedMenuBefore',
+            'unrelatedMenuAfter',
+        ]);
+        assert.match(
+            effect.ownedMenuName,
+            /^diagnostic-hub-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.desktop$/,
+        );
+        const unrelated = ['unrelated.desktop'];
+        assert.deepEqual(effect.beforeNames, unrelated);
+        assert.deepEqual(effect.installedNames, [...unrelated, effect.ownedMenuName].sort());
+        assert.deepEqual(effect.afterNames, unrelated);
+        assert.deepEqual(effect.installedMenu, lineage.menu);
+        digest(effect.unrelatedMenuBefore, 8192);
+        assert.deepEqual(effect.unrelatedMenuAfter, effect.unrelatedMenuBefore);
+        return 'owned-menu-created-and-removed-with-unrelated-menu-retained-unqualified';
     }
     keys(effect, [
         'exitCode',

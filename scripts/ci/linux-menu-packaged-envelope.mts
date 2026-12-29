@@ -42,6 +42,8 @@ import {
 import { _electron, expect } from '@playwright/test';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
+import { UpdateReports } from '../../electron/update-reports.ts';
+import { demoSnapshot } from '../../tests/fixtures/snapshots.ts';
 import type {} from '../../shared/types.ts';
 
 const digest = (bytes: Buffer) => ({
@@ -177,7 +179,14 @@ async function mainCase(
         lane: string;
         artifacts: { name: string; bytes: number; sha256: string }[];
     },
-    name: 'install' | 'offline-launch' | 'busy-refusal' | 'repair' | 'remove',
+    name:
+        | 'install'
+        | 'offline-launch'
+        | 'busy-refusal'
+        | 'repair'
+        | 'profile-report-preservation'
+        | 'owned-integrations'
+        | 'remove',
     observation: unknown,
 ) {
     const caseId = 'linux-folder:' + name;
@@ -385,7 +394,12 @@ async function main() {
     // Explicit runner-only fresh scratch profile. Precreate XDG applications;
     // first-use discovery and automatic launch are separate checks.
     await mkdir(path.join(home, 'config'), { mode: 0o700 });
-    await mkdir(path.join(home, 'data', 'applications'), { recursive: true, mode: 0o700 });
+    const menuDir = path.join(home, 'data', 'applications');
+    await mkdir(menuDir, { recursive: true, mode: 0o700 });
+    const other = path.join(menuDir, 'unrelated.desktop');
+    await writeFile(other, 'unrelated sentinel', { flag: 'wx', mode: 0o644 });
+    const unrelatedBefore = await artifactDigest(other);
+    const beforeMenuNames = (await readdir(menuDir)).sort();
     const installed = path.join(home, 'installed');
     await assert.rejects(lstat(installed), { code: 'ENOENT' });
     const setup = spawnSync(
@@ -410,7 +424,6 @@ async function main() {
     assert.equal(owner.options.launch, false);
     assert.equal(owner.integrations.length, 1);
     const menu = owner.integrations[0];
-    const menuDir = path.join(home, 'data', 'applications');
     assert.equal(path.dirname(menu.path), menuDir);
     assert.equal(menu.installationId, owner.installationId);
     const menuFile = await lstat(menu.path);
@@ -418,6 +431,9 @@ async function main() {
     const bytes = await readFile(menu.path);
     assert.equal(bytes.length, menu.bytes);
     assert.equal(createHash('sha256').update(bytes).digest('hex'), menu.sha256);
+    const installedMenuNames = (await readdir(menuDir)).sort();
+    assert.deepEqual(installedMenuNames, [...beforeMenuNames, path.basename(menu.path)].sort());
+    assert.deepEqual(await artifactDigest(other), unrelatedBefore);
     const installedPayload = await artifactDigest(path.join(installed, 'app/resources/app.asar'));
     const envelopePayload = await artifactDigest(path.join(outputRoot, 'app/resources/app.asar'));
     assert.deepEqual(installedPayload, envelopePayload);
@@ -514,13 +530,10 @@ async function main() {
             },
         });
     process.stdout.write('PACKAGED_ACTIVE_INSTALL_JOURNAL_MATCHED_NOT_FINALIZED\n');
-    const other = path.join(menuDir, 'unrelated.desktop');
-    await writeFile(other, 'unrelated sentinel', { flag: 'wx', mode: 0o644 });
     const profile = path.join(home, 'config', 'DiagnosticHub', 'profiles', owner.installationId);
     await mkdir(profile, { recursive: true, mode: 0o700 });
     const marker = path.join(profile, 'keep');
     await writeFile(marker, 'profile sentinel', { flag: 'wx', mode: 0o600 });
-    const unrelatedBefore = digest(await readFile(other));
     const profileBefore = digest(await readFile(marker));
     if (updateOnly) {
         const choice = path.resolve('release', asset);
@@ -784,6 +797,24 @@ async function main() {
         .filter((line) => line.includes(':'))
         .map((line) => line.split(':')[0].trim());
     assert.deepEqual(devices, ['lo']);
+    const knownHosts = path.join(profile, 'known-hosts.json');
+    await writeFile(
+        knownHosts,
+        JSON.stringify({ 'example.invalid:22': 'SHA256:' + 'A'.repeat(43) }),
+        {
+            flag: 'wx',
+            mode: 0o600,
+        },
+    );
+    const reports = path.join(profile, 'update-reports');
+    const backup = await new UpdateReports(reports).save('preserve', demoSnapshot());
+    assert.ok(backup);
+    const updateReport = path.join(reports, 'report-' + backup.id + '.json');
+    const profileFiles = async () => ({
+        knownHosts: await artifactDigest(knownHosts),
+        updateReport: await artifactDigest(updateReport),
+    });
+    const profileFilesBefore = await profileFiles();
     const launcher = path.join(installed, 'app/AppRun');
     assert.equal(await realpath(launcher), launcher);
     process.stdout.write('PACKAGED_OFFLINE_SANDBOX_LAUNCH_START\n');
@@ -976,6 +1007,37 @@ async function main() {
         await assert.rejects(lstat(gone), { code: 'ENOENT' });
     assert.equal(await readFile(other, 'utf8'), 'unrelated sentinel');
     assert.equal(await readFile(marker, 'utf8'), 'profile sentinel');
+    const profileFilesAfter = await profileFiles();
+    assert.deepEqual(profileFilesAfter, profileFilesBefore);
+    const afterMenuNames = (await readdir(menuDir)).sort();
+    assert.deepEqual(afterMenuNames, beforeMenuNames);
+    const removalExit = { exitCode: removed.status, signal: removed.signal };
+    await mainCase(evidenceRoot, expected, 'profile-report-preservation', {
+        kind: LINUX_FOLDER_CASES['linux-folder:profile-report-preservation'],
+        archiveInput,
+        lineage,
+        effect: {
+            ...removalExit,
+            operation: 'remove',
+            filesBefore: profileFilesBefore,
+            filesAfter: profileFilesAfter,
+        },
+    });
+    await mainCase(evidenceRoot, expected, 'owned-integrations', {
+        kind: LINUX_FOLDER_CASES['linux-folder:owned-integrations'],
+        archiveInput,
+        lineage,
+        effect: {
+            ...removalExit,
+            beforeNames: beforeMenuNames,
+            installedNames: installedMenuNames,
+            afterNames: afterMenuNames,
+            ownedMenuName: path.basename(menu.path),
+            installedMenu: digest(bytes),
+            unrelatedMenuBefore: unrelatedBefore,
+            unrelatedMenuAfter: await artifactDigest(other),
+        },
+    });
     const originalWork = maintenancePaths(installed).work,
         removal = originalWork + '-uninstall';
     const archivedJournal = await readFile(

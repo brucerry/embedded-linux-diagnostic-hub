@@ -240,6 +240,69 @@ test('offline launch requires sandboxed installed runtime and observed normal re
     }
 });
 
+test('Linux final removal records retained profile/report bytes and only the owned shortcut', async () => {
+    const preservation = 'linux-folder:profile-report-preservation';
+    const integrations = 'linux-folder:owned-integrations';
+    const menuName = 'diagnostic-hub-12345678-1234-1234-1234-123456789abc.desktop';
+    const make = () => {
+        const f = fixture();
+        const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');
+        const { lineage } = JSON.parse(f.files.get(install.lifecycleEvidence.path)).observation;
+        const files = { knownHosts: digest('a'), updateReport: digest('b') };
+        const externalMenu = digest('c');
+        for (const [caseId, kind, effect] of [
+            [
+                preservation,
+                'linux-native-folder-profile-report-preservation/v1',
+                {
+                    operation: 'remove',
+                    filesBefore: files,
+                    filesAfter: structuredClone(files),
+                },
+            ],
+            [
+                integrations,
+                'linux-native-folder-owned-integrations/v1',
+                {
+                    beforeNames: ['unrelated.desktop'],
+                    installedNames: [menuName, 'unrelated.desktop'],
+                    afterNames: ['unrelated.desktop'],
+                    ownedMenuName: menuName,
+                    installedMenu: lineage.menu,
+                    unrelatedMenuBefore: externalMenu,
+                    unrelatedMenuAfter: { ...externalMenu },
+                },
+            ],
+        ])
+            f.change(caseId, (row) => {
+                row.observation = {
+                    kind,
+                    archiveInput: row.package,
+                    lineage,
+                    effect: { exitCode: 0, signal: null, ...effect },
+                };
+            });
+        return f;
+    };
+    const result = await read(make());
+    assert.equal(result.releaseAcceptance, false);
+    for (const id of [preservation, integrations])
+        assert.match(
+            result.observations.find((item) => item.caseId === id).status,
+            /-unqualified$/,
+        );
+    for (const [id, change] of [
+        [preservation, (effect) => (effect.filesAfter.updateReport = digest('d'))],
+        [preservation, (effect) => (effect.operation = 'repair')],
+        [integrations, (effect) => effect.afterNames.push(menuName)],
+        [integrations, (effect) => (effect.unrelatedMenuAfter = digest('d'))],
+    ]) {
+        const f = make();
+        f.change(id, (row) => change(row.observation.effect));
+        await assert.rejects(read(f));
+    }
+});
+
 function repairFixture() {
     const f = fixture();
     const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');
