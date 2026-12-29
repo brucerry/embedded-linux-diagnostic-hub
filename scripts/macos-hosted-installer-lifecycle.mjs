@@ -19,6 +19,7 @@ import {
 import { digest, hashFile, installerCases, laneFiles } from './lib/staged-artifact-gate.mjs';
 import { readBoundedReceiptBytes } from './lib/bounded-receipt-json.mjs';
 import { produceMacOfflineLifecycle } from './lib/macos-offline-lifecycle.mjs';
+import { checkRetainedMacInstallerActions } from './lib/macos-installer-actions.mjs';
 import { finishMacNativeEntry, runMacNativeCLI } from '../tests/macos-installer-native-cli.mjs';
 
 const repository = 'brucerry/embedded-linux-diagnostic-hub';
@@ -259,6 +260,24 @@ async function main() {
             for (const name of files.sort())
                 if (/^(installed-payload-[0-9]+|app-[0-9]+-(prequit|closure))\.json$/.test(name))
                     await retain(directory + '/' + name);
+        }
+        if (result.state.actions.result.status === 'verified') {
+            const stagesFile = 'evidence/stages.json';
+            const stageBytes = await readBoundedReceiptBytes(path.join(output, stagesFile), 65536);
+            assert.equal(
+                digest(stageBytes),
+                retained.find((entry) => entry.path === stagesFile).sha256,
+            );
+            const stages = JSON.parse(stageBytes);
+            assert.deepEqual(stages.context, { version, sourceCommit, sourceTree });
+            assert.deepEqual(stages.nativeActionResults, result.state.actions.result);
+            await checkRetainedMacInstallerActions(stages.nativeActionResults, {
+                lane,
+                fixtureParent: root,
+                bundleIdentifier: 'dev.diagnostichub.desktop',
+                current: result.state.admitted.packages.current,
+                previous: result.state.admitted.packages.prior,
+            });
         }
         const offline = result.state.actions.result.cases.find(
             (item) => item.id === 'macos-bundle:offline-launch',

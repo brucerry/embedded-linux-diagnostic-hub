@@ -718,3 +718,41 @@ export function validateMacInstallerActionResult(value) {
     }
     return value;
 }
+
+/** Recheck observed action semantics with no native effects. Release review remains separate. */
+export async function checkRetainedMacInstallerActions(raw, inputs) {
+    const observed = validateMacInstallerActionResult(structuredClone(raw));
+    assert.equal(observed.executionScope, 'native');
+    assert.equal(observed.status, 'verified');
+    let caseIndex = -1;
+    let actionIndex = 0;
+    const effects = { kind: 'mock' };
+    for (const method of MAC_INSTALLER_ACTION_METHODS)
+        effects[method] = async (fixture, pkg) => {
+            if (method === 'prepare') {
+                if (caseIndex >= 0)
+                    assert.equal(actionIndex, observed.cases[caseIndex].actions.length);
+                caseIndex++;
+                actionIndex = 0;
+                assert.equal(observed.cases[caseIndex].id, fixture);
+            }
+            const action = observed.cases[caseIndex].actions[actionIndex++];
+            assert.equal(action?.method, method);
+            assert.equal(action.invalidReturnedShape, undefined);
+            if (method === 'install')
+                assert.deepEqual(action.facts.command, [
+                    '/bin/bash',
+                    path.posix.join(inputs.fixtureParent, 'bin/download-run-macos.sh'),
+                    '--version',
+                    'v' + pkg.version,
+                    '--directory',
+                    path.posix.dirname(fixture.target),
+                    '--no-launch',
+                ]);
+            return structuredClone(action.facts);
+        };
+    const { result } = await runMacInstallerActions({ inputs, effects });
+    assert.equal(caseIndex, observed.cases.length - 1);
+    assert.equal(actionIndex, observed.cases[caseIndex].actions.length);
+    assert.deepEqual(result, { ...observed, executionScope: 'mock' });
+}

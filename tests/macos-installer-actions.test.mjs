@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import {
+    checkRetainedMacInstallerActions,
     runMacInstallerActions,
     validateMacInstallerActionResult,
 } from '../scripts/lib/macos-installer-actions.mjs';
@@ -210,6 +211,35 @@ async function run(options = {}, data = inputs()) {
     validateMacInstallerActionResult(outcome.result);
     return { ...mock, ...outcome };
 }
+
+test('retained Mac action replay rejects a skipped action or an alternate install command', async () => {
+    const selected = inputs();
+    const { result, log } = await run({}, selected);
+    await assert.rejects(checkRetainedMacInstallerActions(result, selected));
+    // Exercise the observation grammar with inert data only.
+    const retained = { ...structuredClone(result), executionScope: 'native' };
+    for (const item of retained.cases) {
+        const installs = log.filter((entry) => entry.id === item.id && entry.method === 'install');
+        const actions = item.actions.filter((entry) => entry.method === 'install');
+        for (const [index, action] of actions.entries())
+            action.facts.command = [
+                '/bin/bash',
+                path.posix.join(selected.fixtureParent, 'bin/download-run-macos.sh'),
+                '--version',
+                'v' + installs[index].detail.version,
+                '--directory',
+                path.posix.join(selected.fixtureParent, item.id.split(':')[1], 'Applications'),
+                '--no-launch',
+            ];
+    }
+    await checkRetainedMacInstallerActions(retained, selected);
+    const skipped = structuredClone(retained);
+    skipped.cases.at(-1).actions.pop();
+    await assert.rejects(checkRetainedMacInstallerActions(skipped, selected));
+    retained.cases[0].actions.find((entry) => entry.method === 'install').facts.command[3] =
+        'v0.5.2';
+    await assert.rejects(checkRetainedMacInstallerActions(retained, selected));
+});
 
 test('all nine actual action bodies run in fixed order with memory effects and remain unqualified', async () => {
     const { result, custody, log } = await run();
