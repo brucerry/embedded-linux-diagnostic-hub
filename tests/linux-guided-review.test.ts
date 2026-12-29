@@ -89,6 +89,7 @@ async function fixture(format = 'AppImage') {
             'while [ "$#" -gt 0 ]; do case "$1" in --write-out) write_status=1; shift 2;; --output) output="$2"; shift 2;; https:*) url="$1"; shift;; *) shift;; esac; done',
             'printf "%s\\n" "$url" >> "$HUB_LINUX_FIXTURE_ROOT/requests"',
             'case "$url" in *releases[?]*) file=listing;; *releases/tags/*) file=release;; */linux-build-info.json) file=metadata;; *.sha256) file=checksum;; *) file=payload;; esac',
+            'if [ "${HUB_LINUX_FIXTURE_HANDOFF:-0}" = 1 ]; then case "$url" in */Diagnostic-Hub-linux-x64.AppImage.sha256) file=appimage-checksum;; */Diagnostic-Hub-linux-x64.AppImage) file=appimage;; esac; fi',
             'if [ "${HUB_LINUX_FIXTURE_MISSING:-none}" = "$file" ]; then [ "$write_status" != 1 ] || printf 404; exit 22; fi',
             'if [ "${HUB_LINUX_FIXTURE_DAMAGED:-none}" = "$file" ]; then printf partial > "$output"; [ "$write_status" != 1 ] || printf 200; exit 18; fi',
             'cp "$HUB_LINUX_FIXTURE_ROOT/$file" "$output"',
@@ -252,6 +253,115 @@ test(
             );
             assert.equal(nested.status, 0, nested.stderr);
             assert.equal(nested.stdout, 'good');
+        } finally {
+            await f.close();
+        }
+    },
+);
+
+test(
+    'Linux managed AppImage helper verifies both downloads before handing off to the archive bootstrap',
+    { skip: !available || process.platform !== 'linux' || process.getuid?.() === 0 },
+    async () => {
+        const f = await fixture('tar.gz');
+        try {
+            const archiveRoot = 'Diagnostic-Hub-linux-x64';
+            const donor = path.join(f.root, archiveRoot);
+            await mkdir(path.join(donor, 'resources'), { recursive: true });
+            await writeFile(path.join(donor, 'resources/linux-setup-bootstrap.cjs'), 'fixture\n');
+            await writeFile(
+                path.join(donor, 'diagnostic-hub'),
+                '#!/bin/bash\nset -eu\n[ "$ELECTRON_RUN_AS_NODE" = 1 ]\nprintf "%s\\0" "$@" > "$HUB_LINUX_FIXTURE_ROOT/handoff"\n',
+                { mode: 0o700 },
+            );
+            const archive = path.join(f.root, 'payload');
+            const packed = spawnSync('tar', ['-czf', archive, '-C', f.root, archiveRoot], {
+                encoding: 'utf8',
+            });
+            assert.equal(packed.status, 0, packed.stderr);
+            const archiveBytes = await readFile(archive);
+            const archiveSHA = createHash('sha256').update(archiveBytes).digest('hex');
+            const imageBytes = 'managed AppImage download fixture\n';
+            const imageSHA = sha(imageBytes);
+            await writeFile(path.join(f.root, 'checksum'), `${archiveSHA}  ${f.asset}\n`);
+            await writeFile(path.join(f.root, 'appimage'), imageBytes);
+            await writeFile(path.join(f.root, 'appimage-checksum'), `${imageSHA}  ${asset}\n`);
+            await writeFile(
+                path.join(f.root, 'metadata'),
+                JSON.stringify({
+                    version: '0.6.0',
+                    platform: 'linux',
+                    arch: 'x64',
+                    commit,
+                    assets: { [f.asset]: archiveSHA, [asset]: imageSHA },
+                }),
+            );
+            const root = path.join(f.root, 'managed destination');
+            const run = () =>
+                f.invoke(
+                    '[ "$(command -v curl)" = "$HUB_LINUX_FIXTURE_ROOT/bin/curl" ] || exit 98; source "$@"',
+                    [
+                        helper,
+                        '--version',
+                        'v0.6.0',
+                        '--install-format',
+                        'AppImage',
+                        '--install-directory',
+                        root,
+                        '--operation',
+                        'repair',
+                        '--menu',
+                        '--terminal',
+                    ],
+                    { HOME: f.root, HUB_LINUX_FIXTURE_HANDOFF: '1' },
+                );
+            const success = run();
+            assert.equal(success.status, 0, success.stdout + success.stderr);
+            const log = path.join(f.root, 'handoff');
+            const args = (await readFile(log, 'utf8')).split('\0').slice(0, -1);
+            const selected = path.dirname(args[2]);
+            assert.equal(path.dirname(selected), f.root);
+            assert.match(path.basename(selected), /^DiagnosticHub-download\.[A-Za-z0-9]{8}$/);
+            assert.deepEqual(args, [
+                path.join(
+                    selected,
+                    'extracted',
+                    archiveRoot,
+                    'resources/linux-setup-bootstrap.cjs',
+                ),
+                '--archive',
+                path.join(selected, f.asset),
+                '--release-record',
+                path.join(selected, 'selected-release.json'),
+                '--build-record',
+                path.join(selected, 'linux-build-info.json'),
+                '--envelope-directory',
+                path.join(selected, 'prepared-envelope'),
+                '--install-directory',
+                root,
+                '--version',
+                'v0.6.0',
+                '--operation',
+                'repair',
+                '--appimage',
+                path.join(selected, asset),
+                '--menu',
+                '--terminal',
+            ]);
+            assert.deepEqual(await readFile(path.join(selected, f.asset)), archiveBytes);
+            assert.equal(await readFile(path.join(selected, asset), 'utf8'), imageBytes);
+            await assert.rejects(access(root));
+
+            await rm(log);
+            await writeFile(
+                path.join(f.root, 'appimage'),
+                imageBytes.replace('managed', 'altered'),
+            );
+            const refused = run();
+            assert.notEqual(refused.status, 0);
+            assert.match(refused.stderr, /AppImage checksum mismatch/);
+            await assert.rejects(access(log));
+            await assert.rejects(access(root));
         } finally {
             await f.close();
         }
