@@ -8,7 +8,7 @@ import {
     assertPlainAncestors,
     ensurePlainDirectory,
 } from './setup-paths';
-import { matchesSetupSuccessor } from './setup-successor';
+import { matchesSetupSuccessor, type NativeSetupWindow } from './setup-successor';
 import { setupChannel } from './setup-channel';
 import { windowsPowerShellPath } from './windows-powershell';
 import type { App, Shell, Dialog } from 'electron';
@@ -28,24 +28,42 @@ import { SETUP_UNINSTALLER } from './installation-maintenance';
 const product = 'DiagnosticHub';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
-const ps = (script: string) => {
+type SetupPowerShellOperation =
+    | 'privilege check'
+    | 'setup owner check'
+    | 'running process check'
+    | 'successor window check'
+    | 'uninstall registration read'
+    | 'uninstall registration write'
+    | 'uninstall registration removal';
+const ps = (operation: SetupPowerShellOperation, script: string) => {
     const executable = windowsPowerShellPath(process.env.SystemRoot, process.env.WINDIR);
     if (
         physicalFS.realpathSync.native(executable).toLowerCase() !== executable.toLowerCase() ||
         !physicalFS.statSync(executable).isFile()
     )
         throw Error('Windows PowerShell executable is unavailable or invalid.');
-    return execFileSync(
-        executable,
-        [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;' +
-                script,
-        ],
-        { encoding: 'utf8', windowsHide: true, timeout: 15000 },
-    ).trim();
+    // Opening the user hive can take longer on a fresh standard account.
+    const timeout = operation === 'uninstall registration read' ? 30000 : 15000;
+    try {
+        return execFileSync(
+            executable,
+            [
+                '-NoProfile',
+                '-NonInteractive',
+                '-Command',
+                "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;" +
+                    script,
+            ],
+            { encoding: 'utf8', windowsHide: true, timeout },
+        ).trim();
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ETIMEDOUT')
+            throw Error('Windows PowerShell timed out during the ' + operation + '.', {
+                cause: error,
+            });
+        throw error;
+    }
 };
 const digest = async (file: string) =>
     createHash('sha256')
@@ -57,30 +75,37 @@ function key(id: string) {
     if (!uuid.test(id)) throw Error('Invalid registration identity.');
     return 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DiagnosticHub-' + id;
 }
-function identity(pid: number) {
+type SetupProcessIdentity = Pick<NativeSetupWindow, 'pid' | 'executable' | 'createdAt'>;
+function identity(pid: number): SetupProcessIdentity | null;
+function identity(pid: number, includeWindow: true): NativeSetupWindow | null;
+function identity(pid: number, includeWindow = false) {
     if (!Number.isInteger(pid) || pid < 1) throw Error('Invalid native process identity.');
-    return JSON.parse(
-        ps(
-            'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public static class SetupWindow{[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);}\';' +
-                '$owned=Get-Process -Id ' +
-                pid +
-                ' -ErrorAction SilentlyContinue;if(!$owned){Write-Output null;exit 0};' +
-                '$module=$owned.MainModule;[pscustomobject]@{pid=$owned.Id;executable=$owned.Path;createdAt=$owned.StartTime.ToUniversalTime().ToString("o");handle=$owned.MainWindowHandle.ToInt64();visible=[SetupWindow]::IsWindowVisible($owned.MainWindowHandle);minimized=[SetupWindow]::IsIconic($owned.MainWindowHandle);title=$owned.MainWindowTitle;version=$module.FileVersionInfo.ProductVersion}|ConvertTo-Json -Compress;exit 0',
-        ),
-    ) as null | {
-        pid: number;
-        executable: string;
-        createdAt: string;
-        handle: number;
-        visible: boolean;
-        minimized: boolean;
-        title: string;
-        version: string;
-    };
+    const query =
+        '$owned=Get-Process -Id ' +
+        pid +
+        ' -ErrorAction SilentlyContinue;if(!$owned){Write-Output null;exit 0};';
+    const processFields =
+        '[pscustomobject]@{pid=$owned.Id;executable=$owned.Path;createdAt=$owned.StartTime.ToUniversalTime().ToString("o")';
+    const result = JSON.parse(
+        includeWindow
+            ? ps(
+                  'successor window check',
+                  query +
+                      'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public static class SetupWindow{[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);}\';' +
+                      '$module=$owned.MainModule;' +
+                      processFields +
+                      ';handle=$owned.MainWindowHandle.ToInt64();visible=[SetupWindow]::IsWindowVisible($owned.MainWindowHandle);minimized=[SetupWindow]::IsIconic($owned.MainWindowHandle);title=$owned.MainWindowTitle;version=$module.FileVersionInfo.ProductVersion}|ConvertTo-Json -Compress;exit 0',
+              )
+            : ps('setup owner check', query + processFields + '}|ConvertTo-Json -Compress;exit 0'),
+    ) as SetupProcessIdentity | NativeSetupWindow | null;
+    if (result !== null && (result.pid !== pid || !result.executable || !result.createdAt))
+        throw Error('Cannot attest setup process.');
+    return result;
 }
 function readRegistration(id: string) {
     return JSON.parse(
         ps(
+            'uninstall registration read',
             '$owned=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(' +
                 quote(key(id)) +
                 ');if(!$owned){Write-Output null;exit 0};$values=@{};foreach($name in $owned.GetValueNames()){$values[$name]=[string]$owned.GetValue($name)};$owned.Close();ConvertTo-Json -InputObject $values -Compress;exit 0',
@@ -247,6 +272,7 @@ export async function setupWorkerMain(
         if (process.platform !== 'win32' || process.arch !== 'x64')
             throw Error('This setup requires Windows x64.');
         const elevated = ps(
+            'privilege check',
             '$principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent());$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
         );
         if (elevated.toLowerCase() !== 'false')
@@ -320,6 +346,7 @@ export async function setupWorkerMain(
                         )
                     )
                         ps(
+                            'uninstall registration removal',
                             '[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey(' +
                                 quote(key(id)) +
                                 ',$false);exit 0',
@@ -349,6 +376,7 @@ export async function setupWorkerMain(
             busy: async (root) => {
                 const items = JSON.parse(
                     ps(
+                        'running process check',
                         '$owned=@(Get-CimInstance Win32_Process -Filter ' +
                             quote("Name='Diagnostic Hub.exe'") +
                             ' | Select-Object ProcessId,ExecutablePath);ConvertTo-Json -InputObject $owned -Compress;exit 0',
@@ -376,7 +404,7 @@ export async function setupWorkerMain(
                 return current;
             },
             successorObserved: async (root, expected, version) =>
-                matchesSetupSuccessor(root, expected, version, identity(expected.pid)),
+                matchesSetupSuccessor(root, expected, version, identity(expected.pid, true)),
             launch: async (root) => {
                 const environment = { ...process.env };
                 const launchContext = new Set([
@@ -462,6 +490,7 @@ export async function setupWorkerMain(
                     NoRepair: '1',
                 };
                 ps(
+                    'uninstall registration write',
                     '$owned=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(' +
                         quote(key(id)) +
                         ');' +
