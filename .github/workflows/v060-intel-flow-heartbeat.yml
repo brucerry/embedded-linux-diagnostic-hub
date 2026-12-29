@@ -1,0 +1,55 @@
+name: Observe Intel Mac Automation flow heartbeat
+on:
+    push:
+        branches: [ci/v060-intel-flow-heartbeat-20261229]
+permissions:
+    contents: read
+jobs:
+    heartbeat:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.ref ==
+            'refs/heads/ci/v060-intel-flow-heartbeat-20261229' && github.run_attempt == 1
+        runs-on: macos-15-intel
+        timeout-minutes: 24
+        env:
+            HUB_SOURCE: efbc46971184d73d29e9e827b1d43d7f06cbf104
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.HUB_SOURCE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.24.0'
+                  package-manager-cache: false
+            - name: Verify the selected source and runtime
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_SOURCE"
+                  test "$(node -p process.arch)" = x64
+                  test "$(node --version)" = v24.24.0
+                  sw_vers
+            - run: npm ci --ignore-scripts
+            - run: npm run build
+            - run: npx playwright install chromium
+            - name: Repeat the stock Intel responsiveness check
+              run: >-
+                  npm run test:e2e -- tests/ui/automation-flow.spec.ts --grep 'bounded maximum
+                  commands export' --workers=1 --repeat-each=2 --retries=0
+                  --output=test-results/stock
+            - name: Repeat with bounded CPU and heartbeat diagnostics
+              if: ${{ !cancelled() }}
+              env:
+                  HUB_FLOW_HEARTBEAT_DIAGNOSTIC: '1'
+              run: >-
+                  npm run test:e2e -- tests/ui/automation-flow.spec.ts --grep 'bounded maximum
+                  commands export' --workers=1 --repeat-each=4 --retries=0 --trace=on
+                  --output=test-results/diagnostic
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              if: ${{ !cancelled() }}
+              with:
+                  name: v060-intel-flow-heartbeat-observation
+                  path: test-results/
+                  if-no-files-found: warn
+                  retention-days: 5
