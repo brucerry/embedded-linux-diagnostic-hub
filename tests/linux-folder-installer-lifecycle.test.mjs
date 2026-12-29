@@ -186,6 +186,60 @@ test('busy witness requires real refusal semantics and exact intact lineage', as
     await assert.rejects(read(f), /Missing Linux install lineage/);
 });
 
+test('offline launch requires sandboxed installed runtime and observed normal retirement', async () => {
+    const caseId = 'linux-folder:offline-launch';
+    const offlineFixture = () => {
+        const f = fixture();
+        const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');
+        const { lineage } = JSON.parse(f.files.get(install.lifecycleEvidence.path)).observation;
+        f.change(caseId, (row) => {
+            row.observation = {
+                kind: 'linux-native-folder-offline-launch/v1',
+                archiveInput: row.package,
+                lineage,
+                effect: {
+                    exitCode: 0,
+                    signal: null,
+                    networkInterfaces: ['lo'],
+                    packaged: true,
+                    version: f.expected.version,
+                    windowVisible: true,
+                    disconnected: true,
+                    process: { pid: 31, uid: 1000, startTicks: '443', ownedExecutable: true },
+                    rendererSandbox: { pid: 32, noNewPrivs: 1, seccomp: 2 },
+                    payload: {
+                        installedExecutable: digest('a'),
+                        envelopeExecutable: digest('a'),
+                        installedAsar: digest('b'),
+                        envelopeAsar: digest('b'),
+                    },
+                    postCloseInventoryClear: true,
+                },
+            };
+        });
+        return f;
+    };
+    const result = await read(offlineFixture());
+    assert.equal(result.releaseAcceptance, false);
+    assert.equal(
+        result.observations.find((item) => item.caseId === caseId).status,
+        'offline-sandboxed-folder-launch-and-closure-consistent-unqualified',
+    );
+    for (const change of [
+        (row) => row.effect.networkInterfaces.push('eth0'),
+        (row) => (row.effect.rendererSandbox.seccomp = 0),
+        (row) => (row.effect.rendererSandbox.pid = row.effect.process.pid),
+        (row) => (row.effect.payload.installedAsar.sha256 = 'c'.repeat(64)),
+        (row) => (row.effect.postCloseInventoryClear = false),
+        (row) => (row.effect.signal = 'SIGKILL'),
+        (row) => (row.lineage.owner = digest('c')),
+    ]) {
+        const f = offlineFixture();
+        f.change(caseId, (row) => change(row.observation));
+        await assert.rejects(read(f));
+    }
+});
+
 function repairFixture() {
     const f = fixture();
     const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');

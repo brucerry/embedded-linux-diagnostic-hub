@@ -35,7 +35,10 @@ import {
     validateInstallationRecord,
 } from '../../shared/installation.ts';
 import { prepareLinuxPermanentEnvelope } from '../lib/linux-setup-envelope.ts';
-import { inspectLinuxFolderInstaller } from '../lib/linux-folder-installer-lifecycle.mjs';
+import {
+    inspectLinuxFolderInstaller,
+    LINUX_FOLDER_CASES,
+} from '../lib/linux-folder-installer-lifecycle.mjs';
 import { _electron, expect } from '@playwright/test';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
@@ -174,7 +177,7 @@ async function mainCase(
         lane: string;
         artifacts: { name: string; bytes: number; sha256: string }[];
     },
-    name: 'install' | 'busy-refusal' | 'repair' | 'remove',
+    name: 'install' | 'offline-launch' | 'busy-refusal' | 'repair' | 'remove',
     observation: unknown,
 ) {
     const caseId = 'linux-folder:' + name;
@@ -800,7 +803,11 @@ async function main() {
         timeout: 45000,
     });
     const child = desktop.process();
+    const closed = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) => child.once('close', (exitCode, signal) => resolve({ exitCode, signal })),
+    );
     let busy: Record<string, unknown> | undefined;
+    let offline: Record<string, unknown> | undefined;
     try {
         process.stdout.write('PACKAGED_OFFLINE_LAUNCHED_WAITING_WINDOW\n');
         const page = await desktop.firstWindow({ timeout: 30_000 });
@@ -820,8 +827,41 @@ async function main() {
         assert.equal(readiness.process.pid, child.pid);
         assert.equal(readiness.finalizationAuthority, false);
         assert.equal(readiness.window.visible, true);
-        // Actual separate setup must refuse a running installed application, before approval.
         const applicationProcessBefore = await installedProcessIdentity(child.pid, uid, installed);
+        const runtime = await desktop.evaluate(({ app, BrowserWindow }) => ({
+            packaged: app.isPackaged,
+            version: app.getVersion(),
+            rendererPID: BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
+        }));
+        assert.equal(runtime.packaged, true);
+        assert.equal(runtime.version, version);
+        assert.ok(Number.isSafeInteger(runtime.rendererPID) && runtime.rendererPID > 0);
+        const sandbox = await readFile(`/proc/${runtime.rendererPID}/status`, 'utf8');
+        assert.match(sandbox, /^NoNewPrivs:\s+1$/m);
+        assert.match(sandbox, /^Seccomp:\s+2$/m);
+        const installedExecutable = await artifactDigest(
+            path.join(installed, 'app/diagnostic-hub'),
+        );
+        const envelopeExecutable = await artifactDigest(
+            path.join(outputRoot, 'app/diagnostic-hub'),
+        );
+        assert.deepEqual(installedExecutable, envelopeExecutable);
+        offline = {
+            networkInterfaces: devices,
+            packaged: runtime.packaged,
+            version: runtime.version,
+            windowVisible: readiness.window.visible,
+            disconnected: true,
+            process: applicationProcessBefore,
+            rendererSandbox: { pid: runtime.rendererPID, noNewPrivs: 1, seccomp: 2 },
+            payload: {
+                installedExecutable,
+                envelopeExecutable,
+                installedAsar: installedPayload,
+                envelopeAsar: envelopePayload,
+            },
+        };
+        // Actual separate setup must refuse a running installed application, before approval.
         process.stdout.write('PACKAGED_OFFLINE_BUSY_REFUSAL_START\n');
         const refusal = spawnSync(
             '/usr/bin/python3',
@@ -875,8 +915,8 @@ async function main() {
         process.stdout.write('PACKAGED_OFFLINE_CLOSE_START\n');
         await desktop.close();
     }
-    assert.equal(child.exitCode, 0);
-    assert.equal(child.signalCode, null);
+    const applicationClose = await closed;
+    assert.deepEqual(applicationClose, { exitCode: 0, signal: null });
     process.stdout.write('PACKAGED_OFFLINE_LAUNCH_BUSY_REFUSAL_OBSERVED\n');
     // Observe independent process retirement before the single ordinary uninstall.
     // The product still performs its own complete activity and ownership checks.
@@ -898,6 +938,13 @@ async function main() {
     );
     assert.equal(retired.signal, null);
     assert.match(retired.stdout, /^PACKAGED_POST_CLOSE_INVENTORY_CLEAR$/m);
+    assert.ok(offline);
+    await mainCase(evidenceRoot, expected, 'offline-launch', {
+        kind: LINUX_FOLDER_CASES['linux-folder:offline-launch'],
+        archiveInput,
+        lineage,
+        effect: { ...offline, ...applicationClose, postCloseInventoryClear: true },
+    });
     assert.ok(busy);
     await mainCase(evidenceRoot, expected, 'busy-refusal', {
         kind: 'linux-native-folder-busy-refusal/v1',
@@ -905,7 +952,7 @@ async function main() {
         lineage,
         effect: {
             ...busy,
-            applicationClose: { exitCode: child.exitCode, signal: child.signalCode },
+            applicationClose,
             postCloseInventoryClear: true,
         },
     });

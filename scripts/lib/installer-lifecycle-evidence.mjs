@@ -213,7 +213,7 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             linuxFolderLineages.set(item.id, value.observation.lineage);
         observations.push({ caseId: item.id, status });
     }
-    for (const effect of ['busy-refusal', 'repair', 'remove']) {
+    for (const effect of ['offline-launch', 'busy-refusal', 'repair', 'remove']) {
         const witness = linuxFolderLineages.get('linux-folder:' + effect);
         if (!witness) continue;
         assert.ok(

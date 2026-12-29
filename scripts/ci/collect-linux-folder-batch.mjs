@@ -13,7 +13,7 @@ import {
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const packageName = 'Diagnostic-Hub-linux-x64.tar.gz';
 const scope = Object.freeze({
-    lifecycle: ['install', 'busy-refusal', 'remove'],
+    lifecycle: ['install', 'offline-launch', 'busy-refusal', 'remove'],
     repair: ['install', 'repair'],
 });
 

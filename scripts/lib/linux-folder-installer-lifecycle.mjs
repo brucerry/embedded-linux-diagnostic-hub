@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:install': 'linux-native-folder-install/v1',
+    'linux-folder:offline-launch': 'linux-native-folder-offline-launch/v1',
     'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
     'linux-folder:repair': 'linux-native-folder-pristine-repair/v1',
     'linux-folder:remove': 'linux-native-folder-remove/v1',
@@ -21,6 +22,13 @@ function inventory(value) {
     keys(value, ['files', 'bytes', 'sha256']);
     digest({ bytes: value.bytes, sha256: value.sha256 }, limit);
     assert.ok(Number.isSafeInteger(value.files) && value.files >= 2 && value.files <= 20000);
+}
+function installedProcess(process) {
+    keys(process, ['pid', 'uid', 'startTicks', 'ownedExecutable']);
+    assert.ok(Number.isSafeInteger(process.pid) && process.pid > 0);
+    assert.ok(Number.isSafeInteger(process.uid) && process.uid > 0);
+    assert.match(process.startTicks, /^[1-9][0-9]{0,19}$/);
+    assert.equal(process.ownedExecutable, true);
 }
 /** Closed semantics for one real native-folder test projection. Does not authenticate
  * producer, finalize active journal, cover AppImage or qualify the final release. */
@@ -78,6 +86,47 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
         assert.deepEqual(effect.installedInventory, lineage.inventory);
         return 'archive-envelope-and-complete-installed-inventory-consistent-unqualified';
     }
+    if (item.id === 'linux-folder:offline-launch') {
+        keys(effect, [
+            'exitCode',
+            'signal',
+            'networkInterfaces',
+            'packaged',
+            'version',
+            'windowVisible',
+            'disconnected',
+            'process',
+            'rendererSandbox',
+            'payload',
+            'postCloseInventoryClear',
+        ]);
+        assert.deepEqual(effect.networkInterfaces, ['lo']);
+        assert.equal(effect.packaged, true);
+        assert.equal(effect.version, expected.version);
+        assert.equal(effect.windowVisible, true);
+        assert.equal(effect.disconnected, true);
+        installedProcess(effect.process);
+        keys(effect.rendererSandbox, ['pid', 'noNewPrivs', 'seccomp']);
+        assert.ok(
+            Number.isSafeInteger(effect.rendererSandbox.pid) &&
+                effect.rendererSandbox.pid > 0 &&
+                effect.rendererSandbox.pid !== effect.process.pid,
+        );
+        assert.equal(effect.rendererSandbox.noNewPrivs, 1);
+        assert.equal(effect.rendererSandbox.seccomp, 2);
+        keys(effect.payload, [
+            'installedExecutable',
+            'envelopeExecutable',
+            'installedAsar',
+            'envelopeAsar',
+        ]);
+        for (const role of ['Executable', 'Asar']) {
+            digest(effect.payload['installed' + role], limit);
+            assert.deepEqual(effect.payload['installed' + role], effect.payload['envelope' + role]);
+        }
+        assert.equal(effect.postCloseInventoryClear, true);
+        return 'offline-sandboxed-folder-launch-and-closure-consistent-unqualified';
+    }
     if (item.id === 'linux-folder:busy-refusal') {
         keys(effect, [
             'exitCode',
@@ -97,13 +146,8 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
         ]);
         assert.equal(effect.installerExitCode, 78);
         assert.equal(effect.confirmationSubmitted, false);
-        for (const process of [effect.applicationProcessBefore, effect.applicationProcessAfter]) {
-            keys(process, ['pid', 'uid', 'startTicks', 'ownedExecutable']);
-            assert.ok(Number.isSafeInteger(process.pid) && process.pid > 0);
-            assert.ok(Number.isSafeInteger(process.uid) && process.uid > 0);
-            assert.match(process.startTicks, /^[1-9][0-9]{0,19}$/);
-            assert.equal(process.ownedExecutable, true);
-        }
+        installedProcess(effect.applicationProcessBefore);
+        installedProcess(effect.applicationProcessAfter);
         assert.deepEqual(effect.applicationProcessAfter, effect.applicationProcessBefore);
         keys(effect.applicationClose, ['exitCode', 'signal']);
         assert.equal(effect.applicationClose.exitCode, 0);
