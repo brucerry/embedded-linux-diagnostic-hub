@@ -12,6 +12,13 @@ import {
     validateWindowsPayloadPackage,
 } from './lib/windows-setup-release.mjs';
 import { renderSetupPresentationNSIS } from '../shared/setup-presentation';
+import {
+    WINDOWS_SETUP_NATIVE_EXE,
+    WINDOWS_SETUP_NATIVE_PATH,
+    WINDOWS_SETUP_NATIVE_SHA_SWITCH,
+} from '../shared/windows-setup-native';
+import { buildWindowsSetupNative, windowsSetupNativeFile } from './lib/windows-setup-native-build';
+import { mkdtempDisposableSync } from 'node:fs';
 import { readFile, writeFile, lstat, realpath, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -75,6 +82,11 @@ await verifyDesktopPackageBundles({
     readBuild: (file) => readFile(file),
     readPackaged: (file) => extractFile(path.join(root, 'resources', 'app.asar'), file),
 });
+await mkdir(path.dirname(output), { recursive: true });
+using nativeStage = mkdtempDisposableSync(
+    path.join(path.dirname(output), '.windows-setup-native-'),
+);
+const native = buildWindowsSetupNative(nativeStage.path);
 
 const manifest = validateInstallationManifest({
     schemaVersion: 1,
@@ -85,11 +97,18 @@ const manifest = validateInstallationManifest({
     version,
     sourceCommit,
     entryPoint: 'Diagnostic Hub.exe',
-    files,
+    files: [
+        ...files,
+        {
+            kind: 'file',
+            path: WINDOWS_SETUP_NATIVE_PATH,
+            bytes: native.bytes,
+            sha256: native.sha256,
+        },
+    ],
 });
 const payloadDescriptor = JSON.stringify(manifest, null, 2);
 const ownDescriptor = await writeSetupPayloadDescriptor(root, SETUP_PAYLOAD, payloadDescriptor);
-await mkdir(path.dirname(output), { recursive: true });
 const presentationInclude = path.join(path.dirname(output), 'setup-action-presentation.nsh');
 await writeFile(presentationInclude, renderSetupPresentationNSIS(), { flag: 'wx' });
 const compiler = await tooling.getMakeNsisPath();
@@ -97,6 +116,10 @@ const args = [
     '/V3',
     '/WX',
     '/DACTION_PRESENTATION=' + presentationInclude,
+    '/DHUB_NATIVE_FILE=' + native.file,
+    '/DHUB_NATIVE_NAME=' + WINDOWS_SETUP_NATIVE_EXE,
+    '/DHUB_NATIVE_SHA256=' + native.sha256,
+    '/DHUB_NATIVE_SHA_SWITCH=' + WINDOWS_SETUP_NATIVE_SHA_SWITCH,
     '/DPAYLOAD_DIR=' + root,
     '/DSETUP_OUT=' + output,
     '/DAPP_VERSION=' + version,
@@ -104,6 +127,8 @@ const args = [
     path.resolve('build/windows-setup.nsi'),
 ];
 await revalidateWindowsSetupInput(root, initialInventory, { reservedNames, ownDescriptor });
+if (windowsSetupNativeFile(native.file).sha256 !== native.sha256)
+    throw Error('Windows Setup helper changed before packaging.');
 await new Promise<void>((resolve, reject) => {
     const child = spawn(compiler.path, args, {
         env: { ...process.env, ...compiler.env },
@@ -116,6 +141,8 @@ await new Promise<void>((resolve, reject) => {
         code === 0 ? resolve() : reject(Error('NSIS compiler exited ' + code)),
     );
 });
+if (windowsSetupNativeFile(native.file).sha256 !== native.sha256)
+    throw Error('Windows Setup helper changed while packaging.');
 const payloadManifestSHA256 = createHash('sha256').update(payloadDescriptor).digest('hex');
 const { info, descriptor } = await writeWindowsSetupInfo(output, {
     version,
@@ -130,8 +157,8 @@ console.log(
         payloadManifestSHA256,
         version,
         sourceCommit,
-        payloadFiles: files.length,
-        payloadBytes: bytes,
+        payloadFiles: manifest.files.length,
+        payloadBytes: bytes + native.bytes,
         published: false,
         publisherSignature: 'not claimed',
     }),

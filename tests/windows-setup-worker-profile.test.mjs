@@ -18,6 +18,9 @@ test('both NSIS modes run their worker bootstrap inside the private extraction',
     assert.ok(
         rows[0].includes(String.raw`--request=$\"$HubRequest$\" --response=$\"$HubResponse$\"`),
     );
+    assert.ok(rows[0].includes('--${HUB_NATIVE_SHA_SWITCH}=${HUB_NATIVE_SHA256}'));
+    assert.ok(nsi.indexOf('kernel32::CreateFileW') < nsi.indexOf(rows[0]));
+    assert.ok(nsi.indexOf(rows[0]) < nsi.indexOf('kernel32::CloseHandle', nsi.indexOf(rows[0])));
     assert.match(nsi, /!insertmacro WorkerFunctions ""\n!insertmacro WorkerFunctions "un\."/);
     assert.match(
         nsi,

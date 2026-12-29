@@ -38,6 +38,10 @@ users do not need `win-unpacked/` or Node.js. Its manifest requests user privile
 signing must be checked on Windows; an unsigned build can show a publisher warning. Per-user
 extraction and trusted SSH storage require writable host directories.
 
+Run `npm run package:win-setup` on native Windows x64 with the MSVC x64 build tools and Windows SDK
+installed. Setup builds its read-only native helper, records it in the payload manifest, and
+verifies its bytes before running it.
+
 ### Linux
 
 ```sh

@@ -188,11 +188,24 @@ Function ${PREFIX}ExtractWorker
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\payload"
   File /r "${PAYLOAD_DIR}\*"
+  SetOutPath "$PLUGINSDIR\payload\resources"
+  File "/oname=${HUB_NATIVE_NAME}" "${HUB_NATIVE_FILE}"
+  SetOutPath "$PLUGINSDIR\payload"
   StrCpy $HubRequest "$PLUGINSDIR\setup-request.ini"
   StrCpy $HubResponse "$PLUGINSDIR\setup-response.ini"
 FunctionEnd
 
 Function ${PREFIX}CallWorker
+  Push $2
+  ; Keep this extracted helper read-shared across the whole worker lifetime.
+  ; The worker independently verifies the SHA-256 compiled into this installer.
+  System::Call 'kernel32::CreateFileW(w "$PLUGINSDIR\payload\resources\${HUB_NATIVE_NAME}", i 0x80000000, i 1, p 0, i 3, i 0x00200080, p 0) p.r2'
+  ${If} $2 == -1
+    Pop $2
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not open its verified Windows helper."
+    StrCpy $0 "failed"
+    Return
+  ${EndIf}
   FileOpen $0 "$HubRequest" w
   FileWriteUTF16LE /BOM $0 "[setup]$\r$\n"
   FileClose $0
@@ -207,7 +220,18 @@ Function ${PREFIX}CallWorker
   System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
   ; Electron chooses its native data path before the worker JavaScript starts.
   ; Keep that bootstrap profile in this installer instance, outside the payload.
-  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\"' $0
+  ClearErrors
+  ExecWait '$\"$PLUGINSDIR\payload\Diagnostic Hub.exe$\" --user-data-dir=$\"$PLUGINSDIR\hub-worker-bootstrap$\" --diagnostic-hub-setup-worker --request=$\"$HubRequest$\" --response=$\"$HubResponse$\" --${HUB_NATIVE_SHA_SWITCH}=${HUB_NATIVE_SHA256}' $0
+  ${If} ${Errors}
+    StrCpy $0 1
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p r2) i.r2'
+  ${If} $2 == 0
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not release its Windows helper."
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+  Pop $2
   ReadINIStr $1 "$HubResponse" setup ok
   ReadINIStr $HubResultText "$HubResponse" setup message
   ${If} $0 != 0

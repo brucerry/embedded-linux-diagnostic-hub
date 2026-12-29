@@ -12,6 +12,8 @@ import { matchesSetupSuccessor, type NativeSetupWindow } from './setup-successor
 import { setupChannel } from './setup-channel';
 import { windowsPowerShellPath } from './windows-powershell';
 import { matchesWindowsSetupOwnerCreation, windowsSetupSelfOwner } from './windows-setup-owner';
+import { windowsSetupNative } from './windows-setup-native';
+import { WINDOWS_SETUP_NATIVE_SHA_SWITCH } from '../shared/windows-setup-native';
 import type { App, Shell, Dialog } from 'electron';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -32,9 +34,7 @@ const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 type SetupPowerShellOperation =
     | 'privilege check'
     | 'setup owner check'
-    | 'running process check'
     | 'successor window check'
-    | 'uninstall registration read'
     | 'uninstall registration write'
     | 'uninstall registration removal';
 const ps = (operation: SetupPowerShellOperation, script: string) => {
@@ -44,8 +44,6 @@ const ps = (operation: SetupPowerShellOperation, script: string) => {
         !physicalFS.statSync(executable).isFile()
     )
         throw Error('Windows PowerShell executable is unavailable or invalid.');
-    // Opening the user hive can take longer on a fresh standard account.
-    const timeout = operation === 'uninstall registration read' ? 30000 : 15000;
     try {
         return execFileSync(
             executable,
@@ -56,7 +54,7 @@ const ps = (operation: SetupPowerShellOperation, script: string) => {
                 "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding;" +
                     script,
             ],
-            { encoding: 'utf8', windowsHide: true, timeout },
+            { encoding: 'utf8', windowsHide: true, timeout: 15000 },
         ).trim();
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ETIMEDOUT')
@@ -102,16 +100,6 @@ function identity(pid: number, includeWindow = false) {
     if (result !== null && (result.pid !== pid || !result.executable || !result.createdAt))
         throw Error('Cannot attest setup process.');
     return result;
-}
-function readRegistration(id: string) {
-    return JSON.parse(
-        ps(
-            'uninstall registration read',
-            '$owned=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(' +
-                quote(key(id)) +
-                ');if(!$owned){Write-Output null;exit 0};$values=@{};foreach($name in $owned.GetValueNames()){$values[$name]=[string]$owned.GetValue($name)};$owned.Close();ConvertTo-Json -InputObject $values -Compress;exit 0',
-        ),
-    ) as Record<string, string> | null;
 }
 async function currentFile(file: string) {
     try {
@@ -278,6 +266,11 @@ export async function setupWorkerMain(
         );
         if (elevated.toLowerCase() !== 'false')
             throw Error('Run setup as your ordinary user, without administrator elevation.');
+        const sourceRoot = path.dirname(process.execPath);
+        const native = await windowsSetupNative(
+            sourceRoot,
+            app.commandLine.getSwitchValue(WINDOWS_SETUP_NATIVE_SHA_SWITCH),
+        );
         const appData = await realpath(app.getPath('appData')),
             home = await realpath(app.getPath('home')),
             desktop = app.getPath('desktop');
@@ -338,7 +331,7 @@ export async function setupWorkerMain(
                     if (hash === item.sha256) await unlinkOwnedFile(item.path);
                     else if (hash) warnings.push('A customized shortcut was retained.');
                 } else {
-                    const current = readRegistration(id);
+                    const current = await native.registration(id);
                     if (
                         current &&
                         Object.keys(current).length === Object.keys(item.values!).length &&
@@ -368,29 +361,13 @@ export async function setupWorkerMain(
             }
         };
         const context: SetupContext = {
-            sourceRoot: path.dirname(process.execPath),
+            sourceRoot,
             home,
             appData,
             version: app.getVersion(),
             platform: process.platform,
             arch: process.arch,
-            busy: async (root) => {
-                const items = JSON.parse(
-                    ps(
-                        'running process check',
-                        '$owned=@(Get-CimInstance Win32_Process -Filter ' +
-                            quote("Name='Diagnostic Hub.exe'") +
-                            ' | Select-Object ProcessId,ExecutablePath);ConvertTo-Json -InputObject $owned -Compress;exit 0',
-                    ),
-                ) as { ProcessId: number; ExecutablePath: string | null }[];
-                if (items.some((item) => !item.ExecutablePath))
-                    throw Error(
-                        'A Diagnostic Hub process cannot be inspected; close it before setup.',
-                    );
-                return items.some((item) =>
-                    same(item.ExecutablePath!, path.join(root, 'Diagnostic Hub.exe')),
-                );
-            },
+            busy: native.runningAt,
             ownerAlive: async (owner) => {
                 const current = identity(owner.pid);
                 return Boolean(
@@ -473,9 +450,11 @@ export async function setupWorkerMain(
                     });
                     await save([...owned]);
                 }
-                const existing = readRegistration(id);
+                const existing = await native.registration(id);
                 if (existing && existing.InstallLocation !== root)
                     throw Error('The user uninstall registration belongs to a different location.');
+                if (existing && Object.values(existing).includes(null))
+                    throw Error('The user uninstall registration contains modified value types.');
                 const values = {
                     DisplayName: 'Diagnostic Hub ' + version + ' (' + id.slice(0, 8) + ')',
                     DisplayVersion: version,
