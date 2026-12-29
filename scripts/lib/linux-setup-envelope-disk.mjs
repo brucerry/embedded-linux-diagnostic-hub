@@ -1,7 +1,6 @@
-import nativeFS from 'node:fs/promises';
-import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { physicalFS } from '../../electron/physical-fs.ts';
 import {
     validateLinuxReviewCapability,
     assertLinuxReviewManifestEntry,
@@ -17,6 +16,7 @@ import {
 } from './linux-release-observation.mts';
 
 const owners = new Set(); // Retain allocated paths/handles on uncertainty; no automatic cleanup.
+const { constants, promises: nativeFS } = physicalFS;
 const identityKeys = ['dev', 'ino', 'uid', 'mode', 'nlink', 'size', 'mtimeMs', 'ctimeMs'];
 /** Number Stats can establish identity only in the exactly representable integer domain. */
 export function checkedLinuxEnvelopeIdentity(stat) {

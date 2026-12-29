@@ -451,6 +451,7 @@ export async function linuxSetupBootstrapEntry(args: string[]) {
             () => prepareLinuxPermanentEnvelope(input, disk),
             (value) => {
                 if (value.status === 'prepared-install-envelope') state.envelopeComplete = true;
+                else if ('stage' in value) state.stage = `preparing-${value.stage}`;
             },
         );
         need(prepared.status === 'prepared-install-envelope', 'LINUX_BOOTSTRAP_PREPARE_RETAINED');
