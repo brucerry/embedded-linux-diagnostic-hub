@@ -253,6 +253,8 @@ function createBackend(
         key: 'dh-linux-' + hash(plan.host.uid + '\0' + plan.root),
     };
     let menuPaths = plan.menu ? linuxMenuPaths(plan, work) : null;
+    const admitsRetainedMenu = () =>
+        plan.host.managedAppImage === true && plan.menu?.selected === true;
     const state = {
         failed: false,
         code: 'UNSTARTED',
@@ -915,7 +917,7 @@ function createBackend(
             );
             if (
                 archives.length > MAX_LINUX_RETAINED_GENERATIONS ||
-                (archives.length && (!completed || menuPaths))
+                (archives.length && (!completed || (menuPaths && !admitsRetainedMenu())))
             )
                 fail('NATIVE_RETAINED_HISTORY');
             const unordered: LinuxRetainedGeneration[] = archives.map((name) => {
@@ -964,7 +966,7 @@ function createBackend(
                 journal.previousSHA256 !== null
             ) {
                 if (
-                    menuPaths ||
+                    (menuPaths && !admitsRetainedMenu()) ||
                     lineage.length >= MAX_LINUX_RETAINED_GENERATIONS ||
                     !journalOriginal
                 )
@@ -2447,7 +2449,7 @@ function createBackend(
                             (journal.phase !== 'candidate-active' ||
                                 (journal.previousSHA256 === null
                                     ? Boolean(maybeStat(work + '/completed-journal.json'))
-                                    : Boolean(plan.menu) ||
+                                    : (Boolean(plan.menu) && !admitsRetainedMenu()) ||
                                       !maybeStat(work + '/completed-journal.json'))))
                     )
                         transactionId = journal.transactionId;

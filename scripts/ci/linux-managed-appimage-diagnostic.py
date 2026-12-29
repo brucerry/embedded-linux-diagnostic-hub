@@ -615,11 +615,11 @@ def launch_and_refuse(home, source, installed, evidence):
                 wait_for_group_exit(live.pid, timeout=2)
 
 
-def check_replacement(home, original_source, successor_source, before, evidence):
+def check_replacement(home, original_source, successor_source, before, evidence, archived=None):
     after = current_payload(home, successor_source)
     require(after['installationId'] == before['installationId'] and
             after['transactionId'] != before['transactionId'] and after['root'] != before['root'] and
-            bytes_identity(after['menu']) == bytes_identity(before['menu']),
+            after['menu'] == before['menu'],
             'Replacement did not preserve installation UUID and the same desktop integration')
     work = maintenance(home)
     sealed = work / f"previous-{after['transactionId']}"
@@ -634,13 +634,25 @@ def check_replacement(home, original_source, successor_source, before, evidence)
             journal['installationId'] == after['installationId'] and
             journal['transactionId'] == after['transactionId'], 'Replacement journal does not match readback')
     completed, completed_info = read_json(work / 'completed-journal.json', 8192)
+    initial = before if archived is None else archived['retainedPrevious']
     require(completed['phase'] == 'candidate-active' and completed['previousSHA256'] is None and
-            completed['root'] == journal['root'] and completed['installationId'] == before['installationId'] and
-            completed['transactionId'] == before['transactionId'] and
-            completed['candidateSHA256'] == before['manifest']['sha256'],
+            completed['root'] == journal['root'] and completed['installationId'] == initial['installationId'] and
+            completed['transactionId'] == initial['transactionId'] and
+            completed['candidateSHA256'] == initial['manifest']['sha256'],
             'Completed initial journal does not match the retained app')
     evidence.update({'active': after, 'retainedPrevious': prior, 'journal': journal_info,
                      'completedJournal': completed_info})
+    if archived is not None:
+        transaction = archived['active']['transactionId']
+        directory_name = f'previous-{transaction}'
+        journal_name = f'retained-journal-{transaction}.json'
+        body = current_payload(home, original_source, work / directory_name)
+        journal_identity = observed(work / journal_name, 8192, os.getuid())[0]
+        require(body == initial and journal_identity == archived['journal'] and
+                completed_info == archived['completedJournal'],
+                'Archiving the original repair changed a predecessor or journal')
+        evidence['archivedPrevious'] = {'directory': directory_name, 'journalName': journal_name,
+                                        'payload': body, 'journal': journal_identity}
 
 
 def remove_replacement(home, original_source, successor_source, replacement, preservation, label):
@@ -649,8 +661,12 @@ def remove_replacement(home, original_source, successor_source, replacement, pre
     work = maintenance(home)
     archive = Path(f'{work}-uninstall') / 'original-maintenance'
     previous = 'previous-' + replacement['active']['transactionId']
+    expected = {'journal.json', 'completed-journal.json', previous}
+    archived = replacement.get('archivedPrevious')
+    if archived is not None:
+        expected.update((archived['directory'], archived['journalName']))
     require(not os.path.lexists(home / 'installed') and not os.path.lexists(work) and
-            set(os.listdir(archive)) == {'journal.json', 'completed-journal.json', previous},
+            set(os.listdir(archive)) == expected,
             'Replacement removal left the current payload or changed the retained inventory')
     prior = current_payload(home, original_source, archive / previous, menu_present=False)
     require(prior == {**replacement['retainedPrevious'], 'menu': None} and
@@ -663,6 +679,12 @@ def remove_replacement(home, original_source, successor_source, replacement, pre
             'Replacement removal did not complete its durable state')
     report.update({'currentAbsent': True, 'ownedMenuAbsent': True, 'retainedPrevious': prior,
                    'journalsPreserved': True, 'progress': state, 'preservation': check_sentinels(preservation)})
+    if archived is not None:
+        body = current_payload(home, original_source, archive / archived['directory'], menu_present=False)
+        require(body == {**archived['payload'], 'menu': None} and
+                observed(archive / archived['journalName'], 8192, os.getuid())[0] == archived['journal'],
+                'Earlier AppImage or archived repair journal changed during removal')
+        report['archivedPrevious'] = {**archived, 'payload': body}
 
 
 def inspect_host(args):
@@ -761,8 +783,12 @@ def run(args, receipt):
         run_setup(upgrade, predecessor, 'install', 'predecessor', update['initialInstall'])
         update['prior'] = prior = current_payload(upgrade, predecessor)
         preservation = add_sentinels(upgrade, prior['installationId'])
+        update['predecessorRepair'] = predecessor_repair = {}
+        run_setup(upgrade, predecessor, 'repair', 'predecessor-repair', predecessor_repair)
+        check_replacement(upgrade, predecessor, predecessor, prior, predecessor_repair)
+        predecessor_repair['preservation'] = check_sentinels(preservation)
         run_setup(upgrade, successor, 'update', 'update', update)
-        check_replacement(upgrade, predecessor, successor, prior, update)
+        check_replacement(upgrade, predecessor, successor, predecessor_repair['active'], update, predecessor_repair)
         update['preservation'] = check_sentinels(preservation)
         remove_replacement(upgrade, predecessor, successor, update, preservation, 'uninstall-after-update')
     else:

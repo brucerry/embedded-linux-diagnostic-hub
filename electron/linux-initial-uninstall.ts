@@ -48,7 +48,7 @@ type Snapshot = {
     originals: { path: string; base64: string; sha256: string }[];
     /** Historical published cleanup stays external and immutable; this never deletes it. */
     confirmedCleanup?: ConfirmedLedger & { parent?: ConfirmedLedger };
-    /** Retained AppImage predecessor and its journals move with original maintenance. */
+    /** Retained AppImage predecessors and their journals move with original maintenance. */
     replacement?: Entry[];
 };
 type Progress = {
@@ -162,6 +162,8 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
     const current = view.root,
         previous = view.previous,
         completed = view.history?.completed?.journal,
+        lineage = view.history?.lineage ?? [],
+        predecessor = lineage.at(-1)?.journal ?? completed,
         { journal } = originalJournal(view);
     const replacement = Boolean(
         configuration.host.managedAppImage &&
@@ -172,9 +174,10 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
         !view.history?.cleanup &&
         completed.phase === 'candidate-active' &&
         completed.previousSHA256 === null &&
-        completed.transactionId === previous.transactionId &&
+        lineage.every((generation) => generation.archived) &&
+        predecessor?.transactionId === previous.transactionId &&
         previous.transactionId !== current.transactionId &&
-        completed.candidateSHA256 === previous.verifiedManifestSHA256 &&
+        predecessor.candidateSHA256 === previous.verifiedManifestSHA256 &&
         journal.previousSHA256 === previous.verifiedManifestSHA256,
     );
     const menu = Boolean(configuration.menu || current?.menu);
@@ -196,8 +199,8 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
                 (journal.menu.action !== 'unchanged' ||
                     !sameLinuxMenu(journal.menu.beforeFile, view.menu.current) ||
                     !sameLinuxMenu(previous!.menu, current.menu) ||
-                    completed!.menu?.phase !== 'applied' ||
-                    !sameLinuxMenu(completed!.menu.after, current.menu))))
+                    predecessor!.menu?.phase !== 'applied' ||
+                    !sameLinuxMenu(predecessor!.menu.after, current.menu))))
     )
         throw Error('LINUX_UNINSTALL_MENU_REVIEW_REQUIRED');
     if (
@@ -210,7 +213,7 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
         (view.journal
             ? Boolean(completed) && !replacement
             : view.history?.journalOriginal !== null) ||
-        view.history?.lineage?.length
+        (lineage.length && !replacement)
     )
         throw Error('LINUX_UNINSTALL_INITIAL_NO_MENU_REQUIRED');
     if (journal.phase === 'candidate-confirmed') {
@@ -265,24 +268,36 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
 }
 
 function replacementFiles(view: LinuxModelView) {
-    const previous = view.previous!,
-        name = 'previous-' + view.journal!.transactionId;
-    const expected = new Map<string, { bytes?: number; sha256?: string }>([[name, {}]]);
-    for (const file of metadata) expected.set(name + '/' + file, {});
-    expected.set(name + '/' + INSTALLATION_MANIFEST, { sha256: previous.verifiedManifestSHA256 });
-    for (const file of previous.manifest.files) {
-        if (file.kind !== 'file') throw Error('LINUX_UNINSTALL_REPLACEMENT_FILES');
-        expected.set(name + '/' + file.path, { bytes: file.bytes, sha256: file.sha256 });
+    const lineage = view.history!.lineage ?? [],
+        predecessors = new Map(
+            lineage.map(({ journal, previous }) => ['previous-' + journal.transactionId, previous]),
+        );
+    predecessors.set('previous-' + view.journal!.transactionId, view.previous!);
+    const expected = new Map<string, { bytes?: number; sha256?: string }>();
+    for (const [name, previous] of predecessors) {
+        expected.set(name, {});
+        for (const file of metadata) expected.set(name + '/' + file, {});
+        expected.set(name + '/' + INSTALLATION_MANIFEST, {
+            sha256: previous.verifiedManifestSHA256,
+        });
+        for (const file of previous.manifest.files) {
+            if (file.kind !== 'file') throw Error('LINUX_UNINSTALL_REPLACEMENT_FILES');
+            expected.set(name + '/' + file.path, { bytes: file.bytes, sha256: file.sha256 });
+        }
     }
+    const journals = lineage.map(
+        (item) => ['retained-journal-' + item.journal.transactionId + '.json', item] as const,
+    );
     for (const [filename, journal] of [
         ['journal.json', view.history!.journalOriginal!],
         ['completed-journal.json', view.history!.completed!],
+        ...journals,
     ] as const)
         expected.set(filename, {
             bytes: Buffer.from(journal.base64, 'base64').length,
             sha256: journal.sha256,
         });
-    return { name, expected };
+    return { predecessors, expected };
 }
 
 function checkOwnership(payload: LinuxModelPayload, input: unknown) {
@@ -380,8 +395,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         return { value, raw };
     };
     const replacementShape = (snapshot: Snapshot) => {
-        const { name, expected } = replacementFiles(snapshot.initial),
-            previous = snapshot.initial.previous!;
+        const { predecessors, expected } = replacementFiles(snapshot.initial);
         if (!Array.isArray(snapshot.replacement) || snapshot.replacement.length !== expected.size)
             throw Error('LINUX_UNINSTALL_REPLACEMENT_INVENTORY');
         const inodes = new Set(
@@ -392,7 +406,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             ].map((item) => item.dev + ':' + item.ino),
         );
         for (const item of snapshot.replacement) {
-            const directory = item.path === name,
+            const previous = predecessors.get(item.path),
                 known = expected.get(item.path),
                 key = item.dev + ':' + item.ino;
             fields(item, [
@@ -402,11 +416,11 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                 'ino',
                 'uid',
                 'mode',
-                ...(directory ? [] : ['bytes', 'sha256']),
+                ...(previous ? [] : ['bytes', 'sha256']),
             ]);
             if (
                 !known ||
-                item.kind !== (directory ? 'directory' : 'file') ||
+                item.kind !== (previous ? 'directory' : 'file') ||
                 !Number.isSafeInteger(item.dev) ||
                 item.dev !== snapshot.maintenance.dev ||
                 !Number.isSafeInteger(item.ino) ||
@@ -415,7 +429,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                 item.uid !== configuration.host.uid ||
                 !Number.isInteger(item.mode) ||
                 (item.mode & 0o7022) !== 0 ||
-                (directory
+                (previous
                     ? item.mode !== 0o40700 ||
                       item.ino !== previous.identity.ino ||
                       item.dev !== previous.identity.dev
@@ -930,44 +944,54 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             throw Error('LINUX_UNINSTALL_BUSY_OR_UNKNOWN');
     };
     const replacementReadback = (snapshot: Snapshot, directory: string, hashes: boolean) => {
-        const { name, expected } = replacementFiles(snapshot.initial),
-            predecessor = directory + '/' + name;
-        const top = [...expected.keys()].filter((file) => !file.includes('/')).sort(),
-            children = [...expected.keys()]
-                .filter((file) => file.startsWith(name + '/'))
-                .map((file) => file.slice(name.length + 1))
-                .sort();
-        if (
-            JSON.stringify(io.names(directory, top.length)) !== JSON.stringify(top) ||
-            JSON.stringify(io.names(predecessor, children.length)) !== JSON.stringify(children)
-        )
-            throw Error('LINUX_UNINSTALL_REPLACEMENT_FOREIGN_CONTENT');
+        const { predecessors, expected } = replacementFiles(snapshot.initial);
+        const exactNames = (parent: string, files: string[]) => {
+            if (JSON.stringify(io.names(parent, files.length)) !== JSON.stringify(files.sort()))
+                throw Error('LINUX_UNINSTALL_REPLACEMENT_FOREIGN_CONTENT');
+        };
+        const names = [...expected.keys()];
+        exactNames(
+            directory,
+            names.filter((file) => !file.includes('/')),
+        );
+        for (const [name, previous] of predecessors) {
+            const predecessor = directory + '/' + name;
+            exactNames(
+                predecessor,
+                names
+                    .filter((file) => file.startsWith(name + '/'))
+                    .map((file) => file.slice(name.length + 1)),
+            );
+            if (hashes) {
+                const read = (file: string) =>
+                    JSON.parse(
+                        new TextDecoder('utf-8', { fatal: true }).decode(
+                            io.read(
+                                predecessor + '/' + file,
+                                MAX_INSTALLATION_MANIFEST_BYTES,
+                                false,
+                            ),
+                        ),
+                    );
+                const record = validateInstallationRecord(read(INSTALLATION_RECORD));
+                if (
+                    record.profile !== 'dedicated' ||
+                    record.installationId !== previous.installationId ||
+                    record.manifestSHA256 !== previous.verifiedManifestSHA256
+                )
+                    throw Error('LINUX_UNINSTALL_REPLACEMENT_RECORD');
+                checkOwnership(previous, read(SETUP_OWNER));
+            }
+        }
         for (const item of snapshot.replacement!)
             checkItem(directory + '/' + item.path, item, hashes || (item.bytes ?? 0) <= 8192);
-        if (hashes) {
-            const read = (file: string) =>
-                JSON.parse(
-                    new TextDecoder('utf-8', { fatal: true }).decode(
-                        io.read(predecessor + '/' + file, MAX_INSTALLATION_MANIFEST_BYTES, false),
-                    ),
-                );
-            const record = validateInstallationRecord(read(INSTALLATION_RECORD)),
-                previous = snapshot.initial.previous!;
-            if (
-                record.profile !== 'dedicated' ||
-                record.installationId !== previous.installationId ||
-                record.manifestSHA256 !== previous.verifiedManifestSHA256
-            )
-                throw Error('LINUX_UNINSTALL_REPLACEMENT_RECORD');
-            checkOwnership(previous, read(SETUP_OWNER));
-        }
     };
     const captureReplacement = (view: LinuxModelView) => {
-        const { name, expected } = replacementFiles(view);
+        const { predecessors, expected } = replacementFiles(view);
         return [...expected.keys()].sort().map((file) => {
             const selected = work + '/' + file,
                 info = io.stat(selected);
-            if (file === name) return entry(file, info, 'directory');
+            if (predecessors.has(file)) return entry(file, info, 'directory');
             const limit = expected.get(file)!.bytes ?? MAX_INSTALLATION_MANIFEST_BYTES;
             if (!Number.isSafeInteger(info.size) || info.size < 1 || info.size > limit)
                 throw Error('LINUX_UNINSTALL_REPLACEMENT_ENTRY');
@@ -1206,8 +1230,12 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         const maintenanceDirectory = old ? work : savedMaintenance;
         checkItem(maintenanceDirectory, saved.value.maintenance, false);
         if (saved.value.replacement) {
-            const { name } = replacementFiles(saved.value.initial);
-            activity([payload, disposal, maintenanceDirectory + '/' + name]);
+            const { predecessors } = replacementFiles(saved.value.initial);
+            activity([
+                payload,
+                disposal,
+                ...[...predecessors.keys()].map((name) => maintenanceDirectory + '/' + name),
+            ]);
             replacementReadback(saved.value, maintenanceDirectory, hashes);
         } else {
             const original = originalJournal(saved.value.initial);
@@ -1301,7 +1329,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                 (review.snapshot.confirmedCleanup
                     ? 'Its predecessor cleanup is complete and published. The external cleanup ledger and original transaction records are retained. '
                     : review.snapshot.replacement
-                      ? 'The prior AppImage and original journals are kept together in the removal records. '
+                      ? 'The prior AppImages and original journals are kept together in the removal records. '
                       : 'Original transaction records are retained, including any completed initial Finalize journal. ') +
                 'Prior recovery payloads are not removed.'
             );

@@ -566,6 +566,84 @@ test('managed removal can resume after the original maintenance directory was mo
     }
 });
 
+test('managed AppImage can repair, update and remove in one root while retaining both predecessors', async () => {
+    const { f, profile, ownedMenu, before } = await managedReplacement('repair', true),
+        workTree = work(f),
+        menu = f.node(ownedMenu),
+        firstPrevious = snapshot(f, before),
+        repaired = snapshot(f, f.plan.root),
+        repairJournal = f.node(workTree + '/journal.json'),
+        repairTransaction = json(f, workTree + '/journal.json').transactionId;
+    managedSource(f, '0.6.1', 'C'.repeat(128));
+    assert.equal((await f.run('update', true)).status, 'finished');
+    assert.equal(f.node(ownedMenu), menu);
+    const archiveName = 'retained-journal-' + repairTransaction + '.json',
+        archivedJournal = f.node(workTree + '/' + archiveName),
+        secondPrevious =
+            workTree + '/previous-' + json(f, workTree + '/journal.json').transactionId;
+    assert.equal(archivedJournal, repairJournal);
+    preserved(f, firstPrevious);
+    for (const [name, value] of repaired)
+        assert.equal(
+            bytes(f, secondPrevious + name.slice(f.plan.root.length)).toString('base64'),
+            value,
+        );
+    assert.equal(bytes(f, f.plan.root + '/' + image).toString(), 'C'.repeat(128));
+    const history = snapshot(f, workTree);
+    assert.equal((await f.run('uninstall-current', true)).status, 'current-payload-removed');
+    const retained = workTree + '-uninstall/original-maintenance';
+    assert.equal(f.node(retained + '/' + archiveName), archivedJournal);
+    for (const [name, value] of history)
+        assert.equal(bytes(f, retained + name.slice(workTree.length)).toString('base64'), value);
+    assert.equal(f.nodes.has(f.plan.root), false);
+    assert.equal(f.nodes.has(ownedMenu), false);
+    assert.equal(bytes(f, profile).toString(), 'profile remains owned');
+});
+
+test('managed AppImage lineage refuses shortcut deselection or an equivalent replacement inode before mutation', async () => {
+    for (const deselect of [false, true]) {
+        const { f, ownedMenu } = await managedReplacement('repair', true),
+            workTree = work(f),
+            originalHistory = snapshot(f, workTree);
+        managedSource(f, '0.6.1', 'C'.repeat(128));
+        if (deselect) f.reply.menu = false;
+        else f.file(ownedMenu, bytes(f, ownedMenu).toString(), 0o644);
+        const callCount = f.calls.length;
+        assert.equal((await f.run('update', !deselect)).status, 'retained-unknown');
+        assert.equal(f.calls.slice(callCount).some(mutation), false);
+        preserved(f, originalHistory);
+        assert.equal(bytes(f, f.plan.root + '/' + image).toString(), 'A'.repeat(128));
+    }
+});
+
+test('managed AppImage can continue an acknowledged lineage handoff after interruption', async () => {
+    const { f, before, ownedMenu } = await managedReplacement('repair', true),
+        workTree = work(f),
+        firstPrevious = snapshot(f, before),
+        menu = f.node(ownedMenu),
+        journal = f.node(workTree + '/journal.json'),
+        archived =
+            workTree +
+            '/retained-journal-' +
+            json(f, workTree + '/journal.json').transactionId +
+            '.json';
+    managedSource(f, '0.6.1', 'C'.repeat(128));
+    f.afterMove = (from: string, to: string) => {
+        if (from === workTree + '/journal.json' && to === archived)
+            throw Error('interrupted after journal handoff');
+    };
+    assert.equal((await f.run('update', true)).status, 'retained-unknown');
+    assert.equal(f.nodes.has(workTree + '/journal.json'), false);
+    assert.equal(f.node(archived), journal);
+    for (const socket of f.sockets) socket.listening = false;
+    f.afterMove = undefined;
+    assert.equal((await f.run('update', true)).status, 'finished');
+    assert.equal(f.node(archived), journal);
+    assert.equal(f.node(ownedMenu), menu);
+    preserved(f, firstPrevious);
+    assert.equal(bytes(f, f.plan.root + '/' + image).toString(), 'C'.repeat(128));
+});
+
 test('actual shipping initial uninstall removes only manifest members and retains source profile and original records', async () => {
     const f = await installed(),
         source = snapshot(f, f.plan.host.sourceRoot),

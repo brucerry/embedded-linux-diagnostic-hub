@@ -24,9 +24,9 @@ import type { LinuxSetupReadiness } from '../shared/types.ts';
 const pins = {
     'electron/main.ts': '138900dbecb41f358057c7d6f9f2df516cb8e526205ea15a605d40c7f85a57e5',
     'electron/linux-native-backend.ts':
-        '9f87da055bb2b28b8aa35f031fefd91675199d1f4f376070fe1fe2558cf818d4',
+        '4df151f7ac1fd9d348d6f122ab6e77245ccf551cc284f6a3c399f4cb4a47c445',
     'electron/linux-transaction-model.ts':
-        '9a70d45c660195459f89faf8399b0760aaf64929be6dc4359a1557ba51cda1ac',
+        'bae5b828a6b7da38ccddc6e4a3c0023ceac11111df0e1ef4b9f3b88fd59700ae',
 };
 const sha = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));

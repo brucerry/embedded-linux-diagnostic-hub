@@ -18,6 +18,7 @@ import {
     sameLinuxMenu,
     assertLinuxMenuPhase,
     type LinuxMenuChoice,
+    type LinuxMenuFile,
     type LinuxMenuRecord,
     type LinuxMenuView,
     type LinuxMenuJournal,
@@ -104,7 +105,7 @@ export interface LinuxModelView {
     history?: {
         journalOriginal: { base64: string; sha256: string } | null;
         completed: { base64: string; sha256: string; journal: LinuxModelJournal } | null;
-        /** No-menu only. At most one final entry is the current, not-yet-archived journal. */
+        /** At most one final entry is the current, not-yet-archived journal. */
         lineage?: LinuxRetainedGeneration[];
         cleanup?: LinuxModelCleanup;
     };
@@ -341,6 +342,40 @@ function source(value: LinuxModelSource, uid: number, payload = false) {
 }
 function profile(plan: LinuxModelConfiguration) {
     return path.posix.join(plan.host.appData, 'DiagnosticHub', 'profiles', plan.installationId);
+}
+function retainedAppImageMenu(view: LinuxModelView, plan: LinuxModelConfiguration) {
+    const menu = view.menu,
+        initial = view.history?.completed?.journal.menu;
+    if (
+        !plan.host.managedAppImage ||
+        plan.menu?.selected !== true ||
+        !menu?.current ||
+        menu.candidate ||
+        menu.previous ||
+        initial?.action !== 'create' ||
+        initial.phase !== 'applied' ||
+        !initial.after ||
+        initial.after.bytes !== menu.current.bytes ||
+        initial.after.sha256 !== menu.current.sha256 ||
+        !sameLinuxMenu(initial.after, desiredLinuxMenu(plan).record) ||
+        [view.root, view.stage, view.previous].some(
+            (slot) => slot && !sameLinuxMenu(slot.menu, initial.after),
+        )
+    )
+        throw Error('retained AppImage menu differs');
+    return { record: initial.after, file: menu.current };
+}
+function unchangedAppImageMenu(
+    journal: LinuxModelJournal,
+    menu: { record: LinuxMenuRecord; file: LinuxMenuFile },
+) {
+    if (
+        journal.menu?.action !== 'unchanged' ||
+        !sameLinuxMenu(journal.menu.before, menu.record) ||
+        !sameLinuxMenu(journal.menu.after, menu.record) ||
+        !sameLinuxMenu(journal.menu.beforeFile, menu.file)
+    )
+        throw Error('retained AppImage menu differs');
 }
 function validateView(
     view: LinuxModelView,
@@ -594,16 +629,17 @@ function validateView(
         if (Object.hasOwn(view.history, 'lineage')) {
             const lineage = view.history.lineage!;
             if (
-                Object.hasOwn(plan, 'menu') ||
                 !view.history.completed ||
                 !Array.isArray(lineage) ||
                 !lineage.length ||
                 lineage.length > MAX_LINUX_RETAINED_GENERATIONS ||
-                [view.root, view.stage, view.previous].some(
-                    (slot) => slot && Object.hasOwn(slot, 'menu'),
-                )
+                (!plan.menu &&
+                    [view.root, view.stage, view.previous].some(
+                        (slot) => slot && Object.hasOwn(slot, 'menu'),
+                    ))
             )
                 throw Error('unsupported retained lineage');
+            const appImageMenu = plan.menu ? retainedAppImageMenu(view, plan) : null;
             let prior = view.history.completed.journal;
             const transactions = new Set([prior.transactionId]);
             for (let index = 0; index < lineage.length; index++) {
@@ -613,8 +649,9 @@ function validateView(
                     typeof entry.archived !== 'boolean' ||
                     entry.activity !== 'inactive' ||
                     (!entry.archived && index !== lineage.length - 1) ||
-                    Object.hasOwn(entry.journal, 'menu') ||
-                    Object.hasOwn(entry.previous, 'menu')
+                    (!appImageMenu &&
+                        (Object.hasOwn(entry.journal, 'menu') ||
+                            Object.hasOwn(entry.previous, 'menu')))
                 )
                     throw Error('unsupported retained generation');
                 original(
@@ -629,6 +666,14 @@ function validateView(
                 });
                 source(entry.previous, plan.host.uid, true);
                 const previous = entry.previous;
+                if (appImageMenu) {
+                    unchangedAppImageMenu(entry.journal, appImageMenu);
+                    if (
+                        entry.journal.menu!.phase !== 'applied' ||
+                        !sameLinuxMenu(previous.menu, appImageMenu.record)
+                    )
+                        throw Error('retained AppImage menu differs');
+                }
                 if (
                     previous.manifest.layout !== expectedLayout ||
                     entry.journal.phase !== 'candidate-active' ||
@@ -657,6 +702,11 @@ function validateView(
                     throw Error('current retained original differs');
             }
             const last = lineage[lineage.length - 1];
+            if (appImageMenu) {
+                if (view.journal) unchangedAppImageMenu(view.journal, appImageMenu);
+                else if (!completedRoot(view, last.journal))
+                    throw Error('retained AppImage handoff differs');
+            }
             if (
                 last.archived &&
                 view.journal &&
