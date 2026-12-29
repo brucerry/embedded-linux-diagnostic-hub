@@ -4,6 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 import { runMacNativeCLI, finishMacNativeEntry } from './macos-installer-native-cli.mjs';
@@ -1228,7 +1229,9 @@ function inertOwnerExports() {
     const require = (name) => {
         if (name === 'node:assert/strict') return assert;
         if (name === 'node:fs') return inertFS;
+        if (name === 'node:path') return path;
         if (name === 'node:string_decoder') return { StringDecoder };
+        if (name === 'node:url') return { pathToFileURL };
         if (name === 'node:child_process')
             return {
                 spawn() {
@@ -1320,10 +1323,10 @@ function offlineCallback() {
         if (
             ts.isCallExpression(node) &&
             ts.isPropertyAccessExpression(node.expression) &&
-            node.expression.name.text === 'evaluate' &&
-            node.arguments[0]?.getText(file).includes('__hubInstallerOffline')
+            node.expression.name.text === 'installOfflineBeforeEntry' &&
+            node.arguments[1]?.getText(file).includes('__hubInstallerOffline')
         )
-            found.push(node.arguments[0]);
+            found.push(node.arguments[1]);
         ts.forEachChild(node, visit);
     };
     visit(file);
@@ -1333,6 +1336,140 @@ function offlineCallback() {
         { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } },
     ).outputText;
     return javascript;
+}
+
+for (const foreignEntry of [false, true]) {
+    test(`installer offline hook binds the ${foreignEntry ? 'foreign' : 'exact packaged'} entry pause`, async () => {
+        const { OwnedDesktop } = inertOwnerExports();
+        const bundle = '/mock/Applications/Diagnostic Hub.app';
+        const entry = pathToFileURL(
+            bundle + '/Contents/Resources/app.asar/dist-electron/main.cjs',
+        ).href;
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.pid = 15;
+        const stamp = '12345678-1234-1234-1234-1234567890ab';
+        const display = 'ws://127.0.0.1:9330/devtools/browser/' + stamp;
+        const commandTrace = [];
+        let resumes = 0;
+        let browserAttached = false;
+        const deps = {
+            socket(url) {
+                const socket = new EventEmitter();
+                const event = (value) => socket.emit('message', { data: JSON.stringify(value) });
+                socket.readyState = 1;
+                socket.addEventListener = socket.on.bind(socket);
+                socket.send = (data) => {
+                    const { id, method, params } = JSON.parse(data);
+                    commandTrace.push(method);
+                    queueMicrotask(() => {
+                        let result = {};
+                        if (method === 'Debugger.setBreakpointByUrl') {
+                            assert.equal(params.url, entry);
+                            assert.equal(params.lineNumber, 0);
+                            result = { breakpointId: 'entry-breakpoint' };
+                        }
+                        if (method === 'Debugger.evaluateOnCallFrame') {
+                            assert.equal(params.callFrameId, 'app-frame');
+                            assert.match(params.expression, /require\('electron'\)/);
+                            assert.equal(resumes, 1);
+                            result = { result: { value: { scheduled: true } } };
+                        }
+                        event({ id, result });
+                        if (method === 'Runtime.enable')
+                            event({
+                                method: 'Runtime.executionContextCreated',
+                                params: { context: { id: 1, auxData: { isDefault: true } } },
+                            });
+                        if (method === 'Runtime.runIfWaitingForDebugger')
+                            event({
+                                method: 'Debugger.paused',
+                                params: {
+                                    reason: 'Break on start',
+                                    callFrames: [
+                                        {
+                                            callFrameId: 'bootstrap-frame',
+                                            location: { scriptId: 'bootstrap-script' },
+                                        },
+                                    ],
+                                },
+                            });
+                        if (method === 'Debugger.resume' && ++resumes === 1) {
+                            event({
+                                method: 'Debugger.scriptParsed',
+                                params: {
+                                    scriptId: 'app-script',
+                                    url: foreignEntry ? 'file:///other/main.cjs' : entry,
+                                },
+                            });
+                            event({
+                                method: 'Debugger.paused',
+                                params: {
+                                    reason: 'other',
+                                    hitBreakpoints: ['entry-breakpoint'],
+                                    callFrames: [
+                                        {
+                                            callFrameId: 'app-frame',
+                                            location: { scriptId: 'app-script' },
+                                        },
+                                    ],
+                                },
+                            });
+                        } else if (method === 'Debugger.resume') {
+                            child.stderr.emit(
+                                'data',
+                                Buffer.from(`DevTools listening on ${display}\n`),
+                            );
+                        }
+                    });
+                };
+                queueMicrotask(() => socket.emit('open'));
+                return socket;
+            },
+            async connect() {
+                browserAttached = true;
+                return { contexts: () => [{}] };
+            },
+        };
+        const desktop = new OwnedDesktop(
+            {
+                executable: bundle + '/Contents/MacOS/Diagnostic Hub',
+                profile: '/mock/profile',
+                env: {},
+                artifactsDir: '/mock/evidence',
+                deadline: 120000,
+                offline: true,
+            },
+            deps,
+        );
+        desktop.launch(() => child);
+        child.stderr.emit(
+            'data',
+            Buffer.from(`Debugger listening on ws://127.0.0.1:9229/${stamp}\n`),
+        );
+        if (foreignEntry) {
+            await assert.rejects(desktop.attach());
+            assert.equal(resumes, 1);
+            assert.equal(browserAttached, false);
+            assert.ok(!commandTrace.includes('Debugger.evaluateOnCallFrame'));
+        } else {
+            await desktop.attach();
+            assert.deepEqual(commandTrace, [
+                'Runtime.enable',
+                'Debugger.enable',
+                'Debugger.setBreakpointByUrl',
+                'Runtime.runIfWaitingForDebugger',
+                'Debugger.resume',
+                'Debugger.evaluateOnCallFrame',
+                'Debugger.removeBreakpoint',
+                'Debugger.resume',
+                'Debugger.disable',
+            ]);
+            assert.equal(desktop.owner.attachReturned, true);
+            assert.equal(browserAttached, true);
+        }
+    });
 }
 for (const [name, ready, windows, expected] of [
     ['not ready yet', false, [], true],

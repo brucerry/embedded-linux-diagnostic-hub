@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { pathToFileURL } from 'node:url';
 import {
     chromium,
     type Browser,
@@ -551,16 +553,66 @@ class LocalSocket {
         }
     }
 }
+type StartupPause = {
+    reason: string;
+    scriptId: string;
+    callFrameId: string;
+    hitBreakpoints: string[];
+};
+
 class MainInspector {
     private sequence = 0;
     private pending = new Map<number, Deferred<any>>();
     private diagnosticCommands = new Map<number, 'enable' | 'offlineHook' | 'resume'>();
+    private startup: {
+        entry: string;
+        scriptId: string | null;
+        pauses: StartupPause[];
+        pauseReady: Deferred<void>;
+    } | null = null;
     readonly context = deferred<number>();
     constructor(
         readonly owner: LaunchCustody,
         readonly link: LocalSocket,
     ) {
         link.onmessage = (v: any) => {
+            const startup = this.startup;
+            if (
+                startup &&
+                v.method === 'Debugger.scriptParsed' &&
+                v.params?.url === startup.entry
+            ) {
+                const scriptId = v.params.scriptId;
+                if (
+                    typeof scriptId !== 'string' ||
+                    (startup.scriptId !== null && startup.scriptId !== scriptId)
+                )
+                    owner.freeze('offline-entry-script-ambiguous');
+                else startup.scriptId = scriptId;
+            }
+            if (startup && v.method === 'Debugger.paused') {
+                const { reason, callFrames, hitBreakpoints = [] } = v.params ?? {};
+                const frame = callFrames?.[0];
+                if (
+                    startup.pauses.length >= 2 ||
+                    typeof reason !== 'string' ||
+                    typeof frame?.location?.scriptId !== 'string' ||
+                    typeof frame?.callFrameId !== 'string' ||
+                    !Array.isArray(hitBreakpoints) ||
+                    hitBreakpoints.length > 2 ||
+                    hitBreakpoints.some((id) => typeof id !== 'string')
+                ) {
+                    owner.freeze('offline-entry-pause-invalid');
+                    return;
+                }
+                startup.pauses.push({
+                    reason,
+                    scriptId: frame.location.scriptId,
+                    callFrameId: frame.callFrameId,
+                    hitBreakpoints,
+                });
+                startup.pauseReady.resolve();
+            }
             if (
                 v.method === 'Runtime.executionContextCreated' &&
                 v.params?.context?.auxData?.isDefault
@@ -602,7 +654,7 @@ class MainInspector {
             ? undefined
             : method === 'Runtime.enable'
               ? 'enable'
-              : method === 'Runtime.evaluate'
+              : method === 'Runtime.evaluate' || method === 'Debugger.evaluateOnCallFrame'
                 ? 'offlineHook'
                 : method === 'Runtime.runIfWaitingForDebugger'
                   ? 'resume'
@@ -615,6 +667,61 @@ class MainInspector {
     async initialize() {
         await this.send('Runtime.enable', {});
         await this.owner.wait(this.context.promise, 'main-context');
+    }
+    async installOfflineBeforeEntry(
+        entry: string,
+        fn: (electron: typeof import('electron')) => { scheduled: true },
+    ) {
+        assert.equal(this.startup, null);
+        const startup = {
+            entry,
+            scriptId: null as string | null,
+            pauses: [] as StartupPause[],
+            pauseReady: deferred<void>(),
+        };
+        this.startup = startup;
+        const nextPause = async () => {
+            if (!startup.pauses.length)
+                await this.owner.wait(startup.pauseReady.promise, 'offline-entry-pause');
+            const pause = startup.pauses.shift();
+            assert.ok(pause);
+            if (!startup.pauses.length) startup.pauseReady = deferred<void>();
+            return pause;
+        };
+
+        // Electron's initial inspector pause is in its bootstrap, before its app module can load
+        // Electron APIs. The exact packaged entry supplies the real lexical CommonJS loader.
+        await this.send('Debugger.enable', {});
+        const { breakpointId } = await this.send('Debugger.setBreakpointByUrl', {
+            url: entry,
+            lineNumber: 0,
+        });
+        assert.equal(typeof breakpointId, 'string');
+        await this.send('Runtime.runIfWaitingForDebugger', {});
+        let pause = await nextPause();
+        if (!pause.hitBreakpoints.includes(breakpointId)) {
+            assert.equal(pause.reason, 'Break on start');
+            assert.deepEqual(pause.hitBreakpoints, []);
+            await this.send('Debugger.resume', {});
+            pause = await nextPause();
+        }
+        assert.equal(pause.scriptId, startup.scriptId);
+        assert.deepEqual(pause.hitBreakpoints, [breakpointId]);
+        const expression = `(()=>{const __name=(v)=>v;const fn=(${fn.toString()});return fn(require('electron'));})()`;
+        const reply = await this.send('Debugger.evaluateOnCallFrame', {
+            callFrameId: pause.callFrameId,
+            expression,
+            returnByValue: true,
+        });
+        if (reply.exceptionDetails) {
+            this.owner.freeze('offline-entry-hook-exception');
+            throw Error('offline-entry-hook-exception');
+        }
+        assert.deepEqual(reply.result?.value, { scheduled: true });
+        await this.send('Debugger.removeBreakpoint', { breakpointId });
+        await this.send('Debugger.resume', {});
+        await this.send('Debugger.disable', {});
+        this.startup = null;
     }
     async evaluate<R, A>(
         fn: (electron: typeof import('electron'), arg: A) => R,
@@ -780,21 +887,27 @@ export class OwnedDesktop {
             this.main = new MainInspector(this.owner, this.mainLink);
             await this.owner.wait(this.main.initialize(), 'main-initialize', until);
             if (this.options.offline) {
-                const scheduled = await this.main.evaluate(({ app, session }) => {
-                    const state = { applied: false, readyBeforeWindow: false };
-                    (globalThis as any).__hubInstallerOffline = state;
-                    const apply = () => {
-                        session.defaultSession.enableNetworkEmulation({ offline: true });
-                        state.applied = true;
-                        state.readyBeforeWindow =
-                            require('electron').BrowserWindow.getAllWindows().length === 0;
-                    };
-                    if (app.isReady()) apply();
-                    else void app.whenReady().then(apply);
-                    return { scheduled: true };
-                });
-                assert.equal(scheduled.scheduled, true);
-                await this.main.send('Runtime.runIfWaitingForDebugger', {});
+                const entry = pathToFileURL(
+                    path.resolve(
+                        path.dirname(this.options.executable),
+                        '../Resources/app.asar/dist-electron/main.cjs',
+                    ),
+                ).href;
+                await this.main.installOfflineBeforeEntry(
+                    entry,
+                    ({ app, BrowserWindow, session }) => {
+                        const state = { applied: false, readyBeforeWindow: false };
+                        (globalThis as any).__hubInstallerOffline = state;
+                        const apply = () => {
+                            session.defaultSession.enableNetworkEmulation({ offline: true });
+                            state.applied = true;
+                            state.readyBeforeWindow = BrowserWindow.getAllWindows().length === 0;
+                        };
+                        if (app.isReady()) apply();
+                        else void app.whenReady().then(apply);
+                        return { scheduled: true };
+                    },
+                );
             }
             const url = await this.owner.wait(
                 this.owner.browserEndpoint.promise,
