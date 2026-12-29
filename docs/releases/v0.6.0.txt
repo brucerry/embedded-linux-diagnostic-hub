@@ -8,7 +8,7 @@ Intel and Apple Silicon Mac apps use ad-hoc integrity signatures. Updating on ma
 - Preserve owned SSH results when the connection drops unexpectedly, and retire gateway terminal streams before the session closes.
 - Recover stalled browser capture exports after the previous reader has closed, and allow cancellation of native Results exports.
 - Add a guided Windows x64 setup option alongside the portable executable. Setup separates the app from its profile so maintenance can preserve settings and reports.
-- Add explicit Linux folder setup from the verified tar archive alongside portable AppImage and archive use.
+- Add managed Linux folder and AppImage setup with a separate profile, optional application menu entry, and repair and uninstall support. Portable AppImage and archive launches remain available.
 
 🔖 Commits:
 - The release generator fills in the complete commit range from the previous published release.
