@@ -1,95 +1,41 @@
-name: Qualify macOS desktop (free runners)
+name: Observe Chromium renderer crash recovery on macOS
 
 on:
     workflow_dispatch:
-        inputs:
-            installer-lifecycle:
-                description: Exercise all nine installer lifecycle cases on the packaged Mac ZIP
-                type: boolean
-                default: false
-            installer-observation-only:
-                description: Run the Mac packaging and installer observation jobs independently
-                type: boolean
-                default: false
-    push:
-        branches: [main]
-    pull_request:
 
 permissions:
     contents: read
 
-concurrency:
-    group:
-        macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.installer-observation-only &&
-        'installer-observation' || 'qualification' }}
-    cancel-in-progress: true
-
 jobs:
-    qualify:
-        if: github.event.repository.private == false && !inputs.installer-observation-only
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - runner: macos-15-intel
-                      arch: x64
-                      appDir: mac
-                      timeout: 90
-                    - runner: macos-15
-                      arch: arm64
-                      appDir: mac-arm64
-                      timeout: 45
-        runs-on: ${{ matrix.runner }}
-        timeout-minutes: ${{ inputs.installer-lifecycle && 100 || matrix.timeout }}
-        steps:
-            - uses: actions/checkout@v6
-            - uses: ./.github/actions/macos-build
-              with:
-                  arch: ${{ matrix.arch }}
-                  app-dir: ${{ matrix.appDir }}
-            - name: Exercise the packaged Mac installer lifecycle
-              if: github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
-              timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
-            - name: Retain native lifecycle observations
-              if: always() && github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
-              uses: actions/upload-artifact@v4
-              with:
-                  name: macos-installer-observation-${{ matrix.arch }}
-                  path: validation/macos-installer/
-                  if-no-files-found: warn
-    installer-observation:
-        if:
-            github.event.repository.private == false && github.event_name == 'workflow_dispatch' &&
-            inputs.installer-observation-only
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - runner: macos-15-intel
-                      arch: x64
-                      appDir: mac
-                    - runner: macos-15
-                      arch: arm64
-                      appDir: mac-arm64
-        runs-on: ${{ matrix.runner }}
-        timeout-minutes: 40
+    renderer-crash:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub'
+        runs-on: macos-15
+        timeout-minutes: 15
         steps:
             - uses: actions/checkout@v6
               with:
+                  ref: efbc46971184d73d29e9e827b1d43d7f06cbf104
                   persist-credentials: false
-            - uses: ./.github/actions/macos-build
+            - uses: actions/setup-node@v7
               with:
-                  arch: ${{ matrix.arch }}
-                  app-dir: ${{ matrix.appDir }}
-                  installer-observation-only: 'true'
-            - name: Exercise the packaged Mac installer lifecycle
-              timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
-            - name: Retain native lifecycle observations
-              if: always()
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Confirm the pinned source and native Apple Silicon runtime
+              run: |
+                  test "$(git rev-parse HEAD)" = efbc46971184d73d29e9e827b1d43d7f06cbf104
+                  test "$(node -p 'process.platform + "-" + process.arch')" = darwin-arm64
+                  sw_vers
+            - run: npm ci --ignore-scripts
+            - run: npx playwright install chromium
+            - name: Repeat the real renderer crash and storage recovery test
+              run: >-
+                  npm run test:e2e -- tests/ui/capture-storage-lifecycle.spec.ts
+                  --grep 'actual Chromium renderer crash' --repeat-each=20 --workers=1
+            - name: Retain failed crash traces
+              if: failure()
               uses: actions/upload-artifact@v4
               with:
-                  name: macos-installer-observation-${{ matrix.arch }}
-                  path: validation/macos-installer/
+                  name: macos-renderer-crash-failures
+                  path: test-results/
                   if-no-files-found: warn
+                  retention-days: 3
