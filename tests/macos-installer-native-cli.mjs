@@ -292,10 +292,36 @@ export async function runMacNativeCLI(argv, dependencies = {}) {
                       qualificationStatus: 'unverified',
                       reason: io?.state.reason ?? 'NATIVE_PREFLIGHT_OR_ACTION_REFUSAL',
                       actions: publicActionSummary(state.actions),
+                      ...(dependencies.hostedDiagnostics
+                          ? { heldState: publicHostedHoldState(io, state.actions) }
+                          : {}),
                   }).toString()
                 : '';
         return { exitCode: 2, output, state };
     }
+}
+
+function publicHostedHoldState(io, actions) {
+    const owner = io?.state.desktops?.at(-1)?.desktop?.owner;
+    return {
+        effect: actions?.custody.pending?.method ?? null,
+        operations: [...(io?.state.pending?.values() ?? [])]
+            .map(({ label, phase }) => ({ label, phase }))
+            .slice(-8),
+        desktop: owner
+            ? {
+                  reason: owner.reason,
+                  attachReturned: owner.attachReturned,
+                  quitIntent: owner.quitIntent,
+                  quitScheduledAck: owner.quitScheduledAck,
+                  quitComplete: owner.quitComplete,
+                  exitObserved: owner.exitObserved,
+                  closeObserved: owner.closeObserved,
+                  stdoutEOF: owner.streams.stdoutEOF,
+                  stderrEOF: owner.streams.stderrEOF,
+              }
+            : null,
+    };
 }
 
 function publicActionSummary(actions) {

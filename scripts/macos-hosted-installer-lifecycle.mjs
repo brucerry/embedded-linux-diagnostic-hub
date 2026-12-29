@@ -229,7 +229,11 @@ async function main() {
         '--run',
         ...Object.entries(options).flatMap(([key, value]) => ['--' + key, value]),
     ];
-    const result = await runMacNativeCLI(argv, { windowMs, exactHelper: true });
+    const result = await runMacNativeCLI(argv, {
+        windowMs,
+        exactHelper: true,
+        hostedDiagnostics: true,
+    });
     if (result.state.publicationComplete) {
         const output = path.join(sourceRoot, 'validation/macos-installer');
         await mkdir(output, { recursive: true, mode: 0o700 });
