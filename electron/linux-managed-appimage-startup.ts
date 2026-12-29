@@ -31,37 +31,50 @@ export function verifyLinuxManagedAppImageLauncher(
         );
         assert.equal(fs.realpathSync(directory), directory);
     }
-    const guardian = verifyLinuxAppImageRuntimeSync(outer, {
-        launcher: process.ppid,
-        main: process.pid,
-        executable,
-        appDir,
-        appImage: environment.APPIMAGE,
-    });
     const root = path.posix.dirname(outer);
-    const launcher = path.posix.join(root, LINUX_MANAGED_APPIMAGE_LAUNCHER);
-    const active = fs.lstatSync(launcher, { bigint: true });
-    assert.ok(active.isFile() && active.nlink === 1n && active.uid === BigInt(process.getuid!()));
-    const directory = `/proc/${guardian}/fd`;
-    const descriptors = fs.readdirSync(directory);
-    assert.ok(descriptors.length <= 1024, 'Managed AppImage launcher has too many open files.');
-    assert.ok(
-        descriptors.some((fd) => {
-            const entry = directory + '/' + fd;
-            try {
-                if (fs.readlinkSync(entry) !== launcher) return false;
-                const stat = fs.statSync(entry, { bigint: true });
-                return stat.ino === active.ino && stat.dev === active.dev;
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-                throw error;
-            }
-        }),
-        'Managed AppImage was not started by its installed launcher.',
-    );
     const lease = acquireLinuxManagedAppImageReservation(root);
     if (!lease) throw Error('Managed AppImage installation is busy.');
-    return lease;
+    try {
+        // Check the running inodes while maintenance is excluded, including a same-version repair.
+        const guardian = verifyLinuxAppImageRuntimeSync(outer, {
+            launcher: process.ppid,
+            main: process.pid,
+            executable,
+            appDir,
+            appImage: environment.APPIMAGE,
+        });
+        const launcher = path.posix.join(root, LINUX_MANAGED_APPIMAGE_LAUNCHER);
+        const active = fs.lstatSync(launcher, { bigint: true });
+        assert.ok(
+            active.isFile() && active.nlink === 1n && active.uid === BigInt(process.getuid!()),
+        );
+        const directory = `/proc/${guardian}/fd`;
+        const descriptors = fs.readdirSync(directory);
+        assert.ok(descriptors.length <= 1024, 'Managed AppImage launcher has too many open files.');
+        assert.ok(
+            descriptors.some((fd) => {
+                const entry = directory + '/' + fd;
+                try {
+                    if (fs.readlinkSync(entry) !== launcher) return false;
+                    const stat = fs.statSync(entry, { bigint: true });
+                    return stat.ino === active.ino && stat.dev === active.dev;
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+                    throw error;
+                }
+            }),
+            'Managed AppImage was not started by its installed launcher.',
+        );
+        lease.assertHeld();
+        return lease;
+    } catch (error) {
+        try {
+            lease.release();
+        } catch (releaseError) {
+            throw new AggregateError([error, releaseError], 'Managed AppImage startup refused.');
+        }
+        throw error;
+    }
 }
 
 /** Hash the selected physical installed files before creating the dedicated profile. */
