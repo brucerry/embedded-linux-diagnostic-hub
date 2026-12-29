@@ -1,67 +1,17 @@
-name: Qualify macOS desktop (free runners)
+name: Verify the Mac packaged-entry offline launch
 
 on:
     workflow_dispatch:
-        inputs:
-            installer-lifecycle:
-                description: Exercise all nine installer lifecycle cases on the packaged Mac ZIP
-                type: boolean
-                default: false
-            installer-observation-only:
-                description: Run the Mac packaging and installer observation jobs independently
-                type: boolean
-                default: false
-    push:
-        branches: [main]
-    pull_request:
 
 permissions:
     contents: read
 
-concurrency:
-    group:
-        macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.installer-observation-only &&
-        'installer-observation' || 'qualification' }}
-    cancel-in-progress: true
+env:
+    HUB_MAC_PROBE_SOURCE: e96e148ef58ee66077224c442b9370b09ee8b797
 
 jobs:
-    qualify:
-        if: github.event.repository.private == false && !inputs.installer-observation-only
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - runner: macos-15-intel
-                      arch: x64
-                      appDir: mac
-                      timeout: 90
-                    - runner: macos-15
-                      arch: arm64
-                      appDir: mac-arm64
-                      timeout: 45
-        runs-on: ${{ matrix.runner }}
-        timeout-minutes: ${{ inputs.installer-lifecycle && 100 || matrix.timeout }}
-        steps:
-            - uses: actions/checkout@v6
-            - uses: ./.github/actions/macos-build
-              with:
-                  arch: ${{ matrix.arch }}
-                  app-dir: ${{ matrix.appDir }}
-            - name: Exercise the packaged Mac installer lifecycle
-              if: github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
-              timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
-            - name: Retain native lifecycle observations
-              if: always() && github.event_name == 'workflow_dispatch' && inputs.installer-lifecycle
-              uses: actions/upload-artifact@v4
-              with:
-                  name: macos-installer-observation-${{ matrix.arch }}
-                  path: validation/macos-installer/
-                  if-no-files-found: warn
-    installer-observation:
-        if:
-            github.event.repository.private == false && github.event_name == 'workflow_dispatch' &&
-            inputs.installer-observation-only
+    offline-launch:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub'
         strategy:
             fail-fast: false
             matrix:
@@ -73,23 +23,25 @@ jobs:
                       arch: arm64
                       appDir: mac-arm64
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 40
+        timeout-minutes: 32
         steps:
             - uses: actions/checkout@v6
               with:
+                  ref: ${{ env.HUB_MAC_PROBE_SOURCE }}
                   persist-credentials: false
             - uses: ./.github/actions/macos-build
               with:
                   arch: ${{ matrix.arch }}
                   app-dir: ${{ matrix.appDir }}
                   installer-observation-only: 'true'
-            - name: Exercise the packaged Mac installer lifecycle
-              timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
-            - name: Retain native lifecycle observations
+                  source-sha: ${{ env.HUB_MAC_PROBE_SOURCE }}
+            - name: Capture the installed lifecycle and bounded failure diagnostics
+              timeout-minutes: 20
+              run: GITHUB_SHA="$HUB_MAC_PROBE_SOURCE" node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+            - name: Retain completed Mac installer observations
               if: always()
               uses: actions/upload-artifact@v4
               with:
-                  name: macos-installer-observation-${{ matrix.arch }}
+                  name: macos-installer-offline-diagnostics-${{ matrix.arch }}
                   path: validation/macos-installer/
                   if-no-files-found: warn
