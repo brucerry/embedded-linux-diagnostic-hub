@@ -1,0 +1,81 @@
+name: Observe native managed Linux AppImage lifecycle
+on:
+  push:
+    branches: [ci/v060-managed-appimage-native-20261229]
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    if: >-
+      github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+      github.ref == 'refs/heads/ci/v060-managed-appimage-native-20261229' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 44
+    env:
+      CANDIDATE_SOURCE: 5f1377f1795867950e078c3dc19c03c7f05a4f99
+    defaults:
+      run:
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: observer
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.CANDIDATE_SOURCE }}
+          path: candidate
+          persist-credentials: false
+      - name: Prepare the verified private Linux build runtime
+        run: python3 -B -I scripts/prepare-linux-private-sdk.py
+      - name: Bind the exact app source and build both package pairs
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+          export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-npm.XXXXXXXX")"
+          export npm_config_fetch_retries=0
+          "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund
+          export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+          "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+          "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+          "$HUB_PRIVATE_NODE" node_modules/electron-builder/cli.js --linux AppImage tar.gz --x64 --publish never \
+              --config.directories.output="$PWD/release-predecessor" --config.extraMetadata.version=0.5.99
+          "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release-predecessor
+      - name: Exercise the actual managed AppImage and installer
+        timeout-minutes: 24
+        run: |
+          set -euo pipefail
+          uid="$(id -u)"
+          gid="$(id -g)"
+          test "$uid" -gt 0
+          command -v xwininfo
+          command -v xvfb-run
+          fixture="$(mktemp -d "$HOME/.hub-managed-ci.XXXXXXXX")"
+          rmdir "$fixture"
+          printf 'HUB_MANAGED_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
+          export HUB_RUN_CANDIDATE="$PWD/release"
+          export HUB_RUN_PREDECESSOR="$PWD/release-predecessor"
+          export HUB_RUN_FIXTURE="$fixture"
+          export HUB_RUN_WITNESS="$GITHUB_WORKSPACE/observer/scripts/ci/linux-managed-appimage-diagnostic.py"
+          /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
+            /bin/bash -c '
+              set -euo pipefail
+              sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                /bin/bash -c "$3" _ \
+                /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+                /usr/bin/python3 -I -B "$HUB_RUN_WITNESS" \
+                --artifact-dir "$HUB_RUN_CANDIDATE" --source-sha "$CANDIDATE_SOURCE" --work-dir "$HUB_RUN_FIXTURE" \
+                --predecessor-artifact-dir "$HUB_RUN_PREDECESSOR" --predecessor-source-sha "$CANDIDATE_SOURCE" --predecessor-version 0.5.99 --interrupt-uninstall
+            ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
+        with:
+          name: v060-managed-appimage-diagnostic
+          path: ${{ env.HUB_MANAGED_FIXTURE }}/evidence/
+          if-no-files-found: warn
+          retention-days: 5
