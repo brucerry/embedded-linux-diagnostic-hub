@@ -9,6 +9,7 @@ import {
     type LinuxModelCleanup,
     type LinuxModelKernel,
     type LinuxModelLease,
+    type LinuxModelPayload,
     type LinuxModelView,
     type LinuxModelScope,
     type LinuxModelSource,
@@ -47,6 +48,8 @@ type Snapshot = {
     originals: { path: string; base64: string; sha256: string }[];
     /** Historical published cleanup stays external and immutable; this never deletes it. */
     confirmedCleanup?: ConfirmedLedger & { parent?: ConfirmedLedger };
+    /** Retained AppImage predecessor and its journals move with original maintenance. */
+    replacement?: Entry[];
 };
 type Progress = {
     schemaVersion: 1;
@@ -153,13 +156,27 @@ function originalJournal(view: LinuxModelView) {
     };
 }
 
-/** Supported no-menu removal: an initial installation or either bounded confirmed successor
- * with complete published predecessor cleanup and no remaining prior payload.
- * This never promotes a pending update to an uninstallable committed installation. */
+/** Admit only a complete current payload and its exact predecessor state. */
 function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, allowMenu = false) {
     checkedLinuxModelView(view, configuration);
     const current = view.root,
+        previous = view.previous,
+        completed = view.history?.completed?.journal,
         { journal } = originalJournal(view);
+    const replacement = Boolean(
+        configuration.host.managedAppImage &&
+        current &&
+        previous &&
+        completed &&
+        view.journal &&
+        !view.history?.cleanup &&
+        completed.phase === 'candidate-active' &&
+        completed.previousSHA256 === null &&
+        completed.transactionId === previous.transactionId &&
+        previous.transactionId !== current.transactionId &&
+        completed.candidateSHA256 === previous.verifiedManifestSHA256 &&
+        journal.previousSHA256 === previous.verifiedManifestSHA256,
+    );
     const menu = Boolean(configuration.menu || current?.menu);
     if (
         menu &&
@@ -170,22 +187,28 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
             view.menu.candidate ||
             view.menu.previous ||
             journal.phase !== 'candidate-active' ||
-            journal.previousSHA256 !== null ||
+            (journal.previousSHA256 !== null && !replacement) ||
             journal.menu?.phase !== 'applied' ||
             !sameLinuxMenu(journal.menu.after, current.menu) ||
             current.menu.bytes !== view.menu.current.bytes ||
-            current.menu.sha256 !== view.menu.current.sha256)
+            current.menu.sha256 !== view.menu.current.sha256 ||
+            (replacement &&
+                (journal.menu.action !== 'unchanged' ||
+                    !sameLinuxMenu(journal.menu.beforeFile, view.menu.current) ||
+                    !sameLinuxMenu(previous!.menu, current.menu) ||
+                    completed!.menu?.phase !== 'applied' ||
+                    !sameLinuxMenu(completed!.menu.after, current.menu))))
     )
         throw Error('LINUX_UNINSTALL_MENU_REVIEW_REQUIRED');
     if (
         !current ||
         view.stage ||
-        view.previous ||
+        (previous && !replacement) ||
         Object.values(view.activity).some((state) => state !== 'inactive') ||
         journal.transactionId !== current.transactionId ||
         journal.candidateSHA256 !== current.verifiedManifestSHA256 ||
         (view.journal
-            ? Boolean(view.history?.completed)
+            ? Boolean(completed) && !replacement
             : view.history?.journalOriginal !== null) ||
         view.history?.lineage?.length
     )
@@ -230,15 +253,64 @@ function initial(view: LinuxModelView, configuration: LinuxModelConfiguration, a
                 parent.initial.root.verifiedManifestSHA256 !== journal.previousSHA256)
         )
             throw Error('LINUX_UNINSTALL_CONFIRMED_PARENT_REQUIRED');
-        return true;
+        return 'confirmed';
     }
     if (
         journal.phase !== 'candidate-active' ||
-        journal.previousSHA256 !== null ||
+        (journal.previousSHA256 !== null && !replacement) ||
         view.history?.cleanup
     )
         throw Error('LINUX_UNINSTALL_INITIAL_NO_MENU_REQUIRED');
-    return false;
+    return replacement ? 'replacement' : 'initial';
+}
+
+function replacementFiles(view: LinuxModelView) {
+    const previous = view.previous!,
+        name = 'previous-' + view.journal!.transactionId;
+    const expected = new Map<string, { bytes?: number; sha256?: string }>([[name, {}]]);
+    for (const file of metadata) expected.set(name + '/' + file, {});
+    expected.set(name + '/' + INSTALLATION_MANIFEST, { sha256: previous.verifiedManifestSHA256 });
+    for (const file of previous.manifest.files) {
+        if (file.kind !== 'file') throw Error('LINUX_UNINSTALL_REPLACEMENT_FILES');
+        expected.set(name + '/' + file.path, { bytes: file.bytes, sha256: file.sha256 });
+    }
+    for (const [filename, journal] of [
+        ['journal.json', view.history!.journalOriginal!],
+        ['completed-journal.json', view.history!.completed!],
+    ] as const)
+        expected.set(filename, {
+            bytes: Buffer.from(journal.base64, 'base64').length,
+            sha256: journal.sha256,
+        });
+    return { name, expected };
+}
+
+function checkOwnership(payload: LinuxModelPayload, input: unknown) {
+    fields(input, [
+        'schemaVersion',
+        'product',
+        'root',
+        'installationId',
+        'transactionId',
+        'options',
+        'integrations',
+    ]);
+    fields(input.options, ['startMenu', 'desktop', 'launch']);
+    if (
+        input.schemaVersion !== 1 ||
+        input.product !== INSTALLATION_PRODUCT ||
+        input.root !== payload.root ||
+        input.installationId !== payload.installationId ||
+        input.transactionId !== payload.transactionId ||
+        !Array.isArray(input.integrations) ||
+        (payload.menu
+            ? input.integrations.length !== 1 || !sameLinuxMenu(input.integrations[0], payload.menu)
+            : input.integrations.length !== 0) ||
+        input.options.startMenu !== Boolean(payload.menu) ||
+        input.options.desktop !== false ||
+        input.options.launch !== false
+    )
+        throw Error('LINUX_UNINSTALL_ORIGINAL_BINDING');
 }
 
 /** Concrete current-payload removal for the supported no-menu states. Mandatory ports are the existing guarded native backend,
@@ -307,6 +379,60 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             throw Error('LINUX_UNINSTALL_PARTIAL_STATE');
         return { value, raw };
     };
+    const replacementShape = (snapshot: Snapshot) => {
+        const { name, expected } = replacementFiles(snapshot.initial),
+            previous = snapshot.initial.previous!;
+        if (!Array.isArray(snapshot.replacement) || snapshot.replacement.length !== expected.size)
+            throw Error('LINUX_UNINSTALL_REPLACEMENT_INVENTORY');
+        const inodes = new Set(
+            [
+                ...snapshot.entries,
+                snapshot.maintenance,
+                ...(snapshot.menu ? [snapshot.menu] : []),
+            ].map((item) => item.dev + ':' + item.ino),
+        );
+        for (const item of snapshot.replacement) {
+            const directory = item.path === name,
+                known = expected.get(item.path),
+                key = item.dev + ':' + item.ino;
+            fields(item, [
+                'path',
+                'kind',
+                'dev',
+                'ino',
+                'uid',
+                'mode',
+                ...(directory ? [] : ['bytes', 'sha256']),
+            ]);
+            if (
+                !known ||
+                item.kind !== (directory ? 'directory' : 'file') ||
+                !Number.isSafeInteger(item.dev) ||
+                item.dev !== snapshot.maintenance.dev ||
+                !Number.isSafeInteger(item.ino) ||
+                item.ino <= 0 ||
+                inodes.has(key) ||
+                item.uid !== configuration.host.uid ||
+                !Number.isInteger(item.mode) ||
+                (item.mode & 0o7022) !== 0 ||
+                (directory
+                    ? item.mode !== 0o40700 ||
+                      item.ino !== previous.identity.ino ||
+                      item.dev !== previous.identity.dev
+                    : (item.mode & 0o170000) !== 0o100000 ||
+                      !Number.isSafeInteger(item.bytes) ||
+                      item.bytes! < 1 ||
+                      item.bytes! > (known.bytes ?? MAX_INSTALLATION_MANIFEST_BYTES) ||
+                      (known.bytes !== undefined && item.bytes !== known.bytes) ||
+                      typeof item.sha256 !== 'string' ||
+                      !/^[a-f0-9]{64}$/.test(item.sha256) ||
+                      (known.sha256 !== undefined && item.sha256 !== known.sha256))
+            )
+                throw Error('LINUX_UNINSTALL_REPLACEMENT_ENTRY');
+            expected.delete(item.path);
+            inodes.add(key);
+        }
+    };
     const snapshotCheck = (snapshot: Snapshot, liveSource = true) => {
         fields(snapshot, [
             'schemaVersion',
@@ -318,6 +444,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             'maintenance',
             'originals',
             ...(Object.hasOwn(snapshot, 'confirmedCleanup') ? ['confirmedCleanup'] : []),
+            ...(Object.hasOwn(snapshot, 'replacement') ? ['replacement'] : []),
             ...(Object.hasOwn(snapshot, 'menu') ? ['menu'] : []),
         ]);
         if (
@@ -348,13 +475,15 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             installationId: snapshot.initial.root!.installationId,
             transactionId: originalJournal(snapshot.initial).journal.transactionId,
         });
-        const confirmed = initial(
+        const admission = initial(
             snapshot.initial,
             selected,
             Boolean(snapshot.menu && historicalDataHome),
         );
-        if (confirmed !== Object.hasOwn(snapshot, 'confirmedCleanup'))
+        if ((admission === 'confirmed') !== Object.hasOwn(snapshot, 'confirmedCleanup'))
             throw Error('LINUX_UNINSTALL_CONFIRMED_SNAPSHOT_REQUIRED');
+        if ((admission === 'replacement') !== Object.hasOwn(snapshot, 'replacement'))
+            throw Error('LINUX_UNINSTALL_REPLACEMENT_SNAPSHOT_REQUIRED');
         const originals = new Map<string, Buffer>();
         for (const original of snapshot.originals) {
             fields(original, ['path', 'base64', 'sha256']);
@@ -373,38 +502,14 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(originals.get(name)!));
         const release = validateInstallationManifest(decode(INSTALLATION_MANIFEST));
         const record = validateInstallationRecord(decode(INSTALLATION_RECORD));
-        const actualOwner = decode(SETUP_OWNER),
-            current = snapshot.initial.root!;
-        fields(actualOwner, [
-            'schemaVersion',
-            'product',
-            'root',
-            'installationId',
-            'transactionId',
-            'options',
-            'integrations',
-        ]);
-        fields(actualOwner.options, ['startMenu', 'desktop', 'launch']);
+        const current = snapshot.initial.root!;
+        checkOwnership(current, decode(SETUP_OWNER));
         if (
             JSON.stringify(release) !== JSON.stringify(current.manifest) ||
             hash(originals.get(INSTALLATION_MANIFEST)!) !== current.verifiedManifestSHA256 ||
             record.manifestSHA256 !== current.verifiedManifestSHA256 ||
             record.profile !== 'dedicated' ||
-            record.installationId !== current.installationId ||
-            actualOwner.schemaVersion !== 1 ||
-            actualOwner.product !== INSTALLATION_PRODUCT ||
-            actualOwner.root !== root ||
-            actualOwner.installationId !== current.installationId ||
-            actualOwner.transactionId !== current.transactionId ||
-            !Array.isArray(actualOwner.integrations) ||
-            (snapshot.menu
-                ? actualOwner.integrations.length !== 1 ||
-                  !sameLinuxMenu(actualOwner.integrations[0], current.menu) ||
-                  actualOwner.options.startMenu !== true ||
-                  actualOwner.options.desktop !== false ||
-                  actualOwner.options.launch !== false
-                : actualOwner.integrations.length !== 0 ||
-                  Object.values(actualOwner.options).some((value) => value !== false))
+            record.installationId !== current.installationId
         )
             throw Error('LINUX_UNINSTALL_ORIGINAL_BINDING');
         if (Boolean(snapshot.menu) !== Boolean(current.menu))
@@ -520,7 +625,8 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         )
             throw Error('LINUX_UNINSTALL_HOST_CHANGED');
         if (liveSource) source(snapshot);
-        if (confirmed) confirmedShape(snapshot);
+        if (snapshot.confirmedCleanup) confirmedShape(snapshot);
+        if (snapshot.replacement) replacementShape(snapshot);
     };
     const ledgerFiles = [
         'original-completed-journal.json',
@@ -823,16 +929,57 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         if (Object.values(io.activity(paths)).some((value) => value !== 'inactive'))
             throw Error('LINUX_UNINSTALL_BUSY_OR_UNKNOWN');
     };
+    const replacementReadback = (snapshot: Snapshot, directory: string, hashes: boolean) => {
+        const { name, expected } = replacementFiles(snapshot.initial),
+            predecessor = directory + '/' + name;
+        const top = [...expected.keys()].filter((file) => !file.includes('/')).sort(),
+            children = [...expected.keys()]
+                .filter((file) => file.startsWith(name + '/'))
+                .map((file) => file.slice(name.length + 1))
+                .sort();
+        if (
+            JSON.stringify(io.names(directory, top.length)) !== JSON.stringify(top) ||
+            JSON.stringify(io.names(predecessor, children.length)) !== JSON.stringify(children)
+        )
+            throw Error('LINUX_UNINSTALL_REPLACEMENT_FOREIGN_CONTENT');
+        for (const item of snapshot.replacement!)
+            checkItem(directory + '/' + item.path, item, hashes || (item.bytes ?? 0) <= 8192);
+        if (hashes) {
+            const read = (file: string) =>
+                JSON.parse(
+                    new TextDecoder('utf-8', { fatal: true }).decode(
+                        io.read(predecessor + '/' + file, MAX_INSTALLATION_MANIFEST_BYTES, false),
+                    ),
+                );
+            const record = validateInstallationRecord(read(INSTALLATION_RECORD)),
+                previous = snapshot.initial.previous!;
+            if (
+                record.profile !== 'dedicated' ||
+                record.installationId !== previous.installationId ||
+                record.manifestSHA256 !== previous.verifiedManifestSHA256
+            )
+                throw Error('LINUX_UNINSTALL_REPLACEMENT_RECORD');
+            checkOwnership(previous, read(SETUP_OWNER));
+        }
+    };
+    const captureReplacement = (view: LinuxModelView) => {
+        const { name, expected } = replacementFiles(view);
+        return [...expected.keys()].sort().map((file) => {
+            const info = io.stat(work + '/' + file);
+            return file === name
+                ? entry(file, info, 'directory')
+                : entry(file, info, 'file', io.hash(work + '/' + file, info.size));
+        });
+    };
     const makeSnapshot = async (): Promise<Snapshot> => {
         const prepared = await io.initial();
         // The backend completed the read-only structural observation and sampled
         // a stable installed process. No transaction or reservation has started.
-        // A retained/unknown companion slot is never admitted for removal.
         if (io.knownActiveRoot() && prepared.view.root && !used && !lease) {
             knownBusy = Error('LINUX_UNINSTALL_KNOWN_ACTIVE');
             throw knownBusy;
         }
-        const confirmed = initial(prepared.view, prepared.configuration, io.menuRemoval === true);
+        const admission = initial(prepared.view, prepared.configuration, io.menuRemoval === true);
         const files = prepared.view.root!.manifest.files.map((file) => file.path);
         const originals = metadata.map((name) => {
             const bytes = io.read(root + '/' + name, MAX_INSTALLATION_MANIFEST_BYTES, false);
@@ -875,13 +1022,19 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                       ),
                   }
                 : {}),
-            ...(confirmed ? { confirmedCleanup: captureConfirmed(prepared.view) } : {}),
+            ...(admission === 'confirmed'
+                ? { confirmedCleanup: captureConfirmed(prepared.view) }
+                : {}),
+            ...(admission === 'replacement'
+                ? { replacement: captureReplacement(prepared.view) }
+                : {}),
         };
         const fresh = await io.initial();
         if (linuxModelReviewSHA256(fresh.view) !== linuxModelReviewSHA256(prepared.view))
             throw Error('LINUX_UNINSTALL_REVIEW_CHANGED');
         snapshotCheck(snapshot);
         confirmedReadback(snapshot, work);
+        if (snapshot.replacement) replacementReadback(snapshot, work, true);
         return snapshot;
     };
     const validateProgress = (progress: Progress, snapshot: Snapshot, raw: Buffer) => {
@@ -1021,7 +1174,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         }
         if (completedOnly && state.value.phase !== 'complete')
             throw Error('LINUX_UNINSTALL_PENDING');
-        activity([payload, disposal]);
+        if (!saved.value.replacement) activity([payload, disposal]);
         const phase = state.value.phase,
             liveRoot = io.maybe(root),
             quarantined = io.maybe(payload);
@@ -1047,15 +1200,22 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
             if (Boolean(old) === Boolean(kept) || (phase !== 'maintenance-issued' && !old))
                 throw Error('LINUX_UNINSTALL_MAINTENANCE_BOUNDARY');
         } else if (old || !kept) throw Error('LINUX_UNINSTALL_FOREIGN_MAINTENANCE');
-        const original = originalJournal(saved.value.initial),
-            journalPath = (old ? work : savedMaintenance) + '/' + original.name;
-        checkItem(old ? work : savedMaintenance, saved.value.maintenance, false);
-        if (
-            io.names(old ? work : savedMaintenance, 2).join() !== original.name ||
-            io.read(journalPath, 8192).toString('base64') !== original.original.base64
-        )
-            throw Error('LINUX_UNINSTALL_ORIGINAL_JOURNAL_CHANGED');
-        confirmedReadback(saved.value, old ? work : savedMaintenance);
+        const maintenanceDirectory = old ? work : savedMaintenance;
+        checkItem(maintenanceDirectory, saved.value.maintenance, false);
+        if (saved.value.replacement) {
+            const { name } = replacementFiles(saved.value.initial);
+            activity([payload, disposal, maintenanceDirectory + '/' + name]);
+            replacementReadback(saved.value, maintenanceDirectory, hashes);
+        } else {
+            const original = originalJournal(saved.value.initial);
+            if (
+                io.names(maintenanceDirectory, 2).join() !== original.name ||
+                io.read(maintenanceDirectory + '/' + original.name, 8192).toString('base64') !==
+                    original.original.base64
+            )
+                throw Error('LINUX_UNINSTALL_ORIGINAL_JOURNAL_CHANGED');
+        }
+        confirmedReadback(saved.value, maintenanceDirectory);
         if (phase === 'deleting') remaining(saved.value, state.value, hashes);
         if (phase === 'complete' && (quarantined || io.names(disposal, 1).length))
             throw Error('LINUX_UNINSTALL_INCOMPLETE');
@@ -1137,7 +1297,9 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                     : '') +
                 (review.snapshot.confirmedCleanup
                     ? 'Its predecessor cleanup is complete and published. The external cleanup ledger and original transaction records are retained. '
-                    : 'Original transaction records are retained, including any completed initial Finalize journal. ') +
+                    : review.snapshot.replacement
+                      ? 'The prior AppImage and original journals are kept together in the removal records. '
+                      : 'Original transaction records are retained, including any completed initial Finalize journal. ') +
                 'Prior recovery payloads are not removed.'
             );
         },
@@ -1190,9 +1352,14 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                     progress = next;
                     rawState = bytes;
                 };
-                const guard = async () => {
+                const guard = async (hashes = false) => {
                     await io.kernel.current(lease!.handle);
-                    await inspect(false);
+                    const observed = await inspect(hashes);
+                    if (
+                        snapshot.replacement &&
+                        (observed.kind !== 'resume' || !observed.rawState.equals(rawState))
+                    )
+                        throw Error('LINUX_UNINSTALL_REPLACEMENT_PROGRESS_CHANGED');
                 };
                 if (snapshot.menu && progress.menu === 'source') {
                     await guard();
@@ -1262,7 +1429,7 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
                 }
                 if (progress.phase === 'deleting') save({ ...progress, phase: 'complete' });
                 complete = progress.phase === 'complete';
-                await guard();
+                await guard(Boolean(snapshot.replacement));
                 if ((await io.kernel.release(lease.handle, lease.identity)) !== true)
                     throw Error('LINUX_UNINSTALL_RELEASE_UNKNOWN');
                 lease = null;

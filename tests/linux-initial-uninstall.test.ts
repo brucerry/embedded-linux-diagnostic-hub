@@ -216,8 +216,9 @@ function deferred() {
     });
     return { promise, resolve };
 }
-function memory(classic = false, selectedMenu = false) {
+function memory(classic = false, selectedMenu = false, managedAppImage = false) {
     const f: any = selectedMenu ? fixtures.menuFixture(true, false) : fixtures.fixture();
+    if (managedAppImage) f.plan.host.managedAppImage = true;
     const parent = (name: string) => path.posix.dirname(name);
     const resolve = (name: string) => {
         const found = /^\/proc\/self\/fd\/(\d+)(.*)$/.exec(name);
@@ -385,10 +386,13 @@ function memory(classic = false, selectedMenu = false) {
                 menu: removeMenu,
                 menuExplicit: true,
                 terminal: true,
+                ...(managedAppImage ? { managedAppImage: true } : {}),
             },
             '/home/test/xdg',
             { gui: prompt, terminal: prompt, now: f.ops.now },
             {},
+            undefined,
+            managedAppImage ? () => {} : undefined,
         );
     f.profile = f.plan.host.appData + '/DiagnosticHub/profiles/' + f.plan.installationId + '/keep';
     f.file(f.profile, 'settings-and-reports');
@@ -413,6 +417,52 @@ async function installed(classic = false, selected = false) {
     assert.equal(result.verdict, 'ACTIVE_PREVIOUS_RETAINED');
     return f;
 }
+
+const image = 'Diagnostic-Hub-linux-x64.AppImage',
+    launcher = 'launch-diagnostic-hub';
+function managedSource(f: any, version: string, content: string) {
+    const worker = f.plan.host.sourceRoot,
+        folderManifest = json(f, worker + '/' + maintenance.SETUP_PAYLOAD);
+    f.plan.host.version = version;
+    f.file(
+        worker + '/' + maintenance.SETUP_PAYLOAD,
+        JSON.stringify({ ...folderManifest, version }),
+    );
+    const source = model.linuxPayloadSourceRoot(f.plan.host);
+    const payload = {
+        ...folderManifest,
+        version,
+        layout: 'linux-appimage',
+        entryPoint: image,
+        files: [
+            [image, content],
+            [launcher, '#!/bin/bash\n'],
+        ].map(([name, data]) => {
+            f.file(source + '/' + name, data, 0o700);
+            return { kind: 'file', path: name, bytes: Buffer.byteLength(data), sha256: hash(data) };
+        }),
+    };
+    f.file(source + '/' + maintenance.SETUP_PAYLOAD, JSON.stringify(payload));
+}
+async function managedReplacement(operation: 'repair' | 'update', withMenu: boolean) {
+    const f = memory(false, withMenu, true);
+    f.reply.menu = withMenu;
+    managedSource(f, operation === 'repair' ? '0.6.0' : '0.5.9', 'A'.repeat(128));
+    assert.equal((await f.run('install', withMenu)).status, 'finished');
+    const prior = snapshot(f, f.plan.root);
+    const candidate = (operation === 'repair' ? 'A' : 'B').repeat(128);
+    managedSource(f, '0.6.0', candidate);
+    assert.equal((await f.run(operation, withMenu)).status, 'finished');
+    const installed = json(f, f.plan.root + '/' + maintenance.SETUP_OWNER),
+        before = work(f) + '/previous-' + installed.transactionId;
+    for (const [name, value] of prior)
+        assert.equal(bytes(f, before + name.slice(f.plan.root.length)).toString('base64'), value);
+    assert.equal(bytes(f, f.plan.root + '/' + image).toString(), candidate);
+    const profile =
+        f.plan.host.appData + '/DiagnosticHub/profiles/' + installed.installationId + '/sentinel';
+    f.file(profile, 'profile remains owned');
+    return { f, profile, ownedMenu: installed.integrations[0]?.path, before };
+}
 /** Reconstruct only the MapFS postimage of initial Finalize's no-replace journal rename.
  * This supplies a removal preimage; it does not execute or qualify a native Finalize. */
 function archivedInitial(f: any) {
@@ -430,6 +480,91 @@ function preserved(f: any, original: Map<string, string>) {
     for (const [name, value] of original)
         assert.equal(f.node(name).bytes.toString('base64'), value);
 }
+
+test('managed removal after repair or update retains the exact predecessor and removes the current AppImage', async () => {
+    for (const [operation, withMenu] of [
+        ['repair', false],
+        ['update', true],
+    ] as const) {
+        const { f, profile, ownedMenu, before } = await managedReplacement(operation, withMenu);
+        const workTree = work(f),
+            retained = workTree + '-uninstall/original-maintenance',
+            original = snapshot(f, workTree),
+            priorInode = f.node(before).ino;
+        const unrelatedMenu = '/home/test/xdg/applications/unrelated.desktop';
+        f.file(unrelatedMenu, 'unrelated desktop entry', 0o644);
+        assert.equal(
+            (await f.run('uninstall-current', withMenu)).status,
+            'current-payload-removed',
+        );
+        assert.equal(f.nodes.has(f.plan.root), false);
+        assert.equal(f.nodes.has(workTree), false);
+        assert.equal(f.node(retained + before.slice(workTree.length)).ino, priorInode);
+        for (const [name, value] of original)
+            assert.equal(
+                bytes(f, retained + name.slice(workTree.length)).toString('base64'),
+                value,
+            );
+        assert.equal(bytes(f, profile).toString(), 'profile remains owned');
+        assert.equal(bytes(f, unrelatedMenu).toString(), 'unrelated desktop entry');
+        if (ownedMenu) assert.equal(f.nodes.has(ownedMenu), false);
+        assert.equal(
+            f.sockets.every((socket: any) => !socket.listening),
+            true,
+        );
+    }
+});
+
+test('managed removal refuses a changed predecessor without proceeding past review', async () => {
+    const { f, ownedMenu, before } = await managedReplacement('update', true);
+    f.enteredPrompt = deferred();
+    f.promptGate = deferred();
+    const requested = f.run('uninstall-current', true);
+    await f.enteredPrompt.promise;
+    f.node(before + '/' + image).bytes[0] = 0;
+    const callCount = f.calls.length;
+    f.promptGate.resolve();
+    assert.equal((await requested).status, 'retained-unknown');
+    assert.equal(f.calls.slice(callCount).some(mutation), false);
+    assert.equal(f.nodes.has(f.plan.root + '/' + image), true);
+    assert.equal(f.nodes.has(ownedMenu), true);
+    assert.equal(f.nodes.has(work(f) + '-uninstall'), false);
+});
+
+test('managed removal can resume after the original maintenance directory was moved', async () => {
+    for (const previousChanged of [false, true]) {
+        const { f, profile, ownedMenu, before } = await managedReplacement('update', true),
+            workTree = work(f),
+            removalTree = workTree + '-uninstall',
+            saved = removalTree + '/original-maintenance',
+            retainedImage = saved + before.slice(workTree.length) + '/' + image;
+        f.afterMove = (from: string, to: string) => {
+            if (from === workTree && to === saved)
+                throw Error('interrupted after maintenance move');
+        };
+        assert.equal((await f.run('uninstall-current', true)).status, 'retained-unknown');
+        assert.equal(json(f, removalTree + '/state.json').phase, 'maintenance-issued');
+        assert.equal(f.nodes.has(workTree), false);
+        assert.equal(bytes(f, retainedImage).toString(), 'A'.repeat(128));
+        assert.equal(f.unlinkCalls.length, 0);
+        for (const socket of f.sockets) socket.listening = false;
+        f.afterMove = undefined;
+        if (previousChanged) f.node(retainedImage).bytes[0] = 0;
+        const resumed = await f.run('uninstall-current', true);
+        if (previousChanged) {
+            assert.equal(resumed.status, 'retained-unknown');
+            assert.equal(f.unlinkCalls.length, 0);
+            assert.equal(f.nodes.has(removalTree + '/payload/' + image), true);
+        } else {
+            assert.equal(resumed.status, 'current-payload-removed');
+            assert.equal(json(f, removalTree + '/state.json').phase, 'complete');
+            assert.equal(f.nodes.has(removalTree + '/payload'), false);
+            assert.equal(bytes(f, retainedImage).toString(), 'A'.repeat(128));
+        }
+        assert.equal(f.nodes.has(ownedMenu), false);
+        assert.equal(bytes(f, profile).toString(), 'profile remains owned');
+    }
+});
 
 test('actual shipping initial uninstall removes only manifest members and retains source profile and original records', async () => {
     const f = await installed(),
