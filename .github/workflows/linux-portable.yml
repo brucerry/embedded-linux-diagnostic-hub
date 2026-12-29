@@ -57,9 +57,13 @@ jobs:
             - name: Prepare the verified private Node SDK for native compilation
               timeout-minutes: 5
               # The native builder requires canonical SDK ancestors with owner-only write access.
-              # Keep the calibrated Node runtime above and use the pinned SDK for packaging.
-              run: python3 -B -I scripts/prepare-linux-private-sdk.py
-            - run: npm run package:linux
+              # Preserve the existing runner Node for qualification and update checks.
+              run: |
+                  set -euo pipefail
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Build Linux packages with the verified private SDK
+              run: PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
             - run: npm run verify:linux
             - name: Run the packaged Linux application over loopback SSH
               run: xvfb-run -a npx tsx tests/desktop-smoke.ts
