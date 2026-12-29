@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { observeLinuxAppImagePayload } from '../scripts/lib/linux-appimage-payload.mjs';
+import { verifyLinuxAppImageRuntime } from '../scripts/lib/linux-appimage-runtime.mjs';
 import { LINUX_ASSET } from '../scripts/lib/release-assets.mjs';
 
 test(
@@ -25,6 +26,16 @@ test(
             sha256: createHash('sha256').update(bytes).digest('hex'),
         };
         await writeFile(image, bytes, { flag: 'wx' });
+        await assert.rejects(
+            verifyLinuxAppImageRuntime(image, {
+                launcher: process.ppid,
+                main: process.pid,
+                executable: path.join(root, 'diagnostic-hub'),
+                appDir: root,
+                appImage: image,
+            }),
+            /AppImage launcher (device|inode)/,
+        );
         const manifest = await observeLinuxAppImagePayload(image, selected);
         assert.equal(manifest.layout, 'linux-appimage');
         assert.equal(manifest.entryPoint, LINUX_ASSET);

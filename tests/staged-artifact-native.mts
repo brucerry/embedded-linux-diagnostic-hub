@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { _electron as electron, expect } from '@playwright/test';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, writeFile, mkdtemp, realpath } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, realpath, rmdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { verifyLinuxAppImageRuntime } from '../scripts/lib/linux-appimage-runtime.mjs';
 
 const executable = process.env.HUB_TEST_EXECUTABLE;
 const destination = process.env.HUB_STAGED_IDENTITY;
@@ -19,7 +20,18 @@ const environment = Object.fromEntries(
         ([key, value]) => key !== 'ELECTRON_RUN_AS_NODE' && value !== undefined,
     ),
 ) as Record<string, string>;
-if (process.env.HUB_TEST_APPIMAGE === '1') environment.APPIMAGE_EXTRACT_AND_RUN = '1';
+const appImageScratch =
+    process.platform === 'linux' && process.env.HUB_TEST_APPIMAGE === '1'
+        ? await realpath(await mkdtemp(path.join(await realpath('/tmp'), 'hub-ai-')))
+        : undefined;
+if (appImageScratch) {
+    assert.ok(
+        Buffer.byteLength(appImageScratch) <= 64,
+        'AppImage scratch exceeds the socket path budget.',
+    );
+    environment.APPIMAGE_EXTRACT_AND_RUN = '1';
+    environment.TMPDIR = appImageScratch;
+}
 const application = await electron.launch({
     executablePath: executable,
     args: ['--user-data-dir=' + profile],
@@ -88,6 +100,18 @@ try {
     if (process.platform === 'linux') {
         const status = await readFile(`/proc/${identity.rendererPID}/status`, 'utf8');
         identity.osSandboxed = /^NoNewPrivs:\s+1$/m.test(status) && /^Seccomp:\s+2$/m.test(status);
+        if (appImageScratch) {
+            const runtime = await application.evaluate(() => ({
+                main: process.pid,
+                executable: process.execPath,
+                appDir: process.env.APPDIR ?? '',
+                appImage: process.env.APPIMAGE ?? '',
+            }));
+            assert.equal(path.dirname(runtime.appDir), appImageScratch);
+            assert.match(path.basename(runtime.appDir), /^appimage_extracted_[a-f0-9]{32}$/);
+            assert.equal(await realpath(runtime.appDir), runtime.appDir);
+            await verifyLinuxAppImageRuntime(executable, { ...runtime, launcher: child.pid });
+        }
     }
     identity.sandbox = identity.sandbox && identity.osSandboxed === true;
     assert.equal(identity.packaged, true);
@@ -112,4 +136,10 @@ assert.deepEqual(
     { code: 0, signal: null },
     'Packaged app must actually exit normally.',
 );
+if (appImageScratch) {
+    await rmdir(appImageScratch).catch((error) => {
+        // Retain any residual records rather than deleting unidentified files.
+        if (error.code !== 'ENOTEMPTY') throw error;
+    });
+}
 await writeFile(destination, JSON.stringify(identity, null, 2) + '\n', { flag: 'wx' });
