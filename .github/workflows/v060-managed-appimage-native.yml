@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 44
     env:
-      CANDIDATE_SOURCE: 5f1377f1795867950e078c3dc19c03c7f05a4f99
+      CANDIDATE_SOURCE: 67c14676ad7ef1e41059dae84c4c69657b70a292
     defaults:
       run:
         working-directory: candidate
@@ -27,6 +27,28 @@ jobs:
           ref: ${{ env.CANDIDATE_SOURCE }}
           path: candidate
           persist-credentials: false
+      - name: Prepare and validate the isolated Linux desktop
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          if ! command -v xwininfo || ! command -v xvfb-run || ! command -v xauth; then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+          fi
+          command -v xwininfo
+          command -v xprop
+          command -v xvfb-run
+          command -v xauth
+          uid="$(id -u)"
+          gid="$(id -g)"
+          /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
+            /bin/bash -c '
+              sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                /bin/bash -c "$3" _ \
+                /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                /usr/bin/env -i PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+                /bin/bash -ec "xwininfo -root >/dev/null && unshare --user --map-root-user true"
+            ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
       - name: Prepare the verified private Linux build runtime
         run: python3 -B -I scripts/prepare-linux-private-sdk.py
       - name: Bind the exact app source and build both package pairs
@@ -52,8 +74,6 @@ jobs:
           uid="$(id -u)"
           gid="$(id -g)"
           test "$uid" -gt 0
-          command -v xwininfo
-          command -v xvfb-run
           fixture="$(mktemp -d "$HOME/.hub-managed-ci.XXXXXXXX")"
           rmdir "$fixture"
           printf 'HUB_MANAGED_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
