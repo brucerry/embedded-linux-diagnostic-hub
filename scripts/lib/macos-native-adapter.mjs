@@ -226,29 +226,25 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
             reportFiles,
         };
     }
-    async function identity(desktop, fixture, selected) {
-        return desktop.evaluate(
-            ({ app, BrowserWindow }, expected) => {
-                const windows = BrowserWindow.getAllWindows();
-                if (windows.length !== 1) return { ready: false };
-                const window = windows[0];
-                if (window.webContents.getURL() !== 'app://bundle/index.html')
-                    return { ready: false };
-                return {
-                    ready: true,
-                    pid: process.pid,
-                    packaged: app.isPackaged,
-                    version: app.getVersion(),
-                    asar: app.getAppPath(),
-                    profile: app.getPath('userData'),
-                    windowID: window.id,
-                    offline:
-                        globalThis.__hubInstallerOffline?.applied === true &&
-                        globalThis.__hubInstallerOffline?.readyBeforeWindow === true,
-                };
-            },
-            { fixture, version: selected.version },
-        );
+    async function identity(desktop) {
+        return desktop.evaluate(({ app, BrowserWindow }) => {
+            const windows = BrowserWindow.getAllWindows();
+            if (windows.length !== 1) return { ready: false };
+            const window = windows[0];
+            if (window.webContents.getURL() !== 'app://bundle/index.html') return { ready: false };
+            return {
+                ready: true,
+                pid: process.pid,
+                packaged: app.isPackaged,
+                version: app.getVersion(),
+                asar: app.getAppPath(),
+                profile: app.getPath('userData'),
+                windowID: window.id,
+                offline:
+                    globalThis.__hubInstallerOffline?.applied === true &&
+                    globalThis.__hubInstallerOffline?.readyBeforeWindow === true,
+            };
+        });
     }
     const effects = {
         kind: 'native',
@@ -497,17 +493,8 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 desktop.launch();
                 await desktop.attach();
             });
-            let observed;
-            for (let index = 0; index < 80; index++) {
-                observed = await io.wait('owned-window-identity', () =>
-                    identity(desktop, fixture, value.installed),
-                );
-                if (observed.ready) break;
-                await io.wait(
-                    'owned-window-ready',
-                    () => new Promise((resolve) => setTimeout(resolve, 100)),
-                );
-            }
+            await io.wait('owned-window-ready', () => desktop.packagedWindow());
+            const observed = await io.wait('owned-window-identity', () => identity(desktop));
             assert.ok(observed?.ready && observed.packaged && observed.offline);
             assert.equal(observed.pid, desktop.process().pid);
             assert.equal(observed.version, value.installed.version);

@@ -939,18 +939,31 @@ export class OwnedDesktop {
             throw error;
         }
     }
-    async firstWindow(): Promise<Page> {
+    async packagedWindow(): Promise<Page> {
         this.owner.active();
         assert(this.context);
-        const ready =
+        const until = Math.min(this.options.deadline, performance.now() + 10000);
+        const page =
             this.context.pages()[0] ??
             (await this.owner.wait(
                 this.context.waitForEvent('page', { timeout: 0 }),
                 'first-window',
-                Math.min(this.options.deadline, performance.now() + 10000),
+                until,
             ));
-        this.owner.active();
-        return ready;
+        await this.owner.wait(
+            page.waitForURL('app://bundle/index.html', { waitUntil: 'load', timeout: 0 }),
+            'packaged-window-load',
+            until,
+        );
+        await this.owner.wait(
+            page.getByRole('heading', { name: 'Device overview', exact: true }).waitFor({
+                state: 'visible',
+                timeout: 0,
+            }),
+            'packaged-window-visible',
+            until,
+        );
+        return page;
     }
     windows() {
         return this.context?.pages() ?? [];

@@ -700,11 +700,7 @@ export async function runMacInstallerSmoke() {
                 await desktop.attach();
                 phase = 'first-window';
                 console.log(JSON.stringify({ macBusyPhase: phase }));
-                const page = await desktop.firstWindow();
-                await page.waitForURL('app://bundle/index.html', { timeout: 10000 });
-                await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible({
-                    timeout: 10000,
-                });
+                const page = await desktop.packagedWindow();
                 if (offlineBusy) {
                     phase = 'offline-ready-before-window';
                     assert.equal(

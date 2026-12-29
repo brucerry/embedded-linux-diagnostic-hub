@@ -342,6 +342,9 @@ function model(options = {}) {
             log.push(['app-launch', this.options]);
         }
         async attach() {}
+        async packagedWindow() {
+            log.push(['app-window-ready', this.options.profile]);
+        }
         process() {
             return { pid: 42 };
         }
@@ -478,6 +481,7 @@ const actorNames = new Set([
     'mkdir',
     'child',
     'app-launch',
+    'app-window-ready',
     'normal-quit',
     'removeTree',
 ]);
@@ -1355,6 +1359,7 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
         const display = 'ws://127.0.0.1:9330/devtools/browser/' + stamp;
         const commandTrace = [];
         const shutdownTrace = [];
+        const windowTrace = [];
         let resumes = 0;
         let browserAttached = false;
         const deps = {
@@ -1458,7 +1463,24 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
             },
             async connect() {
                 browserAttached = true;
-                return { contexts: () => [{}] };
+                const page = {
+                    async waitForURL(url, options) {
+                        assert.equal(url, 'app://bundle/index.html');
+                        assert.equal(options.waitUntil, 'load');
+                        windowTrace.push('packaged page loaded');
+                    },
+                    getByRole(role, options) {
+                        assert.equal(role, 'heading');
+                        assert.equal(options.name, 'Device overview');
+                        return {
+                            async waitFor(wait) {
+                                assert.equal(wait.state, 'visible');
+                                windowTrace.push('device overview visible');
+                            },
+                        };
+                    },
+                };
+                return { contexts: () => [{ pages: () => [page] }] };
             },
         };
         const desktop = new OwnedDesktop(
@@ -1497,6 +1519,8 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
             ]);
             assert.equal(desktop.owner.attachReturned, true);
             assert.equal(browserAttached, true);
+            await desktop.packagedWindow();
+            assert.deepEqual(windowTrace, ['packaged page loaded', 'device overview visible']);
             desktop.owner.preQuitReceiptVerified = true;
             if (cleanClose) {
                 await desktop.normalQuit();
