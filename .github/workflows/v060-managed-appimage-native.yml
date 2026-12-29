@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 44
     env:
-      CANDIDATE_SOURCE: 67c14676ad7ef1e41059dae84c4c69657b70a292
+      CANDIDATE_SOURCE: 73ea3c99242ef8220e29100881bb95b36c64476c
     defaults:
       run:
         working-directory: candidate
@@ -90,7 +90,8 @@ jobs:
                 /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
                 /usr/bin/python3 -I -B "$HUB_RUN_WITNESS" \
                 --artifact-dir "$HUB_RUN_CANDIDATE" --source-sha "$CANDIDATE_SOURCE" --work-dir "$HUB_RUN_FIXTURE" \
-                --predecessor-artifact-dir "$HUB_RUN_PREDECESSOR" --predecessor-source-sha "$CANDIDATE_SOURCE" --predecessor-version 0.5.99 --interrupt-uninstall
+                --predecessor-artifact-dir "$HUB_RUN_PREDECESSOR" --predecessor-source-sha "$CANDIDATE_SOURCE" --predecessor-version 0.5.99 \
+                --interrupt-uninstall --require-private-pid-namespace
             ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}

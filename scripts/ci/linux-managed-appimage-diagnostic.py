@@ -340,7 +340,7 @@ def interrupt_deleting_session(home, source, envelope, child):
             'signal': int(signal.SIGKILL)}
 
 
-def current_payload(home, source, slot=None):
+def current_payload(home, source, slot=None, menu_present=True):
     root = home / 'installed'
     slot = slot or root
     row = slot.lstat()
@@ -373,15 +373,19 @@ def current_payload(home, source, slot=None):
                                    for leaf, info in files.items()]},
             'Installed manifest did not describe the observed package')
     path_to_menu = menu_path(home, installation)
-    menu_info, menu_content = observed(path_to_menu, 8192, os.getuid(), contents=True)
     require(owner['options'] == {'startMenu': True, 'desktop': False, 'launch': False} and
             len(owner['integrations']) == 1 and
-            owner['integrations'][0]['path'] == str(path_to_menu) and
-            owner['integrations'][0]['sha256'] == menu_info['sha256'] and
-            owner['integrations'][0]['bytes'] == menu_info['bytes'] and
-            f'StartupWMClass=diagnostic-hub-{installation}\n'.encode() in menu_content and
-            f'/{LAUNCHER}'.encode() in menu_content,
-            'Desktop integration is missing or its managed launcher differs')
+            owner['integrations'][0]['path'] == str(path_to_menu), 'Desktop integration record differs')
+    menu_info = None
+    if menu_present:
+        menu_info, menu_content = observed(path_to_menu, 8192, os.getuid(), contents=True)
+        require(owner['integrations'][0]['sha256'] == menu_info['sha256'] and
+                owner['integrations'][0]['bytes'] == menu_info['bytes'] and
+                f'StartupWMClass=diagnostic-hub-{installation}\n'.encode() in menu_content and
+                f'/{LAUNCHER}'.encode() in menu_content,
+                'Desktop integration is missing or its managed launcher differs')
+    else:
+        require(not os.path.lexists(path_to_menu), 'Retired desktop integration remains')
     return {'root': {'dev': str(row.st_dev), 'ino': str(row.st_ino)}, 'installationId': installation,
             'transactionId': owner['transactionId'], 'version': source.version, 'payload': files,
             'record': record_info, 'manifest': manifest_info, 'owner': owner_info, 'menu': menu_info}
@@ -566,6 +570,23 @@ def wait_for_group_exit(pid, timeout=10):
     return False
 
 
+def observe_empty_process_namespace():
+    require(os.getpid() == 1 and os.readlink('/proc/1/ns/pid') == os.readlink('/proc/self/ns/pid'),
+            'Require the diagnostic observer as the fresh PID namespace init')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            pass
+        remaining = sorted(int(path.name) for path in Path('/proc').iterdir() if path.name.isdecimal())
+        if remaining == [1]:
+            return {'onlyObserverPID': 1, 'remainingDescendants': 0, 'forcedCleanup': False}
+        time.sleep(0.05)
+    raise RuntimeError('A process remained in the private fixture PID namespace')
+
+
 def launch_and_refuse(home, source, installed, evidence):
     root = home / 'installed'
     installation = installed['installationId']
@@ -629,7 +650,36 @@ def check_replacement(home, original_source, successor_source, before, evidence)
             journal['previousSHA256'] == before['manifest']['sha256'] and
             journal['installationId'] == after['installationId'] and
             journal['transactionId'] == after['transactionId'], 'Replacement journal does not match readback')
-    evidence.update({'active': after, 'retainedPrevious': prior, 'journal': journal_info})
+    completed, completed_info = read_json(work / 'completed-journal.json', 8192)
+    require(completed['phase'] == 'candidate-active' and completed['previousSHA256'] is None and
+            completed['root'] == journal['root'] and completed['installationId'] == before['installationId'] and
+            completed['transactionId'] == before['transactionId'] and
+            completed['candidateSHA256'] == before['manifest']['sha256'],
+            'Completed initial journal does not match the retained app')
+    evidence.update({'active': after, 'retainedPrevious': prior, 'journal': journal_info,
+                     'completedJournal': completed_info})
+
+
+def remove_replacement(home, original_source, successor_source, replacement, preservation, label):
+    report = replacement['uninstall'] = {}
+    run_setup(home, successor_source, 'uninstall-current', label, report)
+    work = maintenance(home)
+    archive = Path(f'{work}-uninstall') / 'original-maintenance'
+    previous = 'previous-' + replacement['active']['transactionId']
+    require(not os.path.lexists(home / 'installed') and not os.path.lexists(work) and
+            set(os.listdir(archive)) == {'journal.json', 'completed-journal.json', previous},
+            'Replacement removal left the current payload or changed the retained inventory')
+    prior = current_payload(home, original_source, archive / previous, menu_present=False)
+    require(prior == {**replacement['retainedPrevious'], 'menu': None} and
+            observed(archive / 'journal.json', 8192, os.getuid())[0] == replacement['journal'] and
+            observed(archive / 'completed-journal.json', 8192, os.getuid())[0] == replacement['completedJournal'],
+            'Retained predecessor bytes, identities or journals changed during removal')
+    state = removal_progress(home)
+    require(state and state['phase'] == 'complete' and state['menu'] == 'removed' and
+            state['snapshotSHA256'] == removal_snapshot(home)['sha256'],
+            'Replacement removal did not complete its durable state')
+    report.update({'currentAbsent': True, 'ownedMenuAbsent': True, 'retainedPrevious': prior,
+                   'journalsPreserved': True, 'progress': state, 'preservation': check_sentinels(preservation)})
 
 
 def inspect_host(args):
@@ -669,11 +719,14 @@ def run(args, receipt):
     initial['installed'] = before = current_payload(main, source)
     cases['launch'] = {}
     launch_and_refuse(main, source, before, cases['launch'])
+    if args.require_private_pid_namespace:
+        cases['launch']['privateNamespaceImmediatelyAfterClose'] = observe_empty_process_namespace()
     preservation = add_sentinels(main, before['installationId'])
     cases['repair'] = repair = {}
     run_setup(main, source, 'repair', 'repair', repair)
     check_replacement(main, source, source, before, repair)
     repair['preservation'] = check_sentinels(preservation)
+    remove_replacement(main, source, source, repair, preservation, 'uninstall-after-repair')
 
     cases['uninstall'] = removal = {'source': {}, 'initialInstall': {}}
     other = make_home(work, 'removal')
@@ -730,6 +783,7 @@ def run(args, receipt):
         run_setup(upgrade, successor, 'update', 'update', update)
         check_replacement(upgrade, predecessor, successor, prior, update)
         update['preservation'] = check_sentinels(preservation)
+        remove_replacement(upgrade, predecessor, successor, update, preservation, 'uninstall-after-update')
     else:
         cases['distinctUpdate'] = {'status': 'skipped', 'reason': 'No separately built managed predecessor fixture supplied'}
 
@@ -745,6 +799,8 @@ def main():
     parser.add_argument('--predecessor-version')
     parser.add_argument('--interrupt-uninstall', action='store_true',
                         help='Cut an owned uninstall at observed durable deleting progress, then resume')
+    parser.add_argument('--require-private-pid-namespace', action='store_true',
+                        help='Verify no other process remains in the controlled namespace after normal closure')
     args = parser.parse_args()
     os.umask(0o077)
     inspect_host(args)
@@ -762,7 +818,11 @@ def main():
                         'pidNamespace': os.readlink('/proc/self/ns/pid'),
                         'netNamespace': os.readlink('/proc/self/ns/net')}}
     try:
+        if args.require_private_pid_namespace:
+            receipt['host']['privateNamespaceBefore'] = observe_empty_process_namespace()
         run(args, receipt)
+        if args.require_private_pid_namespace:
+            receipt['host']['privateNamespaceAfter'] = observe_empty_process_namespace()
         receipt['status'] = 'diagnostic-complete'
     except Exception as error:
         receipt.update(status='diagnostic-failed', failure=f'{type(error).__name__}: {error}')
