@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 44
     env:
-      CANDIDATE_SOURCE: 73ea3c99242ef8220e29100881bb95b36c64476c
+      CANDIDATE_SOURCE: fe1d7fb31670f8f4eb4a2886df46c3e824360e3c
     defaults:
       run:
         working-directory: candidate
