@@ -1290,6 +1290,11 @@ export function createLinuxInitialUninstall(io: LinuxInitialUninstallIO) {
         diagnostics: () =>
             Object.freeze({
                 primarySet,
+                code:
+                    primary instanceof Error &&
+                    /^(?:LINUX_UNINSTALL|NATIVE)_[A-Z0-9_]{1,64}$/.test(primary.message)
+                        ? primary.message
+                        : null,
                 pending,
                 reservation: lease ? 'held' : 'none',
                 backend: io.diagnostics(),

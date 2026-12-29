@@ -777,7 +777,7 @@ test('cancel and changed or expired pending review cannot begin removal', async 
 });
 
 test('issued unlink failures retain first custody no retry and pending removal blocks every ordinary operation', async () => {
-    for (const thrown of [Error('raw-primary'), undefined]) {
+    for (const thrown of [Error('raw-primary'), undefined, Error('NATIVE_METADATA')]) {
         const f = await installed(),
             original = snapshot(f, f.plan.host.sourceRoot);
         f.beforeUnlink = () => {
@@ -788,10 +788,9 @@ test('issued unlink failures retain first custody no retry and pending removal b
         assert.equal(f.unlinkCalls.length, 1);
         const progress = json(f, work(f) + '-uninstall/state.json');
         assert.equal(progress.leaf, 'unlink-issued');
-        assert.equal(
-            f.core.linuxPermanentSetupDiagnostics(result.owner).uninstall.primarySet,
-            true,
-        );
+        const diagnostics = f.core.linuxPermanentSetupDiagnostics(result.owner).uninstall;
+        assert.equal(diagnostics.primarySet, true);
+        assert.equal(diagnostics.code, 'NATIVE_IO_UNKNOWN');
         assert.equal(f.sockets.at(-1).listening, true);
         preserved(f, original);
         const at = f.calls.length;

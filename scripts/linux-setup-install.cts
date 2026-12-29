@@ -76,6 +76,21 @@ export async function linuxSetupInstallEntry(args: string[]) {
         // Keep custody before any best-effort diagnostic can throw. Logging never authorizes exit.
         setInterval(() => {}, 60000);
         try {
+            if (process.env.DIAGNOSTIC_HUB_CI_SETUP_CUSTODY === '1' && custody.uninstall) {
+                const { code, pending, reservation } = custody.uninstall;
+                const backendCode = (custody.uninstall.backend as { code?: string })?.code;
+                const boundedCode =
+                    backendCode && /^NATIVE_[A-Z0-9_]{1,64}$/.test(backendCode)
+                        ? backendCode
+                        : 'UNKNOWN';
+                const stage =
+                    pending && /^[a-z-]{1,32}$/.test(pending)
+                        ? pending.toUpperCase().replaceAll('-', '_')
+                        : 'NONE';
+                process.stderr.write(
+                    `HUB_CI_SETUP_REFUSAL=uninstall:${code ?? boundedCode}:${stage}_${reservation.toUpperCase()}\n`,
+                );
+            }
             process.stdout.write(
                 'Linux setup stopped with retained unresolved ownership. Preserve this process and its artifacts.\n',
             );
