@@ -725,30 +725,36 @@ test('reload recovers the retained active prefix and never invents execution met
     expect(result.raw).toEqual([0, 255, 27, 65]);
     expect(result.outcome).toBeNull();
 });
-test('actual Chromium renderer crash preserves the committed prefix for a replacement page', async ({
-    page,
-    context,
-    browserName,
-}) => {
-    test.skip(
-        browserName !== 'chromium',
-        'Actual crash uses Chromium CDP; reload recovery is qualified in every engine.',
-    );
-    const { name, id } = await abandon(page),
-        session = await context.newCDPSession(page),
-        crashed = page.waitForEvent('crash');
-    void session.send('Page.crash').catch(() => {});
-    await crashed;
-    const replacement = await context.newPage();
-    try {
-        await replacement.goto('/');
-        await install(replacement);
-        const result = await recover(replacement, name, id);
-        expect(result.row.state).toBe('incomplete');
-        expect(result.row.observedBytes).toBeNull();
-        expect(result.raw).toEqual([0, 255, 27, 65]);
-        expect(result.outcome).toBeNull();
-    } finally {
-        await replacement.close();
-    }
+// Capture actions and DOM snapshots while the renderer is deliberately crashed.
+const rendererCrashTest = test.extend({
+    trace: { mode: 'retain-on-failure', screenshots: false },
 });
+rendererCrashTest(
+    'actual Chromium renderer crash preserves the committed prefix for a replacement page',
+    async ({ page, context, browserName }) => {
+        test.skip(
+            browserName !== 'chromium',
+            'Actual crash uses Chromium CDP; reload recovery is qualified in every engine.',
+        );
+        const { name, id } = await abandon(page),
+            session = await context.newCDPSession(page),
+            crashed = page.waitForEvent('crash');
+        const crashCommand = session.send('Page.crash').catch(() => {});
+        await crashed;
+        // The renderer has already crashed. Close its target before attaching the replacement.
+        await page.close();
+        await crashCommand;
+        const replacement = await context.newPage();
+        try {
+            await replacement.goto('/');
+            await install(replacement);
+            const result = await recover(replacement, name, id);
+            expect(result.row.state).toBe('incomplete');
+            expect(result.row.observedBytes).toBeNull();
+            expect(result.raw).toEqual([0, 255, 27, 65]);
+            expect(result.outcome).toBeNull();
+        } finally {
+            await replacement.close();
+        }
+    },
+);
