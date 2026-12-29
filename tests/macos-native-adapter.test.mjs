@@ -1236,6 +1236,12 @@ function inertOwnerExports() {
         if (name === 'node:path') return path;
         if (name === 'node:string_decoder') return { StringDecoder };
         if (name === 'node:url') return { pathToFileURL };
+        if (name === 'ws')
+            return class {
+                constructor() {
+                    throw Error('network prohibited');
+                }
+            };
         if (name === 'node:child_process')
             return {
                 spawn() {
@@ -1265,6 +1271,7 @@ function inertOwnerExports() {
         Buffer,
         URL,
         Date,
+        EventTarget,
         performance: { now: () => 0 },
         setTimeout,
         clearTimeout,
@@ -1342,10 +1349,10 @@ function offlineCallback() {
     return javascript;
 }
 
-for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close']) {
+for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor error']) {
     test(`installer offline owner handles ${scenario}`, async () => {
         const foreignEntry = scenario === 'foreign entry';
-        const cleanClose = scenario !== 'unclean renderer close';
+        const cleanClose = scenario !== 'renderer descriptor error';
         const { OwnedDesktop } = inertOwnerExports();
         const bundle = '/mock/Applications/Diagnostic Hub.app';
         const entry = pathToFileURL(
@@ -1369,25 +1376,30 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
                 socket.readyState = 1;
                 socket.addEventListener = socket.on.bind(socket);
                 socket.close = (code) => {
-                    const renderer = url === display;
-                    assert.equal(code, renderer ? 1000 : undefined);
-                    shutdownTrace.push(
-                        renderer ? 'renderer observer close' : 'main observer close',
-                    );
+                    assert.notEqual(url, display);
+                    assert.equal(code, undefined);
+                    shutdownTrace.push('main observer close');
                     queueMicrotask(() => {
                         socket.readyState = 3;
-                        const rendererCode = cleanClose ? 1000 : 1006;
                         socket.emit('close', {
-                            code: renderer ? rendererCode : 1005,
-                            wasClean: !renderer || cleanClose,
+                            code: 1005,
+                            wasClean: true,
                         });
-                        if (!renderer) {
-                            child.emit('exit', 0, null);
-                            child.stdout.emit('end');
-                            child.stderr.emit('end');
-                            child.emit('close');
-                        }
+                        child.emit('exit', 0, null);
+                        child.stdout.emit('end');
+                        child.stderr.emit('end');
+                        child.emit('close');
                     });
+                };
+                socket.retireLocal = async () => {
+                    assert.equal(url, display);
+                    shutdownTrace.push('renderer observer close');
+                    if (!cleanClose) {
+                        socket.emit('error');
+                        throw Error('observer-descriptor-close-error');
+                    }
+                    socket.readyState = 3;
+                    socket.emit('close', { code: 1006, wasClean: false });
                 };
                 socket.send = (data) => {
                     const { id, method, params } = JSON.parse(data);
@@ -1406,9 +1418,14 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
                             result = { result: { value: { scheduled: true } } };
                         }
                         if (method === 'Runtime.evaluate') {
-                            assert.match(params.expression, /app\.quit\(\)/);
-                            shutdownTrace.push('app quit');
-                            result = { result: { value: { scheduled: true } } };
+                            if (params.expression.includes('app.quit()')) {
+                                shutdownTrace.push('app quit');
+                                result = { result: { value: { scheduled: true } } };
+                            } else {
+                                assert.match(params.expression, /process\.pid/);
+                                shutdownTrace.push('same app main inspector acknowledgement');
+                                result = { result: { value: child.pid } };
+                            }
                         }
                         event({ id, result });
                         if (method === 'Runtime.enable')
@@ -1460,6 +1477,9 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
                 };
                 queueMicrotask(() => socket.emit('open'));
                 return socket;
+            },
+            rendererSocket(url) {
+                return deps.socket(url);
             },
             async connect() {
                 browserAttached = true;
@@ -1526,6 +1546,7 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
                 await desktop.normalQuit();
                 assert.deepEqual(shutdownTrace, [
                     'renderer observer close',
+                    'same app main inspector acknowledgement',
                     'app quit',
                     'main observer close',
                 ]);
@@ -1537,6 +1558,7 @@ for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close'
             } else {
                 await assert.rejects(desktop.normalQuit());
                 assert.deepEqual(shutdownTrace, ['renderer observer close']);
+                assert.equal(desktop.owner.reason, 'browser-socket-error');
                 assert.equal(desktop.owner.quitIntent, false);
                 assert.equal(desktop.owner.exitObserved, false);
             }
