@@ -8,7 +8,7 @@ import { sshConsoleBackend } from './capture/console-backend';
 import { IndexedDbConsoleJournal } from './capture/indexeddb-console';
 import type { SshExecutionMode, ConsoleCompletion } from '../../../shared/ssh-console';
 import { outcomeOf } from '../../../shared/automation-result';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BrushCleaning, Play } from 'lucide-react';
 import {
     AUTOMATION_LIMITS,
@@ -81,6 +81,33 @@ function RequiredMark() {
         </span>
     );
 }
+interface SetupStageFieldsProps {
+    as: 'ol' | 'div';
+    className: string;
+    heading?: string;
+    hidden: boolean;
+    steps: CommandStep[];
+    children: (step: CommandStep, index: number) => ReactNode;
+}
+// Preserve the mounted input controls while their stage is hidden. Opening the
+// stage renders the latest draft and validation before moving focus.
+const SetupStageFields = memo(
+    function SetupStageFields({
+        as: Container,
+        className,
+        heading,
+        steps,
+        children,
+    }: SetupStageFieldsProps) {
+        return (
+            <Container className={className}>
+                {heading && <h4>{heading}</h4>}
+                {steps.map(children)}
+            </Container>
+        );
+    },
+    (previous, next) => previous.hidden && next.hidden,
+);
 export default function AutomationPage(props: Props) {
     const validationId = useId(),
         pageRef = useRef<HTMLElement>(null);
@@ -1141,8 +1168,13 @@ export default function AutomationPage(props: Props) {
                     <p aria-live="polite" className="automation-reorder-notice">
                         {reorderNotice}
                     </p>
-                    <ol className="automation-steps">
-                        {steps.map((s, i) => (
+                    <SetupStageFields
+                        as="ol"
+                        className="automation-steps"
+                        hidden={guideStep !== 1}
+                        steps={steps}
+                    >
+                        {(s, i) => (
                             <li
                                 key={s.id}
                                 data-step-id={s.id}
@@ -1437,8 +1469,8 @@ export default function AutomationPage(props: Props) {
                                     </label>
                                 )}
                             </li>
-                        ))}
-                    </ol>
+                        )}
+                    </SetupStageFields>
                     <button
                         className="button"
                         disabled={steps.length >= 20}
@@ -1664,9 +1696,14 @@ export default function AutomationPage(props: Props) {
                             )}
                         </div>
                     </div>
-                    <div className="automation-delay-list">
-                        <h4>Step delays</h4>
-                        {steps.map((s, i) => (
+                    <SetupStageFields
+                        as="div"
+                        className="automation-delay-list"
+                        heading="Step delays"
+                        hidden={guideStep !== 2}
+                        steps={steps}
+                    >
+                        {(s, i) => (
                             <label key={s.id} className="automation-delay">
                                 <span className="automation-field-label">
                                     {s.name || 'Command ' + (i + 1)} · delay (s) <RequiredMark />
@@ -1689,8 +1726,8 @@ export default function AutomationPage(props: Props) {
                                 />
                                 {fieldError(s.id + '.delay')}
                             </label>
-                        ))}
-                    </div>
+                        )}
+                    </SetupStageFields>
                 </div>
                 <div
                     className="automation-stage"
