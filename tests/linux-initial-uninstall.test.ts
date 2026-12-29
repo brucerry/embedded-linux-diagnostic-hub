@@ -154,7 +154,7 @@ const driver = execute(
 const fixtureSource = read('tests/linux-native-backend.test.ts');
 assert.equal(
     hash(fixtureSource),
-    'ecf4216c352ac1893018013223a4c514be084f270b1c755c7853eafda21723e6',
+    '92130c2a8633743f248cfd4409ae6dd5d3a93b93d3dd9ab953bcf36cfd76d9d2',
 );
 const fixtureTree = ts.createSourceFile(
     'fixed-backend-fixture.ts',

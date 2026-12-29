@@ -19,7 +19,7 @@ import { createLinuxMainReadback } from '../electron/linux-setup-readback.ts';
 const source = readFileSync(new URL('./linux-native-backend.test.ts', import.meta.url), 'utf8');
 assert.equal(
     createHash('sha256').update(source).digest('hex'),
-    'ecf4216c352ac1893018013223a4c514be084f270b1c755c7853eafda21723e6',
+    '92130c2a8633743f248cfd4409ae6dd5d3a93b93d3dd9ab953bcf36cfd76d9d2',
 );
 const tree = ts.createSourceFile('fixed-launch-fixture.ts', source, ts.ScriptTarget.ES2022, true);
 assert.equal(

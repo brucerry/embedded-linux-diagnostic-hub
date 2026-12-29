@@ -119,12 +119,9 @@ export type LinuxUnqualifiedEffects = Omit<LinuxMemoryEffects, 'kind'> & {
 };
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
-const sameInode = (a: Stats, b: Stats) =>
-    a.dev === b.dev &&
-    a.ino === b.ino &&
-    a.uid === b.uid &&
-    a.mode === b.mode &&
-    a.nlink === b.nlink;
+const sameFileIdentity = (a: Stats, b: Stats) =>
+    a.dev === b.dev && a.ino === b.ino && a.uid === b.uid && a.mode === b.mode;
+const sameInode = (a: Stats, b: Stats) => sameFileIdentity(a, b) && a.nlink === b.nlink;
 const stable = (a: Stats, b: Stats) =>
     sameInode(a, b) && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 const inside = (root: string, file: string) => file === root || file.startsWith(root + '/');
@@ -399,7 +396,7 @@ function createBackend(
             fail('NATIVE_REGULAR_IDENTITY');
     };
     // Pinned ancestors prevent an alias/replacement from redirecting an operation into a foreign parent.
-    const pin = (directory: string) => {
+    const pin = (directory: string, readProc = false) => {
         if (!normalPath(directory)) return fail('NATIVE_PATH');
         const held: { fd: number; logical: string; before: Stats }[] = [];
         let fd = open('/', C.O_RDONLY | C.O_DIRECTORY | C.O_NOFOLLOW | C.O_NONBLOCK),
@@ -418,12 +415,20 @@ function createBackend(
             held.push({ fd, logical, before });
         }
         const check = () => {
-            for (const item of held)
+            for (const item of held) {
+                const active = stat(item.logical);
+                // The procfs root link count tracks live processes. The pinned mount identity
+                // still has to match, and PID directories retain their ordinary link checks.
+                const procRoot = readProc && item.logical === '/proc';
                 if (
-                    !sameInode(item.before, stat(item.logical)) ||
+                    !sameFileIdentity(item.before, active) ||
+                    (procRoot
+                        ? !Number.isSafeInteger(active.nlink) || active.nlink < 1
+                        : item.before.nlink !== active.nlink) ||
                     call('canonical-fd', () => fs.realpathSync(fdPath(item.fd))) !== item.logical
                 )
                     fail('NATIVE_PARENT_CHANGED');
+            }
         };
         check();
         return {
@@ -438,14 +443,11 @@ function createBackend(
                     const active = fstat(item.fd);
                     const expectedLinks = item.before.nlink === 1 ? 1 : item.before.nlink + delta;
                     if (
-                        active.dev !== item.before.dev ||
-                        active.ino !== item.before.ino ||
-                        active.uid !== item.before.uid ||
-                        active.mode !== item.before.mode ||
+                        !sameFileIdentity(item.before, active) ||
                         active.nlink !== expectedLinks ||
                         active.nlink < 1
                     )
-                        fail('NATIVE_PARENT_CHANGED');
+                        fail('NATIVE_PARENT_LINKS_CHANGED');
                     item.before = active;
                 }
                 check();
@@ -457,7 +459,7 @@ function createBackend(
         };
     };
     const names = (directory: string, limit: number) => {
-        const parent = pin(directory),
+        const parent = pin(directory, directory === '/proc'),
             dir = call(
                 'opendir',
                 () => fs.opendirSync(fdPath(parent.fd)),
@@ -518,7 +520,7 @@ function createBackend(
     const read = (file: string, cap: number, privateFile = true, proc = false) => {
         if (proc && (!/^\/proc\/[1-9][0-9]*\/stat$/.test(file) || privateFile || cap !== PROC_TEXT))
             fail('NATIVE_PROC_PATH');
-        const parent = pin(path.posix.dirname(file)),
+        const parent = pin(path.posix.dirname(file), proc),
             anchored = fdPath(parent.fd) + '/' + path.posix.basename(file),
             bytes = readAnchored(anchored, stat(anchored), cap, privateFile, proc);
         parent.finish();

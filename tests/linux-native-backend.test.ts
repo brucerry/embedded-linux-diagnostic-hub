@@ -468,6 +468,35 @@ test('real observer code verifies bytes/ownership/activity through fake FDs, nev
     assert.equal(f.fds.size, 0);
     assert.equal(b.diagnostics().retainedFDs, 0);
 });
+test('process churn may change procfs root links while a PID or inventory is being read', async () => {
+    const f = fixture();
+    let changes = 0;
+    f.setHook((call, file) => {
+        if (call === 'lstat' && file === '/proc') {
+            f.node('/proc').nlink++;
+            changes++;
+        }
+    });
+    const b = f.backend();
+    const view = await b.effects.observe(b.scope);
+    assert.equal(linuxModelReviewSHA256(view), f.plan.reviewSHA256);
+    assert.ok(changes > 1);
+    assert.equal(b.diagnostics().retainedFDs, 0);
+});
+test('pinned parent checks still reject procfs identity and ordinary link changes', async () => {
+    for (const [directory, field, error] of [
+        ['/proc', 'ino', /NATIVE_PARENT_CHANGED/],
+        ['/proc/777', 'nlink', /NATIVE_PARENT_CHANGED/],
+        ['/home/test', 'nlink', /NATIVE_METADATA/],
+    ] as const) {
+        const f = fixture();
+        f.setHook((call, file) => {
+            if (call === 'lstat' && file === directory) f.node(directory)[field]++;
+        });
+        const b = f.backend();
+        await assert.rejects(b.effects.observe(b.scope), error);
+    }
+});
 test('concrete filesystem implementation completes fresh install using memory-only syscall facade', async () => {
     const f = fixture(),
         b = f.backend();
