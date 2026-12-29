@@ -68,8 +68,7 @@ runs:
           shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npm run build:gateway
-        - if: inputs.installer-observation-only != 'true'
-          shell: bash
+        - shell: bash
           working-directory: ${{ inputs.source-dir }}
           run: npx playwright install chromium
         - name: Run the full browser suite with one worker
