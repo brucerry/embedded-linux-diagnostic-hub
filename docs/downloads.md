@@ -114,6 +114,17 @@ requires any owned menu shortcut to stay selected and unchanged. Removal deletes
 AppImage and its selected shortcut and keeps any earlier AppImages and journals in the removal
 records.
 
+If a managed AppImage removal is interrupted, find the source directory the helper printed. Set
+`envelope` to its `prepared-envelope` subdirectory and repeat the reviewed installation directory
+and menu choice.
+
+```sh
+env -u NODE_OPTIONS -u NODE_PATH ELECTRON_RUN_AS_NODE=1 LD_LIBRARY_PATH="$envelope/app/usr/lib" \
+  "$envelope/app/diagnostic-hub" "$envelope/app/resources/linux-setup-install.cjs" \
+  --version 0.6.0 --install-directory "$HOME/DiagnosticHub-AppImage" \
+  --operation uninstall-current --managed-appimage --menu --terminal --no-launch
+```
+
 Linux packages include Electron but still need a compatible glibc graphical desktop and its system
 libraries. The packaged `AppRun` checks missing shared libraries before starting. On Ubuntu/Debian
 it lists known prerequisite packages, displays the proposed `sudo apt-get install` command and asks

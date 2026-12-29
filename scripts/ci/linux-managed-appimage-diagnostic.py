@@ -174,17 +174,40 @@ def make_home(work, label):
     return home
 
 
-def run_setup(home, source, operation, label, evidence, busy=False, interrupt=False):
+def run_setup(home, source, operation, label, evidence, busy=False, interrupt=False, retained=None):
     root = home / 'installed'
     envelope = home / f'envelope-{label}'
     env = environment(home)
     env.update(ELECTRON_RUN_AS_NODE='1', LD_LIBRARY_PATH=str(source.donor / 'usr/lib'),
                DIAGNOSTIC_HUB_CI_SETUP_CUSTODY='1')
-    args = [source.executable, source.entry, '--archive', source.root / ARCHIVE,
-            '--appimage', source.root / APPIMAGE, '--release-record', source.release,
-            '--build-record', source.build, '--envelope-directory', envelope,
-            '--install-directory', root, '--version', source.version, '--operation', operation,
-            '--menu', '--terminal', '--no-launch']
+    common = ['--install-directory', root, '--version', source.version, '--operation', operation,
+              '--menu', '--terminal', '--no-launch']
+    if retained:
+        require(operation == 'uninstall-current' and not busy and not interrupt,
+                'Only the interrupted removal may reuse the original installer')
+        original_label, original = retained
+        envelope = home / f'envelope-{original_label}'
+        executable = envelope / 'app' / 'diagnostic-hub'
+        entry = envelope / 'app' / 'resources' / 'linux-setup-install.cjs'
+        expected_worker = original['interruption']['installer']
+        actual_worker = observed(executable, uid=os.getuid())[0]
+        require(expected_worker['exe'] == str(executable) and
+                all(actual_worker[key] == expected_worker[key] for key in ('dev', 'ino')) and
+                bytes_identity(actual_worker) == bytes_identity(observed(source.executable)[0]) and
+                bytes_identity(observed(entry, uid=os.getuid())[0]) ==
+                bytes_identity(observed(source.donor / 'resources/linux-setup-install.cjs')[0]),
+                'The retained installer no longer matches the exact interrupted worker and archive')
+        require(read_json(envelope / 'diagnostic-hub-setup-payload.json')[1] == original['retainedEnvelope'] and
+                read_json(envelope / 'managed-appimage' / 'diagnostic-hub-setup-payload.json')[1] ==
+                original['retainedManagedEnvelope'], 'The retained installer descriptors changed')
+        env['LD_LIBRARY_PATH'] = str(envelope / 'app' / 'usr' / 'lib')
+        args = [executable, entry, *common, '--managed-appimage']
+        evidence['sameVerifiedInstaller'] = actual_worker
+    else:
+        args = [source.executable, source.entry, '--archive', source.root / ARCHIVE,
+                '--appimage', source.root / APPIMAGE, '--release-record', source.release,
+                '--build-record', source.build, '--envelope-directory', envelope, *common]
+    applied = (b'Linux current payload and reviewed menu shortcut removed.' if retained else APPLIED)
     command = [str(arg) for arg in args]
     print(f'Managed AppImage diagnostic {home.name} {label}', flush=True)
     child, master = pty.fork()
@@ -214,7 +237,7 @@ def run_setup(home, source, operation, label, evidence, busy=False, interrupt=Fa
                 break
             output.extend(chunk)
             require(len(output) <= 128 * 1024, 'Setup output exceeded its bound')
-            if RETENTION in output:
+            if RETENTION in output or b'Linux setup stopped with retained unresolved ownership.' in output:
                 raise RuntimeError(f'{label}: bootstrap retained unresolved custody')
             if not confirmed and PROMPT in output:
                 require(not busy, 'Busy setup reached a confirmation prompt')
@@ -248,7 +271,7 @@ def run_setup(home, source, operation, label, evidence, busy=False, interrupt=Fa
             require(exit_code == 78 and not confirmed and REFUSED in output,
                     'Busy setup did not refuse cleanly before a prompt')
         else:
-            require(exit_code == 0 and confirmed and APPLIED in output,
+            require(exit_code == 0 and confirmed and applied in output,
                     f'{label}: expected setup completion was absent')
         evidence['retainedEnvelope'] = read_json(envelope / 'diagnostic-hub-setup-payload.json')[1]
         prepared, info = read_json(envelope / 'managed-appimage' / 'diagnostic-hub-setup-payload.json')
@@ -744,34 +767,6 @@ def run(args, receipt):
     removal['absentAfter'] = {'payload': True, 'ownedMenu': True}
     removal['preservation'] = check_sentinels(preservation)
 
-    if args.interrupt_uninstall:
-        cases['interruptedRecovery'] = recovery = {'source': {}, 'initialInstall': {},
-                                                   'interrupted': {}, 'resumed': {}}
-        disposable = make_home(work, 'recovery')
-        recovery_source = Source(args.artifact_dir, args.source_sha, args.version, disposable,
-                                 'candidate', recovery['source'])
-        run_setup(disposable, recovery_source, 'install', 'install', recovery['initialInstall'])
-        installed = current_payload(disposable, recovery_source)
-        sentinels = add_sentinels(disposable, installed['installationId'])
-        run_setup(disposable, recovery_source, 'uninstall-current', 'interrupt-uninstall',
-                  recovery['interrupted'], interrupt=True)
-        paused = recovery['interrupted']['interruption']
-        require(flock_probe(disposable, disposable / 'installed')['probeExitCode'] == 0,
-                'Uncertain activity reservation remained after interrupted session closure')
-        check_sentinels(sentinels)
-        run_setup(disposable, recovery_source, 'uninstall-current', 'resume-uninstall', recovery['resumed'])
-        complete = removal_progress(disposable)
-        require(complete is not None and complete['phase'] == 'complete' and complete['leaf'] == 'source' and
-                complete['menu'] == 'removed' and
-                complete['snapshotSHA256'] == paused['progressAfterExit']['snapshotSHA256'] and
-                complete['index'] > paused['progressAfterExit']['index'] and
-                removal_snapshot(disposable) == paused['snapshot'] and
-                not os.path.lexists(disposable / 'installed') and
-                not os.path.lexists(menu_path(disposable, installed['installationId'])),
-                'Resumed uninstall did not retire the same durable cursor and owned payload/menu')
-        recovery['finalProgress'] = complete
-        recovery['preservation'] = check_sentinels(sentinels)
-
     if args.predecessor_artifact_dir:
         cases['distinctUpdate'] = update = {'predecessorSource': {}, 'candidateSource': {}, 'initialInstall': {}}
         upgrade = make_home(work, 'update')
@@ -793,6 +788,35 @@ def run(args, receipt):
         remove_replacement(upgrade, predecessor, successor, update, preservation, 'uninstall-after-update')
     else:
         cases['distinctUpdate'] = {'status': 'skipped', 'reason': 'No separately built managed predecessor fixture supplied'}
+
+    if args.interrupt_uninstall:
+        cases['interruptedRecovery'] = recovery = {'source': {}, 'initialInstall': {},
+                                                   'interrupted': {}, 'resumed': {}}
+        disposable = make_home(work, 'recovery')
+        recovery_source = Source(args.artifact_dir, args.source_sha, args.version, disposable,
+                                 'candidate', recovery['source'])
+        run_setup(disposable, recovery_source, 'install', 'install', recovery['initialInstall'])
+        installed = current_payload(disposable, recovery_source)
+        sentinels = add_sentinels(disposable, installed['installationId'])
+        run_setup(disposable, recovery_source, 'uninstall-current', 'interrupt-uninstall',
+                  recovery['interrupted'], interrupt=True)
+        paused = recovery['interrupted']['interruption']
+        require(flock_probe(disposable, disposable / 'installed')['probeExitCode'] == 0,
+                'Uncertain activity reservation remained after interrupted session closure')
+        check_sentinels(sentinels)
+        run_setup(disposable, recovery_source, 'uninstall-current', 'resume-uninstall', recovery['resumed'],
+                  retained=('interrupt-uninstall', recovery['interrupted']))
+        complete = removal_progress(disposable)
+        require(complete is not None and complete['phase'] == 'complete' and complete['leaf'] == 'source' and
+                complete['menu'] == 'removed' and
+                complete['snapshotSHA256'] == paused['progressAfterExit']['snapshotSHA256'] and
+                complete['index'] > paused['progressAfterExit']['index'] and
+                removal_snapshot(disposable) == paused['snapshot'] and
+                not os.path.lexists(disposable / 'installed') and
+                not os.path.lexists(menu_path(disposable, installed['installationId'])),
+                'Resumed uninstall did not retire the same durable cursor and owned payload/menu')
+        recovery['finalProgress'] = complete
+        recovery['preservation'] = check_sentinels(sentinels)
 
 
 def main():
