@@ -1,12 +1,48 @@
 """Run the packaged menu install once in its runner-owned test home."""
 import errno
+import hashlib
+import json
 import os
 import pathlib
 import pty
 import re
 import select
+import signal
+import stat
 import sys
 import time
+
+
+def removal_progress(home, target):
+    key = hashlib.sha256(str(target).encode()).hexdigest()[:20]
+    state = home / ('.DiagnosticHub-maintenance-' + key + '-uninstall') / 'state.json'
+    try:
+        if state.parent.resolve(strict=True) != state.parent:
+            raise RuntimeError('Aliased uninstall progress directory.')
+        fd = os.open(state, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, 'rb') as file:
+        before = os.fstat(file.fileno())
+        assert stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid()
+        assert 0 < before.st_size <= 8192
+        raw = file.read(8193)
+        after = os.fstat(file.fileno())
+        try:
+            current = state.lstat()
+        except FileNotFoundError:
+            return None
+        def identity(value):
+            return (value.st_dev, value.st_ino, value.st_nlink, value.st_size,
+                    value.st_mtime_ns, value.st_ctime_ns)
+        if before.st_nlink != 1 or identity(before) != identity(after) or identity(after) != identity(current):
+            return None
+        assert len(raw) == before.st_size
+    progress = json.loads(raw)
+    assert progress['schemaVersion'] == 1
+    assert re.fullmatch('[a-f0-9]{64}', progress['snapshotSHA256'])
+    assert type(progress['index']) is int and 0 <= progress['index'] <= 20000
+    return progress
 
 
 def run():
@@ -20,8 +56,10 @@ def run():
     predecessor = sys.argv[5] if operation == 'update' else version
     if operation == 'update':
         assert version == '0.6.0' and predecessor == '0.5.99'
-    assert operation in ('install','repair','update','uninstall-current','busy-refuse')
-    assert target == home / 'installed' and target.exists() == (operation != 'install')
+    assert operation in ('install','repair','update','uninstall-current','busy-refuse',
+                         'interrupt-uninstall','resume-uninstall')
+    target_present = operation not in ('install', 'resume-uninstall')
+    assert target == home / 'installed' and target.exists() == target_present
     source = home / ('update-envelope/app' if operation == 'update' else 'envelope/app')
     entry = source / 'resources/linux-setup-install.sh'
     assert entry.is_file() and not entry.is_symlink()
@@ -31,7 +69,8 @@ def run():
         'XDG_CONFIG_HOME': str(home / 'config'), 'XDG_DATA_HOME': str(home / 'data'),
         'DIAGNOSTIC_HUB_CI_SETUP_CUSTODY': '1',
     }
-    argv = [str(entry), '--operation', 'uninstall-current' if operation == 'busy-refuse' else operation, '--menu', '--terminal',
+    removal = operation in ('busy-refuse', 'interrupt-uninstall', 'resume-uninstall')
+    argv = [str(entry), '--operation', 'uninstall-current' if removal else operation, '--menu', '--terminal',
             '--no-launch', '--version', version, '--install-directory', str(target)]
     pid, master = pty.fork()
     if pid == 0:
@@ -46,10 +85,19 @@ def run():
     submitted = False
     reviewed_operation = None
     applied_confirmations = 0
+    interrupted = None
     status = None
     try:
         while time.monotonic() < deadline:
-            if not select.select([master], [], [], 0.2)[0]:
+            if operation == 'interrupt-uninstall' and submitted and interrupted is None:
+                progress = removal_progress(home, target)
+                if progress and progress['phase'] == 'deleting':
+                    # The direct PTY child is still unreaped, so its PID cannot be reused.
+                    # Interrupt only this disposable packaged fixture after durable progress.
+                    assert not target.exists()
+                    os.kill(pid, signal.SIGKILL)
+                    interrupted = progress
+            if not select.select([master], [], [], 0.05)[0]:
                 continue
             try:
                 part = os.read(master, 4096)
@@ -72,7 +120,7 @@ def run():
                         '\nType "apply menu" or "apply no-menu" to apply this operation;'
                         ' Enter/cancel leaves everything unchanged: ')
                     reviewed_operation = operation
-                assert target.exists() == (operation != 'install')
+                assert target.exists() == target_present
                 submitted = True
                 if operation == 'busy-refuse':
                     assert os.write(master, b'\n') == 1
@@ -87,6 +135,11 @@ def run():
             time.sleep(0.05)
     finally:
         os.close(master)
+    if operation == 'interrupt-uninstall':
+        assert interrupted and status == -signal.SIGKILL and applied_confirmations == 1
+        print(f"PACKAGED_UNINSTALL_INTERRUPTED signal={signal.SIGKILL.value} "
+              f"index={interrupted['index']} snapshot={interrupted['snapshotSHA256']}")
+        return
     if operation == 'busy-refuse':
         if status != 78 or submitted:
             code = re.search(rb'HUB_BUSY_CUSTODY_CODE=[A-Z_0-9:]{1,220}(?=\r?\n)', output)
@@ -119,7 +172,7 @@ def run():
         assert reviewed_operation == operation and applied_confirmations == 1
         print(f'PACKAGED_{operation.upper()}_STATUS exit={status} submitted={applied_confirmations}')
         return
-    assert operation in ('install', 'uninstall-current') and applied_confirmations == 1
+    assert operation in ('install', 'uninstall-current', 'resume-uninstall') and applied_confirmations == 1
     print('PACKAGED_MENU_INSTALL_EXPLICIT_CONFIRMATION_OK' if operation == 'install' else 'PACKAGED_MENU_UNINSTALL_EXPLICIT_CONFIRMATION_OK')
 
 

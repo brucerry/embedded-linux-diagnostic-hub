@@ -303,6 +303,57 @@ test('Linux final removal records retained profile/report bytes and only the own
     }
 });
 
+test('interrupted Linux removal requires progress on the original uninstall journal', async () => {
+    const caseId = 'linux-folder:interrupted-recovery';
+    const make = () => {
+        const f = fixture();
+        const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');
+        const { lineage } = JSON.parse(f.files.get(install.lifecycleEvidence.path)).observation;
+        const snapshotSHA256 = 'e'.repeat(64);
+        f.change(caseId, (row) => {
+            row.observation = {
+                kind: 'linux-native-folder-uninstall-recovery/v1',
+                archiveInput: row.package,
+                lineage,
+                effect: {
+                    exitCode: 0,
+                    signal: null,
+                    operation: 'uninstall-current',
+                    interruptedBy: 'SIGKILL',
+                    paused: { phase: 'deleting', index: 1, snapshotSHA256 },
+                    completed: { phase: 'complete', index: 20, snapshotSHA256 },
+                    payloadAbsent: true,
+                    shortcutAbsent: true,
+                    archivedJournal: lineage.journal,
+                    profileSentinelBefore: digest('a'),
+                    profileSentinelAfter: digest('a'),
+                    unrelatedBefore: digest('b'),
+                    unrelatedAfter: digest('b'),
+                },
+            };
+        });
+        return f;
+    };
+    const result = await read(make());
+    assert.equal(result.releaseAcceptance, false);
+    assert.equal(
+        result.observations.find((item) => item.caseId === caseId).status,
+        'explicit-native-uninstall-resumed-from-an-interrupted-journal-unqualified',
+    );
+    for (const change of [
+        (effect) => (effect.completed.index = effect.paused.index),
+        (effect) => (effect.completed.snapshotSHA256 = '0'.repeat(64)),
+        (effect) => (effect.paused.phase = 'complete'),
+        (effect) => (effect.interruptedBy = 'SIGTERM'),
+        (effect) => (effect.archivedJournal = digest('c')),
+        (effect) => (effect.shortcutAbsent = false),
+    ]) {
+        const f = make();
+        f.change(caseId, (row) => change(row.observation.effect));
+        await assert.rejects(read(f));
+    }
+});
+
 function repairFixture() {
     const f = fixture();
     const install = f.receipt.cases.find((item) => item.id === 'linux-folder:install');

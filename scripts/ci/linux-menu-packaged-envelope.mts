@@ -184,6 +184,7 @@ async function mainCase(
         | 'offline-launch'
         | 'busy-refusal'
         | 'repair'
+        | 'interrupted-recovery'
         | 'profile-report-preservation'
         | 'owned-integrations'
         | 'remove',
@@ -244,18 +245,22 @@ async function main() {
                 (mode === '--repair-only' ||
                     mode === '--same-run-lifecycle' ||
                     mode === '--same-run-repair' ||
+                    mode === '--same-run-recovery' ||
                     mode === '--distinct-update-only')),
     );
     const repairOnly = mode === '--repair-only' || mode === '--same-run-repair';
+    const recoveryOnly = mode === '--same-run-recovery';
     const updateOnly = mode === '--distinct-update-only';
     const batchRole =
         mode === '--same-run-lifecycle'
             ? '-lifecycle'
             : mode === '--same-run-repair'
               ? '-repair'
-              : updateOnly
-                ? '-distinct-update'
-                : '';
+              : recoveryOnly
+                ? '-recovery'
+                : updateOnly
+                  ? '-distinct-update'
+                  : '';
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     const uid = process.getuid!();
@@ -789,6 +794,80 @@ async function main() {
             },
         });
         return; // Distinct fixture: no damage, cleanup, Finalize, or app launch is claimed.
+    }
+    if (recoveryOnly) {
+        const run = (operation: string) => {
+            const result = spawnSync(
+                '/usr/bin/python3',
+                [
+                    '-I',
+                    '-B',
+                    path.resolve('scripts/ci/linux-menu-packaged-install-pty.py'),
+                    home,
+                    installed,
+                    version,
+                    operation,
+                ],
+                { timeout: 115_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+            );
+            if (result.stderr) process.stderr.write(result.stderr);
+            assert.equal(result.status, 0, `Packaged uninstall ${operation} did not complete.`);
+            assert.equal(result.signal, null);
+            return result;
+        };
+        const removal = maintenancePaths(installed).work + '-uninstall';
+        const cut = run('interrupt-uninstall');
+        const receipt =
+            /^PACKAGED_UNINSTALL_INTERRUPTED signal=(9) index=(\d+) snapshot=([a-f0-9]{64})$/m.exec(
+                cut.stdout,
+            );
+        assert.ok(receipt, 'No observed interruption of the packaged uninstall.');
+        await assert.rejects(lstat(installed), { code: 'ENOENT' });
+        const stateFile = path.join(removal, 'state.json');
+        const paused = JSON.parse(await readFile(stateFile, 'utf8'));
+        assert.equal(paused.phase, 'deleting');
+        assert.equal(paused.snapshotSHA256, receipt[3]);
+        assert.ok(paused.index >= Number(receipt[2]));
+        const resumed = run('resume-uninstall');
+        assert.match(resumed.stdout, /^PACKAGED_MENU_UNINSTALL_EXPLICIT_CONFIRMATION_OK$/m);
+        const completed = JSON.parse(await readFile(stateFile, 'utf8'));
+        assert.equal(completed.phase, 'complete');
+        assert.equal(completed.snapshotSHA256, paused.snapshotSHA256);
+        assert.ok(completed.index > paused.index);
+        assert.equal(completed.menu, 'removed');
+        for (const gone of [installed, menu.path, path.join(removal, 'menu.desktop')])
+            await assert.rejects(lstat(gone), { code: 'ENOENT' });
+        await mainCase(evidenceRoot, expected, 'interrupted-recovery', {
+            kind: LINUX_FOLDER_CASES['linux-folder:interrupted-recovery'],
+            archiveInput,
+            lineage,
+            effect: {
+                exitCode: resumed.status,
+                signal: resumed.signal,
+                operation: 'uninstall-current',
+                interruptedBy: 'SIGKILL',
+                paused: {
+                    phase: paused.phase,
+                    index: paused.index,
+                    snapshotSHA256: paused.snapshotSHA256,
+                },
+                completed: {
+                    phase: completed.phase,
+                    index: completed.index,
+                    snapshotSHA256: completed.snapshotSHA256,
+                },
+                payloadAbsent: true,
+                shortcutAbsent: true,
+                archivedJournal: await artifactDigest(
+                    path.join(removal, 'original-maintenance', 'journal.json'),
+                ),
+                profileSentinelBefore: profileBefore,
+                profileSentinelAfter: await artifactDigest(marker),
+                unrelatedBefore,
+                unrelatedAfter: await artifactDigest(other),
+            },
+        });
+        return;
     }
     // Real installed launch with only loopback in the runner-owned network namespace.
     const devices = (await readFile('/proc/net/dev', 'utf8'))

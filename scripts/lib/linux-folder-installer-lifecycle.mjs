@@ -4,6 +4,7 @@ export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:offline-launch': 'linux-native-folder-offline-launch/v1',
     'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
     'linux-folder:repair': 'linux-native-folder-pristine-repair/v1',
+    'linux-folder:interrupted-recovery': 'linux-native-folder-uninstall-recovery/v1',
     'linux-folder:profile-report-preservation':
         'linux-native-folder-profile-report-preservation/v1',
     'linux-folder:owned-integrations': 'linux-native-folder-owned-integrations/v1',
@@ -231,6 +232,45 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
             assert.deepEqual(effect[label + 'Before'], effect[label + 'After']);
         }
         return 'pristine-native-replacement-and-retained-predecessor-unqualified';
+    }
+    if (item.id === 'linux-folder:interrupted-recovery') {
+        keys(effect, [
+            'exitCode',
+            'signal',
+            'operation',
+            'interruptedBy',
+            'paused',
+            'completed',
+            'payloadAbsent',
+            'shortcutAbsent',
+            'archivedJournal',
+            'profileSentinelBefore',
+            'profileSentinelAfter',
+            'unrelatedBefore',
+            'unrelatedAfter',
+        ]);
+        assert.equal(effect.operation, 'uninstall-current');
+        assert.equal(effect.interruptedBy, 'SIGKILL');
+        const { paused, completed } = effect;
+        for (const value of [paused, completed]) {
+            keys(value, ['phase', 'index', 'snapshotSHA256']);
+            assert.ok(
+                Number.isSafeInteger(value.index) && value.index >= 0 && value.index <= 20000,
+            );
+            assert.match(value.snapshotSHA256, SHA);
+        }
+        assert.equal(paused.phase, 'deleting');
+        assert.equal(completed.phase, 'complete');
+        assert.ok(completed.index > paused.index);
+        assert.equal(completed.snapshotSHA256, paused.snapshotSHA256);
+        assert.equal(effect.payloadAbsent, true);
+        assert.equal(effect.shortcutAbsent, true);
+        assert.deepEqual(effect.archivedJournal, lineage.journal);
+        for (const name of ['profileSentinel', 'unrelated']) {
+            digest(effect[name + 'Before'], 8192);
+            assert.deepEqual(effect[name + 'After'], effect[name + 'Before']);
+        }
+        return 'explicit-native-uninstall-resumed-from-an-interrupted-journal-unqualified';
     }
     if (item.id === 'linux-folder:profile-report-preservation') {
         keys(effect, ['exitCode', 'signal', 'operation', 'filesBefore', 'filesAfter']);

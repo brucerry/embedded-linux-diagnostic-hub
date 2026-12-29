@@ -22,6 +22,7 @@ const scope = Object.freeze({
         'remove',
     ],
     repair: ['install', 'repair'],
+    recovery: ['install', 'interrupted-recovery'],
 });
 
 async function readPinned(filename, limit, retain) {
@@ -62,14 +63,19 @@ async function readPinned(filename, limit, retain) {
 }
 
 /** Not the staged release qualification receipt: two isolated, real same-run install lineages. */
-export async function collectLinuxFolderBatch(expected, readCase) {
+export async function collectLinuxFolderBatch(
+    expected,
+    readCase,
+    { includeRecovery = false } = {},
+) {
     const suites = [],
         ownerRefs = new Set();
     let installLineage;
-    for (const [role, names] of Object.entries(scope)) {
+    const roles = includeRecovery ? ['lifecycle', 'repair', 'recovery'] : ['lifecycle', 'repair'];
+    for (const role of roles) {
         const bytesByPath = new Map();
         const cases = [];
-        for (const name of names) {
+        for (const name of scope[role]) {
             const file = 'cases/linux-folder/' + name + '.json';
             const bytes = await readCase(role, file);
             assert.ok(Buffer.isBuffer(bytes) && bytes.length <= INSTALLER_CASE_LIMIT);
@@ -132,7 +138,7 @@ export async function collectLinuxFolderBatch(expected, readCase) {
         suites,
         unverified: [
             'distinct-version-update',
-            'interrupted-recovery',
+            ...(!includeRecovery ? ['interrupted-recovery'] : []),
             'profile-report-preservation-across-repair-and-update',
             'independent-release-review',
         ],
@@ -145,7 +151,8 @@ async function main() {
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
-    assert.equal(process.argv.length, 2);
+    const includeRecovery = process.argv[2] === '--include-recovery';
+    assert.equal(process.argv.length, includeRecovery ? 3 : 2);
     const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
     const sourceCommit = git('rev-parse', 'HEAD'),
         sourceTree = git('rev-parse', 'HEAD^{tree}');
@@ -173,12 +180,13 @@ async function main() {
         'validation',
         'linux-folder-witness-' + runId + '-' + runAttempt,
     );
-    const result = await collectLinuxFolderBatch(expected, async (role, relative) => {
-        assert.ok(Object.hasOwn(scope, role));
-        return (
-            await readPinned(path.join(output + '-' + role, relative), INSTALLER_CASE_LIMIT, true)
-        ).raw;
-    });
+    const result = await collectLinuxFolderBatch(
+        expected,
+        async (role, relative) =>
+            (await readPinned(path.join(output + '-' + role, relative), INSTALLER_CASE_LIMIT, true))
+                .raw,
+        { includeRecovery },
+    );
     assert.deepEqual(await readPinned(archive, 2147483648, false), bound);
     await writeFile(output + '-diagnostic-index.json', JSON.stringify(result) + '\n', {
         flag: 'wx',
