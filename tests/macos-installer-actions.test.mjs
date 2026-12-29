@@ -236,6 +236,28 @@ test('retained Mac action replay rejects a skipped action or an alternate instal
     const skipped = structuredClone(retained);
     skipped.cases.at(-1).actions.pop();
     await assert.rejects(checkRetainedMacInstallerActions(skipped, selected));
+
+    const partial = structuredClone(retained);
+    partial.status = 'failed';
+    partial.reason = 'ACTION_ASSERTION_FAILED';
+    partial.cases.at(-1).status = 'failed';
+    await checkRetainedMacInstallerActions(partial, selected);
+    for (const [caseId, method, key, value] of [
+        ['interrupted-recovery', 'install', 'exitCode', 0],
+        ['profile-report-preservation', 'readApplicationData', 'reportFiles', []],
+        ['owned-integrations', 'inspectOwnedIntegrations', 'scope', 'global-registration'],
+        ['remove', 'removeOwnedInstallation', 'verifiedBackupRetained', false],
+    ]) {
+        const observed = structuredClone(caseId === 'remove' ? retained : partial);
+        const row = observed.cases.find((item) => item.id === 'macos-bundle:' + caseId);
+        const action = row.actions.find(
+            (entry) =>
+                entry.method === method && (method !== 'install' || entry.facts.faultObserved),
+        );
+        action.facts[key] = value;
+        await assert.rejects(checkRetainedMacInstallerActions(observed, selected));
+    }
+
     retained.cases[0].actions.find((entry) => entry.method === 'install').facts.command[3] =
         'v0.5.2';
     await assert.rejects(checkRetainedMacInstallerActions(retained, selected));

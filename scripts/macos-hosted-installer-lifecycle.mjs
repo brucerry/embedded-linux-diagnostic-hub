@@ -265,7 +265,7 @@ async function main() {
                 if (/^(installed-payload-[0-9]+|app-[0-9]+-(prequit|closure))\.json$/.test(name))
                     await retain(directory + '/' + name);
         }
-        if (result.state.actions.result.status === 'verified') {
+        if (result.state.actions.result.cases.some((item) => item.status === 'verified')) {
             const stagesFile = 'evidence/stages.json';
             const stageBytes = await readBoundedReceiptBytes(path.join(output, stagesFile), 65536);
             assert.equal(

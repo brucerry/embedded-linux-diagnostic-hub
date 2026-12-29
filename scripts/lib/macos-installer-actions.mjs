@@ -202,6 +202,10 @@ function publicFacts(method, value) {
 // here. A native caller must retain returned custody and supply a separately reviewed adapter.
 // Mock verification is never converted into native evidence or a consumer `passed` status.
 export async function runMacInstallerActions({ inputs, effects }) {
+    return executeMacInstallerActions({ inputs, effects });
+}
+
+async function executeMacInstallerActions({ inputs, effects }, completedCases = Infinity) {
     inputs = structuredClone(inputs);
     const ids = installerCases(inputs.lane);
     assert.ok(['darwin-x64', 'darwin-arm64'].includes(inputs.lane));
@@ -431,7 +435,7 @@ export async function runMacInstallerActions({ inputs, effects }) {
         return before;
     };
     try {
-        for (active of cases) {
+        for (active of cases.slice(0, completedCases)) {
             active.status = 'running';
             const name = active.id.slice('macos-bundle:'.length);
             const fixture = await call('prepare', [active.id], (value) =>
@@ -722,8 +726,22 @@ export function validateMacInstallerActionResult(value) {
 /** Recheck observed action semantics with no native effects. Release review remains separate. */
 export async function checkRetainedMacInstallerActions(raw, inputs) {
     const observed = validateMacInstallerActionResult(structuredClone(raw));
+    inputs = structuredClone(inputs);
     assert.equal(observed.executionScope, 'native');
-    assert.equal(observed.status, 'verified');
+    assert.equal(observed.lane, inputs.lane);
+    assert.ok(['verified', 'failed', 'unavailable'].includes(observed.status));
+    const stoppedAt = observed.cases.findIndex((item) => item.status !== 'verified');
+    if (stoppedAt !== -1) {
+        assert.equal(observed.cases[stoppedAt].status, observed.status);
+        assert.ok(
+            observed.cases
+                .slice(stoppedAt + 1)
+                .every((item) => item.status === 'unexecuted' && item.actions.length === 0),
+        );
+    } else assert.equal(observed.status, 'verified');
+    const completedCases = stoppedAt === -1 ? observed.cases.length : stoppedAt;
+    if (completedCases === 0) return;
+
     let caseIndex = -1;
     let actionIndex = 0;
     const effects = { kind: 'mock' };
@@ -751,8 +769,13 @@ export async function checkRetainedMacInstallerActions(raw, inputs) {
                 ]);
             return structuredClone(action.facts);
         };
-    const { result } = await runMacInstallerActions({ inputs, effects });
-    assert.equal(caseIndex, observed.cases.length - 1);
+    const { result } = await executeMacInstallerActions({ inputs, effects }, completedCases);
+    assert.equal(caseIndex, completedCases - 1);
     assert.equal(actionIndex, observed.cases[caseIndex].actions.length);
-    assert.deepEqual(result, { ...observed, executionScope: 'mock' });
+    assert.equal(result.status, 'verified');
+    assert.deepEqual(result.bindings, observed.bindings);
+    assert.deepEqual(
+        result.cases.slice(0, completedCases),
+        observed.cases.slice(0, completedCases),
+    );
 }
