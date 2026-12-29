@@ -81,6 +81,7 @@ export function macNativeSourcePins(configuration) {
             'windows-setup-release.mjs',
         ].map((name) => [name, path.join(NATIVE_WORKSPACE, 'scripts/lib', name)]),
         ['owner', path.join(NATIVE_WORKSPACE, 'tests/fixtures/macos-native-owned.ts')],
+        ['renderer-observer', path.join(NATIVE_WORKSPACE, 'node_modules/ws/lib/websocket.js')],
         ['helper', path.join(NATIVE_WORKSPACE, 'public/download-run-macos.sh')],
         ...FIXTURE_NAMES.map((name) => [
             name,

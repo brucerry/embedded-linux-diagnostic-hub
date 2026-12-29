@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { Socket } from 'node:net';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +12,7 @@ import {
     type ConnectOverCDPTransport,
 } from '@playwright/test';
 import fs from 'node:fs';
+import WebSocketClient from 'ws';
 
 type Deferred<T> = {
     promise: Promise<T>;
@@ -31,6 +33,51 @@ type OwnedProcess = Pick<
     'pid' | 'stdout' | 'stderr' | 'once' | 'on'
 >;
 type SocketLike = Pick<WebSocket, 'addEventListener' | 'send' | 'close' | 'readyState'>;
+type ObserverSocket = SocketLike & { retireLocal(): Promise<void> };
+
+class RendererObserverSocket extends EventTarget {
+    private readonly client: WebSocketClient;
+    private readonly descriptorClosed = deferred<boolean>();
+    private descriptor: Socket | undefined;
+
+    constructor(url: string) {
+        super();
+        this.client = new WebSocketClient(url, { perMessageDeflate: false });
+        this.client.once('upgrade', ({ socket }) => {
+            this.descriptor = socket;
+            socket.once('close', (hadError) => this.descriptorClosed.resolve(hadError));
+        });
+        this.client.addEventListener('open', () => this.dispatchEvent(new Event('open')));
+        this.client.addEventListener('message', ({ data }) =>
+            this.dispatchEvent(new MessageEvent('message', { data })),
+        );
+        this.client.addEventListener('error', () => this.dispatchEvent(new Event('error')));
+        this.client.addEventListener('close', ({ code, wasClean }) =>
+            this.dispatchEvent(new CloseEvent('close', { code, wasClean })),
+        );
+    }
+
+    get readyState() {
+        return this.client.readyState;
+    }
+    send(value: string) {
+        this.client.send(value);
+    }
+    close(code?: number) {
+        this.client.close(code);
+    }
+    async retireLocal() {
+        const socket = this.descriptor;
+        assert(socket && this.client.readyState === 1 && socket.readyState === 'open');
+        assert.equal(socket.destroyed, false);
+        // Dispose only this client observer's upgraded TCP descriptor. Chromium and the
+        // independently connected main inspector continue to run during retirement.
+        socket.destroy();
+        assert.equal(await this.descriptorClosed.promise, false);
+        assert.equal(socket.destroyed, true);
+        assert.equal(socket.closed, true);
+    }
+}
 export function endpoint(line: string, kind: 'node' | 'browser') {
     const prefix = kind === 'node' ? 'Debugger listening on ' : 'DevTools listening on ';
     assert(line.startsWith(prefix), 'Endpoint prefix');
@@ -210,6 +257,7 @@ export class LaunchCustody {
         this.phaseDeadline = this.shutdown.until;
     }
     async waitShutdown<T>(p: Promise<T>, phase: string): Promise<T> {
+        void p.catch(() => {}); // Observe a rejection even if the shutdown gate has frozen.
         assert(
             ['normal-root-close', 'stdout-eof', 'stderr-eof', 'transport-close'].includes(phase),
         );
@@ -542,15 +590,23 @@ class LocalSocket {
         assert.equal(this.socket.readyState, 1, 'Socket not open');
         this.socket.send(JSON.stringify(v));
     }
-    disconnectOnly(code?: 1000) {
+    disconnectOnly() {
         if (this.allowClose) return;
         this.allowClose = true;
         try {
-            if (code === undefined) this.socket.close();
-            else this.socket.close(code);
+            this.socket.close();
         } catch {
             this.owner.freeze(this.kind + '-transport-close-failed');
         }
+    }
+    async retireRenderer() {
+        assert(this.kind === 'browser' && !this.allowClose && !this.closedObserved);
+        const socket = this.socket;
+        assert('retireLocal' in socket && typeof socket.retireLocal === 'function');
+        this.allowClose = true;
+        await socket.retireLocal();
+        await this.closed.promise;
+        assert.deepEqual(this.closeStatus, { code: 1006, wasClean: false });
     }
 }
 type StartupPause = {
@@ -749,6 +805,7 @@ class MainInspector {
 }
 export type AttachDependencies = {
     socket: (url: string) => SocketLike;
+    rendererSocket: (url: string) => ObserverSocket;
     connect: (
         transport: ConnectOverCDPTransport,
         options: { artifactsDir: string; noDefaults: boolean; timeout: number },
@@ -756,6 +813,7 @@ export type AttachDependencies = {
 };
 const fixedAttach: AttachDependencies = {
     socket: (url) => new WebSocket(url),
+    rendererSocket: (url) => new RendererObserverSocket(url),
     connect: (transport, options) => chromium.connectOverCDP(transport, options),
 };
 /** Fixed transport only: framework receives no child, and cannot send a process-close command. */
@@ -914,7 +972,12 @@ export class OwnedDesktop {
                 'browser-endpoint',
                 until,
             );
-            this.browserLink = new LocalSocket(this.owner, url, 'browser', this.deps.socket);
+            this.browserLink = new LocalSocket(
+                this.owner,
+                url,
+                'browser',
+                this.deps.rendererSocket,
+            );
             await this.owner.wait(this.browserLink.opened.promise, 'browser-connect', until);
             const transport = rendererTransport(this.owner, this.browserLink);
             const pending = this.deps
@@ -981,17 +1044,21 @@ export class OwnedDesktop {
         assert(!this.quitCalled, 'Quit intent spent');
         this.quitCalled = true;
         try {
-            // Chromium can reset the observer socket during app shutdown. Get its clean close
-            // acknowledgement while the same owned app and its main inspector are still live.
+            // Retire the renderer observer and prove the same main inspector still answers
+            // before issuing the app's ordinary quit.
             const { browserLink, mainLink } = this;
             assert(browserLink && mainLink && this.owner.attachReturned);
             assert.equal(browserLink.socket.readyState, 1);
             assert.equal(mainLink.socket.readyState, 1);
             const pid = this.process().pid;
-            browserLink.disconnectOnly(1000);
-            await this.owner.waitShutdown(browserLink.closed.promise, 'transport-close');
-            assert.deepEqual(browserLink.closeStatus, { code: 1000, wasClean: true });
+            const retiredRenderer = Promise.resolve().then(() => {
+                this.owner.shutdownActive();
+                return browserLink.retireRenderer();
+            });
+            await this.owner.waitShutdown(retiredRenderer, 'transport-close');
+            this.owner.cut('renderer-observer-descriptor-retired');
             assert.equal(this.process().pid, pid);
+            assert.equal(await this.evaluate(() => process.pid), pid);
             assert.equal(this.owner.exitObserved, false);
             assert.equal(this.owner.closeObserved, false);
             assert.equal(mainLink.socket.readyState, 1);
