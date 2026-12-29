@@ -1,17 +1,44 @@
 import { test, expect } from '@playwright/test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { openWebArchiveBytes } from '../../scripts/lib/inner-archive-inspection.mjs';
 import { createReport } from '../../shared/report';
 import { demoSnapshot } from '../fixtures/snapshots';
 import { gatewayFixture } from '../fixtures/gateway';
 
-// Serve the production zip contents from an arbitrary nested path, without Vite or Node on the client.
+const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+// Serve the same archive the workflow uploads from an arbitrary nested path.
 test('portable production website works at a nested URL on desktop and mobile', async ({
     page,
-}) => {
+    browser,
+    browserName,
+}, testInfo) => {
     test.setTimeout(60000);
+    const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+    const asset = `Diagnostic-Hub-Web-${version}.zip`;
+    const zip = await readFile(path.join('release', asset));
+    const archive = { name: asset, bytes: zip.length, sha256: hash(zip) };
     const directory = path.resolve('dist-site');
+    const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+    const payload = [];
+    for (const entry of entries) {
+        if (entry.isDirectory()) continue;
+        assert.ok(entry.isFile(), 'Unexpected non-file in the production site.');
+        const file = path.join(entry.parentPath, entry.name);
+        const bytes = await readFile(file);
+        payload.push({
+            path: path.relative(directory, file).split(path.sep).join('/'),
+            bytes: bytes.length,
+            sha256: hash(bytes),
+        });
+    }
+    payload.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const files = new Set(payload.map((member) => member.path));
+    const contents = openWebArchiveBytes(zip, { archive, payload });
     const prefix = '/any/nested/website/';
     const mime: Record<string, string> = {
         '.html': 'text/html',
@@ -20,25 +47,24 @@ test('portable production website works at a nested URL on desktop and mobile', 
         '.svg': 'image/svg+xml',
         '.png': 'image/png',
     };
-    const server = createServer(async (req, res) => {
+    const server = createServer((req, res) => {
         const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
         if (!pathname.startsWith(prefix)) {
             res.writeHead(404).end();
             return;
         }
-        const relative = decodeURIComponent(pathname.slice(prefix.length)) || 'index.html';
-        const file = path.resolve(directory, relative);
-        if (!file.startsWith(directory + path.sep)) {
-            res.writeHead(403).end();
-            return;
-        }
         try {
-            const data = await readFile(file);
+            const relative = decodeURIComponent(pathname.slice(prefix.length)) || 'index.html';
+            if (!files.has(relative)) {
+                res.writeHead(404).end();
+                return;
+            }
+            const data = contents.read(relative);
             res.writeHead(200, {
-                'Content-Type': mime[path.extname(file)] ?? 'application/octet-stream',
+                'Content-Type': mime[path.extname(relative)] ?? 'application/octet-stream',
             }).end(data);
-        } catch {
-            res.writeHead(404).end();
+        } catch (error) {
+            res.destroy(error instanceof Error ? error : new Error(String(error)));
         }
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -53,14 +79,12 @@ test('portable production website works at a nested URL on desktop and mobile', 
         );
         await expect(page.locator('.metric-card')).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Connect target device' })).toBeVisible();
-        const workerFile = (await readdir(path.join(directory, 'assets'))).find((file) =>
-            file.startsWith('history.worker-'),
-        );
+        const workerFile = [...files].find((file) => file.startsWith('assets/history.worker-'));
         expect(workerFile).toBeTruthy();
         const frame = await page.evaluate(
             ({ workerFile, snapshot }) =>
                 new Promise<{ readings: Record<string, unknown[]> }>((resolve, reject) => {
-                    const worker = new Worker(new URL(`assets/${workerFile}`, location.href), {
+                    const worker = new Worker(new URL(workerFile!, location.href), {
                         type: 'module',
                     });
                     worker.onmessage = (event) => {
@@ -207,9 +231,15 @@ test('portable production website works at a nested URL on desktop and mobile', 
             page.locator('.primary-nav').getByRole('button', { name: 'Tests', exact: true }),
         ).toHaveCount(0);
         expect(errors).toEqual([]);
+        expect(hash(await readFile(path.join('release', asset)))).toBe(archive.sha256);
+        await testInfo.attach('portable-web-archive', {
+            contentType: 'application/json',
+            body: JSON.stringify({ archive, browser: browserName, version: browser.version() }),
+        });
     } finally {
         await new Promise<void>((resolve, reject) =>
             server.close((error) => (error ? reject(error) : resolve())),
         );
+        contents.releaseBytes();
     }
 });

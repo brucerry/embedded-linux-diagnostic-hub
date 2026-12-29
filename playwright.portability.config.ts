@@ -9,5 +9,5 @@ export default defineConfig({
         { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
         { name: 'webkit', use: { ...devices['Desktop Safari'] } },
     ],
-    reporter: 'list',
+    reporter: [['list'], ['json', { outputFile: 'test-results/web-portability.json' }]],
 });

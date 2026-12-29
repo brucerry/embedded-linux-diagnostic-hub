@@ -23,8 +23,12 @@ jobs:
             - run: npx playwright install --with-deps chromium firefox webkit
             - run: npm run test:e2e
             - run: npm run test:portability
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: web-portability-evidence
+                  path: test-results/web-portability.json
+                  if-no-files-found: error
             - run: npm run build:web
-            - run: npm run package:web
             - run: npm run package:launchers
             - run: npm run package:gateway
             - run: npm run checksums
