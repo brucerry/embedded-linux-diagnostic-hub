@@ -19,7 +19,7 @@ import { createLinuxMainReadback } from '../electron/linux-setup-readback.ts';
 const source = readFileSync(new URL('./linux-native-backend.test.ts', import.meta.url), 'utf8');
 assert.equal(
     createHash('sha256').update(source).digest('hex'),
-    '92130c2a8633743f248cfd4409ae6dd5d3a93b93d3dd9ab953bcf36cfd76d9d2',
+    'ecf4216c352ac1893018013223a4c514be084f270b1c755c7853eafda21723e6',
 );
 const tree = ts.createSourceFile('fixed-launch-fixture.ts', source, ts.ScriptTarget.ES2022, true);
 assert.equal(
@@ -46,7 +46,7 @@ for (const name of ['FakeServer', 'fixture', 'launchFixture']) {
     declarations.push(found[0].getText(tree));
 }
 const compiled = ts.transpileModule(
-    declarations.join('\n') + '\nmodule.exports={launchFixture,procStat};',
+    declarations.join('\n') + '\nmodule.exports={fixture,launchFixture,procStat};',
     {
         fileName: 'fixed-launch-fixture.ts',
         reportDiagnostics: true,
@@ -95,7 +95,36 @@ new vm.Script(compiled.outputText, { filename: 'fixed-launch-fixture.memory.cjs'
     context,
     { timeout: 1000 },
 );
-const { launchFixture, procStat } = module.exports;
+const { fixture, launchFixture, procStat } = module.exports;
+test('process churn may change procfs root links while a PID or inventory is being read', async () => {
+    const f = fixture();
+    let changes = 0;
+    f.setHook((call: string, file?: string) => {
+        if (call === 'lstat' && file === '/proc') {
+            f.node('/proc').nlink++;
+            changes++;
+        }
+    });
+    const b = f.backend();
+    const view = await b.effects.observe(b.scope);
+    assert.equal(linuxModelReviewSHA256(view), f.plan.reviewSHA256);
+    assert.ok(changes > 1);
+    assert.equal(b.diagnostics().retainedFDs, 0);
+});
+test('pinned parent checks still reject procfs identity and ordinary link changes', async () => {
+    for (const [directory, field, error] of [
+        ['/proc', 'ino', /NATIVE_PARENT_CHANGED/],
+        ['/proc/777', 'nlink', /NATIVE_PARENT_CHANGED/],
+        ['/home/test', 'nlink', /NATIVE_METADATA/],
+    ] as const) {
+        const f = fixture();
+        f.setHook((call: string, file?: string) => {
+            if (call === 'lstat' && file === directory) f.node(directory)[field]++;
+        });
+        const b = f.backend();
+        await assert.rejects(b.effects.observe(b.scope), error);
+    }
+});
 const watch = (operation: Promise<any>) => ({
     operation,
     outcome: operation.then(
