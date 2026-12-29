@@ -275,6 +275,69 @@ test('newly active target and unowned additions keep recovery material and never
     assert.equal(await readFile(path.join(f.root, 'user-file.txt'), 'utf8'), 'operator evidence');
 });
 
+test('failed setup owner identification leaves no empty maintenance lock', async () => {
+    const f = await fixture(),
+        ctx = await f.source('0.6.0'),
+        engine = new SetupTransaction(ctx),
+        processIdentity = ctx.processIdentity;
+    ctx.processIdentity = async () => {
+        throw Error('fixture timed out identifying setup owner');
+    };
+
+    await assert.rejects(f.install(engine), /timed out identifying setup owner/);
+    await assert.rejects(access(maintenancePaths(f.root).lock), { code: 'ENOENT' });
+    ctx.processIdentity = processIdentity;
+    await f.install(engine);
+    assert.equal((await engine.probe(f.root)).state, 'owned');
+});
+
+test('interrupted initial integration requires recovery before launch or another maintenance action', async () => {
+    const f = await fixture(),
+        ctx = await f.source('0.6.0'),
+        engine = new SetupTransaction(ctx),
+        integrate = ctx.integrate;
+    ctx.integrate = async () => {
+        f.setBusy(true);
+        throw Error('fixture timed out reading uninstall registration');
+    };
+
+    await assert.rejects(f.install(engine), /timed out reading uninstall registration/);
+    const pending = await engine.probe(f.root);
+    assert.equal(pending.state, 'recovery');
+    assert.deepEqual(pending.actions, ['rollback']);
+    await assert.rejects(engine.launch(f.root), /Recover the interrupted setup/);
+    await assert.rejects(engine.finalize(f.root), /Recover the interrupted setup/);
+    await assert.rejects(
+        engine.remove(f.root, pending.reviewToken, true),
+        /Review the current removal/,
+    );
+
+    f.setBusy(false);
+    await engine.rollback(f.root, pending.reviewToken, true);
+    assert.equal((await engine.probe(f.root)).state, 'new');
+    ctx.integrate = integrate;
+    await f.install(engine);
+    assert.equal((await engine.probe(f.root)).state, 'owned');
+});
+
+test('an existing initial journal with its recorded registration remains usable', async () => {
+    const f = await fixture(),
+        ctx = await f.source('0.6.0'),
+        engine = new SetupTransaction(ctx);
+    ctx.integrate = async () => [
+        { kind: 'registry', path: 'fixture-owned-key', values: { InstallLocation: f.root } },
+    ];
+    await f.install(engine);
+    const journalPath = maintenancePaths(f.root).journal;
+    const journal = JSON.parse(await readFile(journalPath, 'utf8'));
+    delete journal.integrationsComplete;
+    await writeFile(journalPath, JSON.stringify(journal));
+    const installed = await engine.probe(f.root);
+    assert.equal(installed.state, 'owned');
+    assert.ok(installed.actions.includes('launch'));
+    await engine.launch(f.root);
+});
+
 test('same-byte Repair distinguishes transaction slots at each interrupted transition', async () => {
     for (const phase of ['copying', 'prepared', 'old-retained', 'candidate-active'] as const) {
         const f = await fixture(),

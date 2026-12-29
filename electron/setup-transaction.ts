@@ -68,6 +68,7 @@ interface Journal {
     candidateDigest: string;
     candidateVersion: string;
     candidateActivatedAt?: number;
+    integrationsComplete?: boolean;
     operation?: 'install' | 'remove';
     removalSnapshotSHA256?: string;
     cleanupSHA256?: string;
@@ -144,6 +145,13 @@ export interface SetupProbe {
     needsRepair: boolean;
 }
 const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
+function integrationsComplete(journal: Journal, installed: Owned) {
+    // Earlier setup builds journaled the registry integration last in the owner record.
+    return (
+        journal.integrationsComplete ??
+        installed.owner.integrations.some((integration) => integration.kind === 'registry')
+    );
+}
 const same = (a: string, b: string) =>
     process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 const inside = (parent: string, child: string) => {
@@ -323,6 +331,8 @@ export class SetupTransaction {
             !/^[a-f0-9-]{36}$/.test(journal.installationId) ||
             !/^[a-f0-9]{64}$/.test(journal.candidateDigest) ||
             !(journal.oldDigest === null || /^[a-f0-9]{64}$/.test(journal.oldDigest)) ||
+            (journal.integrationsComplete !== undefined &&
+                typeof journal.integrationsComplete !== 'boolean') ||
             !(journal.operation === 'remove'
                 ? [
                       'remove-prepared',
@@ -426,10 +436,13 @@ export class SetupTransaction {
                 installed = await this.owned(root);
             }
         }
-        const initialComplete =
+        const readyCandidate =
             journal?.phase === 'candidate-active' &&
-            journal.oldDigest === null &&
-            installed?.digest === journal.candidateDigest;
+            installed?.digest === journal.candidateDigest &&
+            installed.record.installationId === journal.installationId &&
+            installed.owner.transactionId === journal.transactionId &&
+            integrationsComplete(journal, installed);
+        const initialComplete = readyCandidate && journal.oldDigest === null;
         const state = journal && !initialComplete ? 'recovery' : installed ? 'owned' : 'new';
         const entryPresent = Boolean(
             installed && (await exists(path.join(root, installed.manifest.entryPoint))),
@@ -440,12 +453,7 @@ export class SetupTransaction {
                     ? ['launch', 'finalize']
                     : journal.phase === 'rolling-back'
                       ? ['rollback']
-                      : [
-                            'rollback',
-                            ...(installed && journal.phase === 'candidate-active'
-                                ? ['launch', 'finalize']
-                                : []),
-                        ]
+                      : ['rollback', ...(readyCandidate ? ['launch', 'finalize'] : [])]
                 : installationActions(
                       installed?.manifest.version ?? null,
                       candidate.version,
@@ -508,15 +516,18 @@ export class SetupTransaction {
                 throw Error('Another verified setup is using this location.');
             await unlinkOwnedFile(files.lock);
         }
-        await assertPlainAncestors(files.lock);
-        const handle = await open(files.lock, 'wx', 0o600);
         const identity = await this.context.processIdentity();
         const token = randomUUID();
-        await handle.writeFile(
-            JSON.stringify({ product: INSTALLATION_PRODUCT, root, token, ...identity }),
-        );
-        await handle.sync();
-        await handle.close();
+        await assertPlainAncestors(files.lock);
+        const handle = await open(files.lock, 'wx', 0o600);
+        try {
+            await handle.writeFile(
+                JSON.stringify({ product: INSTALLATION_PRODUCT, root, token, ...identity }),
+            );
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
         return async () => {
             const current = (await boundedSetupJSON(files.lock)) as { token: string };
             if (current.token !== token) throw Error('Maintenance ownership changed.');
@@ -764,7 +775,9 @@ export class SetupTransaction {
             journal.phase !== 'candidate-active' ||
             journal.oldDigest !== null ||
             current.digest !== journal.candidateDigest ||
-            current.record.installationId !== journal.installationId
+            current.record.installationId !== journal.installationId ||
+            current.owner.transactionId !== journal.transactionId ||
+            !integrationsComplete(journal, current)
         )
             throw Error('Confirm or recover the previous transaction first.');
         const files = this.places(root, journal.transactionId);
@@ -883,6 +896,7 @@ export class SetupTransaction {
                 root,
                 candidateDigest: record.manifestSHA256,
                 candidateVersion: candidate.version,
+                integrationsComplete: false,
                 oldDigest: current?.digest ?? null,
                 phase: 'copying',
             };
@@ -934,6 +948,8 @@ export class SetupTransaction {
                 },
             );
             await atomicSetupJSON(path.join(root, SETUP_OWNER), owner);
+            journal.integrationsComplete = true;
+            await atomicSetupJSON(files.journal, journal);
             // Previous payload remains until a trusted UI/native boot acknowledgement is checked.
             return {
                 root,
@@ -1129,6 +1145,8 @@ export class SetupTransaction {
             current.owner.transactionId !== journal.transactionId
         )
             throw Error('Candidate identity changed.');
+        if (journal.phase === 'candidate-active' && !integrationsComplete(journal, current))
+            throw Error('Recover the interrupted setup before confirming it.');
         const ack = (await boundedSetupJSON(maintenancePaths(root).ack)) as Record<string, unknown>;
         if (
             !matchesSetupBootIdentity(
@@ -1177,13 +1195,16 @@ export class SetupTransaction {
             if (
                 !latest ||
                 latest.transactionId !== journal.transactionId ||
+                latest.phase !== journal.phase ||
                 (await this.owned(root)).digest !== journal.candidateDigest
             )
                 throw Error('Confirmation state changed.');
             const confirmedCurrent = await this.owned(root);
             if (
                 confirmedCurrent.owner.transactionId !== journal.transactionId ||
-                confirmedCurrent.record.installationId !== journal.installationId
+                confirmedCurrent.record.installationId !== journal.installationId ||
+                (latest.phase === 'candidate-active' &&
+                    !integrationsComplete(latest, confirmedCurrent))
             )
                 throw Error('Successor installation identity changed.');
             await this.inventoryKnown(root, confirmedCurrent.manifest);
@@ -1391,7 +1412,10 @@ export class SetupTransaction {
         const root = await this.destination(input);
         if (await exists(maintenancePaths(root).lock))
             throw Error('Finish current maintenance before launch.');
-        await this.owned(root);
+        const installed = await this.owned(root),
+            journal = await this.journal(root);
+        if (journal?.phase === 'candidate-active' && !integrationsComplete(journal, installed))
+            throw Error('Recover the interrupted setup before launching it.');
         await this.context.launch(root);
         return { launchRequested: true, root };
     }
