@@ -31,6 +31,7 @@ export interface LinuxReviewHost {
     appData: string;
     sourceRoot: string;
     version: string;
+    managedAppImage?: true;
     requirePackagedReviewCapability?: true;
 }
 export interface LinuxReviewNode {

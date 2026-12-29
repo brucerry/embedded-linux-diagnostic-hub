@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reviewed portable Linux delivery plus an explicit metadata-bound permanent-folder branch.
+# Reviewed portable Linux delivery plus explicit managed installation.
 set -euo pipefail
 umask 077
 export LC_ALL=C
@@ -16,24 +16,27 @@ launch=0
 portable_choice=0
 permanent_choice=0
 install_directory=
+install_format=folder
+install_format_choice=0
 install_choice=0
 menu_choice=
 operation=install
 operation_choice=0
 while (( $# )); do
     case "$1" in
-        --version|--format|--directory|--install-directory)
+        --version|--format|--directory|--install-directory|--install-format)
             (( $# >= 2 )) || fail "Missing value for $1"
             case "$1" in
                 --version) version=$2 ;;
                 --format) format=$2; portable_choice=1 ;;
                 --directory) directory=$2; portable_choice=1 ;;
                 --install-directory) [[ $install_choice == 0 ]] || fail 'Repeated permanent setup choice.'; install_directory=$2; install_choice=1; permanent_choice=1 ;;
+                --install-format) [[ $install_format_choice == 0 && ( $2 == folder || $2 == AppImage ) ]] || fail 'Installation format must be an explicit folder or AppImage choice.'; install_format=$2; install_format_choice=1; permanent_choice=1 ;;
             esac
             shift 2 ;;
         --operation)
             (( $# >= 2 )) || fail 'Missing permanent operation.'
-            [[ $operation_choice == 0 && ( $2 == install || $2 == repair || $2 == update ) ]] || fail 'Permanent operation must be one explicit install, repair or update choice.'
+            [[ $operation_choice == 0 && ( $2 == install || $2 == repair || $2 == update || $2 == resume || $2 == uninstall-current ) ]] || fail 'Choose one explicit installation or maintenance operation.'
             operation=$2; operation_choice=1; permanent_choice=1; shift 2 ;;
         --download-only) download_only=1; portable_choice=1; shift ;;
         --portable) portable_choice=1; shift ;;
@@ -42,7 +45,7 @@ while (( $# )); do
             menu_choice=$1; permanent_choice=1; shift ;;
         --terminal) terminal_review=1; shift ;;
         --no-launch) no_launch=1; shift ;;
-        --help|-h) printf '%s\n' 'Usage: download-run.sh [--version vX.Y.Z] [--format AppImage|tar.gz] [--directory PATH] [--download-only] [--no-launch] [--terminal] [--portable] [--install-directory PATH] [--operation install|repair|update] [--menu|--no-menu] (permanent setup requires --install-directory and complete selected-release metadata)'; exit 0 ;;
+        --help|-h) printf '%s\n' 'Usage: download-run.sh [--version vX.Y.Z] [--format AppImage|tar.gz] [--directory PATH] [--download-only] [--no-launch] [--terminal] [--portable] [--install-directory PATH] [--install-format folder|AppImage] [--operation install|repair|update|resume|uninstall-current] [--menu|--no-menu] (resume and uninstall-current here require managed AppImage)'; exit 0 ;;
         *) fail "Unknown option: $1" ;;
     esac
 done
@@ -51,7 +54,8 @@ if [[ $permanent_choice == 1 ]]; then
     [[ $portable_choice == 0 ]] || fail 'Permanent setup choices conflict with portable format/cache/download-only choices.'
     [[ $install_choice == 1 && -n $install_directory ]] || fail 'Permanent setup requires an explicit --install-directory.'
     [[ $install_directory == /* && $install_directory != / && ${#install_directory} -le 240 && $install_directory != *[[:cntrl:]]* && $install_directory != *'\'* ]] || fail 'Permanent installation requires an explicit absolute path without control characters.'
-    format=tar.gz # The permanent source layout is fixed, never inferred from portable choices.
+    [[ $install_format == AppImage || ( $operation != resume && $operation != uninstall-current ) ]] || fail 'This operation requires managed AppImage setup.'
+    format=tar.gz # The verified setup worker is supplied by the archive in either layout.
 fi
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail "This desktop release requires Linux x86_64. Use the web workspace: $website"
 [[ $download_only == 1 || $EUID != 0 ]] || fail 'Run as your normal desktop user; administrator/root access is not needed.'
@@ -467,6 +471,16 @@ if [[ $permanent_choice == 1 ]]; then
     envelope="$staged/prepared-envelope"
     hub_expect_new_destination "$envelope" || fail 'Permanent envelope destination already exists.'
     args=(--archive "$staged/$asset" --release-record "$staged/selected-release.json" --build-record "$staged/linux-build-info.json" --envelope-directory "$envelope" --install-directory "$install_directory" --version "$version" --operation "$operation")
+    if [[ $install_format == AppImage ]]; then
+        image_asset=Diagnostic-Hub-linux-x64.AppImage
+        image_hash=$(hub_json_string "$staged/linux-build-info.json" "assets/$image_asset") || fail 'Missing AppImage checksum in the selected build record.'
+        [[ $image_hash =~ ^[a-f0-9]{64}$ ]] || fail 'Invalid selected AppImage checksum.'
+        fetch "$base/$image_asset.sha256" "$staged/$image_asset.sha256" 256 || fail 'AppImage checksum unavailable.'
+        [[ $(cat "$staged/$image_asset.sha256") == "$image_hash  $image_asset" ]] || fail 'AppImage checksum differs from the selected build.'
+        fetch "$base/$image_asset" "$staged/$image_asset" || fail 'AppImage download failed.'
+        (cd -- "$staged" && sha256sum --check --status "$image_asset.sha256") || fail 'AppImage checksum mismatch.'
+        args+=(--appimage "$staged/$image_asset")
+    fi
     [[ -z $menu_choice ]] || args+=("$menu_choice")
     [[ $terminal_review == 0 ]] || args+=(--terminal)
     [[ $no_launch == 0 ]] || args+=(--no-launch)

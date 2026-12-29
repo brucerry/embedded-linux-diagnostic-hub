@@ -5,6 +5,7 @@ const { valid } = semver;
 import { installationActions } from '../shared/installation.ts';
 import type { LinuxReviewHost, reviewLinuxAppDir } from './linux-setup-review';
 import { installedLinuxDesktopName } from './linux-window-identity.ts';
+export const LINUX_MANAGED_APPIMAGE_LAUNCHER = 'launch-diagnostic-hub';
 export type LinuxReviewSnapshot = Awaited<ReturnType<typeof reviewLinuxAppDir>>;
 export interface LinuxReviewChoices {
     root: string;
@@ -119,7 +120,8 @@ export function linuxMenuPlan(
     )
         throw Error('LINUX_MENU_LOCATION');
     const desktopName = installedLinuxDesktopName(installationId);
-    const shell = 'r="$(/usr/bin/base64 --decode <<< "$1")" || exit 1; exec "$r/app/AppRun"';
+    const launcher = host.managedAppImage ? LINUX_MANAGED_APPIMAGE_LAUNCHER : 'app/AppRun';
+    const shell = `r="$(/usr/bin/base64 --decode <<< "$1")" || exit 1; exec "$r/${launcher}"`;
     const encodedRoot = Buffer.from(root).toString('base64');
     const bytes =
         '[Desktop Entry]\nVersion=1.0\nType=Application\nName=Diagnostic Hub (' +

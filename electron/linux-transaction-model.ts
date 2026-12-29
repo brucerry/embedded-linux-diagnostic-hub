@@ -7,6 +7,7 @@ import {
     type InstallationManifest,
 } from '../shared/installation.ts';
 import type { LinuxReviewHost } from './linux-setup-review';
+import { LINUX_MANAGED_APPIMAGE_LAUNCHER } from './linux-setup-ui.ts';
 import {
     checkedLinuxMenuChoice,
     checkedLinuxMenuRecord,
@@ -278,18 +279,42 @@ function identity(value: LinuxModelIdentity, uid: number) {
     )
         throw Error('model inode owner');
 }
-function manifest(value: InstallationManifest) {
-    if (Buffer.byteLength(JSON.stringify(value)) > MAX_INSTALLATION_MANIFEST_BYTES)
-        throw Error('manifest bound');
+export function linuxPayloadSourceRoot(host: LinuxReviewHost) {
+    return host.managedAppImage
+        ? path.posix.join(host.sourceRoot, 'managed-appimage')
+        : host.sourceRoot;
+}
+
+export function validateLinuxPayloadManifest(value: unknown) {
     const parsed = validateInstallationManifest(value);
     if (
-        parsed.layout !== 'linux-folder' ||
         parsed.platform !== 'linux' ||
         parsed.arch !== 'x64' ||
+        (parsed.layout !== 'linux-folder' && parsed.layout !== 'linux-appimage') ||
         parsed.files.some((file) => file.kind !== 'file')
     )
         throw Error('model Linux layout');
+    if (parsed.layout === 'linux-appimage') {
+        const [image, launcher] = parsed.files;
+        if (
+            parsed.files.length !== 2 ||
+            image.kind !== 'file' ||
+            image.path !== parsed.entryPoint ||
+            image.bytes < 64 ||
+            launcher.kind !== 'file' ||
+            launcher.path !== LINUX_MANAGED_APPIMAGE_LAUNCHER ||
+            launcher.bytes < 1 ||
+            launcher.bytes > 16384
+        )
+            throw Error('model Linux AppImage payload');
+    }
     return parsed;
+}
+
+function manifest(value: InstallationManifest) {
+    if (Buffer.byteLength(JSON.stringify(value)) > MAX_INSTALLATION_MANIFEST_BYTES)
+        throw Error('manifest bound');
+    return validateLinuxPayloadManifest(value);
 }
 function manifestDigest(value: InstallationManifest) {
     return digest(JSON.stringify(manifest(value)));
@@ -339,10 +364,13 @@ function validateView(
         throw Error('busy or uninspectable model slot');
     source(view.source, plan.host.uid);
     if (view.source.manifest.version !== plan.host.version) throw Error('source version');
+    const expectedLayout = plan.host.managedAppImage ? 'linux-appimage' : 'linux-folder';
+    if (view.source.manifest.layout !== expectedLayout) throw Error('source layout');
+    const sourceRoot = linuxPayloadSourceRoot(plan.host);
     const expectedParents = new Set<string>(['/']);
     for (const target of [
         path.posix.dirname(plan.root),
-        plan.host.sourceRoot,
+        sourceRoot,
         plan.host.appData,
         ...(plan.menu ? [path.posix.join(plan.menu.dataHome, 'applications')] : []),
     ]) {
@@ -374,7 +402,7 @@ function validateView(
             throw Error('unsafe model parent');
         seen.add(parent.path);
     }
-    const sourceParent = view.parents.find((parent) => parent.path === plan.host.sourceRoot)!;
+    const sourceParent = view.parents.find((parent) => parent.path === sourceRoot)!;
     if (
         !equal(view.source.identity, {
             dev: sourceParent.dev,
@@ -393,6 +421,7 @@ function validateView(
                 checkedLinuxMenuRecord(slot.menu, plan);
             }
             if (
+                slot.manifest.layout !== expectedLayout ||
                 slot.root !== plan.root ||
                 slot.installationId !== plan.installationId ||
                 !uuid.test(slot.transactionId) ||
@@ -601,6 +630,7 @@ function validateView(
                 source(entry.previous, plan.host.uid, true);
                 const previous = entry.previous;
                 if (
+                    previous.manifest.layout !== expectedLayout ||
                     entry.journal.phase !== 'candidate-active' ||
                     transactions.has(entry.journal.transactionId) ||
                     entry.journal.previousSHA256 !== prior.candidateSHA256 ||
@@ -1080,6 +1110,7 @@ function validateConfiguration(plan: LinuxModelConfiguration) {
         'appData',
         'sourceRoot',
         'version',
+        ...(Object.hasOwn(plan.host, 'managedAppImage') ? ['managedAppImage'] : []),
     ]);
     const host = plan.host;
     if (
@@ -1087,6 +1118,7 @@ function validateConfiguration(plan: LinuxModelConfiguration) {
         host.arch !== 'x64' ||
         !positive(host.uid) ||
         host.euid !== host.uid ||
+        (Object.hasOwn(host, 'managedAppImage') && host.managedAppImage !== true) ||
         ![plan.root, host.home, host.sourceRoot, host.appData].every(canonical) ||
         ![plan.root, host.sourceRoot, host.appData].every(
             (item) => item !== host.home && inside(host.home, item),
@@ -1225,7 +1257,7 @@ class LinuxTransactionCore {
             root: plan.root,
             stage: work + '/stage-' + plan.transactionId,
             previous: work + '/previous-' + plan.transactionId,
-            source: plan.host.sourceRoot,
+            source: linuxPayloadSourceRoot(plan.host),
             uid: plan.host.uid,
             key,
         };

@@ -96,6 +96,21 @@ For a verified installation, the packaged setup entry supports `uninstall-curren
 its owned shortcut while keeping the profile and transaction records. It refuses changed ownership
 or unresolved state.
 
+For a managed AppImage, select `--install-format AppImage` and choose an installation directory
+under your home. The helper verifies both the AppImage and the setup archive from the same release.
+
+```sh
+bash ./download-run.sh --version v0.6.0 --install-format AppImage --install-directory "$HOME/DiagnosticHub-AppImage" --menu --terminal
+```
+
+Start the installed app from its menu entry or run
+`"$HOME/DiagnosticHub-AppImage/launch-diagnostic-hub"`. The launcher uses a private extraction
+directory and keeps settings and reports in the dedicated profile outside the installation. Managed
+launch and maintenance share a per-installation lock and require the Linux `flock` utility. Repeat
+the command with `--operation repair`, `--operation update`, `--operation resume`, or
+`--operation uninstall-current` as needed. For removal, match the installed menu choice with
+`--menu` or `--no-menu`.
+
 Linux packages include Electron but still need a compatible glibc graphical desktop and its system
 libraries. The packaged `AppRun` checks missing shared libraries before starting. On Ubuntu/Debian
 it lists known prerequisite packages, displays the proposed `sudo apt-get install` command and asks

@@ -32,6 +32,7 @@ type Member = { path: string; kind: 'file' | 'directory'; mode?: number };
 const linuxOnly = { skip: process.platform !== 'linux' };
 const required = [
     { path: 'resources/linux-installed-AppRun', kind: 'file', mode: 0o755 },
+    { path: 'resources/linux-managed-appimage-launcher.sh', kind: 'file', mode: 0o755 },
     { path: 'resources/linux-setup-bootstrap.cjs', kind: 'file', mode: 0o644 },
     { path: 'resources/linux-setup-install.cjs', kind: 'file', mode: 0o644 },
     { path: 'resources/diagnostic_hub_rename_noreplace.node', kind: 'file', mode: 0o644 },
@@ -282,6 +283,7 @@ const afterPackInputs = {
     'dist-linux-native/diagnostic_hub_rename_noreplace.node': 'native marker data',
     'scripts/linux-setup-install.sh': 'setup launcher',
     'scripts/linux-installed-launcher.sh': 'installed launcher',
+    'scripts/linux-managed-appimage-launcher.sh': 'managed AppImage launcher',
     'scripts/linux-launcher.sh': 'portable launcher',
 };
 
@@ -350,6 +352,7 @@ test(
 
         const outputs = [
             ['resources/linux-installed-AppRun', 0o755, 'installed launcher'],
+            ['resources/linux-managed-appimage-launcher.sh', 0o755, 'managed AppImage launcher'],
             ['resources/linux-setup-bootstrap.cjs', 0o644, 'bootstrap bundle'],
             ['resources/linux-setup-install.cjs', 0o644, 'installer bundle'],
             ['resources/diagnostic_hub_rename_noreplace.node', 0o644, 'native marker data'],

@@ -475,7 +475,8 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             });
         window =
             process.platform === 'linux'
-                ? startup.installation?.manifest.layout === 'linux-folder'
+                ? startup.installation &&
+                  ['linux-folder', 'linux-appimage'].includes(startup.installation.manifest.layout)
                     ? withInstalledLinuxWindow(
                           (name) => app.setDesktopName(name),
                           startup.installation.record.installationId,

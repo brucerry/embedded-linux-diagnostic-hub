@@ -8,6 +8,7 @@ const same = (a, b) =>
 // These are the original members with exact mode requirements in the permanent envelope.
 const exactPermanentMembers = new Set([
     'linux-installed-AppRun',
+    'linux-managed-appimage-launcher.sh',
     'linux-setup-bootstrap.cjs',
     'linux-setup-install.cjs',
     'diagnostic_hub_rename_noreplace.node',
@@ -135,7 +136,15 @@ function createReviewPackager(io = disk) {
 }
 /** Ship a separate explicit entry and actual native bytes; never upgrade review capability flags. */
 function createInstallPackager(io = disk) {
-    return async ({ appOutDir, entry, native, launcher, installedLauncher, bootstrap }) => {
+    return async ({
+        appOutDir,
+        entry,
+        native,
+        launcher,
+        installedLauncher,
+        managedAppImageLauncher,
+        bootstrap,
+    }) => {
         if (!path.isAbsolute(appOutDir) || path.normalize(appOutDir) !== appOutDir)
             throw Error('LINUX_PERMANENT_PACKAGE_PATH');
         const members = [
@@ -144,6 +153,7 @@ function createInstallPackager(io = disk) {
             [native, 'diagnostic_hub_rename_noreplace.node', 33554432, 0o644],
             [launcher, 'linux-setup-install.sh', 16384, 0o755],
             [installedLauncher, 'linux-installed-AppRun', 16384, 0o755],
+            [managedAppImageLauncher, 'linux-managed-appimage-launcher.sh', 16384, 0o755],
         ];
         for (const [input, name, cap, mode] of members) {
             const bytes = await io.readBundle(input, cap);

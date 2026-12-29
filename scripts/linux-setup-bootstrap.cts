@@ -20,6 +20,10 @@ import {
 } from './lib/linux-release-observation.mts';
 import { observeLinuxGzipTar, linuxObservationWindow } from './lib/linux-archive-members.mjs';
 import { linuxPermanentArguments } from '../electron/linux-permanent-setup';
+import {
+    prepareLinuxManagedAppImagePayload,
+    selectLinuxManagedAppImage,
+} from './lib/linux-managed-appimage-envelope';
 
 const fs = {
     lstat: nativeFS.promises.lstat.bind(nativeFS.promises),
@@ -86,7 +90,7 @@ export function linuxSetupBootstrapArguments(
         const name = flag.slice(2),
             key = name === 'no-menu' ? 'menu' : name;
         need(!Object.hasOwn(value, key), 'LINUX_BOOTSTRAP_ARGUMENT');
-        if ([...required, 'version', 'operation'].includes(name)) {
+        if ([...required, 'appimage', 'version', 'operation'].includes(name)) {
             const selected = args[++at];
             need(
                 typeof selected === 'string' &&
@@ -97,7 +101,9 @@ export function linuxSetupBootstrapArguments(
             );
             if (name === 'operation')
                 need(
-                    ['install', 'repair', 'update'].includes(selected),
+                    ['install', 'repair', 'update', 'resume', 'uninstall-current'].includes(
+                        selected,
+                    ),
                     'LINUX_BOOTSTRAP_ARGUMENT',
                 );
             else if (name !== 'version') need(normal(selected), 'LINUX_BOOTSTRAP_ARGUMENT');
@@ -116,6 +122,11 @@ export function linuxSetupBootstrapArguments(
     );
     need(
         new Set(required.map((name) => value[name])).size === required.length,
+        'LINUX_BOOTSTRAP_ARGUMENT',
+    );
+    need(
+        !['resume', 'uninstall-current'].includes(value.operation as string) ||
+            typeof value.appimage === 'string',
         'LINUX_BOOTSTRAP_ARGUMENT',
     );
     return Object.freeze({ operation: 'install', ...value });
@@ -171,6 +182,13 @@ export async function linuxSetupBootstrapEntry(args: string[]) {
     );
     for (const key of ['archive', 'release-record', 'build-record', 'envelope-directory'])
         need((selected[key] as string).startsWith(home + '/'), 'LINUX_BOOTSTRAP_CONTAINMENT');
+    if (typeof selected.appimage === 'string') {
+        need(selected.appimage.startsWith(home + '/'), 'LINUX_BOOTSTRAP_CONTAINMENT');
+        need(
+            path.posix.basename(selected.appimage) === 'Diagnostic-Hub-linux-x64.AppImage',
+            'LINUX_BOOTSTRAP_APPIMAGE',
+        );
+    }
     const owner = Object.freeze({});
     const state: NonNullable<ReturnType<typeof ownerStates.get>> = {
         stage: 'records',
@@ -198,7 +216,8 @@ export async function linuxSetupBootstrapEntry(args: string[]) {
     };
     ownerStates.set(owner, state);
     retained.add(owner); // Before the first filesystem/asynchronous effect.
-    const started = now(),
+    // Keep the exact archive window within its integer millisecond cap.
+    const started = Math.floor(now()),
         until = started + 120000;
     let activeUntil = until;
     const fail = (error: unknown) => {
@@ -423,6 +442,7 @@ export async function linuxSetupBootstrapEntry(args: string[]) {
             choiceArgs.push(selected.menu ? '--menu' : '--no-menu');
         if (selected.terminal) choiceArgs.push('--terminal');
         if (selected['no-launch']) choiceArgs.push('--no-launch');
+        if (selected.appimage) choiceArgs.push('--managed-appimage');
         linuxPermanentArguments(choiceArgs); // Existing product grammar; only the explicit selected operation, no inferred fallback.
         state.stage = 'preparing';
         const disk = createLinuxEnvelopeDisk();
@@ -434,6 +454,23 @@ export async function linuxSetupBootstrapEntry(args: string[]) {
             },
         );
         need(prepared.status === 'prepared-install-envelope', 'LINUX_BOOTSTRAP_PREPARE_RETAINED');
+        if (typeof selected.appimage === 'string') {
+            state.stage = 'preparing-managed-appimage';
+            const selectedImage = selectLinuxManagedAppImage(
+                release,
+                build,
+                plan.version,
+                plan.sourceCommit,
+            );
+            await effect(() =>
+                prepareLinuxManagedAppImagePayload(
+                    selected.appimage as string,
+                    selectedImage,
+                    plan.outputRoot,
+                    plan.manifest,
+                ),
+            );
+        }
         need(state.handles.size === 0 && state.pending.size === 0, 'LINUX_BOOTSTRAP_PENDING');
         state.stage = 'prepared-installer';
         // A separate installer-child wait budget; the original archive window is never renewed.
@@ -552,6 +589,15 @@ if (typeof require !== 'undefined' && require.main === module) {
             const state = ownerStates.get(owner)!;
             state.mainPhase = 'publishing'; // A bounded synchronous publication owner, not a new wait window.
             const diagnostics = linuxSetupBootstrapDiagnostics(owner);
+            if (diagnostics.failed && process.env.DIAGNOSTIC_HUB_CI_SETUP_CUSTODY === '1') {
+                const original = state.firstFailure;
+                const code =
+                    original instanceof Error &&
+                    /^(?:LINUX_|OBSERVATION_)[A-Z_0-9]{1,100}$/.test(original.message)
+                        ? original.message
+                        : 'UNCLASSIFIED';
+                report(owner, `HUB_LINUX_BOOTSTRAP_REFUSAL=${diagnostics.stage}:${code}\n`);
+            }
             if (diagnostics.retainedUnknown) {
                 // The keeper precedes fallible diagnostics. Reporting cannot abandon custody.
                 setInterval(() => {}, 60000);

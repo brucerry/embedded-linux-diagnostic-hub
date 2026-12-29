@@ -8,6 +8,8 @@ import {
     checkedLinuxModelConfiguration,
     checkedLinuxModelView,
     linuxModelReviewSHA256,
+    linuxPayloadSourceRoot,
+    validateLinuxPayloadManifest,
     type LinuxModelPlan,
     type LinuxModelConfiguration,
     type LinuxModelScope,
@@ -32,7 +34,6 @@ import {
     INSTALLATION_MANIFEST,
     MAX_INSTALLATION_MANIFEST_BYTES,
     validateInstallationRecord,
-    validateInstallationManifest,
     type InstallationManifest,
 } from '../shared/installation.ts';
 import { SETUP_OWNER, SETUP_PAYLOAD } from './installation-maintenance.ts';
@@ -245,7 +246,7 @@ function createBackend(
     );
     const fixed: LinuxModelScope = {
         root: plan.root,
-        source: plan.host.sourceRoot,
+        source: linuxPayloadSourceRoot(plan.host),
         stage: work + '/stage-' + plan.transactionId,
         previous: work + '/previous-' + plan.transactionId,
         uid: plan.host.uid,
@@ -534,13 +535,8 @@ function createBackend(
         }
     };
     const manifest = (value: unknown) => {
-        const result = validateInstallationManifest(value);
-        if (
-            result.layout !== 'linux-folder' ||
-            result.platform !== 'linux' ||
-            result.arch !== 'x64' ||
-            result.files.some((file) => file.kind !== 'file')
-        )
+        const result = validateLinuxPayloadManifest(value);
+        if (result.layout !== (plan.host.managedAppImage ? 'linux-appimage' : 'linux-folder'))
             return fail('NATIVE_LAYOUT');
         return result;
     };
@@ -670,7 +666,7 @@ function createBackend(
         const expected = new Set<string>(['/']);
         for (const target of [
             path.posix.dirname(plan.root),
-            plan.host.sourceRoot,
+            fixed.source,
             plan.host.appData,
             ...(plan.menu ? [path.posix.join(plan.menu.dataHome, 'applications')] : []),
         ]) {
@@ -849,14 +845,14 @@ function createBackend(
     };
     const sourceObservation = (): LinuxModelSource => {
         procOwner();
-        const sourceStat = stat(plan.host.sourceRoot);
-        plainDirectory(sourceStat, plan.host.sourceRoot);
+        const sourceStat = stat(fixed.source);
+        plainDirectory(sourceStat, fixed.source);
         const release = manifest(
-            json(plan.host.sourceRoot + '/' + SETUP_PAYLOAD, MAX_INSTALLATION_MANIFEST_BYTES),
+            json(fixed.source + '/' + SETUP_PAYLOAD, MAX_INSTALLATION_MANIFEST_BYTES),
         );
         if (release.version !== plan.host.version) fail('NATIVE_SOURCE_VERSION');
-        inventory(plan.host.sourceRoot, release, [SETUP_PAYLOAD]);
-        if (!stable(sourceStat, stat(plan.host.sourceRoot))) fail('NATIVE_SOURCE_CHANGED');
+        inventory(fixed.source, release, [SETUP_PAYLOAD]);
+        if (!stable(sourceStat, stat(fixed.source))) fail('NATIVE_SOURCE_CHANGED');
         return {
             identity: id(sourceStat),
             manifest: release,

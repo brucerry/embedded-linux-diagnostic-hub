@@ -10,6 +10,7 @@ import { linuxTerminalPrompt } from '../electron/linux-setup-prompts';
 import { isUnmanagedPortableUpdate } from '../electron/linux-portable-update-refusal';
 import { maintenancePaths, SETUP_OWNER } from '../electron/installation-maintenance';
 import { INSTALLATION_MANIFEST, INSTALLATION_RECORD } from '../shared/installation';
+import { acquireLinuxManagedAppImageReservation } from '../electron/linux-managed-appimage-reservation.ts';
 
 export async function linuxSetupInstallEntry(args: string[]) {
     process.stdout.on('error', () => {});
@@ -51,6 +52,23 @@ export async function linuxSetupInstallEntry(args: string[]) {
             .filter((key) => Boolean(process.env[key]))
             .map((key) => [key, process.env[key]!]),
     );
+    if (
+        choices.managedAppImage &&
+        (!home.startsWith('/') ||
+            path.posix.normalize(home) !== home ||
+            !choices.root.startsWith(home + '/') ||
+            path.posix.normalize(choices.root) !== choices.root)
+    )
+        throw Error('LINUX_MANAGED_APPIMAGE_ROOT');
+    const lease = choices.managedAppImage
+        ? acquireLinuxManagedAppImageReservation(choices.root)
+        : undefined;
+    if (lease === null) {
+        process.stdout.write(
+            'Linux setup refused this operation. Close the managed AppImage and retry.\n',
+        );
+        return 78;
+    }
     const result = await runLinuxPermanentSetup(
         {
             platform: 'linux',
@@ -61,6 +79,7 @@ export async function linuxSetupInstallEntry(args: string[]) {
             appData: process.env.XDG_CONFIG_HOME || path.posix.join(home, '.config'),
             sourceRoot,
             version: choices.version,
+            ...(choices.managedAppImage ? { managedAppImage: true } : {}),
         },
         choices,
         process.env.XDG_DATA_HOME || path.posix.join(home, '.local/share'),
@@ -70,9 +89,19 @@ export async function linuxSetupInstallEntry(args: string[]) {
             now: () => performance.now(),
         },
         desktop,
+        undefined,
+        lease?.assertHeld,
     );
     const custody = linuxPermanentSetupDiagnostics(result.owner);
-    if (custody.phase === 'retained-unknown' || terminal.hasPending()) {
+    let leaseReleaseFailed = false;
+    if (lease && custody.phase !== 'retained-unknown' && !terminal.hasPending()) {
+        try {
+            lease.release();
+        } catch {
+            leaseReleaseFailed = true;
+        }
+    }
+    if (custody.phase === 'retained-unknown' || terminal.hasPending() || leaseReleaseFailed) {
         // Keep custody before any best-effort diagnostic can throw. Logging never authorizes exit.
         setInterval(() => {}, 60000);
         try {

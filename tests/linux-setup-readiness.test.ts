@@ -22,11 +22,11 @@ import { linuxReadbackPair } from './fixtures/linux-readback-port.ts';
 import type { LinuxSetupReadiness } from '../shared/types.ts';
 
 const pins = {
-    'electron/main.ts': '00e61d84ff7364a40f9d7c598736f0c3f4820d0b821354d5c4ed1e05d912ba30',
+    'electron/main.ts': '1671d63b1f17305cb40d4306d62c7bf398b7496726770f883e53d94214dec839',
     'electron/linux-native-backend.ts':
-        '5527f06f2ed8c927b240aff34c56eda5161507a1844e301c11de7ad6cc507397',
+        '9f87da055bb2b28b8aa35f031fefd91675199d1f4f376070fe1fe2558cf818d4',
     'electron/linux-transaction-model.ts':
-        '28b174204047d2132a35e13414f7dfeb3ea4391151382d0d1626a358112d872a',
+        '9a70d45c660195459f89faf8399b0760aaf64929be6dc4359a1557ba51cda1ac',
 };
 const sha = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));

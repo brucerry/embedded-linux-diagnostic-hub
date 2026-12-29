@@ -27,6 +27,7 @@ module.exports = async ({ electronPlatformName, appOutDir, arch, packager }) => 
         ),
         launcher: path.join(__dirname, 'linux-setup-install.sh'),
         installedLauncher: path.join(__dirname, 'linux-installed-launcher.sh'),
+        managedAppImageLauncher: path.join(__dirname, 'linux-managed-appimage-launcher.sh'),
     });
     // The AppImage target copies this over its generated launcher, preserving sandbox behavior.
     const launcher = path.join(appOutDir, 'AppRun');

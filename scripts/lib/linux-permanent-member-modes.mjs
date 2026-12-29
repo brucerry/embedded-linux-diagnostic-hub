@@ -13,6 +13,7 @@ import { normalizeLinuxPackagerCensus } from './linux-release-observation.mts';
 // The installer planner checks these same original-member modes before making an envelope.
 const required = new Map([
     ['resources/linux-installed-AppRun', 0o755],
+    ['resources/linux-managed-appimage-launcher.sh', 0o755],
     ['resources/linux-setup-bootstrap.cjs', 0o644],
     ['resources/linux-setup-install.cjs', 0o644],
     ['resources/diagnostic_hub_rename_noreplace.node', 0o644],

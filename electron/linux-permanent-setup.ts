@@ -34,6 +34,7 @@ export interface LinuxPermanentPrompts {
     now(): number;
 }
 export type LinuxPermanentChoices = Omit<LinuxReviewChoices, 'operation'> & {
+    managedAppImage?: true;
     operation:
         | 'install'
         | 'repair'
@@ -46,7 +47,9 @@ export type LinuxPermanentChoices = Omit<LinuxReviewChoices, 'operation'> & {
 };
 /** Keep the legacy read-only argument contract unchanged; resume belongs to this explicit entry. */
 export function linuxPermanentArguments(args: string[]): LinuxPermanentChoices {
-    const selected = args.slice();
+    const managed = args.filter((value) => value === '--managed-appimage');
+    if (managed.length > 1) throw Error('LINUX_PERMANENT_ARGUMENT_CONFLICT');
+    const selected = args.filter((value) => value !== '--managed-appimage');
     let special: 'resume' | 'uninstall-current' | 'finalize' | undefined;
     for (let at = 0; at < selected.length; at++) {
         if (
@@ -67,6 +70,7 @@ export function linuxPermanentArguments(args: string[]): LinuxPermanentChoices {
         throw Error('LINUX_PERMANENT_OPERATION_REQUIRED');
     return {
         ...choices,
+        ...(managed.length ? { managedAppImage: true } : {}),
         operation: special ?? (choices.operation as LinuxPermanentChoices['operation']),
     };
 }
@@ -210,6 +214,7 @@ export async function runLinuxPermanentSetup(
     prompts: LinuxPermanentPrompts,
     desktop: LinuxLaunchDesktop,
     fixtureSelection?: OwnedFixtureSelection,
+    assertAppImageReservation?: () => void,
 ) {
     let fixtureMode: OwnedFixtureMode | undefined;
     let recovery: { owner: object; reviewSHA256: string } | undefined;
@@ -225,6 +230,13 @@ export async function runLinuxPermanentSetup(
     host = structuredClone(host);
     choices = structuredClone(choices);
     if (
+        host.managedAppImage !== choices.managedAppImage ||
+        Boolean(host.managedAppImage) !== (typeof assertAppImageReservation === 'function')
+    )
+        throw Error('LINUX_PERMANENT_LAYOUT_CONFLICT');
+    if (host.managedAppImage && ['launch', 'finalize'].includes(choices.operation))
+        throw Error('LINUX_MANAGED_APPIMAGE_OPERATION_UNAVAILABLE');
+    if (
         ![
             'install',
             'repair',
@@ -237,7 +249,7 @@ export async function runLinuxPermanentSetup(
         ].includes(choices.operation)
     )
         throw Error('LINUX_PERMANENT_OPERATION_REQUIRED');
-    const startedMs = prompts.now(),
+    const startedMs = Math.floor(prompts.now()),
         deadlineMs = startedMs + LINUX_SETUP_STANDARD_WINDOW_MS;
     if (!Number.isFinite(startedMs)) throw Error('LINUX_PERMANENT_CLOCK');
     const owner = Object.freeze({});
@@ -248,6 +260,7 @@ export async function runLinuxPermanentSetup(
     owners.set(owner, state);
     retained.add(owner); // Before original-byte reads, native load or backend acquisition.
     const gate = () => {
+        assertAppImageReservation?.();
         const now = prompts.now();
         if (!Number.isFinite(now) || now < startedMs || now >= deadlineMs)
             throw Error('LINUX_PERMANENT_DEADLINE');
@@ -335,6 +348,7 @@ export async function runLinuxPermanentSetup(
             if (state.uninstall.reviewHash(fresh) !== state.uninstall.reviewHash(review))
                 throw Error('LINUX_PERMANENT_REVIEW_CHANGED');
             state.phase = 'uninstall-current';
+            gate();
             const result = await state.uninstall.run(fresh, true);
             state.phase = result.status === 'current-payload-removed' ? 'finished' : result.status;
             return Object.freeze({ status: result.status, owner, result });
@@ -453,7 +467,7 @@ export async function runLinuxPermanentSetup(
             const executionLimit = linuxSetupExecutionLimit(plan);
             if (executionLimit > LINUX_SETUP_STANDARD_WINDOW_MS) {
                 // Grant cleanup time only after exact consent and the fresh review match.
-                const executionStart = prompts.now();
+                const executionStart = Math.floor(prompts.now());
                 if (
                     !Number.isFinite(executionStart) ||
                     executionStart < startedMs ||
@@ -515,6 +529,7 @@ export async function runLinuxPermanentSetup(
             return Object.freeze({ status: 'launch', owner, result });
         }
         state.phase = 'transaction';
+        gate();
         const result = await state.preparation.run(plan);
         state.phase =
             result.verdict === 'RETAINED_UNKNOWN'

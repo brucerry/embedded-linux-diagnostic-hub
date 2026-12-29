@@ -14,6 +14,11 @@ import {
     validateInstallationRecord,
 } from '../shared/installation';
 import { portableExecutable } from './update-receipt';
+import {
+    verifyLinuxManagedAppImageFiles,
+    verifyLinuxManagedAppImageLauncher,
+} from './linux-managed-appimage-startup.ts';
+import type { LinuxManagedAppImageReservation } from './linux-managed-appimage-reservation.ts';
 
 export interface DesktopStartupContext {
     platform: string;
@@ -36,6 +41,7 @@ export interface DesktopStartup {
         payloadIntegrity: 'not-checked';
     };
     profilePath?: string;
+    appImageReservation?: LinuxManagedAppImageReservation;
 }
 
 function samePath(left: string, right: string) {
@@ -152,21 +158,50 @@ export function selectDesktopStartup(context: DesktopStartupContext): DesktopSta
         const index = context.executable.lastIndexOf(marker);
         if (index > 0) roots = [path.dirname(context.executable.slice(0, index))];
     }
+    const currentPath = portableExecutable(
+        context.platform,
+        context.packaged,
+        context.executable,
+        context.environment,
+    );
+    const managedIntent =
+        context.platform === 'linux' &&
+        context.environment.DIAGNOSTIC_HUB_MANAGED_APPIMAGE_SCRATCH !== undefined;
+    const appImage =
+        context.platform === 'linux' &&
+        currentPath &&
+        (managedIntent || markedInstallation(path.dirname(currentPath)))
+            ? currentPath
+            : undefined;
+    if (managedIntent && !appImage) throw Error('Managed AppImage launch path is unavailable.');
+    if (appImage) roots = [path.dirname(appImage)];
     for (const root of roots) {
-        if (!markedInstallation(root)) continue;
-        const installation = observeRoot(root, context);
+        if (!markedInstallation(root)) {
+            if (appImage) throw Error('Managed AppImage installation metadata is unavailable.');
+            continue;
+        }
+        const lease = appImage
+            ? verifyLinuxManagedAppImageLauncher(appImage, context.executable, context.environment)
+            : undefined;
+        const installation = observeRoot(
+            root,
+            appImage ? { ...context, executable: appImage } : context,
+        );
+        if (appImage) {
+            verifyLinuxManagedAppImageFiles(installation.root, installation.manifest);
+            lease!.assertHeld();
+        }
         let profilePath: string | undefined;
         if (installation.record.profile === 'dedicated') {
             if (!path.isAbsolute(context.appData) || context.appData.length > 4096)
                 throw Error('Per-user profile storage is unavailable.');
-            const selected =
-                context.profileOverride ||
-                path.join(
-                    context.appData,
-                    'DiagnosticHub',
-                    'profiles',
-                    installation.record.installationId,
-                );
+            const dedicated = path.join(
+                context.appData,
+                'DiagnosticHub',
+                'profiles',
+                installation.record.installationId,
+            );
+            const selected = appImage ? dedicated : context.profileOverride || dedicated;
             if (!path.isAbsolute(selected) || selected.length > 4096)
                 throw Error('Installed profile must be an absolute user-selected path.');
             const canonical = prospectiveCanonical(selected);
@@ -187,23 +222,9 @@ export function selectDesktopStartup(context: DesktopStartupContext): DesktopSta
             ),
             installation,
             profilePath,
+            ...(lease ? { appImageReservation: lease } : {}),
         };
     }
-    const currentPath = portableExecutable(
-        context.platform,
-        context.packaged,
-        context.executable,
-        context.environment,
-    );
-    // Registered AppImage layouts are not mistaken for the legacy portable update contract.
-    if (
-        context.platform === 'linux' &&
-        currentPath &&
-        markedInstallation(path.dirname(currentPath))
-    )
-        throw Error(
-            'Managed AppImage startup is not qualified. Use the portable AppImage or guided complete-folder setup.',
-        );
     return {
         delivery: currentPath || context.platform === 'darwin' ? 'portable' : 'unavailable',
         currentPath,
