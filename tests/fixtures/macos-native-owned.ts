@@ -963,28 +963,26 @@ export class OwnedDesktop {
         assert(this.main);
         return this.main.evaluate(fn, arg);
     }
-    async normalQuit({ disconnectRendererFirst = false } = {}) {
-        assert(!disconnectRendererFirst || !this.options.offline);
+    async normalQuit() {
         this.owner.beginShutdown();
         assert(!this.quitCalled, 'Quit intent spent');
         this.quitCalled = true;
         try {
-            if (disconnectRendererFirst) {
-                // Close only the browser observer transport while Chromium can still acknowledge it.
-                // Never accept an error as a normal close or substitute it for the app quit.
-                assert(this.browserLink && this.mainLink && this.owner.attachReturned);
-                assert.equal(this.browserLink.socket.readyState, 1);
-                assert.equal(this.mainLink.socket.readyState, 1);
-                const pid = this.process().pid;
-                this.browserLink.disconnectOnly(1000);
-                await this.owner.waitShutdown(this.browserLink.closed.promise, 'transport-close');
-                assert.deepEqual(this.browserLink.closeStatus, { code: 1000, wasClean: true });
-                assert.equal(this.process().pid, pid);
-                assert.equal(this.owner.exitObserved, false);
-                assert.equal(this.owner.closeObserved, false);
-                assert.equal(this.mainLink.socket.readyState, 1);
-                this.owner.cut('renderer-observer-closed-before-quit');
-            }
+            // Chromium can reset the observer socket during app shutdown. Get its clean close
+            // acknowledgement while the same owned app and its main inspector are still live.
+            const { browserLink, mainLink } = this;
+            assert(browserLink && mainLink && this.owner.attachReturned);
+            assert.equal(browserLink.socket.readyState, 1);
+            assert.equal(mainLink.socket.readyState, 1);
+            const pid = this.process().pid;
+            browserLink.disconnectOnly(1000);
+            await this.owner.waitShutdown(browserLink.closed.promise, 'transport-close');
+            assert.deepEqual(browserLink.closeStatus, { code: 1000, wasClean: true });
+            assert.equal(this.process().pid, pid);
+            assert.equal(this.owner.exitObserved, false);
+            assert.equal(this.owner.closeObserved, false);
+            assert.equal(mainLink.socket.readyState, 1);
+            this.owner.cut('renderer-observer-closed-before-quit');
             this.owner.quitIntent = true;
             this.owner.cut('normal-quit-intent');
             const ack = await this.evaluate(({ app }) => {
@@ -995,7 +993,7 @@ export class OwnedDesktop {
             this.owner.quitScheduledAck = true;
             this.owner.cut('normal-quit-schedule-ack');
             // Only our inspector connection is disconnected; no Browser.close/process signal/delete fallback.
-            this.mainLink!.disconnectOnly();
+            mainLink.disconnectOnly();
             await this.owner.waitShutdown(this.owner.rootClosed.promise, 'normal-root-close');
             await this.owner.waitShutdown(this.owner.eof.stdout.promise, 'stdout-eof');
             await this.owner.waitShutdown(this.owner.eof.stderr.promise, 'stderr-eof');
@@ -1008,9 +1006,8 @@ export class OwnedDesktop {
                     this.owner.streams.stderrComplete,
             );
             this.owner.cut('normal-root-close-acknowledged');
-            this.browserLink?.disconnectOnly();
             await this.owner.waitShutdown(
-                Promise.all([this.mainLink!.closed.promise, this.browserLink!.closed.promise]),
+                Promise.all([mainLink.closed.promise, browserLink.closed.promise]),
                 'transport-close',
             );
             this.owner.finishShutdown();

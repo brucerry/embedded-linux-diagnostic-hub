@@ -1338,8 +1338,10 @@ function offlineCallback() {
     return javascript;
 }
 
-for (const foreignEntry of [false, true]) {
-    test(`installer offline hook binds the ${foreignEntry ? 'foreign' : 'exact packaged'} entry pause`, async () => {
+for (const scenario of ['normal quit', 'foreign entry', 'unclean renderer close']) {
+    test(`installer offline owner handles ${scenario}`, async () => {
+        const foreignEntry = scenario === 'foreign entry';
+        const cleanClose = scenario !== 'unclean renderer close';
         const { OwnedDesktop } = inertOwnerExports();
         const bundle = '/mock/Applications/Diagnostic Hub.app';
         const entry = pathToFileURL(
@@ -1352,6 +1354,7 @@ for (const foreignEntry of [false, true]) {
         const stamp = '12345678-1234-1234-1234-1234567890ab';
         const display = 'ws://127.0.0.1:9330/devtools/browser/' + stamp;
         const commandTrace = [];
+        const shutdownTrace = [];
         let resumes = 0;
         let browserAttached = false;
         const deps = {
@@ -1360,6 +1363,27 @@ for (const foreignEntry of [false, true]) {
                 const event = (value) => socket.emit('message', { data: JSON.stringify(value) });
                 socket.readyState = 1;
                 socket.addEventListener = socket.on.bind(socket);
+                socket.close = (code) => {
+                    const renderer = url === display;
+                    assert.equal(code, renderer ? 1000 : undefined);
+                    shutdownTrace.push(
+                        renderer ? 'renderer observer close' : 'main observer close',
+                    );
+                    queueMicrotask(() => {
+                        socket.readyState = 3;
+                        const rendererCode = cleanClose ? 1000 : 1006;
+                        socket.emit('close', {
+                            code: renderer ? rendererCode : 1005,
+                            wasClean: !renderer || cleanClose,
+                        });
+                        if (!renderer) {
+                            child.emit('exit', 0, null);
+                            child.stdout.emit('end');
+                            child.stderr.emit('end');
+                            child.emit('close');
+                        }
+                    });
+                };
                 socket.send = (data) => {
                     const { id, method, params } = JSON.parse(data);
                     commandTrace.push(method);
@@ -1374,6 +1398,11 @@ for (const foreignEntry of [false, true]) {
                             assert.equal(params.callFrameId, 'app-frame');
                             assert.match(params.expression, /require\('electron'\)/);
                             assert.equal(resumes, 1);
+                            result = { result: { value: { scheduled: true } } };
+                        }
+                        if (method === 'Runtime.evaluate') {
+                            assert.match(params.expression, /app\.quit\(\)/);
+                            shutdownTrace.push('app quit');
                             result = { result: { value: { scheduled: true } } };
                         }
                         event({ id, result });
@@ -1468,6 +1497,25 @@ for (const foreignEntry of [false, true]) {
             ]);
             assert.equal(desktop.owner.attachReturned, true);
             assert.equal(browserAttached, true);
+            desktop.owner.preQuitReceiptVerified = true;
+            if (cleanClose) {
+                await desktop.normalQuit();
+                assert.deepEqual(shutdownTrace, [
+                    'renderer observer close',
+                    'app quit',
+                    'main observer close',
+                ]);
+                assert.equal(desktop.owner.quitComplete, true);
+                assert.equal(desktop.owner.exitObserved, true);
+                assert.equal(desktop.owner.closeObserved, true);
+                assert.equal(desktop.owner.streams.stdoutComplete, true);
+                assert.equal(desktop.owner.streams.stderrComplete, true);
+            } else {
+                await assert.rejects(desktop.normalQuit());
+                assert.deepEqual(shutdownTrace, ['renderer observer close']);
+                assert.equal(desktop.owner.quitIntent, false);
+                assert.equal(desktop.owner.exitObserved, false);
+            }
         }
     });
 }

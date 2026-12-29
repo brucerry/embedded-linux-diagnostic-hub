@@ -705,6 +705,18 @@ export async function runMacInstallerSmoke() {
                 await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible({
                     timeout: 10000,
                 });
+                if (offlineBusy) {
+                    phase = 'offline-ready-before-window';
+                    assert.equal(
+                        await desktop.evaluate(
+                            () =>
+                                globalThis.__hubInstallerOffline?.applied === true &&
+                                globalThis.__hubInstallerOffline?.readyBeforeWindow === true,
+                        ),
+                        true,
+                    );
+                    console.log(JSON.stringify({ macBusyPhase: phase }));
+                }
                 const holding = async () => {
                     const state = desktop.snapshot();
                     const found = execFileSync('/usr/sbin/lsof', ['-t', exe], {
@@ -851,9 +863,7 @@ export async function runMacInstallerSmoke() {
                             sha256: digest(prequitBytes),
                         }),
                     );
-                    await desktop.normalQuit({
-                        disconnectRendererFirst: ordinaryBusy || memoryWitness,
-                    });
+                    await desktop.normalQuit();
                 }
                 const state = desktop.snapshot();
                 assert.equal(state.reason, null);
