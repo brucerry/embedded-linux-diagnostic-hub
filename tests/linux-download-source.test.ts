@@ -13,9 +13,21 @@ function section(text: string, begin: string, end: string) {
 }
 
 test('Linux and Mac preserve the same reviewed path guards and portable consent boundary', () => {
-    const macGuards = section(mac, '# BEGIN GUARDED PATHS', '# END GUARDED PATHS');
-    const linuxGuards = section(source, '# BEGIN GUARDED PATHS', '# END GUARDED PATHS');
-    assert.equal(linuxGuards.replace("stat -c '%d:%i'", "stat -f '%d:%i'"), macGuards);
+    // The shared path/cleanup guards surround different platform activation operations.
+    const linuxBeforeActivation = section(source, '# BEGIN GUARDED PATHS', 'hub_move_directory()');
+    const macBeforeActivation = section(
+        mac,
+        '# BEGIN GUARDED PATHS',
+        'hub_activate_staged_bundle()',
+    );
+    assert.equal(
+        linuxBeforeActivation.replace("stat -c '%d:%i'", "stat -f '%d:%i'"),
+        macBeforeActivation,
+    );
+    assert.equal(
+        section(source, 'hub_assert_tree_bindings() {', '# END GUARDED PATHS'),
+        section(mac, 'hub_assert_tree_bindings() {', '# END GUARDED PATHS'),
+    );
     assert.ok(
         source.indexOf('hub_make_directory_tree "$directory"') >
             source.indexOf('if hub_linux_confirm; then'),
