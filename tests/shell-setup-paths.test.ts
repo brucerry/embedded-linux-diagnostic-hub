@@ -101,14 +101,13 @@ test(
 );
 
 test(
-    'aliased reviewed parent refuses before creation and move, preserving outside sentinel',
+    'aliased reviewed parent refuses before creation, preserving outside sentinel',
     { skip: !available },
     async (context) => {
         const f = await fixture();
         try {
             await mkdir(path.join(f.root, 'parent'));
             await mkdir(path.join(f.root, 'foreign'));
-            await mkdir(path.join(f.root, 'source'));
             await writeFile(path.join(f.root, 'foreign/sentinel'), 'retain outside bytes');
             try {
                 await symlink(
@@ -128,23 +127,19 @@ test(
             const result = f.run(
                 [
                     'hub_track_directory_path "$root/parent/new"',
-                    'hub_track_directory_path "$root/source"',
                     'command mv "$root/parent" "$root/original-parent"',
                     'command mv "$root/prepared-alias" "$root/parent"',
                     'mkdir() { printf called >> "$root/mkdir-called"; return 91; }',
-                    'mv() { printf called >> "$root/move-called"; return 92; }',
                     'if hub_make_directory_tree "$root/parent/new"; then exit 90; fi',
-                    'if hub_move_directory "$root/source" "$root/parent/new"; then exit 90; fi',
                 ].join('\n'),
             );
             assert.equal(result.status, 0, result.stderr);
-            for (const name of ['mkdir-called', 'move-called', 'foreign/new'])
+            for (const name of ['mkdir-called', 'foreign/new'])
                 await assert.rejects(access(path.join(f.root, name)));
             assert.equal(
                 await readFile(path.join(f.root, 'foreign/sentinel'), 'utf8'),
                 'retain outside bytes',
             );
-            await access(path.join(f.root, 'source'));
         } finally {
             await f.close();
         }
@@ -241,38 +236,56 @@ test(
 );
 
 test(
-    'guarded same-volume activation/rollback updates directory identities and cleans only its created stage',
+    'native activation receives bound identities and a failed handoff preserves the installation stage',
     { skip: !available },
     async () => {
         const f = await fixture();
         try {
-            const app = path.join(f.root, 'destination/Diagnostic Hub.app');
-            await mkdir(app, { recursive: true });
-            await writeFile(path.join(app, 'payload'), 'original');
+            const cleanupStart = source.indexOf('native_started=0\ncleanup() {');
+            const cleanupEnd = source.indexOf('\nfetch() {', cleanupStart);
+            assert.ok(cleanupStart >= 0 && cleanupEnd > cleanupStart);
+            await writeFile(
+                path.join(f.root, 'cleanup.sh'),
+                source.slice(cleanupStart, cleanupEnd),
+            );
             const result = f.run(
                 [
                     'target="$directory/Diagnostic Hub.app"',
+                    'command mkdir -p "$target" "$download_parent"',
                     'hub_track_directory_path "$target"',
-                    'stage="$directory/.DiagnosticHub-stage.12345678"',
-                    'hub_make_new_directory "$stage"',
-                    'token="$(hub_directory_token "$stage")"',
-                    'hub_make_new_directory "$stage/candidate.app"',
-                    'printf candidate > "$stage/candidate.app/payload"',
-                    'hub_move_directory "$target" "$stage/previous.app"',
-                    'hub_move_directory "$stage/candidate.app" "$target"',
-                    'hub_move_directory "$target" "$stage/failed.app"',
-                    'hub_move_directory "$stage/previous.app" "$target"',
-                    // Refuse any accidental test cleanup outside the newly created fixture stage.
-                    'rm() { local last arg; for arg in "$@"; do last="$arg"; done; [ "$last" = "$stage" ] || return 93; command rm "$@"; }',
-                    'hub_remove_owned_stage "$stage" "$token"',
-                    'hub_assert_existing_directory "$target"',
+                    'target_token="$(hub_directory_token "$target")"',
+                    'install_stage="$directory/.DiagnosticHub-stage.12345678"',
+                    'hub_make_new_directory "$install_stage"',
+                    'install_stage_token="$(hub_directory_token "$install_stage")"',
+                    'hub_make_new_directory "$install_stage/extracted"',
+                    'hub_make_new_directory "$install_stage/extracted/Diagnostic Hub.app"',
+                    'download_stage="$download_parent/DiagnosticHub-download.12345678"',
+                    'hub_track_directory_path "$download_parent"',
+                    'hub_make_new_directory "$download_stage"',
+                    'download_stage_token="$(hub_directory_token "$download_stage")"',
+                    'helper="$download_stage/diagnostic-hub-macos-activate"',
+                    'export HUB_TEST_NATIVE_ARGS="$root/native-args"',
+                    'export HUB_TEST_NATIVE_EXPECTED="$root/native-expected"',
+                    `printf '%s\n' '#!/bin/bash' 'printf "%s\\n" "$@" > "$HUB_TEST_NATIVE_ARGS"' 'exit 73' > "$helper"`,
+                    'chmod 700 "$helper"',
+                    'codesign() { [ "$1 $2 $3" = "--verify --strict $helper" ]; }',
+                    process.platform === 'darwin'
+                        ? ':'
+                        : 'stat() { if [ "$1 $2" = "-f %l" ]; then command stat -c %h "$3"; else command stat "$@"; fi; }',
+                    'printf "%s\n" "$directory" "$(hub_directory_token "$directory")" "${install_stage##*/}" "$install_stage_token" "$(hub_directory_token "$install_stage/extracted")" "$(hub_directory_token "$install_stage/extracted/Diagnostic Hub.app")" "$target_token" launch --test "two words" > "$HUB_TEST_NATIVE_EXPECTED"',
+                    'source "$root/cleanup.sh"',
+                    'hub_activate_staged_bundle "$helper" launch --test "two words" || exit "$?"',
+                    'exit 99',
                 ].join('\n'),
             );
-            assert.equal(result.status, 0, result.stderr);
-            assert.equal(await readFile(path.join(app, 'payload'), 'utf8'), 'original');
-            await assert.rejects(
-                access(path.join(f.root, 'destination/.DiagnosticHub-stage.12345678')),
+            assert.equal(result.status, 73, result.stderr);
+            assert.equal(
+                await readFile(path.join(f.root, 'native-args'), 'utf8'),
+                await readFile(path.join(f.root, 'native-expected'), 'utf8'),
             );
+            await access(path.join(f.root, 'destination/Diagnostic Hub.app'));
+            await access(path.join(f.root, 'destination/.DiagnosticHub-stage.12345678'));
+            await assert.rejects(access(path.join(f.root, 'downloads/DiagnosticHub-download.12345678')));
         } finally {
             await f.close();
         }
@@ -332,19 +345,17 @@ test(
                     'download_stage="$download_parent/DiagnosticHub-download.12345678"',
                     'hub_track_directory_path "$download_stage"',
                     'download_stage_token="$(hub_directory_token "$download_stage")"',
-                    'install_stage=""; install_stage_token=""; committed=0',
+                    'install_stage=""; install_stage_token=""; native_started=0',
                     'source "$root/cleanup-phase.sh"',
                     'command mv "$root/parent" "$root/original-parent"',
                     'command mkdir "$root/parent"',
                     'rm() { printf called >> "$root/remove-called"; return 0; }',
-                    'mv() { printf called >> "$root/move-called"; return 0; }',
                     ':; cleanup',
                 ].join('\n'),
             );
             assert.equal(result.status, 1, result.stderr);
-            assert.match(result.stderr, /no cleanup or recovery move attempted/);
+            assert.match(result.stderr, /no cleanup attempted/);
             await assert.rejects(access(path.join(f.root, 'remove-called')));
-            await assert.rejects(access(path.join(f.root, 'move-called')));
             assert.equal(
                 await readFile(path.join(stage, 'artifact'), 'utf8'),
                 'retain for recovery',
