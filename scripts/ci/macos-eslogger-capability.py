@@ -89,6 +89,7 @@ class ProcessEvents:
         self.previous = None
         self.roles = {}
         self.records = []
+        self.observe = None
 
     def watch(self, pid, role):
         require(type(pid) is int and pid > 1, 'invalid-control-pid')
@@ -117,6 +118,8 @@ class ProcessEvents:
         else:
             require(kind == 'exit', 'unexpected-event-type')
             subject = actor
+        if self.observe is not None:
+            self.observe(seq, kind, actor, subject, detail)
         pid = token(subject).get('pid')
         if pid not in self.roles:
             return
@@ -286,7 +289,7 @@ def exercise_family(events, result):
         fixture.wait(timeout=4)
 
 
-def probe(result):
+def probe(result, exercise=exercise_family):
     sudo = subprocess.run([SUDO, '-n', '--', TRUE], env=CHILD_ENV, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
     require(sudo.returncode == 0, 'passwordless-sudo-unavailable')
@@ -300,7 +303,7 @@ def probe(result):
     try:
         hear_ready(events)
         result['observerReady'] = True
-        exercise_family(events, result)
+        exercise(events, result)
         require(observer.poll() is None, 'observer-ended-before-shutdown')
     finally:
         observer.terminate()
