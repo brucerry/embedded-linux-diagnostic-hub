@@ -203,17 +203,33 @@ export async function runMacInstallerSmoke() {
         );
         await shim(
             'open',
-            'if [ "$HUB_FIXTURE_CASE" = launch-failure ]; then exit 1; fi\nexec /usr/bin/open "$@"',
-        );
-        await shim(
-            'mv',
-            'if [ "$HUB_FIXTURE_CASE" = interrupted ] && [[ "$1" == */extracted/Diagnostic\\ Hub.app ]]; then kill -TERM "$PPID"; exit 1; fi\nexec /bin/mv "$@"',
+            [
+                'set -eu',
+                'case "$HUB_FIXTURE_CASE" in',
+                '  interrupted|launch-failure)',
+                '    [ "$#" -eq 3 ] && [ "$1" = -n ] && [ "$2" = -a ] && [ "$3" = "$HUB_FIXTURE_TARGET" ] || exit 90',
+                '    if [ "$HUB_FIXTURE_CASE" = interrupted ]; then',
+                '        native=$(/bin/ps -ww -p "$PPID" -o command=)',
+                '        case "$native" in */diagnostic-hub-macos-activate" ${HUB_FIXTURE_TARGET%/*} "*) ;; *) exit 91 ;; esac',
+                '        helper_pid=$(/bin/ps -p "$PPID" -o ppid= | /usr/bin/tr -d " ")',
+                '        [[ "$helper_pid" =~ ^[1-9][0-9]+$ ]] || exit 92',
+                '        helper_command=$(/bin/ps -ww -p "$helper_pid" -o command=)',
+                '        case "$helper_command" in "/bin/bash $HUB_FIXTURE_HELPER --version "*) ;; *) exit 93 ;; esac',
+                '        kill -TERM "$helper_pid"',
+                '        (set -C; printf "term-sent\\n" > "$HUB_FIXTURE_INTERRUPT_MARKER")',
+                '    fi',
+                '    exit 1 ;;',
+                '  *) exec /usr/bin/open "$@" ;;',
+                'esac',
+            ].join('\n'),
         );
         // Dialog responses below are explicit fixture consent, not native GUI acceptance.
         await shim(
             'osascript',
             'cat >/dev/null\nif [ "$HUB_FIXTURE_REVIEW" = cancel ]; then printf "cancel\\n"; elif [ "$4" = 1 ]; then printf "open\\n"; else printf "install\\n"; fi',
         );
+        const helper = path.resolve('public/download-run-macos.sh');
+        const interruptMarker = path.join(root, 'installer-term-sent');
         const env = {
             ...process.env,
             PATH: bin + ':' + process.env.PATH,
@@ -222,8 +238,10 @@ export async function runMacInstallerSmoke() {
             HUB_FIXTURE_REVIEW: '',
             HUB_FIXTURE_MACHINE: '',
             HUB_FIXTURE_ARM: '',
+            HUB_FIXTURE_TARGET: target,
+            HUB_FIXTURE_HELPER: helper,
+            HUB_FIXTURE_INTERRUPT_MARKER: interruptMarker,
         };
-        const helper = path.resolve('public/download-run-macos.sh');
         function run(
             extraEnv = {},
             args = ['--no-launch'],
@@ -1328,13 +1346,35 @@ export async function runMacInstallerSmoke() {
             ]);
         }
         verified();
+        async function assertRestoredBundle(identity) {
+            const restored = await lstat(target, { bigint: true });
+            assert.ok(restored.isDirectory() && !restored.isSymbolicLink());
+            assert.equal(restored.dev, identity.dev);
+            assert.equal(restored.ino, identity.ino);
+            assert.deepEqual(await readdir(path.join(directory, '.DiagnosticHub-activation-v1')), [
+                'lock',
+            ]);
+            assert.ok(!(await readdir(directory)).some((name) => name.startsWith('.DiagnosticHub-stage.')));
+        }
         start('interrupted-replacement');
-        await reject('interrupted replacement', {
-            HUB_FIXTURE_CASE: 'interrupted',
-        });
+        const activeBeforeRefusals = await lstat(target, { bigint: true });
+        const interrupted = await reject(
+            'interrupted replacement after atomic activation',
+            { HUB_FIXTURE_CASE: 'interrupted' },
+            [],
+        );
+        assert.equal(await readFile(interruptMarker, 'utf8'), 'term-sent\n');
+        assert.match(interrupted.stderr, /launch refused and the prior application state was restored/);
+        await assertRestoredBundle(activeBeforeRefusals);
         verified();
         start('launch-refusal-rollback');
-        await reject('launch refusal rollback', { HUB_FIXTURE_CASE: 'launch-failure' }, []);
+        const launchRefusal = await reject(
+            'launch refusal rollback',
+            { HUB_FIXTURE_CASE: 'launch-failure' },
+            [],
+        );
+        assert.match(launchRefusal.stderr, /launch refused and the prior application state was restored/);
+        await assertRestoredBundle(activeBeforeRefusals);
         verified();
         start('same-version-repair');
         if (arch === 'arm64') {
