@@ -199,7 +199,7 @@ def main():
     managed_pair = len(sys.argv) == 3 and sys.argv[1] == '--managed-pair'
     if len(sys.argv) != 2 and not managed_pair:
         raise SystemExit('usage: stage-linux-folder-preservation-input.py [--managed-pair] RELEASE_DIR')
-    branch = 'ci/v060-managed-appimage-f33-ci-pair' if managed_pair else 'ci/v060-linux-folder-preservation-f33'
+    branch = 'ci/v060-managed-appimage-f33-ci-recovery' if managed_pair else 'ci/v060-linux-folder-preservation-f33'
     context = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': REPOSITORY, 'GITHUB_EVENT_NAME': 'push',
                'GITHUB_REF_NAME': branch, 'GITHUB_RUN_ATTEMPT': '1'}
     require(all(os.environ.get(key) == value for key, value in context.items()),

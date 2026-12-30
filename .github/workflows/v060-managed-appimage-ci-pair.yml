@@ -1,8 +1,8 @@
-name: Observe managed AppImage lifecycle on the frozen f33 CI pair
+name: Retake managed AppImage recovery on the frozen f33 CI pair
 
 on:
     push:
-        branches: [ci/v060-managed-appimage-f33-ci-pair]
+        branches: [ci/v060-managed-appimage-f33-ci-recovery]
 
 permissions:
     actions: read
@@ -28,7 +28,7 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = 6284d101ff8397bbd0517f889d0a7fe1a461e2c0
+                  test "$(git rev-parse 'HEAD^')" = b2f8e5ccb1a0ef28b37209feab737328b8f5a442
                   test -z "$(git status --porcelain --untracked-files=all)"
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -53,6 +53,18 @@ jobs:
                   hash="$(python3 -I -B scripts/ci/stage-linux-folder-preservation-input.py --managed-pair candidate/release)"
                   [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
                   printf 'HUB_MANAGED_CI_INPUT_SHA256=%s\n' "$hash" >> "$GITHUB_ENV"
+            - name: Verify the observer correction for the first private cursor
+              run: |
+                  set -euo pipefail
+                  script=scripts/ci/linux-managed-appimage-diagnostic.py
+                  patch="$GITHUB_WORKSPACE/scripts/ci/managed-appimage-initial-progress.patch"
+                  test -z "$(git -C observer status --porcelain --untracked-files=all)"
+                  git -C observer apply --check -- "$patch"
+                  git -C observer apply -- "$patch"
+                  test "$(git -C observer diff --name-only)" = "$script"
+                  printf '%s  %s\n' 438418d14f11ca591b6d1aedc4ec0aa5931cf6c03801de120b56239236b6cbff \
+                      "observer/$script" | sha256sum --check --strict
+                  python3 -I -B scripts/ci/check-managed-appimage-progress-poll.py "observer/$script"
             - name: Prepare and validate the isolated Linux desktop
               timeout-minutes: 5
               run: |
@@ -100,7 +112,7 @@ jobs:
                   const bundle = 'release-predecessor/linux-unpacked/resources/app.asar';
                   assert.equal(JSON.parse(extractFile(bundle, 'package.json')).version, '0.5.99');
                   JS
-            - name: Exercise the unmodified native observer against the exact CI pair
+            - name: Exercise the native lifecycle and bounded recovery observer
               timeout-minutes: 24
               working-directory: candidate
               run: |

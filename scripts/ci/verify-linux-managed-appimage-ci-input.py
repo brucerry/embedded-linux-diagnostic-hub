@@ -13,6 +13,7 @@ require, Refusal = support['require'], support['Refusal']
 open_input, stable, copy_digest = support['open_input'], support['stable'], support['copy_digest']
 APPIMAGE, TAR = support['APPIMAGE'], support['TAR']
 OBSERVER = '2b7ee9024c6091262d34228ea458a12d105c85d5'
+OBSERVER_SHA256 = '438418d14f11ca591b6d1aedc4ec0aa5931cf6c03801de120b56239236b6cbff'
 OBSERVATION = 'managed-appimage-diagnostic.json'
 
 
@@ -109,7 +110,8 @@ def main():
         result = {'schemaVersion': 1, 'kind': 'linux-managed-appimage-ci-package-readback',
                   'status': 'bound-native-observations', 'releaseAcceptance': False,
                   'diagnosticRunId': os.environ['GITHUB_RUN_ID'], 'diagnosticRunAttempt': os.environ['GITHUB_RUN_ATTEMPT'],
-                  'observerCommit': OBSERVER, 'nativeObservationSHA256': digest(observation),
+                  'observerBaseCommit': OBSERVER, 'observerSHA256': OBSERVER_SHA256,
+                  'nativeObservationSHA256': digest(observation),
                   'ciBindingSHA256': args.binding_digest, 'packages': binding['packages']}
         support['write_fresh'](provenance / 'readback.json', (json.dumps(result) + '\n').encode())
     print('Verified the frozen CI managed AppImage input pair.')
