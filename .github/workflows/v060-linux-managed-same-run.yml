@@ -2,7 +2,7 @@ name: Observe the Linux folder and managed installers on the same staged pair
 
 on:
     push:
-        branches: [ci/v060-linux-same-run-4b59749]
+        branches: [ci/v060-linux-same-run-4b59749-desktop-retake]
 
 permissions:
     actions: read
@@ -114,7 +114,7 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^')" = 17bd2f5ea7fbcdcbd93904fc69c8a5713eae7662
+                  test "$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^')" = ea2e7a15577ed3ae4034be2f322cad5e6154fcc3
                   test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
                   test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
                   test -z "$(git status --porcelain --untracked-files=all)"
@@ -269,7 +269,7 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = 17bd2f5ea7fbcdcbd93904fc69c8a5713eae7662
+                  test "$(git rev-parse 'HEAD^')" = ea2e7a15577ed3ae4034be2f322cad5e6154fcc3
                   test -z "$(git status --porcelain --untracked-files=all)"
                   python3 -I -B tests/ci/linux_managed_same_run_test.py
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -311,9 +311,17 @@ jobs:
               timeout-minutes: 5
               run: |
                   set -euo pipefail
-                  if ! command -v xwininfo || ! command -v xvfb-run || ! command -v xauth; then
-                      sudo -n apt-get update -qq
-                      sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+                  if ! command -v xwininfo || ! command -v xprop || ! command -v xvfb-run || ! command -v xauth; then
+                      test "$ImageOS" = ubuntu22
+                      sources="$RUNNER_TEMP/hub-ubuntu-x11.list"
+                      printf '%s\n' \
+                        'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy main universe' \
+                        'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu jammy-updates main universe' \
+                        'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu jammy-security main universe' > "$sources"
+                      apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- \
+                        -o Acquire::Retries=1 -o Acquire::https::Timeout=15 -o Acquire::ForceIPv4=true)
+                      sudo -n /usr/bin/timeout --kill-after=5s 120s apt-get "${apt_options[@]}" --error-on=any update
+                      sudo -n /usr/bin/timeout --kill-after=5s 120s apt-get "${apt_options[@]}" install -y --no-install-recommends xvfb xauth x11-utils
                   fi
                   command -v xwininfo
                   command -v xprop
@@ -321,7 +329,7 @@ jobs:
                   command -v xauth
                   uid="$(id -u)"
                   gid="$(id -g)"
-                  /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
+                  /usr/bin/timeout --kill-after=5s 30s /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
                     /bin/bash -c '
                       sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
                         /bin/bash -c "$3" _ \
