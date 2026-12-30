@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
+import { closeSync, constants, readSync, writeSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { macAsset, macManifest, validateMacManifest } from '../../candidate/scripts/lib/macos-release.mjs';
+import {
+    macAsset,
+    macManifest,
+    validateMacManifest,
+} from '../../candidate/scripts/lib/macos-release.mjs';
 import {
     inventoryMacPayload,
     macPayloadIdentity,
@@ -16,11 +20,19 @@ import {
     macNativeSourcePins,
     NATIVE_WORKSPACE,
 } from '../../candidate/scripts/lib/macos-native-adapter.mjs';
-import { digest, hashFile, installerCases, laneFiles } from '../../candidate/scripts/lib/staged-artifact-gate.mjs';
+import {
+    digest,
+    hashFile,
+    installerCases,
+    laneFiles,
+} from '../../candidate/scripts/lib/staged-artifact-gate.mjs';
 import { readBoundedReceiptBytes } from '../../candidate/scripts/lib/bounded-receipt-json.mjs';
 import { produceMacOfflineLifecycle } from '../../candidate/scripts/lib/macos-offline-lifecycle.mjs';
 import { createAtomicActivationEffects } from './macos-atomic-activation-effects.mjs';
-import { finishMacNativeEntry, runMacNativeCLI } from '../../candidate/tests/macos-installer-native-cli.mjs';
+import {
+    finishMacNativeEntry,
+    runMacNativeCLI,
+} from '../../candidate/tests/macos-installer-native-cli.mjs';
 
 const repository = 'brucerry/embedded-linux-diagnostic-hub';
 const windowMs = 15 * 60 * 1000;
@@ -35,6 +47,46 @@ const prior = {
         info: 'c10dd6af3651e6e6717d0f0ffc1dc620321a21fdf58dcd3602ca78b9d88788e8',
     },
 };
+
+function observeOfflineBoundary(effects) {
+    const ready = Number(process.env.HUB_MAC_ANCHOR_READY_FD);
+    const armed = Number(process.env.HUB_MAC_ANCHOR_ARMED_FD);
+    delete process.env.HUB_MAC_ANCHOR_READY_FD;
+    delete process.env.HUB_MAC_ANCHOR_ARMED_FD;
+    assert.ok(Number.isSafeInteger(ready) && ready > 2);
+    assert.ok(Number.isSafeInteger(armed) && armed > 2 && armed !== ready);
+    const offlineCase = 'macos-bundle:offline-launch';
+    function exchange(message) {
+        const bytes = Buffer.from(message + '\n');
+        assert.ok(bytes.length < 1024);
+        assert.equal(writeSync(ready, bytes), bytes.length);
+        const response = Buffer.alloc(1);
+        assert.equal(readSync(armed, response), 1);
+        assert.equal(response[0], 65);
+    }
+    return {
+        ...effects,
+        async launchOwned(fixture, ...args) {
+            if (fixture.id === offlineCase)
+                exchange(
+                    JSON.stringify(path.join(fixture.target, 'Contents/MacOS/Diagnostic Hub')),
+                );
+            return effects.launchOwned(fixture, ...args);
+        },
+        async quitOwned(fixture, owner) {
+            const result = await effects.quitOwned(fixture, owner);
+            if (fixture.id === offlineCase) {
+                try {
+                    exchange('Q');
+                } finally {
+                    closeSync(ready);
+                    closeSync(armed);
+                }
+            }
+            return result;
+        },
+    };
+}
 
 async function main() {
     const {
@@ -231,11 +283,13 @@ async function main() {
     ];
     let activationFault;
     const result = await runMacNativeCLI(argv, {
-        createEffects: (admission, io, options) =>
-            createAtomicActivationEffects(admission, io, options, (observation) => {
-                assert.equal(activationFault, undefined);
-                activationFault = observation;
-            }),
+        createEffects: async (admission, io, options) =>
+            observeOfflineBoundary(
+                await createAtomicActivationEffects(admission, io, options, (observation) => {
+                    assert.equal(activationFault, undefined);
+                    activationFault = observation;
+                }),
+            ),
         windowMs,
         exactHelper: true,
         hostedDiagnostics: true,
@@ -281,7 +335,10 @@ async function main() {
             const stages = JSON.parse(stageBytes);
             assert.deepEqual(stages.context, { version, sourceCommit, sourceTree });
             assert.deepEqual(stages.nativeActionResults, result.state.actions.result);
-            assert.deepEqual(stages.nativeActionResults.cases.map(({ id }) => id), installerCases(lane));
+            assert.deepEqual(
+                stages.nativeActionResults.cases.map(({ id }) => id),
+                installerCases(lane),
+            );
             const recovery = stages.nativeActionResults.cases.find(
                 (item) => item.id === 'macos-bundle:interrupted-recovery',
             );
@@ -291,12 +348,19 @@ async function main() {
                 assert.equal(faults.length, 1);
                 assert.equal(faults[0].facts.faultObserved, 'activation-return-failure');
                 assert.deepEqual(faults[0].facts.command, [
-                    '/bin/bash', path.join(root, 'bin/download-run-macos.sh'),
-                    '--version', 'v' + version, '--directory', path.join(root, 'interrupted-recovery', 'Applications'),
+                    '/bin/bash',
+                    path.join(root, 'bin/download-run-macos.sh'),
+                    '--version',
+                    'v' + version,
+                    '--directory',
+                    path.join(root, 'interrupted-recovery', 'Applications'),
                 ]);
                 const relative = 'evidence/atomic-launch-refusal.json';
                 const file = path.join(output, relative);
-                await writeFile(file, JSON.stringify(activationFault) + '\n', { flag: 'wx', mode: 0o600 });
+                await writeFile(file, JSON.stringify(activationFault) + '\n', {
+                    flag: 'wx',
+                    mode: 0o600,
+                });
                 retained.push(await hashFile(file, relative));
             }
         }
