@@ -22,7 +22,8 @@ SOURCE = "f33f464ee337ca154630480a07977384198769ce"
 TREE = "c1bf6acdce3472f6ccb89240edd70b986d13d7b6"
 HELPER_SHA = "2e9b85232eef7852542fb449da0eb0679be572bdf9eb460665922466ef729259"
 REPOSITORY = "brucerry/embedded-linux-diagnostic-hub"
-REF = "refs/heads/ci/v060-macos-crash-gap-f33"
+REF = "refs/heads/ci/v060-macos-crash-gap-retake-f33"
+DIAGNOSTIC_PARENT = "944dba76f11995fabe0709928fdc0eb455fea914"
 TAG = "v0.6.0"
 APP = "Diagnostic Hub.app"
 STAGE = re.compile(r"\.DiagnosticHub-stage\.[A-Za-z0-9]{8}")
@@ -176,11 +177,16 @@ def install_shim(directory, name):
 
 def wait_for_group_retirement(pid):
     deadline = time.monotonic() + 10
+    absent = False
     while time.monotonic() < deadline:
-        try:
-            os.killpg(pid, 0)
-        except ProcessLookupError:
+        listing = subprocess.check_output(["/bin/ps", "-ax", "-o", "pgid="], timeout=3)
+        groups = listing.split()
+        require(0 < len(groups) <= 32768 and all(value.isdigit() for value in groups),
+                "Could not read a bounded native process-group census")
+        missing_now = str(pid).encode("ascii") not in groups
+        if absent and missing_now:
             return
+        absent = missing_now
         time.sleep(0.025)
     raise RuntimeError("Owned process group retirement was not observed")
 
@@ -295,11 +301,12 @@ class Installer:
 def gap(directory, stage):
     require(STAGE.fullmatch(stage.name) and stage.parent == directory, "Unknown stage")
     require(set(directory.iterdir()) == {stage}, "Active bundle exists or an unexpected stage appeared")
-    require(set(stage.iterdir()) == {stage / "previous.app", stage / "extracted"},
+    require(set(stage.iterdir()) == {stage / "previous.app", stage / "extracted", stage / "signature"},
             "Unexpected entries in the parked installation stage")
     return {"activeTargetAbsent": missing(directory / APP), "stage": stage.name,
             "stageIdentity": owned_dir(stage), "predecessor": snapshot(stage / "previous.app"),
-            "unactivatedCandidate": snapshot(stage / "extracted" / APP)}
+            "unactivatedCandidate": snapshot(stage / "extracted" / APP),
+            "stockSignatureReadback": digest(stage / "signature", 65536)}
 
 
 def git(source, *args):
@@ -387,6 +394,7 @@ def exercise(source, output, arch, report):
                 and owned_dir(stage) == paused["stageIdentity"]
                 and snapshot(stage / "previous.app") == paused["predecessor"]
                 and snapshot(stage / "extracted" / APP) == paused["unactivatedCandidate"]
+                and digest(stage / "signature", 65536) == paused["stockSignatureReadback"]
                 and set(directory.iterdir()) == {target, stage}, "Fresh install adopted or changed the orphan stage")
         report["restart"] = {"reviewAction": "Install", "newActive": installed,
                              "originalStageAndBundlesRetained": True}
@@ -413,7 +421,8 @@ def main():
     diagnostic_sha, run = os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"]
     require(re.fullmatch(r"[0-9a-f]{40}", diagnostic_sha) and re.fullmatch(r"[1-9][0-9]{0,31}", run)
             and git(workspace, "rev-parse", "HEAD") == diagnostic_sha
-            and git(workspace, "rev-parse", "HEAD^") == SOURCE, "Unexpected Actions context")
+            and git(workspace, "rev-parse", "HEAD^") == DIAGNOSTIC_PARENT
+            and git(workspace, "rev-parse", "HEAD^^") == SOURCE, "Unexpected Actions context")
     arch = os.environ["HUB_MAC_ARCH"]
     require({"arm64": "arm64", "x64": "x86_64"}.get(arch) == platform.machine(),
             "Native lane architecture differs")

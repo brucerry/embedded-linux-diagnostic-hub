@@ -2,7 +2,7 @@ name: Observe exact f33 Mac helper SIGKILL between Repair renames
 
 on:
     push:
-        branches: [ci/v060-macos-crash-gap-f33]
+        branches: [ci/v060-macos-crash-gap-retake-f33]
         paths:
             - .github/workflows/v060-macos-crash-gap.yml
             - scripts/ci/macos-crash-gap.py
@@ -34,12 +34,13 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
             - name: Confirm isolated diagnostic source
               run: |
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = "$HUB_MAC_SOURCE"
+                  test "$(git rev-parse 'HEAD^')" = 944dba76f11995fabe0709928fdc0eb455fea914
+                  test "$(git rev-parse 'HEAD^^')" = "$HUB_MAC_SOURCE"
             - uses: actions/checkout@v6
               with:
                   ref: ${{ env.HUB_MAC_SOURCE }}
