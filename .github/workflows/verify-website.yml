@@ -94,10 +94,12 @@ jobs:
               with:
                   artifact-ids: ${{ needs.build.outputs.web_package_id }}
                   path: validation/stock-web-handoff/package
+                  merge-multiple: true
             - uses: actions/download-artifact@v4
               with:
                   artifact-ids: ${{ needs.build.outputs.web_build_id }}
                   path: validation/stock-web-handoff/build
+                  merge-multiple: true
             - name: Check same-run service attribution and exact shipped Web input
               run: node scripts/ci/stock-web-handoff.mjs select
               env:
