@@ -1,0 +1,224 @@
+name: Observe memory in the same-run stock Gateway
+
+on:
+    push:
+        branches: [ci/v060-gateway-f33-session-memory]
+
+permissions:
+    actions: read
+    contents: read
+
+env:
+    CANDIDATE_SOURCE: f33f464ee337ca154630480a07977384198769ce
+    CANDIDATE_TREE: c1bf6acdce3472f6ccb89240edd70b986d13d7b6
+    OBSERVER_SOURCE: a5e7a27070917be17cb69d77b3b5fdb986b95afc
+    GATEWAY_ARCHIVE: Diagnostic-Hub-Gateway-0.6.0.tar.gz
+
+jobs:
+    package:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 15
+        outputs:
+            artifact_id: ${{ steps.upload.outputs.artifact-id }}
+            carrier_sha256: ${{ steps.upload.outputs.artifact-digest }}
+            archive_sha256: ${{ steps.identity.outputs.archive_sha256 }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE_SOURCE }}
+                  persist-credentials: false
+            - name: Verify the frozen shipping checkout
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: npm run package:gateway
+            - run: npm run checksums
+            - name: Bind the stock Gateway upload to the frozen checkout and workflow run
+              id: identity
+              run: |
+                  set -euo pipefail
+                  archive="release/$GATEWAY_ARCHIVE"
+                  archive_digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+                  printf '%s  %s\n' "$archive_digest" "$GATEWAY_ARCHIVE" | cmp - "$archive.sha256"
+                  jq -n --arg source "$CANDIDATE_SOURCE" --arg tree "$CANDIDATE_TREE" \
+                    --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+                    --arg name "$GATEWAY_ARCHIVE" --arg sha "$archive_digest" \
+                    --argjson bytes "$(wc -c < "$archive")" '{
+                      kind: "same-run-stock-gateway-archive/v1",
+                      sourceCommit: $source, sourceTree: $tree, runId: $run, runAttempt: $attempt,
+                      archive: {name: $name, bytes: $bytes, sha256: $sha}, releaseAcceptance: false
+                    }' > release/gateway-build-selection.json
+                  printf 'archive_sha256=%s\n' "$archive_digest" >> "$GITHUB_OUTPUT"
+            - uses: actions/upload-artifact@v4
+              id: upload
+              with:
+                  name: stock-gateway-session-memory-input
+                  path: |
+                      release/${{ env.GATEWAY_ARCHIVE }}
+                      release/${{ env.GATEWAY_ARCHIVE }}.sha256
+                      release/gateway-build-selection.json
+                  if-no-files-found: error
+
+    observe:
+        needs: package
+        runs-on: ubuntu-22.04
+        timeout-minutes: 15
+        strategy:
+            fail-fast: false
+            max-parallel: 1
+            matrix:
+                gc: [normal, forced]
+        env:
+            GATEWAY_GC: ${{ matrix.gc }}
+            GATEWAY_ARTIFACT_ID: ${{ needs.package.outputs.artifact_id }}
+            GATEWAY_CARRIER_SHA256: ${{ needs.package.outputs.carrier_sha256 }}
+            GATEWAY_ARCHIVE_SHA256: ${{ needs.package.outputs.archive_sha256 }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.OBSERVER_SOURCE }}
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Verify the frozen observer and its archive source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$OBSERVER_SOURCE"
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^^{tree}')" = "$CANDIDATE_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - name: Verify the same-run artifact ID and exact carrier digest
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  [[ "$GATEWAY_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+                  [[ "${GATEWAY_CARRIER_SHA256#sha256:}" =~ ^[0-9a-f]{64}$ ]]
+                  mkdir -m 700 "$RUNNER_TEMP/gateway-evidence"
+                  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$GATEWAY_ARTIFACT_ID" \
+                    > "$RUNNER_TEMP/gateway-evidence/artifact-service.json"
+                  jq -e --argjson id "$GATEWAY_ARTIFACT_ID" --argjson run "$GITHUB_RUN_ID" \
+                    --arg sha "$GITHUB_SHA" --arg digest "sha256:${GATEWAY_CARRIER_SHA256#sha256:}" '
+                    .id == $id and .name == "stock-gateway-session-memory-input"
+                    and .expired == false and .digest == $digest
+                    and .workflow_run.id == $run and .workflow_run.head_sha == $sha
+                    and .workflow_run.repository_id == 1405501450
+                    and .workflow_run.head_repository_id == 1405501450
+                  ' "$RUNNER_TEMP/gateway-evidence/artifact-service.json" >/dev/null
+                  size=$(jq -r .size_in_bytes "$RUNNER_TEMP/gateway-evidence/artifact-service.json")
+                  [[ "$size" =~ ^[1-9][0-9]{0,6}$ && "$size" -le 2097152 ]]
+                  carrier="$RUNNER_TEMP/gateway-upload.zip"
+                  timeout 30s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$GATEWAY_ARTIFACT_ID/zip" \
+                    2>/dev/null | head -c "$((size + 1))" > "$carrier"
+                  test "$(wc -c < "$carrier")" -eq "$size"
+                  printf '%s  %s\n' "${GATEWAY_CARRIER_SHA256#sha256:}" "$carrier" | sha256sum --check --strict
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: ${{ needs.package.outputs.artifact_id }}
+                  path: ${{ runner.temp }}/gateway-upload
+                  merge-multiple: true
+            - name: Read back the same-run archive and stage a fresh Gateway installation
+              run: |
+                  set -euo pipefail
+                  upload="$RUNNER_TEMP/gateway-upload"
+                  archive="$upload/$GATEWAY_ARCHIVE"
+                  [[ "$GATEWAY_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+                  printf '%s  %s\n' "$GATEWAY_ARCHIVE_SHA256" "$GATEWAY_ARCHIVE" | cmp - "$archive.sha256"
+                  printf '%s  %s\n' "$GATEWAY_ARCHIVE_SHA256" "$archive" | sha256sum --check --strict
+                  jq -e --arg source "$CANDIDATE_SOURCE" --arg tree "$CANDIDATE_TREE" \
+                    --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+                    --arg name "$GATEWAY_ARCHIVE" --arg sha "$GATEWAY_ARCHIVE_SHA256" \
+                    --argjson bytes "$(wc -c < "$archive")" '
+                    .kind == "same-run-stock-gateway-archive/v1" and .sourceCommit == $source
+                    and .sourceTree == $tree and .runId == $run and .runAttempt == $attempt
+                    and .archive == {name: $name, bytes: $bytes, sha256: $sha}
+                    and .releaseAcceptance == false
+                  ' "$upload/gateway-build-selection.json" >/dev/null
+                  cp "$upload/gateway-build-selection.json" "$RUNNER_TEMP/gateway-evidence/"
+                  cp "$archive.sha256" "$RUNNER_TEMP/gateway-evidence/"
+                  install_root=$(mktemp -d "$RUNNER_TEMP/gateway-$GATEWAY_GC.XXXXXXXX")
+                  tar -xzf "$archive" -C "$install_root"
+                  (
+                    cd "$install_root"
+                    npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+                  )
+                  printf 'GATEWAY_INSTALL_ROOT=%s\n' "$install_root" >> "$GITHUB_ENV"
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Measure the exact shipping Node process around a stock public SSH session
+              run: |
+                  set -euo pipefail
+                  node --import tsx scripts/observe-gateway-shipping-memory.mts \
+                    "$RUNNER_TEMP/gateway-upload/$GATEWAY_ARCHIVE" "$GATEWAY_ARCHIVE_SHA256" \
+                    "$GATEWAY_INSTALL_ROOT" "$CANDIDATE_SOURCE" "$GATEWAY_GC" \
+                    "$RUNNER_TEMP/gateway-evidence/runtime-observation.json"
+            - name: Verify and bind the retained component observation to the workflow run
+              run: |
+                  set -euo pipefail
+                  cd "$RUNNER_TEMP/gateway-evidence"
+                  observation=runtime-observation.json
+                  node_path=$(readlink -f "$(command -v node)")
+                  node_digest=$(sha256sum "$node_path" | cut -d ' ' -f 1)
+                  jq -e --arg source "$CANDIDATE_SOURCE" --arg tree "$CANDIDATE_TREE" \
+                    --arg observer "$OBSERVER_SOURCE" --arg sha "$GATEWAY_ARCHIVE_SHA256" \
+                    --arg gc "$GATEWAY_GC" --arg node_path "$node_path" --arg node_sha "$node_digest" '
+                    .kind == "shipping-gateway-inspected-session-samples/v1"
+                    and .sourceCommit == $source and .sourceTree == $tree
+                    and .observerCommit == $observer and .archive.sha256 == $sha
+                    and .runtime.gcMode == $gc and .runtime.executable == $node_path
+                    and .runtime.executableSHA256 == $node_sha
+                    and .runtime.entrySHA256 == .entrySHA256 and (.entrySHA256 | test("^[0-9a-f]{64}$"))
+                    and .normalDirectProcessExit == true and .inspectorClose.wasClean == true
+                    and .publicSession.probeRows == 36 and .publicSession.activeSessionsAfter == 0
+                    and .publicSession.requestOwnersRetired == true
+                    and .fixture.knownFixtureResourcesRetired == true
+                    and (.checkpoints | length) == 2
+                    and (.checkpoints | all(.rssBytes > 0 and .heapUsedBytes > 0))
+                    and .releaseAcceptance == false
+                  ' "$observation" >/dev/null
+                  jq -n --slurpfile observation "$observation" \
+                    --arg repository "$GITHUB_REPOSITORY" --arg workflow "$GITHUB_SHA" \
+                    --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+                    --arg id "$GATEWAY_ARTIFACT_ID" --arg carrier "${GATEWAY_CARRIER_SHA256#sha256:}" \
+                    --arg observed_sha "$(sha256sum "$observation" | cut -d ' ' -f 1)" \
+                    --arg build_sha "$(sha256sum gateway-build-selection.json | cut -d ' ' -f 1)" \
+                    --arg service_sha "$(sha256sum artifact-service.json | cut -d ' ' -f 1)" '
+                    $observation[0] as $sample |
+                    {
+                      kind: "same-run-gateway-memory-component-evidence/v1",
+                      repository: $repository, workflowCommit: $workflow,
+                      runId: $run, runAttempt: $attempt,
+                      sourceCommit: $sample.sourceCommit, sourceTree: $sample.sourceTree,
+                      observerCommit: $sample.observerCommit, gcMode: $sample.runtime.gcMode,
+                      archive: $sample.archive, githubArtifact: {id: $id, sha256: $carrier},
+                      directRuntime: {
+                        executableSHA256: $sample.runtime.executableSHA256,
+                        compiledEntrySHA256: $sample.runtime.entrySHA256
+                      },
+                      buildSelectionSHA256: $build_sha, artifactServiceSHA256: $service_sha,
+                      observationSHA256: $observed_sha,
+                      componentOnly: true, releaseAcceptance: false
+                    }
+                  ' > gateway-component-evidence.json
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: gateway-session-memory-${{ matrix.gc }}-component
+                  path: ${{ runner.temp }}/gateway-evidence/
+                  if-no-files-found: warn
