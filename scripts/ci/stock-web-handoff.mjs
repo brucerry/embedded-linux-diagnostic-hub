@@ -27,9 +27,9 @@ const read = async (root, name, maximum) =>
     (await readStableArtifactFile(root, name, maximum, fs)).bytes;
 const ref = /^[1-9][0-9]{0,31}$/;
 const sha = /^[a-f0-9]{64}$/;
-const sourceCommit = 'f33f464ee337ca154630480a07977384198769ce';
-const sourceTree = 'c1bf6acdce3472f6ccb89240edd70b986d13d7b6';
-const branch = 'refs/heads/ci/v060-web-same-run-f33';
+const sourceCommit = '4b59749e3c3e3dc504ebdf0271349509853bd640';
+const sourceTree = 'c05f124007c5668bbc13ff59b92d1cb022c6c96e';
+const branch = 'refs/heads/ci/v060-web-same-run-4b59749';
 
 function selectedSource(root, env, mode, version) {
     const git = (cwd, selection) =>
