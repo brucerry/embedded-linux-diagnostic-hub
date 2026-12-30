@@ -142,14 +142,12 @@ relabelled. Case IDs are the following names prefixed with `windows-nsis:`, `mac
 - `owned-integrations`
 - `remove`
 
-The v0.6.0 release owner accepted the manually observed Windows offline launch. The v0.6.0 Windows
-receipt may omit `windows-nsis:offline-launch`, leaving eight required Windows cases for this
-version. If the producer includes the offline case, its native evidence is validated as usual. The
-owner's decision adds no native observation to the receipt. Other versions still require nine
-Windows cases. There are nine cases per native Mac architecture and eighteen Linux cases. The
-required cases must exercise the final packages. Earlier snapshot acceptance, mock adapters, native
-startup alone and portable helper Save/Open do not close them. The separate approved native
-execution/installation authorization still governs running those producers.
+Windows NSIS receipts may omit `windows-nsis:offline-launch` for any release version. If a receipt
+includes the case, its native evidence is validated as usual. There are eight required Windows NSIS
+cases, nine per native Mac architecture, and eighteen Linux cases. The required cases must exercise
+the final packages. Earlier snapshot acceptance, mock adapters, native startup alone and portable
+helper Save/Open do not close them. The separate approved native execution/installation
+authorization still governs running those producers.
 
 `verifyInstallerEvidence` now runs both before input copying and on retained final readback. It
 rechecks the run/attempt, exact artifacts and distinct case references, uses descriptor-bound

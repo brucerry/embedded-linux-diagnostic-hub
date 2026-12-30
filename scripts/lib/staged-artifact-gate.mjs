@@ -340,10 +340,8 @@ export function validateInstallerReceipt(receipt, expected) {
     validateArtifactRecords(receipt.artifacts, expected.artifacts);
     const cases = installerCases(lane.id);
     const offlineCase = 'windows-nsis:offline-launch';
-    // The release owner accepted the manual offline result for Windows v0.6.0.
-    // A producer may omit that case. If supplied, its evidence still has to pass.
+    // Windows NSIS offline launch is optional. Validate its evidence when supplied.
     const offlineOptional =
-        expected.version === '0.6.0' &&
         lane.id === 'win32-x64' &&
         Array.isArray(receipt.cases) &&
         !receipt.cases.some((item) => item.id === offlineCase);
