@@ -38,7 +38,7 @@ def main():
     repo = os.environ['GITHUB_REPOSITORY']
     assert repo == 'brucerry/embedded-linux-diagnostic-hub'
     assert os.environ['GITHUB_RUN_ATTEMPT'] == '1'
-    assert os.environ['GITHUB_REF'] == 'refs/heads/ci/v060-macos-atomic-lifecycle-4b59749'
+    assert os.environ['GITHUB_REF'] == 'refs/heads/ci/v060-macos-offline-process-retake-4b59749'
     arch = os.environ['HUB_MAC_ARCH']
     artifact_id, size, carrier_sha, job_id, zip_sha = ARTIFACTS[arch]
     api = f'repos/{repo}/actions'

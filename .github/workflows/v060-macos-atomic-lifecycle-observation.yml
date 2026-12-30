@@ -2,7 +2,7 @@ name: Observe retirement of the exact 4b59749 Mac offline-launch process tree
 
 on:
     push:
-        branches: [ci/v060-macos-offline-process-tree-4b59749]
+        branches: [ci/v060-macos-offline-process-retake-4b59749]
 
 permissions:
     contents: read
@@ -47,7 +47,7 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = e2969831955b69582f532d4b06ac6741c7685894
+                  test "$(git rev-parse HEAD^)" = ba88cde65ddda34ce9c5b9527838ba2aca6ded5a
                   test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SOURCE"
                   test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
                   test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
