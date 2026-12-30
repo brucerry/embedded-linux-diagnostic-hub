@@ -703,6 +703,7 @@ async function main() {
     const modalObservation = /^HUB_WINDOWS_BUSY_MODAL sample=[1-6] process=(?:live|exited) windows=[0-9]{1,3} dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) body=(?:none|other|partial|exact) button=(?:none|caption|id-ok)$/;
     const controlObservation = /^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$/;
     const wizardCloseObservation = /^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close)$/;
+    const closeReadinessObservation = /^HUB_WINDOWS_BUSY_CLOSE sample=[1-6] parent=(?:enabled|unconfirmed) modal=(?:yes|no) close=(?:enabled|disabled|absent) cancel=(?:enabled|disabled|absent) system=(?:enabled|unconfirmed)$/;
     const wizardConfirmation = 'HUB_WINDOWS_MAINTENANCE busy-wizard-confirmed-close';
     const wizardExitObservation = /^HUB_WINDOWS_BUSY_WIZARD_EXIT code=[12]$/;
     const profile = path.join(roaming, 'DiagnosticHub', 'profiles', id);
@@ -725,7 +726,8 @@ async function main() {
         });
         const lines = (result.stdout ?? '').trim().split(/\r?\n/);
         for (const line of lines) if (safeObservation.test(line) || modalObservation.test(line) || controlObservation.test(line) ||
-            wizardCloseObservation.test(line) || line===wizardConfirmation || wizardExitObservation.test(line)) console.log(line);
+            wizardCloseObservation.test(line) || closeReadinessObservation.test(line) ||
+            line===wizardConfirmation || wizardExitObservation.test(line)) console.log(line);
         if (result.status !== 0 && lines.includes('HUB_WINDOWS_MAINTENANCE '+(mode==='repair'?'repair-dispatched':'busy-repair-dispatched'))) {
             let category='unavailable';
             try {
@@ -750,7 +752,8 @@ async function main() {
             assert.equal(lines.filter((line) => wizardExitObservation.test(line)).length,1);
         }
         assert.deepEqual(lines.filter((line) => !modalObservation.test(line) && !controlObservation.test(line) &&
-            !wizardCloseObservation.test(line) && line!==wizardConfirmation && !wizardExitObservation.test(line)),
+            !wizardCloseObservation.test(line) && !closeReadinessObservation.test(line) &&
+            line!==wizardConfirmation && !wizardExitObservation.test(line)),
         expected.map((value) => 'HUB_WINDOWS_MAINTENANCE '+value));
     }
     assert.ok(isMissing(profile));

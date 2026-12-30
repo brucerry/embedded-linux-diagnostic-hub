@@ -3,10 +3,11 @@ name: Windows v0.6.0 Busy refusal and wizard exit diagnostic
 # Diagnostic only. Fresh hosted standard user and the actual committed assisted installer.
 on:
     push:
-        branches: [ci/v060-windows-installer-20261229-review-retake]
+        branches: [ci/v060-windows-4b59749-staged-busy]
 
 permissions:
     contents: read
+    actions: read
 
 concurrency:
     group: windows-assisted-setup-${{ github.ref }}
@@ -17,7 +18,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-installer-20261229-review-retake' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-4b59749-staged-busy' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         defaults:
@@ -27,6 +28,13 @@ jobs:
                     authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
         env:
             HUB_WINDOWS_WITNESS: busy
+            HUB_WINDOWS_SETUP_COMMIT: 4b59749e3c3e3dc504ebdf0271349509853bd640
+            HUB_WINDOWS_SETUP_TREE: c05f124007c5668bbc13ff59b92d1cb022c6c96e
+            HUB_WINDOWS_BUILD_RUN: '52779045916'
+            HUB_WINDOWS_ARTIFACT: '18255337893'
+            HUB_WINDOWS_ARTIFACT_SHA256: 441f0c85ae270c130461dc15cbc059f702f85645469d1aaed348ef364c06c4f3
+            HUB_WINDOWS_SETUP_SHA256: 464f10c245398641c13b0636c5d2e6885ca5b9b013779d5e58539631f6087046
+            HUB_WINDOWS_PAYLOAD_SHA256: 885540caa8f0f0f576a21c4658813d7c51ee0e332964946c98d11c0befd6422b
             HUB_COMPILE_ROOT:
                 ${{ github.workspace }}/authority-compile-${{ github.run_id }}-${{
                 github.run_attempt }}
@@ -36,7 +44,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-installer-20261229-review-retake' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-4b59749-staged-busy' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_','ELECTRON_BUILDER_NSIS_DIR')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -50,7 +58,7 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
-                  fetch-depth: 4
+                  fetch-depth: 5
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -62,22 +70,32 @@ jobs:
                   architecture: x64
                   cache: ''
                   package-manager-cache: false
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (v6)
+              with:
+                  ref: ${{ env.HUB_WINDOWS_SETUP_COMMIT }}
+                  path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/product
+                  fetch-depth: 1
+                  persist-credentials: false
+                  clean: false
+                  set-safe-directory: false
+                  submodules: false
+                  lfs: false
             - name: Bind the exact release-preparation parent and observer-only changes
               shell: bash
               run: |
                   set -Eeuo pipefail
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD~2)" = 10d4f20d37c91c7a437f406ef1a8a136735a2f71
-                  test "$(git rev-parse HEAD~3)" = b142a72c8a070d48d5cb54843488f6002d5b2471
-                  test "$(git rev-parse 'HEAD~2^{tree}')" = d6fbbe614e2a28991f414ffe1500e84936f3faf6
-                  test "$(git rev-parse 'HEAD~3^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
-                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/authority.cc tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/run.ps1 | sort) \
-                    <(git diff --name-only HEAD~2 HEAD | sort)
+                  test "$(git rev-parse HEAD^)" = e37f8d74b59047b567e9e3afc4cd07b6e8dad2b7
+                  test "$(git rev-parse HEAD~4)" = b142a72c8a070d48d5cb54843488f6002d5b2471
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = b3f9131290b38cccebc99f1c1cfdd4c355c9726a
+                  test "$(git rev-parse 'HEAD~4^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
+                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/maintenance.cc tests/hosted-windows-setup/run.ps1 | sort) \
+                    <(git diff --name-only HEAD^ HEAD | sort)
                   while IFS= read -r file; do
                     test "$(git hash-object --no-filters -- "$file")" = "$(git rev-parse "HEAD:$file")"
-                  done < <(git diff --name-only HEAD~2 HEAD)
-                  test -z "$(git diff --name-only HEAD~3 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
+                  done < <(git diff --name-only HEAD^ HEAD)
+                  test -z "$(git diff --name-only HEAD~4 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
                   for file in tests/hosted-windows-setup/*.cjs; do node --check "$file"; done
             - name: Parse all reviewed Setup scripts before compiling or building
               run: |
@@ -405,21 +423,89 @@ jobs:
                   "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
                   "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
                   "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-            - name: Build the release-preparation application and assisted Setup
+            - name: Verify existing native observer checks
               run: |
                   node --test tests/hosted-windows-setup/failure-response.test.cjs
                   if ($LASTEXITCODE -ne 0) { exit 1 }
-                  npm ci --ignore-scripts
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node scripts/verify-shipping-ssh2.cjs
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node --import tsx --test tests/windows-powershell-path.test.ts tests/setup-transaction.test.ts tests/windows-setup-owner.test.ts tests/windows-setup-native.test.ts
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  npm run build
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node scripts/package-windows-portable.mjs --dir
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-                  node scripts/staged-artifact-gate.mjs build-setup
-                  if ($LASTEXITCODE -ne 0) { exit 1 }
-            - name: Observe the stock Busy refusal and compare the unchanged installation
-              run: ./tests/hosted-windows-setup/run.ps1
+            - name: Download and bind the frozen 4b59749 CI Setup
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  download="$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/hub-windows-qualification.XXXXXXXX")"
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  if ! gh api "$endpoint/runs/$HUB_WINDOWS_BUILD_RUN" > "$download/run.json" 2>/dev/null ||
+                     ! gh api "$endpoint/artifacts/$HUB_WINDOWS_ARTIFACT" > "$download/artifact.json" 2>/dev/null; then
+                    echo 'The frozen GitHub Actions run or artifact metadata could not be read.' >&2
+                    exit 1
+                  fi
+                  jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_SETUP_COMMIT" '
+                    (.id|tostring)==$run and .head_sha==$sha and .head_branch=="prep/v060-macos-atomic-recovery" and
+                    .event=="workflow_dispatch" and .run_attempt==1 and .conclusion=="success" and
+                    .path==".github/workflows/windows-portable.yml"' "$download/run.json" >/dev/null 2>&1
+                  jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_SETUP_COMMIT" \
+                    --arg id "$HUB_WINDOWS_ARTIFACT" --arg repo "$GITHUB_REPOSITORY_ID" \
+                    --arg digest "sha256:$HUB_WINDOWS_ARTIFACT_SHA256" '
+                    (.id|tostring)==$id and (.workflow_run.id|tostring)==$run and .workflow_run.head_sha==$sha and
+                    (.workflow_run.repository_id|tostring)==$repo and (.workflow_run.head_repository_id|tostring)==$repo and
+                    .name=="Diagnostic-Hub-win-x64" and .digest==$digest and .size_in_bytes==340292114 and .expired==false' \
+                    "$download/artifact.json" >/dev/null 2>&1
+                  if ! gh api "$endpoint/artifacts/$HUB_WINDOWS_ARTIFACT/zip" > "$download/artifact.zip" 2>/dev/null; then
+                    echo 'The frozen GitHub Actions artifact archive could not be downloaded.' >&2
+                    exit 1
+                  fi
+                  test "$(stat -c %s "$download/artifact.zip")" = 340292114
+                  (cd "$download" && printf '%s  %s\n' "$HUB_WINDOWS_ARTIFACT_SHA256" artifact.zip | sha256sum --check --strict)
+                  python_exe="$(node -e 'const fs=require("node:fs"),p=require("node:path");process.stdout.write(JSON.parse(fs.readFileSync(p.join(process.env.HUB_COMPILE_ROOT,"tools.json"),"utf8")).python)')"
+                  "$(cygpath -u "$python_exe")" -I -B - "$(cygpath -w "$download/artifact.zip")" "$(cygpath -w "$PWD/release")" <<'PY'
+                  import hashlib
+                  import json
+                  import os
+                  import shutil
+                  import sys
+                  from pathlib import Path
+                  from zipfile import ZipFile
+
+                  archive_path, release = map(Path, sys.argv[1:])
+                  setup = 'Diagnostic-Hub-Windows-x64-Setup.exe'
+                  inputs = {setup, setup + '.sha256', setup + '.info.json'}
+                  expected = inputs | {'Diagnostic-Hub.exe', 'Diagnostic-Hub.exe.sha256', 'build-info.json'}
+                  release.mkdir()
+                  with ZipFile(archive_path) as archive:
+                      members = archive.infolist()
+                      assert sorted(member.filename for member in members) == sorted(expected)
+                      for member in members:
+                          if member.filename not in inputs:
+                              continue
+                          limit = 256 * 1024 ** 2 if member.filename == setup else 16 * 1024
+                          assert not member.is_dir() and 0 < member.file_size <= limit
+                          with archive.open(member) as source, (release / member.filename).open('xb') as dest:
+                              shutil.copyfileobj(source, dest, 65536)
+                          assert (release / member.filename).stat().st_size == member.file_size
+                  with (release / setup).open('rb') as stream:
+                      assert hashlib.file_digest(stream, 'sha256').hexdigest() == os.environ['HUB_WINDOWS_SETUP_SHA256']
+                  assert (release / (setup + '.sha256')).read_bytes() == (os.environ['HUB_WINDOWS_SETUP_SHA256'] + '  ' + setup + '\n').encode('ascii')
+                  descriptor = json.loads((release / (setup + '.info.json')).read_bytes())
+                  assert descriptor == {
+                      'schemaVersion': 1, 'product': 'dev.diagnostichub.desktop', 'platform': 'win32', 'arch': 'x64',
+                      'version': '0.6.0', 'commit': os.environ['HUB_WINDOWS_SETUP_COMMIT'], 'asset': setup,
+                      'bytes': (release / setup).stat().st_size, 'sha256': os.environ['HUB_WINDOWS_SETUP_SHA256'],
+                      'payloadManifestSHA256': os.environ['HUB_WINDOWS_PAYLOAD_SHA256'],
+                  }
+                  print(json.dumps({'kind': 'frozen-windows-setup', 'buildRunId': os.environ['HUB_WINDOWS_BUILD_RUN'],
+                      'artifactId': os.environ['HUB_WINDOWS_ARTIFACT'], 'artifactSHA256': os.environ['HUB_WINDOWS_ARTIFACT_SHA256'],
+                      'sourceTree': os.environ['HUB_WINDOWS_SETUP_TREE'], **descriptor, 'releaseAcceptance': False}))
+                  PY
+            - name: Observe the stock Setup busy case with its reviewed controller
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  & ./tests/hosted-windows-setup/run.ps1 |
+                    Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'windows-busy-observation.txt')
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: windows-4b59749-setup-busy-verified-controller
+                  path: ${{ runner.temp }}/windows-busy-observation.txt
+                  if-no-files-found: warn
+                  retention-days: 7

@@ -250,29 +250,66 @@ void dispatch_known_button(const Process& process, HWND dialog, HWND button, con
   require(PostMessageW(button,BM_CLICK,0,0),"busy-close-control-dispatch");
 }
 
-void close_busy_wizard(const Process& process, HWND wizard, DWORD thread, const std::wstring& version) {
-  auto stable=[&] { return stable_busy_wizard(process,wizard,thread); };
-  (void)await_window(process,8000,"busy-wizard-close",[&] {
-    return stable() && IsWindowEnabled(wizard) && !visible_owned_modal(process,wizard) ? wizard : nullptr;
-  });
-  HWND selected=nullptr;
-  const wchar_t* name=nullptr;
+struct BusyCloseControls {
+  HWND button = nullptr;
+  const wchar_t* label = nullptr;
+  bool enabled = false, modal = false, systemClose = false;
+  const char* close = "absent";
+  const char* cancel = "absent";
+  bool ready() const { return enabled && !modal && (button || systemClose); }
+};
+
+BusyCloseControls busy_close_controls(const Process& process, HWND wizard, DWORD thread) {
+  BusyCloseControls result;
+  if (!stable_busy_wizard(process,wizard,thread)) return result;
+  result.enabled = IsWindowEnabled(wizard) != FALSE;
+  result.modal = visible_owned_modal(process,wizard) != nullptr;
+  if (!result.enabled || result.modal) return result;
   for (const auto* label : {L"Close", L"Cancel"}) {
     const auto button=control(process,wizard,{L"Button",label});
-    if (button && IsWindowEnabled(button)) {
-      selected=take(selected,button);
-      name=label;
+    const bool enabled = button && IsWindowEnabled(button);
+    auto& fact = std::wcscmp(label,L"Close") == 0 ? result.close : result.cancel;
+    fact = enabled ? "enabled" : button ? "disabled" : "absent";
+    if (enabled) {
+      result.button=take(result.button,button);
+      result.label=label;
     }
   }
-  require(stable() && IsWindowEnabled(wizard) && !visible_owned_modal(process,wizard),"busy-wizard-close-changed");
-  if (selected) {
-    dispatch_known_button(process,wizard,selected,name);
-    phase(std::wcscmp(name,L"Close")==0 ? "busy-wizard-close-control" : "busy-wizard-cancel-control");
+  const auto menu=GetSystemMenu(wizard,FALSE);
+  const auto state=menu ? GetMenuState(menu,SC_CLOSE,MF_BYCOMMAND) : static_cast<UINT>(-1);
+  result.systemClose = (GetWindowLongPtrW(wizard,GWL_STYLE)&WS_SYSMENU) &&
+    state!=static_cast<UINT>(-1) && !(state&(MF_DISABLED|MF_GRAYED));
+  return result;
+}
+
+void close_busy_wizard(const Process& process, HWND wizard, DWORD thread, const std::wstring& version) {
+  auto stable=[&] { return stable_busy_wizard(process,wizard,thread); };
+  BusyCloseControls selected;
+  unsigned samples = 0;
+  auto next_sample = GetTickCount64();
+  (void)await_window(process,12000,"busy-wizard-close-unavailable",[&] {
+    const auto observed = busy_close_controls(process,wizard,thread);
+    const auto now = GetTickCount64();
+    if (now >= next_sample && samples < 6) {
+      std::printf("HUB_WINDOWS_BUSY_CLOSE sample=%u parent=%s modal=%s close=%s cancel=%s system=%s\n",
+        ++samples, observed.enabled ? "enabled" : "unconfirmed", observed.modal ? "yes" : "no",
+        observed.close, observed.cancel, observed.systemClose ? "enabled" : "unconfirmed");
+      std::fflush(stdout);
+      next_sample = now + 2000;
+    }
+    if (!observed.ready()) return static_cast<HWND>(nullptr);
+    selected = observed;
+    return wizard;
+  });
+  const auto final = busy_close_controls(process,wizard,thread);
+  require(final.ready() && final.button == selected.button &&
+    (selected.button ? std::wcscmp(final.label,selected.label) == 0 : final.systemClose),
+    "busy-wizard-close-changed");
+  if (selected.button) {
+    dispatch_known_button(process,wizard,selected.button,selected.label);
+    phase(std::wcscmp(selected.label,L"Close")==0 ? "busy-wizard-close-control" : "busy-wizard-cancel-control");
   } else {
-    const auto menu=GetSystemMenu(wizard,FALSE);
-    const auto state=menu ? GetMenuState(menu,SC_CLOSE,MF_BYCOMMAND) : static_cast<UINT>(-1);
-    require((GetWindowLongPtrW(wizard,GWL_STYLE)&WS_SYSMENU) && state!=static_cast<UINT>(-1) &&
-      !(state&(MF_DISABLED|MF_GRAYED)) && PostMessageW(wizard,WM_CLOSE,0,0),"busy-wizard-close-unavailable");
+    require(stable() && PostMessageW(wizard,WM_CLOSE,0,0),"busy-wizard-close-dispatch");
     phase("busy-wizard-window-close");
   }
 
