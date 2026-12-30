@@ -318,7 +318,7 @@ test('portable/model results cannot substitute for installer lifecycle or either
     assert.equal(installerCases('linux-x64').length, 18);
 });
 
-test('the v0.6.0 Windows owner decision permits only omission of the offline case', () => {
+test('Windows permits omission of only the offline case across release versions', () => {
     const f = example('win32-x64');
     const retained = f.installer.cases.filter((item) => item.id !== 'windows-nsis:offline-launch');
     const withoutOffline = { ...f.installer, cases: retained };
@@ -330,12 +330,15 @@ test('the v0.6.0 Windows owner decision permits only omission of the offline cas
                 f.expected,
             ),
         );
-    assert.throws(() =>
-        validateInstallerReceipt(
-            { ...withoutOffline, version: '0.6.1' },
-            { ...f.expected, version: '0.6.1' },
-        ),
+    const nextVersion = { ...withoutOffline, version: '0.6.1' };
+    assert.equal(
+        validateInstallerReceipt(nextVersion, { ...f.expected, version: nextVersion.version }),
+        nextVersion,
     );
+    const invalidOffline = structuredClone(f.installer);
+    invalidOffline.cases.find((item) => item.id === 'windows-nsis:offline-launch')!.status =
+        'failed';
+    assert.throws(() => validateInstallerReceipt(invalidOffline, f.expected));
     for (const lane of PLATFORM_LANES.filter((lane) => lane.platform !== 'win32')) {
         const native = example(lane.id);
         assert.throws(() =>
