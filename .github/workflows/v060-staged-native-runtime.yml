@@ -1,8 +1,8 @@
-name: Observe the exact 4b59749 staged native runtimes
+name: Retake the exact 4b59749 staged Mac runtime observation
 
 on:
     push:
-        branches: [ci/v060-staged-native-runtime-4b59749]
+        branches: [ci/v060-macos-staged-runtime-retake-4b59749]
 
 permissions:
     contents: read
@@ -18,10 +18,6 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - runner: windows-latest
-                      lane: win32-x64
-                    - runner: ubuntu-22.04
-                      lane: linux-x64
                     - runner: macos-15-intel
                       lane: darwin-x64
                     - runner: macos-15
@@ -52,7 +48,7 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = a00eb72dffd9888b840129d567e57148176d38b0
+                  test "$(git rev-parse HEAD^)" = 9072e9226488be684504feb539338348f7a92ef3
                   test "$(git -C candidate rev-parse HEAD)" = 4b59749e3c3e3dc504ebdf0271349509853bd640
                   test "$(git -C candidate rev-parse 'HEAD^{tree}')" = c05f124007c5668bbc13ff59b92d1cb022c6c96e
             - name: Rehash and stage the selected packages
@@ -68,20 +64,21 @@ jobs:
                   set -euo pipefail
                   npm ci --ignore-scripts
                   node scripts/verify-shipping-ssh2.cjs
-            - name: Prepare Linux desktop display
-              if: matrix.lane == 'linux-x64'
+            - name: Establish a physical native temporary directory
               shell: bash
               run: |
                   set -euo pipefail
-                  command -v xvfb-run
-                  command -v xauth
-            - name: Read running Linux artifact identities with the native sandbox
-              if: matrix.lane == 'linux-x64'
+                  base="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  umask 077
+                  temp="$(mktemp -d "$base/.hub-mac-physical-temp.XXXXXXXX")"
+                  test "$(cd "$temp" && pwd -P)" = "$temp"
+                  test ! -L "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+            - name: Generate the immutable source reference for bundle comparison
               working-directory: candidate
               shell: bash
-              run: xvfb-run -a node ../scripts/ci/read-frozen-native-runtime.mjs
-            - name: Read the running Windows or installed Mac artifact identity
-              if: matrix.lane != 'linux-x64'
+              run: npm run build
+            - name: Read the installed Mac runtime with the native sandbox
               working-directory: candidate
               shell: bash
               run: node ../scripts/ci/read-frozen-native-runtime.mjs
