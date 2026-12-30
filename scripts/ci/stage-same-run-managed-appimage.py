@@ -17,7 +17,7 @@ require, Refusal = support['require'], support['Refusal']
 REPOSITORY = support['REPOSITORY']
 REPOSITORY_ID = support['REPOSITORY_ID']
 WORKFLOW = '.github/workflows/v060-linux-managed-same-run.yml'
-BRANCH = 'ci/v060-linux-managed-same-run-f33'
+BRANCH = 'ci/v060-linux-folder-same-run-f33'
 ARTIFACT = support['ARTIFACT']
 PACKAGE_JOB = 'Stage the frozen Linux package pair'
 

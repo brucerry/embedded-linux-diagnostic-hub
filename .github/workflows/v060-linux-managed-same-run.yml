@@ -1,8 +1,8 @@
-name: Observe the managed Linux installer on its same-run staged package
+name: Observe the Linux folder installer on its same-run staged package
 
 on:
     push:
-        branches: [ci/v060-linux-managed-same-run-f33]
+        branches: [ci/v060-linux-folder-same-run-f33]
 
 permissions:
     actions: read
@@ -56,7 +56,7 @@ jobs:
             - uses: actions/upload-artifact@v4
               if: always()
               with:
-                  name: linux-managed-same-run-memory
+                  name: linux-folder-same-run-memory
                   path: validation/memory/
                   if-no-files-found: error
                   retention-days: 7
@@ -86,146 +86,167 @@ jobs:
                       release/linux-build-info.json
                   if-no-files-found: error
                   retention-days: 7
-    lifecycle:
+    folder:
         needs: package
         runs-on: ubuntu-22.04
-        timeout-minutes: 46
+        timeout-minutes: 62
         env:
-            OBSERVER_SOURCE: 2b7ee9024c6091262d34228ea458a12d105c85d5
             HUB_LINUX_UPLOAD_ID: ${{ needs.package.outputs.artifact_id }}
             HUB_LINUX_UPLOAD_SHA256: ${{ needs.package.outputs.artifact_digest }}
+        defaults:
+            run:
+                working-directory: candidate
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   fetch-depth: 2
-                  persist-credentials: false
-            - name: Check the isolated diagnostic source
-              run: |
-                  set -euo pipefail
-                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = 90d9333ac93a8b0c742d18436f1584dc5017e2f8
-                  test -z "$(git status --porcelain --untracked-files=all)"
-                  python3 -I -B tests/ci/linux_managed_same_run_test.py
-            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-              with:
-                  ref: ${{ env.OBSERVER_SOURCE }}
-                  path: observer
                   persist-credentials: false
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ env.CANDIDATE_SOURCE }}
                   path: candidate
                   persist-credentials: false
-            - name: Verify the frozen source and select the exact CI pair
+            - name: Select and read back this run's exact frozen package pair
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   set -euo pipefail
-                  test "$(git -C observer rev-parse HEAD)" = "$OBSERVER_SOURCE"
-                  test "$(git -C observer rev-parse 'HEAD^{tree}')" = 96e2fa7d8859fb8779af840e3642adc18d6130da
-                  test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SOURCE"
-                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
-                  test -z "$(git -C candidate status --porcelain --untracked-files=all)"
-                  hash="$(python3 -I -B scripts/ci/stage-same-run-managed-appimage.py candidate/release)"
-                  [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
-                  printf 'HUB_MANAGED_CI_INPUT_SHA256=%s\n' "$hash" >> "$GITHUB_ENV"
-            - name: Verify the observer correction for the first private cursor
+                  test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^')" = c7f4f0142c49a6f540b9434667509a2aea4d2c39
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  python3 -I -B "$GITHUB_WORKSPACE/tests/ci/linux_managed_same_run_test.py"
+                  digest="$(python3 -I -B "$GITHUB_WORKSPACE/scripts/ci/stage-same-run-managed-appimage.py" release)"
+                  [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+                  printf 'HUB_LINUX_SAME_RUN_BINDING_SHA256=%s\n' "$digest" >> "$GITHUB_ENV"
+            - name: Prepare isolated offline Linux desktop and the pinned SDK
               run: |
                   set -euo pipefail
-                  script=scripts/ci/linux-managed-appimage-diagnostic.py
-                  patch="$GITHUB_WORKSPACE/scripts/ci/managed-appimage-initial-progress.patch"
-                  test -z "$(git -C observer status --porcelain --untracked-files=all)"
-                  git -C observer apply --check -- "$patch"
-                  git -C observer apply -- "$patch"
-                  test "$(git -C observer diff --name-only)" = "$script"
-                  printf '%s  %s\n' 438418d14f11ca591b6d1aedc4ec0aa5931cf6c03801de120b56239236b6cbff \
-                      "observer/$script" | sha256sum --check --strict
-                  python3 -I -B scripts/ci/check-managed-appimage-progress-poll.py "observer/$script"
-            - name: Prepare and validate the isolated Linux desktop
-              timeout-minutes: 5
-              run: |
-                  set -euo pipefail
-                  if ! command -v xwininfo || ! command -v xvfb-run || ! command -v xauth; then
-                      sudo -n apt-get update -qq
-                      sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
-                  fi
-                  command -v xwininfo
-                  command -v xprop
-                  command -v xvfb-run
-                  command -v xauth
-                  uid="$(id -u)"
-                  gid="$(id -g)"
-                  /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
-                    /bin/bash -c '
-                      sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
-                        /bin/bash -c "$3" _ \
-                        /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
-                        /usr/bin/env -i PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
-                        /bin/bash -ec "xwininfo -root >/dev/null && unshare --user --map-root-user true"
-                    ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
-            - name: Prepare the verified private Linux build runtime
-              working-directory: candidate
-              run: python3 -B -I scripts/prepare-linux-private-sdk.py
-            - name: Build only the disposable managed 0.5.99 predecessor
-              timeout-minutes: 16
-              working-directory: candidate
-              run: |
-                  set -euo pipefail
-                  test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
-                  umask 022
-                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-npm.XXXXXXXX")"
-                  export npm_config_fetch_retries=0
-                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund
-                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
-                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run build
-                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run build:linux-native
-                  "$HUB_PRIVATE_NODE" node_modules/electron-builder/cli.js --linux AppImage tar.gz --x64 --publish never \
-                      --config.directories.output="$PWD/release-predecessor" --config.extraMetadata.version=0.5.99
-                  "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release-predecessor
-                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
-                  import assert from 'node:assert/strict';
-                  import { extractFile } from '@electron/asar';
-                  const bundle = 'release-predecessor/linux-unpacked/resources/app.asar';
-                  assert.equal(JSON.parse(extractFile(bundle, 'package.json')).version, '0.5.99');
-                  JS
-            - name: Exercise the native lifecycle and bounded recovery observer
-              timeout-minutes: 24
-              working-directory: candidate
-              run: |
-                  set -euo pipefail
-                  python3 -I -B "$GITHUB_WORKSPACE/scripts/ci/verify-linux-managed-appimage-ci-input.py" \
-                      release "$HUB_MANAGED_CI_INPUT_SHA256" --same-run
                   uid="$(id -u)"
                   gid="$(id -g)"
                   test "$uid" -gt 0
-                  fixture="$(mktemp -d "$HOME/.hub-managed-ci.XXXXXXXX")"
-                  rmdir "$fixture"
-                  printf 'HUB_MANAGED_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
-                  export HUB_RUN_CANDIDATE="$PWD/release"
-                  export HUB_RUN_PREDECESSOR="$PWD/release-predecessor"
-                  export HUB_RUN_FIXTURE="$fixture"
-                  export HUB_RUN_WITNESS="$GITHUB_WORKSPACE/observer/scripts/ci/linux-managed-appimage-diagnostic.py"
-                  /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
+                  if ! command -v xvfb-run || ! command -v xauth; then
+                      sudo -n apt-get update -qq
+                      sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true
+                  python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Install locked observer dependencies and check the frozen case consumer
+              run: |
+                  set -euo pipefail
+                  test "$("$HUB_PRIVATE_NODE" --version)" = v24.22.0
+                  export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-folder-npm.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  "$HUB_PRIVATE_NODE" --test tests/linux-folder-installer-lifecycle.test.mjs
+            - name: Independently build a synthetic managed 0.5.99 predecessor, not public v0.5.2
+              shell: bash
+              timeout-minutes: 16
+              run: |
+                  set -euo pipefail
+                  stamp="$(mktemp -d "$RUNNER_TEMP/hub-synthetic-predecessor.XXXXXXXX")"
+                  work="$stamp/worktree"
+                  git clone --shared --no-checkout "$GITHUB_WORKSPACE/candidate" "$work"
+                  git -C "$work" remote set-url origin https://github.com/brucerry/embedded-linux-diagnostic-hub.git
+                  git -C "$work" checkout --detach "$CANDIDATE_SOURCE"
+                  mkdir "$GITHUB_WORKSPACE/candidate/release-predecessor"
+                  cd "$work"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {readFileSync,writeFileSync} from 'node:fs';
+                  for (const [file, expected] of [['package.json',1],['package-lock.json',2]]) {
+                      const raw=readFileSync(file,'utf8');
+                      const original=JSON.parse(raw);
+                      const pin=file==='package-lock.json';
+                      assert.equal(original.version,'0.6.0');
+                      if(pin) assert.equal(original.packages[''].version,'0.6.0');
+                      let count=0;
+                      const rewritten=raw.replace(/"version": "0\.6\.0"/g,()=>{
+                          if (++count>expected) throw Error('Unexpected version match.');
+                          return '"version": "0.5.99"';
+                      });
+                      assert.equal(count,expected);
+                      original.version='0.5.99';
+                      if(pin) original.packages[''].version='0.5.99';
+                      assert.deepEqual(JSON.parse(rewritten),original);
+                      writeFileSync(file,rewritten);
+                  }
+                  JS
+                  git diff --name-only | diff -u - <(printf '%s\n' package-lock.json package.json)
+                  export XDG_CACHE_HOME="$(mktemp -d "$stamp/cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  export HUB_SYNTHETIC_TREE="$(git rev-parse 'HEAD^{tree}')"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {createHash} from 'node:crypto';
+                  import {createReadStream,copyFileSync,constants,readFileSync,statSync,writeFileSync} from 'node:fs';
+                  import path from 'node:path';
+                  import {extractFile} from '@electron/asar';
+                  const name='Diagnostic-Hub-linux-x64.tar.gz', version='0.5.99';
+                  assert.equal(JSON.parse(extractFile('release/linux-unpacked/resources/app.asar','package.json')).version,version);
+                  const output=path.join(process.env.GITHUB_WORKSPACE,'candidate','release-predecessor');
+                  const target=path.join(output,name);
+                  copyFileSync(path.join('release',name),target,constants.COPYFILE_EXCL);
+                  async function sha(file){ const h=createHash('sha256'); for await(const b of createReadStream(file)) h.update(b); return h.digest('hex'); }
+                  const artifact={name,bytes:statSync(target).size,sha256:await sha(target)};
+                  assert.equal(artifact.sha256,await sha(path.join('release',name)));
+                  const metadata={kind:'synthetic-managed-predecessor',sourceCommit:process.env.CANDIDATE_SOURCE,sourceTree:process.env.HUB_SYNTHETIC_TREE,version,artifact,versionOnlyOverrides:{
+                    packageJSON:await sha('package.json'),lockJSON:await sha('package-lock.json'),
+                  }};
+                  writeFileSync(path.join(output,'synthetic-build.json'),JSON.stringify(metadata)+'\n',{flag:'wx',mode:0o600});
+                  JS
+            - name: Observe four isolated installer scenarios against the same staged tarball
+              shell: bash
+              timeout-minutes: 35
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  umask 022
+                  for mode in --same-run-lifecycle --same-run-repair --same-run-recovery --distinct-update-only; do
+                  echo PACKAGED_OFFLINE_XVFB_START
+                  # Keep the Xvfb supervisor outside PID 1; only the tested app and
+                  # installer enter the loopback-only network/mount/PID namespace.
+                  /usr/bin/timeout 500s /usr/bin/xvfb-run -a -e /dev/stderr -s "-screen 0 1280x800x24 -nolisten tcp" \
                     /bin/bash -c '
                       set -euo pipefail
+                      echo PACKAGED_OFFLINE_DISPLAY_READY
                       sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
-                        /bin/bash -c "$3" _ \
+                        /bin/bash -c "$4" _ \
                         /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
-                        /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
-                        /usr/bin/python3 -I -B "$HUB_RUN_WITNESS" \
-                        --artifact-dir "$HUB_RUN_CANDIDATE" --source-sha "$CANDIDATE_SOURCE" --work-dir "$HUB_RUN_FIXTURE" \
-                        --predecessor-artifact-dir "$HUB_RUN_PREDECESSOR" --predecessor-source-sha "$CANDIDATE_SOURCE" --predecessor-version 0.5.99 \
-                        --interrupt-uninstall --require-private-pid-namespace
-                    ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
-            - name: Match the package observations and retain the real CI binding
-              if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
+                        /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" DEBUG="pw:browser" \
+                        GITHUB_SHA="$CANDIDATE_SOURCE" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+                        /bin/bash -c "$5" _ \
+                        "$3" --import tsx scripts/ci/linux-menu-packaged-envelope.mts "$6"
+                    ' _ "$uid" "$gid" "$HUB_PRIVATE_NODE" \
+                      '/usr/sbin/ip link set lo up && exec "$@"' \
+                      'set -euo pipefail; echo PACKAGED_OFFLINE_NAMESPACE_READY; /usr/bin/timeout 10s /usr/bin/python3 -I -B scripts/ci/linux-offline-display-probe.py; echo PACKAGED_OFFLINE_X11_READY; if /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true; then echo PACKAGED_OFFLINE_USERNS_AVAILABLE; else echo PACKAGED_OFFLINE_USERNS_UNAVAILABLE; fi; exec "$@"' "$mode"
+                  done
+            - name: Replay native cases and bind them to the exact same-run folder upload
               run: |
-                  python3 -I -B scripts/ci/verify-linux-managed-appimage-ci-input.py \
-                      candidate/release "$HUB_MANAGED_CI_INPUT_SHA256" --same-run --evidence "$HUB_MANAGED_FIXTURE/evidence"
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-              if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
+                  set -euo pipefail
+                  python3 -I -B "$GITHUB_WORKSPACE/scripts/ci/verify-linux-managed-appimage-ci-input.py" \
+                      release "$HUB_LINUX_SAME_RUN_BINDING_SHA256" --same-run
+                  GITHUB_SHA="$CANDIDATE_SOURCE" "$HUB_PRIVATE_NODE" scripts/ci/collect-linux-folder-batch.mjs --include-recovery
+                  python3 -I -B "$GITHUB_WORKSPACE/scripts/ci/verify-linux-folder-same-run.py"
+            - name: Retain bounded observations and the independently checked same-run binding
+              uses: actions/upload-artifact@v4
               with:
-                  name: linux-managed-appimage-same-run-observations
-                  path: ${{ env.HUB_MANAGED_FIXTURE }}/evidence/
+                  name: linux-folder-same-run-observations
+                  path: |
+                      candidate/validation/linux-folder-witness-*/
+                      candidate/validation/linux-folder-witness-*-diagnostic-index.json
+                      candidate/validation/linux-folder-same-run-input.json
+                      candidate/release/managed-appimage-ci-input.json
                   if-no-files-found: error
                   retention-days: 7
