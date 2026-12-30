@@ -67,6 +67,12 @@ function model(options = {}) {
         sourcePins[1].path,
         readFileSync(new URL('../public/download-run-macos.sh', import.meta.url)),
     );
+    const legacyLauncher = 'tests/fixtures/macos-installer-data/download-run-macos-v0.5.2.sh';
+    if (options.legacyPrior)
+        write(
+            NATIVE_WORKSPACE + '/' + legacyLauncher,
+            readFileSync(new URL('../' + legacyLauncher, import.meta.url)),
+        );
     const inputs = {},
         infos = {},
         inventories = {};
@@ -965,6 +971,7 @@ test('complete native-labelled adapter action path executes only inert substitut
                 'HUB_NATIVE_APPS',
                 'HUB_NATIVE_FAULT',
                 'HUB_NATIVE_FAULT_MARKER',
+                'HUB_NATIVE_LEGACY_DOWNLOAD',
                 'HUB_NATIVE_MAP',
                 'HUB_NATIVE_TARGET',
                 'LANG',
@@ -1629,6 +1636,18 @@ test('genuine v0.5.2 prior uses only legacy exportReport and preserves supported
     assert.deepEqual(after.profileFiles, prior.profileFiles);
     assert.deepEqual(after.reportFiles, prior.reportFiles);
     const fixture = m.root + '/update-distinct-version';
+    const legacyCommand = m.log.find(
+        ([name, , args, env]) =>
+            name === 'child' &&
+            env.HUB_NATIVE_TARGET?.startsWith(fixture + '/') &&
+            args.includes('v0.5.2'),
+    );
+    assert.equal(legacyCommand[2][0], m.root + '/bin/download-run-macos-v0.5.2.sh');
+    assert.equal(legacyCommand[3].HUB_NATIVE_LEGACY_DOWNLOAD, '1');
+    assert.equal(
+        digest(m.files.get(legacyCommand[2][0])),
+        'eb2583be22d9d1a8e64b0427d5d6f22d82efeb37c22c3ce13b4647972d38ca97',
+    );
     assert.deepEqual(
         JSON.parse(m.files.get(fixture + '/profile/known-hosts.json')),
         legacyKnownHostsFixture(),

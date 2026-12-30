@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import { validateMacPayloadIdentity } from './macos-payload-identity.mjs';
 
 export const MAC_ARCHES = ['x64', 'arm64'];
+// Official v0.5.2 release launcher asset 640746877, byte-identical to this pinned source.
+export const macV052Launcher = Object.freeze({
+    version: '0.5.2',
+    sourceCommit: '2f84f429214633374e56159296b87c188d64c5f2',
+    name: 'download-run-macos-v0.5.2.sh',
+    bytes: 9374,
+    sha256: 'eb2583be22d9d1a8e64b0427d5d6f22d82efeb37c22c3ce13b4647972d38ca97',
+});
+
 export const macAsset = (arch) => `Diagnostic-Hub-macos-${arch}.zip`;
 export const macManifest = (arch) => `macos-build-info-${arch}.json`;
 
