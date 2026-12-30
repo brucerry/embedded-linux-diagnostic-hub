@@ -1,0 +1,60 @@
+name: Verify the release Linux memory policy variables
+on:
+    push:
+        branches: [ci/v060-linux-policy-variables-check-4b59749]
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/heads/ci/v060-linux-policy-variables-check-4b59749'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 5
+        env:
+            CANDIDATE_COMMIT: '4b59749e3c3e3dc504ebdf0271349509853bd640'
+            CANDIDATE_TREE: 'c05f124007c5668bbc13ff59b92d1cb022c6c96e'
+            APPROVED_POLICY_SHA256: '9742b0e82f7966afbd1043f818d79ffe150b11fa02dce8ec724f474c4df903bd'
+            APPROVED_POLICY_BYTES: '9001'
+            REVIEWED_POLICY_CARRIER: '7a3e05b889085985bf506e821628ea16aff4d636'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.CANDIDATE_COMMIT }}
+                  persist-credentials: false
+            - name: Confirm the candidate and recover the reviewed file for comparison
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+                  [[ "$REVIEWED_POLICY_CARRIER" =~ ^[0-9a-f]{40}$ ]]
+                  [[ "$APPROVED_POLICY_SHA256" =~ ^[0-9a-f]{64}$ ]]
+                  [[ "$APPROVED_POLICY_BYTES" =~ ^[1-9][0-9]*$ ]]
+                  approved="$RUNNER_TEMP/hub-reviewed-policy.json"
+                  policy_url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$REVIEWED_POLICY_CARRIER/.github/v060-linux-fast-reviewed-candidate.b64"
+                  curl --fail --silent --show-error --max-time 30 "$policy_url" | base64 --decode > "$approved"
+                  test "$(wc -c < "$approved")" = "$APPROVED_POLICY_BYTES"
+                  digest=$(sha256sum < "$approved")
+                  test "${digest%% *}" = "$APPROVED_POLICY_SHA256"
+                  approved_text=$(cat "$approved")
+                  printf '::add-mask::%s\n' "${approved_text//%/%25}"
+            - name: Verify the exact bytes visible in repository Actions Variables
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if [[ "$HUB_MEMORY_POLICY_SHA256" != "$APPROVED_POLICY_SHA256" ]]; then
+                      echo 'The SHA-256 variable does not match the approved digest.' >&2
+                      exit 1
+                  fi
+                  if ! cmp -s "$RUNNER_TEMP/hub-reviewed-policy.json" <(printf '%s' "$HUB_MEMORY_POLICY_JSON"); then
+                      echo 'The policy JSON variable does not match the approved UTF-8 bytes.' >&2
+                      exit 1
+                  fi
+                  printf 'Verified %s policy bytes and SHA-256 %s for candidate %s.\n' \
+                      "$APPROVED_POLICY_BYTES" "$APPROVED_POLICY_SHA256" "$CANDIDATE_COMMIT"
