@@ -1,11 +1,12 @@
-name: Observe exact f33 Mac app process retirement
+name: Observe exact f33 Mac app retirement from launch boundary
 
 on:
     push:
-        branches: [ci/v060-macos-eslogger-app-f33f464]
+        branches: [ci/v060-macos-eslogger-app-anchored-f33f464]
         paths:
             - .github/workflows/v060-macos-eslogger-app.yml
             - scripts/ci/macos-eslogger-app.py
+            - scripts/ci/macos-eslogger-launch-anchor.mjs
 
 permissions:
     contents: read
@@ -39,7 +40,7 @@ jobs:
             - name: Check diagnostic source
               run: |
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = d5fd3fd330fd056b95b7b2f9a1a254c0efdde4ec
+                  test "$(git rev-parse 'HEAD^')" = 7c2e0c098b39627138a3685bbee27afbacc19896
             - uses: actions/checkout@v6
               with:
                   ref: ${{ env.HUB_MAC_CANDIDATE_COMMIT }}
@@ -54,7 +55,7 @@ jobs:
                   source-sha: ${{ env.HUB_MAC_CANDIDATE_COMMIT }}
                   installer-observation-only: 'true'
             - name: Observe the supported offline install, launch, and quit witness
-              timeout-minutes: 6
+              timeout-minutes: 7
               run: python3 -I -B scripts/ci/macos-eslogger-app.py
             - name: Retain only source-bound Mac witness and bounded process observations
               if: ${{ !cancelled() && steps.package.outcome == 'success' }}

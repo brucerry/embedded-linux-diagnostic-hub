@@ -83,8 +83,8 @@ def same_instance(first, second):
 
 
 class ProcessEvents:
-    def __init__(self, fd, output):
-        self.stream = BoundedLines(fd, 512 * 1024, 24 * 1024 * 1024)
+    def __init__(self, fd, output, total_limit):
+        self.stream = BoundedLines(fd, 512 * 1024, total_limit)
         self.output = output
         self.previous = None
         self.roles = {}
@@ -289,7 +289,7 @@ def exercise_family(events, result):
         fixture.wait(timeout=4)
 
 
-def probe(result, exercise=exercise_family):
+def probe(result, exercise=exercise_family, total_limit=24 * 1024 * 1024):
     sudo = subprocess.run([SUDO, '-n', '--', TRUE], env=CHILD_ENV, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
     require(sudo.returncode == 0, 'passwordless-sudo-unavailable')
@@ -298,14 +298,18 @@ def probe(result, exercise=exercise_family):
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    events = ProcessEvents(observer.stdout.fileno(), result)
+    events = ProcessEvents(observer.stdout.fileno(), result, total_limit)
     result['events'] = events.records
+    started = time.monotonic()
     try:
         hear_ready(events)
         result['observerReady'] = True
-        exercise(events, result)
+        observed = exercise(events, result)
         require(observer.poll() is None, 'observer-ended-before-shutdown')
+        return observed
     finally:
+        result['streamBytesRead'] = events.stream.total
+        result['observerElapsedMs'] = int((time.monotonic() - started) * 1000)
         observer.terminate()
         try:
             observer.wait(timeout=4)

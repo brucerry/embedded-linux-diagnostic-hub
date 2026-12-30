@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import runpy
+import select
 import shutil
 import signal
 import stat
@@ -21,7 +22,8 @@ pulse, probe = SUPPORT['pulse'], SUPPORT['probe']
 CANDIDATE = 'f33f464ee337ca154630480a07977384198769ce'
 APP = ('Applications with spaces', 'Diagnostic Hub.app')
 EXE = ('Contents', 'MacOS', 'Diagnostic Hub')
-BRANCH = 'ci/v060-macos-eslogger-app-f33f464'
+BRANCH = 'ci/v060-macos-eslogger-app-anchored-f33f464'
+APP_STREAM_LIMIT = 384 * 1024 * 1024
 
 
 def present_pid(process):
@@ -217,9 +219,9 @@ def witness_bindings(lineage, candidate, result, retention, tree):
     }
 
 
-def read_until(events, pending, deadline):
+def read_until(events, pending, deadline, timeout='app-observation-timeout'):
     while pending():
-        require(time.monotonic() < deadline, 'app-observation-timeout')
+        require(time.monotonic() < deadline, timeout)
         try:
             events.read(min(deadline, time.monotonic() + 0.25))
         except Refusal as error:
@@ -227,21 +229,48 @@ def read_until(events, pending, deadline):
                 raise
 
 
-def require_absence(pids):
+def require_absence(events, pids):
     pending = set(pids)
-    deadline = time.monotonic() + 3
-    while pending and time.monotonic() < deadline:
+
+    def still_present():
         for pid in tuple(pending):
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
                 pending.remove(pid)
-        if pending:
-            time.sleep(0.02)
-    require(not pending, 'app-process-id-still-present')
+        return bool(pending)
+
+    read_until(events, still_present, time.monotonic() + 3, 'app-process-id-still-present')
 
 
-def exercise(events, result, candidate, retention, tree):
+def observe_running_smoke(events, result, fixture_root, smoke, arm):
+    result['appEvents'] = []
+    lineage = AppLineage(fixture_root, smoke.pid, result['appEvents'])
+    events.observe = lineage.observe
+    pulse(events, 'before-installed-app-launch')
+    require(arm.write(b'A') == 1, 'cannot-release-mac-launch-anchor')
+    arm.close()
+    result['launchAnchorAcknowledged'] = True
+    read_until(events, lambda: smoke.poll() is None, time.monotonic() + 190)
+    require(smoke.returncode == 0, 'frozen-offline-witness-failed')
+    read_until(events, lambda: bool(lineage.active), time.monotonic() + 6)
+    pulse(events, 'after-witness-quit')
+    require(lineage.root_exit is not None and not lineage.active and len(lineage.process_ids) > 1,
+            'incomplete-app-lineage')
+    retired = set(lineage.process_ids)
+    require_absence(events, retired)
+    pulse(events, 'after-app-process-absence')
+    require(not lineage.active and lineage.process_ids == retired, 'late-app-descendant-after-absence')
+    result['allObservedAppProcessIdsAbsent'] = True
+    return lineage
+
+
+def await_launch_marker(marker, timeout=150):
+    require(select.select([marker], [], [], timeout)[0], 'mac-launch-marker-timeout')
+    require(marker.read(1) == b'R', 'mac-launch-marker-missing')
+
+
+def exercise(result, candidate, retention, tree):
     fixture_root = Path(tempfile.mkdtemp(prefix='eslogger-app.', dir=os.environ['TMPDIR'])).resolve()
     node = shutil.which('node')
     require(node is not None, 'native-node-unavailable')
@@ -251,28 +280,32 @@ def exercise(events, result, candidate, retention, tree):
         'HUB_MAC_BUSY_WITNESS': '1', 'GITHUB_SHA': CANDIDATE,
         'GITHUB_RUN_ID': result['runId'], 'GITHUB_RUN_ATTEMPT': result['runAttempt'],
     }
-    pulse(events, 'before-installed-app-launch')
-    result['appEvents'] = []
-    smoke = subprocess.Popen([node, '--import', 'tsx', 'tests/macos-installer-smoke.mjs'],
-                             cwd=candidate, env=launch_env, stdin=subprocess.DEVNULL,
-                             start_new_session=True)
-    lineage = AppLineage(fixture_root, smoke.pid, result['appEvents'])
-    events.observe = lineage.observe
-    try:
-        read_until(events, lambda: smoke.poll() is None, time.monotonic() + 230)
-        require(smoke.returncode == 0, 'frozen-offline-witness-failed')
-        read_until(events, lambda: bool(lineage.active), time.monotonic() + 6)
-        pulse(events, 'after-witness-quit')
-        witness_bindings(lineage, candidate, result, retention, tree)
-        retired = set(lineage.process_ids)
-        require_absence(retired)
-        pulse(events, 'after-app-process-absence')
-        require(not lineage.active and lineage.process_ids == retired, 'late-app-descendant-after-absence')
-        result['allObservedAppProcessIdsAbsent'] = True
-    finally:
-        if smoke.poll() is None:
-            os.killpg(smoke.pid, signal.SIGTERM)
-            smoke.wait(timeout=4)
+    marker_read, marker_write = os.pipe()
+    arm_read, arm_write = os.pipe()
+    anchor = Path(__file__).resolve().with_name('macos-eslogger-launch-anchor.mjs')
+    command = [node, '--import', 'tsx', '--import', str(anchor), 'tests/macos-installer-smoke.mjs']
+    with (os.fdopen(marker_read, 'rb', buffering=0) as marker,
+          os.fdopen(marker_write, 'wb', buffering=0) as marker_child,
+          os.fdopen(arm_read, 'rb', buffering=0) as arm_child,
+          os.fdopen(arm_write, 'wb', buffering=0) as arm):
+        launch_env['HUB_MAC_ANCHOR_READY_FD'] = str(marker_child.fileno())
+        launch_env['HUB_MAC_ANCHOR_ARMED_FD'] = str(arm_child.fileno())
+        smoke = subprocess.Popen(command, cwd=candidate, env=launch_env, stdin=subprocess.DEVNULL,
+                                 start_new_session=True, pass_fds=(marker_child.fileno(), arm_child.fileno()))
+        marker_child.close()
+        arm_child.close()
+        try:
+            await_launch_marker(marker)
+            marker.close()
+            result['launchAnchorReached'] = True
+            lineage = probe(result, lambda events, payload: observe_running_smoke(
+                events, payload, fixture_root, smoke, arm,
+            ), APP_STREAM_LIMIT)
+            witness_bindings(lineage, candidate, result, retention, tree)
+        finally:
+            if smoke.poll() is None:
+                os.killpg(smoke.pid, signal.SIGTERM)
+                smoke.wait(timeout=4)
 
 
 def main():
@@ -296,7 +329,7 @@ def main():
         commit, tree = git.stdout.splitlines()
         require(commit == CANDIDATE, 'wrong-mac-app-source')
         result['sourceTree'] = tree
-        probe(result, lambda events, _: exercise(events, result, candidate, retention, tree))
+        exercise(result, candidate, retention, tree)
         result['status'] = 'installed-app-processes-observed-retired'
     except Refusal as error:
         result['status'] = str(error)
