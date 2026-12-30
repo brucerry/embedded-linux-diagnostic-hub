@@ -48,6 +48,7 @@ import { _electron, expect } from '@playwright/test';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
 import { UpdateReports } from '../../electron/update-reports.ts';
+import { parseReport } from '../../shared/report.ts';
 import { demoSnapshot } from '../../tests/fixtures/snapshots.ts';
 import type {} from '../../shared/types.ts';
 
@@ -55,6 +56,67 @@ const digest = (bytes: Buffer) => ({
     bytes: bytes.length,
     sha256: createHash('sha256').update(bytes).digest('hex'),
 });
+const frozenCommit = 'f33f464ee337ca154630480a07977384198769ce';
+const frozenTree = 'c1bf6acdce3472f6ccb89240edd70b986d13d7b6';
+const folderTar = 'Diagnostic-Hub-linux-x64.tar.gz';
+
+async function selectedFolderPreservationInput(expectedDigest: string) {
+    assert.match(expectedDigest, /^[a-f0-9]{64}$/);
+    const release = path.resolve('release');
+    assert.equal(await realpath(release), release);
+    const bytes = await readBoundedReceiptBytes(
+        path.join(release, 'linux-folder-preservation-input.json'),
+        65536,
+    );
+    assert.equal(digest(bytes).sha256, expectedDigest);
+    const binding = JSON.parse(bytes.toString('utf8'));
+    assert.equal(binding.schemaVersion, 1);
+    assert.equal(binding.kind, 'frozen-linux-folder-actions-input');
+    assert.equal(binding.sourceCommit, frozenCommit);
+    assert.equal(binding.sourceTree, frozenTree);
+    assert.equal(binding.runId, '52691382719');
+    assert.equal(binding.runAttempt, '1');
+    assert.equal(binding.jobId, '163068728091');
+    assert.equal(binding.workflowSHA, 'f4ee731af809c0953a2862529531486f4f4f25f3');
+    assert.ok(Number.isSafeInteger(binding.githubArtifact.id) && binding.githubArtifact.id > 0);
+    assert.match(binding.githubArtifact.sha256, /^[a-f0-9]{64}$/);
+    const current = { name: folderTar, ...(await artifactDigest(path.join(release, folderTar))) };
+    assert.deepEqual(binding.package, current);
+    for (const [name, maximum, sha256] of [
+        ['linux-build-info.json', 65536, binding.buildInfoSHA256],
+        [folderTar + '.sha256', 256, binding.checksumSHA256],
+    ] as const) {
+        const actual = await readBoundedReceiptBytes(path.join(release, name), maximum);
+        assert.equal(digest(actual).sha256, sha256);
+    }
+    return { binding, bytes };
+}
+
+async function seedProfileFiles(profile: string) {
+    assert.equal(await realpath(profile), profile);
+    const knownHosts = path.join(profile, 'known-hosts.json');
+    await writeFile(
+        knownHosts,
+        JSON.stringify({ 'example.invalid:22': 'SHA256:' + 'A'.repeat(43) }),
+        {
+            flag: 'wx',
+            mode: 0o600,
+        },
+    );
+    const reports = path.join(profile, 'update-reports');
+    const backup = await new UpdateReports(reports).save('preserve', demoSnapshot());
+    assert.ok(backup);
+    const updateReport = path.join(reports, 'report-' + backup.id + '.json');
+    return async () => {
+        assert.equal(await realpath(knownHosts), knownHosts);
+        assert.equal(await realpath(updateReport), updateReport);
+        const trust = await readBoundedReceiptBytes(knownHosts, 8192);
+        const report = await readBoundedReceiptBytes(updateReport, 4 * 1024 ** 2);
+        parseReport(report.toString('utf8'));
+        return { knownHosts: digest(trust), updateReport: digest(report) };
+    };
+}
+
 async function artifactDigest(file: string, allowEmpty = false) {
     assert.equal(await realpath(file), file);
     const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -271,12 +333,21 @@ async function main() {
     assert.equal(process.arch, 'x64');
     const uid = process.getuid!();
     assert.ok(uid > 0 && uid === process.geteuid!());
-    const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    assert.match(sourceCommit, /^[a-f0-9]{40}$/);
-    assert.equal(sourceCommit, process.env.GITHUB_SHA);
-    const sourceTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
+    const observerCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.match(observerCommit, /^[a-f0-9]{40}$/);
+    assert.equal(observerCommit, process.env.GITHUB_SHA);
+    const observerTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
         encoding: 'utf8',
     }).trim();
+    const preservationDigest = process.env.HUB_FOLDER_PRESERVATION_INPUT_SHA256;
+    assert.ok(preservationDigest === undefined || repairOnly || updateOnly);
+    const preservation =
+        preservationDigest === undefined
+            ? undefined
+            : await selectedFolderPreservationInput(preservationDigest);
+    // The selected Actions upload binds the package source separately from the observer checkout.
+    const sourceCommit = preservation?.binding.sourceCommit ?? observerCommit;
+    const sourceTree = preservation?.binding.sourceTree ?? observerTree;
     const runId = process.env.GITHUB_RUN_ID!,
         runAttempt = process.env.GITHUB_RUN_ATTEMPT!;
     assert.match(runId, /^[1-9][0-9]*$/);
@@ -286,7 +357,7 @@ async function main() {
     if (updateOnly) assert.equal(stockVersion, '0.6.0');
     const home = await mkdtemp(path.join(await realpath(homedir()), '.hub-package-'));
     await chmod(home, 0o700);
-    const asset = 'Diagnostic-Hub-linux-x64.tar.gz';
+    const asset = folderTar;
     async function prepareInput(original: string, version: string, label: 'initial' | 'successor') {
         const archiveDirectory = path.join(home, label + '-package-input');
         await mkdir(archiveDirectory, { mode: 0o700 });
@@ -546,9 +617,60 @@ async function main() {
     const marker = path.join(profile, 'keep');
     await writeFile(marker, 'profile sentinel', { flag: 'wx', mode: 0o600 });
     const profileBefore = digest(await readFile(marker));
+    const observeProfileFiles = preservation ? await seedProfileFiles(profile) : undefined;
+    const preservedFilesBefore = await observeProfileFiles?.();
+    async function preserveSwapFiles(
+        operation: 'repair' | 'update-distinct-version',
+        afterVersion: string,
+        candidateArchive: { name: string; bytes: number; sha256: string },
+    ) {
+        if (!preservation) return;
+        assert.ok(observeProfileFiles && preservedFilesBefore);
+        assert.deepEqual(candidateArchive, preservation.binding.package);
+        const filesAfter = await observeProfileFiles();
+        assert.deepEqual(filesAfter, preservedFilesBefore);
+        const casePath = 'cases/linux-folder/' + operation + '.json';
+        const caseBytes = await readBoundedReceiptBytes(
+            path.join(evidenceRoot, casePath),
+            128 * 1024,
+        );
+        const serviceBinding = 'linux-folder-preservation-input.json';
+        await writeFile(path.join(evidenceRoot, serviceBinding), preservation.bytes, {
+            flag: 'wx',
+            mode: 0o600,
+        });
+        await writeFile(
+            path.join(evidenceRoot, 'linux-folder-profile-swap-diagnostic.json'),
+            JSON.stringify({
+                schemaVersion: 1,
+                kind: 'linux-folder-profile-swap-diagnostic',
+                operation,
+                sourceCommit,
+                sourceTree,
+                observerCommit,
+                observerTree,
+                runId,
+                runAttempt,
+                lane: 'linux-x64',
+                candidateArchive,
+                beforeVersion: version,
+                afterVersion,
+                predecessorArchive: archiveInput,
+                profileFixture: 'synthetic-known-hosts-and-production-update-report-writer',
+                filesBefore: preservedFilesBefore,
+                filesAfter,
+                caseEvidence: { path: casePath, ...digest(caseBytes) },
+                serviceBinding: { path: serviceBinding, ...digest(preservation.bytes) },
+                releaseAcceptance: false,
+            }) + '\n',
+            { flag: 'wx', mode: 0o600 },
+        );
+    }
     if (updateOnly) {
         const choice = path.resolve('release', asset);
         const next = await prepareInput(choice, stockVersion, 'successor');
+        if (preservation)
+            assert.deepEqual({ name: asset, ...next.archive }, preservation.binding.package);
         assert.notDeepEqual(next.archive, archive);
         assert.ok(next.prepared.descriptor);
         const descriptor = await readFile(path.join(next.outputRoot, SETUP_PAYLOAD));
@@ -725,6 +847,7 @@ async function main() {
                 readBoundedReceiptBytes(path.join(evidenceRoot, relative), maximum),
         );
         await mainCase(evidenceRoot, selected, 'update-distinct-version', observation);
+        await preserveSwapFiles('update-distinct-version', stockVersion, finalArchive);
         await writeFile(
             path.join(evidenceRoot, 'linux-folder-distinct-version-diagnostic.json'),
             JSON.stringify({
@@ -871,6 +994,7 @@ async function main() {
                 profileSentinelAfter: await artifactDigest(marker),
             },
         });
+        await preserveSwapFiles('repair', version, archiveInput);
         return; // Distinct fixture: no damage, cleanup, Finalize, or app launch is claimed.
     }
     if (recoveryOnly) {
@@ -954,23 +1078,7 @@ async function main() {
         .filter((line) => line.includes(':'))
         .map((line) => line.split(':')[0].trim());
     assert.deepEqual(devices, ['lo']);
-    const knownHosts = path.join(profile, 'known-hosts.json');
-    await writeFile(
-        knownHosts,
-        JSON.stringify({ 'example.invalid:22': 'SHA256:' + 'A'.repeat(43) }),
-        {
-            flag: 'wx',
-            mode: 0o600,
-        },
-    );
-    const reports = path.join(profile, 'update-reports');
-    const backup = await new UpdateReports(reports).save('preserve', demoSnapshot());
-    assert.ok(backup);
-    const updateReport = path.join(reports, 'report-' + backup.id + '.json');
-    const profileFiles = async () => ({
-        knownHosts: await artifactDigest(knownHosts),
-        updateReport: await artifactDigest(updateReport),
-    });
+    const profileFiles = await seedProfileFiles(profile);
     const profileFilesBefore = await profileFiles();
     const launcher = path.join(installed, 'app/AppRun');
     assert.equal(await realpath(launcher), launcher);
