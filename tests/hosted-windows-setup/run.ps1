@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-recovery-finish' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-4b59749-staged-lifecycle' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -9,26 +9,44 @@ $witness=$env:HUB_WINDOWS_WITNESS
 if ($witness -cnotin @('busy','repair','recovery')) { throw 'Unsupported native witness.' }
 Add-Type -LiteralPath "$PWD/tests/hosted-windows-standard-downloader/TargetToken.cs"
 $name='Diagnostic-Hub-Windows-x64-Setup.exe'
-$version=(Get-Content -LiteralPath "$PWD/package.json" -Raw | ConvertFrom-Json).version
-$tree=(& git rev-parse 'HEAD^{tree}').Trim()
-if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Source tree unavailable.' }
+$controllerTree=(& git rev-parse 'HEAD^{tree}').Trim()
+if ($LASTEXITCODE -ne 0 -or $controllerTree -cnotmatch '^[a-f0-9]{40}$') { throw 'Observer source tree unavailable.' }
+$productCheckout=Join-Path $env:HUB_COMPILE_ROOT 'product'
+$commit=(& git -C $productCheckout rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[a-f0-9]{40}$' -or $commit -cne $env:HUB_WINDOWS_SETUP_COMMIT) {
+    throw 'Product source mismatch.'
+}
+$tree=(& git -C $productCheckout rev-parse 'HEAD^{tree}').Trim()
+if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$' -or $tree -cne $env:HUB_WINDOWS_SETUP_TREE) {
+    throw 'Product source tree mismatch.'
+}
+$package=& git -C $productCheckout show 'HEAD:package.json'
+if ($LASTEXITCODE -ne 0) { throw 'Product manifest unavailable.' }
+$version=(($package -join "`n") | ConvertFrom-Json).version
+if ($version -cne '0.6.0') { throw 'Product version mismatch.' }
 # Probe uses package-shaped sentinels and never stages or invokes Setup.
 $setupSha='0'*64; $size='1'; $addonSha='1'*64
 $mode=if($ProbeOnly){'probe'}else{'setup'}
 if (-not $ProbeOnly) {
-    $archive=Get-Item -LiteralPath "$PWD/release/$name"
+    $archive=Get-Item -LiteralPath "$PWD/release/$name" -Force
+    $descriptor=Get-Item -LiteralPath "$($archive.FullName).info.json" -Force
+    if ($archive.PSIsContainer -or ($archive.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $archive.Length -le 0 -or $archive.Length -gt 268435456 -or
+        $descriptor.PSIsContainer -or ($descriptor.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $descriptor.Length -le 0 -or $descriptor.Length -gt 16384) { throw 'Frozen Setup inputs unavailable.' }
     $setupSha=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     $size=[string]$archive.Length
-    $info=Get-Content -LiteralPath "$($archive.FullName).info.json" -Raw | ConvertFrom-Json
-    if ($info.sha256 -cne $setupSha -or $info.bytes -ne $archive.Length -or
-        $info.commit -cne $env:GITHUB_SHA -or $info.version -cne $version) { throw 'Exact source/package mismatch.' }
+    $info=Get-Content -LiteralPath $descriptor.FullName -Raw | ConvertFrom-Json
+    if ($setupSha -cne $env:HUB_WINDOWS_SETUP_SHA256 -or $info.sha256 -cne $setupSha -or
+        $info.bytes -ne $archive.Length -or $info.commit -cne $commit -or $info.version -cne $version -or
+        $info.payloadManifestSHA256 -cne $env:HUB_WINDOWS_PAYLOAD_SHA256) { throw 'Exact source/package mismatch.' }
     $addon="$env:HUB_COMPILE_ROOT/build/windows_installer_authority.node"
     $addonSha=(Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 $compile=Get-Content -LiteralPath "$env:HUB_COMPILE_ROOT/source-identity.json" -Raw | ConvertFrom-Json
 $selected=$compile.nodeExecutable
 $declared=[IO.Path]::GetFullPath((Join-Path $env:RUNNER_TOOL_CACHE 'node/24.22.0/x64/node.exe'))
-if ($compile.sourceCommit -cne $env:GITHUB_SHA -or $compile.sourceTree -cne $tree -or
+if ($compile.sourceCommit -cne $env:GITHUB_SHA -or $compile.sourceTree -cne $controllerTree -or
     $compile.selectedNode -cne 'v24.22.0' -or $selected.platform -cne 'win32' -or
     $selected.arch -cne 'x64' -or [string]$selected.path -ine $declared -or
     $selected.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Missing exact compile-time Node identity.' }
@@ -116,7 +134,7 @@ try {
         $addonSha -cnotmatch '^[a-f0-9]{64}$' -or $size -cnotmatch '^[1-9][0-9]{0,10}$' -or
         $version -cnotmatch '^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$') { throw 'Invalid staged setup config.' }
     $configPath=Join-Path $root 'setup-input.json'
-    $configJSON=([ordered]@{Commit=$env:GITHUB_SHA;Tree=$tree;Run=$env:GITHUB_RUN_ID;
+    $configJSON=([ordered]@{Commit=$commit;Tree=$tree;Run=$env:GITHUB_RUN_ID;
         SetupSha=$setupSha;SetupBytes=$size;AddonSha=$addonSha;Version=$version;Mode=$mode;Witness=$witness} | ConvertTo-Json -Compress)
     $configBytes=[Text.Encoding]::ASCII.GetBytes($configJSON)
     $configHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($configBytes))
