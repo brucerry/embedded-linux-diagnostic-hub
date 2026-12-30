@@ -1,0 +1,55 @@
+name: Collect native macOS installer evidence for independent review
+description: Verify an already-staged Mac ZIP and retain same-run installer and retirement evidence
+inputs:
+    source-dir:
+        description:
+            Exact f33 source checkout with locked dependencies and staged files under release
+        required: true
+    observer-dir:
+        description: Unmodified e38108c observer checkout
+        required: true
+    output-dir:
+        description: Fresh directory for review evidence
+        required: true
+runs:
+    using: composite
+    steps:
+        - name: Bind the staged package, observer runtime and Actions context
+          shell: bash
+          env:
+              HUB_REVIEW_SOURCE: ${{ inputs.source-dir }}
+              HUB_REVIEW_OUTPUT: ${{ inputs.output-dir }}
+          run: |
+              set -euo pipefail
+              umask 077
+              mkdir "$HUB_REVIEW_OUTPUT"
+              node --import tsx "$GITHUB_ACTION_PATH/../../../scripts/ci/macos-installer-review-input.mjs" \
+                  select "$HUB_REVIEW_SOURCE" "$HUB_REVIEW_OUTPUT"
+        - name: Observe the already-staged installed app from before launch through exit
+          shell: bash
+          env:
+              HUB_REVIEW_SOURCE: ${{ inputs.source-dir }}
+              HUB_REVIEW_OBSERVER: ${{ inputs.observer-dir }}
+              HUB_REVIEW_OUTPUT: ${{ inputs.output-dir }}
+          run: |
+              set -euo pipefail
+              evidence="$(mktemp -d "$RUNNER_TEMP/hub-mac-review-es.XXXXXXXX")"
+              printf 'HUB_MAC_REVIEW_RETIREMENT=%s\n' "$evidence" >> "$GITHUB_ENV"
+              python3 -I -B "$GITHUB_ACTION_PATH/../../../scripts/ci/run-macos-installer-review-retirement.py" \
+                  "$HUB_REVIEW_SOURCE" "$HUB_REVIEW_OBSERVER" "$evidence"
+        - name: Observe all nine native installer cases against the same staged ZIP
+          shell: bash
+          working-directory: ${{ inputs.source-dir }}
+          run: |
+              set -euo pipefail
+              GITHUB_WORKSPACE="$PWD" GITHUB_SHA=f33f464ee337ca154630480a07977384198769ce \
+                  node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+        - name: Verify retained observations and assemble independent review inputs
+          shell: bash
+          env:
+              HUB_REVIEW_SOURCE: ${{ inputs.source-dir }}
+              HUB_REVIEW_OUTPUT: ${{ inputs.output-dir }}
+          run: |
+              set -euo pipefail
+              node --import tsx "$GITHUB_ACTION_PATH/../../../scripts/ci/macos-installer-review-input.mjs" \
+                  collect "$HUB_REVIEW_SOURCE" "$HUB_REVIEW_OUTPUT" "$HUB_MAC_REVIEW_RETIREMENT"

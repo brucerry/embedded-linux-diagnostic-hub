@@ -1,0 +1,69 @@
+name: Collect same-run Mac installer inputs for independent review
+
+on:
+    push:
+        branches: [ci/v060-macos-installer-review-input]
+
+permissions:
+    contents: read
+
+jobs:
+    observe:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 50
+        env:
+            HUB_MAC_REVIEW_SOURCE: f33f464ee337ca154630480a07977384198769ce
+            HUB_MAC_REVIEW_OBSERVER: e38108c0a0aa3b86d1a9ae914bcbd786b43a957c
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Check the isolated review input producer
+              run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse 'HEAD^')" = "$HUB_MAC_REVIEW_SOURCE"
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.HUB_MAC_REVIEW_SOURCE }}
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.HUB_MAC_REVIEW_OBSERVER }}
+                  path: observer
+                  persist-credentials: false
+            - uses: ./candidate/.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-dir: candidate
+                  source-sha: ${{ env.HUB_MAC_REVIEW_SOURCE }}
+                  installer-observation-only: 'true'
+            - name: Install the review importer dependencies
+              run: npm ci --ignore-scripts --no-audit --no-fund
+            - uses: ./.github/actions/macos-installer-review-input
+              with:
+                  source-dir: ${{ github.workspace }}/candidate
+                  observer-dir: ${{ github.workspace }}/observer
+                  output-dir: ${{ runner.temp }}/hub-mac-installer-review
+            - name: Retain the bounded inputs for independent review
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-installer-review-input-darwin-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/hub-mac-installer-review/
+                  if-no-files-found: error
+                  retention-days: 7
