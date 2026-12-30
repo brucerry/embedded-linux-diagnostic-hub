@@ -1,0 +1,51 @@
+name: Probe hosted Mac process event coverage
+
+on:
+    push:
+        branches: [ci/v060-macos-eslogger-capability-f33f464]
+        paths:
+            - .github/workflows/v060-macos-eslogger-capability.yml
+            - scripts/ci/macos-eslogger-capability.py
+
+permissions:
+    contents: read
+
+jobs:
+    observe:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x86_64
+                    - runner: macos-15
+                      arch: arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Check diagnostic source and architecture
+              env:
+                  HUB_MAC_CAPABILITY_ARCH: ${{ matrix.arch }}
+              run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse 'HEAD^')" = f33f464ee337ca154630480a07977384198769ce
+                  test "$(uname -m)" = "$HUB_MAC_CAPABILITY_ARCH"
+                  sw_vers
+            - name: Observe a controlled descendant created after its ancestor exits
+              run: python3 -I -B scripts/ci/macos-eslogger-capability.py
+            - name: Retain bounded control observations
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-eslogger-capability-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/hub-macos-eslogger-capability.json
+                  if-no-files-found: error
+                  retention-days: 7
