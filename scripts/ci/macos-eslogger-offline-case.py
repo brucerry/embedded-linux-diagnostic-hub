@@ -18,7 +18,7 @@ require, Refusal = helpers['require'], helpers['Refusal']
 pulse, probe = helpers['pulse'], helpers['probe']
 source, tree = helpers['CANDIDATE'], helpers['CANDIDATE_TREE']
 case_id = 'macos-bundle:offline-launch'
-branch = 'ci/v060-macos-offline-process-tree-4b59749'
+branch = 'ci/v060-macos-offline-process-retake-4b59749'
 case_path = 'offline-launch/Applications/Diagnostic Hub.app'
 
 
