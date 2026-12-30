@@ -1,0 +1,96 @@
+name: Observe the exact 4b59749 staged native runtimes
+
+on:
+    push:
+        branches: [ci/v060-staged-native-runtime-4b59749]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    runtime:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: windows-latest
+                      lane: win32-x64
+                    - runner: ubuntu-22.04
+                      lane: linux-x64
+                    - runner: macos-15-intel
+                      lane: darwin-x64
+                    - runner: macos-15
+                      lane: darwin-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 25
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: 4b59749e3c3e3dc504ebdf0271349509853bd640
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.12'
+            - name: Verify the observer and frozen source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = a00eb72dffd9888b840129d567e57148176d38b0
+                  test "$(git -C candidate rev-parse HEAD)" = 4b59749e3c3e3dc504ebdf0271349509853bd640
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = c05f124007c5668bbc13ff59b92d1cb022c6c96e
+            - name: Rehash and stage the selected packages
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              working-directory: candidate
+              shell: bash
+              run: python -I -B ../scripts/ci/read-frozen-staged-input.py "$LANE" "$RUNNER_TEMP/staged-native-custody.json" release
+            - name: Install the locked observer dependencies
+              working-directory: candidate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Prepare Linux desktop display
+              if: matrix.lane == 'linux-x64'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  command -v xvfb-run
+                  command -v xauth
+            - name: Read running Linux artifact identities with the native sandbox
+              if: matrix.lane == 'linux-x64'
+              working-directory: candidate
+              shell: bash
+              run: xvfb-run -a node ../scripts/ci/read-frozen-native-runtime.mjs
+            - name: Read the running Windows or installed Mac artifact identity
+              if: matrix.lane != 'linux-x64'
+              working-directory: candidate
+              shell: bash
+              run: node ../scripts/ci/read-frozen-native-runtime.mjs
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: staged-native-runtime-${{ matrix.lane }}
+                  path: |
+                      ${{ runner.temp }}/staged-native-custody.json
+                      ${{ runner.temp }}/staged-native-observation/
+                  if-no-files-found: warn
+                  retention-days: 14
