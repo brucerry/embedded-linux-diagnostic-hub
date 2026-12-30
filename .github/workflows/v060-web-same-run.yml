@@ -1,0 +1,144 @@
+name: Observe the same-run Web package from frozen f33
+
+on:
+    push:
+        branches: [ci/v060-web-same-run-f33]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE_SOURCE: f33f464ee337ca154630480a07977384198769ce
+    CANDIDATE_TREE: c1bf6acdce3472f6ccb89240edd70b986d13d7b6
+
+jobs:
+    build:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-latest
+        timeout-minutes: 28
+        defaults:
+            run:
+                working-directory: candidate
+        outputs:
+            web_package_id: ${{ steps.web_package.outputs.artifact-id }}
+            web_package_digest: ${{ steps.web_package.outputs.artifact-digest }}
+            web_build_id: ${{ steps.web_build.outputs.artifact-id }}
+            web_build_digest: ${{ steps.web_build.outputs.artifact-digest }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE_SOURCE }}
+                  path: candidate
+                  persist-credentials: false
+            - name: Verify the exact frozen Web build source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: npx playwright install --with-deps chromium firefox webkit
+            - run: npm run test:portability
+            - run: npm run checksums
+            - name: Record the Web archive produced and tested from the frozen checkout
+              run: node "$GITHUB_WORKSPACE/scripts/ci/stock-web-handoff.mjs" record
+            - uses: actions/upload-artifact@v4
+              id: web_build
+              with:
+                  name: web-portability-evidence
+                  path: |
+                      candidate/test-results/web-portability.json
+                      candidate/test-results/stock-web-build.json
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v4
+              id: web_package
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: |
+                      candidate/release/Diagnostic-Hub-Web-0.6.0.zip
+                      candidate/release/Diagnostic-Hub-Web-0.6.0.zip.sha256
+                  if-no-files-found: error
+
+    observe:
+        needs: build
+        runs-on: ubuntu-22.04
+        timeout-minutes: 20
+        env:
+            HUB_WEB_PACKAGE_ID: ${{ needs.build.outputs.web_package_id }}
+            HUB_WEB_PACKAGE_DIGEST: ${{ needs.build.outputs.web_package_digest }}
+            HUB_WEB_BUILD_ID: ${{ needs.build.outputs.web_build_id }}
+            HUB_WEB_BUILD_DIGEST: ${{ needs.build.outputs.web_build_digest }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run:
+                  node --test tests/same-run-stock-web.test.mjs
+                  tests/linux-web-namespace-retirement.test.mjs
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: ${{ needs.build.outputs.web_package_id }}
+                  path: validation/stock-web-handoff/package
+                  merge-multiple: true
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: ${{ needs.build.outputs.web_build_id }}
+                  path: validation/stock-web-handoff/build
+                  merge-multiple: true
+            - name: Verify the same-run carrier ZIPs and frozen Web archive
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  for role in package build; do
+                      case "$role" in
+                          package) id="$HUB_WEB_PACKAGE_ID" ;;
+                          build) id="$HUB_WEB_BUILD_ID" ;;
+                      esac
+                      [[ "$id" =~ ^[1-9][0-9]*$ ]]
+                      carrier="validation/stock-web-handoff/$role-carrier.zip"
+                      timeout 30s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+                          2>/dev/null | head -c 2097153 > "$carrier"
+                      test "$(wc -c < "$carrier")" -le 2097152
+                  done
+                  node scripts/ci/stock-web-handoff.mjs select
+            - name: Install the locked browser engines and their runtime libraries
+              run: |
+                  export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/stock-web-playwright"
+                  printf '%s\n' "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+                  npx playwright install --with-deps chromium firefox webkit
+            - name: Observe Chromium startup and private namespace retirement
+              timeout-minutes: 3
+              run: bash scripts/ci/observe-stock-web-upload.sh chromium
+            - name: Observe Firefox startup and private namespace retirement
+              timeout-minutes: 3
+              run: bash scripts/ci/observe-stock-web-upload.sh firefox
+            - name: Observe WebKit startup and private namespace retirement
+              timeout-minutes: 3
+              run: bash scripts/ci/observe-stock-web-upload.sh webkit
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: web-f33-same-run-startup-retirement-evidence
+                  path: validation/stock-web-handoff/evidence/
+                  if-no-files-found: warn

@@ -262,6 +262,14 @@ export async function observeLocalWebStartup(
 ) {
     return observeStartup(host, page, observer, profile, true);
 }
+export async function waitForWebStartupControls(page) {
+    await page
+        .getByRole('button', { name: 'Connect target device', exact: true })
+        .waitFor({ state: 'visible', timeout: 15000 });
+    await page
+        .getByRole('region', { name: 'Device time', exact: true })
+        .waitFor({ state: 'visible', timeout: 15000 });
+}
 async function observeStartup(host, page, observer, profile, local) {
     assert.deepEqual(Object.keys(profile).sort(), ['maxResponseBytes', 'maxResponses']);
     assert.ok(
@@ -456,12 +464,7 @@ async function observeStartup(host, page, observer, profile, local) {
             html.equals(selected.read('index.html')),
             'Navigation document differs from final archive.',
         );
-        await page
-            .getByRole('button', { name: 'Connect target device', exact: true })
-            .waitFor({ state: 'visible', timeout: 15000 });
-        await page
-            .getByRole('region', { name: 'Device time', exact: true })
-            .waitFor({ state: 'visible', timeout: 15000 });
+        await waitForWebStartupControls(page);
         checkPage();
     } catch (error) {
         actionError = error;
