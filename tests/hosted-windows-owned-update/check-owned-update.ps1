@@ -41,7 +41,7 @@ if((Get-Digest $pairFile 4096) -cne $PairHash){throw 'Protected pair receipt mis
 $pair=Read-Json $pairFile
 if($pair.scope -cne 'same-hosted-job-measurement' -or $pair.nativeUpdateVerified -ne $false -or
    $pair.baseline.commit -cne 'a21a377c4cdb55789073eecb73e37acaf91819ad' -or $pair.baseline.version -cne '0.6.0-ci.0' -or
-   $pair.successor.commit -cne 'f39aa271c60b974028c4fb8b7e96143fb8076f44' -or $pair.successor.version -cne '0.6.0'){
+   $pair.successor.commit -cne '4b59749e3c3e3dc504ebdf0271349509853bd640' -or $pair.successor.version -cne '0.6.0'){
     throw 'Exact pair source mismatch.'
 }
 foreach($key in @('setupSHA256','payloadSHA256','asarSHA256')){
@@ -92,7 +92,9 @@ function Read-Installed([string]$Tree,[object]$Package,[string]$PayloadFile) {
        $owner.installationId -cne $meta.installationId -or $owner.root -ine $install -or $meta.profile -cne 'dedicated' -or
        $meta.manifestSHA256 -cne $digest -or $installed.sourceCommit -cne $Package.commit -or
        $installed.version -cne $Package.version -or $installed.entryPoint -cne 'Diagnostic Hub.exe' -or
-       $reference.files.Count -ne 72 -or $installed.files.Count -ne 74){throw 'Installed metadata failed identity checks.'}
+       $reference.files.Count -ne $Package.payloadMembers -or $installed.files.Count -ne ($Package.payloadMembers+2)){
+        throw 'Installed metadata failed identity checks.'
+    }
     $seen=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($row in $installed.files){
         if($row.path -cnotmatch '^[A-Za-z0-9_.+ ()/-]+$' -or $row.path.StartsWith('/') -or
@@ -114,7 +116,9 @@ function Read-Installed([string]$Tree,[object]$Package,[string]$PayloadFile) {
         if(-not $seen.ContainsKey($row.path) -or $seen[$row.path].bytes -ne $row.bytes -or
            $seen[$row.path].sha256 -cne $row.sha256){throw 'Installed payload does not match selected package.'}
     }
-    if($seen['resources/app.asar'].sha256 -cne $Package.asarSHA256 -or
+    if($seen['diagnostic-hub-setup-payload.json'].sha256 -cne $Package.payloadSHA256 -or
+       -not $seen.ContainsKey('Uninstall Diagnostic Hub.exe') -or
+       $seen['resources/app.asar'].sha256 -cne $Package.asarSHA256 -or
        $seen['Diagnostic Hub.exe'].sha256 -cne $Package.exeSHA256){throw 'Installed app identities changed.'}
     return @{id=$meta.installationId; tx=$owner.transactionId; digest=$digest}
 }

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {measurePair} from './measure-update-pair.mjs';
+import {selectMember} from './extract-staged-payload.mjs';
 const hex=x=>createHash('sha256').update(x).digest('hex');
 const asset='Diagnostic-Hub-Windows-x64-Setup.exe';
 const exe='Diagnostic Hub.exe';
@@ -16,12 +17,14 @@ function scenario(t, mutate={}) {
     const out=join(root,lane,'release'), p=join(out,'win-unpacked');
     mkdirSync(join(p,'resources'),{recursive:true});
     const version=['0.6.0-ci.0','0.6.0'][i];
-    const commit=['a21a377c4cdb55789073eecb73e37acaf91819ad','f39aa271c60b974028c4fb8b7e96143fb8076f44'][i];
+    const commit=['a21a377c4cdb55789073eecb73e37acaf91819ad','4b59749e3c3e3dc504ebdf0271349509853bd640'][i];
     const asar=mutate.sameAsar?'same':version;
     writeFileSync(join(p,'resources','app.asar'),asar);
     writeFileSync(join(p,exe),'same-exe');
-    const row=(path,data)=>({path,bytes:Buffer.byteLength(data),sha256:hex(data)});
+    const row=(path,data)=>({kind:'file',path,bytes:Buffer.byteLength(data),sha256:hex(data)});
     const files=[row('resources/app.asar',asar),row(exe,'same-exe')];
+    if(i&&mutate.extraMember) files.push(row('resources/other.bin','independent member'));
+    if(i&&mutate.reserved) files.push(row('Uninstall Diagnostic Hub.exe','reserved'));
     if(i&&mutate.duplicate) files.push(row('Resources/App.asar',asar));
     const payload=JSON.stringify({sourceCommit:commit,version,platform:'win32',arch:'x64',layout:'windows-nsis',entryPoint:exe,files});
     writeFileSync(join(p,'diagnostic-hub-setup-payload.json'),payload);
@@ -38,8 +41,13 @@ test('distinct verified ASARs admit even with identical Electron entrypoints', t
   assert.notEqual(r.baseline.asarSHA256,r.successor.asarSHA256);
   assert.equal(r.nativeUpdateVerified,false);
 });
-for(const flag of ['sameAsar','sameSetup','duplicate','wrongCommit'])
+for(const flag of ['sameAsar','sameSetup','duplicate','wrongCommit','reserved'])
   test('refuses '+flag,t=>assert.throws(()=>measurePair(scenario(t,{[flag]:true}))));
+test('takes the distinct counts from the bound payload manifests',t=>{
+  const r=measurePair(scenario(t,{extraMember:true}));
+  assert.equal(r.baseline.payloadMembers,2);
+  assert.equal(r.successor.payloadMembers,3);
+});
 test('refuses same-size ASAR mutation',t=>{
   const root=scenario(t);
   writeFileSync(join(root,'candidate','release','win-unpacked','resources','app.asar'),'9.9.9');
@@ -55,4 +63,13 @@ test('refuses aliased sibling roots',t=>{
   rmSync(join(root,'candidate'),{recursive:true});
   symlinkSync(join(root,'fixture'),join(root,'candidate'),process.platform==='win32'?'junction':'dir');
   assert.throws(()=>measurePair(root));
+});
+test('accepts one exact bounded 7-Zip NSIS member and rejects aliases',()=>{
+  const member='$PLUGINSDIR\\payload\\resources\\app.asar';
+  const row=`Path = ${member}\r\nSize = 24\r\n`;
+  assert.deepEqual(selectMember(row,'resources/app.asar',24),{entry:member,bytes:24});
+  assert.throws(()=>selectMember(row,'resources/app.asar',23));
+  assert.throws(()=>selectMember(row.replace('app.asar','App.asar'),'resources/app.asar',24));
+  assert.throws(()=>selectMember(`${row}\r\n${row}`,'resources/app.asar',24));
+  assert.throws(()=>selectMember(`${row}Size = 24\r\n`,'resources/app.asar',24));
 });

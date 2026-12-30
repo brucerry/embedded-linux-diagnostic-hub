@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {constants, lstatSync, openSync, closeSync, fstatSync, readSync, realpathSync} from 'node:fs';
 import {resolve, join, dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-const frozen='f39aa271c60b974028c4fb8b7e96143fb8076f44';
+const frozen='4b59749e3c3e3dc504ebdf0271349509853bd640';
 const fixture='a21a377c4cdb55789073eecb73e37acaf91819ad';
 const setup='Diagnostic-Hub-Windows-x64-Setup.exe';
 const hashPattern=/^[a-f0-9]{64}$/;
@@ -58,17 +58,31 @@ function measure(root, version, commit) {
     assert.equal(record.arch,'x64');
     assert.equal(record.layout,'windows-nsis');
     assert.equal(record.entryPoint,'Diagnostic Hub.exe');
+    assert.ok(Array.isArray(record.files) && record.files.length >= 2 && record.files.length < 20000);
+    const members = new Map();
+    for (const member of record.files) {
+        assert.equal(member.kind, 'file');
+        assert.ok(typeof member.path === 'string' && member.path.length <= 1024 &&
+            member.path.split('/').every(part => part && part !== '.' && part !== '..' && /^[A-Za-z0-9_.+ ()-]+$/.test(part)));
+        const key = member.path.toLowerCase();
+        assert.ok(!members.has(key), 'Duplicate payload member');
+        assert.ok(Number.isSafeInteger(member.bytes) && member.bytes >= 0 && member.bytes <= 2 ** 31);
+        assert.match(member.sha256, hashPattern);
+        members.set(key, member);
+    }
+    for (const reserved of ['diagnostic-hub-setup-payload.json','uninstall diagnostic hub.exe',
+        '.diagnostic-hub-release.json','.diagnostic-hub-ownership.json','.diagnostic-hub-installation.json']) {
+        assert.ok(!members.has(reserved), 'Unexpected reserved payload member');
+    }
     const artifact=(entry,...components)=>{
-        const rows=record.files.filter(r=>r.path.toLowerCase()===entry.toLowerCase());
-        assert.equal(rows.length,1);
-        assert.equal(rows[0].path,entry);
-        assert.match(rows[0].sha256,hashPattern);
+        const member=members.get(entry.toLowerCase());
+        assert.equal(member?.path,entry);
         const actual=read(packed(...components),512<<20);
-        assert.equal(rows[0].bytes,actual.bytes);
-        assert.equal(rows[0].sha256,actual.sha256);
+        assert.equal(member.bytes,actual.bytes);
+        assert.equal(member.sha256,actual.sha256);
         return actual.sha256;
     };
-    return {commit,version,setupSHA256:installer.sha256,payloadSHA256:payload.sha256,
+    return {commit,version,setupSHA256:installer.sha256,payloadSHA256:payload.sha256,payloadMembers:members.size,
       exeSHA256:artifact('Diagnostic Hub.exe','Diagnostic Hub.exe'),
       asarSHA256:artifact('resources/app.asar','resources','app.asar')};
 }

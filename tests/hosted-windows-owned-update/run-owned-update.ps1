@@ -3,7 +3,8 @@ $ErrorActionPreference='Stop'
 if(-not $IsWindows -or -not [Environment]::UserInteractive -or $env:GITHUB_ACTIONS -cne 'true' -or
    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_ARCH -cne 'X64' -or
    $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-   $env:GITHUB_REF -cne ('refs/heads/ci/v060-windows-update-'+$OutcomeMode+'-20261206') -or $env:GITHUB_RUN_ATTEMPT -cne '1'){
+   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-4b59749-staged-update' -or
+   $env:GITHUB_RUN_ATTEMPT -cne '1' -or $OutcomeMode -cne 'confirm'){
     throw 'Require the isolated hosted Windows native-update push.'
 }
 Add-Type -LiteralPath (Join-Path $PSScriptRoot 'TargetToken.cs')
@@ -11,6 +12,9 @@ $workspace=[IO.Path]::GetFullPath($Workspace)
 $measured=@(& node (Join-Path $PSScriptRoot 'measure-update-pair.mjs') $workspace)
 if($LASTEXITCODE -ne 0 -or $measured.Count -ne 1 -or $measured[0].Length -gt 3000){throw 'Pair verification failed.'}
 $pair=$measured[0] | ConvertFrom-Json
+if($pair.successor.commit -cne $env:HUB_WINDOWS_SETUP_COMMIT -or
+   $pair.successor.setupSHA256 -cne $env:HUB_WINDOWS_SETUP_SHA256 -or
+   $pair.successor.payloadSHA256 -cne $env:HUB_WINDOWS_PAYLOAD_SHA256){throw 'Frozen successor changed before native update.'}
 $asset='Diagnostic-Hub-Windows-x64-Setup.exe'
 function Copy-Checked([string]$From,[string]$To,[string]$Digest){
     $before=Get-Item -LiteralPath $From -Force
@@ -133,6 +137,8 @@ Write-Output ('::notice title=Owned Windows native update outcome::'+(@{
     source=$pair.successor.commit; baselineSource=$pair.baseline.commit;
     baselineSetup=$pair.baseline.setupSHA256; successorSetup=$pair.successor.setupSHA256;
     baselineAsar=$pair.baseline.asarSHA256; successorAsar=$pair.successor.asarSHA256;
+    baselinePayload=$pair.baseline.payloadSHA256; successorPayload=$pair.successor.payloadSHA256;
+    baselineMembers=$pair.baseline.payloadMembers; successorMembers=$pair.successor.payloadMembers;
     ownedAccountRemoved=$true; stagedUpdate=$true; profilePreserved=$true; retainedPreviousVerified=$true;
     nativeConfirmation=($OutcomeMode -ceq 'confirm'); rollbackVerified=($OutcomeMode -ceq 'rollback'); releaseAcceptance=$false
 }|ConvertTo-Json -Compress))
