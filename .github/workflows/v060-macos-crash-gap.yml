@@ -1,0 +1,81 @@
+name: Observe exact f33 Mac helper SIGKILL between Repair renames
+
+on:
+    push:
+        branches: [ci/v060-macos-crash-gap-f33]
+        paths:
+            - .github/workflows/v060-macos-crash-gap.yml
+            - scripts/ci/macos-crash-gap.py
+
+permissions:
+    contents: read
+
+jobs:
+    observe:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 40
+        env:
+            HUB_MAC_SOURCE: f33f464ee337ca154630480a07977384198769ce
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - name: Confirm isolated diagnostic source
+              run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse 'HEAD^')" = "$HUB_MAC_SOURCE"
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.HUB_MAC_SOURCE }}
+                  path: candidate
+                  persist-credentials: false
+            - id: package
+              uses: ./candidate/.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-dir: candidate
+                  source-sha: ${{ env.HUB_MAC_SOURCE }}
+                  installer-observation-only: 'true'
+            - name: Observe the parked Repair, hard kill and fresh invocation
+              id: diagnostic
+              timeout-minutes: 12
+              run: python3 -I -B scripts/ci/macos-crash-gap.py
+            - name: Retain the bounded native observations
+              if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-f33-repair-sigkill-observation-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/hub-macos-crash-gap-evidence/
+                  if-no-files-found: error
+                  retention-days: 7
+            - name: Retain the exact package and helper tested in this observation
+              if: ${{ steps.diagnostic.outcome == 'success' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-f33-repair-sigkill-inputs-${{ matrix.arch }}
+                  path: |
+                      candidate/release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip
+                      candidate/release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip.sha256
+                      candidate/release/macos-build-info-${{ matrix.arch }}.json
+                      candidate/release/download-run-macos.sh
+                      candidate/release/download-run-macos.sh.sha256
+                  compression-level: 0
+                  if-no-files-found: error
+                  retention-days: 7
