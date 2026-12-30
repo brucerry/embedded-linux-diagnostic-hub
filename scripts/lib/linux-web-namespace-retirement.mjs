@@ -139,6 +139,39 @@ async function readDirectExecutable(pid, anchor, mark) {
     };
 }
 
+/** Observe a selected executable below a pinned launcher without treating a wrapper as its engine. */
+export async function observeLinuxWebRuntimeDescendant(launcher, expectedExecutables) {
+    const matches = [];
+    for (const pid of await namespaceCensus()) {
+        if (pid === launcher.pid) continue;
+        let binary;
+        try {
+            binary = await fs.readlink(`/proc/${pid}/exe`);
+        } catch (error) {
+            if (['EACCES', 'EPERM', 'ENOENT', 'ESRCH'].includes(error.code)) continue;
+            throw error;
+        }
+        if (expectedExecutables.includes(binary)) matches.push({ pid, binary });
+    }
+    assert.equal(matches.length, 1, 'Require one observed selected browser process.');
+    const [{ pid, binary }] = matches;
+    const identity = async (processId) => {
+        const { state, ...value } = await processIdentity(processId);
+        assert.ok(!['Z', 'X', 'x'].includes(state));
+        return value;
+    };
+    const chain = [await identity(pid)];
+    while (chain.at(-1).pid !== launcher.pid) {
+        assert.ok(chain.length < 16 && chain.at(-1).parent > 1);
+        chain.push(await identity(chain.at(-1).parent));
+    }
+    assert.deepEqual(chain.at(-1), launcher);
+    const executable = await readDirectExecutable(pid, chain[0], () => {});
+    assert.equal(await fs.readlink(`/proc/${pid}/exe`), binary);
+    for (const entry of chain) assert.deepEqual(await identity(entry.pid), entry);
+    return { executable, chain };
+}
+
 function ordinarySuccess(value) {
     keys(value, ['code', 'signal']);
     assert.equal(value.code, 0, 'Direct browser did not exit normally.');
@@ -422,7 +455,11 @@ export async function observeLinuxWebRetirement({
     let startup, activePids;
     try {
         mark('archive-startup-observation');
-        startup = await observe(page, browser.version());
+        startup = await observe(page, browser.version(), {
+            pid: first.pid,
+            parent: first.parent,
+            startTicks: first.startTicks,
+        });
         assert.ok(Buffer.isBuffer(startup) && startup.length > 0 && startup.length <= 1024 ** 2);
         assert.equal(page.isClosed(), true, 'Startup producer did not retire its admitted page.');
         mark('active-namespace-census');

@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
     verify:
+        permissions:
+            contents: read
+            actions: read
         uses: ./.github/workflows/verify-website.yml
     deploy:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

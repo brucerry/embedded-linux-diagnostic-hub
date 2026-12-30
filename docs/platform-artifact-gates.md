@@ -232,6 +232,16 @@ relative to `validation/platform/`, uploaded as `artifact-qualification-web` and
 There is no checksum-only promotion or receipt fabrication in the workflow. Producer jobs remain
 primary-owned integration work; until they emit actual evidence the new release jobs remain blocked.
 
+The release calls the website workflow with `observe_uploaded_web`. Its follow-on job selects the
+exact stock Web ZIP and checksum from the website upload by the service artifact ID. The same-run
+observer compares the download with the stock payload inventory and with all three successful
+Playwright portability case attachments. Each browser has an independently monitored private PID
+namespace, exact runtime executable observations and a wait-only retirement receipt. WebKit's
+runtime executable is tied to the separately observed launcher by live process ancestry. The
+workflow retains these inputs and observations in `web-stock-startup-retirement-evidence`. This
+stage covers public startup and retirement. `artifact-qualification-web` still needs full product
+execution, reviewed GC policies and the prescribed measurements.
+
 Common producer fields are `schemaVersion:2`, `kind:"staged-artifact-producer"`, `status:"passed"`,
 `scope`, final source/version/tree/run/attempt, actual observer `runtime`, exact `artifacts`, and
 `qualificationScope:"full-product"`. Include `runtimeProfileSHA256` and separate

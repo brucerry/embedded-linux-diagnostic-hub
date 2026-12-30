@@ -151,6 +151,11 @@ jobs:
     website:
         needs: version
         uses: ./.github/workflows/verify-website.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            observe_uploaded_web: true
     desktop:
         needs: version
         uses: ./.github/workflows/windows-portable.yml

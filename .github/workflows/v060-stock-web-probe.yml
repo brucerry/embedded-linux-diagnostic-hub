@@ -1,0 +1,16 @@
+name: Observe exact stock Web upload on the v0.6.0 preparation branch
+
+on:
+    push:
+        branches: [ci/v060-web-stock-same-run-20261230]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    witness:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+        uses: ./.github/workflows/verify-website.yml
+        with:
+            observe_uploaded_web: true
