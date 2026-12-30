@@ -1,0 +1,45 @@
+name: Rehash the frozen 4b59749 staged packages
+
+on:
+    push:
+        branches: [ci/v060-staged-input-custody-4b59749]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    custody:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                lane: [win32-x64, linux-x64, darwin-x64, darwin-arm64, web, gateway]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 12
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - name: Check the observer and exact source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = 4b59749e3c3e3dc504ebdf0271349509853bd640
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = c05f124007c5668bbc13ff59b92d1cb022c6c96e
+            - name: Verify package producer and rehash the carrier and each file
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: python3 -I -B scripts/ci/read-frozen-staged-input.py "$LANE" "$RUNNER_TEMP/$LANE.json"
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: staged-archive-custody-${{ matrix.lane }}
+                  path: ${{ runner.temp }}/${{ matrix.lane }}.json
+                  if-no-files-found: error
+                  retention-days: 14

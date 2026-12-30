@@ -1,0 +1,127 @@
+{
+    "repository": "brucerry/embedded-linux-diagnostic-hub",
+    "repositoryId": 1405501450,
+    "version": "0.6.0",
+    "commit": "4b59749e3c3e3dc504ebdf0271349509853bd640",
+    "tree": "c05f124007c5668bbc13ff59b92d1cb022c6c96e",
+    "lanes": {
+        "win32-x64": {
+            "runId": 52779045916,
+            "event": "workflow_dispatch",
+            "workflowCommit": "4b59749e3c3e3dc504ebdf0271349509853bd640",
+            "workflow": ".github/workflows/windows-portable.yml",
+            "jobId": 163362936748,
+            "jobConclusion": "success",
+            "requiredSteps": ["Build the approved version-gated assisted setup and descriptor", "Run actions/upload-artifact@v4"],
+            "carrier": {
+                "id": 18255337893,
+                "name": "Diagnostic-Hub-win-x64",
+                "bytes": 340292114,
+                "sha256": "441f0c85ae270c130461dc15cbc059f702f85645469d1aaed348ef364c06c4f3"
+            },
+            "packages": {
+                "Diagnostic-Hub.exe": "edea697b157c6164125c3e968738fa2945f2f883d350a92b5830ace30fd531c9",
+                "Diagnostic-Hub-Windows-x64-Setup.exe": "464f10c245398641c13b0636c5d2e6885ca5b9b013779d5e58539631f6087046"
+            },
+            "metadata": ["build-info.json", "Diagnostic-Hub-Windows-x64-Setup.exe.info.json"]
+        },
+        "linux-x64": {
+            "runId": 52780691931,
+            "event": "push",
+            "workflowCommit": "0838cead6b5b7d475f02dc41e3e8f7abb0ae09ed",
+            "workflow": ".github/workflows/v060-linux-managed-same-run.yml",
+            "jobId": 163368531740,
+            "jobConclusion": "success",
+            "requiredSteps": ["Verify the frozen package source", "Check the approved Linux fast policy", "Build and verify the exact candidate packages", "Record source and checksums", "Upload the frozen candidate pair"],
+            "carrier": {
+                "id": 18254176004,
+                "name": "Diagnostic-Hub-linux-x64",
+                "bytes": 247518892,
+                "sha256": "ca31caef6dfc4d822e19f54584d7b66742d0b484032c59278f1ef2f85caf5b07"
+            },
+            "packages": {
+                "Diagnostic-Hub-linux-x64.tar.gz": "20939459964c6b21bd8043602b0cda1bd5422912d72c99e368b7fd03e4d979a2",
+                "Diagnostic-Hub-linux-x64.AppImage": "4c0a201760d5936d7bfc6437d6b35a791e564c9b6e3deb1057cc4386f9d47694"
+            },
+            "metadata": ["linux-build-info.json"]
+        },
+        "darwin-arm64": {
+            "runId": 52779632407,
+            "event": "push",
+            "workflowCommit": "f591ca8e8e9fdda95cf8000edacd5ac001019063",
+            "workflow": ".github/workflows/v060-macos-crash-gap.yml",
+            "jobId": 163364917145,
+            "jobConclusion": "failure",
+            "requiredSteps": ["Bind the exact candidate tree and stock installer script", "Exercise stock atomic Repair, interrupted recovery and launch refusal", "Retain the exact package and helper tested in this observation"],
+            "carrier": {
+                "id": 18252853991,
+                "name": "macos-atomic-repair-inputs-arm64",
+                "bytes": 134897659,
+                "sha256": "23d85f00e637591bdb5d665d5edfe2dff0ebc4942a2874979a47a2943980b79a"
+            },
+            "packages": {
+                "Diagnostic-Hub-macos-arm64.zip": "c857c0b95e95d2d1d6b56246ee2e92f57ec19aa4efa95f9dddaecbe0be0983db",
+                "download-run-macos.sh": "6e48738922ad91c323c3500bf7450cc1dc61a62626d3c040b385db8de5c9a675"
+            },
+            "metadata": ["macos-build-info-arm64.json"]
+        },
+        "darwin-x64": {
+            "runId": 52779632407,
+            "event": "push",
+            "workflowCommit": "f591ca8e8e9fdda95cf8000edacd5ac001019063",
+            "workflow": ".github/workflows/v060-macos-crash-gap.yml",
+            "jobId": 163364916595,
+            "jobConclusion": "failure",
+            "requiredSteps": ["Bind the exact candidate tree and stock installer script", "Exercise stock atomic Repair, interrupted recovery and launch refusal", "Retain the exact package and helper tested in this observation"],
+            "carrier": {
+                "id": 18251569659,
+                "name": "macos-atomic-repair-inputs-x64",
+                "bytes": 140691151,
+                "sha256": "c2ceee2117ca4ccbd54c82f38576d79477486419969caabb061ad8cb96655b35"
+            },
+            "packages": {
+                "Diagnostic-Hub-macos-x64.zip": "8067449cef35bc1e1ea60c2ff9cb4f1a8ab018d2c2c1ee24dd414a58937dd990",
+                "download-run-macos.sh": "6e48738922ad91c323c3500bf7450cc1dc61a62626d3c040b385db8de5c9a675"
+            },
+            "metadata": ["macos-build-info-x64.json"]
+        },
+        "web": {
+            "runId": 52779132181,
+            "event": "push",
+            "workflowCommit": "3505f6921c28e4298f6558c0f15a53e62819447a",
+            "workflow": ".github/workflows/v060-web-same-run.yml",
+            "jobId": 163363222713,
+            "jobConclusion": "success",
+            "requiredSteps": ["Verify the exact frozen Web build source", "Record the Web archive produced and tested from the frozen checkout", "Run actions/upload-artifact@v4"],
+            "carrier": {
+                "id": 18253360420,
+                "name": "Diagnostic-Hub-web-portable",
+                "bytes": 475014,
+                "sha256": "f0ea7d9316448fd04a9f37f6c49878d69889f2ee031ac6b10b00573c1022b7ba"
+            },
+            "packages": {
+                "Diagnostic-Hub-Web-0.6.0.zip": "049c6929efacc117b181eb731229573e4adbf5647c86debca1c61cd2c7f36ad0"
+            },
+            "metadata": []
+        },
+        "gateway": {
+            "runId": 52779173496,
+            "event": "push",
+            "workflowCommit": "10f655aba9cf7ff731ecaa57c7e8690e8dd13b34",
+            "workflow": ".github/workflows/v060-gateway-session-memory.yml",
+            "jobId": 163363362350,
+            "jobConclusion": "success",
+            "requiredSteps": ["Verify the frozen shipping checkout", "Run npm run package:gateway", "Bind the stock Gateway upload to the frozen checkout and workflow run", "Run actions/upload-artifact@v4"],
+            "carrier": {
+                "id": 18251808011,
+                "name": "stock-gateway-repeated-memory-input",
+                "bytes": 55701,
+                "sha256": "aee2b8fd48febd2ba89b088fba3a3a8d325497b22530059c1eef76c28e8371da"
+            },
+            "packages": {
+                "Diagnostic-Hub-Gateway-0.6.0.tar.gz": "d063f63a273d2be8e726c69d4614858f8d76322299c9ff616b2caf9ca2f021ce"
+            },
+            "metadata": ["gateway-build-selection.json"]
+        }
+    }
+}
