@@ -9,6 +9,7 @@ const locationBind=require('./location-prebind.cjs');
 const {prepareNamedPin}=require('./location-pin-bridge.cjs');
 const {assertFreshChannel,stableRequest,probeToken,currentInstallFailure,currentRepairFailure,readRollbackProbe,currentRollbackResponse}=require('./location-probe-channel.cjs');
 const {parseProbe}=require('./location-probe-response.cjs');
+const {readAppJobRetirement}=require('./app-job-retirement.cjs');
 const stage = __dirname;
 const name = 'Diagnostic-Hub-Windows-x64-Setup.exe';
 const entry = 'Diagnostic Hub.exe';
@@ -289,7 +290,7 @@ enter('preflight');
 async function main() {
     const [commit, tree, run, sid, setupSha, setupBytes, addonSha, expectedVersion, hostDeadline, witness] = process.argv.slice(2);
     assert.match(hostDeadline,/^[1-9][0-9]{0,18}$/);
-    assert.ok(['busy','repair','recovery'].includes(witness));
+    assert.ok(['busy','repair','recovery','job-retirement'].includes(witness));
     assert.equal(process.platform, 'win32'); assert.equal(process.arch, 'x64');
     for (const hex of [commit, tree]) assert.match(hex, /^[a-f0-9]{40}$/);
     for (const hex of [setupSha, addonSha]) assert.match(hex, hashPattern);
@@ -827,6 +828,28 @@ async function main() {
         assert.equal(samples.at(-1), 'finish-present');
     }
     assert.ok(isMissing(profile));
+    if (witness === 'job-retirement') {
+        enter('app-job-retirement');
+        assert.deepEqual(identity(observer, 1048576), observerIdentity);
+        const result = spawnSync(observer, ['app-job-retirement', run, info.version], {
+            cwd:stage, encoding:'utf8', timeout:95000, maxBuffer:4096, windowsHide:true,
+        });
+        for (const line of (result.stdout ?? '').split(/\r?\n/)) {
+            if (safeObservation.test(line)) console.log(line);
+        }
+        assert.ok(!result.error && result.status === 0 && result.signal === null && result.stderr === '');
+        const job = readAppJobRetirement(result.stdout);
+        verifyBusyPostimage();
+        assert.deepEqual(identity(observer, 1048576), observerIdentity);
+        console.log('HUB_WINDOWS_APP_JOB_COMPONENT '+JSON.stringify({
+            schemaVersion:1, kind:'windows-installed-app-job-component', version:info.version, run, commit, tree,
+            setupSha, payloadManifestSha:candidate.sha256, installedManifestSha:installed.sha256,
+            installedExeSha:source.get(entry).sha256, installedAsarSha:source.get('resources/app.asar').sha256,
+            observerSha:observerIdentity.sha256, job, offlineObserved:false, independentlyObservedRetirement:false,
+            runtimeStreamsCaptured:false, releaseAcceptance:false,
+        }));
+        return;
+    }
     if (witness === 'busy') {
         enter('public-launch-busy');
         maintenance('public-busy', ['public-window-observed','busy-repair-dispatched','busy-refusal-observed','busy-modal-acknowledged','public-exit-zero'], 165000);

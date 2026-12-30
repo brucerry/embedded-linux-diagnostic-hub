@@ -1,12 +1,12 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-f33-staged-recovery' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-f33-staged-job-retirement' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
     -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 $witness=$env:HUB_WINDOWS_WITNESS
-if ($witness -cnotin @('busy','repair','recovery')) { throw 'Unsupported native witness.' }
+if ($witness -cne 'job-retirement') { throw 'Unsupported native witness.' }
 Add-Type -LiteralPath "$PWD/tests/hosted-windows-standard-downloader/TargetToken.cs"
 $name='Diagnostic-Hub-Windows-x64-Setup.exe'
 $controllerTree=(& git rev-parse 'HEAD^{tree}').Trim()
@@ -94,7 +94,7 @@ try {
     if (-not $ProbeOnly) {
         $sources.Add('install.cjs',"$PSScriptRoot/install.cjs")
         $sources.Add('integrations.ps1',"$PSScriptRoot/integrations.ps1")
-        foreach($helper in @('location-prebind.cjs','location-probe-channel.cjs','location-pin-bridge.cjs','location-probe-response.cjs')) { $sources.Add($helper,"$PSScriptRoot/$helper") }
+        foreach($helper in @('location-prebind.cjs','location-probe-channel.cjs','location-pin-bridge.cjs','location-probe-response.cjs','app-job-retirement.cjs')) { $sources.Add($helper,"$PSScriptRoot/$helper") }
         $sources.Add('windows_installer_authority.node',$addon)
         $sources.Add('windows-maintenance-witness.exe',"$env:HUB_COMPILE_ROOT/build/windows-maintenance-witness.exe")
         $sources.Add($name,$archive.FullName)
@@ -167,7 +167,7 @@ try {
     finally { $sha.Dispose() }
     if ($raw.Length -ne $cfg.Length -or $digest -cne '__CONFIG_DIGEST__') { throw 'Staged setup config changed.' }
     $setupInput=ConvertFrom-Json -InputObject ([Text.Encoding]::ASCII.GetString($raw))
-    if ($setupInput.Mode -cne '__EXPECTED_MODE__' -or $setupInput.Witness -cnotin @('busy','repair','recovery')) { throw 'Unexpected staged setup mode.' }
+    if ($setupInput.Mode -cne '__EXPECTED_MODE__' -or $setupInput.Witness -cne 'job-retirement') { throw 'Unexpected staged setup mode.' }
     [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified')
     & $source.FullName -Commit $setupInput.Commit -Tree $setupInput.Tree -Run $setupInput.Run -Sid $ExpectedSid `
         -SetupSha $setupInput.SetupSha -SetupBytes $setupInput.SetupBytes -AddonSha $setupInput.AddonSha -Version $setupInput.Version -Mode $setupInput.Mode -Witness $setupInput.Witness
@@ -245,6 +245,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
     $phase='observe-child'
     $done=@($false,$false)
     $outcome=0; $bootEntered=$false; $bootParsed=$false; $scriptEntered=$false; $configVerified=$false; $unexpectedError=$false; $lines=0; $seenChars=0
+    $jobComponent=$null
     $channels=@($child.StandardOutput,$child.StandardError)
     $tasks=@($channels[0].ReadLineAsync(),$channels[1].ReadLineAsync())
     while ($watch.ElapsedMilliseconds -lt $boundMs) {
@@ -268,7 +269,11 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
             }
             if ($line -ceq 'HUB_ASSISTED_SETUP_NATIVE_REGISTRY present=verified absence=verified') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|busy-postimage-unchanged|busy-protected-reply-postimage-unchanged|repair-dispatched|repair-finish-exit-zero|repair-payload-profile-integrations-verified|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-review-observed|recovery-dispatched|recovery-finish-exit-zero|recovery-exact-payload-profile-integrations-verified|refused-[a-z-]{3,40})$' -or
-                $line -cmatch '^HUB_ASSISTED_SETUP_NODE_PHASE (?:public-launch-busy|repair|interrupted-recovery)$') { Write-Output $line }
+                $line -cmatch '^HUB_ASSISTED_SETUP_NODE_PHASE (?:public-launch-busy|repair|interrupted-recovery|app-job-retirement)$') { Write-Output $line }
+            if ($i -eq 0 -and $line -cmatch '^HUB_WINDOWS_APP_JOB_COMPONENT (\{[a-zA-Z0-9{}:"_. ,-]{100,1800}\})$') {
+                if ($ProbeOnly -or $null -ne $jobComponent) { throw 'Unexpected retirement component.' }
+                $jobComponent=$Matches[1] | ConvertFrom-Json
+            }
             if ($i -eq 0 -and ($line -cmatch '^HUB_WINDOWS_RECOVERY_REVIEW protected-probe-(?:verified|unverified)$' -or
                 $line -cmatch '^HUB_WINDOWS_RECOVERY_WINDOW sample=(?:[1-4]|finish-present|finish-missing) elapsedMs=[0-9]{1,6} setup=(?:live|exit-zero|exit-nonzero|unknown) wizard=(?:enabled|disabled|absent|unknown) modal=(?:ok|other|absent|unknown) title=(?:initial|other|unread|unknown) buttonId1=(?:finish|close|recover|next|unread|other|absent|unknown) buttonEnabled=(?:yes|no|unknown) finishId=(?:-1|[0-9]{1,5}|absent|unknown) progress=(?:yes|no|unknown) completed=(?:yes|no|unknown)$' -or
                 $line -cmatch '^HUB_WINDOWS_RECOVERY_POSTIMAGE afterNativeFailure=(?:verified|unverified)$' -or
@@ -329,7 +334,34 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
         -not $bootEntered -or -not $scriptEntered -or -not $bootParsed -or -not $configVerified) {
         throw 'No successful observation.'
     }
-    if ($ProbeOnly) { Write-Output 'HUB_ASSISTED_SETUP_CONFIG_HANDSHAKE_PREFLIGHT_VERIFIED_NO_PACKAGE' }
+    if ($ProbeOnly) {
+        Write-Output 'HUB_ASSISTED_SETUP_CONFIG_HANDSHAKE_PREFLIGHT_VERIFIED_NO_PACKAGE'
+    } else {
+        if ($null -eq $jobComponent -or $jobComponent.kind -cne 'windows-installed-app-job-component' -or
+            $jobComponent.schemaVersion -ne 1 -or $jobComponent.run -cne $env:GITHUB_RUN_ID -or
+            $jobComponent.commit -cne $commit -or $jobComponent.tree -cne $tree -or
+            $jobComponent.setupSha -cne $setupSha -or $jobComponent.version -cne $version -or
+            $jobComponent.payloadManifestSha -cne $env:HUB_WINDOWS_PAYLOAD_SHA256 -or
+            $jobComponent.offlineObserved -ne $false -or $jobComponent.independentlyObservedRetirement -ne $false -or
+            $jobComponent.runtimeStreamsCaptured -ne $false -or $jobComponent.releaseAcceptance -ne $false) {
+            throw 'Retirement component did not bind the selected case and its diagnostic scope.'
+        }
+        $observerFile=Join-Path $env:HUB_COMPILE_ROOT 'build/windows-maintenance-witness.exe'
+        if ($jobComponent.observerSha -cne (Get-FileHash -LiteralPath $observerFile -Algorithm SHA256).Hash.ToLowerInvariant()) {
+            throw 'Retirement component observer changed.'
+        }
+        $receipt=[ordered]@{
+            sourceBuildRun=$env:HUB_WINDOWS_BUILD_RUN; sourceArtifact=$env:HUB_WINDOWS_ARTIFACT;
+            sourceArtifactSHA256=$env:HUB_WINDOWS_ARTIFACT_SHA256; sourceSetupBytes=$archive.Length;
+            observerCommit=$env:GITHUB_SHA; observerTree=$controllerTree; runAttempt=$env:GITHUB_RUN_ATTEMPT;
+            installedAppJobComponent=$jobComponent; releaseAcceptance=$false
+        } | ConvertTo-Json -Compress -Depth 5
+        $receiptPath=Join-Path $env:HUB_COMPILE_ROOT 'windows-installed-app-job-component.json'
+        $receiptBytes=[Text.Encoding]::ASCII.GetBytes($receipt+"`n")
+        $output=[IO.FileStream]::new($receiptPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try { $output.Write($receiptBytes,0,$receiptBytes.Length) } finally { $output.Dispose() }
+        Write-Output ('HUB_WINDOWS_APP_JOB_COMPONENT '+($jobComponent | ConvertTo-Json -Compress -Depth 4))
+    }
 } catch {
     Write-Output ('HUB_ASSISTED_SETUP_HOST_FAILURE stage='+$phase)
     throw 'Assisted setup diagnostic did not pass.'

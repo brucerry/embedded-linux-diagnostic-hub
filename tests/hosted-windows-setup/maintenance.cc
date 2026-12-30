@@ -49,10 +49,26 @@ void pin(Handle& file, const std::wstring& image, DWORD shares = FILE_SHARE_READ
   require(length && length < final.size() && same({final.data(), length}, L"\\\\?\\" + image), "image-path");
 }
 
+enum class JobMode { none, interruption, retirement };
+
 struct Process {
   Handle file, process, thread, job;
   DWORD pid = 0;
   FILETIME birth{};
+  DWORD admitted_job_limits = 0;
+  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION admitted_job{};
+  DWORD job_limits() const {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    require(job.value && QueryInformationJobObject(job.value, JobObjectExtendedLimitInformation,
+      &limits, sizeof(limits), nullptr), "owned-job-limits");
+    return limits.BasicLimitInformation.LimitFlags;
+  }
+  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION job_accounting() const {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+    require(job.value && QueryInformationJobObject(job.value, JobObjectBasicAccountingInformation,
+      &accounting, sizeof(accounting), nullptr), "owned-job-accounting");
+    return accounting;
+  }
   bool alive() const {
     FILETIME created{}, closed{}, kernel{}, user{};
     require(GetProcessId(process.value) == pid &&
@@ -63,11 +79,18 @@ struct Process {
     return disposition == WAIT_TIMEOUT;
   }
   void launch(const std::wstring& executable, const std::wstring& cwd, const std::wstring& arguments = {},
-      bool private_job = false) {
+      JobMode job_mode = JobMode::none) {
+    const bool private_job = job_mode != JobMode::none;
     pin(file, executable);
     if (private_job) {
       job.value = CreateJobObjectW(nullptr, nullptr);
-      require(job.value, "interrupt-job-create");
+      require(job.value, "owned-job-create");
+    }
+    if (job_mode == JobMode::retirement) {
+      JOBOBJECT_EXTENDED_LIMIT_INFORMATION policy{};
+      policy.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+      require(SetInformationJobObject(job.value, JobObjectExtendedLimitInformation,
+        &policy, sizeof(policy)), "owned-job-policy");
     }
     auto command = L"\"" + executable + L"\"" + arguments;
     STARTUPINFOW startup{};
@@ -79,17 +102,34 @@ struct Process {
     process.value = created.hProcess;
     thread.value = created.hThread;
     pid = created.dwProcessId;
-    FILETIME closed{}, kernel{}, user{};
-    require(pid && GetProcessTimes(process.value, &birth, &closed, &kernel, &user), "process-birth");
-    std::array<wchar_t, 512> current{};
-    DWORD length = static_cast<DWORD>(current.size());
-    require(QueryFullProcessImageNameW(process.value, 0, current.data(), &length) &&
-      same({current.data(), length}, executable) && alive(), "process-image");
-    if (private_job) {
-      BOOL in_job = FALSE;
-      require(AssignProcessToJobObject(job.value, process.value) &&
-        IsProcessInJob(process.value, job.value, &in_job) && in_job && ResumeThread(thread.value) == 1,
-        "interrupt-job-admit");
+    try {
+      FILETIME closed{}, kernel{}, user{};
+      require(pid && GetProcessTimes(process.value, &birth, &closed, &kernel, &user), "process-birth");
+      std::array<wchar_t, 512> current{};
+      DWORD length = static_cast<DWORD>(current.size());
+      require(QueryFullProcessImageNameW(process.value, 0, current.data(), &length) &&
+        same({current.data(), length}, executable) && alive(), "process-image");
+      if (private_job) {
+        BOOL in_job = FALSE;
+        require(AssignProcessToJobObject(job.value, process.value) &&
+          IsProcessInJob(process.value, job.value, &in_job) && in_job, "owned-job-admit");
+        if (job_mode == JobMode::retirement) {
+          admitted_job_limits = job_limits();
+          admitted_job = job_accounting();
+          require(admitted_job_limits == JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE &&
+            admitted_job.ActiveProcesses == 1 && admitted_job.TotalProcesses == 1 &&
+            admitted_job.TotalTerminatedProcesses == 0, "owned-job-pre-resume");
+        }
+        require(ResumeThread(thread.value) == 1, "owned-job-resume");
+      }
+    } catch (...) {
+      if (job_mode == JobMode::retirement) {
+        // Admission failed. Retire only the newly created suspended child; no
+        // failure cleanup can produce a normal-retirement component record.
+        (void)TerminateProcess(process.value, ERROR_PROCESS_ABORTED);
+        (void)WaitForSingleObject(process.value, 5000);
+      }
+      throw;
     }
   }
   void exit(DWORD expected) const {
@@ -535,8 +575,8 @@ void busy_modal_sample(const Process& process, unsigned sample) {
   std::fflush(stdout);
 }
 
-HWND launch_app(Process& app, const std::wstring& root) {
-  app.launch(root + L"\\Diagnostic Hub.exe", root);
+HWND launch_app(Process& app, const std::wstring& root, JobMode job_mode = JobMode::none) {
+  app.launch(root + L"\\Diagnostic Hub.exe", root, {}, job_mode);
   const auto window = await_window(app, 40000, "app-window", [&] {
     return top(app, L"Chrome_WidgetWin_1", L"Diagnostic Hub \u00b7 Embedded Linux");
   });
@@ -549,6 +589,45 @@ void close_app(Process& app, HWND window) {
     caption(window) == L"Diagnostic Hub \u00b7 Embedded Linux" && PostMessageW(window, WM_CLOSE, 0, 0), "app-close");
   app.exit(0);
   phase("public-exit-zero");
+}
+
+void run_app_job_retirement(const std::wstring& root) {
+  Process app;
+  const auto window = launch_app(app, root, JobMode::retirement);
+  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION live{};
+  const auto ready_until = GetTickCount64() + 5000;
+  do {
+    require(app.alive(), "owned-job-app-ended");
+    live = app.job_accounting();
+    if (live.ActiveProcesses >= 2) break;
+    Sleep(50);
+  } while (GetTickCount64() < ready_until);
+  require(live.ActiveProcesses >= 2 && live.ActiveProcesses <= live.TotalProcesses &&
+    live.TotalTerminatedProcesses == 0, "owned-job-descendant-unobserved");
+  close_app(app, window);
+  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION retired{};
+  const auto close_until = GetTickCount64() + 10000;
+  do {
+    retired = app.job_accounting();
+    if (retired.ActiveProcesses == 0) break;
+    Sleep(50);
+  } while (GetTickCount64() < close_until);
+  const auto final_limits = app.job_limits();
+  require(retired.ActiveProcesses == 0 && retired.TotalProcesses >= live.TotalProcesses &&
+    retired.TotalTerminatedProcesses == 0 && final_limits == app.admitted_job_limits,
+    "owned-job-normal-retirement");
+  const auto birth = (uint64_t(app.birth.dwHighDateTime) << 32) | app.birth.dwLowDateTime;
+  std::printf("HUB_WINDOWS_APP_JOB {\"pid\":%lu,\"creationTime100ns\":\"%llu\","
+    "\"limitsBeforeResume\":%lu,\"admittedActive\":%lu,\"admittedTotal\":%lu,"
+    "\"liveActive\":%lu,\"liveTotal\":%lu,\"limitsAfterClose\":%lu,"
+    "\"retiredActive\":%lu,\"retiredTotal\":%lu,\"retiredLimitTerminations\":%lu,\"rootExit\":0}\n",
+    static_cast<unsigned long>(app.pid), static_cast<unsigned long long>(birth),
+    static_cast<unsigned long>(app.admitted_job_limits), static_cast<unsigned long>(app.admitted_job.ActiveProcesses),
+    static_cast<unsigned long>(app.admitted_job.TotalProcesses), static_cast<unsigned long>(live.ActiveProcesses),
+    static_cast<unsigned long>(live.TotalProcesses), static_cast<unsigned long>(final_limits),
+    static_cast<unsigned long>(retired.ActiveProcesses), static_cast<unsigned long>(retired.TotalProcesses),
+    static_cast<unsigned long>(retired.TotalTerminatedProcesses));
+  std::fflush(stdout);
 }
 
 void sample_recovery(const Process& process, HWND review, DWORD wizard_thread,
@@ -621,7 +700,8 @@ void sample_recovery(const Process& process, HWND review, DWORD wizard_thread,
 void run_maintenance(const std::wstring& setup, const std::wstring& stage, const std::wstring& root,
     const Process* app, const std::wstring& version, bool interrupt = false, bool recovery = false) {
   Process process;
-  process.launch(setup, stage, L" /NOLAUNCH /D=" + root, interrupt);
+  process.launch(setup, stage, L" /NOLAUNCH /D=" + root,
+    interrupt ? JobMode::interruption : JobMode::none);
   const auto title = L"Diagnostic Hub Setup " + version;
   auto wizard = [&] { return top(process, L"#32770", title); };
   auto page = [&](const wchar_t* label, unsigned limit, const char* reason) {
@@ -767,6 +847,8 @@ int wmain(int argc, wchar_t** argv) {
       run_maintenance(setup, stage, root, nullptr, version, true);
     } else if (mode == L"recover") {
       run_maintenance(setup, stage, root, nullptr, version, false, true);
+    } else if (mode == L"app-job-retirement") {
+      run_app_job_retirement(root);
     } else require(false, "mode");
     return 0;
   } catch (const char* reason) {

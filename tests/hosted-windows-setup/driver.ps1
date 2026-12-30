@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $phase='standard-token'
 try {
     [Console]::WriteLine('HUB_ASSISTED_SETUP_CHILD_PHASE entered')
-    if ($Mode -cnotin @('probe','setup') -or $Witness -cnotin @('busy','repair','recovery')) { throw 'Invalid driver mode.' }
+    if ($Mode -cnotin @('probe','setup') -or $Witness -cnotin @('busy','repair','recovery','job-retirement')) { throw 'Invalid driver mode.' }
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     $principal=[Security.Principal.WindowsPrincipal]::new($identity)
     if (-not [Environment]::UserInteractive -or $identity.User.Value -cne $Sid -or
