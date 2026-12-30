@@ -2,7 +2,7 @@ name: Retest macOS atomic Repair, recovery and shipping launch
 
 on:
     push:
-        branches: [ci/v060-macos-atomic-repair-format-retest]
+        branches: [ci/v060-macos-atomic-repair-839255e]
         paths:
             - .github/workflows/v060-macos-crash-gap.yml
             - scripts/ci/macos-crash-gap.py
@@ -28,22 +28,22 @@ jobs:
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 45
         env:
-            HUB_MAC_SOURCE: 6087a8a05c7576098a28f278bbf3dca38b49d64c
-            HUB_MAC_TREE: 25a3075a4df01c2688c644c738baa9bb08b2ab19
+            HUB_MAC_SOURCE: 839255e5e93db236f91b3cbc4ece288134471cc0
+            HUB_MAC_TREE: 3ed308464c94aa886162d9869a2fe8baf0d7332a
             HUB_MAC_HELPER_SHA256: 6e48738922ad91c323c3500bf7450cc1dc61a62626d3c040b385db8de5c9a675
             HUB_MAC_ARCH: ${{ matrix.arch }}
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 5
+                  fetch-depth: 6
                   persist-credentials: false
             - name: Confirm isolated diagnostic source
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-atomic-repair-format-retest
+                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-atomic-repair-839255e
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = c8537b45c6488008a0853be937720e663b181d4d
-                  test "$(git rev-parse 'HEAD~4')" = f33f464ee337ca154630480a07977384198769ce
+                  test "$(git rev-parse 'HEAD^')" = 73589af861c0f95dbec22a4d53d2344b9634e19c
+                  test "$(git rev-parse 'HEAD~5')" = f33f464ee337ca154630480a07977384198769ce
                   diff -u <(printf '%s\n' .github/workflows/v060-macos-crash-gap.yml scripts/ci/macos-crash-gap.py) \
                     <(git diff --name-only HEAD^ HEAD)
                   [[ $HUB_MAC_SOURCE =~ ^[a-f0-9]{40}$ && $HUB_MAC_TREE =~ ^[a-f0-9]{40}$ && $HUB_MAC_HELPER_SHA256 =~ ^[a-f0-9]{64}$ ]]
