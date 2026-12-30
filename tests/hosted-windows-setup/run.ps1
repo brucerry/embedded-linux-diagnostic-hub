@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-review-retake' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-busy-action-retake' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -253,6 +253,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 $line -cmatch '^HUB_ASSISTED_SETUP_NODE_PHASE (?:public-launch-busy|repair)$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_BUSY_MODAL sample=[1-6] process=(?:live|exited) windows=[0-9]{1,3} dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) body=(?:none|other|partial|exact) button=(?:none|caption|id-ok)$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$') { Write-Output $line }
+            if ($line -cmatch '^HUB_WINDOWS_BUSY_CLOSE sample=[1-6] parent=(?:enabled|unconfirmed) modal=(?:yes|no) close=(?:enabled|disabled|absent) cancel=(?:enabled|disabled|absent) system=(?:enabled|unconfirmed)$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close|confirmed-close)$' -or
                 $line -cmatch '^HUB_WINDOWS_BUSY_WIZARD_EXIT code=[12]$') { Write-Output $line }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_REPAIR_RESPONSE category=(?:busy-live|busy-became-active|review-state|registry-read|registry-write|registry-remove|process-census|owner-identity|powershell-timeout|privilege-timeout|owner-timeout|process-census-timeout|successor-timeout|registry-read-timeout|registry-write-timeout|registry-remove-timeout|native-process-census|native-registry-read|powershell-image|system-directory|standard-user|setup-channel|other|unavailable)$') { Write-Output $line }
