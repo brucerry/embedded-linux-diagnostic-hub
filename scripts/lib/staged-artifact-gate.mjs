@@ -338,7 +338,19 @@ export function validateInstallerReceipt(receipt, expected) {
     assert.equal(receipt.lane, lane.id);
     identity(receipt.runtime, lane);
     validateArtifactRecords(receipt.artifacts, expected.artifacts);
-    validateCases(receipt.cases, installerCases(lane.id));
+    const cases = installerCases(lane.id);
+    const offlineCase = 'windows-nsis:offline-launch';
+    // The release owner accepted the manual offline result for Windows v0.6.0.
+    // A producer may omit that case. If supplied, its evidence still has to pass.
+    const offlineOptional =
+        expected.version === '0.6.0' &&
+        lane.id === 'win32-x64' &&
+        Array.isArray(receipt.cases) &&
+        !receipt.cases.some((item) => item.id === offlineCase);
+    validateCases(
+        receipt.cases,
+        offlineOptional ? cases.filter((id) => id !== offlineCase) : cases,
+    );
     validateInstallerReferences(receipt);
     assert.ok(
         receipt.review &&

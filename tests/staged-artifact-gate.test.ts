@@ -318,6 +318,40 @@ test('portable/model results cannot substitute for installer lifecycle or either
     assert.equal(installerCases('linux-x64').length, 18);
 });
 
+test('the v0.6.0 Windows owner decision permits only omission of the offline case', () => {
+    const f = example('win32-x64');
+    const retained = f.installer.cases.filter((item) => item.id !== 'windows-nsis:offline-launch');
+    const withoutOffline = { ...f.installer, cases: retained };
+    assert.equal(validateInstallerReceipt(withoutOffline, f.expected), withoutOffline);
+    for (const item of retained)
+        assert.throws(() =>
+            validateInstallerReceipt(
+                { ...withoutOffline, cases: retained.filter((entry) => entry !== item) },
+                f.expected,
+            ),
+        );
+    assert.throws(() =>
+        validateInstallerReceipt(
+            { ...withoutOffline, version: '0.6.1' },
+            { ...f.expected, version: '0.6.1' },
+        ),
+    );
+    for (const lane of PLATFORM_LANES.filter((lane) => lane.platform !== 'win32')) {
+        const native = example(lane.id);
+        assert.throws(() =>
+            validateInstallerReceipt(
+                {
+                    ...native.installer,
+                    cases: native.installer.cases.filter(
+                        (item) => !item.id.endsWith(':offline-launch'),
+                    ),
+                },
+                native.expected,
+            ),
+        );
+    }
+});
+
 test('web and gateway final archive gates require actual scoped runtime and full product receipts', () => {
     for (const scope of ['web', 'gateway', ...PLATFORM_LANES.map((lane) => 'desktop-' + lane.id)]) {
         const artifacts = producerFiles(selected.version, scope).map((name: string) => ({
