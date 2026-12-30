@@ -1,0 +1,35 @@
+name: Verify the release Linux memory policy variables
+on:
+    push:
+        branches: [ci/v060-linux-policy-variables-check-f33f464]
+
+permissions: {}
+
+jobs:
+    check:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 4
+        env:
+            APPROVED_POLICY_SHA256: '50d2b29023bfaa28abd5783ec44e43c4943d72615a919f941fa3ccebb446b7a6'
+        steps:
+            - name: Require the reviewed policy and selected digest in Actions Variables
+              env:
+                  APPROVED_PAIR_PRESENT:
+                      ${{ vars.HUB_MEMORY_POLICY_JSON != '' && vars.HUB_MEMORY_POLICY_SHA256 ==
+                      env.APPROVED_POLICY_SHA256 }}
+              run: |
+                  if [ "$APPROVED_PAIR_PRESENT" != true ]; then
+                      echo 'The approved policy and digest are missing from repository Actions Variables.'
+                      exit 1
+                  fi
+            - name: Verify the exact policy bytes visible to the release workflow
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  test "$HUB_MEMORY_POLICY_SHA256" = "$APPROVED_POLICY_SHA256"
+                  actual=$(printf '%s' "$HUB_MEMORY_POLICY_JSON" | sha256sum)
+                  test "${actual%% *}" = "$APPROVED_POLICY_SHA256"
+                  printf 'Verified approved policy bytes in repository Actions Variables.\n'
