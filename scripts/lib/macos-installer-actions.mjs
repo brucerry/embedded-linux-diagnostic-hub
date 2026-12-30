@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { digest, installerCases } from './staged-artifact-gate.mjs';
+import { macV052Launcher } from './macos-release.mjs';
 
 export const MAC_INSTALLER_ACTION_METHODS = Object.freeze([
     'prepare',
@@ -757,16 +758,25 @@ export async function checkRetainedMacInstallerActions(raw, inputs) {
             const action = observed.cases[caseIndex].actions[actionIndex++];
             assert.equal(action?.method, method);
             assert.equal(action.invalidReturnedShape, undefined);
-            if (method === 'install')
+            if (method === 'install') {
+                const legacyPredecessor =
+                    fixture.id === 'macos-bundle:update-distinct-version' &&
+                    pkg.version === macV052Launcher.version &&
+                    pkg.sourceCommit === macV052Launcher.sourceCommit;
                 assert.deepEqual(action.facts.command, [
                     '/bin/bash',
-                    path.posix.join(inputs.fixtureParent, 'bin/download-run-macos.sh'),
+                    path.posix.join(
+                        inputs.fixtureParent,
+                        'bin',
+                        legacyPredecessor ? macV052Launcher.name : 'download-run-macos.sh',
+                    ),
                     '--version',
                     'v' + pkg.version,
                     '--directory',
                     path.posix.dirname(fixture.target),
                     '--no-launch',
                 ]);
+            }
             return structuredClone(action.facts);
         };
     const { result } = await executeMacInstallerActions({ inputs, effects }, completedCases);

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, installerCases } from './staged-artifact-gate.mjs';
 import { assertMacInstallerHelperReturn } from './macos-installer-observation.mjs';
 import { NATIVE_LIMITS } from './macos-native-contract.mjs';
+import { macV052Launcher } from './macos-release.mjs';
 import {
     macIdentityFromTreeSamples,
     validateMacPayloadIdentity,
@@ -12,7 +13,7 @@ import {
 
 export const NATIVE_WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const CAPTURE_ID = 'de9fe795-04ef-4f73-9495-dca0123a6dea';
-export const LEGACY_V052_COMMIT = '2f84f429214633374e56159296b87c188d64c5f2';
+export const LEGACY_V052_COMMIT = macV052Launcher.sourceCommit;
 export function legacyDiagnosticSnapshot() {
     const at = '2026-10-15T17:00:00.000Z';
     return {
@@ -115,7 +116,10 @@ export function parseMacBundleInfo(bytes) {
 const mirrorProgram = `import fs from 'node:fs';import path from 'node:path';
 const args=process.argv.slice(2),url=args.find(v=>v.startsWith('https://')),out=args[args.indexOf('-o')+1];
 const map=JSON.parse(fs.readFileSync(process.env.HUB_NATIVE_MAP,'utf8'));if(!url||!Object.hasOwn(map,url))throw Error('mirror-url-refused');
-if(!path.isAbsolute(out)||!out.startsWith(path.resolve(process.env.TMPDIR)+'/DiagnosticHub-download.')||fs.realpathSync(path.dirname(out))!==path.dirname(out))throw Error('mirror-output-refused');
+const parent=path.dirname(out),leaf=path.basename(parent),legacy=process.env.HUB_NATIVE_LEGACY_DOWNLOAD==='1';
+const base=legacy?process.env.HUB_NATIVE_APPS:path.resolve(process.env.TMPDIR);
+const prefix=legacy?'.DiagnosticHub-stage.':'DiagnosticHub-download.';
+if(!path.isAbsolute(out)||path.normalize(out)!==out||path.dirname(parent)!==base||!leaf.startsWith(prefix)||!/^[a-zA-Z0-9]{8}$/.test(leaf.slice(prefix.length))||fs.realpathSync(parent)!==parent)throw Error('mirror-output-refused');
 const source=fs.openSync(map[url],fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK),before=fs.fstatSync(source);
 if(!before.isFile()||before.nlink!==1)throw Error('mirror-input-refused');
 const target=fs.openSync(out,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600),buf=Buffer.alloc(65536);let total=0;
@@ -159,6 +163,10 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
     let initialized = false,
         Desktop = dependencies.Desktop;
     const helper = path.join(root, 'bin/download-run-macos.sh');
+    const legacyHelper = path.join(root, 'bin', macV052Launcher.name);
+    const hasExactLegacyPrior =
+        admitted.packages.prior.sourceCommit === LEGACY_V052_COMMIT &&
+        admitted.packages.prior.version === macV052Launcher.version;
     const packageIdentity = (value) => ({
         version: value.version,
         sourceCommit: value.sourceCommit,
@@ -266,6 +274,19 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 65536,
                 0o700,
             );
+            if (hasExactLegacyPrior) {
+                const bytes = io.read(
+                    path.join(
+                        NATIVE_WORKSPACE,
+                        'tests/fixtures/macos-installer-data',
+                        macV052Launcher.name,
+                    ),
+                    macV052Launcher.bytes,
+                );
+                assert.equal(bytes.length, macV052Launcher.bytes);
+                assert.equal(digest(bytes), macV052Launcher.sha256);
+                io.publish(legacyHelper, bytes, macV052Launcher.bytes, 0o700);
+            }
             io.publish(path.join(root, 'bin/curl.mjs'), Buffer.from(mirrorProgram), 65536);
             io.publish(
                 path.join(root, 'bin/curl'),
@@ -372,6 +393,20 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 selected = selectedPackage(input);
             assert.ok(Object.keys(options).every((key) => ['expectBusy', 'fault'].includes(key)));
             if (options.fault) assert.equal(options.fault, 'activation-return-failure');
+            const useLegacyHelper = selected === admitted.packages.prior && hasExactLegacyPrior;
+            if (useLegacyHelper) {
+                assert.equal(fixture.id, 'macos-bundle:update-distinct-version');
+                assert.ok(!options.expectBusy && !options.fault);
+                assert.equal(value.installed, null);
+                assert.ok(
+                    io.absent(fixture.target),
+                    'Historic helper only installs a fresh baseline.',
+                );
+                assert.equal(
+                    digest(io.read(legacyHelper, macV052Launcher.bytes)),
+                    macV052Launcher.sha256,
+                );
+            }
             const env = {
                 PATH: path.join(root, 'bin') + ':/usr/bin:/bin:/usr/sbin:/sbin',
                 HOME: path.join(fixture.root, 'home'),
@@ -381,12 +416,13 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 HUB_NATIVE_FAULT: options.fault ?? '',
                 HUB_NATIVE_TARGET: fixture.target,
                 HUB_NATIVE_APPS: path.dirname(fixture.target),
+                HUB_NATIVE_LEGACY_DOWNLOAD: useLegacyHelper ? '1' : '0',
                 HUB_NATIVE_FAULT_MARKER: path.join(fixture.root, 'evidence/fault-fired'),
             };
             const returned = await io.child(
                 '/bin/bash',
                 [
-                    helper,
+                    useLegacyHelper ? legacyHelper : helper,
                     '--version',
                     'v' + selected.version,
                     '--directory',
