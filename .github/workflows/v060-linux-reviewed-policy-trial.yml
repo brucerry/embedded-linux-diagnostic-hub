@@ -1,0 +1,94 @@
+name: Enforce the independently approved Linux fast policy
+run-name: Reviewed Linux fast policy trial for f33f464ee337
+
+on:
+    push:
+        branches: ['ci/v060-linux-fast-reviewed-trial-f33f464']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: v060-stock-linux-fast-memory
+    cancel-in-progress: false
+
+jobs:
+    memory:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/heads/ci/v060-linux-fast-reviewed-trial-f33f464'
+        runs-on: ubuntu-22.04
+        timeout-minutes: 25
+        env:
+            TARGET_COMMIT: 'f33f464ee337ca154630480a07977384198769ce'
+            TARGET_TREE: 'c1bf6acdce3472f6ccb89240edd70b986d13d7b6'
+            TARGET_MODE: 'reviewed'
+            APPROVED_POLICY_SHA256: '50d2b29023bfaa28abd5783ec44e43c4943d72615a919f941fa3ccebb446b7a6'
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.TARGET_COMMIT }}
+                  persist-credentials: false
+            - name: Confirm the exact candidate and hosted runner
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TARGET_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+                  test "${ImageOS:-}" = ubuntu22
+                  mkdir -p validation/memory/exact-fast
+                  node -e 'const e=process.env; console.log(JSON.stringify({commit:e.TARGET_COMMIT,tree:e.TARGET_TREE,mode:e.TARGET_MODE,workflowCommit:e.GITHUB_SHA,workflowRef:e.GITHUB_REF,runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,image:e.ImageOS,imageVersion:e.ImageVersion}));' > validation/memory/exact-fast/hosted-source.json
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Capture the unchanged stock runtime identity
+              run:
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast
+                  --out=validation/memory/exact-fast/identity.json
+            - name: Stage exact bytes from the independent approval for this trial
+              id: policy
+              if: env.TARGET_MODE == 'reviewed'
+              env:
+                  HUB_APPROVED_POLICY_BASE64: 'eyJyZXZpZXdlZCI6dHJ1ZSwicnVudGltZSI6ImxpbnV4L3g2NC92MjQuMjIuMiIsInNvdXJjZVNIQTI1NiI6ImJlYTNlODljNWI2YjY3YTU5NjY1OGVhZTc0NGU1YmRiOTM3ZTdjMzg3MjhmYjZjMDM0MDNiYTQyYjMwMTExYTIiLCJwcm9maWxlIjoiZmFzdCIsInJ1bnRpbWVJZGVudGl0eSI6eyJleGVjdXRhYmxlUGF0aCI6Ii9vcHQvaG9zdGVkdG9vbGNhY2hlL25vZGUvMjQuMjIuMi94NjQvYmluL25vZGUiLCJleGVjdXRhYmxlU0hBMjU2IjoiOTA0YTZkMzQ4NDI0MWQ0NjY5ODlmOWRmOWJhM2FhYjgyMmIxNDk2MTkxYmRiMjgyMzBlYjQ5MWE1NWMzMmE1MiIsIm5vZGUiOiJ2MjQuMjIuMiIsInBsYXRmb3JtIjoibGludXgiLCJhcmNoIjoieDY0IiwidmVyc2lvbnMiOnsibm9kZSI6IjI0LjIyLjIiLCJhY29ybiI6IjguMTguMCIsImFkYSI6IjQuMC4wIiwiYW1hcm8iOiIxLjEuMTEiLCJhcmVzIjoiMS4zNC45IiwiYnJvdGxpIjoiMS4yLjAiLCJjbGRyIjoiNDguMCIsImljdSI6Ijc4LjMiLCJsbGh0dHAiOiI5LjQuMyIsIm1lcnZlIjoiMS4yLjIiLCJtb2R1bGVzIjoiMTM3IiwibmFwaSI6IjEwIiwibmJ5dGVzIjoiMC4xLjQiLCJuY3J5cHRvIjoiMC4wLjEiLCJuZ2h0dHAyIjoiMS43MC4wIiwibmdodHRwMyI6IiIsIm5ndGNwMiI6IiIsIm9wZW5zc2wiOiIzLjUuOSIsInNpbWRqc29uIjoiNC42LjExIiwic2ltZHV0ZiI6IjYuNC4wIiwic3FsaXRlIjoiMy41My40IiwidHoiOiIyMDI2ZSIsInVuZGljaSI6IjcuMzAuMSIsInVuaWNvZGUiOiIxNy4wIiwidXYiOiIxLjUyLjEiLCJ1dndhc2kiOiIwLjAuMjMiLCJ2OCI6IjEzLjYuMjMzLjE3LW5vZGUuNjMiLCJ6bGliIjoiMS4zLjIuMS1tb3RsZXktMjg1ZTk0YiIsInpzdGQiOiIxLjUuNyJ9LCJleGVjQXJndiI6WyItLXJlcXVpcmUiLCIvaG9tZS9ydW5uZXIvd29yay9lbWJlZGRlZC1saW51eC1kaWFnbm9zdGljLWh1Yi9lbWJlZGRlZC1saW51eC1kaWFnbm9zdGljLWh1Yi92YWxpZGF0aW9uL21lbW9yeS1ydW50aW1lL2VhNzgwMmJiMDQ3YzZhZWFlODlkM2YyNWU3MTQ1MzhjMGM2MWI2YzZkOTg5NTA1ODZkOWI1Mjc5YzAyMGUzZDUvcHJlbG9hZC5janMiLCItLWV4cG9zZS1nYyIsIi0taW1wb3J0IiwiZmlsZTovLy9ob21lL3J1bm5lci93b3JrL2VtYmVkZGVkLWxpbnV4LWRpYWdub3N0aWMtaHViL2VtYmVkZGVkLWxpbnV4LWRpYWdub3N0aWMtaHViL25vZGVfbW9kdWxlcy90c3gvZGlzdC9sb2FkZXIubWpzIl0sIm5vZGVPcHRpb25zIjpudWxsfSwiY29udHJhY3QiOnsic2NoZW1hIjoxLCJwcm90b2NvbCI6eyJzY2hlbWEiOjEsIndhcm11cCI6MywibWVhc3VyZWQiOjEyLCJjaGVja3BvaW50Ijoib3JpZ2luYWwtd2FybXVwLWJhc2VsaW5lL3R3by10dXJuLXR3by1nYy9jbG9zZWQtY3ljbGUtZm9yY2VkLXNlY29uZC92MSIsInNjZW5hcmlvIjoibmF0aXZlQ3ljbGUvc3VjY2Vzcy1jYW5jZWwtcmVhcm0tcXVvdGEtZm91ci1leHBvcnRzLXNzaC9lbXB0eS1jYXRhbG9nL3YxIiwic2FtcGxlclRhcmdldE1zIjoyNTAsInRvdGFsQ2hpbGRNcyI6MTIwMDAwLCJjbGVhbnVwUmVzZXJ2ZU1zIjoxMDAwLCJzdXBlcnZpc2lvbiI6InNoYXJlZC1tb25vdG9uaWMtZGVhZGxpbmUvYmVmb3JlLXByZWZsaWdodC9pcGMtY2FuY2VsL293bmVyLXJldGFpbmVkLXVudGlsLWxlYWYtY2xvc2UvdjEifSwiZmlsZXMiOnsiZHJpdmVyIjoiODQ1NjE3YTI2YTczOTIyMDQzOWIxMTk2NzdkOGMyYTg4ODRjNDFmZjUwMjJmNDc1YzZhZTYyMWVmZmQ1MjlmZSIsImNvbGxlY3RvciI6Ijg0NTYxN2EyNmE3MzkyMjA0MzliMTE5Njc3ZDhjMmE4ODg0YzQxZmY1MDIyZjQ3NWM2YWU2MjFlZmZkNTI5ZmUiLCJldmlkZW5jZSI6IjcyNDMzYTIwODczODNjZWNmYTI1YTVkNTVhODZiNzc0YzljMDA4MTY3NjhhODAwMzk3NDQxNmE2NmJkOWQ0NDgiLCJpZGVudGl0eSI6ImY5MDZhYjg5MzQ0OTY4ZDkyNzI4MDU5YTExYzlmZjdkNjJkY2NiMWRhOGU4YWFmZmE1OGNlYzhjOGUwYWI5OTEiLCJpbnZvY2F0aW9uIjoiYWNmMmZkZTA1OGM3YTkxMjMxNjlkNjBlZDE4MWI3Mjg1ODMzZjJkNDFlZDMyYjk0NjJiM2FmOWNiOWQ1YTQ2ZSIsImxpZmVjeWNsZSI6ImQxZDhkZWIyYjc3Y2ViNzBlOTM4ODU4OTU3MDZjMTc1NmIxYWY2NTQ1OGVjOTJlNWQ3YTc4NGIxOTE3MGQ1NzkiLCJvd25lciI6ImRiZTQwODMzYzRiMTRlYzZkNjU4MjNjZDdlOTkzZWFjNTczNTJkODE1NmM5MDdkMWI2YzU1ZWE5NDE2YzI2YzciLCJuZWdhdGl2ZSI6IjM5MDIwMDkxN2NmMzNlZDk2MzUxMTdiYzkwOGI4OGVmNzhmYTRiNTk2NmQ3MjI5NGZhYWViYmVlMDNmNTBlYWQiLCJwb2xpY3kiOiJhMDIxNTc1NWFiZjIzZGIxOGM0MWZhNWQzNTU5NGZjNGU0NGI2MmViYWFhYzk3NTBlY2ZkZTM1M2I3ZTA2NDEwIiwicmVjZWlwdCI6ImExMWMyZGIwMTFhY2VjMWEyM2IzOThhMTczZjhkZjY1ZTdiMDc2NDQzYjQyZDM2MjRiOTQwMzEwOWE4ZTI2YzgifSwic3NoIjp7ImlkIjoiZWE3ODAyYmIwNDdjNmFlYWU4OWQzZjI1ZTcxNDUzOGMwYzYxYjZjNmQ5ODk1MDU4NmQ5YjUyNzljMDIwZTNkNSIsIm1hbmlmZXN0U0hBMjU2IjoiZTc4MzRhYTMzM2I5MDFlMTVkZTg2NGQ5YmE5Y2U3MjQ4M2M4MTUwMTc1NTA3NjYwMjA0Y2Q5ZjZmMzBiOTU2ZCIsImZpbGVzIjp7InNzaDIuY2pzIjoiODBlZWY0NjI3YTExZWM3ODg2YzAzNzM4MDY5ODEyZDA0OTA1ZmFlMWMxNmY4YmVlNjJjMzQxYzE3Yzg4NmI5YiIsInByZWxvYWQuY2pzIjoiNTJlZjI3MDBlYTQ3MzFiNzcwMmJjM2ZlMDVjYTkyNzk5ODRiM2VmZmRkY2RlODllOTM1YmY3ZWVlODljYzgzYSJ9fSwib2JzZXJ2ZXIiOiJzYW1wbGVkIiwibGF1bmNoSW5wdXRzIjp7Ii9ob21lL3J1bm5lci93b3JrL2VtYmVkZGVkLWxpbnV4LWRpYWdub3N0aWMtaHViL2VtYmVkZGVkLWxpbnV4LWRpYWdub3N0aWMtaHViL3ZhbGlkYXRpb24vbWVtb3J5LXJ1bnRpbWUvZWE3ODAyYmIwNDdjNmFlYWU4OWQzZjI1ZTcxNDUzOGMwYzYxYjZjNmQ5ODk1MDU4NmQ5YjUyNzljMDIwZTNkNS9wcmVsb2FkLmNqcyI6IjUyZWYyNzAwZWE0NzMxYjc3MDJiYzNmZTA1Y2E5Mjc5OTg0YjNlZmZkZGNkZTg5ZTkzNWJmN2VlZTg5Y2M4M2EiLCIvaG9tZS9ydW5uZXIvd29yay9lbWJlZGRlZC1saW51eC1kaWFnbm9zdGljLWh1Yi9lbWJlZGRlZC1saW51eC1kaWFnbm9zdGljLWh1Yi9ub2RlX21vZHVsZXMvdHN4L2Rpc3QvbG9hZGVyLm1qcyI6IjE3ZTJhOTJjNWYxZjcwMDY1YjAxYzY1ZDVlZTlhYzI2MDgzOWQ0ZmMwZWE3OGZkYmI0ZGI3YjExNTVjY2QzMmYifX0sIm9ic2VydmVyTW9kZSI6InNhbXBsZWQiLCJnY01vZGUiOiJmb3JjZWQtZGlhZ25vc3RpYyIsInBheWxvYWRCeXRlcyI6MTA0ODU3NiwiY2xlYW5SdW5zIjpbImUwMDg5MzEwOTU5ZDA1ODU4MTM0YzUwMzc5MTFjM2E5YjA0YzEwNzcwYjgwYzQ0ZjJlYjIxNTViOWU4Nzg0MTMiLCI3ZTQxMzhkOTJkNTBhODg3M2VmM2YyMzhlZDYyYWYxZGE2MGZmZGVhNzM3NDY3OGMzMTZhOTNkMjQ2ZTk4ZGFiIiwiZGFjOTJjMzI5OWQwMTYyMzNlY2E3Mzg3MGIzZTM2YTQ4OGRiOTcyMWY0MTU4YmFhNDlkY2U5NTE4ZmU5NWRlMiIsIjRhNjg2ODhkODA2ZTk0NWU3ZDgyNTgxN2ZhOTg2NGE2MmJkODg5MDYyZDQzMDQ1NDZhYWZhYjcxYjAzZDdkZWEiLCIxNWJmZTQ2MjVlYjcyYmVmOWIyY2M3YmIwOTkyNzYyMzNhMmM0ZTk4NjhjNWIyY2JlYzQ4NmRkZmRjOGUwZDJkIiwiZjA1YWMxMWU5YmY2NGEyM2QwNzYxNjE1NmMwYmJkYTE2MWEzODkyZTkyOTg2ZDdhZWFiMWJhOWRlMmI2NWExOCIsIjI3YjA4OTRhNzJmYWEyNGU4YzY1ZmE4ZTIzOWJhYzg1ZmM0Y2M2MTJlMDNkNzk5OGIwOWJlMDE0YTVjMTg4MmQiLCI4NWI3M2Y0NGZjODQxMzUyYWI5Y2I5MGI5YTMyNGMxZjM3Y2UxZjhjMDhlNTljMThmMGVlODcxOWNhNjQxNzMyIiwiZTRjZDBmYzBjZjBkMGQwYTlhMmM5MWIyNDc5YzdhM2VjZDM2MGFkMjQ3ZmE4MjNmMTc0NjE3YWMwMzFmOTNhYiIsIjZhZjJlMWIyMzdkNDU1NWM5OTNhMzY0YmU0MWIxODFjYTc5YjBmMjNlMGMzZjVlZDg0YThjYzZlZWQwZDVkMzMiXSwiY2VpbGluZ3MiOnsiaGVhcFVzZWQiOjgzODg2MDgsImFycmF5QnVmZmVycyI6MjA5NzE1Mn19'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  HUB_MEMORY_POLICY_JSON=$(printf '%s' "$HUB_APPROVED_POLICY_BASE64" | base64 --decode)
+                  export HUB_MEMORY_POLICY_JSON
+                  export HUB_MEMORY_POLICY_SHA256="$APPROVED_POLICY_SHA256"
+                  test -n "$HUB_MEMORY_POLICY_JSON"
+                  test "$HUB_MEMORY_POLICY_SHA256" = "$APPROVED_POLICY_SHA256"
+                  node scripts/memory-runtime.mjs --entry=policy --policy-kind=fast --profile=fast --out=validation/memory/exact-fast/staged-reviewed-policy.json
+                  policy_path=$(node -e 'const p=require("./validation/memory/exact-fast/staged-reviewed-policy.json"); if (p.status!=="staged-reviewed-policy-bytes" || p.policySHA256!==process.env.APPROVED_POLICY_SHA256 || !require("node:path").isAbsolute(p.policyPath)) process.exit(1); process.stdout.write(p.policyPath);')
+                  cmp <(printf '%s' "$HUB_MEMORY_POLICY_JSON") "$policy_path"
+                  printf 'path=%s\n' "$policy_path" >> "$GITHUB_OUTPUT"
+            - name: Enforce the independently reviewed policy in the stock positive lane
+              if: env.TARGET_MODE == 'reviewed'
+              timeout-minutes: 3
+              env:
+                  STAGED_POLICY_PATH: ${{ steps.policy.outputs.path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run test:memory:fast -- --policy="$STAGED_POLICY_PATH" --policy-sha256="$APPROVED_POLICY_SHA256" --out=validation/memory/exact-fast/positive
+            - name: Confirm all five retention controls under that identical policy
+              if: env.TARGET_MODE == 'reviewed'
+              timeout-minutes: 12
+              env:
+                  STAGED_POLICY_PATH: ${{ steps.policy.outputs.path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node scripts/memory-runtime.mjs --entry=negative --policy="$STAGED_POLICY_PATH" --policy-sha256="$APPROVED_POLICY_SHA256" --controls=js,buffer,listener,timer,pin --out=validation/memory/exact-fast/negative
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: v060-linux-fast-approved-trial-${{ github.run_attempt }}
+                  path: validation/memory/exact-fast/
+                  if-no-files-found: warn
+                  retention-days: 30
