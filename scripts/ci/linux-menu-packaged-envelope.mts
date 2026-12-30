@@ -56,8 +56,8 @@ const digest = (bytes: Buffer) => ({
     bytes: bytes.length,
     sha256: createHash('sha256').update(bytes).digest('hex'),
 });
-const frozenCommit = 'f33f464ee337ca154630480a07977384198769ce';
-const frozenTree = 'c1bf6acdce3472f6ccb89240edd70b986d13d7b6';
+const frozenCommit = '4b59749e3c3e3dc504ebdf0271349509853bd640';
+const frozenTree = 'c05f124007c5668bbc13ff59b92d1cb022c6c96e';
 const folderTar = 'Diagnostic-Hub-linux-x64.tar.gz';
 
 async function selectedFolderPreservationInput(expectedDigest: string) {
@@ -81,9 +81,9 @@ async function selectedFolderPreservationInput(expectedDigest: string) {
         assert.equal(binding.workflowSHA, process.env.GITHUB_SHA);
     } else {
         assert.equal(binding.kind, 'frozen-linux-folder-actions-input');
-        assert.equal(binding.runId, '52691382719');
-        assert.equal(binding.jobId, '163068728091');
-        assert.equal(binding.workflowSHA, 'f4ee731af809c0953a2862529531486f4f4f25f3');
+        assert.equal(binding.runId, '52780691931');
+        assert.equal(binding.jobId, '163368531740');
+        assert.equal(binding.workflowSHA, '0838cead6b5b7d475f02dc41e3e8f7abb0ae09ed');
     }
     assert.ok(Number.isSafeInteger(binding.githubArtifact.id) && binding.githubArtifact.id > 0);
     assert.match(binding.githubArtifact.sha256, /^[a-f0-9]{64}$/);

@@ -14,11 +14,11 @@ from pathlib import Path
 
 REPOSITORY_ID = 1405501450
 REPOSITORY = 'brucerry/embedded-linux-diagnostic-hub'
-RUN_ID = 52691382719
-JOB_ID = 163068728091
-SOURCE = 'f33f464ee337ca154630480a07977384198769ce'
-TREE = 'c1bf6acdce3472f6ccb89240edd70b986d13d7b6'
-WORKFLOW_SHA = 'f4ee731af809c0953a2862529531486f4f4f25f3'
+RUN_ID = 52780691931
+JOB_ID = 163368531740
+SOURCE = '4b59749e3c3e3dc504ebdf0271349509853bd640'
+TREE = 'c05f124007c5668bbc13ff59b92d1cb022c6c96e'
+WORKFLOW_SHA = '0838cead6b5b7d475f02dc41e3e8f7abb0ae09ed'
 ARTIFACT = 'Diagnostic-Hub-linux-x64'
 TAR = ARTIFACT + '.tar.gz'
 APPIMAGE = ARTIFACT + '.AppImage'
@@ -29,6 +29,8 @@ MANAGED_PACKAGES = {
     APPIMAGE: '6edc9b0c160d5b5fd45ca32dc15dbc557b2183ef7b32b2b539db07cc78cc85e4',
     TAR: '7aeb847692881542f74a767d1e6657bd10682f44568d6e93917a33ba459dfb52',
 }
+FOLDER_UPLOAD = {'id': 18254176004, 'bytes': 247518892,
+                 'sha256': 'ca31caef6dfc4d822e19f54584d7b66742d0b484032c59278f1ef2f85caf5b07'}
 MANAGED_BINDING = 'managed-appimage-ci-input.json'
 MAX_ZIP_BYTES = 1024 ** 3
 MAX_PACKAGE_BYTES = 2 * 1024 ** 3
@@ -84,17 +86,17 @@ def download_upload(route, path, selection):
 
 def service_selection(run, job, artifact):
     require(run['id'] == RUN_ID and run['run_attempt'] == 1 and run['event'] == 'push'
-            and run['path'] == '.github/workflows/linux-portable.yml'
-            and run['head_branch'] == 'ci/v060-linux-f33-build-retake'
+            and run['path'] == '.github/workflows/v060-linux-managed-same-run.yml'
+            and run['head_branch'] == 'ci/v060-linux-same-run-4b59749-desktop-retake'
             and run['head_sha'] == WORKFLOW_SHA and run['repository']['id'] == REPOSITORY_ID
             and run['head_repository']['id'] == REPOSITORY_ID, 'wrong-actions-workflow-run')
     require(job['id'] == JOB_ID and job['run_id'] == RUN_ID and job['run_attempt'] == 1
-            and job['name'] == 'build' and job['conclusion'] == 'success'
+            and job['name'] == 'Stage the frozen Linux package pair' and job['conclusion'] == 'success'
             and job['head_sha'] == WORKFLOW_SHA, 'frozen-build-job-unqualified')
     steps = {step['name']: step['conclusion'] for step in job['steps']}
-    for name in ['Verify the frozen checkout', 'Run npm run verify:linux',
-                 'Stage the reviewed policy for the exact JS runtime and check the memory gate',
-                 'Record Linux build identity', 'Run actions/upload-artifact@v4']:
+    for name in ['Verify the frozen package source', 'Check the approved Linux fast policy',
+                 'Build and verify the exact candidate packages', 'Record source and checksums',
+                 'Upload the frozen candidate pair']:
         require(steps.get(name) == 'success', 'required-frozen-build-step-unqualified')
     owner = artifact['workflow_run']
     require(artifact['name'] == ARTIFACT and artifact['expired'] is False
@@ -208,7 +210,7 @@ def main():
     managed_pair = len(sys.argv) == 3 and sys.argv[1] == '--managed-pair'
     if len(sys.argv) != 2 and not managed_pair:
         raise SystemExit('usage: stage-linux-folder-preservation-input.py [--managed-pair] RELEASE_DIR')
-    branch = 'ci/v060-managed-appimage-f33-ci-recovery' if managed_pair else 'ci/v060-linux-folder-preservation-f33'
+    branch = 'ci/v060-managed-appimage-f33-ci-recovery' if managed_pair else 'ci/v060-linux-profile-preservation-4b59749'
     context = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': REPOSITORY, 'GITHUB_EVENT_NAME': 'push',
                'GITHUB_REF_NAME': branch, 'GITHUB_RUN_ATTEMPT': '1'}
     require(all(os.environ.get(key) == value for key, value in context.items()),
@@ -228,7 +230,7 @@ def main():
     require(all(artifact[k] == matching[0][k] for k in ('id', 'name', 'digest', 'size_in_bytes')),
             'actions-upload-changed-during-selection')
     selected = service_selection(run, job, artifact)
-    require(not managed_pair or selected == MANAGED_UPLOAD, 'wrong-managed-appimage-ci-upload')
+    require(not managed_pair and selected == FOLDER_UPLOAD, 'wrong-frozen-folder-upload')
     with tempfile.TemporaryDirectory(prefix='hub-folder-input.', dir=os.environ['RUNNER_TEMP']) as temp:
         binary = Path(temp).resolve() / 'actions-artifact.zip'
         download_upload(f'{routes}/artifacts/{artifact_id}/zip', binary, selected)

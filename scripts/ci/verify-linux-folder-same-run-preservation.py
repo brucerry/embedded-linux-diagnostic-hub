@@ -8,10 +8,9 @@ import runpy
 
 
 scripts = Path(__file__).parent
-selector = runpy.run_path(str(scripts / 'stage-same-run-managed-appimage.py'))
 reader = runpy.run_path(str(scripts / 'verify-linux-managed-appimage-ci-input.py'))
 require, read_small, digest = reader['require'], reader['read_small'], reader['digest']
-support = selector['support']
+support = runpy.run_path(str(scripts / 'stage-linux-folder-preservation-input.py'))
 BINDING = 'linux-folder-preservation-input.json'
 REPORT = 'linux-folder-profile-swap-diagnostic.json'
 
@@ -56,17 +55,17 @@ def main():
     root = Path.cwd()
     release = root / 'release'
     tar = support['TAR']
-    expected = selector['expected_upload'](os.environ)
     source = read_small(release / BINDING, 65536)
     binding = json.loads(source)
     context = {'sourceCommit': support['SOURCE'], 'sourceTree': support['TREE'],
-               'runId': expected['runId'], 'runAttempt': '1', 'observerCommit': expected['workflowSHA']}
-    require(digest(source) == os.environ['HUB_FOLDER_PRESERVATION_INPUT_SHA256']
-            and binding['kind'] == 'same-run-linux-folder-actions-input'
-            and all(binding[key] == value for key, value in context.items() if key != 'observerCommit')
-            and binding['workflowSHA'] == expected['workflowSHA']
-            and binding['githubArtifact']['id'] == expected['artifactId']
-            and binding['githubArtifact']['sha256'] == expected['sha256'], 'folder-package-binding-mismatch')
+               'runId': os.environ['GITHUB_RUN_ID'], 'runAttempt': os.environ['GITHUB_RUN_ATTEMPT'],
+               'observerCommit': os.environ['GITHUB_SHA']}
+    require(context['runAttempt'] == '1' and digest(source) == os.environ['HUB_FOLDER_PRESERVATION_INPUT_SHA256']
+            and binding['kind'] == 'frozen-linux-folder-actions-input'
+            and binding['sourceCommit'] == context['sourceCommit'] and binding['sourceTree'] == context['sourceTree']
+            and binding['runId'] == str(support['RUN_ID']) and binding['runAttempt'] == '1'
+            and binding['jobId'] == str(support['JOB_ID']) and binding['workflowSHA'] == support['WORKFLOW_SHA']
+            and binding['githubArtifact'] == support['FOLDER_UPLOAD'], 'folder-package-binding-mismatch')
     package = binding['package']
     require(package['name'] == tar, 'wrong-folder-package')
     package_file = release / tar
@@ -82,9 +81,10 @@ def main():
                                        context, source, package)
                     for role, op, version in [('repair', 'repair', '0.6.0'),
                                               ('distinct-update', 'update-distinct-version', '0.5.99')]]
-    result = {'schemaVersion': 1, 'kind': 'linux-folder-same-run-preservation-readback',
+    result = {'schemaVersion': 1, 'kind': 'linux-folder-profile-preservation-readback',
               **context, 'archive': package, 'githubArtifact': binding['githubArtifact'],
-              'producerJobId': binding['jobId'], 'bindingSHA256': digest(source),
+              'producerRunId': binding['runId'], 'producerJobId': binding['jobId'],
+              'producerWorkflowSHA': binding['workflowSHA'], 'bindingSHA256': digest(source),
               'observations': observations, 'releaseAcceptance': False}
     support['write_fresh'](root / 'validation' / 'linux-folder-same-run-preservation.json',
                            (json.dumps(result, separators=(',', ':')) + '\n').encode())
