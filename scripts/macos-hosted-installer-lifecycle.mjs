@@ -20,6 +20,11 @@ import { digest, hashFile, installerCases, laneFiles } from './lib/staged-artifa
 import { readBoundedReceiptBytes } from './lib/bounded-receipt-json.mjs';
 import { produceMacOfflineLifecycle } from './lib/macos-offline-lifecycle.mjs';
 import { checkRetainedMacInstallerActions } from './lib/macos-installer-actions.mjs';
+import {
+    checkMacObservedRetirement,
+    describeMacObservedRetirement,
+    macRetirementRawName,
+} from './lib/macos-observed-retirement.mjs';
 import { finishMacNativeEntry, runMacNativeCLI } from '../tests/macos-installer-native-cli.mjs';
 
 const repository = 'brucerry/embedded-linux-diagnostic-hub';
@@ -74,6 +79,27 @@ async function main() {
     const assetName = macAsset(arch),
         manifestName = macManifest(arch);
     const released = path.join(sourceRoot, 'release');
+    let retirementProbe;
+    let observerIdentity;
+    if (process.env.HUB_MAC_OBSERVED_EXIT === '1') {
+        const source = path.join(sourceRoot, 'tests/fixtures/macos-owned-exit-observer.c');
+        const executable = path.join(work, 'macos-owned-exit-observer');
+        const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8' };
+        execFileSync(
+            '/usr/bin/clang',
+            ['-std=gnu17', '-Wall', '-Wextra', '-Werror', source, '-o', executable],
+            {
+                env,
+                timeout: 30000,
+            },
+        );
+        assert.equal(await realpath(executable), executable);
+        retirementProbe = { executable, cwd: work, env };
+        observerIdentity = {
+            source: await hashFile(source, 'macos-owned-exit-observer.c'),
+            executable: await hashFile(executable, 'macos-owned-exit-observer'),
+        };
+    }
     const artifacts = await Promise.all(
         laneFiles(version, lane).map((name) => hashFile(path.join(released, name), name)),
     );
@@ -233,6 +259,7 @@ async function main() {
         windowMs,
         exactHelper: true,
         hostedDiagnostics: true,
+        retirementProbe,
     });
     if (result.state.publicationComplete) {
         const output = path.join(sourceRoot, 'validation/macos-installer');
@@ -324,6 +351,47 @@ async function main() {
             await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
             await writeFile(file, offlineRecord.bytes, { flag: 'wx', mode: 0o600 });
             retained.push(offlineRecord.lifecycleEvidence);
+            if (observerIdentity) {
+                await retain(macRetirementRawName);
+                const raw = retained.at(-1);
+                const rawBytes = await readBoundedReceiptBytes(path.join(output, raw.path), 16_384);
+                assert.equal(digest(rawBytes), raw.sha256);
+                const owner = JSON.parse(
+                    await readBoundedReceiptBytes(path.join(output, paths.prequit), 8192),
+                );
+                const context = {
+                    version,
+                    sourceCommit,
+                    sourceTree,
+                    lane,
+                    runId: GITHUB_RUN_ID,
+                    runAttempt: GITHUB_RUN_ATTEMPT,
+                    archive: selected(assetName),
+                };
+                const retirement = describeMacObservedRetirement(
+                    context,
+                    observerIdentity,
+                    offlineRecord.lifecycleEvidence,
+                    raw,
+                    rawBytes,
+                    owner.identity.pid,
+                );
+                await checkMacObservedRetirement(
+                    retirement,
+                    context,
+                    observerIdentity,
+                    (relative, maximum) =>
+                        readBoundedReceiptBytes(path.join(output, relative), maximum),
+                );
+                const summary = 'evidence/observed-retirement.json';
+                const location = path.join(output, summary);
+                await writeFile(location, JSON.stringify(retirement) + '\n', {
+                    flag: 'wx',
+                    mode: 0o600,
+                });
+                const { bytes, sha256 } = await hashFile(location, summary);
+                retained.push({ path: summary, bytes, sha256 });
+            }
         }
         await writeFile(
             path.join(output, 'hosted-installer-observation.json'),

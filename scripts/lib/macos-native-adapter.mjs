@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, installerCases } from './staged-artifact-gate.mjs';
 import { assertMacInstallerHelperReturn } from './macos-installer-observation.mjs';
 import { NATIVE_LIMITS } from './macos-native-contract.mjs';
+import { startMacObservedRetirement } from './macos-observed-retirement.mjs';
 import {
     macIdentityFromTreeSamples,
     validateMacPayloadIdentity,
@@ -530,6 +531,13 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 0o600,
                 true,
             );
+            const observer =
+                dependencies.retirementProbe && fixture.id === 'macos-bundle:offline-launch'
+                    ? await startMacObservedRetirement(io, dependencies.retirementProbe, {
+                          pid: owned.retained.identity.pid,
+                          executable: desktop.options.executable,
+                      })
+                    : null;
             desktop.owner.preQuitReceiptVerified = true;
             await io.wait('app-normal-quit', () => desktop.normalQuit());
             owned.retained.closed =
@@ -548,6 +556,14 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
             );
             desktop.owner.shutdownActive();
             assert.equal(desktop.owner.reason, null);
+            if (observer)
+                io.publish(
+                    path.join(fixture.root, 'evidence/observed-retirement.ndjson'),
+                    await io.wait('independent-retirement-join', () => observer.joined),
+                    16_384,
+                    0o600,
+                    true,
+                );
             return {
                 ownerId: owner.id,
                 exitObserved: desktop.owner.exitObserved,

@@ -255,7 +255,7 @@ export function createMacNativeIO(start = performance.now(), dependencies = {}) 
         assert.ok(state.terminalRows < NATIVE_LIMITS.terminalRows);
         state.terminalRows++;
     }
-    async function child(executable, args, env, cwd) {
+    async function child(executable, args, env, cwd, { observeStdout } = {}) {
         row();
         const record = {
             executable,
@@ -297,7 +297,16 @@ export function createMacNativeIO(start = performance.now(), dependencies = {}) 
                                 freeze('child-stream-cap');
                                 return;
                             }
-                            record[stream].push(Buffer.from(value));
+                            const bytes = Buffer.from(value);
+                            record[stream].push(bytes);
+                            if (stream === 'stdout' && observeStdout) {
+                                try {
+                                    observeStdout(Buffer.from(bytes));
+                                } catch {
+                                    freeze('child-stdout-observer-error');
+                                    reject(Error('child-stdout-observer-error'));
+                                }
+                            }
                         });
                         owned[stream].on('end', () => {
                             record[stream + 'EOF'] = true;

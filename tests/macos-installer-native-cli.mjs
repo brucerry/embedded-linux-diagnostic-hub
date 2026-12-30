@@ -181,6 +181,7 @@ export async function runMacNativeCLI(argv, dependencies = {}) {
         state.phase = 'adapter-initialization';
         const effects = await (dependencies.createEffects ?? createMacNativeEffects)(admitted, io, {
             exactHelper: dependencies.exactHelper === true,
+            retirementProbe: dependencies.retirementProbe,
         });
         await effects.initialize();
         io.publish(
