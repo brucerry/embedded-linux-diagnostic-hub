@@ -95,9 +95,7 @@ malformed policy or unrelated setup failure cannot count as detection. Passing `
 forwards the real gate policy; diagnostic-only controls use provisional bounds and cannot establish
 sensitivity for a reviewed policy.
 
-## Collect full product calibration evidence
-
-### Shipping Gateway runtime sampling
+## Shipping Gateway runtime sampling
 
 On Linux with Node 24, extract the selected Gateway tar and install its locked dependencies with
 `npm ci --omit=optional --ignore-scripts`. Pass the independently selected archive SHA256 and
@@ -110,11 +108,17 @@ node --import tsx scripts/observe-gateway-shipping-memory.mts \
 ```
 
 The observer compares the installed payload with the archive, checks the V8-compiled shipping entry
-against those bytes, and samples the owned Node process before and after one real loopback SSH
-session. Both modes attach an inspector. Forced mode additionally requests collection at each
-checkpoint. The report covers direct-process RSS and V8 heap counters, the shipping entry, public
-session closure, and normal direct child exit. Multi-cycle soak coverage, full dependency loader
-provenance, whole-process retirement, and independently reviewed calibration remain separate.
+against those bytes, and samples the owned Node process before and after a real loopback SSH
+session. Both modes attach an inspector. Forced mode requests collection at each checkpoint.
+
+Append `--cycles=2` through `--cycles=6` to reuse the same Gateway process across sessions. Each
+cycle uses a fresh one-shot SSH fixture at the original port with the original host key. The next
+checkpoint follows HTTP and SSH owner closure and requires the same Gateway socket census as the
+initial checkpoint. The report retains RSS and V8 heap counters, inspected shipping entry, per-cycle
+closure, and normal direct child exit. Full soak coverage, dependency loader provenance,
+whole-process retirement, and independently reviewed calibration remain separate.
+
+## Collect full product calibration evidence
 
 The default component adapters are deliberately insufficient for full product qualification. Primary
 must first supply the actual product adapter, all required owner probes, complete

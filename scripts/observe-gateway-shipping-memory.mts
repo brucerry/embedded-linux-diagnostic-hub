@@ -11,7 +11,7 @@ import { release } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
-import { prepareNativeShippingGatewayTarget } from '../tests/fixtures/shipping-gateway-ssh-native.mts';
+import { createNativeShippingGatewayTargetFactory } from '../tests/fixtures/shipping-gateway-ssh-native.mts';
 import { prepareFinalGatewaySession } from './lib/final-gateway-session.mjs';
 import {
     GATEWAY_PAYLOAD_FILES,
@@ -85,12 +85,14 @@ async function unusedLoopbackPort() {
 }
 
 async function main() {
-    const [archiveArg, expectedSHA256, rootArg, sourceCommit, mode, output] = process.argv.slice(2);
-    assert.equal(
-        process.argv.length,
-        8,
-        'Pass archive, expected SHA256, install root, archive source commit, normal|forced and an unused output path.',
+    const [archiveArg, expectedSHA256, rootArg, sourceCommit, mode, output, cyclesArg] =
+        process.argv.slice(2);
+    assert.ok(
+        process.argv.length === 8 ||
+            (process.argv.length === 9 && /^--cycles=[2-6]$/.test(cyclesArg)),
+        'Pass archive, expected SHA256, install root, archive source commit, normal|forced, an unused output path and optionally --cycles=2 through --cycles=6.',
     );
+    const cycleCount = cyclesArg === undefined ? 1 : Number(cyclesArg.at(-1));
     assert.ok(mode === 'normal' || mode === 'forced');
     const root = path.resolve(rootArg);
     const archive = path.resolve(archiveArg);
@@ -101,7 +103,8 @@ async function main() {
     const executableSHA256 = nodeHash.digest('hex');
     const load = createRequire(path.join(root, entry));
     assert.equal(load.resolve('ssh2'), path.join(root, 'node_modules/ssh2/lib/index.js'));
-    const target = prepareNativeShippingGatewayTarget(load('ssh2'), true);
+    const createTarget = createNativeShippingGatewayTargetFactory(load('ssh2'), true);
+    let target = createTarget();
     const port = await unusedLoopbackPort();
     const token = randomBytes(32).toString('hex');
     let sampler: Awaited<ReturnType<typeof openGatewayRuntimeSamples>> | undefined;
@@ -111,9 +114,7 @@ async function main() {
     let workload: ReturnType<ReturnType<typeof prepareFinalGatewaySession>['start']> | undefined;
     let firstFailure: unknown;
     try {
-        await target.start();
-        const session = target.sessionInput(randomBytes(16).toString('hex'));
-        const { host, port: targetPort, fingerprint } = session.target;
+        const { host, port: targetPort, fingerprint } = await target.start();
         child = spawn(executable, ['--inspect=127.0.0.1:0', path.join(root, entry)], {
             cwd: root,
             env: {
@@ -130,7 +131,9 @@ async function main() {
             },
             stdio: ['ignore', 'pipe', 'pipe'],
         });
-        childClose = once(child, 'close', { signal: AbortSignal.timeout(45000) });
+        childClose = once(child, 'close', {
+            signal: AbortSignal.timeout(45000 + 20000 * (cycleCount - 1)),
+        });
         void childClose.catch(() => {});
         let stdout = '',
             stderr = '',
@@ -170,26 +173,59 @@ async function main() {
             gcMode: mode,
         });
         const before = await sampler.sample();
-        workload = prepareFinalGatewaySession(
-            { port, token, version: '0.6.0', ...session },
-            {
-                request,
-                setTimer: setTimeout,
-                clearTimer: clearTimeout,
-                now: () => performance.now(),
-            },
-        ).start();
-        const publicSession = await Promise.race([workload.result, target.failure]);
-        await workload.closed;
-        const after = await sampler.sample();
-        assert.ok(after.monotonicMs > before.monotonicMs);
+        const cycles = [];
+        for (let ordinal = 1; ordinal <= cycleCount; ordinal++) {
+            if (ordinal > 1) {
+                target = createTarget(targetPort);
+                const current = await target.start();
+                assert.equal(current.host, host);
+                assert.equal(current.port, targetPort);
+                assert.equal(current.fingerprint, fingerprint);
+            }
+            const session = target.sessionInput(randomBytes(16).toString('hex'));
+            workload = prepareFinalGatewaySession(
+                { port, token, version: '0.6.0', ...session },
+                {
+                    request,
+                    setTimer: setTimeout,
+                    clearTimer: clearTimeout,
+                    now: () => performance.now(),
+                },
+            ).start();
+            const publicSession = await Promise.race([workload.result, target.failure]);
+            await workload.closed;
+            await target.close();
+            const fixture = target.verifyComplete();
+            const owners = await target.closed;
+            for (const key of [
+                'sockets',
+                'clients',
+                'sessions',
+                'channels',
+                'listeners',
+                'pendingOperations',
+                'unknownOperations',
+                'timers',
+            ])
+                assert.equal(owners[key], 0);
+            assert.ok(
+                owners.listenerCloseAck &&
+                    owners.listenerCloseEvent &&
+                    owners.zeroTCPConnectionsObserved,
+            );
+            const checkpoint: typeof before = await sampler.sample();
+            assert.ok(checkpoint.monotonicMs > (cycles.at(-1)?.checkpoint ?? before).monotonicMs);
+            assert.deepEqual(
+                checkpoint.socketCensus,
+                before.socketCensus,
+                'Gateway retained a socket across cycles.',
+            );
+            cycles.push({ ordinal, publicSession, fixture, targetClosure: owners, checkpoint });
+        }
         const { processIdentity, runtime } = sampler;
         const finished = sampler;
         sampler = undefined;
         const inspectorClose = await finished.close();
-        await target.close();
-        await target.closed;
-        const fixture = target.verifyComplete();
         closeRequested = true;
         assert.equal(child.kill('SIGTERM'), true);
         assert.deepEqual(await childClose, [0, null]);
@@ -198,7 +234,24 @@ async function main() {
             path.resolve(output),
             JSON.stringify(
                 {
-                    kind: 'shipping-gateway-inspected-session-samples/v1',
+                    ...(cycleCount === 1
+                        ? {
+                              kind: 'shipping-gateway-inspected-session-samples/v1',
+                              checkpoints: [
+                                  { phase: 'before-public-session', ...before },
+                                  { phase: 'after-public-session', ...cycles[0].checkpoint },
+                              ],
+                              publicSession: cycles[0].publicSession,
+                              fixture: cycles[0].fixture,
+                              observationScope: 'shipping-entry-and-one-stock-local-ssh-session',
+                          }
+                        : {
+                              kind: 'shipping-gateway-inspected-session-series/v1',
+                              initialCheckpoint: before,
+                              cycles,
+                              observationScope:
+                                  'shipping-entry-and-repeated-stock-local-ssh-sessions',
+                          }),
                     ...admitted,
                     observerCommit: git('rev-parse', 'HEAD').toString().trim(),
                     runtime: {
@@ -209,13 +262,6 @@ async function main() {
                         executableSHA256,
                         ...processIdentity,
                     },
-                    checkpoints: [
-                        { phase: 'before-public-session', ...before },
-                        { phase: 'after-public-session', ...after },
-                    ],
-                    publicSession,
-                    fixture,
-                    observationScope: 'shipping-entry-and-one-stock-local-ssh-session',
                     normalDirectProcessExit: true,
                     inspectorClose,
                     releaseAcceptance: false,

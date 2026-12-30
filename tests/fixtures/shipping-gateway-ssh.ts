@@ -41,7 +41,13 @@ export function createShippingGatewaySshFixture(
     raw: { privateKey: Buffer | string; fingerprint: string; username: string; password: string },
     supplied: ShippingSshPorts,
     allowNativeRefusedDiscoveryReadReset = false,
+    listenPort = 0,
 ) {
+    assert.ok(
+        listenPort === 0 ||
+            (Number.isInteger(listenPort) && listenPort >= 1024 && listenPort <= 65535),
+        'Invalid requested fixture port.',
+    );
     assert.ok(Buffer.isBuffer(raw.privateKey) || typeof raw.privateKey === 'string');
     const privateKey = Buffer.from(raw.privateKey);
     assert.ok(privateKey.length > 0 && privateKey.length <= 16384);
@@ -183,7 +189,7 @@ export function createShippingGatewaySshFixture(
                 sync(
                     () =>
                         tcp.listen(
-                            0,
+                            listenPort,
                             '127.0.0.1',
                             guarded(() => {
                                 const address = tcp.address();
@@ -195,6 +201,7 @@ export function createShippingGatewaySshFixture(
                                         address.port >= 1024 &&
                                         address.port <= 65535,
                                 );
+                                if (listenPort !== 0) assert.equal(address.port, listenPort);
                                 assert.equal(port, null);
                                 port = address.port;
                                 if (!failed && !closing) {

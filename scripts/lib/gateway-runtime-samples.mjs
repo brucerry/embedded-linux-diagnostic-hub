@@ -156,6 +156,18 @@ export async function openGatewayRuntimeSamples({ child, root, entrySHA256, endp
         assert.equal(await fs.readlink(proc + '/exe'), executable);
         return { pid, parent, startTicks };
     }
+    async function sockets() {
+        const directory = proc + '/fd';
+        const descriptors = await fs.readdir(directory);
+        assert.ok(descriptors.length > 0 && descriptors.length <= 1024);
+        const openSockets = [];
+        for (const descriptor of descriptors.sort()) {
+            assert.match(descriptor, /^(0|[1-9][0-9]*)$/);
+            const resource = await fs.readlink(directory + '/' + descriptor);
+            if (/^socket:\[[1-9][0-9]*\]$/.test(resource)) openSockets.push([descriptor, resource]);
+        }
+        return { count: openSockets.length, sha256: hash(JSON.stringify(openSockets)) };
+    }
     const identity = await lifetime();
     assert.equal(await fs.readlink(proc + '/cwd'), root);
     assert.equal(await fs.readFile(proc + '/cmdline', 'utf8'), argv.join('\0') + '\0');
@@ -211,6 +223,8 @@ export async function openGatewayRuntimeSamples({ child, root, entrySHA256, endp
                 assert.ok(rss);
                 const rssBytes = Number(rss[1]) * 1024;
                 assert.ok(Number.isSafeInteger(rssBytes));
+                const socketCensus = await sockets();
+                assert.deepEqual(await sockets(), socketCensus, 'Gateway socket snapshot changed.');
                 assert.deepEqual(await lifetime(), identity);
                 return {
                     monotonicMs: performance.now(),
@@ -219,6 +233,8 @@ export async function openGatewayRuntimeSamples({ child, root, entrySHA256, endp
                     heapTotalBytes: totalSize,
                     embedderHeapUsedBytes: embedderHeapUsedSize,
                     backingStorageBytes: backingStorageSize,
+                    forcedGcAcknowledged: gcMode === 'forced',
+                    socketCensus,
                 };
             } finally {
                 inFlight = false;
