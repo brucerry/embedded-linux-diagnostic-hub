@@ -39,6 +39,11 @@ import {
     inspectLinuxFolderInstaller,
     LINUX_FOLDER_CASES,
 } from '../lib/linux-folder-installer-lifecycle.mjs';
+import { readBoundedReceiptBytes } from '../lib/bounded-receipt-json.mjs';
+import {
+    linuxFolderUpdateEvidenceReference,
+    readLinuxFolderUpdateEvidence,
+} from '../lib/linux-folder-update-evidence.mjs';
 import { _electron, expect } from '@playwright/test';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
@@ -184,6 +189,7 @@ async function mainCase(
         | 'offline-launch'
         | 'busy-refusal'
         | 'repair'
+        | 'update-distinct-version'
         | 'interrupted-recovery'
         | 'profile-report-preservation'
         | 'owned-integrations'
@@ -555,7 +561,7 @@ async function main() {
             assert.ok(
                 row.isDirectory() && row.uid === BigInt(uid) && (row.mode & 0o7777n) === 0o700n,
             );
-            return [String(row.dev), String(row.ino)];
+            return { device: String(row.dev), inode: String(row.ino) };
         };
         const originalRoot = await targetRoot(installed);
         const result = spawnSync(
@@ -587,12 +593,14 @@ async function main() {
                 return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
             }),
         );
-        assert.deepEqual(await inspectInstalledCensus(installed, newManifest, uid), nextInventory);
-        const newOwner = JSON.parse(await readFile(path.join(installed, SETUP_OWNER), 'utf8'));
-        const newRecord = validateInstallationRecord(
-            JSON.parse(await readFile(path.join(installed, INSTALLATION_RECORD), 'utf8')),
-        );
-        const newJournal = JSON.parse(await readFile(activePath, 'utf8'));
+        const activeInventory = await inspectInstalledCensus(installed, newManifest, uid);
+        assert.deepEqual(activeInventory, nextInventory);
+        const newOwnerRaw = await readFile(path.join(installed, SETUP_OWNER));
+        const newRecordRaw = await readFile(path.join(installed, INSTALLATION_RECORD));
+        const newJournalRaw = await readFile(activePath);
+        const newOwner = JSON.parse(newOwnerRaw.toString('utf8'));
+        const newRecord = validateInstallationRecord(JSON.parse(newRecordRaw.toString('utf8')));
+        const newJournal = JSON.parse(newJournalRaw.toString('utf8'));
         assert.equal(newRecord.installationId, record.installationId);
         assert.equal(newRecord.manifestSHA256, digest(newManifestRaw).sha256);
         assert.equal(newOwner.root, installed);
@@ -623,9 +631,12 @@ async function main() {
         });
         const work = maintenancePaths(installed).work;
         const prior = path.join(work, 'previous-' + newOwner.transactionId);
-        assert.deepEqual(await targetRoot(prior), originalRoot);
-        assert.notDeepEqual(await targetRoot(installed), originalRoot);
-        assert.deepEqual(await inspectInstalledCensus(prior, manifest, uid), installedInventory);
+        const retainedRoot = await targetRoot(prior);
+        const activeRoot = await targetRoot(installed);
+        assert.deepEqual(retainedRoot, originalRoot);
+        assert.notDeepEqual(activeRoot, originalRoot);
+        const retainedInventory = await inspectInstalledCensus(prior, manifest, uid);
+        assert.deepEqual(retainedInventory, installedInventory);
         for (const [file, old] of [
             [SETUP_OWNER, rawOwner],
             [INSTALLATION_RECORD, rawRecord],
@@ -636,8 +647,10 @@ async function main() {
             await artifactDigest(path.join(work, 'completed-journal.json')),
             digest(rawJournal),
         );
-        assert.deepEqual(await artifactDigest(marker), profileBefore);
-        assert.deepEqual(await artifactDigest(other), unrelatedBefore);
+        const profileAfter = await artifactDigest(marker);
+        const unrelatedAfter = await artifactDigest(other);
+        assert.deepEqual(profileAfter, profileBefore);
+        assert.deepEqual(unrelatedAfter, unrelatedBefore);
         assert.deepEqual(await artifactDigest(original), originalDigest);
         assert.deepEqual(await artifactDigest(choice), next.originalDigest);
         const build = await readFile(path.resolve('release-predecessor', 'synthetic-build.json'));
@@ -647,6 +660,71 @@ async function main() {
         assert.equal(provenance.sourceTree, sourceTree);
         assert.equal(provenance.version, version);
         assert.deepEqual(provenance.artifact, archiveInput);
+        const rawRecords = {
+            predecessorBuild: build,
+            priorDescriptor: rawDescriptor,
+            priorManifest: rawManifest,
+            priorOwner: rawOwner,
+            priorRecord: rawRecord,
+            priorJournal: rawJournal,
+            activeDescriptor: descriptor,
+            activeManifest: newManifestRaw,
+            activeOwner: newOwnerRaw,
+            activeRecord: newRecordRaw,
+            activeJournal: newJournalRaw,
+        };
+        const recordDirectory = path.join(
+            evidenceRoot,
+            'cases/linux-folder/update-distinct-version',
+        );
+        await mkdir(recordDirectory, { mode: 0o700 });
+        const references = [];
+        for (const [role, bytes] of Object.entries(rawRecords)) {
+            const reference = linuxFolderUpdateEvidenceReference(role, bytes);
+            await writeFile(path.join(evidenceRoot, reference.path), bytes, {
+                flag: 'wx',
+                mode: 0o600,
+            });
+            references.push([role, reference] as const);
+        }
+        const finalArchive = { name: asset, ...next.archive };
+        const selected = { ...expected, version: stockVersion, artifacts: [finalArchive] };
+        const observation = {
+            kind: LINUX_FOLDER_CASES['linux-folder:update-distinct-version'],
+            archiveInput: finalArchive,
+            lineage,
+            effect: {
+                exitCode: result.status,
+                signal: result.signal,
+                explicitConfirmation: true,
+                priorVersion: version,
+                priorArchive: archiveInput,
+                priorRoot: originalRoot,
+                retainedRoot,
+                activeRoot,
+                retainedInventory,
+                activeInventory,
+                profileBefore,
+                profileAfter,
+                unrelatedBefore,
+                unrelatedAfter,
+                activeMenu: menuAfter,
+                records: Object.fromEntries(references),
+            },
+        };
+        inspectLinuxFolderInstaller(
+            observation,
+            { id: 'linux-folder:update-distinct-version' },
+            selected,
+        );
+        await readLinuxFolderUpdateEvidence(
+            observation,
+            { evidence: references.map(([, reference]) => reference) },
+            selected,
+            (relative: string, maximum: number) =>
+                readBoundedReceiptBytes(path.join(evidenceRoot, relative), maximum),
+        );
+        await mainCase(evidenceRoot, selected, 'update-distinct-version', observation);
         await writeFile(
             path.join(evidenceRoot, 'linux-folder-distinct-version-diagnostic.json'),
             JSON.stringify({

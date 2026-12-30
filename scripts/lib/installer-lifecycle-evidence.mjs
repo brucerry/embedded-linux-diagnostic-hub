@@ -19,6 +19,7 @@ import {
     LINUX_FOLDER_CASES,
     inspectLinuxFolderInstaller,
 } from './linux-folder-installer-lifecycle.mjs';
+import { readLinuxFolderUpdateEvidence } from './linux-folder-update-evidence.mjs';
 import {
     inspectMacInstallPayload,
     inspectMacDistinctUpdate,
@@ -205,6 +206,8 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             await readWindowsNativeOwnedRecords(value.observation, readBytes);
         if (value.observation?.kind === 'windows-native-owned-runtime/v2')
             await readWindowsNativeOwnedSiblingRecords(value.observation, readBytes);
+        if (item.id === 'linux-folder:update-distinct-version' && value.observation !== null)
+            await readLinuxFolderUpdateEvidence(value.observation, item, expected, readBytes);
         if (
             expected.lane === 'linux-x64' &&
             Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&

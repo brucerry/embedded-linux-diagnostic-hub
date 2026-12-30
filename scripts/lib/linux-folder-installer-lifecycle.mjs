@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { inspectLinuxFolderUpdate } from './linux-folder-update-evidence.mjs';
 export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:install': 'linux-native-folder-install/v1',
     'linux-folder:offline-launch': 'linux-native-folder-offline-launch/v1',
     'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
     'linux-folder:repair': 'linux-native-folder-pristine-repair/v1',
+    'linux-folder:update-distinct-version': 'linux-native-folder-distinct-update/v1',
     'linux-folder:interrupted-recovery': 'linux-native-folder-uninstall-recovery/v1',
     'linux-folder:profile-report-preservation':
         'linux-native-folder-profile-report-preservation/v1',
@@ -72,6 +74,8 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
     inventory(lineage.inventory);
     assert.equal(effect.exitCode, 0);
     assert.equal(effect.signal, null);
+    if (item.id === 'linux-folder:update-distinct-version')
+        return inspectLinuxFolderUpdate(observation, expected);
     if (installing) {
         keys(effect, [
             'exitCode',
