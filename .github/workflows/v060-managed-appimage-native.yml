@@ -13,7 +13,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 44
     env:
-      CANDIDATE_SOURCE: e10461183c23c7a65e42e543d40e79c1a81c7014
+      CANDIDATE_SOURCE: f33f464ee337ca154630480a07977384198769ce
+      CANDIDATE_TREE: c1bf6acdce3472f6ccb89240edd70b986d13d7b6
     defaults:
       run:
         working-directory: candidate
@@ -56,6 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
           export npm_config_cache="$(mktemp -d "$RUNNER_TEMP/hub-npm.XXXXXXXX")"
