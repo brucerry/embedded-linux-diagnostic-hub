@@ -5,12 +5,15 @@
 #include <bcrypt.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cwchar>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 void require(bool ok, const char* reason) {
@@ -23,6 +26,97 @@ struct Handle {
   Handle() = default;
   Handle(const Handle&) = delete;
   Handle& operator=(const Handle&) = delete;
+};
+
+void close_checked(Handle& handle, const char* reason) {
+  // Never retry a close with an unknown outcome or a potentially reused HANDLE value.
+  const auto value = handle.value;
+  handle.value = nullptr;
+  require(value && value != INVALID_HANDLE_VALUE && CloseHandle(value), reason);
+}
+
+void create_stream_pipe(Handle& reader, Handle& writer, bool child_reads) {
+  SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+  HANDLE read = nullptr, write = nullptr;
+  require(CreatePipe(&read, &write, &security, 65536), "owned-app-pipe-create");
+  require(read && write && read != INVALID_HANDLE_VALUE && write != INVALID_HANDLE_VALUE &&
+    read != write, "owned-app-pipe-handles");
+  reader.value = read;
+  writer.value = write;
+  require(SetHandleInformation(child_reads ? write : read, HANDLE_FLAG_INHERIT, 0),
+    "owned-app-pipe-inheritance");
+}
+
+struct AppOutputPipe {
+  Handle reader;
+  unsigned long bytes = 0;
+  bool eof = false;
+  bool reader_closed = false;
+  void drain() {
+    if (!reader.value) return;
+    std::array<unsigned char, 4096> buffer{};
+    for (size_t attempt = 0; attempt < 16; ++attempt) {
+      DWORD available = 0;
+      if (!PeekNamedPipe(reader.value, nullptr, 0, nullptr, &available, nullptr)) {
+        require(GetLastError() == ERROR_BROKEN_PIPE, "owned-app-pipe-peek");
+        eof = true;
+        break;
+      }
+      if (!available) return;
+      const auto wanted = (std::min)(available, static_cast<DWORD>(buffer.size()));
+      DWORD count = 0;
+      if (!ReadFile(reader.value, buffer.data(), wanted, &count, nullptr)) {
+        require(GetLastError() == ERROR_BROKEN_PIPE && count == 0, "owned-app-pipe-read");
+        eof = true;
+        break;
+      }
+      require(count <= wanted && bytes + count <= 1048576, "owned-app-pipe-bound");
+      if (!count) return;
+      bytes += count;
+    }
+    if (eof) {
+      close_checked(reader, "owned-app-pipe-close");
+      reader_closed = true;
+    }
+  }
+  bool closed() const { return eof && reader_closed; }
+};
+
+struct AppStdioLaunch {
+  Handle child_stdin, child_stdout, child_stderr;
+  std::array<HANDLE, 3> inherited{};
+  std::vector<std::max_align_t> attribute_storage;
+  LPPROC_THREAD_ATTRIBUTE_LIST attributes = nullptr;
+  ~AppStdioLaunch() { if (attributes) DeleteProcThreadAttributeList(attributes); }
+  void prepare(STARTUPINFOEXW& startup, AppOutputPipe& out, AppOutputPipe& err) {
+    Handle parent_stdin;
+    create_stream_pipe(child_stdin, parent_stdin, true);
+    create_stream_pipe(out.reader, child_stdout, false);
+    create_stream_pipe(err.reader, child_stderr, false);
+    close_checked(parent_stdin, "owned-app-stdin-eof");
+    inherited = {child_stdin.value, child_stdout.value, child_stderr.value};
+    SIZE_T size = 0;
+    SetLastError(0);
+    require(!InitializeProcThreadAttributeList(nullptr, 1, 0, &size) &&
+      GetLastError() == ERROR_INSUFFICIENT_BUFFER && size > 0 && size <= 65536, "owned-app-attribute-size");
+    attribute_storage.resize((size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+    const auto list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_storage.data());
+    require(InitializeProcThreadAttributeList(list, 1, 0, &size), "owned-app-attributes");
+    attributes = list;
+    require(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+      inherited.data(), sizeof(inherited), nullptr, nullptr), "owned-app-handle-list");
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = child_stdin.value;
+    startup.StartupInfo.hStdOutput = child_stdout.value;
+    startup.StartupInfo.hStdError = child_stderr.value;
+    startup.lpAttributeList = attributes;
+  }
+  void close_parent_copies() {
+    close_checked(child_stdin, "owned-app-stdin-parent-close");
+    close_checked(child_stdout, "owned-app-stdout-parent-close");
+    close_checked(child_stderr, "owned-app-stderr-parent-close");
+  }
 };
 
 bool same(const std::wstring& a, const std::wstring& b) {
@@ -53,6 +147,8 @@ enum class JobMode { none, interruption, retirement };
 
 struct Process {
   Handle file, process, thread, job;
+  AppOutputPipe standard_output, standard_error;
+  bool captured_app_streams = false;
   DWORD pid = 0;
   FILETIME birth{};
   DWORD admitted_job_limits = 0;
@@ -81,6 +177,7 @@ struct Process {
   void launch(const std::wstring& executable, const std::wstring& cwd, const std::wstring& arguments = {},
       JobMode job_mode = JobMode::none) {
     const bool private_job = job_mode != JobMode::none;
+    captured_app_streams = job_mode == JobMode::retirement;
     pin(file, executable);
     if (private_job) {
       job.value = CreateJobObjectW(nullptr, nullptr);
@@ -93,16 +190,20 @@ struct Process {
         &policy, sizeof(policy)), "owned-job-policy");
     }
     auto command = L"\"" + executable + L"\"" + arguments;
-    STARTUPINFOW startup{};
-    startup.cb = static_cast<DWORD>(sizeof(startup));
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(STARTUPINFOW);
+    AppStdioLaunch streams;
+    if (captured_app_streams) streams.prepare(startup, standard_output, standard_error);
     PROCESS_INFORMATION created{};
-    require(CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-      private_job ? CREATE_SUSPENDED : 0,
-      nullptr, cwd.c_str(), &startup, &created), "process-create");
+    DWORD flags = private_job ? CREATE_SUSPENDED : 0;
+    if (captured_app_streams) flags |= EXTENDED_STARTUPINFO_PRESENT;
+    require(CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, captured_app_streams,
+      flags, nullptr, cwd.c_str(), &startup.StartupInfo, &created), "process-create");
     process.value = created.hProcess;
     thread.value = created.hThread;
     pid = created.dwProcessId;
     try {
+      if (captured_app_streams) streams.close_parent_copies();
       FILETIME closed{}, kernel{}, user{};
       require(pid && GetProcessTimes(process.value, &birth, &closed, &kernel, &user), "process-birth");
       std::array<wchar_t, 512> current{};
@@ -132,9 +233,21 @@ struct Process {
       throw;
     }
   }
-  void exit(DWORD expected) const {
+  void drain_app_streams() {
+    standard_output.drain();
+    standard_error.drain();
+  }
+  void exit(DWORD expected) {
+    DWORD wait = WAIT_TIMEOUT;
+    if (captured_app_streams) {
+      const auto until = GetTickCount64() + 20000;
+      do {
+        drain_app_streams();
+        wait = WaitForSingleObject(process.value, 50);
+      } while (wait == WAIT_TIMEOUT && GetTickCount64() < until);
+    } else wait = WaitForSingleObject(process.value, 20000);
     DWORD code = STILL_ACTIVE;
-    require(WaitForSingleObject(process.value, 20000) == WAIT_OBJECT_0 && !alive() &&
+    require(wait == WAIT_OBJECT_0 && !alive() &&
       GetExitCodeProcess(process.value, &code) && code == expected, "normal-exit");
   }
 };
@@ -578,6 +691,7 @@ void busy_modal_sample(const Process& process, unsigned sample) {
 HWND launch_app(Process& app, const std::wstring& root, JobMode job_mode = JobMode::none) {
   app.launch(root + L"\\Diagnostic Hub.exe", root, {}, job_mode);
   const auto window = await_window(app, 40000, "app-window", [&] {
+    app.drain_app_streams();
     return top(app, L"Chrome_WidgetWin_1", L"Diagnostic Hub \u00b7 Embedded Linux");
   });
   phase("public-window-observed");
@@ -598,6 +712,7 @@ void run_app_job_retirement(const std::wstring& root) {
   const auto ready_until = GetTickCount64() + 5000;
   do {
     require(app.alive(), "owned-job-app-ended");
+    app.drain_app_streams();
     live = app.job_accounting();
     if (live.ActiveProcesses >= 2) break;
     Sleep(50);
@@ -608,14 +723,16 @@ void run_app_job_retirement(const std::wstring& root) {
   JOBOBJECT_BASIC_ACCOUNTING_INFORMATION retired{};
   const auto close_until = GetTickCount64() + 10000;
   do {
+    app.drain_app_streams();
     retired = app.job_accounting();
-    if (retired.ActiveProcesses == 0) break;
+    if (retired.ActiveProcesses == 0 && app.standard_output.closed() && app.standard_error.closed()) break;
     Sleep(50);
   } while (GetTickCount64() < close_until);
   const auto final_limits = app.job_limits();
   require(retired.ActiveProcesses == 0 && retired.TotalProcesses >= live.TotalProcesses &&
     retired.TotalTerminatedProcesses == 0 && final_limits == app.admitted_job_limits,
     "owned-job-normal-retirement");
+  require(app.standard_output.closed() && app.standard_error.closed(), "owned-app-stream-closure");
   const auto birth = (uint64_t(app.birth.dwHighDateTime) << 32) | app.birth.dwLowDateTime;
   std::printf("HUB_WINDOWS_APP_JOB {\"pid\":%lu,\"creationTime100ns\":\"%llu\","
     "\"limitsBeforeResume\":%lu,\"admittedActive\":%lu,\"admittedTotal\":%lu,"
@@ -627,6 +744,9 @@ void run_app_job_retirement(const std::wstring& root) {
     static_cast<unsigned long>(live.TotalProcesses), static_cast<unsigned long>(final_limits),
     static_cast<unsigned long>(retired.ActiveProcesses), static_cast<unsigned long>(retired.TotalProcesses),
     static_cast<unsigned long>(retired.TotalTerminatedProcesses));
+  std::printf("HUB_WINDOWS_APP_STREAMS {\"stdout\":{\"bytes\":%lu,\"eof\":true,\"readerClosed\":true},"
+    "\"stderr\":{\"bytes\":%lu,\"eof\":true,\"readerClosed\":true}}\n",
+    app.standard_output.bytes, app.standard_error.bytes);
   std::fflush(stdout);
 }
 

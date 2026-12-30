@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-f33-staged-job-retirement' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-f33-staged-job-streams' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -338,12 +338,12 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
         Write-Output 'HUB_ASSISTED_SETUP_CONFIG_HANDSHAKE_PREFLIGHT_VERIFIED_NO_PACKAGE'
     } else {
         if ($null -eq $jobComponent -or $jobComponent.kind -cne 'windows-installed-app-job-component' -or
-            $jobComponent.schemaVersion -ne 1 -or $jobComponent.run -cne $env:GITHUB_RUN_ID -or
+            $jobComponent.schemaVersion -ne 2 -or $jobComponent.run -cne $env:GITHUB_RUN_ID -or
             $jobComponent.commit -cne $commit -or $jobComponent.tree -cne $tree -or
             $jobComponent.setupSha -cne $setupSha -or $jobComponent.version -cne $version -or
             $jobComponent.payloadManifestSha -cne $env:HUB_WINDOWS_PAYLOAD_SHA256 -or
             $jobComponent.offlineObserved -ne $false -or $jobComponent.independentlyObservedRetirement -ne $false -or
-            $jobComponent.runtimeStreamsCaptured -ne $false -or $jobComponent.releaseAcceptance -ne $false) {
+            $jobComponent.runtimeStreamsCaptured -ne $true -or $jobComponent.releaseAcceptance -ne $false) {
             throw 'Retirement component did not bind the selected case and its diagnostic scope.'
         }
         $observerFile=Join-Path $env:HUB_COMPILE_ROOT 'build/windows-maintenance-witness.exe'
@@ -356,7 +356,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
             observerCommit=$env:GITHUB_SHA; observerTree=$controllerTree; runAttempt=$env:GITHUB_RUN_ATTEMPT;
             installedAppJobComponent=$jobComponent; releaseAcceptance=$false
         } | ConvertTo-Json -Compress -Depth 5
-        $receiptPath=Join-Path $env:HUB_COMPILE_ROOT 'windows-installed-app-job-component.json'
+        $receiptPath=Join-Path $env:HUB_COMPILE_ROOT 'windows-installed-app-job-streams-component.json'
         $receiptBytes=[Text.Encoding]::ASCII.GetBytes($receipt+"`n")
         $output=[IO.FileStream]::new($receiptPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try { $output.Write($receiptBytes,0,$receiptBytes.Length) } finally { $output.Dispose() }

@@ -838,15 +838,15 @@ async function main() {
             if (safeObservation.test(line)) console.log(line);
         }
         assert.ok(!result.error && result.status === 0 && result.signal === null && result.stderr === '');
-        const job = readAppJobRetirement(result.stdout);
+        const {job, streams} = readAppJobRetirement(result.stdout);
         verifyBusyPostimage();
         assert.deepEqual(identity(observer, 1048576), observerIdentity);
         console.log('HUB_WINDOWS_APP_JOB_COMPONENT '+JSON.stringify({
-            schemaVersion:1, kind:'windows-installed-app-job-component', version:info.version, run, commit, tree,
+            schemaVersion:2, kind:'windows-installed-app-job-component', version:info.version, run, commit, tree,
             setupSha, payloadManifestSha:candidate.sha256, installedManifestSha:installed.sha256,
             installedExeSha:source.get(entry).sha256, installedAsarSha:source.get('resources/app.asar').sha256,
-            observerSha:observerIdentity.sha256, job, offlineObserved:false, independentlyObservedRetirement:false,
-            runtimeStreamsCaptured:false, releaseAcceptance:false,
+            observerSha:observerIdentity.sha256, job, streams, offlineObserved:false, independentlyObservedRetirement:false,
+            runtimeStreamsCaptured:true, releaseAcceptance:false,
         }));
         return;
     }
