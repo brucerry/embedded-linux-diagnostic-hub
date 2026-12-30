@@ -6,6 +6,12 @@ import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 import { verifyDesktopPackageBundles } from './lib/desktop-package-bundles.mjs';
 
+const executables = [
+    'Contents/MacOS/Diagnostic Hub',
+    'Contents/MacOS/diagnostic-hub-macos-activate',
+    'Contents/Frameworks/Electron Framework.framework/Electron Framework',
+];
+
 assert.equal(process.platform, 'darwin', 'Mac package verification must run on macOS.');
 const [app, arch] = process.argv.slice(2);
 assert.ok(
@@ -13,10 +19,7 @@ assert.ok(
     'Usage: node scripts/verify-macos-package.mjs app.app x64|arm64',
 );
 assert.equal(process.arch, arch, 'Qualify the native architecture, not an emulated build.');
-for (const file of [
-    'Contents/MacOS/Diagnostic Hub',
-    'Contents/Frameworks/Electron Framework.framework/Electron Framework',
-]) {
+for (const file of executables) {
     const kind = execFileSync('/usr/bin/file', [path.join(app, file)], { encoding: 'utf8' });
     assert.match(kind, /Mach-O 64-bit/);
     assert.match(kind, arch === 'x64' ? /x86_64/ : /arm64/);
@@ -99,10 +102,7 @@ assert.equal(
     JSON.parse(readFileSync('package.json', 'utf8')).build.mac.minimumSystemVersion,
     'Bundle must retain the explicitly configured Electron 44 runtime minimum.',
 );
-for (const executable of [
-    'Contents/MacOS/Diagnostic Hub',
-    'Contents/Frameworks/Electron Framework.framework/Electron Framework',
-]) {
+for (const executable of executables) {
     const slices = execFileSync('/usr/bin/lipo', ['-archs', path.join(app, executable)], {
         encoding: 'utf8',
     })
