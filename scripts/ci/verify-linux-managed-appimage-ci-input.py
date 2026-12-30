@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import runpy
 from pathlib import Path
 
@@ -30,22 +31,39 @@ def read_small(path, maximum):
     return data
 
 
-def verify_inputs(directory, expected_digest):
+def verify_inputs(directory, expected_digest, same_run=None):
     binding_file = support['MANAGED_BINDING']
     metadata = {binding_file: read_small(directory / binding_file, 65536),
                 'linux-build-info.json': read_small(directory / 'linux-build-info.json', 65536)}
     data = metadata[binding_file]
     require(digest(data) == expected_digest, 'managed-ci-binding-changed')
     binding = json.loads(data)
-    require(binding['schemaVersion'] == 1 and binding['kind'] == 'frozen-linux-managed-appimage-actions-input'
+    require(binding['schemaVersion'] == 1
             and binding['sourceCommit'] == support['SOURCE'] and binding['sourceTree'] == support['TREE']
-            and binding['runId'] == str(support['RUN_ID']) and binding['runAttempt'] == '1'
-            and binding['jobId'] == str(support['JOB_ID']) and binding['workflowSHA'] == support['WORKFLOW_SHA']
-            and binding['githubArtifact'] == support['MANAGED_UPLOAD']
+            and binding['runAttempt'] == '1'
             and binding['buildInfoSHA256'] == digest(metadata['linux-build-info.json'])
             and set(binding['packages']) == set(binding['checksumsSHA256']) == {APPIMAGE, TAR},
             'wrong-managed-ci-binding')
-    for leaf, checksum in support['MANAGED_PACKAGES'].items():
+    if same_run is None:
+        require(binding['kind'] == 'frozen-linux-managed-appimage-actions-input'
+                and binding['runId'] == str(support['RUN_ID'])
+                and binding['jobId'] == str(support['JOB_ID'])
+                and binding['workflowSHA'] == support['WORKFLOW_SHA']
+                and binding['githubArtifact'] == support['MANAGED_UPLOAD'], 'wrong-managed-ci-selection')
+        checksums = support['MANAGED_PACKAGES']
+    else:
+        artifact = binding['githubArtifact']
+        require(binding['kind'] == 'same-run-linux-managed-appimage-actions-input'
+                and binding['runId'] == same_run['runId']
+                and binding['workflowSHA'] == same_run['workflowSHA']
+                and re.fullmatch(r'[1-9][0-9]{0,19}', binding['jobId']) is not None
+                and artifact['id'] == same_run['artifactId'] and artifact['sha256'] == same_run['sha256']
+                and type(artifact['bytes']) is int and 0 < artifact['bytes'] <= support['MAX_ZIP_BYTES'],
+                'wrong-managed-same-run-selection')
+        checksums = json.loads(metadata['linux-build-info.json'])['assets']
+        require(set(checksums) == {APPIMAGE, TAR}, 'wrong-managed-same-run-package-set')
+    for leaf, checksum in checksums.items():
+        require(re.fullmatch(r'[0-9a-f]{64}', checksum) is not None, 'invalid-managed-ci-package-digest')
         stream, info = open_input(directory / leaf, support['MAX_PACKAGE_BYTES'])
         with stream:
             require(copy_digest(stream, None, info.st_size) == checksum
@@ -95,9 +113,14 @@ def main():
     parser.add_argument('directory', type=Path)
     parser.add_argument('binding_digest')
     parser.add_argument('--evidence', type=Path)
+    parser.add_argument('--same-run', action='store_true')
     args = parser.parse_args()
     os.umask(0o077)
-    binding, metadata = verify_inputs(args.directory.absolute(), args.binding_digest)
+    selection = None
+    if args.same_run:
+        selector = runpy.run_path(str(Path(__file__).with_name('stage-same-run-managed-appimage.py')))
+        selection = selector['expected_upload'](os.environ)
+    binding, metadata = verify_inputs(args.directory.absolute(), args.binding_digest, selection)
     if args.evidence:
         path = args.evidence.absolute()
         require(path.resolve(strict=True) == path, 'aliased-managed-observation-directory')
@@ -113,6 +136,9 @@ def main():
                   'observerBaseCommit': OBSERVER, 'observerSHA256': OBSERVER_SHA256,
                   'nativeObservationSHA256': digest(observation),
                   'ciBindingSHA256': args.binding_digest, 'packages': binding['packages']}
+        if args.same_run:
+            result['producerJobId'] = binding['jobId']
+            result['githubArtifact'] = binding['githubArtifact']
         support['write_fresh'](provenance / 'readback.json', (json.dumps(result) + '\n').encode())
     print('Verified the frozen CI managed AppImage input pair.')
 

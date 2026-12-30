@@ -1,24 +1,99 @@
-name: Retake managed AppImage recovery on the frozen f33 CI pair
+name: Observe the managed Linux installer on its same-run staged package
 
 on:
     push:
-        branches: [ci/v060-managed-appimage-f33-ci-recovery]
+        branches: [ci/v060-linux-managed-same-run-f33]
 
 permissions:
     actions: read
     contents: read
 
+env:
+    CANDIDATE_SOURCE: f33f464ee337ca154630480a07977384198769ce
+    CANDIDATE_TREE: c1bf6acdce3472f6ccb89240edd70b986d13d7b6
+
 jobs:
-    lifecycle:
+    package:
+        name: Stage the frozen Linux package pair
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
             '0000000000000000000000000000000000000000' && github.run_attempt == 1
         runs-on: ubuntu-22.04
+        timeout-minutes: 32
+        outputs:
+            artifact_id: ${{ steps.upload.outputs.artifact-id }}
+            artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+              with:
+                  ref: ${{ env.CANDIDATE_SOURCE }}
+                  persist-credentials: false
+            - name: Verify the frozen package source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Check the approved Linux fast policy
+              timeout-minutes: 3
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  test "$HUB_MEMORY_POLICY_SHA256" = 50d2b29023bfaa28abd5783ec44e43c4943d72615a919f941fa3ccebb446b7a6
+                  mkdir -p validation/memory
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/ci-runtime.json
+                  node scripts/memory-runtime.mjs --entry=policy --policy-kind=fast --profile=fast --out=validation/memory/ci-policy-stage.json
+                  policy_path=$(node -e 'const p=JSON.parse(require("node:fs").readFileSync("validation/memory/ci-policy-stage.json","utf8")); if(p.status!=="staged-reviewed-policy-bytes"||p.policySHA256!==process.env.HUB_MEMORY_POLICY_SHA256||typeof p.policyPath!=="string"||!require("node:path").isAbsolute(p.policyPath))process.exit(1);process.stdout.write(p.policyPath)')
+                  npm run test:memory:fast -- --policy="$policy_path" --policy-sha256="$HUB_MEMORY_POLICY_SHA256" --out=validation/memory/ci-fast
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: linux-managed-same-run-memory
+                  path: validation/memory/
+                  if-no-files-found: error
+                  retention-days: 7
+            - name: Prepare the verified private Linux build runtime
+              run: python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Build and verify the exact candidate packages
+              run: |
+                  set -euo pipefail
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+            - name: Record source and checksums
+              run: |
+                  set -euo pipefail
+                  GITHUB_SHA="$CANDIDATE_SOURCE" "$HUB_PRIVATE_NODE" scripts/record-linux-build.mjs
+                  "$HUB_PRIVATE_NODE" scripts/checksums.mjs
+            - name: Upload the frozen candidate pair
+              id: upload
+              uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: |
+                      release/Diagnostic-Hub-linux-x64.AppImage
+                      release/Diagnostic-Hub-linux-x64.AppImage.sha256
+                      release/Diagnostic-Hub-linux-x64.tar.gz
+                      release/Diagnostic-Hub-linux-x64.tar.gz.sha256
+                      release/linux-build-info.json
+                  if-no-files-found: error
+                  retention-days: 7
+    lifecycle:
+        needs: package
+        runs-on: ubuntu-22.04
         timeout-minutes: 46
         env:
-            CANDIDATE_SOURCE: f33f464ee337ca154630480a07977384198769ce
-            CANDIDATE_TREE: c1bf6acdce3472f6ccb89240edd70b986d13d7b6
             OBSERVER_SOURCE: 2b7ee9024c6091262d34228ea458a12d105c85d5
+            HUB_LINUX_UPLOAD_ID: ${{ needs.package.outputs.artifact_id }}
+            HUB_LINUX_UPLOAD_SHA256: ${{ needs.package.outputs.artifact_digest }}
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
@@ -28,8 +103,9 @@ jobs:
               run: |
                   set -euo pipefail
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = b2f8e5ccb1a0ef28b37209feab737328b8f5a442
+                  test "$(git rev-parse 'HEAD^')" = 90d9333ac93a8b0c742d18436f1584dc5017e2f8
                   test -z "$(git status --porcelain --untracked-files=all)"
+                  python3 -I -B tests/ci/linux_managed_same_run_test.py
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
               with:
                   ref: ${{ env.OBSERVER_SOURCE }}
@@ -50,7 +126,7 @@ jobs:
                   test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SOURCE"
                   test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
                   test -z "$(git -C candidate status --porcelain --untracked-files=all)"
-                  hash="$(python3 -I -B scripts/ci/stage-linux-folder-preservation-input.py --managed-pair candidate/release)"
+                  hash="$(python3 -I -B scripts/ci/stage-same-run-managed-appimage.py candidate/release)"
                   [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
                   printf 'HUB_MANAGED_CI_INPUT_SHA256=%s\n' "$hash" >> "$GITHUB_ENV"
             - name: Verify the observer correction for the first private cursor
@@ -118,7 +194,7 @@ jobs:
               run: |
                   set -euo pipefail
                   python3 -I -B "$GITHUB_WORKSPACE/scripts/ci/verify-linux-managed-appimage-ci-input.py" \
-                      release "$HUB_MANAGED_CI_INPUT_SHA256"
+                      release "$HUB_MANAGED_CI_INPUT_SHA256" --same-run
                   uid="$(id -u)"
                   gid="$(id -g)"
                   test "$uid" -gt 0
@@ -145,11 +221,11 @@ jobs:
               if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
               run: |
                   python3 -I -B scripts/ci/verify-linux-managed-appimage-ci-input.py \
-                      candidate/release "$HUB_MANAGED_CI_INPUT_SHA256" --evidence "$HUB_MANAGED_FIXTURE/evidence"
+                      candidate/release "$HUB_MANAGED_CI_INPUT_SHA256" --same-run --evidence "$HUB_MANAGED_FIXTURE/evidence"
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
               with:
-                  name: v060-managed-appimage-ci-pair-diagnostic
+                  name: linux-managed-appimage-same-run-observations
                   path: ${{ env.HUB_MANAGED_FIXTURE }}/evidence/
                   if-no-files-found: error
                   retention-days: 7

@@ -135,8 +135,10 @@ def write_fresh(path, data):
         target.write(data)
 
 
-def stage(selection, archive_path, destination, managed_pair=False):
-    require(not managed_pair or selection == MANAGED_UPLOAD, 'wrong-managed-appimage-ci-upload')
+def stage(selection, archive_path, destination, managed_pair=False, *, same_run_producer=None):
+    require(same_run_producer is None or managed_pair, 'wrong-same-run-package-scope')
+    pinned_managed_pair = managed_pair and same_run_producer is None
+    require(not pinned_managed_pair or selection == MANAGED_UPLOAD, 'wrong-managed-appimage-ci-upload')
     packages, sidecars = {}, {}
     source, info = open_input(archive_path, MAX_ZIP_BYTES)
     with source:
@@ -164,7 +166,7 @@ def stage(selection, archive_path, destination, managed_pair=False):
                 require(re.fullmatch(r'[0-9a-f]{64}', checksum) is not None
                         and sidecar == f'{checksum}  {leaf}\n'.encode(),
                         'linux-package-checksum-disagrees-with-build-info')
-                require(not managed_pair or checksum == MANAGED_PACKAGES[leaf],
+                require(not pinned_managed_pair or checksum == MANAGED_PACKAGES[leaf],
                         'wrong-managed-appimage-package-digest')
                 entry = archive.getinfo(leaf)
                 require(0 < entry.file_size <= MAX_PACKAGE_BYTES, 'invalid-linux-package-size')
@@ -179,14 +181,20 @@ def stage(selection, archive_path, destination, managed_pair=False):
     for leaf, data in sidecars.items():
         write_fresh(destination / (leaf + '.sha256'), data)
     write_fresh(destination / 'linux-build-info.json', info_bytes)
+    producer = same_run_producer or {
+        'runId': str(RUN_ID), 'runAttempt': '1', 'jobId': str(JOB_ID), 'workflowSHA': WORKFLOW_SHA,
+    }
     context = {
         'schemaVersion': 1,
-        'runId': str(RUN_ID), 'runAttempt': '1', 'jobId': str(JOB_ID), 'workflowSHA': WORKFLOW_SHA,
+        'runId': producer['runId'], 'runAttempt': producer['runAttempt'],
+        'jobId': producer['jobId'], 'workflowSHA': producer['workflowSHA'],
         'sourceCommit': SOURCE, 'sourceTree': TREE, 'githubArtifact': selection,
         'buildInfoSHA256': hashlib.sha256(info_bytes).hexdigest(),
     }
     if managed_pair:
-        return {**context, 'kind': 'frozen-linux-managed-appimage-actions-input',
+        kind = ('same-run-linux-managed-appimage-actions-input' if same_run_producer is not None
+                else 'frozen-linux-managed-appimage-actions-input')
+        return {**context, 'kind': kind,
                 'packages': packages, 'checksumsSHA256': {
                     leaf: hashlib.sha256(data).hexdigest() for leaf, data in sidecars.items()
                 }}
