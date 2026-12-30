@@ -1,8 +1,8 @@
-name: Retest macOS atomic Repair, recovery and shipping launch
+name: Observe macOS recovery, native lifecycle and process retirement on the same ZIP
 
 on:
     push:
-        branches: [ci/v060-macos-atomic-repair-4b59749]
+        branches: [ci/v060-macos-same-run-4b59749]
         paths:
             - .github/workflows/v060-macos-crash-gap.yml
             - scripts/ci/macos-crash-gap.py
@@ -26,7 +26,7 @@ jobs:
                       arch: arm64
                       app-dir: mac-arm64
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 45
+        timeout-minutes: 75
         env:
             HUB_MAC_SOURCE: 4b59749e3c3e3dc504ebdf0271349509853bd640
             HUB_MAC_TREE: c05f124007c5668bbc13ff59b92d1cb022c6c96e
@@ -35,16 +35,17 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 7
+                  fetch-depth: 8
                   persist-credentials: false
             - name: Confirm isolated diagnostic source
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-atomic-repair-4b59749
+                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-same-run-4b59749
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = a24ec66d87c20f4b1fe8f29d7f37c0560bc69960
-                  test "$(git rev-parse 'HEAD~6')" = f33f464ee337ca154630480a07977384198769ce
-                  diff -u <(printf '%s\n' .github/workflows/v060-macos-crash-gap.yml scripts/ci/macos-crash-gap.py) \
+                  test "$(git rev-parse 'HEAD^')" = c20577983ed22f1738f3caf1af9618a579136447
+                  test "$(git rev-parse 'HEAD~7')" = f33f464ee337ca154630480a07977384198769ce
+                  diff -u <(printf '%s\n' .github/workflows/v060-macos-crash-gap.yml scripts/ci/macos-crash-gap.py \
+                      scripts/ci/macos-eslogger-app.py scripts/ci/macos-eslogger-capability.py scripts/ci/macos-eslogger-launch-anchor.mjs) \
                     <(git diff --name-only HEAD^ HEAD)
                   [[ $HUB_MAC_SOURCE =~ ^[a-f0-9]{40}$ && $HUB_MAC_TREE =~ ^[a-f0-9]{40}$ && $HUB_MAC_HELPER_SHA256 =~ ^[a-f0-9]{64}$ ]]
                   test "$HUB_MAC_SOURCE" != f33f464ee337ca154630480a07977384198769ce
@@ -129,5 +130,31 @@ jobs:
                       ${{ runner.temp }}/.hub-mac-physical-temp.*/hub-mac-installer-*/qualification/observation.json
                       ${{ runner.temp }}/.hub-mac-physical-temp.*/hub-mac-installer-*/qualification/stages.json
                   include-hidden-files: true
+                  if-no-files-found: warn
+                  retention-days: 7
+            - name: Observe the supported offline install, launch, and quit witness
+              timeout-minutes: 7
+              run: python3 -I -B scripts/ci/macos-eslogger-app.py
+            - name: Retain only source-bound Mac witness and bounded process observations
+              if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-4b59749-process-observation-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/hub-macos-app-observation/
+                  if-no-files-found: error
+                  retention-days: 7
+            - name: Exercise nine unmodified installer lifecycle cases on the same ZIP
+              if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+              timeout-minutes: 25
+              working-directory: candidate
+              run: |
+                  GITHUB_WORKSPACE="$PWD" GITHUB_SHA="$HUB_MAC_SOURCE" \
+                      node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+            - name: Retain the unmodified lifecycle case observations
+              if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-4b59749-installer-observation-${{ matrix.arch }}
+                  path: candidate/validation/macos-installer/
                   if-no-files-found: warn
                   retention-days: 7
