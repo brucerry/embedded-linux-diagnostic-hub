@@ -1,4 +1,4 @@
-"""Bind a Linux folder diagnostic to a separately selected GitHub Actions upload."""
+"""Bind native Linux diagnostics to the frozen GitHub Actions upload."""
 
 import hashlib
 import json
@@ -21,10 +21,17 @@ TREE = 'c1bf6acdce3472f6ccb89240edd70b986d13d7b6'
 WORKFLOW_SHA = 'f4ee731af809c0953a2862529531486f4f4f25f3'
 ARTIFACT = 'Diagnostic-Hub-linux-x64'
 TAR = ARTIFACT + '.tar.gz'
-ALLOWED = {TAR, TAR + '.sha256', ARTIFACT + '.AppImage', ARTIFACT + '.AppImage.sha256',
-           'linux-build-info.json'}
+APPIMAGE = ARTIFACT + '.AppImage'
+ALLOWED = {TAR, TAR + '.sha256', APPIMAGE, APPIMAGE + '.sha256', 'linux-build-info.json'}
+MANAGED_UPLOAD = {'id': 18217222948, 'bytes': 247518282,
+                  'sha256': 'ba3c00a85dd8dae8f946c930eab8d49b87bed02084f3f4ee7c28498f094fe288'}
+MANAGED_PACKAGES = {
+    APPIMAGE: '6edc9b0c160d5b5fd45ca32dc15dbc557b2183ef7b32b2b539db07cc78cc85e4',
+    TAR: '7aeb847692881542f74a767d1e6657bd10682f44568d6e93917a33ba459dfb52',
+}
+MANAGED_BINDING = 'managed-appimage-ci-input.json'
 MAX_ZIP_BYTES = 1024 ** 3
-MAX_TAR_BYTES = 2 * 1024 ** 3
+MAX_PACKAGE_BYTES = 2 * 1024 ** 3
 
 
 class Refusal(ValueError):
@@ -128,7 +135,9 @@ def write_fresh(path, data):
         target.write(data)
 
 
-def stage(selection, archive_path, destination):
+def stage(selection, archive_path, destination, managed_pair=False):
+    require(not managed_pair or selection == MANAGED_UPLOAD, 'wrong-managed-appimage-ci-upload')
+    packages, sidecars = {}, {}
     source, info = open_input(archive_path, MAX_ZIP_BYTES)
     with source:
         require(info.st_size == selection['bytes']
@@ -146,42 +155,56 @@ def stage(selection, archive_path, destination):
             require(info_record['version'] == '0.6.0' and info_record['commit'] == SOURCE
                     and info_record['platform'] == 'linux' and info_record['arch'] == 'x64'
                     and info_record.get('kind') != 'private-linux-build', 'wrong-frozen-build-identity')
-            checksum = info_record['assets'][TAR]
-            checksum_bytes = small_member(archive, TAR + '.sha256', 256)
-            require(re.fullmatch(r'[0-9a-f]{64}', checksum) is not None
-                    and checksum_bytes == f'{checksum}  {TAR}\n'.encode(),
-                    'linux-tar-checksum-disagrees-with-build-info')
-            entry = archive.getinfo(TAR)
-            require(0 < entry.file_size <= MAX_TAR_BYTES, 'invalid-linux-tar-size')
             require(destination.parent.resolve(strict=True) == destination.parent,
                     'aliased-artifact-destination')
             destination.mkdir(mode=0o700)
-            with archive.open(entry) as package, (destination / TAR).open('xb') as target:
-                require(copy_digest(package, target, entry.file_size) == checksum,
-                        'linux-tar-hash-disagrees-with-build-info')
+            for leaf in (TAR, APPIMAGE) if managed_pair else (TAR,):
+                checksum = info_record['assets'][leaf]
+                sidecar = small_member(archive, leaf + '.sha256', 256)
+                require(re.fullmatch(r'[0-9a-f]{64}', checksum) is not None
+                        and sidecar == f'{checksum}  {leaf}\n'.encode(),
+                        'linux-package-checksum-disagrees-with-build-info')
+                require(not managed_pair or checksum == MANAGED_PACKAGES[leaf],
+                        'wrong-managed-appimage-package-digest')
+                entry = archive.getinfo(leaf)
+                require(0 < entry.file_size <= MAX_PACKAGE_BYTES, 'invalid-linux-package-size')
+                with archive.open(entry) as package, (destination / leaf).open('xb') as target:
+                    require(copy_digest(package, target, entry.file_size) == checksum,
+                            'linux-package-hash-disagrees-with-build-info')
+                packages[leaf] = {'bytes': entry.file_size, 'sha256': checksum}
+                sidecars[leaf] = sidecar
         require(stable(os.fstat(source.fileno())) == stable(info)
                 and stable(archive_path.lstat()) == stable(info), 'github-actions-archive-changed')
 
-    write_fresh(destination / (TAR + '.sha256'), checksum_bytes)
+    for leaf, data in sidecars.items():
+        write_fresh(destination / (leaf + '.sha256'), data)
     write_fresh(destination / 'linux-build-info.json', info_bytes)
-    return {
-        'schemaVersion': 1, 'kind': 'frozen-linux-folder-actions-input',
+    context = {
+        'schemaVersion': 1,
         'runId': str(RUN_ID), 'runAttempt': '1', 'jobId': str(JOB_ID), 'workflowSHA': WORKFLOW_SHA,
         'sourceCommit': SOURCE, 'sourceTree': TREE, 'githubArtifact': selection,
-        'package': {'name': TAR, 'bytes': entry.file_size, 'sha256': checksum},
         'buildInfoSHA256': hashlib.sha256(info_bytes).hexdigest(),
-        'checksumSHA256': hashlib.sha256(checksum_bytes).hexdigest(),
     }
+    if managed_pair:
+        return {**context, 'kind': 'frozen-linux-managed-appimage-actions-input',
+                'packages': packages, 'checksumsSHA256': {
+                    leaf: hashlib.sha256(data).hexdigest() for leaf, data in sidecars.items()
+                }}
+    return {**context, 'kind': 'frozen-linux-folder-actions-input',
+            'package': {'name': TAR, **packages[TAR]},
+            'checksumSHA256': hashlib.sha256(sidecars[TAR]).hexdigest()}
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit('usage: stage-linux-folder-preservation-input.py RELEASE_DIR')
+    managed_pair = len(sys.argv) == 3 and sys.argv[1] == '--managed-pair'
+    if len(sys.argv) != 2 and not managed_pair:
+        raise SystemExit('usage: stage-linux-folder-preservation-input.py [--managed-pair] RELEASE_DIR')
+    branch = 'ci/v060-managed-appimage-f33-ci-pair' if managed_pair else 'ci/v060-linux-folder-preservation-f33'
     context = {'GITHUB_ACTIONS': 'true', 'GITHUB_REPOSITORY': REPOSITORY, 'GITHUB_EVENT_NAME': 'push',
-               'GITHUB_REF_NAME': 'ci/v060-linux-folder-preservation-f33', 'GITHUB_RUN_ATTEMPT': '1'}
+               'GITHUB_REF_NAME': branch, 'GITHUB_RUN_ATTEMPT': '1'}
     require(all(os.environ.get(key) == value for key, value in context.items()),
             'unsupported-folder-preservation-context')
-    destination = Path(os.path.abspath(sys.argv[1]))
+    destination = Path(os.path.abspath(sys.argv[-1]))
     os.umask(0o077)
     routes = f'repos/{REPOSITORY}/actions'
     run = service_metadata(f'{routes}/runs/{RUN_ID}')
@@ -196,12 +219,13 @@ def main():
     require(all(artifact[k] == matching[0][k] for k in ('id', 'name', 'digest', 'size_in_bytes')),
             'actions-upload-changed-during-selection')
     selected = service_selection(run, job, artifact)
+    require(not managed_pair or selected == MANAGED_UPLOAD, 'wrong-managed-appimage-ci-upload')
     with tempfile.TemporaryDirectory(prefix='hub-folder-input.', dir=os.environ['RUNNER_TEMP']) as temp:
         binary = Path(temp).resolve() / 'actions-artifact.zip'
         download_upload(f'{routes}/artifacts/{artifact_id}/zip', binary, selected)
-        staged = stage(selected, binary, destination)
+        staged = stage(selected, binary, destination, managed_pair)
     receipt = (json.dumps(staged, separators=(',', ':')) + '\n').encode()
-    write_fresh(destination / 'linux-folder-preservation-input.json', receipt)
+    write_fresh(destination / (MANAGED_BINDING if managed_pair else 'linux-folder-preservation-input.json'), receipt)
     print(hashlib.sha256(receipt).hexdigest())
 
 
