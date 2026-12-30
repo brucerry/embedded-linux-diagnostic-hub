@@ -43,7 +43,7 @@ static uid_t owner;
 static const struct identity absent = {0};
 extern char **environ;
 
-static void refuse(const char *reason) {
+static _Noreturn void refuse(const char *reason) {
     fprintf(stderr, "Diagnostic Hub activation: %s. Preserve the app and setup files.\n", reason);
     exit(1);
 }
@@ -95,7 +95,7 @@ static bool stage_leaf(const char *name) {
 
 static struct stat fd_stat(int fd) {
     struct stat st;
-    check(fd >= 0 && fstat(fd, &st) == 0, "could not observe an opened file");
+    if (fd < 0 || fstat(fd, &st) != 0) refuse("could not observe an opened file");
     return st;
 }
 
@@ -313,7 +313,6 @@ static enum phase outcome(int root, const struct record *r) {
     if (same(active, r->old_app) && same(inactive, r->new_app)) return RETIRE_OLD;
     if (same(active, r->new_app) && same(inactive, r->old_app)) return RETIRE_NEW;
     refuse("activation outcome is ambiguous");
-    return PENDING;
 }
 
 static void begin_retirement(int state, enum phase phase) {
