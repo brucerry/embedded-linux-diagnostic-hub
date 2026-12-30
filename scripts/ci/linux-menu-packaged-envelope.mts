@@ -71,13 +71,20 @@ async function selectedFolderPreservationInput(expectedDigest: string) {
     assert.equal(digest(bytes).sha256, expectedDigest);
     const binding = JSON.parse(bytes.toString('utf8'));
     assert.equal(binding.schemaVersion, 1);
-    assert.equal(binding.kind, 'frozen-linux-folder-actions-input');
     assert.equal(binding.sourceCommit, frozenCommit);
     assert.equal(binding.sourceTree, frozenTree);
-    assert.equal(binding.runId, '52691382719');
     assert.equal(binding.runAttempt, '1');
-    assert.equal(binding.jobId, '163068728091');
-    assert.equal(binding.workflowSHA, 'f4ee731af809c0953a2862529531486f4f4f25f3');
+    if (binding.kind === 'same-run-linux-folder-actions-input') {
+        assert.match(binding.jobId, /^[1-9][0-9]*$/);
+        assert.equal(binding.runId, process.env.GITHUB_RUN_ID);
+        assert.equal(binding.runAttempt, process.env.GITHUB_RUN_ATTEMPT);
+        assert.equal(binding.workflowSHA, process.env.GITHUB_SHA);
+    } else {
+        assert.equal(binding.kind, 'frozen-linux-folder-actions-input');
+        assert.equal(binding.runId, '52691382719');
+        assert.equal(binding.jobId, '163068728091');
+        assert.equal(binding.workflowSHA, 'f4ee731af809c0953a2862529531486f4f4f25f3');
+    }
     assert.ok(Number.isSafeInteger(binding.githubArtifact.id) && binding.githubArtifact.id > 0);
     assert.match(binding.githubArtifact.sha256, /^[a-f0-9]{64}$/);
     const current = { name: folderTar, ...(await artifactDigest(path.join(release, folderTar))) };

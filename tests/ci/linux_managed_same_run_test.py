@@ -91,6 +91,17 @@ class SameRunManagedInputTest(unittest.TestCase):
         with self.assertRaisesRegex(selector['Refusal'], 'producer-ambiguous'):
             self.select(jobs={'total_count': 2, 'jobs': [self.job, {**self.job, 'id': 10}]})
 
+    def test_folder_only_stage_binds_same_run_without_extracting_appimage(self):
+        selection, producer = self.select()
+        destination = self.root / 'folder'
+        binding = support['stage'](selection, self.archive, destination, same_run_producer=producer)
+        self.assertEqual(binding['kind'], 'same-run-linux-folder-actions-input')
+        self.assertEqual(binding['runId'], '19')
+        self.assertEqual(binding['jobId'], '9')
+        self.assertEqual(binding['package']['name'], support['TAR'])
+        self.assertEqual((destination / support['TAR']).read_bytes(), b'fixture folder archive')
+        self.assertFalse((destination / support['APPIMAGE']).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

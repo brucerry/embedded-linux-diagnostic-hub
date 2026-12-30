@@ -1,4 +1,4 @@
-"""Select the managed Linux input from the producing job in this Actions run."""
+"""Select Linux installer inputs from the producing job in this Actions run."""
 
 import hashlib
 import json
@@ -16,8 +16,8 @@ support = runpy.run_path(str(Path(__file__).with_name('stage-linux-folder-preser
 require, Refusal = support['require'], support['Refusal']
 REPOSITORY = support['REPOSITORY']
 REPOSITORY_ID = support['REPOSITORY_ID']
-WORKFLOW = '.github/workflows/v060-linux-managed-same-run.yml'
-BRANCH = 'ci/v060-linux-folder-same-run-f33'
+WORKFLOW = '.github/workflows/v060-linux-folder-preservation.yml'
+BRANCH = 'ci/v060-linux-profile-swaps-same-run-f33'
 ARTIFACT = support['ARTIFACT']
 PACKAGE_JOB = 'Stage the frozen Linux package pair'
 
@@ -74,10 +74,12 @@ def select_upload(expected, run, jobs, artifact):
 
 
 def main():
-    require(len(sys.argv) == 2, 'usage: stage-same-run-managed-appimage.py RELEASE_DIR')
+    folder_only = len(sys.argv) == 3 and sys.argv[1] == '--folder-only'
+    require(folder_only or len(sys.argv) == 2,
+            'usage: stage-same-run-managed-appimage.py [--folder-only] RELEASE_DIR')
     expected = expected_upload(os.environ)
     os.umask(0o077)
-    destination = Path(os.path.abspath(sys.argv[1]))
+    destination = Path(os.path.abspath(sys.argv[-1]))
     api = f'repos/{REPOSITORY}/actions'
     run_route = f"{api}/runs/{expected['runId']}"
     artifact_route = f"{api}/artifacts/{expected['artifactId']}"
@@ -90,10 +92,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix='hub-same-run-pair.', dir=os.environ['RUNNER_TEMP']) as temp:
         carrier = Path(temp).resolve() / 'actions-artifact.zip'
         support['download_upload'](artifact_route + '/zip', carrier, selection)
-        binding = support['stage'](selection, carrier, destination, managed_pair=True,
+        binding = support['stage'](selection, carrier, destination, managed_pair=not folder_only,
                                    same_run_producer=producer)
     receipt = (json.dumps(binding, separators=(',', ':')) + '\n').encode()
-    support['write_fresh'](destination / support['MANAGED_BINDING'], receipt)
+    name = 'linux-folder-preservation-input.json' if folder_only else support['MANAGED_BINDING']
+    support['write_fresh'](destination / name, receipt)
     print(hashlib.sha256(receipt).hexdigest())
 
 

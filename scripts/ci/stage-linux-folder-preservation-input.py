@@ -136,7 +136,6 @@ def write_fresh(path, data):
 
 
 def stage(selection, archive_path, destination, managed_pair=False, *, same_run_producer=None):
-    require(same_run_producer is None or managed_pair, 'wrong-same-run-package-scope')
     pinned_managed_pair = managed_pair and same_run_producer is None
     require(not pinned_managed_pair or selection == MANAGED_UPLOAD, 'wrong-managed-appimage-ci-upload')
     packages, sidecars = {}, {}
@@ -198,7 +197,9 @@ def stage(selection, archive_path, destination, managed_pair=False, *, same_run_
                 'packages': packages, 'checksumsSHA256': {
                     leaf: hashlib.sha256(data).hexdigest() for leaf, data in sidecars.items()
                 }}
-    return {**context, 'kind': 'frozen-linux-folder-actions-input',
+    kind = ('same-run-linux-folder-actions-input' if same_run_producer is not None
+            else 'frozen-linux-folder-actions-input')
+    return {**context, 'kind': kind,
             'package': {'name': TAR, **packages[TAR]},
             'checksumSHA256': hashlib.sha256(sidecars[TAR]).hexdigest()}
 
