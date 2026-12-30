@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-busy-close' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-review-retake' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or

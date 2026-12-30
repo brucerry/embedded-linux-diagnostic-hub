@@ -50,7 +50,7 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
-                  fetch-depth: 3
+                  fetch-depth: 4
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -68,16 +68,16 @@ jobs:
                   set -Eeuo pipefail
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 10d4f20d37c91c7a437f406ef1a8a136735a2f71
-                  test "$(git rev-parse HEAD^^)" = b142a72c8a070d48d5cb54843488f6002d5b2471
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = d6fbbe614e2a28991f414ffe1500e84936f3faf6
-                  test "$(git rev-parse 'HEAD~2^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
+                  test "$(git rev-parse HEAD~2)" = 10d4f20d37c91c7a437f406ef1a8a136735a2f71
+                  test "$(git rev-parse HEAD~3)" = b142a72c8a070d48d5cb54843488f6002d5b2471
+                  test "$(git rev-parse 'HEAD~2^{tree}')" = d6fbbe614e2a28991f414ffe1500e84936f3faf6
+                  test "$(git rev-parse 'HEAD~3^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
                   diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/authority.cc tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/run.ps1 | sort) \
-                    <(git diff-tree --no-commit-id --name-only -r HEAD | sort)
+                    <(git diff --name-only HEAD~2 HEAD | sort)
                   while IFS= read -r file; do
                     test "$(git hash-object --no-filters -- "$file")" = "$(git rev-parse "HEAD:$file")"
-                  done < <(git diff-tree --no-commit-id --name-only -r HEAD)
-                  test -z "$(git diff --name-only HEAD^^ HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
+                  done < <(git diff --name-only HEAD~2 HEAD)
+                  test -z "$(git diff --name-only HEAD~3 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
                   for file in tests/hosted-windows-setup/*.cjs; do node --check "$file"; done
             - name: Parse all reviewed Setup scripts before compiling or building
               run: |
