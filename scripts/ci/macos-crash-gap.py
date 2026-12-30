@@ -21,8 +21,8 @@ import zipfile
 from pathlib import Path
 
 REPOSITORY = "brucerry/embedded-linux-diagnostic-hub"
-REF = "refs/heads/ci/v060-macos-atomic-repair-retest"
-DIAGNOSTIC_PARENT = "fcda0371589be9f0fc2bd7e604c5f2b173e548b0"
+REF = "refs/heads/ci/v060-macos-atomic-repair-format-retest"
+DIAGNOSTIC_PARENT = "c8537b45c6488008a0853be937720e663b181d4d"
 FROZEN_BASE = "f33f464ee337ca154630480a07977384198769ce"
 TAG = "v0.6.0"
 APP = "Diagnostic Hub.app"
@@ -618,7 +618,7 @@ def main():
     require(re.fullmatch(r"[0-9a-f]{40}", diagnostic_sha) and re.fullmatch(r"[1-9][0-9]{0,31}", run)
             and git(workspace, "rev-parse", "HEAD") == diagnostic_sha
             and git(workspace, "rev-parse", "HEAD^") == DIAGNOSTIC_PARENT
-            and git(workspace, "rev-parse", "HEAD~3") == FROZEN_BASE, "Unexpected Actions context")
+            and git(workspace, "rev-parse", "HEAD~4") == FROZEN_BASE, "Unexpected Actions context")
     arch = os.environ["HUB_MAC_ARCH"]
     require({"arm64": "arm64", "x64": "x86_64"}.get(arch) == platform.machine(),
             "Native lane architecture differs")
