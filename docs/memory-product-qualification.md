@@ -97,6 +97,25 @@ sensitivity for a reviewed policy.
 
 ## Collect full product calibration evidence
 
+### Shipping Gateway runtime sampling
+
+On Linux with Node 24, extract the selected Gateway tar and install its locked dependencies with
+`npm ci --omit=optional --ignore-scripts`. Pass the independently selected archive SHA256 and
+release source commit to the observer. Use a fresh output path for each mode.
+
+```sh
+node --import tsx scripts/observe-gateway-shipping-memory.mts \
+    <Diagnostic-Hub-Gateway-0.6.0.tar.gz> <expected-sha256> <installed-root> <source-commit> \
+    <normal|forced> validation/gateway-shipping-memory.json
+```
+
+The observer compares the installed payload with the archive, checks the V8-compiled shipping entry
+against those bytes, and samples the owned Node process before and after one real loopback SSH
+session. Both modes attach an inspector. Forced mode additionally requests collection at each
+checkpoint. The report covers direct-process RSS and V8 heap counters, the shipping entry, public
+session closure, and normal direct child exit. Multi-cycle soak coverage, full dependency loader
+provenance, whole-process retirement, and independently reviewed calibration remain separate.
+
 The default component adapters are deliberately insufficient for full product qualification. Primary
 must first supply the actual product adapter, all required owner probes, complete
 lifecycle/transport/export/navigation/viewer coverage and declared role identities with no
