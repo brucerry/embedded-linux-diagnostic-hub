@@ -23,7 +23,9 @@ const scope = Object.freeze({
     ],
     repair: ['install', 'repair'],
     recovery: ['install', 'interrupted-recovery'],
+    'distinct-update': ['update-distinct-version'],
 });
+const recordDigest = ({ bytes, sha256 }) => ({ bytes, sha256 });
 
 async function readPinned(filename, limit, retain) {
     assert.equal(await realpath(filename), filename);
@@ -62,26 +64,39 @@ async function readPinned(filename, limit, retain) {
     }
 }
 
-/** Not the staged release qualification receipt: two isolated, real same-run install lineages. */
+/** Correlates isolated native installer runs against one package without issuing a release receipt. */
 export async function collectLinuxFolderBatch(
     expected,
     readCase,
-    { includeRecovery = false } = {},
+    { includeRecovery = false, includeUpdate = false } = {},
 ) {
     const suites = [],
         ownerRefs = new Set();
     let installLineage;
-    const roles = includeRecovery ? ['lifecycle', 'repair', 'recovery'] : ['lifecycle', 'repair'];
+    const roles = [
+        'lifecycle',
+        'repair',
+        ...(includeRecovery ? ['recovery'] : []),
+        ...(includeUpdate ? ['distinct-update'] : []),
+    ];
     for (const role of roles) {
         const bytesByPath = new Map();
         const cases = [];
+        const distinctUpdate = role === 'distinct-update';
         for (const name of scope[role]) {
             const file = 'cases/linux-folder/' + name + '.json';
             const bytes = await readCase(role, file);
             assert.ok(Buffer.isBuffer(bytes) && bytes.length <= INSTALLER_CASE_LIMIT);
             const ref = { path: file, bytes: bytes.length, sha256: digest(bytes) };
             bytesByPath.set(file, bytes);
-            cases.push({ id: 'linux-folder:' + name, lifecycleEvidence: ref, evidence: [ref] });
+            const attached = distinctUpdate
+                ? Object.values(JSON.parse(bytes).observation.effect.records)
+                : [];
+            cases.push({
+                id: 'linux-folder:' + name,
+                lifecycleEvidence: ref,
+                evidence: [ref, ...attached],
+            });
         }
         const result = await consumeInstallerLifecycleEvidence(
             {
@@ -92,20 +107,29 @@ export async function collectLinuxFolderBatch(
                 cases,
             },
             expected,
-            (file) => bytesByPath.get(file),
+            (file, maximum) => bytesByPath.get(file) ?? readCase(role, file, maximum),
         );
         assert.equal(result.releaseAcceptance, false);
         assert.equal(result.status, 'installer-lifecycle-unqualified');
         for (const { status } of result.observations)
             assert.ok(typeof status === 'string' && status !== 'unsupported-native-case');
         const first = JSON.parse(bytesByPath.get(cases[0].lifecycleEvidence.path)).observation;
-        const owner = first.lineage.owner.sha256;
-        const packageLineage = [
-            'manifest',
-            'envelopeDescriptor',
-            'normalizedEnvelopeManifest',
-            'inventory',
-        ].map((k) => first.lineage[k]);
+        const owner = distinctUpdate
+            ? first.effect.records.activeOwner.sha256
+            : first.lineage.owner.sha256;
+        const packageLineage = distinctUpdate
+            ? [
+                  recordDigest(first.effect.records.activeManifest),
+                  recordDigest(first.effect.records.activeDescriptor),
+                  recordDigest(first.effect.records.activeManifest),
+                  first.effect.activeInventory,
+              ]
+            : [
+                  first.lineage.manifest,
+                  first.lineage.envelopeDescriptor,
+                  first.lineage.normalizedEnvelopeManifest,
+                  first.lineage.inventory,
+              ];
         if (installLineage)
             assert.deepEqual(
                 packageLineage,
@@ -122,6 +146,7 @@ export async function collectLinuxFolderBatch(
             role,
             cases: cases.map((x) => x.lifecycleEvidence),
             observations: result.observations,
+            ...(distinctUpdate ? { retainedMetadata: cases[0].evidence.slice(1) } : {}),
         });
     }
     return {
@@ -137,7 +162,7 @@ export async function collectLinuxFolderBatch(
         artifact: expected.artifacts[0],
         suites,
         unverified: [
-            'distinct-version-update',
+            ...(!includeUpdate ? ['distinct-version-update'] : []),
             ...(!includeRecovery ? ['interrupted-recovery'] : []),
             'profile-report-preservation-across-repair-and-update',
             'independent-release-review',
@@ -151,8 +176,9 @@ async function main() {
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
-    const includeRecovery = process.argv[2] === '--include-recovery';
-    assert.equal(process.argv.length, includeRecovery ? 3 : 2);
+    const flags = new Set(process.argv.slice(2));
+    assert.equal(process.argv.length, flags.size + 2);
+    for (const flag of flags) assert.ok(['--include-recovery', '--include-update'].includes(flag));
     const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
     const sourceCommit = git('rev-parse', 'HEAD'),
         sourceTree = git('rev-parse', 'HEAD^{tree}');
@@ -182,10 +208,12 @@ async function main() {
     );
     const result = await collectLinuxFolderBatch(
         expected,
-        async (role, relative) =>
-            (await readPinned(path.join(output + '-' + role, relative), INSTALLER_CASE_LIMIT, true))
-                .raw,
-        { includeRecovery },
+        async (role, relative, maximum = INSTALLER_CASE_LIMIT) =>
+            (await readPinned(path.join(output + '-' + role, relative), maximum, true)).raw,
+        {
+            includeRecovery: flags.has('--include-recovery'),
+            includeUpdate: flags.has('--include-update'),
+        },
     );
     assert.deepEqual(await readPinned(archive, 2147483648, false), bound);
     await writeFile(output + '-diagnostic-index.json', JSON.stringify(result) + '\n', {
