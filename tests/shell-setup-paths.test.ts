@@ -285,7 +285,9 @@ test(
             );
             await access(path.join(f.root, 'destination/Diagnostic Hub.app'));
             await access(path.join(f.root, 'destination/.DiagnosticHub-stage.12345678'));
-            await assert.rejects(access(path.join(f.root, 'downloads/DiagnosticHub-download.12345678')));
+            await assert.rejects(
+                access(path.join(f.root, 'downloads/DiagnosticHub-download.12345678')),
+            );
         } finally {
             await f.close();
         }

@@ -1354,7 +1354,11 @@ export async function runMacInstallerSmoke() {
             assert.deepEqual(await readdir(path.join(directory, '.DiagnosticHub-activation-v1')), [
                 'lock',
             ]);
-            assert.ok(!(await readdir(directory)).some((name) => name.startsWith('.DiagnosticHub-stage.')));
+            assert.ok(
+                !(await readdir(directory)).some((name) =>
+                    name.startsWith('.DiagnosticHub-stage.'),
+                ),
+            );
         }
         start('interrupted-replacement');
         const activeBeforeRefusals = await lstat(target, { bigint: true });
@@ -1364,7 +1368,10 @@ export async function runMacInstallerSmoke() {
             [],
         );
         assert.equal(await readFile(interruptMarker, 'utf8'), 'term-sent\n');
-        assert.match(interrupted.stderr, /launch refused and the prior application state was restored/);
+        assert.match(
+            interrupted.stderr,
+            /launch refused and the prior application state was restored/,
+        );
         await assertRestoredBundle(activeBeforeRefusals);
         verified();
         start('launch-refusal-rollback');
@@ -1373,7 +1380,10 @@ export async function runMacInstallerSmoke() {
             { HUB_FIXTURE_CASE: 'launch-failure' },
             [],
         );
-        assert.match(launchRefusal.stderr, /launch refused and the prior application state was restored/);
+        assert.match(
+            launchRefusal.stderr,
+            /launch refused and the prior application state was restored/,
+        );
         await assertRestoredBundle(activeBeforeRefusals);
         verified();
         start('same-version-repair');
