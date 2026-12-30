@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const prefix = 'HUB_WINDOWS_APP_JOB ';
+const streamsPrefix = 'HUB_WINDOWS_APP_STREAMS ';
 const counts = [
     'limitsBeforeResume',
     'admittedActive',
@@ -19,7 +20,7 @@ const keys = ['pid', 'creationTime100ns', ...counts].sort();
 function readAppJobRetirement(stdout) {
     assert.ok(typeof stdout === 'string' && Buffer.byteLength(stdout) <= 4096);
     const lines = stdout.trimEnd().split(/\r?\n/);
-    assert.equal(lines.length, 3);
+    assert.equal(lines.length, 4);
     assert.equal(lines[0], 'HUB_WINDOWS_MAINTENANCE public-window-observed');
     assert.equal(lines[1], 'HUB_WINDOWS_MAINTENANCE public-exit-zero');
     assert.ok(lines[2].startsWith(prefix));
@@ -45,7 +46,20 @@ function readAppJobRetirement(stdout) {
     assert.equal(report.retiredActive, 0);
     assert.ok(report.retiredTotal >= report.liveTotal);
     assert.equal(report.retiredLimitTerminations, 0);
-    return report;
+    assert.ok(lines[3].startsWith(streamsPrefix));
+    const serializedStreams = lines[3].slice(streamsPrefix.length);
+    const streams = JSON.parse(serializedStreams);
+    assert.ok(streams && typeof streams === 'object' && !Array.isArray(streams));
+    assert.equal(JSON.stringify(streams), serializedStreams);
+    assert.deepEqual(Object.keys(streams).sort(), ['stderr', 'stdout']);
+    for (const pipe of [streams.stdout, streams.stderr]) {
+        assert.ok(pipe && typeof pipe === 'object' && !Array.isArray(pipe));
+        assert.deepEqual(Object.keys(pipe).sort(), ['bytes', 'eof', 'readerClosed']);
+        assert.ok(Number.isInteger(pipe.bytes) && pipe.bytes >= 0 && pipe.bytes <= 1048576);
+        assert.equal(pipe.eof, true);
+        assert.equal(pipe.readerClosed, true);
+    }
+    return { job: report, streams };
 }
 
 module.exports = { readAppJobRetirement };

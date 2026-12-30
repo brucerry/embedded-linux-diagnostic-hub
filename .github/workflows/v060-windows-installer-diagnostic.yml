@@ -1,9 +1,9 @@
-name: Windows v0.6.0 exact f33 installed-app Job diagnostic
+name: Windows v0.6.0 exact 4b59749 installed-app Job and streams diagnostic
 
 # Diagnostic only. Fresh hosted standard user and the frozen assisted Setup artifact.
 on:
     push:
-        branches: [ci/v060-windows-f33-staged-job-retirement]
+        branches: [ci/v060-windows-4b59749-staged-job-streams]
 
 permissions:
     contents: read
@@ -18,7 +18,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-f33-staged-job-retirement' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-4b59749-staged-job-streams' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         defaults:
@@ -28,13 +28,13 @@ jobs:
                     authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
         env:
             HUB_WINDOWS_WITNESS: job-retirement
-            HUB_WINDOWS_SETUP_COMMIT: f33f464ee337ca154630480a07977384198769ce
-            HUB_WINDOWS_SETUP_TREE: c1bf6acdce3472f6ccb89240edd70b986d13d7b6
-            HUB_WINDOWS_BUILD_RUN: '52687362244'
-            HUB_WINDOWS_ARTIFACT: '18215762000'
-            HUB_WINDOWS_ARTIFACT_SHA256: ee4ffbc8c5659b900fdcf4ad416abca528331e3f6166fcffd1bf42e743f99b60
-            HUB_WINDOWS_SETUP_SHA256: 2b37ff016ee4b1c5c300623cf5c7c625824aea58908261216c9e5ac3eba1b4b8
-            HUB_WINDOWS_PAYLOAD_SHA256: d9410984c20b0cd5504eee8b857360a0752530094ea5ce4e0144b9fe8a9147bd
+            HUB_WINDOWS_SETUP_COMMIT: 4b59749e3c3e3dc504ebdf0271349509853bd640
+            HUB_WINDOWS_SETUP_TREE: c05f124007c5668bbc13ff59b92d1cb022c6c96e
+            HUB_WINDOWS_BUILD_RUN: '52779045916'
+            HUB_WINDOWS_ARTIFACT: '18255337893'
+            HUB_WINDOWS_ARTIFACT_SHA256: 441f0c85ae270c130461dc15cbc059f702f85645469d1aaed348ef364c06c4f3
+            HUB_WINDOWS_SETUP_SHA256: 464f10c245398641c13b0636c5d2e6885ca5b9b013779d5e58539631f6087046
+            HUB_WINDOWS_PAYLOAD_SHA256: 885540caa8f0f0f576a21c4658813d7c51ee0e332964946c98d11c0befd6422b
             HUB_COMPILE_ROOT:
                 ${{ github.workspace }}/authority-compile-${{ github.run_id }}-${{
                 github.run_attempt }}
@@ -44,7 +44,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-f33-staged-job-retirement' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-4b59749-staged-job-streams' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_','ELECTRON_BUILDER_NSIS_DIR')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -58,7 +58,7 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
-                  fetch-depth: 9
+                  fetch-depth: 10
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -86,18 +86,18 @@ jobs:
                   set -Eeuo pipefail
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 85510d73475a16f2897ac408184214bcb4af1671
-                  test "$(git rev-parse HEAD~8)" = b142a72c8a070d48d5cb54843488f6002d5b2471
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = 844342a22594b6bbfa8aa74d71ce66877013863c
-                  test "$(git rev-parse 'HEAD~8^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
+                  test "$(git rev-parse HEAD^)" = 0041ef31807d6fd7e35e86ed3b2503f4520166c2
+                  test "$(git rev-parse HEAD~9)" = b142a72c8a070d48d5cb54843488f6002d5b2471
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = eef3e580ec2c694c405fe11c5fd54ab9fb323432
+                  test "$(git rev-parse 'HEAD~9^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
                   test "$(git -C ../product rev-parse HEAD)" = "$HUB_WINDOWS_SETUP_COMMIT"
                   test "$(git -C ../product rev-parse 'HEAD^{tree}')" = "$HUB_WINDOWS_SETUP_TREE"
-                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/app-job-retirement.cjs tests/hosted-windows-setup/app-job-retirement.test.cjs tests/hosted-windows-setup/driver.ps1 tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/maintenance.cc tests/hosted-windows-setup/run.ps1 | sort) \
+                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/app-job-retirement.cjs tests/hosted-windows-setup/app-job-retirement.test.cjs tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/maintenance.cc tests/hosted-windows-setup/run.ps1 | sort) \
                     <(git diff --name-only HEAD^ HEAD | sort)
                   while IFS= read -r file; do
                     test "$(git hash-object --no-filters -- "$file")" = "$(git rev-parse "HEAD:$file")"
                   done < <(git diff --name-only HEAD^ HEAD)
-                  test -z "$(git diff --name-only HEAD~8 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
+                  test -z "$(git diff --name-only HEAD~9 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
                   for file in tests/hosted-windows-setup/*.cjs; do node --check "$file"; done
             - name: Parse all reviewed Setup scripts before compiling or building
               run: |
@@ -429,7 +429,7 @@ jobs:
               run: |
                   node --test tests/hosted-windows-setup/app-job-retirement.test.cjs tests/hosted-windows-setup/failure-response.test.cjs
                   if ($LASTEXITCODE -ne 0) { exit 1 }
-            - name: Download and bind the frozen f33 CI Setup
+            - name: Download and bind the frozen 4b59749 CI Setup
               shell: bash
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -443,7 +443,7 @@ jobs:
                     exit 1
                   fi
                   jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_SETUP_COMMIT" '
-                    (.id|tostring)==$run and .head_sha==$sha and .head_branch=="release/v060-finalization-20261229" and
+                    (.id|tostring)==$run and .head_sha==$sha and .head_branch=="prep/v060-macos-atomic-recovery" and
                     .event=="workflow_dispatch" and .run_attempt==1 and .conclusion=="success" and
                     .path==".github/workflows/windows-portable.yml"' "$download/run.json" >/dev/null 2>&1
                   jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_SETUP_COMMIT" \
@@ -451,13 +451,13 @@ jobs:
                     --arg digest "sha256:$HUB_WINDOWS_ARTIFACT_SHA256" '
                     (.id|tostring)==$id and (.workflow_run.id|tostring)==$run and .workflow_run.head_sha==$sha and
                     (.workflow_run.repository_id|tostring)==$repo and (.workflow_run.head_repository_id|tostring)==$repo and
-                    .name=="Diagnostic-Hub-win-x64" and .digest==$digest and .size_in_bytes==340198336 and .expired==false' \
+                    .name=="Diagnostic-Hub-win-x64" and .digest==$digest and .size_in_bytes==340292114 and .expired==false' \
                     "$download/artifact.json" >/dev/null 2>&1
                   if ! gh api "$endpoint/artifacts/$HUB_WINDOWS_ARTIFACT/zip" > "$download/artifact.zip" 2>/dev/null; then
                     echo 'The frozen GitHub Actions artifact archive could not be downloaded.' >&2
                     exit 1
                   fi
-                  test "$(stat -c %s "$download/artifact.zip")" = 340198336
+                  test "$(stat -c %s "$download/artifact.zip")" = 340292114
                   (cd "$download" && printf '%s  %s\n' "$HUB_WINDOWS_ARTIFACT_SHA256" artifact.zip | sha256sum --check --strict)
                   python_exe="$(node -e 'const fs=require("node:fs"),p=require("node:path");process.stdout.write(JSON.parse(fs.readFileSync(p.join(process.env.HUB_COMPILE_ROOT,"tools.json"),"utf8")).python)')"
                   "$(cygpath -u "$python_exe")" -I -B - "$(cygpath -w "$download/artifact.zip")" "$(cygpath -w "$PWD/release")" <<'PY'
@@ -499,11 +499,11 @@ jobs:
                       'artifactId': os.environ['HUB_WINDOWS_ARTIFACT'], 'artifactSHA256': os.environ['HUB_WINDOWS_ARTIFACT_SHA256'],
                       'sourceTree': os.environ['HUB_WINDOWS_SETUP_TREE'], **descriptor, 'releaseAcceptance': False}))
                   PY
-            - name: Observe the installed f33 app's normal close and owned Job retirement
+            - name: Observe the installed 4b59749 app's normal close, owned Job and runtime stream retirement
               run: ./tests/hosted-windows-setup/run.ps1
             - uses: actions/upload-artifact@v4
               with:
-                  name: windows-f33-installed-app-job-component
-                  path: ${{ env.HUB_COMPILE_ROOT }}/windows-installed-app-job-component.json
+                  name: windows-4b59749-installed-app-job-streams-component
+                  path: ${{ env.HUB_COMPILE_ROOT }}/windows-installed-app-job-streams-component.json
                   if-no-files-found: error
                   retention-days: 7
