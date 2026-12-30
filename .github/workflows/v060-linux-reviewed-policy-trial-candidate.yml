@@ -1,0 +1,142 @@
+name: Trial the independently approved Linux fast policy on the frozen candidate
+
+on:
+    push:
+        branches: ['ci/v060-linux-fast-reviewed-trial-839255e']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: v060-stock-linux-fast-memory
+    cancel-in-progress: false
+
+jobs:
+    memory:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/heads/ci/v060-linux-fast-reviewed-trial-839255e' &&
+            github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt
+            == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 25
+        env:
+            # Fill these pins after the complete candidate and policy have been independently reviewed.
+            TARGET_COMMIT: '839255e5e93db236f91b3cbc4ece288134471cc0'
+            TARGET_TREE: '3ed308464c94aa886162d9869a2fe8baf0d7332a'
+            TARGET_MODE: 'reviewed'
+            APPROVED_POLICY_SHA256: 'be84eeed17532e065cc74e32c36114201e95dbcc9253fde53cd303950e44e8b9'
+            # Put the Base64 of the approved file on this diagnostic branch only.
+            APPROVED_POLICY_FILE: .github/v060-linux-fast-reviewed-candidate.b64
+        steps:
+            - name: Require completed candidate and policy pins before checkout
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if ! [[ "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ && "$TARGET_TREE" =~ ^[0-9a-f]{40}$ && "$APPROVED_POLICY_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+                      echo 'Pin the completed source and the independently reviewed policy digest before the trial.' >&2
+                      exit 1
+                  fi
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.TARGET_COMMIT }}
+                  persist-credentials: false
+            - name: Confirm the exact candidate and hosted runner
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TARGET_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+                  test "${ImageOS:-}" = ubuntu22
+                  mkdir -p validation/memory/exact-fast
+                  node -e 'const e=process.env; console.log(JSON.stringify({commit:e.TARGET_COMMIT,tree:e.TARGET_TREE,mode:e.TARGET_MODE,workflowCommit:e.GITHUB_SHA,workflowRef:e.GITHUB_REF,runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,image:e.ImageOS,imageVersion:e.ImageVersion}));' > validation/memory/exact-fast/hosted-source.json
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Capture the unchanged stock runtime identity
+              run:
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast
+                  --out=validation/memory/exact-fast/identity.json
+            - name: Read and stage the exact independently approved policy bytes
+              id: policy
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { spawnSync } from 'node:child_process';
+                  import { createHash } from 'node:crypto';
+                  import { appendFileSync, readFileSync } from 'node:fs';
+                  import path from 'node:path';
+
+                  const { GH_TOKEN, ...env } = process.env;
+                  const { APPROVED_POLICY_FILE, APPROVED_POLICY_SHA256, GITHUB_REPOSITORY, GITHUB_SHA } = env;
+                  assert.ok(GH_TOKEN);
+                  assert.match(GITHUB_SHA, /^[0-9a-f]{40}$/);
+                  assert.match(APPROVED_POLICY_SHA256, /^[0-9a-f]{64}$/);
+                  const route = 'repos/' + GITHUB_REPOSITORY + '/contents/' + APPROVED_POLICY_FILE + '?ref=' + GITHUB_SHA;
+                  // Pin the diagnostic commit that carries the review input, separately from the app checkout.
+                  const download = spawnSync('gh', [
+                      'api', '--hostname', 'github.com', '--method', 'GET',
+                      '-H', 'Accept: application/vnd.github.raw+json', route,
+                  ], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, maxBuffer: 512 * 1024 });
+                  assert.equal(download.signal, null, 'The reviewed policy download did not retire normally.');
+                  assert.equal(download.status, 0, 'The reviewed policy file could not be read from the pinned diagnostic commit.');
+                  const encoded = download.stdout.toString('utf8').replace(/\r?\n$/, '');
+                  const bytes = Buffer.from(encoded, 'base64');
+                  assert.ok(bytes.length > 0 && bytes.toString('base64') === encoded, 'Malformed policy Base64.');
+                  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+                  assert.ok(Buffer.from(text, 'utf8').equals(bytes) && !text.includes('\0'));
+                  assert.equal(createHash('sha256').update(bytes).digest('hex'), APPROVED_POLICY_SHA256);
+
+                  const receipt = 'validation/memory/exact-fast/staged-reviewed-policy.json';
+                  const staged = spawnSync(process.execPath, [
+                      'scripts/memory-runtime.mjs', '--entry=policy', '--policy-kind=fast', '--profile=fast',
+                      '--out=' + receipt,
+                  ], {
+                      stdio: 'inherit',
+                      env: { ...env, HUB_MEMORY_POLICY_JSON: text, HUB_MEMORY_POLICY_SHA256: APPROVED_POLICY_SHA256 },
+                  });
+                  assert.equal(staged.signal, null, 'Reviewed policy staging did not retire normally.');
+                  assert.equal(staged.status, 0, 'The stock runtime refused the reviewed policy.');
+                  const metadata = JSON.parse(readFileSync(receipt, 'utf8'));
+                  const policyPath = path.resolve('validation/memory-policies', APPROVED_POLICY_SHA256 + '.json');
+                  assert.equal(metadata.status, 'staged-reviewed-policy-bytes');
+                  assert.equal(metadata.policySHA256, APPROVED_POLICY_SHA256);
+                  assert.equal(metadata.policyPath, policyPath);
+                  assert.ok(readFileSync(policyPath).equals(bytes), 'Staged policy readback changed.');
+                  appendFileSync(env.GITHUB_OUTPUT, 'path=' + policyPath + '\n');
+                  JS
+            - name: Enforce the independently reviewed policy in the stock positive lane
+              timeout-minutes: 3
+              env:
+                  STAGED_POLICY_PATH: ${{ steps.policy.outputs.path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run test:memory:fast -- --policy="$STAGED_POLICY_PATH" --policy-sha256="$APPROVED_POLICY_SHA256" --out=validation/memory/exact-fast/positive
+            - name: Confirm all five retention controls under that identical policy
+              timeout-minutes: 12
+              env:
+                  STAGED_POLICY_PATH: ${{ steps.policy.outputs.path }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  node scripts/memory-runtime.mjs --entry=negative --policy="$STAGED_POLICY_PATH" --policy-sha256="$APPROVED_POLICY_SHA256" --controls=js,buffer,listener,timer,pin --out=validation/memory/exact-fast/negative
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name:
+                      v060-linux-fast-approved-trial-${{ github.run_id }}-${{ github.run_attempt }}
+                  path: |
+                      validation/memory/exact-fast/
+                      validation/memory-runtime/
+                  if-no-files-found: error
+                  retention-days: 30
