@@ -422,12 +422,14 @@ async function main() {
     }
     async function observePage(marker, button) {
         const isFinish = marker===null && button==='finish';
+        const isReview = marker==='review' && button==='install';
         for (let attempt = 0; attempt < 5 && samples < 25; attempt++) {
             await sleep(600); samples++;
             if (isFinish) finishDetail='FINISH_PAGE_SAMPLE';
             let s;
             try { s = await invoke('observeSetupControls'); }
             catch (problem) {
+                if (isReview) traceReviewTextFault('observe', problem);
                 if (marker===null && button==='finish') console.log('HUB_ASSISTED_SETUP_FINISH_SAMPLE sample='+String(attempt+1)+' root=unknown reason=sampling-failure association=other id1=0 label=other enabled=unknown class=other progress=no review=no topology=not-applicable');
                 if (marker === 'welcome-body') console.log('HUB_ASSISTED_SETUP_WELCOME sample='+String(attempt+1)+' dialog=sampling-failure nextId=0 nextMatch=0 captionMatch=0');
                 throw problem;
@@ -461,6 +463,14 @@ async function main() {
                     ' nextId='+count(nextId)+' nextMatch='+count(next)+' captionMatch='+count(caption)+' startup='+startup);
             }
             if (s.reason === 'no-root-dialog') continue;
+            if (isReview && s.reason === 'review-text-timeout') {
+                assert.equal(s.association,'owned-root-dialog');
+                assert.equal(s.rootWindow.pid,root.pid);
+                assert.match(s.rootWindow.handle,/^[1-9][0-9]{0,19}$/);
+                assert.deepEqual(s.controls,[]);
+                console.log('HUB_ASSISTED_SETUP_REVIEW sample='+String(attempt+1)+' category=text-timeout');
+                continue;
+            }
             const ambiguousFinish = isFinish && s.reason==='ambiguous-root-dialog' &&
                 s.association==='unassociated' && s.rootWindow===null &&
                 Array.isArray(s.controls) && s.controls.length===0;
@@ -492,10 +502,18 @@ async function main() {
             const captions = s.controls.filter(x=>x.visible && x.className === 'static' && x.label === marker);
             assert.ok(captions.length <= 1);
             if (b.length === 1 && b[0].enabled && b[0].label === button && b[0].className === 'button' &&
-                (!marker || captions.length === 1)) return;
+                (!marker || captions.length === 1)) {
+                if (isReview) console.log('HUB_ASSISTED_SETUP_REVIEW sample='+String(attempt+1)+' category=verified');
+                return;
+            }
         }
         if (isFinish) finishDetail='FINISH_PAGE_NOT_OBSERVED';
         throw Error(marker === 'welcome-body' ? 'SETUP_WELCOME_NOT_OBSERVED' : 'Owned expected page not observed');
+    }
+    function traceReviewTextFault(stage, problem) {
+        const tags=['zero-unconfirmed','timeout','window-invalid','access-denied','other'];
+        const subtype=tags.includes(problem?.setupTextError)?problem.setupTextError:'other';
+        console.error('HUB_ASSISTED_SETUP_REVIEW_READ stage='+stage+' subtype='+subtype);
     }
     for (const [i, marker] of ['welcome-body','application-location','options-maintenance'].entries()) {
         enter(marker);
@@ -564,7 +582,10 @@ async function main() {
         assert.deepEqual([x.action,x.phase,x.messageReturned],['next',i,true]);
     }
     enter('review'); await observePage('review','install'); assert.ok(isMissing(target));
-    const install = await invoke('requestSetupReviewApply'); bound(install.root);
+    let install;
+    try { install = await invoke('requestSetupReviewApply'); }
+    catch (problem) { traceReviewTextFault('apply', problem); throw problem; }
+    bound(install.root);
     assert.equal(install.action,'review-install'); assert.equal(install.messageReturned,true);
     enter('finish');
     // Worker copying may legitimately need much longer than a page transition.

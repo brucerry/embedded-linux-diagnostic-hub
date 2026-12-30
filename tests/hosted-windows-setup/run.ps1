@@ -266,6 +266,8 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 Write-Output $line
             }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_STARTUP_TEXT subtype=(?:zero-unconfirmed|timeout|window-invalid|access-denied|other)$') { Write-Output $line }
+            if ($line -cmatch '^HUB_ASSISTED_SETUP_REVIEW (?:sample=[1-5] category=(?:text-timeout|verified))$' -or
+                $line -cmatch '^HUB_ASSISTED_SETUP_REVIEW_READ stage=(?:observe|apply) subtype=(?:zero-unconfirmed|timeout|window-invalid|access-denied|other)$') { Write-Output $line }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_STARTUP (?:sample=(?:[1-9]|10) category=(?:absent|welcome|owned-unclassified|nsis-verifying|nsis-unpacking|text-timeout)|fault=(?:SETUP_CREATED_PROCESS_REQUIRED|SETUP_CAPABILITY_REQUIRED|SETUP_CONTROL_STORAGE_REQUIRED|SETUP_WINDOW_ENUMERATION_LIMIT|SETUP_DIALOG_CHANGED|SETUP_CLASS_UNCONFIRMED|SETUP_CALLBACK_UNCONFIRMED|SETUP_CONTROL_CHANGED|SETUP_CONTROL_LIMIT|SETUP_CONTROL_PROCESS_CHANGED|SETUP_CONTROL_REPEATED|SETUP_CONTROL_ID_BOUND|SETUP_CONTROL_STYLE_UNCONFIRMED|SETUP_CONTROL_TEXT_UNCONFIRMED|SETUP_CONTROL_TEXT_BOUND|SETUP_DIALOG_ENUMERATION_UNCONFIRMED|SETUP_ROOT_ENDED_DURING_SAMPLE|SETUP_CONTROL_SAMPLE_LIMIT|CANCELLED_RETAINED|ERR_ASSERTION|OTHER))$') {
                 Write-Output $line
             }

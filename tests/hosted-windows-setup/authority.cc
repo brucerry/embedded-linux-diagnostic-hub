@@ -783,11 +783,14 @@ std::string setupRootFacts(Owner* o) {
 }
 // Child controls are HWNDs, not child processes. This sampler neither drives the
 // wizard nor turns a displayed label/checkbox into an activation witness.
+enum class SetupReadScope { ordinary, startup, reviewPage, reviewAction };
+constexpr UINT reviewControlReadMs = 250;
 struct SetupScan {
   Owner* o; HWND dialog = nullptr; DWORD thread = 0; size_t dialogs = 0;
   std::vector<SetupControl>* controls; const char* failure = nullptr;
   std::exception_ptr exception; size_t enumerated = 0;
-  bool startupOnly = false, startupTextTimeout = false;
+  SetupReadScope readScope = SetupReadScope::ordinary;
+  bool passiveTextTimeout = false;
   bool captureFinishTopology = false;
   std::array<HWND, 2> finishDialogs{};
   std::array<DWORD, 2> finishThreads{};
@@ -865,6 +868,8 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
     const bool visible = IsWindowVisible(h) != FALSE, enabled = IsWindowEnabled(h) != FALSE;
     const char* label = "not-queried"; const char* checkState = "not-checkbox";
     constexpr UINT timeoutFlags = SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT;
+    const bool reviewRead = scan->readScope == SetupReadScope::reviewPage || scan->readScope == SetupReadScope::reviewAction;
+    const UINT readBudget = reviewRead ? reviewControlReadMs : 30;
     const bool button = strcmp(className, "button") == 0, staticControl = strcmp(className, "static") == 0;
     LONG_PTR style = 0;
     if (button || staticControl) { SetLastError(0); style = GetWindowLongPtrW(h, GWL_STYLE); need(style || GetLastError() == 0, "SETUP_CONTROL_STYLE_UNCONFIRMED"); }
@@ -875,13 +880,13 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
     // NSIS modern IDD_VERIFY #111 has a nontext SS_ICON control at id -1.
     // Do not query its image handle as text; classify only that exact style.
     if (staticControl && id == -1 && staticType == SS_ICON) label = "nsis-verify-icon";
-    if (button || textStatic) {
+    if ((button || textStatic) && (!reviewRead || visible)) {
       std::array<wchar_t, 384> value{}; DWORD_PTR returned = 0;
       SetLastError(ERROR_SUCCESS);
-      const auto sent = SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), timeoutFlags, 30, &returned);
+      const auto sent = SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), timeoutFlags, readBudget, &returned);
       const DWORD error = GetLastError();
       if (!sent) {
-        if (scan->startupOnly && error == ERROR_TIMEOUT) {
+        if ((scan->readScope == SetupReadScope::startup || scan->readScope == SetupReadScope::reviewPage) && error == ERROR_TIMEOUT) {
           // A passive, unsent-to-readiness sample only. No partial labels or
           // action reservation escape. A changed window or root remains fatal.
           scan->o->check(); setupWindowIdentity(scan, h, thread);
@@ -889,7 +894,7 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
           need(IsWindowVisible(scan->dialog), "SETUP_DIALOG_CHANGED");
           (void)setupRootFacts(scan->o);
           need(!scan->o->createdExitObserved, "SETUP_ROOT_ENDED_DURING_SAMPLE");
-          scan->startupTextTimeout = true;
+          scan->passiveTextTimeout = true;
           return FALSE;
         }
         fail("SETUP_CONTROL_TEXT_UNCONFIRMED", error);
@@ -906,10 +911,10 @@ BOOL CALLBACK sampleSetupChild(HWND h, LPARAM raw) noexcept {
         else if (wcscmp(value.data(), L"Error writing temporary file. Make sure your temp folder is valid.") == 0) label = "nsis-temp-error";
       }
     }
-    if (button) {
+    if (button && (!reviewRead || visible)) {
       const auto type = style & BS_TYPEMASK;
       if (type == BS_CHECKBOX || type == BS_AUTOCHECKBOX || type == BS_3STATE || type == BS_AUTO3STATE) {
-        DWORD_PTR state = 0; need(SendMessageTimeoutW(h, BM_GETCHECK, 0, 0, timeoutFlags, 30, &state) != 0, "SETUP_CHECK_UNCONFIRMED");
+        DWORD_PTR state = 0; need(SendMessageTimeoutW(h, BM_GETCHECK, 0, 0, timeoutFlags, readBudget, &state) != 0, "SETUP_CHECK_UNCONFIRMED");
         need(state == BST_UNCHECKED || state == BST_CHECKED || state == BST_INDETERMINATE, "SETUP_CHECK_INVALID");
         checkState = state == BST_CHECKED ? "checked" : state == BST_INDETERMINATE ? "indeterminate" : "unchecked";
       }
@@ -954,10 +959,10 @@ const char* finishTopology(SetupScan& scan) {
   return a[modal].enabled && !a[primary].enabled &&
     scan.finishThreads[modal] == scan.finishThreads[primary] ? "owner-linked-modal-like" : "owner-linked-other";
 }
-std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls, bool startupOnly = false, bool captureFinishTopology = false) {
+std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls, SetupReadScope scope = SetupReadScope::ordinary, bool captureFinishTopology = false) {
   o->check(); auto root = setupRootFacts(o); need(o->creationSucceeded && o->createdTime, "SETUP_CREATED_PROCESS_REQUIRED");
   controls.clear(); need(controls.capacity() >= 64, "SETUP_CONTROL_STORAGE_REQUIRED");
-  SetupScan scan{o, nullptr, 0, 0, &controls}; scan.startupOnly = startupOnly; scan.captureFinishTopology = captureFinishTopology; const char* reason = "root-exited";
+  SetupScan scan{o, nullptr, 0, 0, &controls}; scan.readScope = scope; scan.captureFinishTopology = captureFinishTopology; const char* reason = "root-exited";
   const char* topology = "not-applicable";
   if (!o->createdExitObserved) {
     SetLastError(0); const BOOL enumerated = EnumWindows(findSetupDialog, reinterpret_cast<LPARAM>(&scan)); const auto error = GetLastError();
@@ -968,8 +973,8 @@ std::string setupControlFacts(Owner* o, std::vector<SetupControl>& controls, boo
       // EnumChildWindows' return value is unused by Win32. Callback bookkeeping
       // and bracket checks, not that value, determine this sample's validity.
       EnumChildWindows(scan.dialog, sampleSetupChild, reinterpret_cast<LPARAM>(&scan)); checkSetupScan(scan);
-      if (scan.startupTextTimeout) {
-        controls.clear(); reason = "startup-text-timeout";
+      if (scan.passiveTextTimeout) {
+        controls.clear(); reason = scope == SetupReadScope::startup ? "startup-text-timeout" : "review-text-timeout";
       }
       setupWindowIdentity(&scan, scan.dialog, scan.thread); need(IsWindowVisible(scan.dialog), "SETUP_DIALOG_CHANGED");
     }
@@ -1097,13 +1102,17 @@ std::wstring setupPrivateControlText(SetupScan& scan, const SetupControl& contro
     need(type == SS_LEFT || type == SS_CENTER || type == SS_RIGHT || type == SS_SIMPLE || type == SS_LEFTNOWORDWRAP, "SETUP_ACTION_CHOICES_TEXT_REQUIRED");
   }
   std::array<wchar_t, 256> value{}; DWORD_PTR returned = 0;
-  need(SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()), SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 30, &returned) != 0, "SETUP_ACTION_TEXT_UNCONFIRMED");
+  SetLastError(ERROR_SUCCESS);
+  if (!SendMessageTimeoutW(h, WM_GETTEXT, value.size(), reinterpret_cast<LPARAM>(value.data()),
+      SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, reviewControlReadMs, &returned))
+    fail("SETUP_ACTION_TEXT_UNCONFIRMED", GetLastError());
   need(returned > 0 && returned < value.size() - 1 && value[returned] == 0, "SETUP_ACTION_TEXT_BOUND");
   setupWindowIdentity(&scan, h, control.thread); return std::wstring(value.data(), size_t(returned));
 }
 std::string setupActionFacts(Owner* o, std::vector<SetupControl>& controls, bool finish) {
   o->check(); need(o->setupInstallPlan, "SETUP_INSTALL_PLAN_REQUIRED");
-  (void)setupControlFacts(o, controls); need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
+  (void)setupControlFacts(o, controls, finish ? SetupReadScope::ordinary : SetupReadScope::reviewAction);
+  need(!o->createdExitObserved, "SETUP_ACTION_ROOT_ENDED");
   const auto& button = setupControlById(controls, 1); need(strcmp(button.className, "button") == 0 && button.enabled, "SETUP_ACTION_BUTTON_NOT_READY");
   need(strcmp(button.label, finish ? "finish" : "install") == 0, "SETUP_ACTION_BUTTON_MISMATCH");
   HWND buttonWindow = reinterpret_cast<HWND>(button.handle); HWND dialog = GetAncestor(buttonWindow, GA_ROOT);
@@ -1509,8 +1518,14 @@ void execute(napi_env, void* raw) {
       case Operation::SetupPin: pinSetup(w->o); w->result = setupPinFacts(w->o); break;
       case Operation::SetupLaunch: launchSetup(w->o); w->result = setupRootFacts(w->o); break;
       case Operation::SetupSample: w->result = setupRootFacts(w->o); break;
-      case Operation::SetupControls: w->result = setupControlFacts(w->o, w->setupControls, false, w->o->setupReviewMessageReturned && !w->o->setupFinishReserved); break;
-      case Operation::SetupStartupControls: w->result = setupControlFacts(w->o, w->setupControls, true); break;
+      case Operation::SetupControls: {
+        const bool beforeReviewAction = w->o->setupNextReserved == 3 && !w->o->setupReviewReserved;
+        w->result = setupControlFacts(w->o, w->setupControls,
+          beforeReviewAction ? SetupReadScope::reviewPage : SetupReadScope::ordinary,
+          w->o->setupReviewMessageReturned && !w->o->setupFinishReserved);
+        break;
+      }
+      case Operation::SetupStartupControls: w->result = setupControlFacts(w->o, w->setupControls, SetupReadScope::startup); break;
       case Operation::SetupReviewApply: w->result = setupActionFacts(w->o, w->setupControls, false); break;
       case Operation::SetupFinish: w->result = setupActionFacts(w->o, w->setupControls, true); break;
       case Operation::SetupCallbacks: w->result = setupCallbackFacts(w->o); break;
@@ -1564,8 +1579,10 @@ void complete(napi_env e, napi_status status, void* raw) {
         napi_value code; api(e, napi_create_uint32(e, w->o->systemError, &code));
         api(e, napi_set_named_property(e, settlement, "setupSystemError", code));
       }
-      if ((w->operation == Operation::SetupControls || w->operation == Operation::SetupStartupControls) &&
-          w->o->failure && strcmp(w->o->failure, "SETUP_CONTROL_TEXT_UNCONFIRMED") == 0) {
+      if ((w->operation == Operation::SetupControls || w->operation == Operation::SetupStartupControls ||
+           w->operation == Operation::SetupReviewApply) && w->o->failure &&
+          (strcmp(w->o->failure, "SETUP_CONTROL_TEXT_UNCONFIRMED") == 0 ||
+           strcmp(w->o->failure, "SETUP_ACTION_TEXT_UNCONFIRMED") == 0)) {
         const char* subtype = "other";
         switch (w->o->systemError) {
           case ERROR_SUCCESS: subtype = "zero-unconfirmed"; break;
