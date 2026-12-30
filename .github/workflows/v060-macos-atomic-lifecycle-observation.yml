@@ -1,0 +1,82 @@
+name: Observe the pinned macOS archives with the native activation fault seam
+
+on:
+    push:
+        branches: [ci/v060-macos-atomic-lifecycle-4b59749]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE_SOURCE: 4b59749e3c3e3dc504ebdf0271349509853bd640
+    CANDIDATE_TREE: c05f124007c5668bbc13ff59b92d1cb022c6c96e
+
+jobs:
+    observe:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                    - runner: macos-15
+                      arch: arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 36
+        env:
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE_SOURCE }}
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - name: Verify the exact observer and shipping source
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(git rev-parse HEAD^)" = f591ca8e8e9fdda95cf8000edacd5ac001019063
+                  test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+                  test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+            - name: Verify and stage the exact upload from the hard-cut run
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              working-directory: candidate
+              run: python3 -I -B ../scripts/ci/stage-macos-lifecycle-input.py
+            - name: Install the locked native observer dependencies
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  npx playwright install chromium
+            - name: Observe all nine lifecycle cases on the pinned shipping ZIP
+              timeout-minutes: 25
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  HUB_MAC_OBSERVER_SHA="$GITHUB_SHA" GITHUB_WORKSPACE="$PWD" GITHUB_SHA="$CANDIDATE_SOURCE" \
+                      node --import tsx ../scripts/ci/macos-hosted-atomic-lifecycle.mjs
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: macos-4b59749-atomic-lifecycle-readback-${{ matrix.arch }}
+                  path: |
+                      candidate/validation/macos-installer/
+                      ${{ runner.temp }}/selected-mac-archive.json
+                  if-no-files-found: warn
+                  retention-days: 7
