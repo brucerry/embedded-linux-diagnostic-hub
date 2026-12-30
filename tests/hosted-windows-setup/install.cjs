@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const locationBind=require('./location-prebind.cjs');
 const {prepareNamedPin}=require('./location-pin-bridge.cjs');
@@ -20,6 +20,7 @@ const removal = 'Uninstall Diagnostic Hub.exe';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const safeName = /^[^<>:"|?*\\\x00-\x1f\x7f]+$/;
 const hashPattern = /^[a-f0-9]{64}$/;
+const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const samePath = (a, b) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
 function plain(name, directory = false) {
     const stat = fs.lstatSync(name, { bigint: true });
@@ -288,7 +289,7 @@ enter('preflight');
 async function main() {
     const [commit, tree, run, sid, setupSha, setupBytes, addonSha, expectedVersion, hostDeadline, witness] = process.argv.slice(2);
     assert.match(hostDeadline,/^[1-9][0-9]{0,18}$/);
-    assert.ok(witness === 'busy' || witness === 'repair');
+    assert.ok(['busy','repair','recovery'].includes(witness));
     assert.equal(process.platform, 'win32'); assert.equal(process.arch, 'x64');
     for (const hex of [commit, tree]) assert.match(hex, /^[a-f0-9]{40}$/);
     for (const hex of [setupSha, addonSha]) assert.match(hex, hashPattern);
@@ -699,7 +700,7 @@ async function main() {
 
     const observer = path.join(stage, 'windows-maintenance-witness.exe');
     const observerIdentity = identity(observer, 1048576);
-    const safeObservation = /^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|repair-dispatched|repair-finish-exit-zero|refused-[a-z-]{3,40})$/;
+    const safeObservation = /^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|repair-dispatched|repair-finish-exit-zero|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-dispatched|recovery-finish-exit-zero|refused-[a-z-]{3,40})$/;
     const modalObservation = /^HUB_WINDOWS_BUSY_MODAL sample=[1-6] process=(?:live|exited) windows=[0-9]{1,3} dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) body=(?:none|other|partial|exact) button=(?:none|caption|id-ok)$/;
     const controlObservation = /^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$/;
     const wizardCloseObservation = /^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close)$/;
@@ -775,6 +776,129 @@ async function main() {
         fs.writeFileSync(file, randomUUID()+'\n', {flag:'wx'});
         return identity(file,128);
     });
+    if (witness === 'recovery') {
+        enter('interrupted-recovery');
+        const neighbor = path.join(path.dirname(menu), 'DiagnosticHub-Unrelated-Retention.txt');
+        fs.writeFileSync(neighbor, randomUUID()+'\n', {flag:'wx'});
+        const neighborBytes = identity(neighbor,128);
+        const workKey = digest(path.resolve(target).toLowerCase()).slice(0,20);
+        const work = path.join(path.dirname(target), '.DiagnosticHub-maintenance-'+workKey);
+        const journalPath = path.join(work,'journal.json'), lockPath = path.join(work,'lock.json');
+        const rootBefore = plain(target,true);
+        const existing = json(journalPath);
+        assert.equal(existing.value.phase,'candidate-active');
+        assert.equal(existing.value.oldDigest,null);
+        assert.ok(isMissing(lockPath));
+        assert.deepEqual(identity(observer,1048576),observerIdentity);
+        const namespacesBefore = locationBind.snapshot(temp);
+        const running = spawn(observer,['interrupt-repair',run,info.version],{
+            cwd:stage, windowsHide:true, stdio:['pipe','pipe','pipe'],
+        });
+        let output='', errors='', observerFault=null, ended=false;
+        for (const [stream, save] of [[running.stdout, bytes => { output+=bytes; }],
+                                     [running.stderr, bytes => { errors+=bytes; }]]) {
+            stream.setEncoding('utf8');
+            stream.on('error', fault => { observerFault ??= fault; });
+            stream.on('data', bytes => {
+                if (output.length+errors.length+bytes.length > 8192) {
+                    observerFault ??= Error('SETUP_RECOVERY_OUTPUT_BOUND');
+                    return;
+                }
+                save(bytes);
+            });
+        }
+        running.stdin.on('error', fault => { observerFault ??= fault; });
+        const closed = new Promise(resolve => {
+            running.once('error', fault => { observerFault ??= fault; });
+            running.once('close', (code, signal) => { ended=true; resolve({code,signal}); });
+        });
+        let checkpoint, ownerLock, freshPayload, checkpointError;
+        const expires = performance.now()+110000;
+        try {
+            while (!ended && !observerFault && performance.now()<expires) {
+                if (output.includes('HUB_WINDOWS_MAINTENANCE interrupt-repair-dispatched')) {
+                    let sample;
+                    try { sample=json(journalPath); }
+                    catch (fault) { if (fault?.code!=='ENOENT') throw fault; }
+                    if (sample?.value.phase==='copying') {
+                        const transaction = sample.value;
+                        assert.equal(transaction.schemaVersion,1);
+                        assert.equal(transaction.product,'dev.diagnostichub.desktop');
+                        assert.equal(transaction.root,target);
+                        assert.equal(transaction.installationId,id);
+                        assert.match(transaction.transactionId,uuidPattern);
+                        assert.notEqual(transaction.transactionId,o.transactionId);
+                        assert.equal(transaction.oldDigest,installed.sha256);
+                        assert.equal(transaction.candidateDigest,installed.sha256);
+                        assert.equal(transaction.candidateVersion,info.version);
+                        assert.equal(transaction.integrationsComplete,false);
+                        const stageSlot = path.join(work,'stage-'+transaction.transactionId);
+                        assert.equal(json(path.join(stageSlot,manifest),4194304).sha256,transaction.candidateDigest);
+                        assert.equal(json(path.join(stageSlot,ownerFile)).value.transactionId,transaction.transactionId);
+                        assert.ok(isMissing(path.join(work,'previous-'+transaction.transactionId)));
+                        const rootNow=plain(target,true);
+                        assert.deepEqual([rootNow.dev,rootNow.ino],[rootBefore.dev,rootBefore.ino]);
+                        const lock = json(lockPath);
+                        assert.equal(lock.value.product,'dev.diagnostichub.desktop');
+                        assert.equal(lock.value.root,target);
+                        assert.match(lock.value.token,uuidPattern);
+                        assert.ok(Number.isInteger(lock.value.pid) && lock.value.pid>0 && lock.value.pid<=0xFFFFFFFF);
+                        const birth=/^windows-utc-microseconds:([1-9][0-9]{0,15})$/.exec(lock.value.createdAt);
+                        assert.ok(birth && Number.isSafeInteger(Number(birth[1])));
+                        freshPayload=locationBind.bind(temp,namespacesBefore,info.payloadManifestSHA256);
+                        assert.ok(samePath(lock.value.executable,path.join(freshPayload.payload,entry)));
+                        checkpoint=sample;
+                        ownerLock=lock;
+                        running.stdin.end(`${lock.value.pid} ${birth[1]} ${workKey} ${sample.sha256} ${lock.sha256} ${lock.value.executable}\n`,'utf8');
+                        break;
+                    }
+                }
+                await sleep(8);
+            }
+            assert.ok(checkpoint && ownerLock && freshPayload && !observerFault,'SETUP_RECOVERY_CHECKPOINT_UNOBSERVED');
+        } catch (error) {
+            checkpointError = error;
+        } finally {
+            if (!running.stdin.writableEnded) running.stdin.end();
+        }
+        const cutWait = new AbortController();
+        let result;
+        try { result=await Promise.race([closed, sleep(15000, null, {signal:cutWait.signal})]); }
+        finally { cutWait.abort(); }
+        for (const line of output.trim().split(/\r?\n/)) if (safeObservation.test(line)) console.log(line);
+        if (checkpointError) throw checkpointError;
+        assert.deepEqual(result,{code:0,signal:null});
+        assert.equal(errors,''); assert.equal(observerFault,null);
+        assert.deepEqual(output.trim().split(/\r?\n/),[
+            'HUB_WINDOWS_MAINTENANCE interrupt-repair-dispatched','HUB_WINDOWS_MAINTENANCE interrupted-owned-job-retired',
+        ]);
+        assert.equal(json(journalPath).sha256,checkpoint.sha256);
+        assert.equal(json(lockPath).sha256,ownerLock.sha256);
+        locationBind.recheckFresh(namespacesBefore,freshPayload,locationBind.snapshot(temp));
+        locationBind.verifyNamed(freshPayload,commit,info.version);
+        verifyBusyPostimage();
+        const transaction = checkpoint.value.transactionId;
+        maintenance('recover',['recovery-dispatched','recovery-finish-exit-zero'],220000);
+        inventory(target,actual,[manifest,ownerFile,record]);
+        assert.equal(json(path.join(target,manifest),4194304).sha256,installed.sha256);
+        assert.equal(json(path.join(target,record)).sha256,observedRecord.sha256);
+        const restored = json(path.join(target,ownerFile)).value;
+        assert.equal(restored.transactionId,o.transactionId);
+        assert.equal(restored.installationId,id);
+        assert.deepEqual(restored.options,o.options);
+        assert.deepEqual(liveIntegrations(),live);
+        assert.deepEqual(restored.integrations,[{kind:'shortcut',path:menu,sha256:identity(menu,1048576).sha256},
+            {kind:'registry',path:live.key,values}]);
+        for (const leaf of ['journal.json','lock.json','stage-'+transaction,'previous-'+transaction,'cleanup-'+transaction+'.json'])
+            assert.ok(isMissing(path.join(work,leaf)));
+        assert.deepEqual(profileMarkers.map(file=>identity(file,128)),markerIdentities);
+        assert.deepEqual(identity(neighbor,128),neighborBytes);
+        console.log('HUB_WINDOWS_MAINTENANCE recovery-exact-payload-profile-integrations-verified');
+        console.log('HUB_WINDOWS_INTERRUPTION_DIAGNOSTIC '+JSON.stringify({run,commit,tree,setupSha,
+            checkpointSHA256:checkpoint.sha256,originalManifestSHA256:installed.sha256,
+            stockRollback:true,stagedRemoved:true,releaseAcceptance:false}));
+        return;
+    }
     const missingMember = 'locales/fr.pak';
     const damaged = source.get(missingMember);
     assert.ok(damaged);

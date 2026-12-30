@@ -1,9 +1,9 @@
-name: Windows v0.6.0 Busy refusal and wizard exit diagnostic
+name: Windows v0.6.0 owned stock interruption and rollback diagnostic
 
 # Diagnostic only. Fresh hosted standard user and the actual committed assisted installer.
 on:
     push:
-        branches: [ci/v060-windows-installer-20261229-review-retake]
+        branches: [ci/v060-windows-installer-20261229-interruption]
 
 permissions:
     contents: read
@@ -17,7 +17,7 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-installer-20261229-review-retake' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-installer-20261229-interruption' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         defaults:
@@ -26,7 +26,7 @@ jobs:
                 working-directory:
                     authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
         env:
-            HUB_WINDOWS_WITNESS: busy
+            HUB_WINDOWS_WITNESS: recovery
             HUB_COMPILE_ROOT:
                 ${{ github.workspace }}/authority-compile-${{ github.run_id }}-${{
                 github.run_attempt }}
@@ -36,7 +36,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-installer-20261229-review-retake' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-installer-20261229-interruption' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_','ELECTRON_BUILDER_NSIS_DIR')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -50,7 +50,7 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
-                  fetch-depth: 4
+                  fetch-depth: 5
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -68,16 +68,15 @@ jobs:
                   set -Eeuo pipefail
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD~2)" = 10d4f20d37c91c7a437f406ef1a8a136735a2f71
-                  test "$(git rev-parse HEAD~3)" = b142a72c8a070d48d5cb54843488f6002d5b2471
-                  test "$(git rev-parse 'HEAD~2^{tree}')" = d6fbbe614e2a28991f414ffe1500e84936f3faf6
-                  test "$(git rev-parse 'HEAD~3^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
-                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/authority.cc tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/run.ps1 | sort) \
-                    <(git diff --name-only HEAD~2 HEAD | sort)
+                  test "$(git rev-parse HEAD^)" = e37f8d74b59047b567e9e3afc4cd07b6e8dad2b7
+                  test "$(git rev-parse HEAD~4)" = b142a72c8a070d48d5cb54843488f6002d5b2471
+                  test "$(git rev-parse 'HEAD~4^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
+                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/driver.ps1 tests/hosted-windows-setup/install.cjs tests/hosted-windows-setup/maintenance.cc tests/hosted-windows-setup/run.ps1 | sort) \
+                    <(git diff --name-only HEAD^ HEAD | sort)
                   while IFS= read -r file; do
                     test "$(git hash-object --no-filters -- "$file")" = "$(git rev-parse "HEAD:$file")"
-                  done < <(git diff --name-only HEAD~2 HEAD)
-                  test -z "$(git diff --name-only HEAD~3 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
+                  done < <(git diff --name-only HEAD^ HEAD)
+                  test -z "$(git diff --name-only HEAD~4 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
                   for file in tests/hosted-windows-setup/*.cjs; do node --check "$file"; done
             - name: Parse all reviewed Setup scripts before compiling or building
               run: |
@@ -305,7 +304,7 @@ jobs:
                       ('echo compile-link>"' + (Join-Path $root 'build-stage.txt') + '"'),
                       ('"' + $tools.cl + '" /nologo /TP /std:c++17 /EHsc /MD /LD /DNAPI_VERSION=8 /DNODE_GYP_MODULE_NAME=windows_installer_authority /DUNICODE /D_UNICODE /I"' + (Join-Path $root 'include') + '" /Fo"' + (Join-Path $root 'build/authority.obj') + '" /Fd"' + (Join-Path $root 'build/authority.pdb') + '" "' + $source + '" /link /OUT:"' + $output + '" /IMPLIB:"' + (Join-Path $root 'build/windows_installer_authority.lib') + '" "' + (Join-Path $root 'inputs/node.lib') + '" bcrypt.lib advapi32.lib user32.lib iphlpapi.lib'),
                       'if errorlevel 1 exit /b 1',
-                      ('"' + $tools.cl + '" /nologo /std:c++17 /EHsc /W4 /MT /DUNICODE /D_UNICODE /Fe"' + $maintenanceOutput + '" "' + $maintenanceSource + '" /link /MACHINE:X64 user32.lib advapi32.lib'),
+                      ('"' + $tools.cl + '" /nologo /std:c++17 /EHsc /W4 /MT /DUNICODE /D_UNICODE /Fe"' + $maintenanceOutput + '" "' + $maintenanceSource + '" /link /MACHINE:X64 user32.lib advapi32.lib bcrypt.lib'),
                       'if errorlevel 1 exit /b 1',
                       'exit /b %errorlevel%'
                     ) -join "`r`n"
@@ -421,5 +420,5 @@ jobs:
                   if ($LASTEXITCODE -ne 0) { exit 1 }
                   node scripts/staged-artifact-gate.mjs build-setup
                   if ($LASTEXITCODE -ne 0) { exit 1 }
-            - name: Observe the stock Busy refusal and compare the unchanged installation
+            - name: Interrupt only the owned stock Setup job and run stock Rollback
               run: ./tests/hosted-windows-setup/run.ps1

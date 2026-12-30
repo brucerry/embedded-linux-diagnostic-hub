@@ -2,10 +2,14 @@
 #define NOMINMAX
 #define _WIN32_WINNT 0x0a00
 #include <windows.h>
+#include <bcrypt.h>
+#include <tlhelp32.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cwchar>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -32,8 +36,8 @@ std::wstring setting(const wchar_t* name) {
   return {text.data(), length};
 }
 
-void pin(Handle& file, const std::wstring& image) {
-  file.value = CreateFileW(image.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+void pin(Handle& file, const std::wstring& image, DWORD shares = FILE_SHARE_READ) {
+  file.value = CreateFileW(image.c_str(), GENERIC_READ, shares, nullptr,
     OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   require(file.value != INVALID_HANDLE_VALUE, "image-pin");
   BY_HANDLE_FILE_INFORMATION facts{};
@@ -46,7 +50,7 @@ void pin(Handle& file, const std::wstring& image) {
 }
 
 struct Process {
-  Handle file, process, thread;
+  Handle file, process, thread, job;
   DWORD pid = 0;
   FILETIME birth{};
   bool alive() const {
@@ -58,13 +62,19 @@ struct Process {
     require(disposition == WAIT_TIMEOUT || disposition == WAIT_OBJECT_0, "process-wait");
     return disposition == WAIT_TIMEOUT;
   }
-  void launch(const std::wstring& executable, const std::wstring& cwd, const std::wstring& arguments = {}) {
+  void launch(const std::wstring& executable, const std::wstring& cwd, const std::wstring& arguments = {},
+      bool private_job = false) {
     pin(file, executable);
+    if (private_job) {
+      job.value = CreateJobObjectW(nullptr, nullptr);
+      require(job.value, "interrupt-job-create");
+    }
     auto command = L"\"" + executable + L"\"" + arguments;
     STARTUPINFOW startup{};
     startup.cb = static_cast<DWORD>(sizeof(startup));
     PROCESS_INFORMATION created{};
-    require(CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+    require(CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
+      private_job ? CREATE_SUSPENDED : 0,
       nullptr, cwd.c_str(), &startup, &created), "process-create");
     process.value = created.hProcess;
     thread.value = created.hThread;
@@ -75,6 +85,12 @@ struct Process {
     DWORD length = static_cast<DWORD>(current.size());
     require(QueryFullProcessImageNameW(process.value, 0, current.data(), &length) &&
       same({current.data(), length}, executable) && alive(), "process-image");
+    if (private_job) {
+      BOOL in_job = FALSE;
+      require(AssignProcessToJobObject(job.value, process.value) &&
+        IsProcessInJob(process.value, job.value, &in_job) && in_job && ResumeThread(thread.value) == 1,
+        "interrupt-job-admit");
+    }
   }
   void exit(DWORD expected) const {
     DWORD code = STILL_ACTIVE;
@@ -82,6 +98,147 @@ struct Process {
       GetExitCodeProcess(process.value, &code) && code == expected, "normal-exit");
   }
 };
+
+bool ascii_hex(const std::string& value, size_t size) {
+  return value.size() == size && value.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+std::wstring from_utf8(const std::string& value) {
+  const auto size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+    static_cast<int>(value.size()), nullptr, 0);
+  require(size > 0 && size < 512, "interrupt-path-encoding");
+  std::wstring result(static_cast<size_t>(size), L'\0');
+  require(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()),
+    result.data(), size) == size, "interrupt-path-encoding");
+  return result;
+}
+
+std::string stable_checkpoint(const std::wstring& pathname) {
+  Handle file;
+  constexpr DWORD shares = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+  pin(file, pathname, shares); // Do not delay any writer's ordinary publication or retirement.
+  BY_HANDLE_FILE_INFORMATION before{}, after{}, current{};
+  require(GetFileInformationByHandle(file.value, &before), "interrupt-checkpoint-identity");
+  LARGE_INTEGER size{};
+  require(GetFileSizeEx(file.value, &size) && size.QuadPart > 0 && size.QuadPart <= 16384,
+    "interrupt-checkpoint-size");
+  std::string result(static_cast<size_t>(size.QuadPart), '\0');
+  DWORD count = 0;
+  require(ReadFile(file.value, result.data(), static_cast<DWORD>(result.size()), &count, nullptr) &&
+    count == result.size(), "interrupt-checkpoint-read");
+  Handle named;
+  pin(named, pathname, shares);
+  auto identical = [&before](const BY_HANDLE_FILE_INFORMATION& row) {
+    return row.dwVolumeSerialNumber == before.dwVolumeSerialNumber && row.nFileIndexHigh == before.nFileIndexHigh &&
+      row.nFileIndexLow == before.nFileIndexLow && row.nFileSizeHigh == before.nFileSizeHigh &&
+      row.nFileSizeLow == before.nFileSizeLow && row.nNumberOfLinks == before.nNumberOfLinks &&
+      CompareFileTime(&row.ftLastWriteTime, &before.ftLastWriteTime) == 0;
+  };
+  require(GetFileInformationByHandle(file.value,&after) && GetFileInformationByHandle(named.value,&current) &&
+    identical(after) && identical(current), "interrupt-checkpoint-identity");
+  return result;
+}
+
+std::string sha256(const std::string& data) {
+  BCRYPT_ALG_HANDLE provider = nullptr;
+  require(BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0,
+    "interrupt-hash-provider");
+  std::array<unsigned char, 32> digest{};
+  const auto status = BCryptHash(provider, nullptr, 0,
+    reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())), static_cast<ULONG>(data.size()),
+    digest.data(), static_cast<ULONG>(digest.size()));
+  const auto closed = BCryptCloseAlgorithmProvider(provider, 0);
+  require(status == 0 && closed == 0, "interrupt-checkpoint-hash");
+  std::string result;
+  static constexpr char alphabet[] = "0123456789abcdef";
+  for (auto byte : digest) { result += alphabet[byte >> 4]; result += alphabet[byte & 15]; }
+  return result;
+}
+
+bool exactly_parented(DWORD worker, DWORD parent) {
+  Handle snapshot;
+  snapshot.value = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  require(snapshot.value != INVALID_HANDLE_VALUE, "interrupt-process-census");
+  PROCESSENTRY32W row{};
+  row.dwSize = sizeof(row);
+  require(Process32FirstW(snapshot.value, &row), "interrupt-process-census");
+  do {
+    if (row.th32ProcessID == worker) return row.th32ParentProcessID == parent;
+  } while (Process32NextW(snapshot.value, &row));
+  return false;
+}
+
+void interrupt_at_checkpoint(Process& owner, const std::wstring& root) {
+  // The parent Node diagnostic sends one private grant after reading the durable checkpoint.
+  std::array<char, 1024> line{};
+  require(std::fgets(line.data(), static_cast<int>(line.size()), stdin), "interrupt-grant-incomplete");
+  const std::string request(line.data());
+  require(!request.empty() && request.back() == '\n', "interrupt-grant-incomplete");
+  std::istringstream grant(request);
+  unsigned long pid = 0;
+  unsigned long long birth_micros = 0;
+  std::string key, checkpoint_hash, owner_hash, executable;
+  require(bool(grant >> pid >> birth_micros >> key >> checkpoint_hash >> owner_hash), "interrupt-grant-invalid");
+  std::getline(grant >> std::ws, executable);
+  require(pid && pid != owner.pid && birth_micros && ascii_hex(key, 20) &&
+    ascii_hex(checkpoint_hash, 64) && ascii_hex(owner_hash, 64), "interrupt-grant-invalid");
+  const auto worker_image = from_utf8(executable);
+  const auto temp = setting(L"TEMP");
+  const auto suffix = L"\\payload\\Diagnostic Hub.exe";
+  require(worker_image.size() > temp.size() + std::wcslen(suffix) &&
+    same(worker_image.substr(0, temp.size() + 1), temp + L"\\") &&
+    same(worker_image.substr(worker_image.size() - std::wcslen(suffix)), suffix), "interrupt-worker-path");
+  const auto scope = worker_image.substr(temp.size() + 1,
+    worker_image.size() - temp.size() - 1 - std::wcslen(suffix));
+  require(scope.size() > 6 && same(scope.substr(0, 2), L"ns") && same(scope.substr(scope.size()-4), L".tmp") &&
+    scope.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.") == std::wstring::npos,
+    "interrupt-worker-namespace");
+  require(owner.alive() && exactly_parented(pid, owner.pid), "interrupt-worker-parent");
+  Handle worker, worker_file;
+  worker.value = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  require(worker.value, "interrupt-worker-open");
+  pin(worker_file, worker_image);
+  auto live_worker = [&] {
+    std::array<wchar_t, 512> image{};
+    DWORD count = static_cast<DWORD>(image.size());
+    BOOL member = FALSE;
+    FILETIME birth{}, exit{}, kernel{}, user{};
+    require(owner.alive() && GetProcessId(worker.value) == pid && exactly_parented(pid, owner.pid) &&
+      IsProcessInJob(worker.value, owner.job.value, &member) && member &&
+      GetProcessTimes(worker.value, &birth, &exit, &kernel, &user) &&
+      QueryFullProcessImageNameW(worker.value, 0, image.data(), &count) &&
+      same({image.data(), count}, worker_image) && WaitForSingleObject(worker.value, 0) == WAIT_TIMEOUT,
+      "interrupt-worker-identity");
+    const auto ticks = (uint64_t(birth.dwHighDateTime) << 32) | birth.dwLowDateTime;
+    constexpr uint64_t unix_epoch_ticks = 116444736000000000ULL;
+    require(ticks > unix_epoch_ticks && (ticks - unix_epoch_ticks) / 10 == birth_micros,
+      "interrupt-worker-birth");
+  };
+  const auto work = root.substr(0, root.rfind(L'\\') + 1) + L".DiagnosticHub-maintenance-" +
+    std::wstring(key.begin(), key.end());
+  live_worker();
+  const auto journal = stable_checkpoint(work + L"\\journal.json");
+  const auto lock = stable_checkpoint(work + L"\\lock.json");
+  require(journal.find("\"phase\": \"copying\"") != std::string::npos &&
+    sha256(journal) == checkpoint_hash && sha256(lock) == owner_hash,
+    "interrupt-checkpoint-changed");
+  live_worker();
+  constexpr DWORD cut_exit = 87;
+  require(TerminateJobObject(owner.job.value, cut_exit), "interrupt-owned-job-cut");
+  owner.exit(cut_exit);
+  DWORD worker_exit = STILL_ACTIVE;
+  require(WaitForSingleObject(worker.value, 5000) == WAIT_OBJECT_0 &&
+    GetExitCodeProcess(worker.value, &worker_exit) && worker_exit == cut_exit, "interrupt-worker-exit");
+  const auto until = GetTickCount64() + 5000;
+  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+  do {
+    require(QueryInformationJobObject(owner.job.value, JobObjectBasicAccountingInformation,
+      &accounting, sizeof(accounting), nullptr), "interrupt-job-accounting");
+    if (!accounting.ActiveProcesses) break;
+    Sleep(15);
+  } while (GetTickCount64() < until);
+  require(!accounting.ActiveProcesses, "interrupt-job-not-retired");
+}
 
 struct Windows {
   DWORD pid;
@@ -304,7 +461,7 @@ void close_busy_wizard(const Process& process, HWND wizard, DWORD thread, const 
 }
 
 // Only the located wizard's one bounded Repair choice may be selected.
-void choose_repair(const Process& process, HWND wizard) {
+void choose_maintenance(const Process& process, HWND wizard, const wchar_t* label) {
   const auto combo = control(process, wizard, {L"ComboBox"});
   require(owned(process, combo) && IsWindowEnabled(combo), "repair-choice");
   auto send = [combo](UINT message, WPARAM w = 0, LPARAM l = 0) {
@@ -320,7 +477,7 @@ void choose_repair(const Process& process, HWND wizard) {
     const auto count = send(CB_GETLBTEXTLEN, index);
     require(count && count < text.size() - 1 &&
       send(CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(text.data())) == count, "repair-choice-text");
-    if (std::wstring(text.data(), count) == L"Repair application") {
+    if (std::wstring(text.data(), count) == label) {
       require(choice == length, "repair-choice-ambiguous");
       choice = index;
     }
@@ -394,10 +551,10 @@ void close_app(Process& app, HWND window) {
   phase("public-exit-zero");
 }
 
-void run_repair(const std::wstring& setup, const std::wstring& stage, const std::wstring& root,
-    const Process* app, const std::wstring& version) {
+void run_maintenance(const std::wstring& setup, const std::wstring& stage, const std::wstring& root,
+    const Process* app, const std::wstring& version, bool interrupt = false, bool recovery = false) {
   Process process;
-  process.launch(setup, stage, L" /NOLAUNCH /D=" + root);
+  process.launch(setup, stage, L" /NOLAUNCH /D=" + root, interrupt);
   const auto title = L"Diagnostic Hub Setup " + version;
   auto wizard = [&] { return top(process, L"#32770", title); };
   auto page = [&](const wchar_t* label, unsigned limit, const char* reason) {
@@ -416,7 +573,7 @@ void run_repair(const std::wstring& setup, const std::wstring& stage, const std:
   require(owned(process, edit) && caption(edit) == root, "location-root");
   click(process, location, {L"Button", L"Next >", 1}, 25000);
   auto options = page(L"Options and maintenance", 5000, "options-page");
-  choose_repair(process, options);
+  choose_maintenance(process, options, recovery ? L"Recover previous state" : L"Repair application");
   click(process, options, {L"Button", L"Next >", 1});
   const auto review = page(L"Review", 5000, "review-page");
   DWORD wizard_pid=0;
@@ -424,13 +581,23 @@ void run_repair(const std::wstring& setup, const std::wstring& stage, const std:
   require(wizard_thread && wizard_pid==process.pid && stable_busy_wizard(process,review,wizard_thread),
     "review-wizard-identity");
   const auto target = control(process, review, {L"Edit", nullptr, 61001});
+  const auto choices = recovery ? L"Shortcut and launch choices do not apply to this action." :
+    L"Start menu: Yes    Desktop: No    Launch: No";
   require(owned(process, target) && (GetWindowLongPtrW(target, GWL_STYLE) & ES_READONLY) &&
     caption(target) == root &&
-    control(process, review, {L"Static", L"Start menu: Yes    Desktop: No    Launch: No", 61002}) &&
+    control(process, review, {L"Static", choices, 61002}) &&
     control(process, review, {L"Static", (L"Setup version: " + version + L"    Installed version: " + version).c_str()}), "review-values");
   if (app) require(app->alive(), "app-died-before-repair");
-  click(process, review, {L"Button", L"Repair", 1});
-  phase(app ? "busy-repair-dispatched" : "repair-dispatched");
+  if (interrupt) {
+    const auto apply = control(process, review, {L"Button", L"Repair", 1});
+    dispatch_known_button(process, review, apply, L"Repair");
+    phase("interrupt-repair-dispatched");
+    interrupt_at_checkpoint(process, root);
+    phase("interrupted-owned-job-retired");
+    return;
+  }
+  click(process, review, {L"Button", recovery ? L"Recover" : L"Repair", 1});
+  phase(recovery ? "recovery-dispatched" : app ? "busy-repair-dispatched" : "repair-dispatched");
   if (app) {
     unsigned samples = 0;
     auto next_sample = GetTickCount64() + 3500;
@@ -465,7 +632,7 @@ void run_repair(const std::wstring& setup, const std::wstring& stage, const std:
     });
     click(process, finish, {L"Button", L"Finish", 1});
     process.exit(0);
-    phase("repair-finish-exit-zero");
+    phase(recovery ? "recovery-finish-exit-zero" : "repair-finish-exit-zero");
   }
 }
 }  // namespace
@@ -491,14 +658,18 @@ int wmain(int argc, wchar_t** argv) {
     if (mode == L"public-busy") {
       Process app;
       const auto window = launch_app(app, root);
-      try { run_repair(setup, stage, root, &app, version); }
+      try { run_maintenance(setup, stage, root, &app, version); }
       catch (const char* reason) {
         try { if (app.alive()) close_app(app, window); } catch (const char*) { }
         throw reason;
       }
       close_app(app, window);
     } else if (mode == L"repair") {
-      run_repair(setup, stage, root, nullptr, version);
+      run_maintenance(setup, stage, root, nullptr, version);
+    } else if (mode == L"interrupt-repair") {
+      run_maintenance(setup, stage, root, nullptr, version, true);
+    } else if (mode == L"recover") {
+      run_maintenance(setup, stage, root, nullptr, version, false, true);
     } else require(false, "mode");
     return 0;
   } catch (const char* reason) {

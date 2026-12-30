@@ -1,12 +1,12 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-review-retake' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-interruption' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
     -not [Environment]::UserInteractive) { throw 'Require disposable interactive GitHub-hosted Windows x64.' }
 $witness=$env:HUB_WINDOWS_WITNESS
-if ($witness -cnotin @('busy','repair')) { throw 'Unsupported native witness.' }
+if ($witness -cnotin @('busy','repair','recovery')) { throw 'Unsupported native witness.' }
 Add-Type -LiteralPath "$PWD/tests/hosted-windows-standard-downloader/TargetToken.cs"
 $name='Diagnostic-Hub-Windows-x64-Setup.exe'
 $version=(Get-Content -LiteralPath "$PWD/package.json" -Raw | ConvertFrom-Json).version
@@ -149,7 +149,7 @@ try {
     finally { $sha.Dispose() }
     if ($raw.Length -ne $cfg.Length -or $digest -cne '__CONFIG_DIGEST__') { throw 'Staged setup config changed.' }
     $setupInput=ConvertFrom-Json -InputObject ([Text.Encoding]::ASCII.GetString($raw))
-    if ($setupInput.Mode -cne '__EXPECTED_MODE__' -or $setupInput.Witness -cnotin @('busy','repair')) { throw 'Unexpected staged setup mode.' }
+    if ($setupInput.Mode -cne '__EXPECTED_MODE__' -or $setupInput.Witness -cnotin @('busy','repair','recovery')) { throw 'Unexpected staged setup mode.' }
     [Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP staged-config-verified')
     & $source.FullName -Commit $setupInput.Commit -Tree $setupInput.Tree -Run $setupInput.Run -Sid $ExpectedSid `
         -SetupSha $setupInput.SetupSha -SetupBytes $setupInput.SetupBytes -AddonSha $setupInput.AddonSha -Version $setupInput.Version -Mode $setupInput.Mode -Witness $setupInput.Witness
@@ -249,8 +249,9 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 Write-Output $line
             }
             if ($line -ceq 'HUB_ASSISTED_SETUP_NATIVE_REGISTRY present=verified absence=verified') { Write-Output $line }
-            if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|busy-postimage-unchanged|busy-protected-reply-postimage-unchanged|repair-dispatched|repair-finish-exit-zero|repair-payload-profile-integrations-verified|refused-[a-z-]{3,40})$' -or
-                $line -cmatch '^HUB_ASSISTED_SETUP_NODE_PHASE (?:public-launch-busy|repair)$') { Write-Output $line }
+            if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|busy-postimage-unchanged|busy-protected-reply-postimage-unchanged|repair-dispatched|repair-finish-exit-zero|repair-payload-profile-integrations-verified|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-dispatched|recovery-finish-exit-zero|recovery-exact-payload-profile-integrations-verified|refused-[a-z-]{3,40})$' -or
+                $line -cmatch '^HUB_ASSISTED_SETUP_NODE_PHASE (?:public-launch-busy|repair|interrupted-recovery)$') { Write-Output $line }
+            if ($line -cmatch '^HUB_WINDOWS_INTERRUPTION_DIAGNOSTIC \{"run":"[0-9]{1,20}","commit":"[a-f0-9]{40}","tree":"[a-f0-9]{40}","setupSha":"[a-f0-9]{64}","checkpointSHA256":"[a-f0-9]{64}","originalManifestSHA256":"[a-f0-9]{64}","stockRollback":true,"stagedRemoved":true,"releaseAcceptance":false\}$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_BUSY_MODAL sample=[1-6] process=(?:live|exited) windows=[0-9]{1,3} dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) body=(?:none|other|partial|exact) button=(?:none|caption|id-ok)$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close|confirmed-close)$' -or
