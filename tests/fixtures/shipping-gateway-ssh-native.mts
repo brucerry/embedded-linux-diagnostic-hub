@@ -9,6 +9,14 @@ export function prepareNativeShippingGatewayTarget(
     loaded: unknown,
     allowNativeRefusedDiscoveryReadReset = false,
 ) {
+    return createNativeShippingGatewayTargetFactory(loaded, allowNativeRefusedDiscoveryReadReset)();
+}
+
+/** Each call prepares a distinct one-use fixture with the same in-memory host identity. */
+export function createNativeShippingGatewayTargetFactory(
+    loaded: unknown,
+    allowNativeRefusedDiscoveryReadReset = false,
+) {
     if (process.platform !== 'linux' || !/^24\./.test(process.versions.node))
         throw Error('FIXTURE_RUNTIME_UNADMITTED');
     // SSH2 is CommonJS. Native Node guarantees the default namespace bridge; do not rely
@@ -25,21 +33,23 @@ export function prepareNativeShippingGatewayTarget(
     const publicKey = parsed.getPublicSSH();
     const fingerprint =
         'SHA256:' + createHash('sha256').update(publicKey).digest('base64').replace(/=+$/, '');
-    return createShippingGatewaySshFixture(
-        {
-            privateKey: key,
-            fingerprint,
-            username: 'engineer',
-            password: 'fixture-' + randomBytes(24).toString('hex'),
-        },
-        {
-            ssh: (options: any, client: any) => new Server(options, client),
-            tcp: (socket: any) =>
-                createServer({ pauseOnConnect: true, allowHalfOpen: false }, socket),
-            now: () => performance.now(),
-            setTimer: setTimeout,
-            clearTimer: clearTimeout,
-        },
-        allowNativeRefusedDiscoveryReadReset,
-    );
+    return (listenPort = 0) =>
+        createShippingGatewaySshFixture(
+            {
+                privateKey: key,
+                fingerprint,
+                username: 'engineer',
+                password: 'fixture-' + randomBytes(24).toString('hex'),
+            },
+            {
+                ssh: (options: any, client: any) => new Server(options, client),
+                tcp: (socket: any) =>
+                    createServer({ pauseOnConnect: true, allowHalfOpen: false }, socket),
+                now: () => performance.now(),
+                setTimer: setTimeout,
+                clearTimer: clearTimeout,
+            },
+            allowNativeRefusedDiscoveryReadReset,
+            listenPort,
+        );
 }
