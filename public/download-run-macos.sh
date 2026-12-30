@@ -147,18 +147,25 @@ hub_guard_new_file() {
     hub_assert_existing_directory "$parent" || return 1
     if [ -e "$1" ] || [ -L "$1" ]; then hub_guard_error 'refuse replacement of an existing setup file'; return 1; fi
 }
-hub_move_directory() {
-    local source="$1" destination="$2" token index parent="${2%/*}" parent_token
-    [ -n "$parent" ] || parent=/
-    hub_assert_existing_directory "$source" || return 1
-    hub_expect_new_destination "$destination" || return 1
-    index="$(hub_guard_index "$source")" || return 1; token="${hub_guard_tokens[$index]}"
-    parent_token="$(hub_directory_token "$parent")" || { hub_guard_error 'move parent is unsafe'; return 1; }
-    [ "${token%%:*}" = "${parent_token%%:*}" ] || { hub_guard_error 'replacement must remain on one filesystem'; return 1; }
-    mv "$source" "$destination" || return 1
-    hub_guard_remember "$source" absent || return 1
-    hub_guard_remember "$destination" "$token" || return 1
-    hub_assert_directory_path "$source" && hub_assert_existing_directory "$destination"
+hub_activate_staged_bundle() {
+    local helper="$1" launch_mode="$2" extracted="$install_stage/extracted"
+    local directory_index extracted_index candidate_index
+    shift 2
+    [ "$hub_guard_failed" -eq 0 ] || { hub_guard_error 'earlier identity failure prevents activation'; return 1; }
+    hub_assert_existing_directory "${helper%/*}" || return 1
+    [ -f "$helper" ] && [ -O "$helper" ] && [ -x "$helper" ] && [ ! -L "$helper" ] &&
+        [ "$(stat -f '%l' "$helper")" = 1 ] || { hub_guard_error 'native installer is unsafe'; return 1; }
+    codesign --verify --strict "$helper" || { hub_guard_error 'native installer integrity check failed'; return 1; }
+    hub_assert_existing_directory "$extracted/Diagnostic Hub.app" || return 1
+    hub_assert_directory_path "$target" || return 1
+    directory_index="$(hub_guard_index "$directory")" || return 1
+    extracted_index="$(hub_guard_index "$extracted")" || return 1
+    candidate_index="$(hub_guard_index "$extracted/Diagnostic Hub.app")" || return 1
+    # This is the handoff. The native installer owns the transaction and its stage
+    # even if it is interrupted or returns with recovery still pending.
+    native_started=1
+    "$helper" "$directory" "${hub_guard_tokens[$directory_index]}" "${install_stage##*/}" "$install_stage_token" \
+        "${hub_guard_tokens[$extracted_index]}" "${hub_guard_tokens[$candidate_index]}" "$target_token" "$launch_mode" "$@"
 }
 hub_assert_tree_bindings() {
     local root="$1" i candidate
@@ -224,34 +231,26 @@ download_stage_token="$(hub_directory_token "$download_stage")" || fail 'Downloa
 stage="$download_stage"
 install_stage=''
 install_stage_token=''
-committed=0
+native_started=0
 cleanup() {
     status=$?
     trap - EXIT INT TERM
-    if [ "$hub_guard_failed" -ne 0 ] || ! hub_assert_directory_path "$directory" || ! hub_assert_directory_path "$target" || ! hub_assert_tree_bindings "$download_stage"; then
-        printf 'Setup identity changed; no cleanup or recovery move attempted. Preserve download %s and stage %s.\n' "$download_stage" "$install_stage" >&2
+    if [ "$hub_guard_failed" -ne 0 ] || ! hub_assert_tree_bindings "$download_stage"; then
+        printf 'Setup identity changed; no cleanup attempted. Preserve download %s and stage %s.\n' "$download_stage" "$install_stage" >&2
         [ "$status" -ne 0 ] || status=1
         exit "$status"
     fi
-    if [ -n "$install_stage" ] && ! hub_assert_tree_bindings "$install_stage"; then
-        printf 'Installation stage changed; preserve %s and %s.\n' "$install_stage" "$download_stage" >&2
-        [ "$status" -ne 0 ] || status=1
-        exit "$status"
-    fi
-    if [ "$committed" -eq 0 ] && [ -n "$install_stage" ] && [ -e "$install_stage/previous.app" ]; then
-        if [ -e "$target" ]; then
-            hub_move_directory "$target" "$install_stage/failed.app" || {
-                printf 'Recovery refused; retain app and stage %s.\n' "$install_stage" >&2; exit 1;
+    if [ "$native_started" -eq 0 ]; then
+        if ! hub_assert_directory_path "$directory" || ! hub_assert_directory_path "$target"; then
+            printf 'Setup identity changed; no cleanup attempted. Preserve download %s and stage %s.\n' "$download_stage" "$install_stage" >&2
+            [ "$status" -ne 0 ] || status=1
+            exit "$status"
+        fi
+        if [ -n "$install_stage" ]; then
+            hub_remove_owned_stage "$install_stage" "$install_stage_token" || {
+                printf 'Stage cleanup refused; preserve %s and %s.\n' "$install_stage" "$download_stage" >&2; exit 1;
             }
         fi
-        hub_move_directory "$install_stage/previous.app" "$target" || {
-            printf 'Rollback failed; prior app preserved at %s\n' "$install_stage/previous.app" >&2; exit 1;
-        }
-    fi
-    if [ -n "$install_stage" ]; then
-        hub_remove_owned_stage "$install_stage" "$install_stage_token" || {
-            printf 'Stage cleanup refused; preserve %s and %s.\n' "$install_stage" "$download_stage" >&2; exit 1;
-        }
     fi
     hub_remove_owned_stage "$download_stage" "$download_stage_token" || {
         printf 'Download cleanup refused; preserve %s.\n' "$download_stage" >&2; exit 1;
@@ -370,6 +369,12 @@ verify_bundle() {
 
 }
 verify_bundle "$app"
+activation_helper="$app/Contents/MacOS/diagnostic-hub-macos-activate"
+hub_track_directory_path "${activation_helper%/*}" || fail 'Native installer ancestry is unsafe.'
+hub_assert_existing_directory "${activation_helper%/*}" || fail 'Native installer directory is unavailable.'
+[ -f "$activation_helper" ] && [ -O "$activation_helper" ] && [ -x "$activation_helper" ] && [ ! -L "$activation_helper" ] ||
+    fail 'This release does not supply the native installer. Use the setup instructions for the selected release.'
+[ "$(lipo -archs "$activation_helper")" = "$slice" ] || fail 'Native installer architecture mismatch.'
 # BEGIN GUIDED REVIEW: standalone Bash 3.2; input is never read from piped stdin.
 hub_terminal_review() {
     # /dev/tty is the controlling terminal, independent of curl | bash script input.
@@ -498,20 +503,15 @@ verify_bundle "$install_stage/extracted/Diagnostic Hub.app"
 check_reviewed_target
 if [ -e "$target" ]; then
     if lsof -t "$target/Contents/MacOS/Diagnostic Hub" >/dev/null 2>&1; then fail 'Quit Diagnostic Hub before updating.'; fi
-    hub_move_directory "$target" "$stage/previous.app" || fail 'Could not retain the reviewed previous app.'
+fi
+launch_mode=no-launch
+if [ "$launch" -eq 1 ]; then
+    launch_mode=launch
+    unset ELECTRON_RUN_AS_NODE
 fi
 printf 'Installing verified application at %s…\n' "$target"
-hub_move_directory "$app" "$target" || fail 'Could not activate verified bundle; guarded rollback will be attempted.'
-if [ "$launch" -eq 1 ]; then
-    printf 'Requesting normal launch of %s…\n' "$target"
-    unset ELECTRON_RUN_AS_NODE
-    if [ "$#" -gt 0 ]; then
-        open -n -a "$target" --args "$@" || fail 'Launch refused; review macOS Privacy & Security or your organization policy.'
-    else
-        open -n -a "$target" || fail 'Launch refused; review macOS Privacy & Security or your organization policy.'
-    fi
-fi
-committed=1
+hub_activate_staged_bundle "$activation_helper" "$launch_mode" "$@" ||
+    fail 'Native installation did not complete. Review the reported error before running setup again.'
 if [ "$launch" -eq 1 ]; then
     printf '%s\n' 'Launch requested; confirm the opened application version and location.'
 else

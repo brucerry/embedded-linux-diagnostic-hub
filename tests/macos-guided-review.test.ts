@@ -102,8 +102,12 @@ test('Mac source verifies before review and cannot create an application locatio
     assert.ok(source.indexOf('hub_make_directory_tree "$directory"') > review);
     assert.ok(source.indexOf('install_stage="$(mktemp') > review);
     assert.ok(
+        source.indexOf('activation_helper="$app/Contents/MacOS/diagnostic-hub-macos-activate"') <
+            review,
+    );
+    assert.ok(
         source.indexOf('verify_bundle "$install_stage/extracted/Diagnostic Hub.app"') <
-            source.indexOf('hub_move_directory "$target" "$stage/previous.app"'),
+            source.indexOf('hub_activate_staged_bundle "$activation_helper" "$launch_mode" "$@"'),
     );
     assert.match(source, /--version[\s\S]*--directory[\s\S]*--no-launch[\s\S]*--terminal/);
     assert.match(source, /if \[ -n "\$tag" \]; then api="\$api\/tags\/\$tag"/);
