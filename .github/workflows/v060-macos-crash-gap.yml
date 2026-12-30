@@ -1,8 +1,8 @@
-name: Observe macOS atomic Repair, restart and launch refusal
+name: Retest macOS atomic Repair, recovery and shipping launch
 
 on:
     push:
-        branches: [ci/v060-macos-atomic-repair-retest]
+        branches: [ci/v060-macos-atomic-repair-format-retest]
         paths:
             - .github/workflows/v060-macos-crash-gap.yml
             - scripts/ci/macos-crash-gap.py
@@ -13,9 +13,8 @@ permissions:
 jobs:
     observe:
         if: >-
-            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
-            github.event.before == '0000000000000000000000000000000000000000' &&
-            github.run_attempt == 1
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
         strategy:
             fail-fast: false
             matrix:
@@ -27,24 +26,24 @@ jobs:
                       arch: arm64
                       app-dir: mac-arm64
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 40
+        timeout-minutes: 45
         env:
-            HUB_MAC_SOURCE: 1ec6a36ecbee19ac16d599fb0f2afa8c7697f077
-            HUB_MAC_TREE: 550158acdfdb1cf2b0a102dbe116a34c545b5f86
+            HUB_MAC_SOURCE: 6087a8a05c7576098a28f278bbf3dca38b49d64c
+            HUB_MAC_TREE: 25a3075a4df01c2688c644c738baa9bb08b2ab19
             HUB_MAC_HELPER_SHA256: 6e48738922ad91c323c3500bf7450cc1dc61a62626d3c040b385db8de5c9a675
             HUB_MAC_ARCH: ${{ matrix.arch }}
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 4
+                  fetch-depth: 5
                   persist-credentials: false
             - name: Confirm isolated diagnostic source
               run: |
                   set -euo pipefail
-                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-atomic-repair-retest
+                  test "$GITHUB_REF" = refs/heads/ci/v060-macos-atomic-repair-format-retest
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse 'HEAD^')" = fcda0371589be9f0fc2bd7e604c5f2b173e548b0
-                  test "$(git rev-parse 'HEAD~3')" = f33f464ee337ca154630480a07977384198769ce
+                  test "$(git rev-parse 'HEAD^')" = c8537b45c6488008a0853be937720e663b181d4d
+                  test "$(git rev-parse 'HEAD~4')" = f33f464ee337ca154630480a07977384198769ce
                   diff -u <(printf '%s\n' .github/workflows/v060-macos-crash-gap.yml scripts/ci/macos-crash-gap.py) \
                     <(git diff --name-only HEAD^ HEAD)
                   [[ $HUB_MAC_SOURCE =~ ^[a-f0-9]{40}$ && $HUB_MAC_TREE =~ ^[a-f0-9]{40}$ && $HUB_MAC_HELPER_SHA256 =~ ^[a-f0-9]{64}$ ]]
@@ -94,4 +93,41 @@ jobs:
                       candidate/release/download-run-macos.sh.sha256
                   compression-level: 0
                   if-no-files-found: error
+                  retention-days: 7
+            - name: Run the shipping installer smoke with normal LaunchServices
+              id: shipping-smoke
+              if: ${{ success() && steps.diagnostic.outcome == 'success' }}
+              working-directory: candidate
+              timeout-minutes: 18
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/hub-macos-shipping-smoke"
+                  mkdir -m 700 "$evidence"
+                  unset HUB_MAC_INITIAL_INSTALL_WITNESS HUB_MAC_REPAIR_WITNESS HUB_MAC_UPDATE_WITNESS \
+                      HUB_MAC_BUSY_WITNESS HUB_MAC_ORDINARY_BUSY_WITNESS HUB_MAC_STOCK_MEMORY_WITNESS \
+                      HUB_MAC_CATALOG_MEMORY_WITNESS
+                  GITHUB_SHA="$HUB_MAC_SOURCE" GITHUB_ENV='' node tests/macos-installer-smoke.mjs |
+                    awk -v output="$evidence/launch-summary.jsonl" '
+                      { print }
+                      index($0, "{\"manualHelperLaunchObserved\":true,") == 1 {
+                        if (++launch > 1 || length($0) > 2048) exit 1
+                        print > output
+                      }
+                      index($0, "{\"nativeFixtureAssertionsCompleted\":true,") == 1 {
+                        if (++fixture > 1 || length($0) > 2048) exit 1
+                        print > output
+                      }
+                      END { if (launch != 1 || fixture != 1) exit 1 }
+                    '
+            - name: Retain shipping fixture observations
+              if: ${{ !cancelled() && steps.shipping-smoke.outcome != 'skipped' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-shipping-installer-smoke-${{ matrix.arch }}
+                  path: |
+                      ${{ runner.temp }}/hub-macos-shipping-smoke/launch-summary.jsonl
+                      ${{ runner.temp }}/.hub-mac-physical-temp.*/hub-mac-installer-*/qualification/observation.json
+                      ${{ runner.temp }}/.hub-mac-physical-temp.*/hub-mac-installer-*/qualification/stages.json
+                  include-hidden-files: true
+                  if-no-files-found: warn
                   retention-days: 7
