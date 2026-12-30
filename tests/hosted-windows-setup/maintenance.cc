@@ -551,6 +551,35 @@ void close_app(Process& app, HWND window) {
   phase("public-exit-zero");
 }
 
+void sample_recovery(const Process& process, HWND review, DWORD wizard_thread,
+    const char* sample, ULONGLONG started) {
+  const char* state = "unknown";
+  const char* wizard = "unknown";
+  const char* modal = "unknown";
+  try {
+    if (!process.alive()) {
+      DWORD exit_code = STILL_ACTIVE;
+      if (GetExitCodeProcess(process.process.value, &exit_code))
+        state = exit_code == 0 ? "exit-zero" : "exit-nonzero";
+      wizard = modal = "absent";
+    } else {
+      state = "live";
+      if (stable_busy_wizard(process, review, wizard_thread)) {
+        wizard = IsWindowEnabled(review) ? "enabled" : "disabled";
+        const auto dialog = visible_owned_modal(process, review);
+        if (!dialog) modal = "absent";
+        else {
+          const auto ok = control(process, dialog, {L"Button", L"OK"});
+          modal = ok && IsWindowEnabled(ok) ? "ok" : "other";
+        }
+      }
+    }
+  } catch (const char*) { /* Leave any unproved facts unknown. */ }
+  std::printf("HUB_WINDOWS_RECOVERY_WINDOW sample=%s elapsedMs=%llu setup=%s wizard=%s modal=%s\n",
+    sample, static_cast<unsigned long long>(GetTickCount64() - started), state, wizard, modal);
+  std::fflush(stdout);
+}
+
 void run_maintenance(const std::wstring& setup, const std::wstring& stage, const std::wstring& root,
     const Process* app, const std::wstring& version, bool interrupt = false, bool recovery = false) {
   Process process;
@@ -580,13 +609,16 @@ void run_maintenance(const std::wstring& setup, const std::wstring& stage, const
   const auto wizard_thread=GetWindowThreadProcessId(review,&wizard_pid);
   require(wizard_thread && wizard_pid==process.pid && stable_busy_wizard(process,review,wizard_thread),
     "review-wizard-identity");
-  const auto target = control(process, review, {L"Edit", nullptr, 61001});
   const auto choices = recovery ? L"Shortcut and launch choices do not apply to this action." :
     L"Start menu: Yes    Desktop: No    Launch: No";
-  require(owned(process, target) && (GetWindowLongPtrW(target, GWL_STYLE) & ES_READONLY) &&
-    caption(target) == root &&
-    control(process, review, {L"Static", choices, 61002}) &&
-    control(process, review, {L"Static", (L"Setup version: " + version + L"    Installed version: " + version).c_str()}), "review-values");
+  auto verify_review = [&] {
+    const auto target = control(process, review, {L"Edit", nullptr, 61001});
+    require(owned(process, target) && (GetWindowLongPtrW(target, GWL_STYLE) & ES_READONLY) &&
+      caption(target) == root && control(process, review, {L"Static", choices, 61002}) &&
+      control(process, review, {L"Static", (L"Setup version: " + version + L"    Installed version: " + version).c_str()}),
+      "review-values");
+  };
+  verify_review();
   if (app) require(app->alive(), "app-died-before-repair");
   if (interrupt) {
     const auto apply = control(process, review, {L"Button", L"Repair", 1});
@@ -595,6 +627,14 @@ void run_maintenance(const std::wstring& setup, const std::wstring& stage, const
     interrupt_at_checkpoint(process, root);
     phase("interrupted-owned-job-retired");
     return;
+  }
+  if (recovery) {
+    phase("recovery-review-observed");
+    std::array<char, 64> grant{};
+    require(std::fgets(grant.data(), static_cast<int>(grant.size()), stdin) &&
+      std::string(grant.data()) == "ROLLBACK_REVIEW_ADMITTED\n" &&
+      stable_busy_wizard(process, review, wizard_thread), "recovery-review-admission");
+    verify_review();
   }
   click(process, review, {L"Button", recovery ? L"Recover" : L"Repair", 1});
   phase(recovery ? "recovery-dispatched" : app ? "busy-repair-dispatched" : "repair-dispatched");
@@ -625,11 +665,25 @@ void run_maintenance(const std::wstring& setup, const std::wstring& stage, const
     phase("busy-modal-acknowledged");
     close_busy_wizard(process,review,wizard_thread,version);
   } else {
-    const auto finish = await_window(process, 130000, "repair-finish", [&] {
-      const auto window = wizard();
-      const auto button = control(process, window, {L"Button", L"Finish", 1});
-      return button && IsWindowEnabled(button) ? window : nullptr;
-    });
+    const auto started = GetTickCount64();
+    const std::array<ULONGLONG, 4> sample_after{10000, 30000, 65000, 105000};
+    const std::array<const char*, 4> sample_names{"1", "2", "3", "4"};
+    size_t sample_index = 0;
+    HWND finish = nullptr;
+    try {
+      finish = await_window(process, 130000, "repair-finish", [&] {
+        if (recovery && sample_index < sample_after.size() && GetTickCount64() - started >= sample_after[sample_index]) {
+          sample_recovery(process, review, wizard_thread, sample_names[sample_index++], started);
+        }
+        const auto window = wizard();
+        const auto button = control(process, window, {L"Button", L"Finish", 1});
+        return button && IsWindowEnabled(button) ? window : nullptr;
+      });
+    } catch (const char*) {
+      if (recovery) sample_recovery(process, review, wizard_thread, "finish-missing", started);
+      throw;
+    }
+    if (recovery) sample_recovery(process, review, wizard_thread, "finish-present", started);
     click(process, finish, {L"Button", L"Finish", 1});
     process.exit(0);
     phase(recovery ? "recovery-finish-exit-zero" : "repair-finish-exit-zero");

@@ -7,7 +7,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const locationBind=require('./location-prebind.cjs');
 const {prepareNamedPin}=require('./location-pin-bridge.cjs');
-const {assertFreshChannel,stableRequest,probeToken,currentInstallFailure,currentRepairFailure}=require('./location-probe-channel.cjs');
+const {assertFreshChannel,stableRequest,probeToken,currentInstallFailure,currentRepairFailure,readRollbackProbe,currentRollbackResponse}=require('./location-probe-channel.cjs');
 const {parseProbe}=require('./location-probe-response.cjs');
 const stage = __dirname;
 const name = 'Diagnostic-Hub-Windows-x64-Setup.exe';
@@ -700,7 +700,7 @@ async function main() {
 
     const observer = path.join(stage, 'windows-maintenance-witness.exe');
     const observerIdentity = identity(observer, 1048576);
-    const safeObservation = /^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|repair-dispatched|repair-finish-exit-zero|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-dispatched|recovery-finish-exit-zero|refused-[a-z-]{3,40})$/;
+    const safeObservation = /^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|repair-dispatched|repair-finish-exit-zero|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-review-observed|recovery-dispatched|recovery-finish-exit-zero|refused-[a-z-]{3,40})$/;
     const modalObservation = /^HUB_WINDOWS_BUSY_MODAL sample=[1-6] process=(?:live|exited) windows=[0-9]{1,3} dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) body=(?:none|other|partial|exact) button=(?:none|caption|id-ok)$/;
     const controlObservation = /^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$/;
     const wizardCloseObservation = /^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close)$/;
@@ -753,6 +753,78 @@ async function main() {
         assert.deepEqual(lines.filter((line) => !modalObservation.test(line) && !controlObservation.test(line) &&
             !wizardCloseObservation.test(line) && line!==wizardConfirmation && !wizardExitObservation.test(line)),
         expected.map((value) => 'HUB_WINDOWS_MAINTENANCE '+value));
+    }
+    async function observeRecovery(diskState) {
+        assert.deepEqual(identity(observer, 1048576), observerIdentity);
+        assert.deepEqual(identity(archive), {bytes:info.bytes,sha256:setupSha});
+        const before = locationBind.snapshot(temp);
+        const child = spawn(observer, ['recover', run, info.version], {
+            cwd:stage, windowsHide:true, stdio:['pipe','pipe','pipe'], timeout:220000,
+        });
+        const observed = [], samples = [];
+        const reviewLine = 'HUB_WINDOWS_MAINTENANCE recovery-review-observed';
+        const dispatchLine = 'HUB_WINDOWS_MAINTENANCE recovery-dispatched';
+        const finishLine = 'HUB_WINDOWS_MAINTENANCE recovery-finish-exit-zero';
+        const samplePattern = /^HUB_WINDOWS_RECOVERY_WINDOW sample=([1-4]|finish-present|finish-missing) elapsedMs=[0-9]{1,6} setup=(?:live|exit-zero|exit-nonzero|unknown) wizard=(?:enabled|disabled|absent|unknown) modal=(?:ok|other|absent|unknown)$/;
+        let bound, review, fault, partial = '', outputBytes = 0;
+        const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({code,signal})));
+        const fail = problem => {
+            fault ??= problem;
+            if (!child.stdin.writableEnded) child.stdin.end();
+        };
+        child.on('error', fail);
+        for (const stream of [child.stdin, child.stdout, child.stderr]) stream.on('error', fail);
+        child.stderr.on('data', () => fail(Error('SETUP_RECOVERY_UNEXPECTED_STDERR')));
+        function observeLine(line) {
+            if (safeObservation.test(line)) {
+                observed.push(line);
+                console.log(line);
+                if (line !== reviewLine) return;
+                assert.equal(observed.length, 1);
+                try {
+                    bound = locationBind.bind(temp, before, info.payloadManifestSHA256);
+                    locationBind.verifyNamed(bound, commit, info.version);
+                    review = readRollbackProbe(bound.dir, { namespace:bound.dir, root:target, profile, version:info.version });
+                    locationBind.recheckFresh(before, bound, locationBind.snapshot(temp));
+                } catch (problem) {
+                    console.log('HUB_WINDOWS_RECOVERY_REVIEW protected-probe-unverified');
+                    throw problem;
+                }
+                console.log('HUB_WINDOWS_RECOVERY_REVIEW protected-probe-verified');
+                child.stdin.end('ROLLBACK_REVIEW_ADMITTED\n');
+                return;
+            }
+            const sample = samplePattern.exec(line)?.[1];
+            assert.ok(sample && !samples.includes(sample) && observed.at(-1) === dispatchLine);
+            samples.push(sample);
+            console.log(line);
+            let reply = 'unavailable';
+            try {
+                locationBind.recheckFresh(before, bound, locationBind.snapshot(temp));
+                const current = currentRollbackResponse(bound.dir, { ...review, root:target });
+                locationBind.recheckFresh(before, bound, locationBind.snapshot(temp));
+                reply = current;
+            } catch { /* An absent or unbound reply carries no outcome. */ }
+            const {journal,lock,staged} = diskState();
+            console.log(`HUB_WINDOWS_RECOVERY_EVIDENCE sample=${sample} reply=${reply} journal=${journal} lock=${lock} staged=${staged}`);
+        }
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', chunk => {
+            if (fault) return;
+            try {
+                outputBytes += Buffer.byteLength(chunk);
+                assert.ok(outputBytes <= 8192, 'SETUP_RECOVERY_OUTPUT_BOUND');
+                const lines = (partial + chunk).split('\n');
+                partial = lines.pop();
+                for (const line of lines) observeLine(line.replace(/\r$/, ''));
+            } catch (problem) { fail(problem); }
+        });
+        const result = await closed;
+        assert.equal(fault, undefined);
+        assert.equal(partial, '');
+        assert.deepEqual(result, {code:0,signal:null});
+        assert.deepEqual(observed, [reviewLine, dispatchLine, finishLine]);
+        assert.equal(samples.at(-1), 'finish-present');
     }
     assert.ok(isMissing(profile));
     if (witness === 'busy') {
@@ -878,7 +950,27 @@ async function main() {
         locationBind.verifyNamed(freshPayload,commit,info.version);
         verifyBusyPostimage();
         const transaction = checkpoint.value.transactionId;
-        maintenance('recover',['recovery-dispatched','recovery-finish-exit-zero'],220000);
+        const stageSlot = path.join(work,'stage-'+transaction);
+        await observeRecovery(() => {
+            let journal = 'unknown', lock = 'unknown', staged = 'unknown';
+            try {
+                plain(work, true);
+                if (isMissing(journalPath)) journal = 'absent';
+                else {
+                    const current = json(journalPath);
+                    if (current.sha256 === checkpoint.sha256) journal = 'checkpoint';
+                    else if (current.value.transactionId === transaction && current.value.installationId === id &&
+                        current.value.root === target && current.value.oldDigest === installed.sha256 &&
+                        current.value.candidateDigest === installed.sha256 && current.value.phase === 'rolling-back')
+                        journal = 'rolling-back';
+                }
+                lock = isMissing(lockPath) ? 'absent' :
+                    json(lockPath).sha256 === ownerLock.sha256 ? 'interrupted-owner' : 'changed';
+                if (isMissing(stageSlot)) staged = 'absent';
+                else { plain(stageSlot, true); staged = 'present'; }
+            } catch { /* Concurrent writes or unbound names leave unknown facts. */ }
+            return {journal,lock,staged};
+        });
         inventory(target,actual,[manifest,ownerFile,record]);
         assert.equal(json(path.join(target,manifest),4194304).sha256,installed.sha256);
         assert.equal(json(path.join(target,record)).sha256,observedRecord.sha256);

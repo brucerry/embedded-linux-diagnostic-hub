@@ -10,6 +10,8 @@ const {
     classifySetupFailure,
     currentInstallFailure,
     currentRepairFailure,
+    readRollbackProbe,
+    currentRollbackResponse,
 } = require('./location-probe-channel.cjs');
 
 function ini(entries) {
@@ -109,4 +111,53 @@ test('only a current reviewed request can classify a distinct failure response',
     assert.throws(() => currentRepairFailure(root, target + '-different'), /repair-request/);
     fs.writeFileSync(request, ini({ ...choices, operation: 'repair', launch: '1' }));
     assert.throws(() => currentRepairFailure(root, target), /repair-request/);
+});
+
+test('rollback reply binds the fresh recovery probe, target and later consent', (t) => {
+    const namespace = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hub-rollback-reply-')));
+    const requestPath = path.join(namespace, 'setup-request.ini');
+    const responsePath = path.join(namespace, 'setup-response.ini');
+    t.after(() => {
+        fs.unlinkSync(requestPath);
+        fs.unlinkSync(responsePath);
+        fs.rmdirSync(namespace);
+    });
+
+    const root = 'C:\\Users\\Fixture\\Hub';
+    const profile = 'C:\\Users\\Fixture\\Profiles\\Hub';
+    const version = '0.6.0';
+    const token = 'a'.repeat(64);
+    const request = { operation:'probe', root, token:'', consent:'0', startMenu:'1', desktop:'0',
+        launch:'0', uninstaller:path.win32.join(namespace, 'Uninstall Diagnostic Hub.exe') };
+    const probe = { product:'DiagnosticHub', ok:'1', root, state:'recovery', installedVersion:version,
+        candidateVersion:version, actions:'rollback', profile, reviewToken:token, options:'[object Object]',
+        needsRepair:'false', caninstall:'0', canlaunch:'0', canrepair:'0', canupdate:'0', canrollback:'1',
+        canfinalize:'0', canfinishremove:'0', startMenu:'1', desktop:'0', launch:'0',
+        message:'A previous setup needs confirmation or recovery.' };
+    const expected = { namespace, root, profile, version };
+    fs.writeFileSync(requestPath, ini(request));
+    fs.writeFileSync(responsePath, ini({...probe, canrollback:'0'}));
+    assert.throws(() => readRollbackProbe(namespace, expected), /rollback-probe/);
+    fs.writeFileSync(responsePath, ini(probe));
+    const bound = readRollbackProbe(namespace, expected);
+    assert.equal(bound.token, token);
+    assert.throws(() => readRollbackProbe(namespace, {...expected, profile:root}), /rollback-probe/);
+
+    const rollback = {...request, operation:'rollback', token, consent:'1'};
+    fs.writeFileSync(requestPath, ini(rollback));
+    assert.throws(() => currentRollbackResponse(namespace, {...bound, root}), /changed/);
+    fs.writeFileSync(responsePath, failure('Review the current recovery state.'));
+    assert.equal(currentRollbackResponse(namespace, {...bound, root}), 'recovery-review');
+    fs.writeFileSync(requestPath, ini({...rollback, operation:'repair'}));
+    assert.throws(() => currentRollbackResponse(namespace, {...bound, root}), /rollback-request/);
+    fs.writeFileSync(requestPath, ini({...rollback, token:'b'.repeat(64)}));
+    assert.throws(() => currentRollbackResponse(namespace, {...bound, root}), /rollback-request/);
+    fs.writeFileSync(requestPath, ini({...rollback, consent:'0'}));
+    assert.throws(() => currentRollbackResponse(namespace, {...bound, root}), /rollback-request/);
+    fs.writeFileSync(requestPath, ini(rollback));
+    const recovered = {product:'DiagnosticHub', ok:'1', recovered:'true', root, message:'Operation completed.', warnings:''};
+    fs.writeFileSync(responsePath, ini(recovered));
+    assert.equal(currentRollbackResponse(namespace, {...bound, root}), 'worker-reported-recovered');
+    fs.writeFileSync(responsePath, ini({...recovered, root:profile}));
+    assert.throws(() => currentRollbackResponse(namespace, {...bound, root}), /rollback-response/);
 });

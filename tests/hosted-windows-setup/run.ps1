@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-interruption' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installer-20261229-recovery-observation' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -249,8 +249,11 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
                 Write-Output $line
             }
             if ($line -ceq 'HUB_ASSISTED_SETUP_NATIVE_REGISTRY present=verified absence=verified') { Write-Output $line }
-            if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|busy-postimage-unchanged|busy-protected-reply-postimage-unchanged|repair-dispatched|repair-finish-exit-zero|repair-payload-profile-integrations-verified|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-dispatched|recovery-finish-exit-zero|recovery-exact-payload-profile-integrations-verified|refused-[a-z-]{3,40})$' -or
+            if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE (?:public-window-observed|public-exit-zero|busy-repair-dispatched|busy-refusal-observed|busy-modal-acknowledged|busy-postimage-unchanged|busy-protected-reply-postimage-unchanged|repair-dispatched|repair-finish-exit-zero|repair-payload-profile-integrations-verified|interrupt-repair-dispatched|interrupted-owned-job-retired|recovery-review-observed|recovery-dispatched|recovery-finish-exit-zero|recovery-exact-payload-profile-integrations-verified|refused-[a-z-]{3,40})$' -or
                 $line -cmatch '^HUB_ASSISTED_SETUP_NODE_PHASE (?:public-launch-busy|repair|interrupted-recovery)$') { Write-Output $line }
+            if ($i -eq 0 -and ($line -cmatch '^HUB_WINDOWS_RECOVERY_REVIEW protected-probe-(?:verified|unverified)$' -or
+                $line -cmatch '^HUB_WINDOWS_RECOVERY_WINDOW sample=(?:[1-4]|finish-present|finish-missing) elapsedMs=[0-9]{1,6} setup=(?:live|exit-zero|exit-nonzero|unknown) wizard=(?:enabled|disabled|absent|unknown) modal=(?:ok|other|absent|unknown)$' -or
+                $line -cmatch '^HUB_WINDOWS_RECOVERY_EVIDENCE sample=(?:[1-4]|finish-present|finish-missing) reply=(?:worker-reported-recovered|recovery-review|recovery-owner|recovery-busy|busy-live|busy-became-active|review-state|registry-read|registry-write|registry-remove|process-census|owner-identity|powershell-timeout|privilege-timeout|owner-timeout|process-census-timeout|successor-timeout|registry-read-timeout|registry-write-timeout|registry-remove-timeout|native-process-census|native-registry-read|powershell-image|system-directory|standard-user|setup-channel|other|unavailable) journal=(?:checkpoint|rolling-back|absent|unknown) lock=(?:interrupted-owner|changed|absent|unknown) staged=(?:present|absent|unknown)$')) { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_INTERRUPTION_DIAGNOSTIC \{"run":"[0-9]{1,20}","commit":"[a-f0-9]{40}","tree":"[a-f0-9]{40}","setupSha":"[a-f0-9]{64}","checkpointSHA256":"[a-f0-9]{64}","originalManifestSHA256":"[a-f0-9]{64}","stockRollback":true,"stagedRemoved":true,"releaseAcceptance":false\}$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_BUSY_MODAL sample=[1-6] process=(?:live|exited) windows=[0-9]{1,3} dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) body=(?:none|other|partial|exact) button=(?:none|caption|id-ok)$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$') { Write-Output $line }

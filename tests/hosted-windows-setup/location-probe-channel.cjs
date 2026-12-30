@@ -97,4 +97,62 @@ function currentRepairFailure(namespace, root) {
     return classifySetupFailure(response.body);
 }
 
-module.exports={checkRequest,assertFreshChannel,stableRequest,probeToken,classifySetupFailure,currentInstallFailure,currentRepairFailure};
+function readRollbackProbe(namespace, expected) {
+    const requestPath = path.join(namespace, 'setup-request.ini');
+    const responsePath = path.join(namespace, 'setup-response.ini');
+    const request = read(requestPath, 16384, true);
+    checkRequest(request.body, expected);
+    const response = read(responsePath, 65536, true);
+    const reply = fields(response.body, 65536);
+    exactKeys(reply, ['product', 'ok', 'root', 'state', 'installedVersion', 'candidateVersion',
+        'actions', 'profile', 'reviewToken', 'options', 'needsRepair', 'caninstall', 'canlaunch',
+        'canrepair', 'canupdate', 'canrollback', 'canfinalize', 'canfinishremove', 'startMenu',
+        'desktop', 'launch', 'message']);
+    if (!eq(reply.root, expected.root) || !eq(reply.profile, expected.profile) ||
+        !/^[a-f0-9]{64}$/.test(reply.reviewToken) ||
+        Object.entries({ product: 'DiagnosticHub', ok: '1', state: 'recovery', actions: 'rollback',
+            installedVersion: expected.version, candidateVersion: expected.version,
+            options: '[object Object]', needsRepair: 'false', caninstall: '0', canlaunch: '0',
+            canrepair: '0', canupdate: '0', canrollback: '1', canfinalize: '0', canfinishremove: '0',
+            startMenu: '1', desktop: '0', launch: '0',
+            message: 'A previous setup needs confirmation or recovery.'
+        }).some(([key, value]) => reply[key] !== value)) throw Error('rollback-probe');
+    if (read(requestPath, 16384).sha256 !== request.sha256 ||
+        read(responsePath, 65536).sha256 !== response.sha256) throw Error('changed');
+    return { token: reply.reviewToken, probeSHA256: response.sha256 };
+}
+
+function currentRollbackResponse(namespace, expected) {
+    const requestPath = path.join(namespace, 'setup-request.ini');
+    const responsePath = path.join(namespace, 'setup-response.ini');
+    const before = read(requestPath, 16384, true);
+    const request = fields(before.body, 16384);
+    exactKeys(request, ['operation', 'root', 'token', 'consent', 'startMenu', 'desktop', 'launch', 'uninstaller']);
+    if (!eq(request.root, expected.root) ||
+        !eq(request.uninstaller, path.win32.join(namespace, 'Uninstall Diagnostic Hub.exe')) ||
+        request.operation !== 'rollback' || request.token !== expected.token || request.consent !== '1' ||
+        request.startMenu !== '1' || request.desktop !== '0' || request.launch !== '0')
+        throw Error('rollback-request');
+    const response = read(responsePath, 65536, true);
+    if (response.sha256 === expected.probeSHA256 || read(requestPath, 16384).sha256 !== before.sha256 ||
+        read(responsePath, 65536).sha256 !== response.sha256) throw Error('changed');
+    const reply = fields(response.body, 65536);
+    if (reply.ok === '0') {
+        const category = classifySetupFailure(response.body);
+        const message = reply.message;
+        if (message === 'Review the current recovery state.' || message === 'Recovery state changed. Review again.')
+            return 'recovery-review';
+        if (message === 'Another verified setup is using this location.' ||
+            message === 'Another setup worker is using this installation.') return 'recovery-owner';
+        if (message === 'Close the app before recovery.' ||
+            message === 'Close the app in every affected transaction slot before maintenance; no process will be terminated.')
+            return 'recovery-busy';
+        return category;
+    }
+    exactKeys(reply, ['product', 'ok', 'recovered', 'root', 'message', 'warnings']);
+    if (reply.product !== 'DiagnosticHub' || reply.ok !== '1' || reply.recovered !== 'true' ||
+        !eq(reply.root, expected.root) || reply.message !== 'Operation completed.') throw Error('rollback-response');
+    return 'worker-reported-recovered';
+}
+
+module.exports={checkRequest,assertFreshChannel,stableRequest,probeToken,classifySetupFailure,currentInstallFailure,currentRepairFailure,readRollbackProbe,currentRollbackResponse};
