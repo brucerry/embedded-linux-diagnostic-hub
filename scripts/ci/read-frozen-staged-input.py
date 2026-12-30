@@ -3,6 +3,7 @@
 from hashlib import file_digest
 import json
 import os
+import shutil
 from pathlib import Path
 import stat
 import subprocess
@@ -97,7 +98,8 @@ def check_build_identity(selection, lane_name, lane, packages, metadata):
 
 
 def main():
-    lane_name, output_name = sys.argv[1:]
+    lane_name, output_name, *staging = sys.argv[1:]
+    assert len(staging) <= 1
     output = Path(output_name)
     selection = json.loads(Path(__file__).with_name('v060-4b59749-staged-inputs.json').read_text())
     lane = selection['lanes'][lane_name]
@@ -115,7 +117,17 @@ def main():
             assert file_digest(raw, 'sha256').hexdigest() == carrier['sha256']
         with ZipFile(path) as archive:
             assets, metadata = checksummed_packages(archive, lane)
-    check_build_identity(selection, lane_name, lane, assets, metadata)
+            check_build_identity(selection, lane_name, lane, assets, metadata)
+            if staging:
+                destination = Path(staging[0]).resolve()
+                destination.mkdir(mode=0o700)
+                for name, identity in assets.items():
+                    target = destination / name
+                    with archive.open(name) as source, target.open('xb') as staged:
+                        shutil.copyfileobj(source, staged, 65536)
+                    with target.open('rb') as staged:
+                        assert target.stat().st_size == identity['bytes']
+                        assert file_digest(staged, 'sha256').hexdigest() == identity['sha256']
     record = {
         'kind': 'staged-archive-custody',
         'sourceCommit': selection['commit'],
