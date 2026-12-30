@@ -765,7 +765,7 @@ async function main() {
         const reviewLine = 'HUB_WINDOWS_MAINTENANCE recovery-review-observed';
         const dispatchLine = 'HUB_WINDOWS_MAINTENANCE recovery-dispatched';
         const finishLine = 'HUB_WINDOWS_MAINTENANCE recovery-finish-exit-zero';
-        const samplePattern = /^HUB_WINDOWS_RECOVERY_WINDOW sample=([1-4]|finish-present|finish-missing) elapsedMs=[0-9]{1,6} setup=(?:live|exit-zero|exit-nonzero|unknown) wizard=(?:enabled|disabled|absent|unknown) modal=(?:ok|other|absent|unknown)$/;
+        const samplePattern = /^HUB_WINDOWS_RECOVERY_WINDOW sample=([1-4]|finish-present|finish-missing) elapsedMs=[0-9]{1,6} setup=(?:live|exit-zero|exit-nonzero|unknown) wizard=(?:enabled|disabled|absent|unknown) modal=(?:ok|other|absent|unknown) title=(?:initial|other|unread|unknown) buttonId1=(?:finish|close|recover|next|unread|other|absent|unknown) buttonEnabled=(?:yes|no|unknown) finishId=(?:-1|[0-9]{1,5}|absent|unknown) progress=(?:yes|no|unknown) completed=(?:yes|no|unknown)$/;
         let bound, review, fault, partial = '', outputBytes = 0;
         const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({code,signal})));
         const fail = problem => {
@@ -951,7 +951,7 @@ async function main() {
         verifyBusyPostimage();
         const transaction = checkpoint.value.transactionId;
         const stageSlot = path.join(work,'stage-'+transaction);
-        await observeRecovery(() => {
+        function readRecoveryState() {
             let journal = 'unknown', lock = 'unknown', staged = 'unknown';
             try {
                 plain(work, true);
@@ -970,21 +970,35 @@ async function main() {
                 else { plain(stageSlot, true); staged = 'present'; }
             } catch { /* Concurrent writes or unbound names leave unknown facts. */ }
             return {journal,lock,staged};
-        });
-        inventory(target,actual,[manifest,ownerFile,record]);
-        assert.equal(json(path.join(target,manifest),4194304).sha256,installed.sha256);
-        assert.equal(json(path.join(target,record)).sha256,observedRecord.sha256);
-        const restored = json(path.join(target,ownerFile)).value;
-        assert.equal(restored.transactionId,o.transactionId);
-        assert.equal(restored.installationId,id);
-        assert.deepEqual(restored.options,o.options);
-        assert.deepEqual(liveIntegrations(),live);
-        assert.deepEqual(restored.integrations,[{kind:'shortcut',path:menu,sha256:identity(menu,1048576).sha256},
-            {kind:'registry',path:live.key,values}]);
-        for (const leaf of ['journal.json','lock.json','stage-'+transaction,'previous-'+transaction,'cleanup-'+transaction+'.json'])
-            assert.ok(isMissing(path.join(work,leaf)));
-        assert.deepEqual(profileMarkers.map(file=>identity(file,128)),markerIdentities);
-        assert.deepEqual(identity(neighbor,128),neighborBytes);
+        }
+        function verifyRecoveredPostimage() {
+            inventory(target,actual,[manifest,ownerFile,record]);
+            assert.equal(json(path.join(target,manifest),4194304).sha256,installed.sha256);
+            assert.equal(json(path.join(target,record)).sha256,observedRecord.sha256);
+            const restored = json(path.join(target,ownerFile)).value;
+            assert.equal(restored.transactionId,o.transactionId);
+            assert.equal(restored.installationId,id);
+            assert.deepEqual(restored.options,o.options);
+            assert.deepEqual(liveIntegrations(),live);
+            assert.deepEqual(restored.integrations,[{kind:'shortcut',path:menu,sha256:identity(menu,1048576).sha256},
+                {kind:'registry',path:live.key,values}]);
+            for (const leaf of ['journal.json','lock.json','stage-'+transaction,'previous-'+transaction,'cleanup-'+transaction+'.json'])
+                assert.ok(isMissing(path.join(work,leaf)));
+            assert.deepEqual(profileMarkers.map(file=>identity(file,128)),markerIdentities);
+            assert.deepEqual(identity(neighbor,128),neighborBytes);
+        }
+        try {
+            await observeRecovery(readRecoveryState);
+        } catch (fault) {
+            let postimage = 'unverified';
+            try {
+                verifyRecoveredPostimage();
+                postimage = 'verified';
+            } catch { /* Keep the native failure while reporting independent readback. */ }
+            console.log('HUB_WINDOWS_RECOVERY_POSTIMAGE afterNativeFailure='+postimage);
+            throw fault;
+        }
+        verifyRecoveredPostimage();
         console.log('HUB_WINDOWS_MAINTENANCE recovery-exact-payload-profile-integrations-verified');
         console.log('HUB_WINDOWS_INTERRUPTION_DIAGNOSTIC '+JSON.stringify({run,commit,tree,setupSha,
             checkpointSHA256:checkpoint.sha256,originalManifestSHA256:installed.sha256,

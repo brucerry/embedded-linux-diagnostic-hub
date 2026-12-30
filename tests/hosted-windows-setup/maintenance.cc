@@ -552,10 +552,16 @@ void close_app(Process& app, HWND window) {
 }
 
 void sample_recovery(const Process& process, HWND review, DWORD wizard_thread,
-    const char* sample, ULONGLONG started) {
+    const std::wstring& initial_title, const char* sample, ULONGLONG started) {
   const char* state = "unknown";
   const char* wizard = "unknown";
   const char* modal = "unknown";
+  const char* title = "unknown";
+  const char* button = "unknown";
+  const char* enabled = "unknown";
+  const char* progress = "unknown";
+  const char* completed = "unknown";
+  std::string finish_id = "unknown";
   try {
     if (!process.alive()) {
       DWORD exit_code = STILL_ACTIVE;
@@ -566,17 +572,49 @@ void sample_recovery(const Process& process, HWND review, DWORD wizard_thread,
       state = "live";
       if (stable_busy_wizard(process, review, wizard_thread)) {
         wizard = IsWindowEnabled(review) ? "enabled" : "disabled";
+        const auto observed_title = caption(review);
+        title = observed_title.empty() ? "unread" : observed_title == initial_title ? "initial" : "other";
         const auto dialog = visible_owned_modal(process, review);
         if (!dialog) modal = "absent";
         else {
           const auto ok = control(process, dialog, {L"Button", L"OK"});
           modal = ok && IsWindowEnabled(ok) ? "ok" : "other";
         }
+        const auto primary = control(process, review, {L"Button", nullptr, 1});
+        if (!primary) button = "absent";
+        else {
+          auto label = caption(primary);
+          if (!label.empty() && label.front() == L'&') label.erase(0, 1);
+          button = label == L"Finish" ? "finish" : label == L"Close" ? "close" :
+            label == L"Recover" ? "recover" : label == L"Next >" ? "next" :
+            label.empty() ? "unread" : "other";
+          enabled = IsWindowEnabled(primary) ? "yes" : "no";
+        }
+        const auto finish = control(process, review, {L"Button", L"Finish"});
+        if (!finish) finish_id = "absent";
+        else {
+          SetLastError(0);
+          const auto id = GetDlgCtrlID(finish);
+          if (id >= -1 && id <= 65535 && (id || GetLastError() == 0)) finish_id = std::to_string(id);
+        }
+        progress = control(process, review, {L"msctls_progress32"}) ? "yes" : "no";
+        Windows controls{process.pid};
+        EnumChildWindows(review, collect, reinterpret_cast<LPARAM>(&controls));
+        require(!controls.full, "control-census");
+        completed = "no";
+        for (size_t slot = 0; slot < controls.count; ++slot) {
+          const auto item = controls.rows[slot];
+          if (kind(item) == L"Static" && caption(item).rfind(L"Operation completed.", 0) == 0) {
+            completed = "yes";
+            break;
+          }
+        }
       }
     }
   } catch (const char*) { /* Leave any unproved facts unknown. */ }
-  std::printf("HUB_WINDOWS_RECOVERY_WINDOW sample=%s elapsedMs=%llu setup=%s wizard=%s modal=%s\n",
-    sample, static_cast<unsigned long long>(GetTickCount64() - started), state, wizard, modal);
+  std::printf("HUB_WINDOWS_RECOVERY_WINDOW sample=%s elapsedMs=%llu setup=%s wizard=%s modal=%s title=%s buttonId1=%s buttonEnabled=%s finishId=%s progress=%s completed=%s\n",
+    sample, static_cast<unsigned long long>(GetTickCount64() - started), state, wizard, modal,
+    title, button, enabled, finish_id.c_str(), progress, completed);
   std::fflush(stdout);
 }
 
@@ -673,17 +711,22 @@ void run_maintenance(const std::wstring& setup, const std::wstring& stage, const
     try {
       finish = await_window(process, 130000, "repair-finish", [&] {
         if (recovery && sample_index < sample_after.size() && GetTickCount64() - started >= sample_after[sample_index]) {
-          sample_recovery(process, review, wizard_thread, sample_names[sample_index++], started);
+          sample_recovery(process, review, wizard_thread, title, sample_names[sample_index++], started);
         }
-        const auto window = wizard();
+        // Keep following the already verified wizard even if its caption changes.
+        const auto window = recovery ? (stable_busy_wizard(process, review, wizard_thread) ? review : nullptr) : wizard();
         const auto button = control(process, window, {L"Button", L"Finish", 1});
         return button && IsWindowEnabled(button) ? window : nullptr;
       });
     } catch (const char*) {
-      if (recovery) sample_recovery(process, review, wizard_thread, "finish-missing", started);
+      if (recovery) sample_recovery(process, review, wizard_thread, title, "finish-missing", started);
       throw;
     }
-    if (recovery) sample_recovery(process, review, wizard_thread, "finish-present", started);
+    if (recovery) {
+      sample_recovery(process, review, wizard_thread, title, "finish-present", started);
+      require(finish == review && stable_busy_wizard(process, review, wizard_thread) &&
+        IsWindowEnabled(review) && !visible_owned_modal(process, review), "recovery-finish-identity");
+    }
     click(process, finish, {L"Button", L"Finish", 1});
     process.exit(0);
     phase(recovery ? "recovery-finish-exit-zero" : "repair-finish-exit-zero");
