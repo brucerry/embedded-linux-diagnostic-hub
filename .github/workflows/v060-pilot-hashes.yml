@@ -1,0 +1,78 @@
+name: Independently rehash pilot packages for negative and replay tests
+on:
+  push:
+    branches: ['ci/v060-integrated-pilot-hashes-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  read:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: linux-x64
+            run: '52962813676'
+            artifact: '18327929308'
+            commit: 01074dc0888041eb25273a420782dd6ea7eda718
+          - lane: win32-x64
+            run: '52962085645'
+            artifact: '18328323770'
+            commit: f69da615a4e210d8d4c7effbc033fa2b742fd82c
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          artifact-ids: ${{ matrix.artifact }}
+          path: release
+          merge-multiple: true
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE: ${{ matrix.lane }}
+          RUN: ${{ matrix.run }}
+          ARTIFACT: ${{ matrix.artifact }}
+          COMMIT: ${{ matrix.commit }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check --strict *.sha256)
+          node scripts/package-launchers.mjs
+          (cd release && for f in download-run.sh download-run.ps1; do sha256sum "$f" > "$f.sha256"; done)
+          npm ci --ignore-scripts --no-audit --no-fund
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" > "$RUNNER_TEMP/api.json"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {writeFileSync, readFileSync} from 'node:fs';
+          import {laneFiles,hashFile} from './scripts/lib/staged-artifact-gate.mjs';
+          const {LANE:lane,RUN:runId,ARTIFACT:id,COMMIT:sourceCommit,RUNNER_TEMP:tmp}=process.env;
+          const metadata=JSON.parse(readFileSync(tmp+'/api.json'));
+          const git=(...a)=>execFileSync('git',a,{encoding:'utf8'}).trim();
+          assert.equal(git('rev-parse','HEAD'),sourceCommit);
+          assert.equal(metadata.workflow_run.head_sha,sourceCommit);
+          assert.equal(metadata.workflow_run.repository_id,1405501450);
+          assert.equal(metadata.workflow_run.head_repository_id,1405501450);
+          assert.equal(String(metadata.workflow_run.id),runId);
+          assert.equal(String(metadata.id),id);
+          assert.equal(metadata.expired,false);
+          const version='0.6.0',sourceTree=git('rev-parse','HEAD^{tree}');
+          const artifacts=await Promise.all(laneFiles(version,lane).map(name=>hashFile('release/'+name,name)));
+          writeFileSync('pilot.json',JSON.stringify({version,sourceCommit,sourceTree,lane,runId,runAttempt:'1',artifacts,carrier:{id,digest:metadata.digest},launcherOrigin:'public directory at the pilot commit for tests only',releaseAcceptance:false})+'\n');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot-${{ matrix.lane }}
+          path: pilot.json
+          if-no-files-found: error
