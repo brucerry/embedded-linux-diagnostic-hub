@@ -17,8 +17,11 @@ def service(endpoint):
 
 
 def sha(file):
+    digest = hashlib.sha256()
     with file.open('rb') as content:
-        return hashlib.file_digest(content, 'sha256').hexdigest()
+        for chunk in iter(lambda: content.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def stage():
