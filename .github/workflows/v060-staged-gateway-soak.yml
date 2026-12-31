@@ -1,0 +1,89 @@
+name: Measure the staged f133128 Gateway over both GC windows
+
+on:
+    push:
+        branches: [ci/v060-staged-gateway-soak-f133128]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    gateway:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 48
+        strategy:
+            fail-fast: false
+            matrix:
+                mode: [normal, forced]
+        env:
+            SOURCE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+            TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+            ARCHIVE: Diagnostic-Hub-Gateway-0.6.0.tar.gz
+            ARCHIVE_SHA256: d063f63a273d2be8e726c69d4614858f8d76322299c9ff616b2caf9ca2f021ce
+            BUILD_RUN: '52901254458'
+            BUILD_JOB: '163776322507'
+            BUILD_HEAD: 6970fbf88ed4e4e355769fa9f068f8eb34b03480
+            CARRIER_ID: '18303388209'
+            CARRIER_SHA256: 7212e87fdbf0938888ede6e33aea51bbf07f60bbf788a0d73c9313bf53b1b93b
+            GC_MODE: ${{ matrix.mode }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify the observer parent matches the immutable candidate
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$SOURCE"
+                  test "$(git rev-parse 'HEAD^^{tree}')" = "$TREE"
+                  test -z "$(git status --porcelain)"
+                  npm ci --ignore-scripts --no-audit --no-fund
+            - name: Stage the exact existing Gateway archive
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$(python3 -I -B scripts/ci/stage-native-automation-input.py "$ARCHIVE" shipping-input)" = "$ARCHIVE_SHA256"
+            - name: Install the packaged entry and verify its production dependencies
+              run: |
+                  set -euo pipefail
+                  install_root=$(mktemp -d "$RUNNER_TEMP/staged-gateway.XXXXXXXX")
+                  tar --no-same-owner --no-same-permissions -xzf "shipping-input/$ARCHIVE" -C "$install_root"
+                  (
+                      cd "$install_root"
+                      npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+                      node "$GITHUB_WORKSPACE/scripts/verify-shipping-ssh2.cjs"
+                  )
+                  printf 'INSTALL_ROOT=%s\n' "$install_root" >> "$GITHUB_ENV"
+                  mkdir -m 700 "$RUNNER_TEMP/gateway-soak-evidence"
+            - name: Collect five warm-up minutes and thirty measured minutes of Gateway SSH lifecycles
+              timeout-minutes: 41
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/gateway-soak-evidence"
+                  node --import tsx scripts/observe-gateway-shipping-memory.mts \
+                      "$PWD/shipping-input/$ARCHIVE" "$ARCHIVE_SHA256" "$INSTALL_ROOT" "$SOURCE" \
+                      "$GC_MODE" "$evidence/gateway.json" --soak
+                  jq -e --arg sha "$ARCHIVE_SHA256" --arg mode "$GC_MODE" '
+                      .archive.sha256 == $sha and .runtime.gcMode == $mode and .normalDirectProcessExit == true
+                      and .window.warmupEndMs - .window.warmupStartMs >= 300000
+                      and .window.measuredEndMs - .window.measuredStartMs >= 1800000
+                      and .window.completedCycles >= 100 and .releaseAcceptance == false
+                  ' "$evidence/gateway.json"
+                  printf '%s  %s\n' "$(jq -r .timelineSHA256 "$evidence/gateway.json")" "$evidence/gateway.json.cycles.jsonl" | sha256sum -c -
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: staged-gateway-soak-f133128-${{ matrix.mode }}
+                  path: ${{ runner.temp }}/gateway-soak-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
