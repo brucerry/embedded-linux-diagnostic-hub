@@ -560,7 +560,11 @@ export function bytesBase64(bytes: Uint8Array) {
             'backlog',
             'Raw byte encoder exceeded its bounded frame budget.',
         );
-    return btoa(String.fromCharCode(...bytes));
+    // Copy exactly the view, including a nonzero byteOffset. Never encode the
+    // rest of a pooled buffer or materialize a list of per-byte arguments in Node.
+    if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+    const encode = (Uint8Array.prototype as Uint8Array & { toBase64?: () => string }).toBase64;
+    return encode ? encode.call(bytes) : btoa(String.fromCharCode(...bytes));
 }
 export function base64Bytes(value: string) {
     if (
@@ -569,7 +573,21 @@ export function base64Bytes(value: string) {
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
     )
         throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
-    const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+    let bytes: Uint8Array;
+    if (typeof Buffer !== 'undefined') bytes = new Uint8Array(Buffer.from(value, 'base64'));
+    else {
+        const decode = (
+            Uint8Array as typeof Uint8Array & { fromBase64?: (v: string) => Uint8Array }
+        ).fromBase64;
+        if (decode) bytes = decode.call(Uint8Array, value);
+        else {
+            const binary = atob(value);
+            bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+        }
+    }
+    // All decoders must pass the same strict syntax and canonical round trip.
+
     if (bytesBase64(bytes) !== value)
         throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
     return bytes;

@@ -101,10 +101,15 @@ export async function nativeCycle(
                 outputFinished = false;
             const fixture = serialCaptureFixture(async function* () {
                 try {
-                    for (let offset = 0; offset < payloadBytes; offset += 16384)
+                    for (let offset = 0; offset < payloadBytes; offset += 16384) {
+                        // A cancelled capture can drain the synthetic UART without any I/O.
+                        // Return to the event loop each MiB so destroy notifications for
+                        // cleared display timers can run. Keep every byte and owner bound.
+                        if (offset && offset % 1024 ** 2 === 0) await turn();
                         yield new Uint8Array(Math.min(16384, payloadBytes - offset)).fill(
                             65 + ((offset / 16384) % 26),
                         );
+                    }
                     yield new TextEncoder().encode('\r\nboard# ');
                 } finally {
                     outputFinished = true;

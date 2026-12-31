@@ -1,5 +1,6 @@
 import {
     CAPTURE_STORAGE,
+    bytesBase64,
     CaptureStorageError,
     type CaptureRepository,
     type StoredCapture,
@@ -261,8 +262,7 @@ export async function* streamCaptureReport(
                 }
                 for await (const event of store.read(capture.id))
                     if (event.type === 'frame') {
-                        const { bytesBase64 } = await import('./capture-store'),
-                            f = event.frame;
+                        const f = event.frame;
                         yield encoded(
                             [
                                 capture.id,
