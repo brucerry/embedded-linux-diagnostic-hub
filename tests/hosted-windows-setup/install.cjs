@@ -706,6 +706,9 @@ async function main() {
     const wizardCloseObservation = /^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close)$/;
     const wizardConfirmation = 'HUB_WINDOWS_MAINTENANCE busy-wizard-confirmed-close';
     const wizardExitObservation = /^HUB_WINDOWS_BUSY_WIZARD_EXIT code=[12]$/;
+    const busyCloseSample = /^HUB_WINDOWS_BUSY_CLOSE sample=[1-6] parent=(?:enabled|unconfirmed) modal=(?:yes|no) close=(?:disabled|enabled|absent) cancel=(?:disabled|enabled|absent) system=(?:enabled|unconfirmed)$/;
+    const repairWindowSample = /^HUB_WINDOWS_REPAIR_WINDOWS sample=[1-7] dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) button=(?:none|finish|close|repair|other) progress=(?:yes|no) review=(?:yes|no)$/;
+    const repairFinishControl = /^HUB_WINDOWS_REPAIR_FINISH_CONTROL id=(?:-1|[0-9]{1,5}) wizard=verified thread=verified$/;
     const profile = path.join(roaming, 'DiagnosticHub', 'profiles', id);
     function verifyBusyPostimage() {
         plain(profile, true);
@@ -726,7 +729,8 @@ async function main() {
         });
         const lines = (result.stdout ?? '').trim().split(/\r?\n/);
         for (const line of lines) if (safeObservation.test(line) || modalObservation.test(line) || controlObservation.test(line) ||
-            wizardCloseObservation.test(line) || line===wizardConfirmation || wizardExitObservation.test(line)) console.log(line);
+            wizardCloseObservation.test(line) || line===wizardConfirmation || wizardExitObservation.test(line) ||
+            busyCloseSample.test(line) || repairWindowSample.test(line) || repairFinishControl.test(line)) console.log(line);
         if (result.status !== 0 && lines.includes('HUB_WINDOWS_MAINTENANCE '+(mode==='repair'?'repair-dispatched':'busy-repair-dispatched'))) {
             let category='unavailable';
             try {
@@ -750,7 +754,9 @@ async function main() {
             assert.equal(lines.filter((line) => wizardCloseObservation.test(line)).length,1);
             assert.equal(lines.filter((line) => wizardExitObservation.test(line)).length,1);
         }
-        assert.deepEqual(lines.filter((line) => !modalObservation.test(line) && !controlObservation.test(line) &&
+        if (mode === 'repair') assert.equal(lines.filter((line) => repairFinishControl.test(line)).length, 1);
+        assert.deepEqual(lines.filter((line) => !busyCloseSample.test(line) && !repairWindowSample.test(line) &&
+            !repairFinishControl.test(line) && !modalObservation.test(line) && !controlObservation.test(line) &&
             !wizardCloseObservation.test(line) && line!==wizardConfirmation && !wizardExitObservation.test(line)),
         expected.map((value) => 'HUB_WINDOWS_MAINTENANCE '+value));
     }

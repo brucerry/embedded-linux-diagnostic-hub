@@ -407,29 +407,66 @@ void dispatch_known_button(const Process& process, HWND dialog, HWND button, con
   require(PostMessageW(button,BM_CLICK,0,0),"busy-close-control-dispatch");
 }
 
-void close_busy_wizard(const Process& process, HWND wizard, DWORD thread, const std::wstring& version) {
-  auto stable=[&] { return stable_busy_wizard(process,wizard,thread); };
-  (void)await_window(process,8000,"busy-wizard-close",[&] {
-    return stable() && IsWindowEnabled(wizard) && !visible_owned_modal(process,wizard) ? wizard : nullptr;
-  });
-  HWND selected=nullptr;
-  const wchar_t* name=nullptr;
+struct BusyCloseControls {
+  HWND button = nullptr;
+  const wchar_t* label = nullptr;
+  bool enabled = false, modal = false, systemClose = false;
+  const char* close = "absent";
+  const char* cancel = "absent";
+  bool ready() const { return enabled && !modal && (button || systemClose); }
+};
+
+BusyCloseControls busy_close_controls(const Process& process, HWND wizard, DWORD thread) {
+  BusyCloseControls result;
+  if (!stable_busy_wizard(process,wizard,thread)) return result;
+  result.enabled = IsWindowEnabled(wizard) != FALSE;
+  result.modal = visible_owned_modal(process,wizard) != nullptr;
+  if (!result.enabled || result.modal) return result;
   for (const auto* label : {L"Close", L"Cancel"}) {
     const auto button=control(process,wizard,{L"Button",label});
-    if (button && IsWindowEnabled(button)) {
-      selected=take(selected,button);
-      name=label;
+    const bool enabled = button && IsWindowEnabled(button);
+    auto& fact = std::wcscmp(label,L"Close") == 0 ? result.close : result.cancel;
+    fact = enabled ? "enabled" : button ? "disabled" : "absent";
+    if (enabled) {
+      result.button=take(result.button,button);
+      result.label=label;
     }
   }
-  require(stable() && IsWindowEnabled(wizard) && !visible_owned_modal(process,wizard),"busy-wizard-close-changed");
-  if (selected) {
-    dispatch_known_button(process,wizard,selected,name);
-    phase(std::wcscmp(name,L"Close")==0 ? "busy-wizard-close-control" : "busy-wizard-cancel-control");
+  const auto menu=GetSystemMenu(wizard,FALSE);
+  const auto state=menu ? GetMenuState(menu,SC_CLOSE,MF_BYCOMMAND) : static_cast<UINT>(-1);
+  result.systemClose = (GetWindowLongPtrW(wizard,GWL_STYLE)&WS_SYSMENU) &&
+    state!=static_cast<UINT>(-1) && !(state&(MF_DISABLED|MF_GRAYED));
+  return result;
+}
+
+void close_busy_wizard(const Process& process, HWND wizard, DWORD thread, const std::wstring& version) {
+  auto stable=[&] { return stable_busy_wizard(process,wizard,thread); };
+  BusyCloseControls selected;
+  unsigned samples = 0;
+  auto next_sample = GetTickCount64();
+  (void)await_window(process,12000,"busy-wizard-close-unavailable",[&] {
+    const auto observed = busy_close_controls(process,wizard,thread);
+    const auto now = GetTickCount64();
+    if (now >= next_sample && samples < 6) {
+      std::printf("HUB_WINDOWS_BUSY_CLOSE sample=%u parent=%s modal=%s close=%s cancel=%s system=%s\n",
+        ++samples, observed.enabled ? "enabled" : "unconfirmed", observed.modal ? "yes" : "no",
+        observed.close, observed.cancel, observed.systemClose ? "enabled" : "unconfirmed");
+      std::fflush(stdout);
+      next_sample = now + 2000;
+    }
+    if (!observed.ready()) return static_cast<HWND>(nullptr);
+    selected = observed;
+    return wizard;
+  });
+  const auto final = busy_close_controls(process,wizard,thread);
+  require(final.ready() && final.button == selected.button &&
+    (selected.button ? std::wcscmp(final.label,selected.label) == 0 : final.systemClose),
+    "busy-wizard-close-changed");
+  if (selected.button) {
+    dispatch_known_button(process,wizard,selected.button,selected.label);
+    phase(std::wcscmp(selected.label,L"Close")==0 ? "busy-wizard-close-control" : "busy-wizard-cancel-control");
   } else {
-    const auto menu=GetSystemMenu(wizard,FALSE);
-    const auto state=menu ? GetMenuState(menu,SC_CLOSE,MF_BYCOMMAND) : static_cast<UINT>(-1);
-    require((GetWindowLongPtrW(wizard,GWL_STYLE)&WS_SYSMENU) && state!=static_cast<UINT>(-1) &&
-      !(state&(MF_DISABLED|MF_GRAYED)) && PostMessageW(wizard,WM_CLOSE,0,0),"busy-wizard-close-unavailable");
+    require(stable() && PostMessageW(wizard,WM_CLOSE,0,0),"busy-wizard-close-dispatch");
     phase("busy-wizard-window-close");
   }
 
@@ -618,6 +655,68 @@ void sample_recovery(const Process& process, HWND review, DWORD wizard_thread,
   std::fflush(stdout);
 }
 
+void repair_window_sample(const Process& process, HWND review, unsigned sample) {
+  require(process.alive(), "unexpected-exit");
+  Windows windows{process.pid};
+  require(EnumWindows(collect, reinterpret_cast<LPARAM>(&windows)) && !windows.full, "window-census");
+  unsigned dialogs = 0;
+  bool progress = false, review_label = false, modal = false;
+  const char* primary = "none";
+  const char* button = "none";
+  for (size_t slot = 0; slot < windows.count; ++slot) {
+    const auto dialog = windows.rows[slot];
+    if (kind(dialog) != L"#32770") continue;
+    ++dialogs;
+    modal = modal || owned(process, GetWindow(dialog,GW_OWNER));
+    if (dialog != review || GetWindow(dialog,GW_OWNER)) continue;
+    primary = IsWindowEnabled(dialog) ? "enabled" : "disabled";
+    Windows controls{process.pid};
+    EnumChildWindows(dialog, collect, reinterpret_cast<LPARAM>(&controls));
+    require(!controls.full, "control-census");
+    for (size_t index = 0; index < controls.count; ++index) {
+      const auto hwnd = controls.rows[index];
+      const auto type = kind(hwnd);
+      progress = progress || type == L"msctls_progress32";
+      if (type == L"Static") review_label = review_label || caption(hwnd) == L"Review";
+      if (type != L"Button" || GetDlgCtrlID(hwnd) != 1) continue;
+      auto text = caption(hwnd);
+      if (!text.empty() && text.front() == L'&') text.erase(0,1);
+      button = text == L"Finish" ? "finish" : text == L"Close" ? "close" : text == L"Repair" ? "repair" : "other";
+    }
+  }
+  std::printf("HUB_WINDOWS_REPAIR_WINDOWS sample=%u dialogs=%u owned=%s primary=%s button=%s progress=%s review=%s\n",
+    sample, dialogs, modal ? "yes" : "no", primary, button, progress ? "yes" : "no", review_label ? "yes" : "no");
+  std::fflush(stdout);
+}
+
+bool stable_repair_wizard(const Process& process, HWND review, DWORD thread) {
+  DWORD pid = 0;
+  return owned(process,review) && GetWindowThreadProcessId(review,&pid)==thread && pid==process.pid &&
+    GetAncestor(review,GA_ROOT)==review && !GetWindow(review,GW_OWNER) && IsWindowVisible(review) &&
+    kind(review)==L"#32770";
+}
+
+void finish_repair(const Process& process, HWND review, DWORD wizard_thread) {
+  require(stable_repair_wizard(process,review,wizard_thread),"repair-wizard-identity");
+  const auto button=control(process,review,{L"Button",L"Finish"});
+  require(owned(process,button) && GetAncestor(button,GA_ROOT)==review && IsWindowEnabled(button),
+    "repair-finish-control");
+  DWORD pid=0;
+  const auto thread=GetWindowThreadProcessId(button,&pid);
+  SetLastError(0);
+  const auto id=GetDlgCtrlID(button);
+  require(thread && pid==process.pid && id>=-1 && id<=65535 && (id || GetLastError()==0),
+    "repair-finish-validation");
+  DWORD current_pid=0;
+  require(stable_repair_wizard(process,review,wizard_thread) && control(process,review,{L"Button",L"Finish"})==button &&
+    GetWindowThreadProcessId(button,&current_pid)==thread && current_pid==pid && GetDlgCtrlID(button)==id &&
+    GetAncestor(button,GA_ROOT)==review && IsWindowEnabled(button),"repair-finish-changed");
+  std::printf("HUB_WINDOWS_REPAIR_FINISH_CONTROL id=%d wizard=verified thread=verified\n",id);
+  std::fflush(stdout);
+  DWORD_PTR received=0;
+  require(SendMessageTimeoutW(button,BM_CLICK,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,1500,&received),"repair-finish-dispatch");
+}
+
 void run_maintenance(const std::wstring& setup, const std::wstring& stage, const std::wstring& root,
     const Process* app, const std::wstring& version, bool interrupt = false, bool recovery = false) {
   Process process;
@@ -702,6 +801,22 @@ void run_maintenance(const std::wstring& setup, const std::wstring& stage, const
     acknowledge_busy(process,review,blocked);
     phase("busy-modal-acknowledged");
     close_busy_wizard(process,review,wizard_thread,version);
+  } else if (!recovery) {
+    unsigned samples = 0;
+    auto next_sample = GetTickCount64() + 4000;
+    const auto finish = await_window(process, 130000, "repair-finish", [&] {
+      const auto now = GetTickCount64();
+      if (now >= next_sample && samples < 7) {
+        repair_window_sample(process,review,++samples);
+        next_sample = now + 18000;
+      }
+      if (!stable_repair_wizard(process,review,wizard_thread)) return static_cast<HWND>(nullptr);
+      const auto button = control(process,review,{L"Button",L"Finish"});
+      return button && IsWindowEnabled(button) ? review : nullptr;
+    });
+    finish_repair(process,finish,wizard_thread);
+    process.exit(0);
+    phase("repair-finish-exit-zero");
   } else {
     const auto started = GetTickCount64();
     const std::array<ULONGLONG, 4> sample_after{10000, 30000, 65000, 105000};

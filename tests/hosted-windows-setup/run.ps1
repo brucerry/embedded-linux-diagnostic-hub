@@ -1,6 +1,6 @@
 param([switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-installed-f133128' -or
+if ($env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-maintenance-f133128-retake' -or
     $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
     $env:RUNNER_ARCH -cne 'X64' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
@@ -278,6 +278,7 @@ $ErrorActionPreference='Stop';[Console]::WriteLine('HUB_ASSISTED_SETUP_BOOTSTRAP
             if ($line -cmatch '^HUB_WINDOWS_BUSY_CONTROL id=(?:-1|[0-9]{1,5}) owner=verified thread=verified$') { Write-Output $line }
             if ($line -cmatch '^HUB_WINDOWS_MAINTENANCE busy-wizard-(?:close-control|cancel-control|window-close|confirmed-close)$' -or
                 $line -cmatch '^HUB_WINDOWS_BUSY_WIZARD_EXIT code=[12]$') { Write-Output $line }
+            if ($line -cmatch '^HUB_WINDOWS_BUSY_CLOSE sample=[1-6] parent=(?:enabled|unconfirmed) modal=(?:yes|no) close=(?:disabled|enabled|absent) cancel=(?:disabled|enabled|absent) system=(?:enabled|unconfirmed)$' -or $line -cmatch '^HUB_WINDOWS_REPAIR_WINDOWS sample=[1-7] dialogs=[0-9]{1,3} owned=(?:yes|no) primary=(?:none|enabled|disabled) button=(?:none|finish|close|repair|other) progress=(?:yes|no) review=(?:yes|no)$' -or $line -cmatch '^HUB_WINDOWS_REPAIR_FINISH_CONTROL id=(?:-1|[0-9]{1,5}) wizard=verified thread=verified$') { Write-Output $line }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_REPAIR_RESPONSE category=(?:busy-live|busy-became-active|review-state|registry-read|registry-write|registry-remove|process-census|owner-identity|powershell-timeout|privilege-timeout|owner-timeout|process-census-timeout|successor-timeout|registry-read-timeout|registry-write-timeout|registry-remove-timeout|native-process-census|native-registry-read|powershell-image|system-directory|standard-user|setup-channel|other|unavailable)$') { Write-Output $line }
             if ($line -cmatch '^HUB_ASSISTED_SETUP_CURRENT_FAILURE category=(?:registry-read|registry-write|registry-remove|process-census|owner-identity|powershell-timeout|privilege-timeout|owner-timeout|process-census-timeout|successor-timeout|registry-read-timeout|registry-write-timeout|registry-remove-timeout|native-process-census|native-registry-read|powershell-image|system-directory|standard-user|setup-channel|other|unavailable)$') {
                 Write-Output $line

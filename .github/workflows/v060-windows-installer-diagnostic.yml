@@ -3,7 +3,7 @@ name: Windows v0.6.0 exact f133128 CI Setup install and rollback diagnostic
 # Diagnostic only. Fresh hosted standard user and the frozen assisted Setup artifact.
 on:
     push:
-        branches: [ci/v060-windows-installed-f133128]
+        branches: [ci/v060-windows-maintenance-f133128-retake]
 
 permissions:
     contents: read
@@ -18,13 +18,13 @@ jobs:
         if: >-
             ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && github.ref ==
-            'refs/heads/ci/v060-windows-installed-f133128' && github.run_attempt == 1 }}
+            'refs/heads/ci/v060-windows-maintenance-f133128-retake' && github.run_attempt == 1 }}
         runs-on: windows-latest
         timeout-minutes: 37
         strategy:
             fail-fast: false
             matrix:
-                witness: [busy, repair, recovery]
+                witness: [busy, repair]
         defaults:
             run:
                 shell: pwsh
@@ -47,7 +47,7 @@ jobs:
               run: |
                   $ErrorActionPreference = 'Stop'
                   try {
-                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-installed-f133128' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
+                    if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-maintenance-f133128-retake' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Context' }
                     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Runner' }
                     if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -cnotmatch '^[0-9]+$') { throw 'Identity' }
                     foreach ($name in @('NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE','CL','_CL_','LINK','_LINK_','ELECTRON_BUILDER_NSIS_DIR')) { if (Test-Path ('Env:' + $name)) { throw 'Override' } }
@@ -61,7 +61,7 @@ jobs:
               with:
                   ref: ${{ github.sha }}
                   path: authority-compile-${{ github.run_id }}-${{ github.run_attempt }}/source
-                  fetch-depth: 9
+                  fetch-depth: 10
                   persist-credentials: false
                   clean: false
                   set-safe-directory: false
@@ -89,18 +89,18 @@ jobs:
                   set -Eeuo pipefail
                   test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
                   test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-                  test "$(git rev-parse HEAD^)" = 785ef79369f5471f0ca69238ba4e03d065697d02
-                  test "$(git rev-parse HEAD~8)" = b142a72c8a070d48d5cb54843488f6002d5b2471
-                  test "$(git rev-parse 'HEAD^1^{tree}')" = f8379f9fdbc1a8f090726065044bca2fe39913a7
-                  test "$(git rev-parse 'HEAD~8^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
+                  test "$(git rev-parse HEAD^)" = 14b013e89515db043eb1ef4d836fafba062d9b05
+                  test "$(git rev-parse HEAD~9)" = b142a72c8a070d48d5cb54843488f6002d5b2471
+                  test "$(git rev-parse 'HEAD^1^{tree}')" = 46c59b54cd36f6eb04f4fb9e6d0ea3ed948a75db
+                  test "$(git rev-parse 'HEAD~9^{tree}')" = 36d2459aed34694d4fc3881ec43f8fa7f7a232dc
                   test "$(git -C ../product rev-parse HEAD)" = "$HUB_WINDOWS_SETUP_COMMIT"
                   test "$(git -C ../product rev-parse 'HEAD^{tree}')" = "$HUB_WINDOWS_SETUP_TREE"
-                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/run.ps1 | sort) \
+                  diff -u <(printf '%s\n' .github/workflows/v060-windows-installer-diagnostic.yml tests/hosted-windows-setup/{install.cjs,maintenance.cc,run.ps1} | sort) \
                     <(git diff --name-only HEAD^ HEAD | sort)
                   while IFS= read -r file; do
                     test "$(git hash-object --no-filters -- "$file")" = "$(git rev-parse "HEAD:$file")"
                   done < <(git diff --name-only HEAD^ HEAD)
-                  test -z "$(git diff --name-only HEAD~8 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
+                  test -z "$(git diff --name-only HEAD~9 HEAD -- . ':!tests/hosted-windows-setup' ':!.github/workflows/v060-windows-installer-diagnostic.yml')"
                   for file in tests/hosted-windows-setup/*.cjs; do node --check "$file"; done
             - name: Parse all reviewed Setup scripts before compiling or building
               run: |
