@@ -286,7 +286,11 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
     for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
     return value >>> 0;
 });
+// The Node and browser paths use the same IEEE CRC-32, including the final XOR.
+const nodeCrc =
+    typeof process === 'undefined' ? undefined : process.getBuiltinModule?.('node:zlib')?.crc32;
 export function frameCrc(bytes: Uint8Array) {
+    if (nodeCrc) return nodeCrc(bytes).toString(16).padStart(8, '0');
     let value = 0xffffffff;
     for (let index = 0; index < bytes.length; index++)
         value = crcTable[(value ^ bytes[index]) & 255] ^ (value >>> 8);
@@ -570,7 +574,8 @@ export function base64Bytes(value: string) {
     if (
         typeof value !== 'string' ||
         value.length > Math.ceil(CAPTURE_STORAGE.frameBytes / 3) * 4 ||
-        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+        value.length % 4 !== 0 ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(value)
     )
         throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
     let bytes: Uint8Array;
@@ -587,7 +592,6 @@ export function base64Bytes(value: string) {
         }
     }
     // All decoders must pass the same strict syntax and canonical round trip.
-
     if (bytesBase64(bytes) !== value)
         throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
     return bytes;

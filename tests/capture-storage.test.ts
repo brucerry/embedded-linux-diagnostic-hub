@@ -798,3 +798,9 @@ test('Capture frame codecs preserve the exact view and verify canonical text', (
     ])
         assert.throws(() => base64Bytes(bad), CaptureStorageError);
 });
+
+test('frame CRC-32 matches the IEEE check vector and excludes bytes outside a view', () => {
+    const bytes = new TextEncoder().encode('x123456789y');
+    assert.equal(frameCrc(bytes.subarray(1, -1)), 'cbf43926');
+    assert.equal(frameCrc(new Uint8Array()), '00000000');
+});
