@@ -11,6 +11,8 @@ import {
     CaptureStorageError,
     captureHeader,
     frameCrc,
+    bytesBase64 as encodeFrame,
+    base64Bytes,
     type CaptureFrame,
     type CaptureHeader,
     type CaptureRepository,
@@ -760,4 +762,39 @@ test('CSV keeps equal columns for empty output and preserves quoted/newline meta
     assert.equal(enterRaw.capture.header.command, '');
     assert.equal(enterRaw.capture.header.requestBase64, 'DQ==');
     assert.equal(enterRaw.capture.header.execution.intent, 'send-enter');
+});
+
+test('Capture frame codecs preserve the exact view and verify canonical text', () => {
+    for (const length of [
+        0,
+        1,
+        2,
+        3,
+        255,
+        CAPTURE_STORAGE.frameBytes - 1,
+        CAPTURE_STORAGE.frameBytes,
+    ]) {
+        const raw = Uint8Array.from({ length: length + 20 }, (_, i) => i % 256);
+        const slice = raw.subarray(13, 13 + length);
+        const canonical = Buffer.from(slice).toString('base64');
+        assert.equal(encodeFrame(slice), canonical);
+        const read = base64Bytes(canonical);
+        assert.deepEqual(read, slice);
+        assert.equal(read.buffer.byteLength, length);
+        assert.equal(read.byteOffset, 0);
+    }
+    // Includes alternate encodings with nonzero unused bits that permissive
+    // decoders accept, and a syntactically valid but oversized final block.
+    for (const bad of [
+        'Zg',
+        'Zh==',
+        'Zm9=',
+        '-w==',
+        '/w==\\n',
+        ' /w==',
+        '**',
+        'AA==AA==',
+        Buffer.alloc(CAPTURE_STORAGE.frameBytes + 1).toString('base64'),
+    ])
+        assert.throws(() => base64Bytes(bad), CaptureStorageError);
 });
