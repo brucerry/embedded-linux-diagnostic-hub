@@ -1,0 +1,130 @@
+name: Repeat the native interruption and catalog reopen test on Apple Silicon
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-armreopen-d3c5a45
+permissions:
+    contents: read
+env:
+    CANDIDATE: d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3
+    HUB_MAC_ARCH: arm64
+jobs:
+    native:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: macos-15
+        timeout-minutes: 42
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  ref: d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: arm64
+                  app-dir: mac-arm64
+                  installer-observation-only: 'true'
+                  source-sha: d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name:
+                  Install the exact Mac package in disposable storage and select the process
+                  observer
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = '99442ff91e1052106948aff0f6ae7efc9fdb31fe'
+                  GITHUB_SHA="$CANDIDATE" node tests/macos-installer-smoke.mjs
+                  xcrun clang -Wall -Wextra -Werror -O2 scripts/ci/shipping-macos-processes.c -o "$RUNNER_TEMP/hub-process-table"
+            - name:
+                  Repeat interrupted captures and verify every auxiliary process exit on Apple
+                  Silicon
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export HUB_MACOS_SAMPLER="$RUNNER_TEMP/hub-process-table"
+                  test -f "$HUB_TEST_EXECUTABLE"
+                  for mode in forced normal;do
+                    export HUB_GC="$mode"
+                    flags=(--import tsx --input-type=module)
+                    if test "$mode" = forced;then flags+=(--expose-gc); fi
+                    node "${flags[@]}" - <<'TEST'
+                  import assert from 'node:assert/strict';
+                  import { realpath, mkdtemp } from 'node:fs/promises';
+                  import path from 'node:path';
+                  import { execFileSync } from 'node:child_process';
+                  import { createHash } from 'node:crypto';
+                  import { shippingHost } from './tests/fixtures/shipping-host.mts';
+                  import { processTable } from './tests/fixtures/shipping-processes.mts';
+                  import { stagedAssetHash } from './tests/fixtures/staged-workload.ts';
+                  import { planShippingCycle } from './scripts/lib/shipping-workload.mjs';
+                  import { replayOperations } from './scripts/lib/shipping-operations.mjs';
+
+                  const commit = execFileSync('git', ['rev-parse','HEAD'], { encoding:'utf8' }).trim();
+                  assert.equal(commit,process.env.CANDIDATE);
+                  assert.equal(process.platform,'darwin');
+                  assert.equal(process.arch,'arm64');
+                  const kind='darwin-arm64', mode=process.env.HUB_GC;
+                  assert.ok(['forced','normal'].includes(mode));
+                  assert.equal(typeof global.gc, mode==='forced'?'function':'undefined');
+                  const asset=path.resolve('release/Diagnostic-Hub-macos-arm64.zip');
+                  const {bytes,sha256}=await stagedAssetHash(asset);
+                  const directory=await realpath(await mkdtemp(path.join(process.env.TMPDIR,'native-check-')));
+                  const table=await processTable();
+                  let instance,anchor,exited,seen=new Set(),memberIds=new Set();
+                  const rows=[];
+                  function checkExit(x) {
+                    assert.deepEqual(x.exit,[0,null]);
+                    assert.ok(x.processes.history.length>0);
+                    assert.ok(x.processes.history.every(p=>p.state==='terminated'));
+                    assert.ok(Object.values(x.service.target.owners).every(v=>v===0));
+                    assert.equal(x.service.target.totals.closedChannels,x.service.target.totals.openedChannels);
+                    return x.processes.history.length;
+                  }
+                  try {
+                   instance=await shippingHost({kind,mode,asset,sha256,executable:process.env.HUB_TEST_EXECUTABLE,directory,sampled:true,read:table.read});
+                   for(const index of [100,23,63,23,63,23,63]) {
+                     const phase=index===100?'warmup':'measured',ordinal=index%100;
+                     const plan=planShippingCycle(kind,phase,ordinal);
+                     const actual=await instance.cycle(plan,step=>console.log('Reopen test',mode,index,step));
+                     const check=await instance.checkpoint();
+                     if (mode==='forced') {
+                       global.gc();
+                       await new Promise(r=>setImmediate(r));
+                       global.gc();
+                     }
+                     assert.equal(check.collection.mode,mode);
+                     assert.equal(check.collection.mainCollection,mode==='forced');
+                     assert.ok(Object.values(check.service.target.owners).every(v=>v===0));
+                     const work=JSON.parse(JSON.stringify(actual));
+                     anchor??=work.accounting.captures.find(r=>r.id===work.rearm.id);
+                     replayOperations({kind},work,phase,ordinal,anchor,seen);
+                     if (index===100) continue;
+                     const reopened=work.reopened;
+                     assert.equal(reopened.exits.length,3);
+                     const retired=reopened.exits.map(checkExit);
+                     for (const r of reopened.before) {
+                       assert.ok(!memberIds.has(r.id));memberIds.add(r.id);
+                     }
+                     rows.push({ordinal,retired,memberCount:reopened.before.length,verified:reopened.after.length,cleared:reopened.cleared.length,
+                        channels:check.service.target.totals.closedChannels,
+                        sha256:createHash('sha256').update(JSON.stringify(work)).digest('hex')});
+                   }
+                  } finally {
+                   try {if (instance) exited=await instance.close();}
+                   finally {await table.close();}
+                  }
+                  assert.equal(memberIds.size,24);
+                  assert.ok(Object.values(exited.targetExit.owners).every(v=>v===0));
+                  assert.deepEqual(await stagedAssetHash(asset),{bytes,sha256});
+                  console.log('Native reopen summary '+JSON.stringify({commit,kind,mode,sha256,bytes,rows,
+                   mainRetired:checkExit(exited.closed),releaseAcceptance:false}));
+                  TEST
+                  done
+                  git diff HEAD --exit-code
