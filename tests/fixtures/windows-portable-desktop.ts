@@ -135,6 +135,8 @@ export async function launchWindowsPortableDesktop(options: {
                 );
         await expect.poll(() => pages().length, { timeout: 15000 }).toBe(1);
         const [page] = pages();
+        await page.waitForLoadState('domcontentloaded', { timeout: 15000 });
+        assert.equal(page.url(), 'app://bundle/index.html');
         const marker = '__hubPortableProbe_' + randomUUID().replaceAll('-', '');
         await evaluate(
             ({ BrowserWindow }, key) =>

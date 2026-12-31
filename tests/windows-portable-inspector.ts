@@ -133,17 +133,49 @@ export async function portableInspectorEvaluate<T>(
             { once: true },
         );
         connection.addEventListener('message', (event) => {
+            let stage = 'size or wire type';
             try {
                 assert.ok(
                     typeof event.data === 'string' &&
                         Buffer.byteLength(event.data) <= maxResponseBytes,
                 );
+                stage = 'response encoding';
                 const value = JSON.parse(event.data);
                 if (value.id !== 1) return;
-                assert.ok(value.result && !value.error && !value.result.exceptionDetails);
+                stage = 'protocol response';
+                assert.ok(value.result && !value.error);
+                if (value.result.exceptionDetails) {
+                    // Report a fixed diagnostic only. Inspector responses can include
+                    // source, runtime paths and application data.
+                    const reason = value.result.exceptionDetails.exception?.description;
+                    stage =
+                        typeof reason === 'string' &&
+                        reason.startsWith('Error: Real native capture host has not settled.')
+                            ? 'capture store readiness'
+                            : typeof reason === 'string' &&
+                                reason.startsWith('ReferenceError: require is not defined')
+                              ? 'module initialization'
+                              : typeof reason === 'string' &&
+                                  reason.startsWith('Error: Native observer failed:')
+                                ? 'native observer'
+                                : 'runtime exception';
+                    throw Error();
+                }
+                stage = 'result shape';
+                assert.ok(
+                    value.result.result &&
+                        (value.result.result.type === 'undefined' ||
+                            Object.hasOwn(value.result.result, 'value')),
+                );
                 settle(null, value.result.result.value as T);
             } catch {
-                settle(Error('Windows portable inspector rejected the bounded evaluation.'));
+                settle(
+                    Error(
+                        'Windows portable inspector rejected the bounded evaluation at ' +
+                            stage +
+                            '.',
+                    ),
+                );
             }
         });
         connection.addEventListener(
@@ -188,9 +220,16 @@ export async function portableIdentity(
     // Before Electron applies package.json, getVersion can expose the four-part PE resource.
     // Wait for initialization, then require the exact selected application version.
     await expect
-        .poll(() => portableInspectorEvaluate<boolean>(url, 'require("electron").app.isReady()'), {
-            timeout: 10000,
-        })
+        .poll(
+            () =>
+                portableInspectorEvaluate<boolean>(
+                    url,
+                    'typeof require === "function" && require("electron")?.app?.isReady() === true',
+                ),
+            {
+                timeout: 10000,
+            },
+        )
         .toBe(true);
     const facts = await portableInspectorEvaluate<PortableIdentity>(url, identityExpression);
     assert.equal(facts.ready, true);
