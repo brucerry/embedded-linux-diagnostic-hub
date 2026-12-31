@@ -1,8 +1,8 @@
-name: Exercise the shipping Web ZIP against its shipping Gateway TAR
+name: Exercise stored Automation and viewer export on the shipping Web and Gateway pair
 
 on:
     push:
-        branches: [ci/v060-web-gateway-shipped-f133128]
+        branches: [ci/v060-web-stored-automation-f133128]
 
 permissions:
     contents: read
@@ -29,7 +29,7 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
             - uses: actions/setup-node@v7
               with:
@@ -38,8 +38,8 @@ jobs:
             - name: Bind the observer to the frozen source and install its dependencies
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
-                  test "$(git rev-parse HEAD^^{tree})" = "$CANDIDATE_TREE"
+                  test "$(git rev-parse HEAD~2)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD~2^{tree})" = "$CANDIDATE_TREE"
                   test -z "$(git status --porcelain --untracked-files=all)"
                   npm ci --ignore-scripts --no-audit --no-fund
                   npx --no-install playwright install --with-deps chromium firefox webkit
@@ -96,7 +96,7 @@ jobs:
                       printf 'HUB_STOCK_GATEWAY_ARCHIVE=%s\n' "$gateway"
                       printf 'HUB_STOCK_GATEWAY_SHA256=%s\n' "$(cut -d ' ' -f 1 "$gateway.sha256")"
                   } >> "$GITHUB_ENV"
-            - name: Verify browser SSH, capture, clock, terminal and closure in each GC mode
+            - name: Verify stored capture, viewer exports, SSH and retirement in each GC mode
               run: |
                   set -euo pipefail
                   evidence="$RUNNER_TEMP/web-gateway-evidence"
@@ -112,7 +112,11 @@ jobs:
                               or .gateway.archive.sha256 != $gateway or .gateway.runtime.gcMode != $mode
                               or .gateway.initial.forcedGcAcknowledged != ($mode == "forced")
                               or .gateway.disconnected.forcedGcAcknowledged != ($mode == "forced")
-                              or (.gcCheckpoints | length) != (if $mode == "forced" then 2 else 0 end)
+                              or (.gcCheckpoints | length) != (if $mode == "forced" then 3 else 0 end)
+                              or .gateway.storedAutomation.capture.exitCode != 7
+                              or (.gateway.storedAutomation.capture.sha256 | test("^[0-9a-f]{64}$") | not)
+                              or [.gateway.storedAutomation.viewerExports[].format] != ["SVG", "PNG", "PDF"]
+                              or any(.gateway.storedAutomation.viewerExports[]; .bytes <= 0 or (.sha256 | test("^[0-9a-f]{64}$") | not))
                               or .gateway.initial.socketCensus != .gateway.disconnected.socketCensus
                               or .gateway.closure.normalGatewayExit != true or .gateway.closure.sshFixtureClosed != true
                           ) then error("The staged browser and Gateway observation did not bind to both archives") else . end
@@ -123,7 +127,7 @@ jobs:
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() }}
               with:
-                  name: shipped-web-gateway-functions-f133128
+                  name: shipped-web-stored-automation-f133128
                   path: ${{ runner.temp }}/web-gateway-evidence/
                   if-no-files-found: error
                   retention-days: 14
