@@ -236,7 +236,7 @@ async function child(owner: ProductRunOwner) {
                     validateMemoryPolicy(policy, assessmentIdentity, context.scope.roles);
                     assessment = new MemoryAssessment(policy);
                 }
-                await emit('assessment-context', {
+                const assessmentData = {
                     context,
                     assessmentIdentity,
                     mode: enforce
@@ -244,7 +244,9 @@ async function child(owner: ProductRunOwner) {
                         : preflight
                           ? 'nonqualifying-preflight'
                           : 'unreviewed-product-calibration',
-                });
+                };
+                await durable(path.join(output, 'assessment.json'), assessmentData);
+                await emit('assessment-context', assessmentData);
             }
             validateSampleSeries(images, processes, kind);
             const { stateKey, diskRecords } = plan;

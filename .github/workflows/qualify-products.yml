@@ -1,0 +1,409 @@
+name: Review and enforce full-product retention on the frozen artifacts
+'on':
+    workflow_call:
+        inputs:
+            family:
+                required: true
+                type: string
+env:
+    HUB_CANDIDATE: ${{ github.sha }}
+    HUB_PRODUCT_FAMILY: ${{ inputs.family }}
+jobs:
+    plan:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && github.ref ==
+            'refs/tags/v0.6.0' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        outputs:
+            calibrate: ${{ steps.plan.outputs.calibrate }}
+            trials: ${{ steps.plan.outputs.trials }}
+            products: ${{ steps.plan.outputs.products }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Select fixed workloads and the two independent GC matrices
+              shell: bash
+              run: node scripts/ci/assemble-product.mjs plan
+              id: plan
+    calibrate:
+        name: Calibrate ${{ matrix.kind }} ${{ matrix.mode }} pair ${{ matrix.pair }}
+        needs:
+            - plan
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 120
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.plan.outputs.calibrate) }}
+            max-parallel: ${{ inputs.family == 'mac' && 5 || 15 }}
+        env:
+            HUB_SCOPE: ${{ matrix.kind }}
+            HUB_GC: ${{ matrix.mode }}
+            HUB_PURPOSE: calibration
+            HUB_PAIR: ${{ matrix.pair }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-lab-gateway
+                  path: release
+              if: contains(fromJSON('["chromium","webkit","firefox","gateway"]'), matrix.kind)
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+              if: matrix.kind == 'win32-x64'
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+              if: startsWith(matrix.kind, 'linux-')
+            - name: Read the frozen native Mac assets and their draft identities
+              shell: bash
+              run: node scripts/release-draft.mjs download
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              if: startsWith(matrix.kind, 'darwin-')
+            - name: Install the window manager and observation tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends fluxbox wmctrl xdotool xvfb xauth
+              if: runner.os == 'Linux'
+            - name: Install the observed browser and rebuild the exact ZIP member inventory
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  engine=$HUB_SCOPE
+                  if [ "$engine" = gateway ]; then engine=chromium; fi
+                  npx --no-install playwright install --with-deps "$engine"
+                  node scripts/build-portable-web.mjs
+              if: runner.os == 'Linux' && !startsWith(matrix.kind, 'linux-')
+            - name: Install the exact ZIP with its release helper
+              shell: bash
+              run: node tests/macos-installer-smoke.mjs
+              if: runner.os == 'macOS'
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Measure the shipped runtime and retire the entire observed process tree
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
+                  else
+                      bash scripts/ci/shipping-lab.sh
+                  fi
+            - name: Replay the complete checkpoint, coverage and process journals
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: shipping-cal-${{ matrix.kind }}-${{ matrix.mode }}-${{ matrix.pair }}
+                  path: validation/shipping
+                  if-no-files-found: error
+                  retention-days: 14
+    approve:
+        name: Review ${{ matrix.kind }}-${{ matrix.mode }}
+        needs:
+            - plan
+            - calibrate
+        runs-on: ubuntu-22.04
+        timeout-minutes: 212
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.plan.outputs.trials) }}
+        env:
+            HUB_SCOPE: ${{ matrix.kind }}
+            HUB_GC: ${{ matrix.mode }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-lab-gateway
+                  path: release
+              if: contains(fromJSON('["chromium","webkit","firefox","gateway"]'), matrix.kind)
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+              if: matrix.kind == 'win32-x64'
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+              if: startsWith(matrix.kind, 'linux-')
+            - name: Read the frozen native Mac assets and their draft identities
+              shell: bash
+              run: node scripts/release-draft.mjs download
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              if: startsWith(matrix.kind, 'darwin-')
+            - uses: actions/download-artifact@v4
+              with:
+                  pattern: shipping-cal-${{ matrix.kind }}-${{ matrix.mode }}-*
+                  path: validation/collected
+                  merge-multiple: false
+            - name: Replay the ten fresh hosted pairs and recheck GitHub service ownership
+              shell: bash
+              run: node scripts/ci/assemble-product.mjs prepare
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - uses: actions/upload-artifact@v4
+              if: success()
+              with:
+                  name: memory-review-${{ matrix.kind }}-${{ matrix.mode }}
+                  path: validation/reviewed
+                  if-no-files-found: error
+                  retention-days: 14
+            - name: Await an independent signature over the actual calibration and exact budgets
+              shell: bash
+              run:
+                  node scripts/ci/receive-review.mjs memory "$HUB_SCOPE-$HUB_GC"
+                  validation/reviewed/review-input.json validation/reviewed/approval.json
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Check the signed subject and derive only its authorized memory policy
+              shell: bash
+              run: node scripts/ci/assemble-product.mjs authorize
+            - uses: actions/upload-artifact@v4
+              if: success()
+              with:
+                  name: reviewed-${{ matrix.kind }}-${{ matrix.mode }}
+                  path: validation/reviewed
+                  if-no-files-found: error
+                  retention-days: 14
+    enforce:
+        name: Enforce ${{ matrix.kind }} ${{ matrix.mode }}
+        needs:
+            - plan
+            - approve
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 85
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.plan.outputs.trials) }}
+            max-parallel: ${{ inputs.family == 'mac' && 5 || 15 }}
+        env:
+            HUB_SCOPE: ${{ matrix.kind }}
+            HUB_GC: ${{ matrix.mode }}
+            HUB_PURPOSE: enforcement
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-lab-gateway
+                  path: release
+              if: contains(fromJSON('["chromium","webkit","firefox","gateway"]'), matrix.kind)
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+              if: matrix.kind == 'win32-x64'
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+              if: startsWith(matrix.kind, 'linux-')
+            - name: Read the frozen native Mac assets and their draft identities
+              shell: bash
+              run: node scripts/release-draft.mjs download
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              if: startsWith(matrix.kind, 'darwin-')
+            - uses: actions/download-artifact@v4
+              with:
+                  name: reviewed-${{ matrix.kind }}-${{ matrix.mode }}
+                  path: validation/reviewed
+            - name:
+                  Verify the signed budget, source, GC mode and staged packages before starting
+                  enforcement
+              shell: bash
+              run: node scripts/ci/assemble-product.mjs precheck
+            - name: Install the window manager and observation tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends fluxbox wmctrl xdotool xvfb xauth
+              if: runner.os == 'Linux'
+            - name: Install the observed browser and rebuild the exact ZIP member inventory
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  engine=$HUB_SCOPE
+                  if [ "$engine" = gateway ]; then engine=chromium; fi
+                  npx --no-install playwright install --with-deps "$engine"
+                  node scripts/build-portable-web.mjs
+              if: runner.os == 'Linux' && !startsWith(matrix.kind, 'linux-')
+            - name: Install the exact ZIP with its release helper
+              shell: bash
+              run: node tests/macos-installer-smoke.mjs
+              if: runner.os == 'macOS'
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Measure the shipped runtime and retire the entire observed process tree
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
+                  else
+                      bash scripts/ci/shipping-lab.sh
+                  fi
+            - name: Replay the complete checkpoint, coverage and process journals
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: shipping-enforce-${{ matrix.kind }}-${{ matrix.mode }}
+                  path: validation/shipping
+                  if-no-files-found: error
+                  retention-days: 14
+    seal:
+        name: Verify all staged product evidence for ${{ matrix.lane }}
+        needs:
+            - plan
+            - enforce
+        runs-on: ubuntu-22.04
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.plan.outputs.products) }}
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-lab-gateway
+                  path: release
+              if: matrix.lane == 'web' || matrix.lane == 'gateway'
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+              if: matrix.lane == 'win32-x64'
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+              if: startsWith(matrix.lane, 'linux-')
+            - name: Read the frozen native Mac assets and their draft identities
+              shell: bash
+              run: node scripts/release-draft.mjs download
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              if: startsWith(matrix.lane, 'darwin-')
+            - uses: actions/download-artifact@v4
+              with:
+                  pattern: '@(shipping-cal|shipping-enforce|reviewed)-${{ matrix.pattern }}-*'
+                  path: validation/collected
+                  merge-multiple: false
+            - uses: actions/download-artifact@v4
+              with:
+                  name: shipping-web-build
+                  path: validation/collected/shipping-web-build
+              if: matrix.lane == 'web'
+            - name: Reconstruct the receipt from all reviewed pairs and held product runs
+              shell: bash
+              run: node scripts/ci/assemble-product.mjs seal "$LANE"
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - uses: actions/upload-artifact@v4
+              if: success()
+              with:
+                  name: artifact-qualification-${{ matrix.lane }}
+                  path: validation/product-seal
+                  if-no-files-found: error
+                  retention-days: 14

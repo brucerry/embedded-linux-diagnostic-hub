@@ -9,6 +9,7 @@ import { includesWindowsSetup, LINUX_ARCHIVE, LINUX_ASSET } from './lib/release-
 import { observeLinuxAppImagePayload } from './lib/linux-appimage-payload.mjs';
 import { assertPublishedLinuxMetadataMode } from './lib/linux-build-record.mjs';
 import { WINDOWS_SETUP_ASSET } from './lib/windows-setup-release.mjs';
+import { liveJobs } from './ci/shipping-service.mjs';
 import { createCaseLogLifecycle } from './lib/case-log-lifecycle.mjs';
 import { readBoundedReceiptBytes } from './lib/bounded-receipt-json.mjs';
 import {
@@ -196,8 +197,34 @@ async function runCase(id, command, env, directory, evidence, cases) {
         evidence: [{ path: record.name, bytes: record.bytes, sha256: record.sha256 }],
     });
 }
-async function verifyProducers(selected) {
+// Product consumers with no token replay the independently signed service projection.
+// Publication re-reads live Jobs and Artifacts as well, before each draft write boundary.
+let currentService;
+function productService(selected) {
+    if (mode === 'verify') {
+        assert.equal(process.env.GITHUB_ACTIONS, 'true');
+        assert.ok(
+            process.env.GH_TOKEN,
+            'Authenticated service replay is required before publishing.',
+        );
+        return (currentService ??= liveJobs(selected));
+    }
+}
+async function productBinding(selected, receipt, lane) {
+    const draft =
+        lane.platform === 'darwin'
+            ? await readBoundedJSON(path.resolve('validation/draft-assets.json'), 16384)
+            : [];
+    return { applications: receipt.applications, draft, service: productService(selected) };
+}
+async function verifyProducers(context) {
     for (const scope of ['web', 'gateway']) {
+        const companions = await Promise.all(
+            producerFiles(version, scope === 'web' ? 'gateway' : 'web').map((name) =>
+                hashFile(path.join(release, name), name),
+            ),
+        );
+        const selected = { ...context, companions, service: productService(context) };
         const receipt = await readBoundedJSON(path.join(output, scope + '.json'));
         const expected = await Promise.all(
             producerFiles(version, scope).map((name) => hashFile(path.join(release, name), name)),
@@ -465,6 +492,7 @@ if (mode === 'build-setup') {
                 ...selected,
                 scope: 'desktop-' + lane.id,
                 artifacts: receipt.artifacts,
+                ...(await productBinding(selected, receipt, lane)),
             });
             const productDestination = path.join(directory, 'product');
             await mkdir(productDestination, { recursive: true });
@@ -531,6 +559,7 @@ if (mode === 'build-setup') {
                 ...selected,
                 scope: 'desktop-' + lane.id,
                 artifacts: receipt.artifacts,
+                ...(await productBinding(selected, receipt, lane)),
             });
         }
     }

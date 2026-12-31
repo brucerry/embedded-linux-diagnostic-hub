@@ -105,6 +105,7 @@ function reportObservation(bytes, replayed) {
     return {
         nonce: cl.job.nonce,
         hardware: replayed.binding.hardware,
+        assessment: reviewSubject(bytes.assessment),
         timeline: reviewSubject(bytes.timeline),
         closure: reviewSubject(bytes.closure),
         assessmentIdentity,
@@ -180,6 +181,7 @@ export function checkHostedJob(job, selection, pair, duration) {
 }
 export async function readObservation(read, directory) {
     return {
+        assessment: await read(directory + '/assessment.json', 1024 ** 2),
         timeline: await read(directory + '/timeline.jsonl', maxTimeline),
         closure: await read(directory + '/closure.json', 1024 ** 2),
     };

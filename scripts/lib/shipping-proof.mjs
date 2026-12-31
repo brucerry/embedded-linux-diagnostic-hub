@@ -147,6 +147,10 @@ export function validateBinding(b, expected, source) {
 
 export async function readShippingPair(directory) {
     return {
+        assessment: await readBoundedReceiptBytes(
+            path.join(directory, 'assessment.json'),
+            1024 ** 2,
+        ),
         timeline: await readBoundedReceiptBytes(
             path.join(directory, 'timeline.jsonl'),
             maxTimeline,
@@ -261,6 +265,10 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
     );
     const assessmentIdentity = digest(context);
     const assessment = journal.take('assessment-context');
+    assert.ok(
+        canonicalRecord(assessment).equals(bytes.assessment),
+        'Independently retained assessment record differs from its original journal.',
+    );
     assert.deepEqual(assessment, {
         context,
         assessmentIdentity,

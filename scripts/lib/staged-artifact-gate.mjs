@@ -13,6 +13,7 @@ import {
 import { WINDOWS_SETUP_ASSET, windowsSetupInfoName } from './windows-setup-release.mjs';
 import { readBoundedJSON, readBoundedReceiptBytes } from './bounded-receipt-json.mjs';
 import { replayReviewedInstaller, safeEvidencePath } from './installer-proof.mjs';
+import { replayProductProof, shippingContract } from './shipping-product.mjs';
 import { consumeFinalWebStartupEvidence } from './final-web-startup-evidence.mjs';
 import { validateStagedGCModes, consumeStagedGCEvidence } from './product-soak-contract.mjs';
 import {
@@ -192,11 +193,9 @@ export function validateProducerReceipt(receipt, expected) {
 }
 /**
  * Publication boundary, unlike the summary-only schema validator above.
- * Retention authenticates bytes, not the claims made about those bytes. There is
- * currently no authoritative final-artifact product evidence contract to consume:
- * the harness policy/JSONL soak formats do not bind final artifacts/run/profile or
- * durable parent closure, and a policy's assessment identity is GC-specific.
- * Keep publication blocked until real producers and their reviewed schemas exist.
+ * Retain the per-mode GC consumer. Additionally reconstruct every calibration pair,
+ * signed policy, stock process scope, worker journal and normal parent closure.
+ * Summary-only legacy receipts carry no authority.
  */
 export async function verifyProducerEvidence(root, receipt, expected) {
     validateProducerReceipt(receipt, expected);
@@ -225,7 +224,7 @@ export async function verifyProducerEvidence(root, receipt, expected) {
         );
         assert.equal(paths.size, 1, 'Missing or ambiguous retained ' + role + ' evidence.');
     }
-    if (expected.scope === 'web') {
+    if (expected.scope === 'web' && receipt.shipping?.contract !== shippingContract) {
         const base = await realpath(root);
         await consumeFinalWebStartupEvidence(receipt, expected, async (relative, maximum) => {
             const file = path.join(base, relative);
@@ -239,12 +238,17 @@ export async function verifyProducerEvidence(root, receipt, expected) {
         assert.equal(await realpath(file), file, 'Aliased retained GC evidence path.');
         return readBoundedReceiptBytes(file, maximum);
     });
-    throw Error(
-        'Full-product evidence blocked: authoritative final-artifact policy/runtime/soak/loader ' +
-            'receipt schemas and producers are not implemented. Retained hashes and summary passes ' +
-            'cannot establish reviewed policies for both GC modes, exact source/artifact/runtime/profile ' +
-            'identity, measured results, normal exit or cleanup.',
+    assert.equal(
+        receipt.shipping?.contract,
+        shippingContract,
+        'Full-product evidence blocked: authoritative final-artifact observations and independent policy reviews are required.',
     );
+    const read = async (relative, maximum) => {
+        const file = path.join(gcBase, safeEvidencePath(relative));
+        assert.equal(await realpath(file), file, 'Aliased product evidence path.');
+        return readBoundedReceiptBytes(file, maximum);
+    };
+    return replayProductProof(receipt, expected, read);
 }
 function sameContext(actual, expected) {
     for (const key of ['version', 'sourceCommit', 'sourceTree'])

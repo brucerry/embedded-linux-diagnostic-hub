@@ -3,26 +3,49 @@ name: Verify website and gateway
 on:
     workflow_call:
 
-permissions:
-    contents: read
-
+# Inherit the caller's read-only token. Only the release caller needs Actions
+# metadata to authenticate the observer of the exact publication archive.
 jobs:
     build:
-        runs-on: ubuntu-latest
-        timeout-minutes: 50
+        runs-on: ubuntu-22.04
+        timeout-minutes: 95
         steps:
             - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
             - uses: actions/setup-node@v7
               with:
-                  node-version: '24'
+                  node-version: '24.22.2'
                   cache: npm
             - run: npm ci --ignore-scripts
               env:
                   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-            - run: npm run verify
+            - name: Produce the stock Web ZIP from the full committed tree
+              if: github.ref == 'refs/tags/v0.6.0'
+              run: node scripts/ci/ship-web.mjs build
             - run: npx playwright install --with-deps chromium firefox webkit
+            - name: Select the stock Web ZIP from the current hosted job
+              if: github.ref == 'refs/tags/v0.6.0'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: node scripts/ci/ship-web.mjs select
+            - name: Require final ZIP startup and wait-only namespace retirement
+              if: github.ref == 'refs/tags/v0.6.0'
+              run: bash scripts/ci/ship-web-startup.sh
+            - uses: actions/upload-artifact@v4
+              if: github.ref == 'refs/tags/v0.6.0'
+              with:
+                  name: shipping-web-build
+                  path: |
+                      validation/stock-web/*.json
+                      validation/stock-web/*.zip
+                      validation/stock-web/*.sha256
+                  if-no-files-found: error
+            - run: npm run verify
             - run: npm run test:e2e
             - run: npm run test:portability
+              env:
+                  HUB_OWNED_WEB_BUILD: ${{ github.ref == 'refs/tags/v0.6.0' && '1' || '0' }}
             - name: Repeat the shipped ZIP functional checks with forced browser GC
               run: npx --no-install playwright test --config playwright.portability.config.ts
               env:
