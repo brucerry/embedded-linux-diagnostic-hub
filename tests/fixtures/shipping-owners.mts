@@ -8,6 +8,7 @@ import { aggregateNativeResourceCounts } from './memory-product-aggregate-contra
 import type { ShippingConnections } from './shipping-cycle.mts';
 
 async function sizeOf(directory: string) {
+    let databases = 0;
     let count = 0,
         bytes = 0;
     async function visit(root: string) {
@@ -26,17 +27,30 @@ async function sizeOf(directory: string) {
                 continue;
             }
             assert.ok(entry.isFile());
-            bytes += (await fs.stat(file)).size;
+            const info = await fs.lstat(file);
+            assert.ok(info.isFile() && info.nlink === 1);
+            bytes += info.size;
+            if (entry.name === 'IndexedDB.sqlite3' && info.size > 0) databases++;
         }
     }
     await visit(directory);
-    return bytes;
+    return { bytes, databases, count };
 }
 
-export async function shippingDisk(page: Page, profile?: string) {
+export async function shippingDisk(page: Page, profile?: string, persistentWebKit = false) {
+    const census = profile ? await sizeOf(profile) : null;
+    const origin = persistentWebKit
+        ? await page.evaluate(() => window.memoryProduct.storageUsage())
+        : null;
+    if (persistentWebKit) {
+        assert.ok(census && census.databases > 0);
+        assert.ok(origin && Number.isSafeInteger(origin.usageBytes) && origin.usageBytes! > 0);
+    }
     const value = profile
         ? {
-              usageBytes: await sizeOf(profile),
+              usageBytes: census!.bytes,
+              profileFiles: census!.count,
+              ...(persistentWebKit ? { origin, databases: census!.databases } : {}),
               quotaBytes: null,
               precision: 'private user profile, logical file bytes',
           }
@@ -139,7 +153,10 @@ export async function idleRenderer(page: Page, native: boolean) {
         const { mounted, transient, listeners, uncertainties, replaced } = row.resources;
         assert.deepEqual(uncertainties, []);
         assert.deepEqual(replaced, []);
-        if (Object.keys(transient).length && performance.now() < end) {
+        if (
+            (Object.keys(transient).length || row.owners.pin || row.owners.rpc) &&
+            performance.now() < end
+        ) {
             await wait(180);
             continue;
         }

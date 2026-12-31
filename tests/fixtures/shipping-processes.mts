@@ -133,9 +133,12 @@ export async function monitorPids(
         }));
     await inspect();
     const loop = (async () => {
+        // Measure each cadence from the prior sampling start, including the
+        // time spent reading CIM/ps. Never queue a concurrent or catch-up read.
         while (open) {
+            const began = performance.now();
             if (collect) await inspect();
-            await wait(250);
+            await wait(Math.max(1, 250 - (performance.now() - began)));
         }
     })().catch((e) => {
         failure = e;

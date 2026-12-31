@@ -254,6 +254,22 @@ export async function exerciseProductSerial(
     await disconnectProductSerial(page);
     coverage.push('connect-disconnect');
     await expect(flowOf(page).locator('.automation-results')).toHaveAttribute('aria-busy', 'false');
+    // A disconnect can queue the next catalog refresh before React marks the
+    // table busy. Join the real repository reservation or bridge RPC as well.
+    await expect
+        .poll(
+            async () =>
+                page.evaluate(() => {
+                    const { owners } = window.memoryProduct.ownership();
+                    return (
+                        Object.values(owners).every((value) => value === 0) &&
+                        document.querySelector('.automation-results')?.getAttribute('aria-busy') ===
+                            'false'
+                    );
+                }),
+            { timeout: 6000, intervals: [60, 100, 200] },
+        )
+        .toBe(true);
     const ownership = await page.evaluate(() => window.memoryProduct.ownership());
     for (const [kind, count] of Object.entries(ownership.owners))
         assert.equal(count, 0, `Product ${kind} remains: ${JSON.stringify(ownership)}`);
