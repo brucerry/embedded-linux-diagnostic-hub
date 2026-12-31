@@ -47,8 +47,7 @@ import {
 import { _electron, expect } from '@playwright/test';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
-import { UpdateReports } from '../../electron/update-reports.ts';
-import { demoSnapshot } from '../../tests/fixtures/snapshots.ts';
+import { seedSavedProfile } from './linux-saved-profile-fixture.mts';
 import type {} from '../../shared/types.ts';
 
 const digest = (bytes: Buffer) => ({
@@ -664,6 +663,55 @@ async function main() {
     const marker = path.join(profile, 'keep');
     await writeFile(marker, 'profile sentinel', { flag: 'wx', mode: 0o600 });
     const profileBefore = digest(await readFile(marker));
+    const profilePaths = await seedSavedProfile(profile);
+    const profileFiles = async () => ({
+        knownHosts: await artifactDigest(profilePaths.knownHosts),
+        updateReport: await artifactDigest(profilePaths.updateReport),
+    });
+    const profileFilesBefore = await profileFiles();
+    async function readProfileContents() {
+        const data = {
+            knownHosts: await readBoundedReceiptBytes(profilePaths.knownHosts, 64 * 1024),
+            updateReport: await readBoundedReceiptBytes(profilePaths.updateReport, 512 * 1024),
+        };
+        assert.deepEqual(
+            { knownHosts: digest(data.knownHosts), updateReport: digest(data.updateReport) },
+            profileFilesBefore,
+        );
+        return data;
+    }
+    const beforeProfileBytes = await readProfileContents();
+    async function retainProfilePreservation(
+        operation: 'repair' | 'update',
+        successorArchive: { name: string; bytes: number; sha256: string },
+        newTransactionId: string,
+    ) {
+        const afterProfileBytes = await readProfileContents();
+        const retained = path.join(evidenceRoot, 'maintenance-profile-data');
+        await mkdir(retained, { mode: 0o700 });
+        const records = [];
+        for (const role of ['knownHosts', 'updateReport'] as const) {
+            assert.ok(beforeProfileBytes[role].equals(afterProfileBytes[role]));
+            for (const [phase, bytes] of [
+                ['before', beforeProfileBytes[role]],
+                ['after', afterProfileBytes[role]],
+            ] as const) {
+                const name = phase + '-' + role + '.json';
+                await writeFile(path.join(retained, name), bytes, { flag: 'wx', mode: 0o600 });
+                records.push({ phase, role, name, ...digest(bytes) });
+            }
+        }
+        await writeFile(path.join(retained, 'observation.json'), JSON.stringify({
+            schemaVersion: 1,
+            kind: 'native-linux-folder-maintenance-profile-preservation',
+            sourceCommit, sourceTree, runId, runAttempt, operation,
+            installationId: owner.installationId,
+            priorTransaction: owner.transactionId,
+            successorTransaction: newTransactionId,
+            prior: archiveInput, successor: successorArchive, records,
+            releaseAcceptance: false,
+        }) + '\n', { flag: 'wx', mode: 0o600 });
+    }
     if (updateOnly) {
         const choice = path.resolve('release', asset);
         const next = await prepareInput(choice, stockVersion, 'successor');
@@ -909,6 +957,7 @@ async function main() {
             }) + '\n',
             { flag: 'wx', mode: 0o600 },
         );
+        await retainProfilePreservation('update', finalArchive, newOwner.transactionId);
         process.stdout.write('PACKAGED_DISTINCT_SYNTHETIC_PREDECESSOR_UPDATE_OBSERVED\n');
         return;
     }
@@ -1017,6 +1066,7 @@ async function main() {
                 profileSentinelAfter: await artifactDigest(marker),
             },
         });
+        await retainProfilePreservation('repair', archiveInput, newOwner.transactionId);
         return; // Distinct fixture: no damage, cleanup, Finalize, or app launch is claimed.
     }
     if (recoveryOnly) {
@@ -1095,24 +1145,6 @@ async function main() {
     }
     // Real installed launch with only loopback in the runner-owned network namespace.
     const devices = await requireOfflineNetwork();
-    const knownHosts = path.join(profile, 'known-hosts.json');
-    await writeFile(
-        knownHosts,
-        JSON.stringify({ 'example.invalid:22': 'SHA256:' + 'A'.repeat(43) }),
-        {
-            flag: 'wx',
-            mode: 0o600,
-        },
-    );
-    const reports = path.join(profile, 'update-reports');
-    const backup = await new UpdateReports(reports).save('preserve', demoSnapshot());
-    assert.ok(backup);
-    const updateReport = path.join(reports, 'report-' + backup.id + '.json');
-    const profileFiles = async () => ({
-        knownHosts: await artifactDigest(knownHosts),
-        updateReport: await artifactDigest(updateReport),
-    });
-    const profileFilesBefore = await profileFiles();
     process.stdout.write('PACKAGED_OFFLINE_SANDBOX_LAUNCH_START\n');
     const { desktop, closed } = await launchInstalledFolder(home, installed);
     let busy: Record<string, unknown> | undefined;
