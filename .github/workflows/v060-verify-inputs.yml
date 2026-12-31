@@ -1,0 +1,118 @@
+name: Verify archive readback and native process sampling
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-inspection-*
+permissions:
+    contents: read
+    actions: read
+env:
+    HUB_CANDIDATE: ${{ github.sha }}
+jobs:
+    darwin:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 6
+        strategy:
+            matrix:
+                os:
+                    - macos-15
+                    - macos-15-intel
+            fail-fast: false
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Check idle PID creation and OS sample stability
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  export HUB_MACOS_SAMPLER="$RUNNER_TEMP/hub-process-table"
+                  xcrun clang -Wall -Wextra -Werror -O2 scripts/ci/shipping-macos-processes.c -o "$HUB_MACOS_SAMPLER"
+                  node --import tsx tests/check-shipping-sampler.mts
+                  node --import tsx --input-type=module <<'JS'
+                  import {processTable,monitorPids} from './tests/fixtures/shipping-processes.mts';
+                  import {spawn} from 'node:child_process';
+                  import {once} from 'node:events';
+                  import assert from 'node:assert/strict';
+                  const table=await processTable();
+                  try{
+                  const cp=spawn(process.execPath,['-e','setTimeout(()=>{},3500)'],{stdio:'ignore'});
+                  const closed=once(cp,'close');
+                  const monitor=await monitorPids([cp.pid],table.read,true);
+                  const seen=new Set();
+                  while(cp.exitCode===null) {
+                    const r=await monitor.inspect();
+                    if(r[0].state==='running'){assert.ok(r[0].rssBytes);seen.add(r[0].created)}
+                    await new Promise(resolve=>setTimeout(resolve,150));
+                  }
+                  assert.equal(seen.size,1);
+                  monitor.shutdown();
+                  assert.deepEqual(await closed,[0,null]);
+                  const retired=await monitor.join();
+                  console.log(retired);
+                  }finally{await table.close()}
+                  JS
+    archive:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 6
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  github-token: ${{ github.token }}
+                  run-id: 52975434221
+                  name: shipping-web-build
+                  path: validation/inputs/shipping-web-build
+            - name: Verify original archived ZIP and every file from the same diagnostic build
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import {heldArchive,expectedMembers} from './scripts/ci/shipping-archives.mjs';
+                  import {installerReader} from './scripts/lib/installer-proof.mjs';
+                  import {execFileSync} from 'node:child_process';
+                  import assert from 'node:assert/strict';
+                  const record=JSON.parse(execFileSync('gh',['api','repos/brucerry/embedded-linux-diagnostic-hub/actions/artifacts/18334017060'],{encoding:'utf8'}));
+                  assert.equal(record.workflow_run.id,52975434221);
+                  assert.equal(record.name,'shipping-web-build');
+                  const raw=await installerReader('validation/inputs');
+                  const verify=await heldArchive(raw,{...record,id:String(record.id),bytes:record.size_in_bytes},'web');
+                  for(const [name,max] of expectedMembers('web')) await verify(name,max);
+                  console.log('Verified original archive',record.id,record.digest);
+                  JS
+              env:
+                  GH_TOKEN: ${{ github.token }}
