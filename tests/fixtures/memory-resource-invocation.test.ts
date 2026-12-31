@@ -1,3 +1,4 @@
+import { componentProtocol, validateFastIdentity } from './memory-fast-identity';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
@@ -263,6 +264,13 @@ test('runtime inspection uses actual fast/soak Node flags without a product driv
     }
 });
 
+test('Scale observations retain their own full deadline and cannot be reviewed as fast', () => {
+    const scale = { ...mockFastIdentity(), protocol: componentProtocol('scale') };
+    assert.equal(scale.protocol.totalChildMs, 900000);
+    validateFastIdentity(scale, 'scale');
+    assert.throws(() => validateFastIdentity(scale, 'fast'), /deadline changed/);
+    assert.throws(() => validateFastIdentity(mockFastIdentity(), 'scale'), /deadline changed/);
+});
 test('actual calibration orchestration forwards fast/scale to twenty serialized mock runs and leaves review/ceilings unset', async () => {
     for (const profile of ['fast', 'scale']) {
         const file = path.resolve('tests/fixtures/memory-resource-calibrate.ts');
@@ -355,6 +363,7 @@ test('actual calibration orchestration forwards fast/scale to twenty serialized 
                                     contractSHA256: sha256(
                                         JSON.stringify({
                                             ...mockFastIdentity(),
+                                            protocol: componentProtocol(profile),
                                             observer: latest.includes('--no-sampler=1')
                                                 ? 'disabled'
                                                 : 'sampled',
@@ -388,6 +397,7 @@ test('actual calibration orchestration forwards fast/scale to twenty serialized 
                                     gcMode: 'forced-diagnostic',
                                     contract: {
                                         ...mockFastIdentity(),
+                                        protocol: componentProtocol(profile),
                                         observer: latest.includes('--no-sampler=1')
                                             ? 'disabled'
                                             : 'sampled',

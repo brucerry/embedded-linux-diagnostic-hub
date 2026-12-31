@@ -52,7 +52,13 @@ async function configForRun() {
         observerMode,
         gcMode: 'forced-diagnostic',
         gc: 'forced diagnostic plus unforced checkpoints',
-        contract: await fastIdentity(root, observerMode, await sshQualificationProfile()),
+        contract: await fastIdentity(
+            root,
+            observerMode,
+            await sshQualificationProfile(),
+            process.execArgv,
+            profileName,
+        ),
     };
 }
 
