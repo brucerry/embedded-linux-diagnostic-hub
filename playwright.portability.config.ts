@@ -16,8 +16,8 @@ export default defineConfig({
             {
                 outputFile:
                     process.env.HUB_WEB_GC_MODE === 'forced'
-                        ? 'test-results/web-portability-forced.json'
-                        : 'test-results/web-portability.json',
+                        ? 'validation/web-portability/forced.json'
+                        : 'validation/web-portability/normal.json',
             },
         ],
     ],
