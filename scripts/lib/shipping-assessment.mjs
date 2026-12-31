@@ -215,7 +215,7 @@ export function assessmentContext(binding) {
     };
 }
 
-export function validateSampleSeries(images, processes) {
+export function validateSampleSeries(images, processes, kind) {
     assert.deepEqual(
         processes.map(keyOf).sort(),
         images.map(keyOf).sort(),
@@ -226,8 +226,23 @@ export function validateSampleSeries(images, processes) {
         validateProcessSample(p);
         assert.equal(p.state, 'running');
         assert.ok(p.rssBytes > 0);
-        if (['controller-target', 'gateway', 'electron-main'].includes(p.role))
-            assert.ok(memoryMetrics.every((name) => p[name] !== null));
+        const required = ['controller-target', 'gateway', 'electron-main'].includes(p.role)
+            ? memoryMetrics
+            : p.role === 'renderer' && kind !== 'webkit' && kind !== 'firefox'
+              ? ['heapUsedBytes', 'rssBytes']
+              : ['rssBytes'];
+        assert.deepEqual(
+            memoryMetrics.filter((name) => p[name] !== null),
+            required,
+            'Retained metric support changed for ' + p.role,
+        );
+        if (required.length < memoryMetrics.length)
+            assert.ok(
+                p.unsupported.length &&
+                    p.unsupported.every(
+                        (reason) => typeof reason === 'string' && reason.trim().length > 0,
+                    ),
+            );
     }
 }
 
@@ -235,7 +250,17 @@ export function validateSampleSeries(images, processes) {
 // never marks a policy reviewed. The independent policy replay uses MemoryAssessment.
 export function calibrationStatistics(checkpoints) {
     const groups = new Map();
+    const counts = { 'constant/1': [6, 50], 'growing/2': [3, 25], 'growing/3': [3, 25] };
+    const support = new Map();
+    const expected = checkpoints[0].processes.map(keyOf).sort();
+    assert.equal(checkpoints.length, phaseCount.warmup + phaseCount.measured);
     for (const row of checkpoints) {
+        assert.deepEqual(row.processes.map(keyOf).sort(), expected);
+        for (const p of row.processes) {
+            const available = memoryMetrics.filter((m) => p[m] !== null);
+            if (!support.has(p.role)) support.set(p.role, available);
+            assert.deepEqual(available, support.get(p.role), 'Incomplete metric series');
+        }
         for (const p of row.processes)
             for (const metric of memoryMetrics) {
                 if (p[metric] === null) continue;
@@ -248,7 +273,11 @@ export function calibrationStatistics(checkpoints) {
     }
     assert.ok(groups.size > 0 && groups.size <= 1024);
     return [...groups.values()].map(({ key, role, metric, warmup, measured }) => {
-        assert.ok(warmup.length >= 3 && measured.length >= 3);
+        assert.deepEqual(
+            [warmup.length, measured.length],
+            counts[JSON.parse(key)[0]],
+            'Incomplete matched-state checkpoint counts',
+        );
         const baseline = median(warmup.slice(-3)),
             n = measured.length,
             mean = (n - 1) / 2;

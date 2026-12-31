@@ -56,7 +56,9 @@ test(
         const stdout = execFileSync('/bin/sh', ['-c', PROCESS_COMMAND], {
             encoding: 'utf8',
             timeout: 12000,
-            maxBuffer: 262144,
+            // Capture every procfs row on busy build hosts, including completed
+            // processes still awaiting their parent. Keep the test bounded.
+            maxBuffer: 2 * 1024 ** 2,
         });
         const parsed = processResources(result(stdout))!;
         assert(parsed.totalTicks! > 0);

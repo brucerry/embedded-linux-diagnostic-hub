@@ -240,6 +240,22 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
     assert.equal(start.controller, cl.outcome.pid);
     const binding = start.binding;
     const context = validateBinding(binding, expected, source);
+    {
+        assert.ok(expected.hosted);
+        assert.deepEqual(cl.hosted, expected.hosted);
+        assert.deepEqual(binding.hosted, expected.hosted);
+        const { hardware, system } = binding;
+        assert.equal(system.environment, 'github-hosted');
+        assert.match(system.revision, /^[a-zA-Z0-9._-]{4,100}$/);
+        count(system.logicalProcessors, 1, 512);
+        count(system.memoryGiB, 1, 1024);
+        count(hardware.memory, 1024 ** 3);
+        assert.equal(Math.round(hardware.memory / 1024 ** 3), system.memoryGiB);
+        assert.ok(
+            hardware.cpu.length > 0 &&
+                hardware.cpu.every((v) => typeof v === 'string' && v.length > 0 && v.length <= 256),
+        );
+    }
     assert.ok(
         binding.images.some((p) => p.pid === start.controller && p.role === 'controller-target'),
     );
@@ -305,7 +321,7 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
             anchor: anchor.id,
             committedBytes: plan.diskBytes,
         });
-        validateSampleSeries(binding.images, row.processes);
+        validateSampleSeries(binding.images, row.processes, kind);
         const facts = checkQuiescence(quiescence, row, binding, baseline);
         baseline ??= facts;
         checks.push(row);
