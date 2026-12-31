@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import type {} from './memory-product-app';
@@ -92,6 +93,7 @@ export async function exerciseProductViewer(page: Page, nativeDownload?: Product
     );
     coverage.push('viewer-reduced-motion');
     let exportedBytes = 0;
+    const files: { format: string; bytes: number; sha256: string }[] = [];
     for (const format of ['SVG', 'PNG', 'PDF']) {
         const action = () =>
             dialog.getByRole('button', { name: 'Export ' + format, exact: true }).click();
@@ -117,6 +119,11 @@ export async function exerciseProductViewer(page: Page, nativeDownload?: Product
         if (format === 'PDF') assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
         if (format === 'PNG')
             assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+        files.push({
+            format,
+            bytes: bytes.length,
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+        });
         exportedBytes += bytes.length;
         await expect(dialog.getByRole('status', { name: 'Flow export status' })).toContainText(
             format + ' exported',
@@ -127,7 +134,7 @@ export async function exerciseProductViewer(page: Page, nativeDownload?: Product
     await expect(dialog).not.toBeVisible();
     // Real navigation unmounts the entire viewer subtree; its own effect performs disposal.
     coverage.push('viewer-unmount');
-    return { coverage, exportedBytes };
+    return { coverage, exportedBytes, files };
 }
 
 /** Bounded development cycle through actual product UI; receipts are case-specific. */
@@ -143,6 +150,8 @@ export async function exerciseProductSerial(
     },
 ) {
     const coverage: string[] = [];
+    const operations: Record<string, unknown>[] = [];
+    let viewerFiles: Awaited<ReturnType<typeof exerciseProductViewer>>['files'] | undefined;
     let capturedBytes = 0,
         exportedBytes = 0;
     await page.evaluate(
@@ -181,6 +190,7 @@ export async function exerciseProductSerial(
     if (context.viewer) {
         const viewer = await exerciseProductViewer(page, context.nativeDownload);
         coverage.push(...viewer.coverage);
+        viewerFiles = viewer.files;
         exportedBytes += viewer.exportedBytes;
     }
     if (context.faults) {
@@ -199,9 +209,13 @@ export async function exerciseProductSerial(
             await page.waitForFunction(
                 () => window.memoryProduct.faults.status()?.entered === true,
             );
+            const entered = await page.evaluate(
+                () => window.memoryProduct.faults.status()?.entered,
+            );
             await flowOf(page).getByRole('button', { name: 'Cancel run', exact: true }).click();
+            const busy = await page.evaluate(() => window.memoryProduct.runnerState().busy);
             assert.equal(
-                await page.evaluate(() => window.memoryProduct.runnerState().busy),
+                busy,
                 true,
                 'Runner published idle before the held real repository operation settled.',
             );
@@ -212,6 +226,12 @@ export async function exerciseProductSerial(
                 return !s.remaining && !s.promptPending && !s.pumping;
             });
             await page.evaluate(() => window.memoryProduct.faults.clear());
+            operations.push({
+                method,
+                entered,
+                busy,
+                joined: await page.evaluate(() => !window.memoryProduct.runnerState().busy),
+            });
             coverage.push('cancel-' + label);
         }
         for (const [method, label] of [
@@ -248,6 +268,7 @@ export async function exerciseProductSerial(
                     ),
                 );
             await page.evaluate(() => window.memoryProduct.faults.clear());
+            operations.push({ method, quota: true, before, after });
             coverage.push(label);
         }
     }
@@ -275,6 +296,8 @@ export async function exerciseProductSerial(
         assert.equal(count, 0, `Product ${kind} remains: ${JSON.stringify(ownership)}`);
     return {
         coverage,
+        operations,
+        viewerFiles,
         firstRead: {
             id: first.id,
             bytes: read.bytes,

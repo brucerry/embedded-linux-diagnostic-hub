@@ -335,6 +335,9 @@ export function stockWorkload(page: Page, links: ShippingConnections, directory:
         const observedWorkers = await drainWorkers();
         return {
             plan,
+            anchor: anchor.id,
+            operations: serial.operations,
+            viewerFiles: serial.viewerFiles,
             first,
             rearm: {
                 id: pair[1].id,

@@ -674,6 +674,21 @@ export async function exerciseProductSsh(
         const target = await targetUntil(gateway, (value) =>
             Object.values(value.owners).every((count) => count === 0),
         );
+        // The transport close event can lead the server's final retirement
+        // continuation. Join that continuation before asserting the stable snapshot.
+        await expect
+            .poll(
+                async () => {
+                    const { product } = await gateway.snapshotOwners();
+                    return (
+                        product.ownedSessions === 0 &&
+                        product.retiringSessions === 0 &&
+                        product.allSessionOwners.length === 0
+                    );
+                },
+                { timeout: 8000, intervals: [40, 80, 160] },
+            )
+            .toBe(true);
         const owners = await gateway.snapshotOwners();
         assert.equal(owners.product.ownedSessions, 0);
         assert.equal(owners.product.retiringSessions, 0);
