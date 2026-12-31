@@ -30,7 +30,11 @@ async function availablePort() {
 }
 
 /** Drive a checked Gateway TAR through the HTTPS boundary used by the shipping website. */
-export async function packagedWebGateway(origin: string, gcMode: 'normal' | 'forced') {
+export async function packagedWebGateway(
+    origin: string,
+    gcMode: 'normal' | 'forced',
+    targetOptions?: Parameters<typeof gatewaySshTarget>[0],
+) {
     const installation = process.env.HUB_STOCK_GATEWAY_ROOT;
     const archiveFile = process.env.HUB_STOCK_GATEWAY_ARCHIVE;
     const expected = process.env.HUB_STOCK_GATEWAY_SHA256;
@@ -54,7 +58,7 @@ export async function packagedWebGateway(origin: string, gcMode: 'normal' | 'for
         cert: await readFile(path.join(certRoot, 'cert.pem')),
     };
     const token = randomBytes(32).toString('hex');
-    const target = await gatewaySshTarget();
+    const target = await gatewaySshTarget(targetOptions);
     const child = spawn(executable, ['--inspect=127.0.0.1:0', path.join(root, entry)], {
         cwd: root,
         env: {

@@ -10,6 +10,10 @@ import { demoSnapshot } from '../fixtures/snapshots';
 import { gatewayFixture } from '../fixtures/gateway';
 import { observePageCollection } from '../fixtures/packaged-gc-probe';
 import { packagedWebGateway } from '../fixtures/packaged-web-gateway';
+import {
+    automationCaptureTarget,
+    exercisePackagedAutomation,
+} from '../fixtures/packaged-automation-workload';
 
 const usePackagedGateway = Boolean(process.env.HUB_STOCK_GATEWAY_ARCHIVE);
 // Only the private loopback test proxy uses a per-run, self-signed certificate.
@@ -23,7 +27,7 @@ test('portable production website works at a nested URL on desktop and mobile', 
     browser,
     browserName,
 }, testInfo) => {
-    test.setTimeout(60000);
+    test.setTimeout(usePackagedGateway ? 90000 : 60000);
     const gcMode = process.env.HUB_WEB_GC_MODE ?? 'normal';
     assert.ok(gcMode === 'normal' || gcMode === 'forced', 'Unexpected Web GC mode.');
     const gcCheckpoints: string[] = [];
@@ -152,11 +156,15 @@ test('portable production website works at a nested URL on desktop and mobile', 
         ).toBe(true);
         expect(errors).toEqual([]);
         const origin = `http://127.0.0.1:${port}`;
-        const stockGateway = usePackagedGateway ? await packagedWebGateway(origin, gcMode) : null;
+        const automation = automationCaptureTarget();
+        const stockGateway = usePackagedGateway
+            ? await packagedWebGateway(origin, gcMode, automation)
+            : null;
         const legacyGateway = stockGateway ? null : await gatewayFixture(undefined, { origin });
         const gateway = stockGateway ?? legacyGateway!;
         let gatewayCheckpoint;
         let gatewayClosure;
+        let storedAutomation;
         try {
             // The production CSP requires HTTPS. Bridge a mocked HTTPS origin to the loopback
             // fixture rather than relaxing the shipped policy for this test.
@@ -246,6 +254,23 @@ test('portable production website works at a nested URL on desktop and mobile', 
                     .toContain('pwd');
                 expect(stockGateway.terminal.opens).toBe(1);
             } else await expect(terminal).toContainText('This gateway does not support Terminal');
+            if (stockGateway) {
+                await page.setViewportSize({ width: 1200, height: 900 });
+                storedAutomation = await exercisePackagedAutomation(
+                    page,
+                    async (_name, action) => {
+                        const [download] = await Promise.all([
+                            page.waitForEvent('download'),
+                            action(),
+                        ]);
+                        return readFile((await download.path())!);
+                    },
+                    automation.count,
+                );
+                await checkpoint('stored-automation-and-viewer-exported');
+                await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+                await page.setViewportSize({ width: 390, height: 844 });
+            }
             await expect(page.getByText('SSH SESSION', { exact: true })).toBeVisible();
             expect(
                 await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -273,7 +298,13 @@ test('portable production website works at a nested URL on desktop and mobile', 
         expect(hash(await readFile(path.join('release', asset)))).toBe(archive.sha256);
         assert.deepEqual(
             gcCheckpoints,
-            gcMode === 'forced' ? ['imported-report-exported', 'gateway-session-disconnected'] : [],
+            gcMode === 'forced'
+                ? [
+                      'imported-report-exported',
+                      ...(usePackagedGateway ? ['stored-automation-and-viewer-exported'] : []),
+                      'gateway-session-disconnected',
+                  ]
+                : [],
         );
         await testInfo.attach('portable-web-archive', {
             contentType: 'application/json',
@@ -291,6 +322,7 @@ test('portable production website works at a nested URL on desktop and mobile', 
                 ...(stockGateway && {
                     gateway: {
                         archive: stockGateway.archive,
+                        storedAutomation,
                         runtime: stockGateway.runtime,
                         initial: stockGateway.initial,
                         disconnected: gatewayCheckpoint,
