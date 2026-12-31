@@ -97,6 +97,27 @@ async function upload(release, file) {
     );
     await requireAnonymousDenial(asset.browser_download_url);
 }
+function frozenMacAssets(release) {
+    assert.ok(Number.isSafeInteger(release.id) && release.id > 0);
+    return MAC_ARCHES.flatMap((arch) => [
+        macAsset(arch),
+        macAsset(arch) + '.sha256',
+        macManifest(arch),
+    ]).map((name) => {
+        const matches = release.assets.filter((a) => a.name === name);
+        assert.equal(matches.length, 1);
+        const [a] = matches;
+        assert.ok(Number.isSafeInteger(a.id) && a.id > 0);
+        assert.match(a.digest, /^sha256:[a-f0-9]{64}$/);
+        return {
+            releaseId: String(release.id),
+            assetId: String(a.id),
+            name,
+            bytes: a.size,
+            sha256: a.digest.slice(7),
+        };
+    });
+}
 const [mode, arch] = process.argv.slice(2);
 if (mode === 'create') {
     const existing = (await releases()).filter((release) => release.tag_name === tag);
@@ -188,6 +209,14 @@ if (mode === 'create') {
             );
             await writeFile(path.join('release', name), bytes);
         }
+    if (mode === 'download' && tag === 'v0.6.0') {
+        await mkdir('validation', { recursive: true });
+        await writeFile(
+            'validation/draft-assets.json',
+            JSON.stringify(frozenMacAssets(release)) + '\n',
+            { flag: 'wx' },
+        );
+    }
     if (mode === 'reuse')
         for (const architecture of architectures) {
             const files = Object.fromEntries(
@@ -235,6 +264,19 @@ if (mode === 'create') {
         await qualifiedExistingSource();
     }
     let release = await draft();
+    const checkFrozen = () => {
+        if (mode === 'publish' && tag === 'v0.6.0')
+            assert.deepEqual(
+                frozenMacAssets(release),
+                frozen,
+                'A Mac asset was replaced after the final staged verification.',
+            );
+    };
+    const frozen =
+        mode === 'publish' && tag === 'v0.6.0'
+            ? JSON.parse(await readFile('validation/draft-assets.json', 'utf8'))
+            : null;
+    checkFrozen();
     if (receipt) requireExistingInventory(release, receipt.inventory);
     await privateDraft(release);
     const expected = releaseCatalog(version);
@@ -288,6 +330,7 @@ if (mode === 'create') {
             stdio: 'inherit',
         });
     release = await draft();
+    checkFrozen();
     // This is the final read immediately before the sole recovery write.
     if (receipt) requireExistingInventory(release, receipt.inventory);
     const published = await request(api + '/releases/' + release.id, 'PATCH', {

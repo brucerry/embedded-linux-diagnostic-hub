@@ -219,6 +219,17 @@ function terminated(trace, expected, sampled) {
 }
 function closed(result, binding, images) {
     assert.deepEqual(result.exit, [0, null]);
+    if (binding.kind === 'linux-appimage') {
+        const { appDir, loaded, removedBy, absent } = result.extraction;
+        assert.match(
+            appDir,
+            /^\/tmp\/hub-soak-[A-Za-z0-9]{6}\/ai-[A-Za-z0-9]{6}\/appimage_extracted_[0-9a-f]{32}$/,
+        );
+        if (images.length) assert.equal(appDir, binding.host.desktop.runtime.appDir);
+        assert.deepEqual(loaded, binding.host.desktop.loaded);
+        assert.ok(['runtime', 'private-launch-owner'].includes(removedBy));
+        assert.equal(absent, true);
+    } else assert.equal(result.extraction, undefined);
     assert.equal(result.workers.retired, result.workers.observed);
     checkRenderer(result.owners, !!binding.host.desktop, undefined, images.length === 0);
     checkService(result.service, binding);

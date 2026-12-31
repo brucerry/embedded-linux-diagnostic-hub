@@ -5,6 +5,8 @@ import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifyReleaseReview, reviewSubject } from '../lib/release-review.mjs';
 import { readBoundedReceiptBytes } from '../lib/bounded-receipt-json.mjs';
+import { authorizedPolicy } from '../lib/shipping-calibration.mjs';
+import { canonicalInput } from '../lib/shipping-proof.mjs';
 import { parseRecord } from '../lib/installer-proof.mjs';
 
 const [role, name, input, output] = process.argv.slice(2);
@@ -33,7 +35,7 @@ const start = performance.now();
 let failures = 0;
 for (;;) {
     assert.ok(
-        performance.now() - start < 120 * 60 * 1000,
+        performance.now() - start < (role === 'memory' ? 180 : 120) * 60 * 1000,
         'Timed out awaiting independent review. Publication remains blocked.',
     );
     const response = await fetch(url, {
@@ -51,11 +53,18 @@ for (;;) {
         let size = 0;
         for await (const chunk of response.body) {
             size += chunk.byteLength;
-            assert.ok(size <= 16384, 'Oversize review.');
+            assert.ok(size <= (role === 'memory' ? 65536 : 16384), 'Oversize review.');
             chunks.push(chunk);
         }
         const raw = Buffer.concat(chunks);
-        verifyReleaseReview(role, parseRecord(raw), bytes);
+        if (role === 'memory') {
+            const report = canonicalInput(bytes);
+            assert.equal(report.selection.runId, run);
+            assert.equal(report.selection.runAttempt, attempt);
+            assert.equal(report.selection.sourceCommit, process.env.GITHUB_SHA);
+            assert.equal(name, report.selection.kind + '-' + report.selection.mode);
+            authorizedPolicy(report, raw);
+        } else verifyReleaseReview(role, parseRecord(raw), bytes);
         await writeFile(output, raw, { flag: 'wx', mode: 0o600 });
         console.log('Verified independent review of exact retained bytes.');
         break;

@@ -305,7 +305,11 @@ function replacement(row, prior, version, archive) {
     return next;
 }
 function launch(row, owner) {
-    assert.deepEqual(row.normalClose, { exitCode: 0, launchGroupGone: true });
+    assert.deepEqual(row.normalClose, {
+        exitCode: 0,
+        launchGroupGone: true,
+        privateExtractionRemoved: true,
+    });
     assert.deepEqual(row.privateNamespaceImmediatelyAfterClose, namespace);
     event(row.busyRefusal, 'uninstall-current', 78, false);
     assert.equal(row.busyRefusal.installedUnchanged, true);
