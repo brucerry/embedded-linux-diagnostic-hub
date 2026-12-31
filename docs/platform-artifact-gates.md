@@ -127,10 +127,13 @@ Every required case contains
 `{path,bytes,sha256}`; files must exist, remain inside the receipt root and match their recorded
 bytes/hash. Each case additionally identifies exactly one `lifecycleEvidence` with the same three
 fields, present once in its evidence list, at `cases/<layout>/<case>.json` (at most 128 KiB). Paths
-and content hashes cannot be reused between cases, including supplementary logs. A shared fixture
-log is not nine independent lifecycle observations. Old version-one receipts are not migrated or
-relabelled. Case IDs are the following names prefixed with `windows-nsis:`, `macos-bundle:` or
-**both** `linux-folder:` and `linux-appimage:`:
+are unique throughout the installer receipt. Raw observations and logs must have distinct content
+hashes. The two Mac readers for offline launch and interrupted Repair both retain the exact staged
+architecture build-info. Only the two registered metadata paths may share that one digest, and only
+if the length and digest match the uniquely selected final build-info. Each case still requires its
+own native observations. Old version-one receipts are not migrated or relabelled. Case IDs are the
+following names prefixed with `windows-nsis:`, `macos-bundle:` or **both** `linux-folder:` and
+`linux-appimage:`:
 
 - `install`
 - `offline-launch`

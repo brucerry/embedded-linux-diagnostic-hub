@@ -12,6 +12,7 @@ import {
 } from './release-assets.mjs';
 import { WINDOWS_SETUP_ASSET, windowsSetupInfoName } from './windows-setup-release.mjs';
 import { readBoundedJSON, readBoundedReceiptBytes } from './bounded-receipt-json.mjs';
+import { replayReviewedInstaller, safeEvidencePath } from './installer-proof.mjs';
 import { consumeFinalWebStartupEvidence } from './final-web-startup-evidence.mjs';
 import { validateStagedGCModes, consumeStagedGCEvidence } from './product-soak-contract.mjs';
 import {
@@ -364,16 +365,16 @@ export async function verifyInstallerEvidence(root, rawReceipt, rawExpected) {
     const receipt = structuredClone(rawReceipt),
         expected = structuredClone(rawExpected);
     validateInstallerReceipt(receipt, expected);
+    for (const item of receipt.cases) for (const ref of item.evidence) safeEvidencePath(ref.path);
     await verifyEvidence(root, receipt.cases);
     const base = await realpath(root);
-    await consumeInstallerLifecycleEvidence(receipt, expected, async (relative, maximum) => {
-        const file = path.join(base, relative);
+    const read = async (relative, maximum) => {
+        const file = path.join(base, safeEvidencePath(relative));
         assert.equal(await realpath(file), file, 'Aliased installer lifecycle evidence.');
         return readBoundedReceiptBytes(file, maximum);
-    });
-    throw Error(
-        'Installer lifecycle evidence blocked: qualifying native producers, exact payload/runtime binding and independent retirement/review remain unavailable. Case consistency is not native qualification.',
-    );
+    };
+    await consumeInstallerLifecycleEvidence(receipt, expected, read);
+    return replayReviewedInstaller(receipt, expected, read);
 }
 /** Fixed consumer cases, never an association selected by an input identity's asset field. */
 export function nativeRuntimeBindings(id) {

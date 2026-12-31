@@ -154,6 +154,17 @@ export function inspectInstallerCaseObservation(value, item, expected) {
     assert.deepEqual(value.package, packages[0], 'Installer case belongs to a different package.');
     assert.match(value.package.sha256, hashPattern);
     if (
+        expected.lane.startsWith('darwin-') &&
+        value.observation?.kind === 'macos-native-action/v1'
+    ) {
+        keys(value.observation, ['kind', 'action', 'installedPayload']);
+        assert.equal(value.observation.action.id, item.id);
+        assert.equal(value.observation.action.status, 'verified');
+        assert.equal(value.observation.installedPayload.caseId, item.id);
+        assert.deepEqual(value.observation.installedPayload.archive, value.package);
+        return 'macos-native-action-requires-complete-replay';
+    }
+    if (
         expected.lane === 'linux-x64' &&
         Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&
         value.observation?.kind === LINUX_FOLDER_CASES[item.id]
