@@ -15,6 +15,8 @@ import {
 } from './memory-product-registry';
 import {
     trackProductPageRefs,
+    beginStockPageRetirement,
+    assertStockPageRetired,
     readProductPageCustody,
     readProductPageRefs,
 } from './memory-product-page-refs';
@@ -52,6 +54,7 @@ function install() {
     };
     const native = () => Boolean(window.diagnosticHub);
     let held: ReturnType<typeof observeRetirement> | undefined;
+    let retiringPage: ReturnType<typeof trackProductPageRefs> | undefined;
     let remountRequested = false;
     const retired = new WeakSet<FlowRunner>();
     let Gateway: typeof import('../../src/services/GatewayClient').GatewayClient | undefined;
@@ -62,6 +65,7 @@ function install() {
         if (keys.length !== 1) throw Error('No unique mounted production renderer.');
         const root = element[keys[0]].stateNode.current;
         let runner: FlowRunner | undefined;
+        let page: ReturnType<typeof trackProductPageRefs> | undefined;
         let flow = 0,
             app = 0,
             repositories = 0,
@@ -104,15 +108,20 @@ function install() {
                     runner = ref(75).current;
                     register('runner', runner, ['start', 'cancel', 'interrupt', 'retryCleanup']);
                     register('activity-release', ref(17).current, ['create', 'retryFailures']);
-                    trackProductPageRefs(ref(56), ref(37), {
-                        arming: ref(38),
-                        armAttempt: ref(39),
-                        cleanupActivity: ref(15),
-                        cleanupActivityRetirement: ref(16),
-                        cleanupClock: ref(19),
-                        cleanupConsoleResults: ref(60),
-                        pendingClockSamples: ref(21),
-                    });
+                    page = trackProductPageRefs(
+                        ref(56),
+                        ref(37),
+                        {
+                            arming: ref(38),
+                            armAttempt: ref(39),
+                            cleanupActivity: ref(15),
+                            cleanupActivityRetirement: ref(16),
+                            cleanupClock: ref(19),
+                            cleanupConsoleResults: ref(60),
+                            pendingClockSamples: ref(21),
+                        },
+                        ref(17).current,
+                    );
                 }
                 if (
                     'running' in props &&
@@ -138,13 +147,13 @@ function install() {
         visit(root);
         if (app !== 1 || flow > 1 || (requireFlow && flow !== 1))
             throw Error('Expected current stock App and Automation page: ' + [app, flow].join('/'));
-        return { appHooks, repositories, flow, runner };
+        return { appHooks, repositories, flow, runner, page };
     }
     function mounted() {
         const current = snapshot();
-        if (!current.runner || retired.has(current.runner))
+        if (!current.page || !current.runner || retired.has(current.runner))
             throw Error('Missing or previously retired Automation runner.');
-        return { ...current, runner: current.runner };
+        return { ...current, runner: current.runner, page: current.page };
     }
     const repository = () =>
         latest<CaptureRepository>(native() ? 'native-repository' : 'repository');
@@ -239,16 +248,25 @@ function install() {
         },
         // Exercise the actual React AutomationPage unmount, including its cleanup effect.
         // Only change the application's own 'automationSeen' state, never unhook a resource.
-        unmount(phase: 'serial' | 'viewer' = 'viewer') {
-            const { appHooks, runner } = mounted();
+        async unmount(phase: 'serial' | 'viewer' = 'viewer') {
+            const { appHooks, runner, page } = mounted();
             const hook = appHooks[2];
             if (hook.memoizedState !== true || typeof hook.queue?.dispatch !== 'function' || held)
                 throw Error('Automation state is not mounted');
             held = observeRetirement(runner, phase);
+            retiringPage = page;
+            const settlePage = beginStockPageRetirement(page);
             retired.add(runner);
             hook.queue.dispatch(false);
             // The device session lives in App above AutomationPage. Exercise its real pagehide handler too.
             window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+            const deadline = performance.now() + 15000;
+            while (performance.now() < deadline) {
+                const { busy, cleanupPending } = retirementState(held);
+                if (!busy && !cleanupPending && snapshot(false).flow === 0 && settlePage()) return;
+                await new Promise<void>((resolve) => setTimeout(resolve, 16));
+            }
+            throw Error('Stock Page or runner did not retire after React unmount.');
         },
         mount() {
             const { flow, appHooks } = snapshot(false);
@@ -256,15 +274,20 @@ function install() {
             if (flow !== 0 || hook.memoizedState !== false || !held || remountRequested)
                 throw Error('Automation still mounted or remount already requested.');
             assertRetired(held);
+            if (!retiringPage) throw Error('Missing retiring Page.');
+            assertStockPageRetired(retiringPage);
             remountRequested = true;
             hook.queue.dispatch(true);
         },
         verifyRemount() {
             if (!held || !remountRequested) throw Error('Automation remount was not requested.');
             assertRetired(held);
+            if (!retiringPage) throw Error('Missing retiring Page.');
+            assertStockPageRetired(retiringPage);
             mounted();
             remountRequested = false;
             held = undefined;
+            retiringPage = undefined;
             return true;
         },
 
