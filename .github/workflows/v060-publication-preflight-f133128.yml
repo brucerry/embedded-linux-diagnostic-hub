@@ -1,0 +1,253 @@
+name: Check the complete staged f133128 inputs before publication
+
+on:
+    push:
+        branches: [ci/v060-publication-preflight-f133128]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+    TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+
+jobs:
+    native:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        name: Native release cases on ${{ matrix.lane }}
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { lane: win32-x64, runner: windows-latest }
+                    - { lane: linux-x64, runner: ubuntu-22.04 }
+                    - { lane: darwin-arm64, runner: macos-15 }
+                    - { lane: darwin-x64, runner: macos-15-intel }
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Bind the exact candidate and stage its authenticated native package
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  HUB_LANE: ${{ matrix.lane }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$TREE"
+                  python3 -I -B scripts/ci/stage-f133128-publication-preflight.py "$HUB_LANE" candidate/release "$RUNNER_TEMP"
+            - name: Record the original portable executable's Authenticode status
+              if: runner.os == 'Windows'
+              shell: pwsh
+              working-directory: candidate
+              env:
+                  SIGNING_CONFIGURED: ${{ secrets.WINDOWS_CSC_LINK != '' }}
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $binary = 'release/Diagnostic-Hub.exe'
+                  $pin = '5a6892f4516398a563a67c53fef5d5c6fc095da5730fd49fe2e31474c12533e2'
+                  if ((Get-FileHash -LiteralPath $binary).Hash.ToLowerInvariant() -cne $pin) { throw 'Different portable binary.' }
+                  $signature = (Get-AuthenticodeSignature -LiteralPath $binary).Status.ToString()
+                  if ($signature -cnotin @('Valid', 'NotSigned')) { throw 'Unexpected signing status.' }
+                  if ($env:SIGNING_CONFIGURED -eq 'true' -and $signature -cne 'Valid') { throw 'Configured signing is missing from this package.' }
+                  $manifest = @{ version = (Get-Content package.json | ConvertFrom-Json).version; commit = $env:CANDIDATE; signature = $signature }
+                  $manifest | ConvertTo-Json | Set-Content release/build-info.json -Encoding utf8
+                  $tom = node -e "const f=require('node:fs'),p=require('node:path');console.log(f.realpathSync.native(f.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-preflight-'))))"
+                  if (!$tom -or $LASTEXITCODE -ne 0) { throw 'Physical Windows temporary directory unavailable.' }
+                  @("TEMP=$tom","TMP=$tom","TMPDIR=$tom") | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - uses: actions/upload-artifact@v4
+              if: runner.os == 'Windows'
+              with:
+                  name: frozen-windows-portable-build-info
+                  path: candidate/release/build-info.json
+                  if-no-files-found: error
+            - name: Install the locked test dependencies and stage the source launchers
+              shell: bash
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  npm run package:launchers
+                  node --input-type=module <<'JS'
+                  import { LAUNCHERS } from './scripts/lib/release-assets.mjs';
+                  import { createHash } from 'node:crypto';
+                  import { readFile, writeFile } from 'node:fs/promises';
+                  for (const name of LAUNCHERS) {
+                      const bytes = await readFile('release/' + name);
+                      const hash = createHash('sha256').update(bytes).digest('hex');
+                      await writeFile('release/' + name + '.sha256', hash + '  ' + name + '\n', { flag: 'wx' });
+                  }
+                  JS
+            - name: Build the exact source reference required by Mac install comparison
+              if: runner.os == 'macOS'
+              working-directory: candidate
+              run: npm run build
+            - name: Run the frozen native consumer and verify each case it actually completed
+              working-directory: candidate
+              run: node ../scripts/ci/replay-f133128-native-release-checks.mjs ${{ matrix.lane }} validation/publication-preflight
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: staged-native-runtime-preflight-${{ matrix.lane }}
+                  path: candidate/validation/publication-preflight/
+                  if-no-files-found: warn
+                  retention-days: 30
+
+    catalogue:
+        if: >-
+            always() && !cancelled() &&
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        name: Verify every staged release asset and descriptor
+        needs: native
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Authenticate and stage the five unchanged Actions carriers
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$TREE"
+                  python3 -I -B scripts/ci/stage-f133128-publication-preflight.py all candidate/release "$RUNNER_TEMP"
+            - uses: actions/download-artifact@v4
+              with:
+                  name: frozen-windows-portable-build-info
+                  path: candidate/release
+            - name: Run the release catalogue verifier on the exact version
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  npm run package:launchers
+                  node --input-type=module <<'JS'
+                  import { LAUNCHERS } from './scripts/lib/release-assets.mjs';
+                  import { createHash } from 'node:crypto';
+                  import { readFile, writeFile } from 'node:fs/promises';
+                  for (const name of LAUNCHERS) {
+                      const bytes = await readFile('release/' + name);
+                      const hash = createHash('sha256').update(bytes).digest('hex');
+                      await writeFile('release/' + name + '.sha256', hash + '  ' + name + '\n', { flag: 'wx' });
+                  }
+                  JS
+                  GITHUB_SHA="$CANDIDATE" GITHUB_REF_NAME=v0.6.0 node scripts/verify-release.mjs --assets
+                  mkdir -m 700 catalogue-evidence
+                  node --input-type=module <<'JS'
+                  import { writeFile } from 'node:fs/promises';
+                  import { releaseCatalog } from './scripts/lib/release-assets.mjs';
+                  import { hashFile } from './scripts/lib/staged-artifact-gate.mjs';
+                  const catalogue = releaseCatalog('0.6.0');
+                  const files = await Promise.all(catalogue.map((name) => hashFile('release/' + name, name)));
+                  await writeFile('catalogue-evidence/f133128-release-catalogue.json', JSON.stringify({
+                      sourceCommit: process.env.CANDIDATE, sourceTree: process.env.TREE,
+                      runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+                      status: 'staged-release-catalogue-verified', releaseAcceptance: false, files,
+                  }, null, 2) + '\n', { flag: 'wx' });
+                  JS
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: verified-f133128-complete-staged-catalogue
+                  path: candidate/catalogue-evidence/
+                  if-no-files-found: error
+                  retention-days: 30
+
+    policy:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        name: Match the reviewed Linux fast policy in Actions Variables
+        runs-on: ubuntu-22.04
+        timeout-minutes: 10
+        env:
+            APPROVED_SHA256: 73d9eac0fc343915da83aeb96165304b9cb55f4ffb2b34f95fe4096e4a7e0cac
+            APPROVED_BYTES: '9001'
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Check exact UTF-8 bytes and digest without printing either variable
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+                  mkdir -p validation/memory
+                  node --input-type=module <<'JS'
+                  import { createHash } from 'node:crypto';
+                  import { writeFile } from 'node:fs/promises';
+                  const env = process.env;
+                  const policy = Buffer.from(env.HUB_MEMORY_POLICY_JSON ?? '', 'utf8');
+                  const actual = createHash('sha256').update(policy).digest('hex');
+                  const record = {
+                      sourceCommit: env.CANDIDATE, sourceTree: env.TREE,
+                      policyPresent: policy.length !== 0, sha256Present: !!env.HUB_MEMORY_POLICY_SHA256,
+                      observedBytes: policy.length, approvedBytes: Number(env.APPROVED_BYTES),
+                      exactPolicy: actual === env.APPROVED_SHA256 && policy.length === Number(env.APPROVED_BYTES),
+                      exactSHA256: env.HUB_MEMORY_POLICY_SHA256 === env.APPROVED_SHA256,
+                  };
+                  await writeFile('validation/memory/f133128-variables-readback.json', JSON.stringify(record) + '\n');
+                  if (!record.exactPolicy || !record.exactSHA256) {
+                      process.stderr.write('Actions Variables do not contain the exact approved f133128 pair.\n');
+                      process.exitCode = 1;
+                  }
+                  JS
+            - name: Run the existing Linux fast release gate against the exact approved pair
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  node scripts/verify-shipping-ssh2.cjs
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/ci-runtime.json
+                  node scripts/memory-runtime.mjs --entry=policy --policy-kind=fast --profile=fast --out=validation/memory/ci-policy-stage.json
+                  policy_path=$(node -e 'const p=JSON.parse(require("node:fs").readFileSync("validation/memory/ci-policy-stage.json","utf8")); if(p.status!=="staged-reviewed-policy-bytes"||p.policySHA256!==process.env.HUB_MEMORY_POLICY_SHA256||typeof p.policyPath!=="string"||!require("node:path").isAbsolute(p.policyPath))process.exit(1);process.stdout.write(p.policyPath)')
+                  npm run test:memory:fast -- --policy="$policy_path" --policy-sha256="$HUB_MEMORY_POLICY_SHA256" --out=validation/memory/ci-fast
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: f133128-reviewed-policy-variable-readback
+                  path: validation/memory/
+                  if-no-files-found: warn
+                  retention-days: 30
