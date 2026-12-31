@@ -565,11 +565,23 @@ export async function shippingHost(input: HostInput) {
                     );
                 for (const p of live)
                     if (!roles.has(p.pid) && p.role !== 'fixture-root') {
-                        assert.equal(
-                            process.platform,
-                            'linux',
-                            'Unexpected unreported desktop child.',
-                        );
+                        if (process.platform !== 'linux') {
+                            const table = await input.read();
+                            const current = table.find(
+                                (r) => r.pid === p.pid && r.created === p.created,
+                            );
+                            const parent = table.find((r) => r.pid === current?.parent);
+                            throw Error(
+                                'Unexpected unreported desktop child. ' +
+                                    JSON.stringify({
+                                        present: !!current,
+                                        parentReported: !!parent && roles.has(parent.pid),
+                                        parentLauncher:
+                                            !!parent && parent.pid === desktop.app.process().pid,
+                                        bornBeforeParent: !!parent && p.created < parent.created,
+                                    }),
+                            );
+                        }
                         roles.set(p.pid, await linuxRole(p.pid, 'electron', desktop.runtime.pid));
                     }
             }
