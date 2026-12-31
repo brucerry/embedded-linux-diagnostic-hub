@@ -5,6 +5,7 @@ import { readFile, writeFile, mkdtemp, realpath, rmdir } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import { verifyLinuxAppImageRuntime } from '../scripts/lib/linux-appimage-runtime.mjs';
+import { launchWindowsPortableDesktop } from './fixtures/windows-portable-desktop';
 
 const executable = process.env.HUB_TEST_EXECUTABLE;
 const destination = process.env.HUB_STAGED_IDENTITY;
@@ -32,13 +33,15 @@ if (appImageScratch) {
     environment.APPIMAGE_EXTRACT_AND_RUN = '1';
     environment.TMPDIR = appImageScratch;
 }
-const application = await electron.launch({
-    executablePath: executable,
-    args: ['--user-data-dir=' + profile],
-    env: environment,
-    chromiumSandbox: true,
-    timeout: 30000,
-});
+const application = await (process.platform === 'win32'
+    ? launchWindowsPortableDesktop({ executable, version, profile, env: environment })
+    : electron.launch({
+          executablePath: executable,
+          args: ['--user-data-dir=' + profile],
+          env: environment,
+          chromiumSandbox: true,
+          timeout: 30000,
+      }));
 const child = application.process();
 const termination = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
     child.once('close', (code, signal) => resolve({ code, signal })),

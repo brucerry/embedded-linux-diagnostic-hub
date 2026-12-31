@@ -3,7 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-export async function nativeWindowCycles(desktop: ElectronApplication, cycles: number) {
+export async function nativeWindowCycles(
+    desktop: Pick<ElectronApplication, 'evaluate'>,
+    cycles: number,
+) {
     const isolated = process.env.HUB_GNOME_ISOLATED === '1';
     const pid = await desktop.evaluate(() => process.pid);
     const observations: unknown[] = [];
