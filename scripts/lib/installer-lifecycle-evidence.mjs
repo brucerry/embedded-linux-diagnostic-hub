@@ -32,8 +32,10 @@ import {
     inspectMacInterruptedRepair,
     interruptedRepairCase,
     interruptedRepairKind,
+    interruptedRepairRecords,
     readMacInterruptedRepair,
 } from './macos-interrupted-repair-evidence.mjs';
+import { MAC_ARCHES, macManifest } from './macos-release.mjs';
 import {
     inspectMacInstallPayload,
     inspectMacDistinctUpdate,
@@ -62,10 +64,27 @@ export function validateInstallerRun(receipt, expected) {
         assert.equal(receipt[key], expected[key], 'Installer evidence belongs to another ' + key);
     }
 }
-/** Metadata only; presence of these references is never a native qualification verdict. */
-export function validateInstallerReferences(receipt) {
+function macBuildInfoReferences(expected) {
+    const lane = expected?.lane;
+    const arch = lane?.slice('darwin-'.length);
+    if (lane !== 'darwin-' + arch || !MAC_ARCHES.includes(arch)) return new Map();
+    const name = macManifest(arch);
+    const manifests = expected.artifacts.filter((row) => row.name === name);
+    if (manifests.length !== 1) return new Map();
+    const [{ bytes, sha256 }] = manifests;
+    const record = (path) => ({ path, bytes, sha256 });
+    return new Map([
+        ['macos-bundle:offline-launch', record('evidence/' + name)],
+        [interruptedRepairCase, record(interruptedRepairRecords(lane).manifest.file)],
+    ]);
+}
+
+/** Case records remain unique. Each declared Mac case can retain its own copy of the
+ * independently pinned shipping build-info used to validate that case's payload. */
+export function validateInstallerReferences(receipt, expected) {
+    const buildInfo = macBuildInfoReferences(expected);
     const paths = new Set(),
-        hashes = new Set();
+        hashes = new Map();
     for (const item of receipt.cases) {
         keys(item.lifecycleEvidence, ['path', 'bytes', 'sha256']);
         assert.ok(
@@ -84,12 +103,19 @@ export function validateInstallerReferences(receipt) {
             1,
         );
         for (const entry of item.evidence) {
+            const declared = buildInfo.get(item.id);
+            const sharedInput =
+                declared !== undefined &&
+                declared.path === entry.path &&
+                declared.bytes === entry.bytes &&
+                declared.sha256 === entry.sha256;
             assert.ok(
-                !paths.has(entry.path) && !hashes.has(entry.sha256),
+                !paths.has(entry.path) &&
+                    (!hashes.has(entry.sha256) || (sharedInput && hashes.get(entry.sha256))),
                 'Installer cases must not reuse evidence paths or content.',
             );
             paths.add(entry.path);
-            hashes.add(entry.sha256);
+            hashes.set(entry.sha256, sharedInput);
         }
     }
 }
@@ -222,7 +248,7 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
     assert.equal(receipt.schemaVersion, 2);
     assert.equal(receipt.kind, 'native-installer-lifecycle');
     validateInstallerRun(receipt, expected);
-    validateInstallerReferences(receipt);
+    validateInstallerReferences(receipt, expected);
     const observations = [];
     const linuxFolderLineages = new Map();
     for (const item of receipt.cases) {
