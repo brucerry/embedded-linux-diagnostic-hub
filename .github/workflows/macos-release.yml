@@ -54,6 +54,15 @@ jobs:
                   app-dir: ${{ matrix.appDir }}
                   source-dir: ${{ inputs.tooling-ref && 'release-source' || '.' }}
                   source-sha: ${{ inputs.source-sha || github.sha }}
+            - name: Exercise real interrupted Repair on the final Mac ZIP
+              if: github.ref_name == 'v0.6.0' && inputs.source-ref == '' && inputs.tooling-ref == ''
+              timeout-minutes: 12
+              env:
+                  HUB_MAC_ARCH: ${{ matrix.arch }}
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/macos-hard-interruption.py
+                  node scripts/ci/read-macos-interrupted-repair.mjs
             - name: Exercise the final Mac installer lifecycle before staging the same ZIP
               if: github.ref_name == 'v0.6.0' && inputs.source-ref == '' && inputs.tooling-ref == ''
               timeout-minutes: 25

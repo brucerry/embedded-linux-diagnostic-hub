@@ -29,6 +29,12 @@ import {
 } from './linux-folder-installer-lifecycle.mjs';
 import { readLinuxFolderUpdateEvidence } from './linux-folder-update-evidence.mjs';
 import {
+    inspectMacInterruptedRepair,
+    interruptedRepairCase,
+    interruptedRepairKind,
+    readMacInterruptedRepair,
+} from './macos-interrupted-repair-evidence.mjs';
+import {
     inspectMacInstallPayload,
     inspectMacDistinctUpdate,
     updateCaseId,
@@ -157,6 +163,12 @@ export function inspectInstallerCaseObservation(value, item, expected) {
             ? inspectMacOfflinePayload(value.observation, item, expected)
             : inspectMacOfflineDirectChild(value.observation, expected);
     if (
+        expected.lane.startsWith('darwin-') &&
+        item.id === interruptedRepairCase &&
+        value.observation?.kind === interruptedRepairKind
+    )
+        return inspectMacInterruptedRepair(value.observation, item, expected);
+    if (
         expected.lane === 'win32-x64' &&
         item.id === 'windows-nsis:offline-launch' &&
         value.observation?.kind === 'windows-native-readonly-consistency/v1'
@@ -221,6 +233,8 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             if (item.evidence.some(({ path }) => path === MAC_OFFLINE_PROCESS_OBSERVATION))
                 await readMacOfflineProcessObservation(value, item, expected, readBytes);
         }
+        if (value.observation?.kind === interruptedRepairKind)
+            await readMacInterruptedRepair(value.observation, item, expected, readBytes);
         if (value.observation?.kind === 'windows-native-readonly-consistency/v1')
             await readWindowsNativeRecords(value.observation, readBytes);
         if (value.observation?.kind === 'windows-native-owned-runtime/v1')

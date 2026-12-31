@@ -1,0 +1,60 @@
+name: Qualify staged v0.6.0 Mac installer observations
+
+on:
+    push:
+        branches: [prep/v060-native-receipt-qualification]
+
+permissions:
+    contents: read
+
+jobs:
+    observe-installers:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 60
+        env:
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  installer-observation-only: 'true'
+            - name: Observe SIGKILL and replay native Repair from the exact staged ZIP
+              timeout-minutes: 12
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/macos-hard-interruption.py
+                  node scripts/ci/read-macos-interrupted-repair.mjs
+            - name: Exercise the nine installer cases and replay process retirement
+              timeout-minutes: 25
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/observe-macos-installer-processes.py
+                  node --import tsx scripts/macos-hosted-installer-lifecycle.mjs --verify-offline-process-observation
+            - name: Retain the installer observations and exact staged packages
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: v060-macos-same-run-observations-${{ matrix.arch }}
+                  path: |
+                      validation/macos-installer/
+                      release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip
+                      release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip.sha256
+                      release/macos-build-info-${{ matrix.arch }}.json
+                      release/download-run-macos.sh
+                      release/download-run-macos.sh.sha256
+                  if-no-files-found: error
+                  retention-days: 30
