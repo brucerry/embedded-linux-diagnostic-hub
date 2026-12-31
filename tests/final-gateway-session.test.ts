@@ -280,7 +280,7 @@ test('public route and default-collection source contract is bound to the review
         'gateway/main.ts': 'd43b253f1def86e05b6c40a243859f50dfb73ee313f63082156607ef576af86f',
         'gateway/server.ts': '8bbabeef3e7b3edfa00bbfc554a4922c78356384f31c52072532f366b2ede116',
         'backend/ssh/session.ts':
-            '11c3471625678dbf89b50b19f50b214146af88964e00d864cc69d56acc077983',
+            '7e7d07d29e54a3a1333e576ee4503cb3097a606a3a0304e032215d2743a96565',
         'shared/diagnostics/probes.ts':
             '45ee9fc12d98bcde7f2a4cedb3b64921399e71928f02eb6ce9331bac6cce156b',
     };
