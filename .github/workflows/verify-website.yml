@@ -23,10 +23,16 @@ jobs:
             - run: npx playwright install --with-deps chromium firefox webkit
             - run: npm run test:e2e
             - run: npm run test:portability
+            - name: Repeat the shipped ZIP functional checks with forced browser GC
+              run: npx --no-install playwright test --config playwright.portability.config.ts
+              env:
+                  HUB_WEB_GC_MODE: forced
             - uses: actions/upload-artifact@v4
               with:
                   name: web-portability-evidence
-                  path: test-results/web-portability.json
+                  path: |
+                      test-results/web-portability.json
+                      test-results/web-portability-forced.json
                   if-no-files-found: error
             - run: npm run build:web
             - run: npm run package:launchers
