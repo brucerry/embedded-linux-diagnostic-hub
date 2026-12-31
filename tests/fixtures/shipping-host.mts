@@ -666,8 +666,10 @@ export async function shippingHost(input: HostInput) {
                 failures.push(e);
             };
             const closed = await main.close().catch(record);
+            console.log(kind, mode, 'main close settled', failures.length);
             gwMonitor?.shutdown();
             const gatewayExit = await gateway?.close().catch(record);
+            if (gateway) console.log(kind, mode, 'gateway close settled', failures.length);
             const gatewayProcesses = await gwMonitor?.join().catch(record);
             const targetExit = await target?.close().catch(record);
             await site?.close().catch(record);

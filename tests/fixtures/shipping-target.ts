@@ -23,7 +23,7 @@ export async function shippingTarget() {
         const result = target.snapshot();
         assert.ok(
             Object.values(result.owners).every((v) => v === 0),
-            'Synthetic target has active owners',
+            'Synthetic target has active owners ' + JSON.stringify(result.owners),
         );
         assert.equal(result.totals.openedChannels, result.totals.closedChannels);
         assert.equal(result.services.holdOpen, false);
