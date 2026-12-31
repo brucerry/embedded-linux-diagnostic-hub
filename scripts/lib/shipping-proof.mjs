@@ -1,3 +1,4 @@
+import { controlWarmups, stockControls, verifySensitivity } from './shipping-sensitivity.mjs';
 // Replay the raw worker journal and the different process that actually waited on it.
 // A preflight can never satisfy this interface when calibration or enforcement is expected.
 import assert from 'node:assert/strict';
@@ -197,6 +198,8 @@ function observerClosure(bytes, job, expected, source) {
     assert.deepEqual(cl.job, job);
     assert.equal(cl.purpose, expected.purpose);
     assert.equal(cl.observer, expected.observer);
+    assert.equal(cl.control, expected.control ?? null);
+    const expectedCode = cl.control && cl.purpose === 'enforcement' ? 1 : 0;
     assert.deepEqual(cl.timeline, reviewSubject(bytes.timeline));
     assert.deepEqual(cl.source, source);
     assert.deepEqual(cl.stops, { shutdown: true, stdout: true, stderr: true });
@@ -208,9 +211,9 @@ function observerClosure(bytes, job, expected, source) {
         spawnObserved: true,
         exitObserved: true,
         closeObserved: true,
-        code: 0,
+        code: expectedCode,
         signal: null,
-        closeCode: 0,
+        closeCode: expectedCode,
         closeSignal: null,
         error: null,
         timedOut: false,
@@ -227,6 +230,10 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
         enforce = purpose === 'enforcement',
         pilot = purpose === 'preflight';
     assert.ok(['calibration', 'preflight', 'enforcement'].includes(purpose));
+    const control = expected.control ?? null;
+    assert.ok(
+        control === null || ((enforce || pilot) && sampled && stockControls.includes(control)),
+    );
     assert.ok(!enforce || sampled);
     assert.equal(enforce, Buffer.isBuffer(policyBytes));
     const { job } = canonicalInput(bytes.closure);
@@ -241,6 +248,7 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
     assert.deepEqual(start.job, job);
     assert.equal(start.schemaVersion, 1);
     assert.equal(start.purpose, purpose);
+    assert.equal(start.control, control);
     assert.equal(start.controller, cl.outcome.pid);
     const binding = start.binding;
     const context = validateBinding(binding, expected, source);
@@ -293,12 +301,14 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
     let anchor,
         baseline,
         last = start.start;
-    const expectedOrder = pilot
-        ? [100, 101, 109, 107, 1, 3, 5, 7, 11, 13, 15, 17, 14, 18, 9, 23, 25, 102, 4]
-        : [
-              ...Array.from({ length: phaseCount.warmup }, (_, i) => i + 100),
-              ...Array.from({ length: phaseCount.measured }, (_, i) => i),
-          ];
+    const expectedOrder = control
+        ? controlWarmups.map((i) => 100 + i)
+        : pilot
+          ? [100, 101, 109, 107, 1, 3, 5, 7, 11, 13, 15, 17, 14, 18, 9, 23, 25, 102, 4]
+          : [
+                ...Array.from({ length: phaseCount.warmup }, (_, i) => i + 100),
+                ...Array.from({ length: phaseCount.measured }, (_, i) => i),
+            ];
     for (const index of expectedOrder) {
         const phase = index >= 100 ? 'warmup' : 'measured',
             ordinal = index % 100;
@@ -357,9 +367,21 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
             cache: quiescence.service.gateway?.target.cache ?? quiescence.service.target.cache,
         });
     }
-    assert.deepEqual([...coverage].sort(), shippingCases(kind));
+    let detected;
+    if (control) {
+        const detail = journal.take('retention-control');
+        detected = verifySensitivity(
+            binding,
+            control,
+            checks,
+            policyBytes ? canonicalInput(policyBytes) : null,
+            assessmentIdentity,
+            detail.observation,
+        );
+        assert.deepEqual(detail.result, detected);
+    } else assert.deepEqual([...coverage].sort(), shippingCases(kind));
     let window, measured;
-    if (!pilot) {
+    if (!pilot && !control) {
         window = journal.take('measurement-window');
         measured = validateSoakMeasurementWindow(window);
         assert.equal(window.warmupStartMs, start.start);
@@ -393,6 +415,17 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
     clockCheck(finished, shutdown.observedMs, journal.time());
     assert.ok(totalMs >= last - start.start);
     if (window) assert.ok(totalMs >= window.measuredEndMs - window.warmupStartMs);
+    if (control) {
+        assert.deepEqual(receipt, {
+            status: enforce ? 'expected-negative-detected' : 'nonqualifying-control',
+            control,
+            assessmentIdentity,
+            policySHA256,
+            failure: null,
+            totalMs,
+        });
+        return { context, assessment, binding, receipt, cycles, checks, cl, control: detected };
+    }
     const statistics = pilot ? null : calibrationStatistics(checks);
     const memory = enforce
         ? {

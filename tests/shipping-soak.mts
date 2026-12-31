@@ -41,6 +41,12 @@ import {
     PRODUCT_SOAK_TIMING,
     validateSoakMeasurementWindow,
 } from '../scripts/lib/product-soak-contract.mjs';
+import {
+    controlWarmups,
+    stockControls,
+    controlPlan,
+    verifySensitivity,
+} from '../scripts/lib/shipping-sensitivity.mjs';
 import { stagedAssetHash } from './fixtures/staged-workload';
 
 const [kind, mode, purpose, observer, assetArg, outputArg, exeArg, rawJob] = process.argv.slice(2);
@@ -52,6 +58,10 @@ const preflight = purpose === 'preflight',
     enforce = purpose === 'enforcement',
     sampled = observer === '250ms';
 assert.ok(!enforce || sampled);
+const control = process.env.HUB_CONTROL ?? null;
+assert.ok(
+    control === null || ((enforce || preflight) && sampled && stockControls.includes(control)),
+);
 assert.ok(outputArg && assetArg);
 const output = path.resolve(outputArg);
 const timeline = path.join(output, 'timeline.jsonl');
@@ -160,6 +170,7 @@ async function child(owner: ProductRunOwner) {
         const policyBytes = enforce ? await fs.readFile(process.env.HUB_SHIPPING_POLICY!) : null;
         const policySHA256 = policyBytes ? digest(policyBytes) : null;
         if (enforce) assert.equal(policySHA256, process.env.HUB_SHIPPING_POLICY_SHA256);
+        let spawnedBinding: unknown;
         let assessment: MemoryAssessment | undefined,
             assessmentIdentity = '';
         let images: Awaited<ReturnType<typeof runtimeBinaries>> | undefined;
@@ -220,7 +231,9 @@ async function child(owner: ProductRunOwner) {
                     host: production.identity,
                     images,
                 };
+                spawnedBinding = binding;
                 await emit('shipping-start', {
+                    control,
                     schemaVersion: 1,
                     job,
                     purpose,
@@ -300,7 +313,10 @@ async function child(owner: ProductRunOwner) {
             }
         }
         let window, times;
-        if (preflight) {
+        if (control) {
+            for (const index of controlWarmups)
+                await perform(planShippingCycle(kind, 'warmup', index), 0);
+        } else if (preflight) {
             // Every case on the shipped files, without any qualification or duration claim.
             for (const i of [
                 100, 101, 109, 107, 1, 3, 5, 7, 11, 13, 15, 17, 14, 18, 9, 23, 25, 102, 4,
@@ -326,54 +342,109 @@ async function child(owner: ProductRunOwner) {
             times = validateSoakMeasurementWindow(window);
             await emit('measurement-window', window);
         }
-        assert.deepEqual(
-            [...covered].sort(),
-            shippingCases(kind),
-            'Required product workload coverage differs.',
-        );
         assert.ok(images);
+        if (control) {
+            const plan = controlPlan(kind, control);
+            const image = images.find((i) => i.role === plan.role);
+            assert.ok(image);
+            const observation: any = { plan, pid: image.pid, created: image.created };
+            if (plan.metric) {
+                observation.points = [];
+                try {
+                    for (let n = 0; n < plan.steps!; n++) {
+                        const retainedMiB = await owner.run(() =>
+                            production.retainedAllocation(
+                                control,
+                                plan.role,
+                                plan.chunkMiB!,
+                                false,
+                            ),
+                        );
+                        const current = await owner.run(() => production.checkpoint());
+                        const sample = current.processes.find((p) => p.pid === image.pid);
+                        observation.points.push({ retainedMiB, sample });
+                    }
+                } finally {
+                    observation.releasedMiB = await owner.run(() =>
+                        production.retainedAllocation(control, plan.role, plan.chunkMiB!, true),
+                    );
+                }
+            } else
+                Object.assign(
+                    observation,
+                    await owner.run(() => production.retainedOwner(control)),
+                );
+            const restored = await owner.run(() => production.checkpoint());
+            validateSampleSeries(
+                images.filter((i) => i.role !== 'controller-target'),
+                restored.processes,
+                kind,
+            );
+            const result = verifySensitivity(
+                spawnedBinding,
+                control,
+                checkpointRows,
+                policyBytes ? JSON.parse(policyBytes.toString('utf8')) : null,
+                assessmentIdentity,
+                observation,
+            );
+            await emit('retention-control', { observation, result });
+            summary = {
+                status: enforce ? 'expected-negative-detected' : 'nonqualifying-control',
+                control,
+                assessmentIdentity,
+                policySHA256,
+                failure: null,
+            };
+        } else {
+            assert.deepEqual(
+                [...covered].sort(),
+                shippingCases(kind),
+                'Required product workload coverage differs.',
+            );
+            const memory = assessment
+                ? {
+                      status: 'passed-reviewed-metrics',
+                      assessmentIdentity,
+                      policySHA256,
+                      metrics: assessment.finish(),
+                      unqualifiedMetrics: assessment.unqualifiedMetrics(),
+                  }
+                : preflight
+                  ? { status: 'preflight' }
+                  : {
+                        status: 'unreviewed-product-calibration',
+                        statistics: calibrationStatistics(checkpointRows),
+                    };
+            summary = {
+                status: enforce
+                    ? 'passed-reviewed-memory-scope'
+                    : preflight
+                      ? 'nonqualifying-preflight'
+                      : 'collected-product-calibration-evidence',
+                lane: shippingLane(kind),
+                gcMode: mode,
+                sourceSHA256: source.sourceSHA256,
+                adapterHash: source.adapterHash,
+                assessmentIdentity,
+                policySHA256,
+                achievedWarmupMs: times?.achievedWarmupMs,
+                achievedMeasuredMs: times?.achievedMeasuredMs,
+                cycles: preflight
+                    ? checkpointRows.filter((r) => r.phase === 'measured').length
+                    : phaseCount.measured,
+                warmupCycles: checkpointRows.filter((r) => r.phase === 'warmup').length,
+                measurementWindow: window,
+                coverage: [...covered].sort(),
+                missing: [],
+                memory,
+                failure: null,
+            };
+        }
         assert.deepEqual(
             await runtimeBinaries(checkpointRows.at(-1).processes, table.read),
             images,
         );
-        const memory = assessment
-            ? {
-                  status: 'passed-reviewed-metrics',
-                  assessmentIdentity,
-                  policySHA256,
-                  metrics: assessment.finish(),
-                  unqualifiedMetrics: assessment.unqualifiedMetrics(),
-              }
-            : preflight
-              ? { status: 'preflight' }
-              : {
-                    status: 'unreviewed-product-calibration',
-                    statistics: calibrationStatistics(checkpointRows),
-                };
-        summary = {
-            status: enforce
-                ? 'passed-reviewed-memory-scope'
-                : preflight
-                  ? 'nonqualifying-preflight'
-                  : 'collected-product-calibration-evidence',
-            lane: shippingLane(kind),
-            gcMode: mode,
-            sourceSHA256: source.sourceSHA256,
-            adapterHash: source.adapterHash,
-            assessmentIdentity,
-            policySHA256,
-            achievedWarmupMs: times?.achievedWarmupMs,
-            achievedMeasuredMs: times?.achievedMeasuredMs,
-            cycles: preflight
-                ? checkpointRows.filter((r) => r.phase === 'measured').length
-                : phaseCount.measured,
-            warmupCycles: checkpointRows.filter((r) => r.phase === 'warmup').length,
-            measurementWindow: window,
-            coverage: [...covered].sort(),
-            missing: [],
-            memory,
-            failure: null,
-        };
         owner.assertAdmissible();
         assert.deepEqual(await shippingSource(commit), source);
     } catch (error) {
@@ -404,6 +475,7 @@ async function child(owner: ProductRunOwner) {
         else owner.hold('Missing durable product evidence or unresolved lifetime.');
     }
     if (failure) throw failure;
+    if (control && enforce) process.exitCode = 1;
 }
 
 function safeError(error: unknown) {
@@ -497,6 +569,7 @@ async function supervise() {
         job,
         purpose,
         observer,
+        control,
         outcome,
         stops,
         retired,
@@ -514,8 +587,8 @@ async function supervise() {
             !outcome.error &&
             !outcome.timedOut &&
             !outcome.terminationRequested &&
-            outcome.code === 0 &&
-            outcome.closeCode === 0 &&
+            outcome.code === (control && enforce ? 1 : 0) &&
+            outcome.closeCode === (control && enforce ? 1 : 0) &&
             outcome.signal === null &&
             outcome.closeSignal === null &&
             Object.values(stops).every(Boolean),

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { retainInProduct, retainInRenderer } from '../../scripts/lib/shipping-retention.mjs';
+import { ownerCounts } from '../../scripts/lib/shipping-sensitivity.mjs';
 import { ownExtraction } from './shipping-appimage.mts';
 import { build } from 'esbuild';
 import { verifyLinuxAppImageRuntimeSync } from '../../scripts/lib/linux-appimage-runtime.mjs';
@@ -35,7 +37,7 @@ import { stagedAssetHash } from './staged-workload';
 import { shippingTarget } from './shipping-target';
 import { packagedWebGateway } from './packaged-web-gateway';
 import { serveArchive } from '../shipping-web.mts';
-import { idleRenderer, idleService, shippingDisk } from './shipping-owners.mts';
+import { idleRenderer, idleService, shippingDisk, rendererSnapshot } from './shipping-owners.mts';
 import { shippingReopen } from './shipping-reopen.mts';
 import { passiveVisibility } from './shipping-visible-host.mts';
 import { planShippingCycle, shippingKinds } from '../../scripts/lib/shipping-workload.mjs';
@@ -451,6 +453,48 @@ export async function shippingHost(input: HostInput) {
     const main = await launch(await profile());
     return {
         identity: main.identity,
+        async retainedAllocation(
+            control: string,
+            role: string,
+            chunkMiB: number,
+            release: boolean,
+        ) {
+            if (role === 'gateway') {
+                assert.ok(gateway && input.kind === 'gateway' && chunkMiB === 64);
+                return gateway.retainedControl(control, release);
+            }
+            if (role === 'electron-main') {
+                assert.ok(main.desktop);
+                return main.desktop.app.evaluate(retainInProduct, { control, chunkMiB, release });
+            }
+            assert.equal(role, 'renderer');
+            return main.page.evaluate(retainInRenderer, { control, chunkMiB, release });
+        },
+        async retainedOwner(control: string) {
+            const inspect = async () => {
+                const owner = await rendererSnapshot(main.page);
+                const native = await main.links.native?.snapshot();
+                return ownerCounts(owner, native);
+            };
+            const before = await inspect();
+            const toggle = (release: boolean) =>
+                main.page.evaluate(
+                    ({ control, release }) =>
+                        window.shippingControls.retainedControl(control, release),
+                    { control, release },
+                );
+            await toggle(false);
+            let held;
+            try {
+                held = await inspect();
+            } finally {
+                await toggle(true);
+            }
+            const restored = await inspect();
+            await idleRenderer(main.page, !!main.desktop);
+            await idleService(main.links);
+            return { before, held, restored };
+        },
         async cycle(plan: ReturnType<typeof planShippingCycle>, trace: (label: string) => void) {
             const result = await main.task.cycle(plan, trace);
             let reopened, passive;

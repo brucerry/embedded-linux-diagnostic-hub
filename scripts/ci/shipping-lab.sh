@@ -60,7 +60,7 @@ export HUB_STAGED_SHA256
 HUB_STAGED_SHA256=$(check_lab_file "$asset")
 mkdir -p validation/shipping
 run_shipping_scope() {
-    node --import tsx tests/shipping-soak.mts "$HUB_SCOPE" "$HUB_GC" "$HUB_PURPOSE" "$1" "$asset" "validation/shipping/$1" "$executable"
+    node --import tsx tests/shipping-soak.mts "$HUB_SCOPE" "$HUB_GC" "$HUB_PURPOSE" "$1" "$asset" "validation/shipping/${2:-$1}" "$executable"
 }
 if [ "$RUNNER_OS" = Linux ]; then
     test -n "$DISPLAY"
@@ -71,4 +71,12 @@ fi
 run_shipping_scope 250ms
 if [ "$HUB_PURPOSE" = calibration ]; then
     run_shipping_scope disabled
+fi
+
+if [ "$HUB_PURPOSE" = enforcement ] || [ "${HUB_REHEARSE_CONTROLS:-0}" = 1 ]; then
+    test "$HUB_PURPOSE" != calibration
+    mkdir validation/shipping/controls
+    for control in js buffer listener timer pin; do
+        HUB_CONTROL="$control" run_shipping_scope 250ms "controls/$control"
+    done
 fi

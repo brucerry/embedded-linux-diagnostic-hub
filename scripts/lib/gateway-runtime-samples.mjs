@@ -1,3 +1,4 @@
+import { retainInProduct } from './shipping-retention.mjs';
 import {
     gatewayOwners,
     shippingSshModules,
@@ -218,6 +219,21 @@ export async function openGatewayRuntimeSamples({ child, root, entrySHA256, endp
             entrySHA256,
         }),
         owners: evaluation.owners,
+        async retainedControl(control, release) {
+            assert.ok(
+                !inFlight &&
+                    !closed &&
+                    ['js', 'buffer'].includes(control) &&
+                    typeof release === 'boolean',
+            );
+            assert.deepEqual(await lifetime(), identity);
+            const args = JSON.stringify({ control, chunkMiB: 64, release });
+            const blocks = await evaluation.read(
+                '(' + retainInProduct.toString() + ')(null,' + args + ')',
+            );
+            assert.deepEqual(await lifetime(), identity);
+            return blocks;
+        },
         async loader() {
             return verifyShippingModules(
                 await evaluation.read('(' + shippingSshModules.toString() + ')()'),

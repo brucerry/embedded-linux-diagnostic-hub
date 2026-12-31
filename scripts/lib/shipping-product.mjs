@@ -146,7 +146,7 @@ export async function buildProductProof(expected, source, read, writeDerived) {
                 assert.equal(first.harness.executableSHA256, context.harness.executableSHA256);
             }
             profiles[kind + '/' + mode] = context;
-            modes[mode] = { gc, jobId: job.id, report, approval };
+            modes[mode] = { gc, controls: unit.controls, jobId: job.id, report, approval };
         }
         units.push({ kind, normal: modes.normal, forced: modes.forced });
     }
