@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { WINDOWS_SETUP_ASSET } from './windows-setup-release.mjs';
 import {
+    inspectWindowsDistinctUpdate,
+    readWindowsDistinctUpdateEvidence,
+    WINDOWS_DISTINCT_UPDATE_CASE,
+    WINDOWS_DISTINCT_UPDATE_KIND,
+} from './windows-distinct-update-evidence.mjs';
+import {
     inspectWindowsNativeLifecycle,
     readWindowsNativeRecords,
     inspectWindowsNativeOwnedLifecycle,
@@ -168,6 +174,12 @@ export function inspectInstallerCaseObservation(value, item, expected) {
         value.observation?.kind === 'windows-native-owned-runtime/v2'
     )
         return inspectWindowsNativeOwnedSiblingLifecycle(value.observation, item, expected);
+    if (
+        expected.lane === 'win32-x64' &&
+        item.id === WINDOWS_DISTINCT_UPDATE_CASE &&
+        value.observation?.kind === WINDOWS_DISTINCT_UPDATE_KIND
+    )
+        return inspectWindowsDistinctUpdate(value.observation, item, expected);
     assert.equal(value.observation, null, 'Unsupported installer observation contract.');
     return 'unsupported-native-case';
 }
@@ -203,7 +215,7 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
     const linuxFolderLineages = new Map();
     for (const item of receipt.cases) {
         const value = await readInstallerCase(item.lifecycleEvidence, readBytes);
-        const status = inspectInstallerCaseObservation(value, item, expected);
+        let status = inspectInstallerCaseObservation(value, item, expected);
         if (value.observation?.kind === 'macos-owned-offline-launch/v2') {
             await readMacOfflineRecords(value.observation, readBytes);
             if (item.evidence.some(({ path }) => path === MAC_OFFLINE_PROCESS_OBSERVATION))
@@ -215,6 +227,13 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             await readWindowsNativeOwnedRecords(value.observation, readBytes);
         if (value.observation?.kind === 'windows-native-owned-runtime/v2')
             await readWindowsNativeOwnedSiblingRecords(value.observation, readBytes);
+        if (value.observation?.kind === WINDOWS_DISTINCT_UPDATE_KIND)
+            status = await readWindowsDistinctUpdateEvidence(
+                value.observation,
+                item,
+                expected,
+                readBytes,
+            );
         if (item.id === 'linux-folder:update-distinct-version' && value.observation !== null)
             await readLinuxFolderUpdateEvidence(value.observation, item, expected, readBytes);
         if (
