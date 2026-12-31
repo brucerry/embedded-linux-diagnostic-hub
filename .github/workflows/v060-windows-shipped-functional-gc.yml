@@ -1,0 +1,84 @@
+name: Verify Windows stock functions in both GC modes on the pinned successor
+
+on:
+    push:
+        branches: [ci/v060-windows-shipped-functional-f133128-retake]
+
+permissions:
+    contents: read
+
+env:
+    CANDIDATE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+    TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+
+jobs:
+    windows:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE -or
+                      (git rev-parse 'HEAD^{tree}') -ne $env:TREE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run build:web
+            - run: npm run verify:package
+            - name: Build the shipping Setup from the verified Windows payload
+              shell: pwsh
+              run: |
+                  $env:GITHUB_SHA = $env:CANDIDATE
+                  node scripts/staged-artifact-gate.mjs build-setup
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run checksums
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Read sandboxed runtime identity from the stock portable executable
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_STAGED_ASSET: Diagnostic-Hub.exe
+                  HUB_STAGED_IDENTITY: ${{ runner.temp }}/portable-runtime.json
+              run: node --import tsx tests/staged-artifact-native.mts
+            - name: Exercise the same portable executable in both GC modes
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_TEST_WINDOWS_PORTABLE: '1'
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_NATIVE_CYCLES: '100'
+              shell: pwsh
+              run: |
+                  foreach ($mode in @('normal', 'forced')) {
+                      $env:HUB_DESKTOP_GC_MODE = $mode
+                      node --import tsx tests/desktop-smoke.ts
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: windows-shipped-functions
+                  path: |
+                      release/Diagnostic-Hub.exe
+                      release/Diagnostic-Hub.exe.sha256
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe*
+                      ${{ runner.temp }}/portable-runtime.json
+                      test-results/native-window-*-state.json
+                  if-no-files-found: warn
+                  retention-days: 14
