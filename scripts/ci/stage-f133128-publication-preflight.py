@@ -1,7 +1,7 @@
 """Select the immutable f133128 package inputs for the read-only publication rehearsal."""
 
 import argparse
-from hashlib import file_digest
+from hashlib import sha256
 import json
 from pathlib import Path, PurePosixPath
 import shutil
@@ -73,8 +73,11 @@ def require(condition, message):
 
 
 def checksum(path):
+    digest = sha256()
     with path.open('rb') as source:
-        return file_digest(source, 'sha256').hexdigest()
+        while chunk := source.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def get(endpoint):
