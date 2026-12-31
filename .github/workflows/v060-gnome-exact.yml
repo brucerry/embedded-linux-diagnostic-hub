@@ -1,0 +1,232 @@
+name: Exercise inventoried Linux packages on seven GNOME targets and check the portable update
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-gnome-6c5c65c
+permissions:
+    contents: read
+    actions: read
+jobs:
+    desktop:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: 6c5c65c28b542e487ed833b585f0aa84ee9ba40b
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: '18348649323'
+                  path: release
+                  merge-multiple: true
+                  github-token: ${{ github.token }}
+                  run-id: 53013619394
+            - name: Verify original candidate and independently inventoried package bytes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = '6c5c65c28b542e487ed833b585f0aa84ee9ba40b'
+                  cd release
+                  test "$(find . -type f | wc -l)" -eq 5
+                  sha256sum -c - <<'SUMS'
+                  454e64ccaec508d705a7a5b7a5e0fe4125627a4605742c769148abaee13e23bf  Diagnostic-Hub-linux-x64.AppImage
+                  0df9ddb41754146fd6b05f92c711a41c3ebb574f438561e727194e1962f845b4  Diagnostic-Hub-linux-x64.AppImage.sha256
+                  622a801b5e9496e34a6dbdefe7f28ac8caff52aa6f1cf728758f7f9f78ac28a1  Diagnostic-Hub-linux-x64.tar.gz
+                  2d63a80bd577766b5c9e095226722aa26f37129d310ad73245b23286623c1c60  Diagnostic-Hub-linux-x64.tar.gz.sha256
+                  8cde236ec44226dc5ebabdc1cc5469651e102305335f3ea0ec80056cc5e18fe3  linux-build-info.json
+                  SUMS
+            - name: Install dependencies for the frozen source
+              shell: bash
+              run: |-
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Prepare the verified private Node SDK for native compilation
+              timeout-minutes: 5
+              run: |
+                  set -euo pipefail
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Verify renderer and native bundle contents before extraction
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 022
+                  npm run build
+                  PATH="$HUB_PRIVATE_SDK_ROOT:$PATH" npm run build:linux-native
+                  chmod +x release/Diagnostic-Hub-linux-x64.AppImage
+                  npm run verify:linux
+                  mkdir release/linux-unpacked
+                  tar --extract --gzip --file release/Diagnostic-Hub-linux-x64.tar.gz --directory release/linux-unpacked --strip-components=1
+                  test -x release/linux-unpacked/AppRun
+            - name: Run the packaged Linux application over loopback SSH
+              run: xvfb-run -a npx tsx tests/desktop-smoke.ts
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/linux-unpacked/AppRun
+            - name: Verify native windows on Linux
+              run: xvfb-run -a npx tsx tests/native-window-smoke.ts
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/linux-unpacked/AppRun
+            - name: Run AppImage without FUSE
+              run: xvfb-run -a npx tsx tests/desktop-smoke.ts
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_TEST_EXECUTABLE:
+                      ${{ github.workspace }}/release/Diagnostic-Hub-linux-x64.AppImage
+                  HUB_TEST_APPIMAGE: '1'
+            - name: Build distinct future-version AppImage handoff fixture
+              run: node scripts/build-update-fixture.mjs
+            - name: Verify portable update download and actual AppImage relaunch
+              run: xvfb-run -a npm run test:desktop-update
+              env:
+                  HUB_TEST_SANDBOX: '1'
+            - name: Verify the inputs again after relaunch
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd release
+                  sha256sum -c - <<'SUMS'
+                  454e64ccaec508d705a7a5b7a5e0fe4125627a4605742c769148abaee13e23bf  Diagnostic-Hub-linux-x64.AppImage
+                  0df9ddb41754146fd6b05f92c711a41c3ebb574f438561e727194e1962f845b4  Diagnostic-Hub-linux-x64.AppImage.sha256
+                  622a801b5e9496e34a6dbdefe7f28ac8caff52aa6f1cf728758f7f9f78ac28a1  Diagnostic-Hub-linux-x64.tar.gz
+                  2d63a80bd577766b5c9e095226722aa26f37129d310ad73245b23286623c1c60  Diagnostic-Hub-linux-x64.tar.gz.sha256
+                  8cde236ec44226dc5ebabdc1cc5469651e102305335f3ea0ec80056cc5e18fe3  linux-build-info.json
+                  SUMS
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: diagnostic-update-handoff-linux
+                  path: validation/update-handoff/
+                  if-no-files-found: error
+                  retention-days: 14
+    gnome:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - image: ubuntu:22.04
+                      shell: 42
+                      backend: wayland
+                    - image: ubuntu:22.04
+                      shell: 42
+                      backend: x11
+                    - image: ubuntu:24.04
+                      shell: 46
+                      backend: wayland
+                    - image: ubuntu:24.04
+                      shell: 46
+                      backend: x11
+                    - image: ubuntu:26.04
+                      shell: 50
+                      backend: wayland
+                    - image: debian:13
+                      shell: 48
+                      backend: wayland
+                    - image: debian:13
+                      shell: 48
+                      backend: x11
+        container:
+            image: ${{ matrix.image }}
+            options: --cap-add=SYS_ADMIN --security-opt seccomp=unconfined --shm-size=1g
+        env:
+            HUB_GNOME_ISOLATED: '1'
+            HUB_GNOME_BACKEND: ${{ matrix.backend }}
+        steps:
+            - name: Install isolated qualification prerequisites
+              run: |
+                  apt-get update -qq
+                  audio_package=libasound2t64
+                  if [ '${{ matrix.shell }}' = 42 ]; then audio_package=libasound2; fi
+                  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl python3 systemd dbus-x11 xvfb x11-utils x11-apps xdotool gnome-shell pipewire openssh-server openssl util-linux libnss3 libatk-bridge2.0-0 libgbm1 "$audio_package"
+                  if [ "${{ matrix.shell }}" = 50 ]; then apt-get install -y --no-install-recommends mutter-dev-bin wireplumber; fi
+                  mkdir -p /run/dbus /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/inhibit
+                  dbus-daemon --system --fork
+                  # The job container does not boot systemd. D-Bus activation uses
+                  # Exec=/bin/false, so start the real login manager explicitly.
+                  SYSTEMD_LOG_TARGET=console /usr/lib/systemd/systemd-logind > /tmp/hub-ci-logind.log 2>&1 &
+                  logind_pid=$!
+                  login_ready=0
+                  for attempt in $(seq 1 100); do
+                      if gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.DBus.Properties.Get org.freedesktop.login1.Manager PreparingForSleep > /tmp/hub-ci-login1-preflight.log 2>&1; then
+                          login_ready=1
+                          break
+                      fi
+                      if ! kill -0 "$logind_pid" 2>/dev/null; then break; fi
+                      sleep .2
+                  done
+                  if [ "$login_ready" != 1 ]; then
+                      cat /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log
+                      exit 1
+                  fi
+            - uses: actions/checkout@v6
+              with:
+                  ref: 6c5c65c28b542e487ed833b585f0aa84ee9ba40b
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  cache: npm
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: '18348649323'
+                  path: release
+                  merge-multiple: true
+                  github-token: ${{ github.token }}
+                  run-id: 53013619394
+            - name: Verify original candidate and independently inventoried package bytes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = '6c5c65c28b542e487ed833b585f0aa84ee9ba40b'
+                  cd release
+                  test "$(find . -type f | wc -l)" -eq 5
+                  sha256sum -c - <<'SUMS'
+                  454e64ccaec508d705a7a5b7a5e0fe4125627a4605742c769148abaee13e23bf  Diagnostic-Hub-linux-x64.AppImage
+                  0df9ddb41754146fd6b05f92c711a41c3ebb574f438561e727194e1962f845b4  Diagnostic-Hub-linux-x64.AppImage.sha256
+                  622a801b5e9496e34a6dbdefe7f28ac8caff52aa6f1cf728758f7f9f78ac28a1  Diagnostic-Hub-linux-x64.tar.gz
+                  2d63a80bd577766b5c9e095226722aa26f37129d310ad73245b23286623c1c60  Diagnostic-Hub-linux-x64.tar.gz.sha256
+                  8cde236ec44226dc5ebabdc1cc5469651e102305335f3ea0ec80056cc5e18fe3  linux-build-info.json
+                  SUMS
+                  mkdir -p ../validation/gnome
+                  sha256sum Diagnostic-Hub-linux-x64.AppImage > ../validation/gnome/appimage.sha256
+            - run: npm ci --ignore-scripts
+            - name: Verify the actual targeted shell and run native qualification
+              run: |
+                  test "$(gnome-shell --version | sed -E 's/.* ([0-9]+)\..*/\1/')" = '${{ matrix.shell }}'
+                  bash tests/gnome-ssh-server.sh
+                  mkdir -p validation/gnome
+                  # Chromium and the real compositor share this private container budget.
+                  # Record and check capacity without sharing the host IPC namespace.
+                  df -B1 /dev/shm > validation/gnome/shared-memory-preflight.txt
+                  python3 -B -c 'import os; s = os.statvfs("/dev/shm"); assert s.f_blocks * s.f_frsize >= 1024 ** 3, "Private shared-memory budget is below 1 GiB"'
+                  cp /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log validation/gnome/
+                  chown -R hubengineer:hubengineer "$GITHUB_WORKSPACE"
+                  chmod +x release/Diagnostic-Hub-linux-x64.AppImage
+                  export HUB_TEST_EXECUTABLE="$GITHUB_WORKSPACE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  export HUB_TEST_LINUX_CONNECTION="$(cat /tmp/hub-gnome-connection-path)"
+                  export HUB_GNOME_EVIDENCE="$GITHUB_WORKSPACE/validation/gnome"
+                  runuser -u hubengineer --preserve-environment -- bash tests/gnome-session.sh
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: gnome-evidence-${{ matrix.shell }}-${{ matrix.backend }}
+                  path: validation/gnome
+                  if-no-files-found: error
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
