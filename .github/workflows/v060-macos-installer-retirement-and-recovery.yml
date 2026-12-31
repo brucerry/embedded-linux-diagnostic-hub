@@ -1,0 +1,109 @@
+name: Verify staged Mac Repair recovery and native process retirement
+
+on:
+    push:
+        branches: [ci/v060-macos-staged-installer-retirement-and-recovery]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    installer-retirement:
+        name: Installer and retirement on ${{ matrix.arch }}
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 48
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: arm64
+                      runner: macos-15
+                      job: '163778006640'
+                      artifact: '18304432122'
+                      carrier: 0d9ad44b84f5aab2a44ca7565ebe942d42de052a1bfc02b8f2b9cdf4d2817932
+                      archive: 666dd819884f1efb4c559fd72165621cdef3d34ab83b6ffc4f7d08e645bd5715
+                    - arch: x64
+                      runner: macos-15-intel
+                      job: '163778007062'
+                      artifact: '18305396422'
+                      carrier: 01bb1ab5f2a8908118cb29c92086fdb72b737f7ac2611af1afc4184aff0cb253
+                      archive: af3da51911132345490bd743c08441aaa57bb07fe0eb0b24727e329212e4c813
+        env:
+            SOURCE_COMMIT: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+            SOURCE_TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+            BUILD_RUN: '52901770752'
+            BUILD_HEAD: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+            BUILD_JOB: ${{ matrix.job }}
+            CARRIER_ID: ${{ matrix.artifact }}
+            CARRIER_SHA256: ${{ matrix.carrier }}
+            ARCHIVE_SHA256: ${{ matrix.archive }}
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  fetch-depth: 5
+            - uses: actions/checkout@v6
+              with:
+                  ref: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Bind the exact shipping source and independent observer
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD~2)" = c3c597e9fa5064fb97a6134aa17659f1fb990f1f
+                  test "$(git -C candidate rev-parse HEAD)" = "$SOURCE_COMMIT"
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+                  test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
+                  physical_temp="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/hub-installer-process.XXXXXXXX")"
+                  printf 'TMPDIR=%s\n' "$physical_temp" >> "$GITHUB_ENV"
+            - name: Install the frozen driver's locked test dependencies
+              working-directory: candidate
+              run: npm ci --ignore-scripts --no-audit --no-fund
+            - name: Authenticate and stage the original native ZIP, build-info and installer helper
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/stage-native-automation-input.py "Diagnostic-Hub-macos-$HUB_MAC_ARCH.zip" candidate/release "macos-build-info-$HUB_MAC_ARCH.json"
+                  cp candidate/public/download-run-macos.sh candidate/release/
+                  cd candidate/release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+            - name: Interrupt the real atomic Repair and verify the fresh invocation recovers
+              timeout-minutes: 12
+              run: python3 -I -B scripts/ci/macos-hard-interruption.py
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: frozen-macos-interrupted-repair-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/hub-macos-hard-interruption-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
+            - name: Replay all nine installer cases with native executable and parent event capture
+              timeout-minutes: 26
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  export HUB_MAC_PROCESS_OBSERVER_COMMIT="$GITHUB_SHA" GITHUB_WORKSPACE="$PWD" GITHUB_SHA="$SOURCE_COMMIT"
+                  python3 -I -B ../scripts/ci/observe-macos-installer-processes.py
+            - name: Replay retained startup, descendant and retirement evidence
+              run: |
+                  set -euo pipefail
+                  node --test tests/macos-offline-process-readback.test.mjs
+                  node scripts/ci/verify-staged-macos-process-readback.mjs candidate
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: frozen-macos-installer-process-readback-${{ matrix.arch }}
+                  path: candidate/validation/macos-installer/
+                  if-no-files-found: warn
+                  retention-days: 30
