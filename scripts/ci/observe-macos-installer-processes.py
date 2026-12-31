@@ -219,6 +219,7 @@ class AppLineage:
         self.active = {}
         self.records = target_records
         self.root = None
+        self.driver_identity = None
         self.root_exit = None
         self.executable = None
         self.executable_stat = None
@@ -289,9 +290,13 @@ class AppLineage:
                         'missing-installed-executable-identity')
                 self.executable, self.executable_stat = target, (device, inode)
                 self.root = started
+                self.driver_identity = birth['parent']
                 self.add(started)
-                self.append(birth['sequence'], 'fork', birth['process'], root=True)
-                self.append(sequence, 'exec', started, root=True)
+                self.append(birth['sequence'], 'fork', birth['process'], root=True,
+                            parent=self.driver_identity)
+                self.append(sequence, 'exec', started, root=True,
+                            parentAudit={'pid': parent['pid'], 'auditVersion': parent['pidversion']},
+                            image={'device': str(device), 'inode': str(inode)})
                 self.pending_forks.clear()
                 return
 
@@ -445,6 +450,8 @@ def bind(result, candidate, lineage):
             and inode == lineage.executable_stat, 'offline-shipping-payload-mismatch')
     result['app'] = {
         'root': lineage.root, 'rootExitSequence': lineage.root_exit,
+        'driver': lineage.driver_identity,
+        'installedImage': {'device': str(inode[0]), 'inode': str(inode[1])},
         'observedDescendants': len(lineage.process_ids) - 1,
         'allObservedProcessIdsAbsentAfterNormalQuit': True,
         'archive': case['package'], 'installedExecutable': executable, 'installedAsar': asar_file,
@@ -463,7 +470,7 @@ def exercise(result, candidate):
         'HUB_MAC_OBSERVER_SHA': result['observerCommit'],
         'HUB_MAC_ANCHOR_READY_FD': str(ready_write), 'HUB_MAC_ANCHOR_ARMED_FD': str(armed_read),
     }
-    script = Path(__file__).resolve().parents[1] / 'macos-hosted-installer-lifecycle.mjs'
+    script = candidate / 'scripts/macos-hosted-installer-lifecycle.mjs'
     with (os.fdopen(ready_read, 'rb', buffering=0) as ready,
           os.fdopen(ready_write, 'wb', buffering=0) as ready_child,
           os.fdopen(armed_read, 'rb', buffering=0) as armed_child,
@@ -511,8 +518,8 @@ def main():
     machine = {'arm64': 'arm64', 'x86_64': 'x64'}[platform.machine()]
     result = {
         'kind': 'macos-independent-offline-installer-process-observation',
-        'schemaVersion': 2, 'caseId': case_id,
-        'sourceCommit': source, 'sourceTree': tree, 'observerCommit': os.environ['GITHUB_SHA'],
+        'schemaVersion': 3, 'caseId': case_id,
+        'sourceCommit': source, 'sourceTree': tree, 'observerCommit': os.environ['HUB_MAC_PROCESS_OBSERVER_COMMIT'],
         'runId': os.environ['GITHUB_RUN_ID'], 'runAttempt': os.environ['GITHUB_RUN_ATTEMPT'],
         'lane': 'darwin-' + machine, 'releaseAcceptance': False,
     }
