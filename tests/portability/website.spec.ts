@@ -9,6 +9,11 @@ import { createReport } from '../../shared/report';
 import { demoSnapshot } from '../fixtures/snapshots';
 import { gatewayFixture } from '../fixtures/gateway';
 import { observePageCollection } from '../fixtures/packaged-gc-probe';
+import { packagedWebGateway } from '../fixtures/packaged-web-gateway';
+
+const usePackagedGateway = Boolean(process.env.HUB_STOCK_GATEWAY_ARCHIVE);
+// Only the private loopback test proxy uses a per-run, self-signed certificate.
+if (usePackagedGateway) test.use({ ignoreHTTPSErrors: true });
 
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -146,36 +151,44 @@ test('portable production website works at a nested URL on desktop and mobile', 
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         ).toBe(true);
         expect(errors).toEqual([]);
-        const gateway = await gatewayFixture(undefined, { origin: `http://127.0.0.1:${port}` });
+        const origin = `http://127.0.0.1:${port}`;
+        const stockGateway = usePackagedGateway ? await packagedWebGateway(origin, gcMode) : null;
+        const legacyGateway = stockGateway ? null : await gatewayFixture(undefined, { origin });
+        const gateway = stockGateway ?? legacyGateway!;
+        let gatewayCheckpoint;
+        let gatewayClosure;
         try {
             // The production CSP requires HTTPS. Bridge a mocked HTTPS origin to the loopback
             // fixture rather than relaxing the shipped policy for this test.
-            await page.route('https://clock-gateway.test/**', async (route) => {
-                const request = route.request();
-                const pathname = new URL(request.url()).pathname;
-                if (pathname.endsWith('/clock') || pathname.endsWith('/terminal')) {
+            if (legacyGateway)
+                await page.route('https://clock-gateway.test/**', async (route) => {
+                    const request = route.request();
+                    const pathname = new URL(request.url()).pathname;
+                    if (pathname.endsWith('/clock') || pathname.endsWith('/terminal')) {
+                        await route.fulfill({
+                            status: 404,
+                            headers: { 'Access-Control-Allow-Origin': `http://127.0.0.1:${port}` },
+                            contentType: 'application/json',
+                            body: JSON.stringify({ error: 'Unknown gateway route.' }),
+                        });
+                        return;
+                    }
+                    const response = await legacyGateway.request(
+                        pathname,
+                        request.method(),
+                        request.postData() ? request.postDataJSON() : undefined,
+                    );
                     await route.fulfill({
-                        status: 404,
-                        headers: { 'Access-Control-Allow-Origin': `http://127.0.0.1:${port}` },
-                        contentType: 'application/json',
-                        body: JSON.stringify({ error: 'Unknown gateway route.' }),
+                        status: response.status,
+                        headers: Object.fromEntries(response.headers),
+                        body: await response.text(),
                     });
-                    return;
-                }
-                const response = await gateway.request(
-                    pathname,
-                    request.method(),
-                    request.postData() ? request.postDataJSON() : undefined,
-                );
-                await route.fulfill({
-                    status: response.status,
-                    headers: Object.fromEntries(response.headers),
-                    body: await response.text(),
                 });
-            });
             await page.getByRole('button', { name: 'Connect device', exact: true }).first().click();
             const modal = page.getByRole('dialog');
-            await modal.getByLabel('Gateway HTTPS address').fill('https://clock-gateway.test');
+            await modal
+                .getByLabel('Gateway HTTPS address')
+                .fill(stockGateway?.url ?? 'https://clock-gateway.test');
             await modal.getByLabel('Gateway access token').fill(gateway.token);
             await modal.getByLabel('Hostname or IP address').fill(gateway.options.host);
             await modal.getByLabel('Port', { exact: true }).fill(String(gateway.options.port));
@@ -219,11 +232,20 @@ test('portable production website works at a nested URL on desktop and mobile', 
             );
             await expect(
                 page.getByRole('region', { name: 'Device time', exact: true }),
-            ).toContainText('Device time unavailable');
+            ).toContainText(stockGateway ? 'CST · UTC+08:00' : 'Device time unavailable');
             await page.getByRole('button', { name: 'Terminal', exact: true }).click();
-            await expect(
-                page.getByRole('region', { name: 'Connected device terminal' }),
-            ).toContainText('This gateway does not support Terminal');
+            const terminal = page.getByRole('region', { name: 'Connected device terminal' });
+            if (stockGateway) {
+                await expect(terminal.getByText('Ready', { exact: true })).toBeVisible();
+                const input = terminal.locator('.xterm-helper-textarea');
+                await input.focus();
+                await page.keyboard.type('pwd');
+                await page.keyboard.press('Enter');
+                await expect
+                    .poll(() => Buffer.concat(stockGateway.terminal.inputs).toString())
+                    .toContain('pwd');
+                expect(stockGateway.terminal.opens).toBe(1);
+            } else await expect(terminal).toContainText('This gateway does not support Terminal');
             await expect(page.getByText('SSH SESSION', { exact: true })).toBeVisible();
             expect(
                 await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -233,9 +255,15 @@ test('portable production website works at a nested URL on desktop and mobile', 
                 page.getByRole('region', { name: 'Device time', exact: true }),
             ).toContainText('SSH disconnected');
             await checkpoint('gateway-session-disconnected');
+            if (stockGateway) {
+                await expect.poll(stockGateway.connectedSessions).toBe(0);
+                await expect.poll(() => stockGateway.terminal.closes).toBe(1);
+                await page.goto('about:blank');
+                gatewayCheckpoint = await stockGateway.checkpoint();
+            }
         } finally {
             await page.goto('about:blank').catch(() => {});
-            await gateway.close();
+            gatewayClosure = await gateway.close();
         }
         await page.goto(`http://127.0.0.1:${port}${prefix}`);
         await expect(
@@ -260,6 +288,15 @@ test('portable production website works at a nested URL on desktop and mobile', 
                 version: browser.version(),
                 gcMode,
                 gcCheckpoints,
+                ...(stockGateway && {
+                    gateway: {
+                        archive: stockGateway.archive,
+                        runtime: stockGateway.runtime,
+                        initial: stockGateway.initial,
+                        disconnected: gatewayCheckpoint,
+                        closure: gatewayClosure,
+                    },
+                }),
                 releaseAcceptance: false,
             }),
         });
